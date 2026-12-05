@@ -84,12 +84,18 @@ function timeline(dataDir: string, since: number): string[] {
           msg?: string;
           message?: string;
           scope?: string;
+          fields?: Record<string, unknown>;
         };
         const when = Date.parse(entry.time ?? entry.t ?? '');
         if (!Number.isFinite(when) || when < since - 50) continue;
+        // The fields that say which step and how long (never anything else from a line).
+        const detail = ['domain', 'provider', 'ms']
+          .filter((key) => entry.fields?.[key] !== undefined)
+          .map((key) => `${key} ${String(entry.fields?.[key])}`)
+          .join(', ');
         lines.push({
           at: when,
-          text: `${name.replace('.log', '')} ${entry.scope ?? ''} ${entry.msg ?? entry.message ?? ''}`.trim(),
+          text: `${name.replace('.log', '')} ${entry.scope ?? ''} ${entry.msg ?? entry.message ?? ''}${detail === '' ? '' : ` (${detail})`}`.trim(),
         });
       } catch {
         // not a line of ours
@@ -161,6 +167,27 @@ async function oneRound(index: number): Promise<Round> {
     });
     const before = treeOf(await processTable(), mainPid);
     const machine = await machineLoad(2000);
+    // What the main process goes through on its way out, written as it happens (it is gone after).
+    const events = join(work, 'quit-events.log');
+    await app.evaluate(({ app: electronApp, BrowserWindow, webContents }, file) => {
+      const fs = process.getBuiltinModule('node:fs');
+      const start = Date.now();
+      const note = (what: string): void =>
+        fs.appendFileSync(file, `${Date.now() - start} ${what}\n`);
+      for (const name of ['before-quit', 'will-quit', 'quit'] as const) {
+        electronApp.on(name as 'quit', () => note(`app ${name}`));
+      }
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.on('close', () => note(`window ${win.id} close`));
+        win.on('closed', () => note(`window ${win.id} closed`));
+      }
+      for (const contents of webContents.getAllWebContents()) {
+        const kind = contents.getType();
+        contents.once('destroyed', () => note(`page ${contents.id} (${kind}) destroyed`));
+      }
+      process.once('exit', () => note('main process exit'));
+      note('quit asked');
+    }, events);
 
     const exited = new Promise<number>((done) => {
       app.process().once('exit', () => done(performance.now()));
@@ -185,6 +212,15 @@ async function oneRound(index: number): Promise<Round> {
       }
     }
     const leftOver = left.map((process) => `${process.name} (${process.pid})`);
+    let mainEvents: string[] = [];
+    try {
+      mainEvents = readFileSync(events, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => `+${line.replace(' ', ' ms main: ')}`);
+    } catch {
+      // nothing was written
+    }
     // Nothing of this app may outlive the script: what is left of its own tree is ended by PID.
     for (const process of left) {
       try {
@@ -200,7 +236,7 @@ async function oneRound(index: number): Promise<Round> {
       processesBefore: before.length,
       leftOver,
       machine,
-      timeline: timeline(dataDir, wallStart),
+      timeline: [...timeline(dataDir, wallStart), ...mainEvents],
     };
     say(
       `round ${index + 1} (${label}): main exited after ${mainExitMs} ms; every process gone after ${allGoneMs ?? 'more than the wait'} ms; ${before.length} processes before; left over: ${leftOver.length === 0 ? 'none' : leftOver.join(', ')}; machine ${machine} %`,

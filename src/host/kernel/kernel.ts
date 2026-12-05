@@ -63,7 +63,7 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
   const busy = new BusyTracker();
   const services = new ServiceRegistry();
   const handlers = new Map<string, MethodHandler>();
-  const shutdownTasks: (() => void | Promise<void>)[] = [];
+  const shutdownTasks: { readonly domain: string; readonly run: () => void | Promise<void> }[] = [];
   const server = new RpcServer({
     resolve: (method) => handlers.get(method),
     onInternalError: (error, method, peer) =>
@@ -95,7 +95,7 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
       busy,
       emit: (event, payload) => publish(`${domain}.${event}`, payload),
       onShutdown: (task) => {
-        shutdownTasks.push(task);
+        shutdownTasks.push({ domain, run: task });
       },
       provide: (name, api) => services.provide(name, api, domain),
       service: (name) => services.resolve(name, domain),
@@ -133,13 +133,19 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
       log.info('peer connected', { peer: peer.id });
     },
     stop: async () => {
+      const stopping = performance.now();
       for (const task of shutdownTasks.reverse()) {
+        const started = performance.now();
         try {
-          await task();
+          await task.run();
         } catch (error) {
-          log.error('shutdown task failed', { error });
+          log.error('shutdown task failed', { domain: task.domain, error });
         }
+        // What quitting waited on, so a slow quit names its step.
+        const ms = Math.round(performance.now() - started);
+        if (ms >= 50) log.info('shutdown step', { domain: task.domain, ms });
       }
+      log.info('shutdown done', { ms: Math.round(performance.now() - stopping) });
       server.closeAll();
       db.close();
     },

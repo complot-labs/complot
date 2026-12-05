@@ -33,6 +33,12 @@ export interface HostSupervisorOptions {
  * Starts the host utility process, restarts it with backoff when it dies, and
  * brokers a MessagePort to it for main itself and for every window that asks.
  */
+/**
+ * The error path of stopping the host at quit: its drivers have their own
+ * limit (grace, forced stop, slack: 5 s), the other domains stop at once.
+ */
+const HOST_STOP_LIMIT_MS = 8_000;
+
 export class HostSupervisor {
   /** Main's own connection to the host. */
   readonly client = new RpcClient<Contract>({ timeoutMs: 5000 });
@@ -113,15 +119,21 @@ export class HostSupervisor {
     if (this.#child !== undefined && this.#spawned) this.#sendPort(this.#child, contents);
   }
 
-  /** Asks the host to stop cleanly; kills it if it does not exit in time. */
-  async stop(timeoutMs = 3000): Promise<void> {
+  /**
+   * Asks the host to stop cleanly and resolves once it has exited. The host
+   * stops its own children first (each driver resolves when its processes
+   * are gone, or logs itself as late after its own limit), so the timeout
+   * here is the error path: past it the host is killed, and its children
+   * may outlive it.
+   */
+  async stop(timeoutMs = HOST_STOP_LIMIT_MS): Promise<void> {
     this.#stopping = true;
     clearTimeout(this.#restartTimer);
     const child = this.#child;
     if (child === undefined) return;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
-        this.#log.warn('host did not stop in time; killing it');
+        this.#log.error('host did not stop in time; killing it', { ms: timeoutMs });
         child.kill();
       }, timeoutMs);
       child.once('exit', () => {
