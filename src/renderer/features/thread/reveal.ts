@@ -5,7 +5,8 @@
  * When the stream ends, what is left is flushed within `flushMs`.
  *
  * Pure: time comes in as an argument, lengths go out. The hook in Prose.tsx
- * drives it with animation frames, at most sixty times a second.
+ * ticks it on the window's pace, sixteen times a second: each tick is one
+ * picture, and a picture costs about the same however little changed in it.
  */
 export interface RevealOptions {
   /** The share of the backlog revealed per tick follows this time constant. */
@@ -20,8 +21,14 @@ export const REVEAL: RevealOptions = { shareMs: 90, maxLagMs: 250, flushMs: 200 
 
 /** A tick never counts for more than this, so a stalled frame does not dump the backlog at once. */
 const MAX_STEP_MS = 50;
-/** Ticks closer together than this are skipped: sixty a second is the ceiling. */
-export const MIN_TICK_MS = 15;
+/**
+ * One tick of the reveal: sixteen a second. It divides the working indicator's
+ * and the shimmer's steps (and the second), so on the window's pace their
+ * pictures are the text's pictures.
+ */
+export const TICK_MS = 1000 / 16;
+/** The first tick of a burst counts as one display frame, so a burst starts gently. */
+const FIRST_STEP_MS = 16;
 
 interface Arrival {
   readonly at: number;
@@ -91,7 +98,7 @@ export class RevealBuffer {
       this.#arrivals = [];
       return this.shown;
     }
-    const elapsed = last === null ? MIN_TICK_MS : Math.max(0, now - last);
+    const elapsed = last === null ? FIRST_STEP_MS : Math.max(0, now - last);
     const step = Math.min(elapsed, MAX_STEP_MS);
     let next = this.#shown;
     if (this.#endedAt !== null) {
@@ -126,4 +133,19 @@ export function snapToWord(text: string, shown: number, reach = 20): number {
     if (code === 32 || code === 10 || code === 9 || code === 13) return index;
   }
   return limit === text.length ? text.length : shown;
+}
+
+/**
+ * How far a word that appeared `age` ms ago has faded in: an ease-out over
+ * `fadeMs`, one step per tick. A word is already part way in on the tick it
+ * appears (it never spends a tick invisible) and fully in on the last tick of
+ * the fade. Ages are counted in whole ticks, so a draw a little early or late
+ * gives the same picture.
+ */
+export function wordOpacity(age: number, fadeMs: number, tickMs = TICK_MS): number {
+  const steps = Math.max(1, Math.ceil(fadeMs / tickMs));
+  const ticks = Math.max(0, Math.round(age / tickMs));
+  if (age >= fadeMs || ticks + 1 >= steps) return 1;
+  const progress = (ticks + 1) / steps;
+  return Math.round((1 - (1 - progress) ** 2) * 100) / 100;
 }

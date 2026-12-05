@@ -12,6 +12,11 @@
  *
  *   node scripts/calm-measure.ts [--no-build] [--only working,agents,hidden,stream,scroll]
  *                                [--seconds 20] [--hidden-seconds 60] [--out file.json]
+ *                                [--app <folder>]
+ *
+ * `--app` measures another build instead of this one (a folder with its own
+ * package.json and out/, e.g. an earlier commit extracted and built under
+ * .tmp/): runs of the two taken in turn see about the same load.
  *
  * Processor time is read from the app's own process metrics (seconds of CPU
  * between two readings, as a share of one core): "all" is every process of
@@ -39,8 +44,10 @@ const { values } = parseArgs({
     seconds: { type: 'string', default: '20' },
     'hidden-seconds': { type: 'string', default: '60' },
     out: { type: 'string' },
+    app: { type: 'string' },
   },
 });
+const APP = values.app === undefined ? undefined : resolve(values.app);
 const SECONDS = Math.max(5, Number(values.seconds));
 const HIDDEN_SECONDS = Math.max(10, Number(values['hidden-seconds']));
 const PARTS = new Set(values.only.split(','));
@@ -58,8 +65,10 @@ interface Row extends CpuRow {
   animations?: readonly string[];
 }
 const rows: Row[] = [];
+/** The processor time a reading took in all, in seconds: comparable when a run took longer under load. */
+const work = (row: CpuRow): number => Math.round(row.all * row.seconds) / 100;
 
-if (!values['no-build']) buildApp();
+if (!values['no-build'] && APP === undefined) buildApp();
 say(`machine before the run: ${await machineLoad(5000)} % of all cores busy`);
 
 /** The renderer of the app's own window (a helper window would not be the app's cost). */
@@ -210,7 +219,7 @@ async function codeSection(): Promise<void> {
   const box = mkdtempSync(join(tmpdir(), 'complot-calm-'));
   const { repo, env } = makeRepository(box);
   const dataDir = tempDataDir();
-  const { app, page } = await launchApp({ dataDir, env });
+  const { app, page } = await launchApp({ dataDir, env, appDir: APP });
   try {
     await placeWindow(app, 1440, 900);
     await page.locator('.code-side').waitFor();
@@ -309,7 +318,7 @@ async function codeSection(): Promise<void> {
 
 async function agentsSection(): Promise<void> {
   const dataDir = tempDataDir();
-  const { app, page } = await launchApp({ dataDir });
+  const { app, page } = await launchApp({ dataDir, appDir: APP });
   const room = '.ag-room';
   try {
     await placeWindow(app, 1440, 900);
@@ -352,6 +361,7 @@ async function gallery(glass: boolean): Promise<void> {
   const dataDir = tempDataDir();
   const { app, page } = await launchApp({
     dataDir,
+    appDir: APP,
     settings: { 'appearance.theme': 'dark', 'appearance.glass': glass },
   });
   const tag = glass ? 'glass on' : 'glass off';
@@ -382,7 +392,7 @@ async function gallery(glass: boolean): Promise<void> {
       );
       const row: Row = { label: `stream: 300 characters a second, ${tag}`, inFront: front, ...cpu };
       rows.push(row);
-      say(`${formatCpu(row.label, row)}  ·  ${row.seconds} s`);
+      say(`${formatCpu(row.label, row)}  ·  ${row.seconds} s  ·  ${work(row)} s of processor time`);
       say(`    ends ${await ask<number>(page, 'fromEnd')} px from the end`);
     }
     if (PARTS.has('scroll')) {
@@ -408,7 +418,7 @@ async function gallery(glass: boolean): Promise<void> {
       );
       const row: Row = { label: `scroll: 3,000 items wheeled, ${tag}`, inFront: true, ...cpu };
       rows.push(row);
-      say(`${formatCpu(row.label, row)}  ·  ${row.seconds} s`);
+      say(`${formatCpu(row.label, row)}  ·  ${row.seconds} s  ·  ${work(row)} s of processor time`);
     }
   } finally {
     await close(app);
