@@ -1,11 +1,13 @@
+import { getSetting } from '../lib/settings';
 import { type ShortcutId, shortcuts } from '../registries/shortcuts';
 
 /**
- * The person's current binding for a shortcut. Every keycap goes through
- * here, so when bindings become rebindable this is the one place that changes.
+ * The person's current binding for a shortcut: their own when they changed it
+ * (Settings → Shortcuts), else the default. Empty when it has no keys. Every
+ * keycap goes through here.
  */
 export function bindingOf(id: ShortcutId): string {
-  return shortcuts[id].binding;
+  return getSetting('shortcuts.bindings')[id] ?? shortcuts[id].binding;
 }
 
 const LEGENDS: Readonly<Record<string, string>> = {

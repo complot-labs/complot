@@ -41,6 +41,8 @@ export const voiceStrings = defineStrings({
 
     // Settings rows.
     dictation: 'Dictation',
+    enabled: 'Enable dictation',
+    engine: 'Engine',
     shortcut: 'Shortcut',
     mode: 'Mode',
     modeAuto: 'Auto',
@@ -175,6 +177,8 @@ export const voiceStrings = defineStrings({
     failed: 'El dictado falló',
 
     dictation: 'Dictado',
+    enabled: 'Activar el dictado',
+    engine: 'Motor',
     shortcut: 'Atajo',
     mode: 'Modo',
     modeAuto: 'Auto',

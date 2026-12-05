@@ -2,7 +2,12 @@ import { appearanceSection } from '../features/appearance/settings-section';
 import { composerSection } from '../features/composer/settings-section';
 import { generalSection } from '../features/general/settings-section';
 import type { SettingsSection } from '../features/settings/section';
-import { voiceSection } from '../features/voice/settings-section';
+import {
+  voiceEngineSection,
+  voiceMicrophoneSection,
+  voiceModelsSection,
+  voiceSection,
+} from '../features/voice/settings-section';
 
 /**
  * Pages of the settings dialog, in nav order. APPEND-ONLY: add one line for
@@ -13,4 +18,7 @@ export const settingsSections = {
   appearance: appearanceSection,
   composer: composerSection,
   voice: voiceSection,
+  voiceMicrophone: voiceMicrophoneSection,
+  voiceModels: voiceModelsSection,
+  voiceEngine: voiceEngineSection,
 } satisfies Record<string, SettingsSection>;

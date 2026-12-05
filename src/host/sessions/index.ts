@@ -178,6 +178,15 @@ function handlers(engine: SessionEngine): Handlers {
         values: v.stringMap(p.values, 'values'),
       });
     },
+    defaults: (raw) =>
+      engine.defaults({ providerId: v.id(v.record(raw).providerId, 'providerId') }),
+    setDefaults: (raw) => {
+      const p = v.record(raw);
+      return engine.setDefaults({
+        providerId: v.id(p.providerId, 'providerId'),
+        controls: v.stringMap(p.controls, 'controls'),
+      });
+    },
     threads: (raw) => {
       const p = v.record(raw);
       return engine.threads({
