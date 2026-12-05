@@ -1,0 +1,1242 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+@layer properties, theme, base, components, utilities;
+
+/*
+ * Shipping: the git action in a thread's header, its dialogs, the Changes
+ * panel with the diff viewer, and the pull request view.
+ *
+ * Everything sits on the surface of whatever holds it (the header, a dialog,
+ * the side panel) and paints no second surface, except a line that changed, a
+ * well of output and what floats over the diff.
+ */
+
+@layer components {
+  /* ── Shared pieces ────────────────────────────────────────────────────── */
+  .ship-grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .ship-block {
+    width: 100%;
+  }
+  .ship-plus {
+    color: var(--diff-add);
+  }
+  .ship-minus {
+    color: var(--diff-del);
+  }
+  .ship-counts {
+    display: inline-flex;
+    flex: none;
+    gap: var(--space-6);
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+  }
+  .ship-count,
+  .ship-totals {
+    flex: none;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ship-glyph {
+    flex: none;
+    width: var(--icon-sm);
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-semibold);
+    text-align: center;
+    color: var(--warn);
+    &[data-kind="add"] {
+      color: var(--diff-add);
+    }
+    &[data-kind="del"] {
+      color: var(--diff-del);
+    }
+    &[data-kind="move"] {
+      color: var(--busy);
+    }
+    &[data-kind="bad"] {
+      color: var(--bad);
+    }
+  }
+  .ship-sha {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    color: var(--text-3);
+  }
+  .ship-warnline,
+  .ship-badline {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    margin: 0;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > svg {
+      flex: none;
+      margin-top: var(--hair);
+    }
+  }
+  .ship-warnline {
+    color: var(--warn);
+  }
+  .ship-badline {
+    color: var(--bad);
+  }
+  .ship-loading {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-12);
+    padding: var(--space-16);
+  }
+
+  /* ── The git action, in the thread header ─────────────────────────────── */
+  .ship-head {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    -webkit-app-region: no-drag;
+  }
+  .ship-chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: default;
+    transition: background-color var(--dur-2) var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-chip:hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .ship-said {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    padding-inline: var(--space-4);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    & > svg {
+      color: var(--ok);
+    }
+  }
+  .ui-btn.ship-failed {
+    color: var(--bad);
+  }
+  .ship-quiet {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-6);
+    border-radius: var(--r-md);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: nowrap;
+    cursor: default;
+    &[data-tone="ok"] {
+      color: var(--ok);
+    }
+    &[data-tone="warn"] {
+      color: var(--warn);
+    }
+  }
+  .ui-btn.ship-run-label {
+    min-width: calc(var(--space-48) * 2);
+    justify-content: flex-start;
+    color: var(--text);
+    pointer-events: none;
+  }
+  .ship-run-in {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+  }
+
+  /* What failed, one click from the button. */
+  .ship-failure {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    width: min(calc(var(--popover-max-w) - var(--space-24)), 76vw);
+    & > p {
+      margin: 0;
+    }
+  }
+  .ship-failure-title {
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .ship-failure-todo {
+    color: var(--text-2);
+  }
+  .ship-failure-kept {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ship-output {
+    max-height: calc(var(--type-code-line) * 12);
+    margin: var(--space-2) 0 0;
+    padding: var(--space-8);
+    overflow: auto;
+    border-radius: var(--r-sm);
+    background: var(--fill-1);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .ship-failure-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    margin-top: var(--space-4);
+  }
+
+  /* ── Connect GitHub ───────────────────────────────────────────────────── */
+  .ship-account {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+  }
+  .ship-ok {
+    flex: none;
+    color: var(--ok);
+  }
+  .ship-sources {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ship-source {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    padding-block: var(--space-12);
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+    &:first-child {
+      padding-top: 0;
+    }
+    &:last-child {
+      padding-bottom: 0;
+    }
+    &[data-off] {
+      color: var(--text-3);
+    }
+  }
+  .ship-source-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .ship-source-why {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ship-token {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .ship-token-row {
+    display: flex;
+    gap: var(--space-8);
+  }
+  .ship-token-field {
+    flex: 1;
+    min-width: 0;
+  }
+  .ship-token-help {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & code {
+      color: var(--text-2);
+      font-family: var(--font-mono);
+    }
+    & a {
+      color: var(--link);
+      text-decoration: var(--link-decoration, underline);
+    }
+  }
+
+  /* ── Commit dialog ────────────────────────────────────────────────────── */
+  .ship-commit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    min-height: 0;
+  }
+  .ship-commit-branch {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    &[data-default] {
+      padding: var(--space-6) var(--space-8);
+      border-radius: var(--r-sm);
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+    & > svg {
+      flex: none;
+    }
+  }
+  .ship-commit-message,
+  .ship-commit-files {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-height: 0;
+  }
+  .ship-commit-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: var(--h-control-xs);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > label:first-child {
+      margin-inline-end: auto;
+    }
+  }
+  .ship-writing {
+    color: var(--text-3);
+  }
+  .ship-commit-text {
+    min-height: calc(var(--type-ui-line) * 5);
+  }
+  .ship-commit-list {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(var(--h-row) * 6.5);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .ship-commit-file {
+    width: 100%;
+    min-height: var(--h-row);
+    & > span:last-child {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: var(--space-8);
+      min-width: 0;
+    }
+  }
+
+  /* ── Changes panel ────────────────────────────────────────────────────── */
+  .ship-changes,
+  .ship-pr {
+    /* Code colors: mixes of the state tokens with the ink, so they follow any theme. */
+    --syn-comment: var(--text-3);
+    --syn-keyword: color-mix(in srgb, var(--busy) 72%, var(--text));
+    --syn-string: color-mix(in srgb, var(--ok) 78%, var(--text));
+    --syn-number: color-mix(in srgb, var(--warn) 82%, var(--text));
+    --syn-type: color-mix(in srgb, color-mix(in srgb, var(--busy), var(--bad)) 58%, var(--text));
+    --syn-meta: var(--text-2);
+  }
+  .ship-changes {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  /* One cell of the code font, measured: the rows are laid out from it. */
+  .ship-probe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    visibility: hidden;
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    white-space: pre;
+    pointer-events: none;
+  }
+  .ship-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    padding: var(--space-4) var(--space-8);
+    &:first-of-type {
+      padding-top: 0;
+    }
+  }
+  .ship-tools {
+    gap: var(--space-4);
+    & > .ship-counts,
+    & > .ship-totals {
+      margin-inline: var(--space-4);
+    }
+  }
+  .ship-bar-commit {
+    & > .ship-commit-subject {
+      flex: 1;
+    }
+  }
+  .ship-find-field {
+    flex: 1;
+    min-width: 0;
+  }
+  .ship-body {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    border-top: var(--hair) solid var(--line);
+  }
+
+  /* The file list: a tree beside the diff when there is room, in its place when not. */
+  .ship-files {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+    min-height: 0;
+    padding: var(--space-8) var(--space-6) 0;
+  }
+  .ship-changes[data-wide] .ship-files {
+    flex: none;
+    width: 248px;
+    border-right: var(--hair) solid var(--line);
+  }
+  .ship-files-filter {
+    flex: none;
+  }
+  .ship-files-none {
+    margin: 0;
+    padding: var(--space-8);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+  }
+  .ship-tree {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: var(--space-8);
+    overflow-y: auto;
+  }
+  .ship-tree-row {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: var(--h-row);
+    border-radius: var(--r-sm);
+    &[data-current] {
+      background: var(--fill-2);
+    }
+  }
+  .ship-tree-item {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    height: 100%;
+    padding-inline-end: var(--space-6);
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    cursor: default;
+    & > svg {
+      flex: none;
+      width: var(--icon-sm);
+      color: var(--text-3);
+    }
+  }
+  .ship-tree-row[data-current] .ship-tree-item {
+    color: var(--text);
+  }
+  .ship-tree-row[data-viewed] .ship-tree-name {
+    color: var(--text-3);
+  }
+  .ship-tree-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ship-tree-check {
+    margin-inline: var(--space-2) var(--space-6);
+    opacity: 0;
+  }
+  .ship-tree-row:is(:hover, :focus-within, [data-viewed]) .ship-tree-check {
+    opacity: 1;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-tree-row:not([data-current]):hover {
+      background: var(--fill-1);
+    }
+  }
+
+  /* Commits of the branch: pick one to see what it changed. */
+  .ship-commits {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0;
+    padding: var(--space-6);
+    overflow-y: auto;
+    list-style: none;
+  }
+  .ship-commit-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-6) var(--space-8);
+    border-radius: var(--r-md);
+    text-align: start;
+    cursor: default;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-commit-row:hover {
+      background: var(--fill-1);
+    }
+  }
+  .ship-commit-subject {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ship-commit-meta {
+    display: flex;
+    gap: var(--space-8);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
+  /* ── The diff: a window over rows of known height ─────────────────────── */
+  .ship-diff {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .ship-scroll {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overflow-anchor: none;
+    scrollbar-gutter: stable;
+    &:focus-visible {
+      outline: none;
+    }
+  }
+  .ship-rows {
+    --ship-sx: 0px;
+    position: relative;
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--ship-line-h);
+    font-variant-ligatures: none;
+    tab-size: 4;
+    contain: layout style;
+  }
+  .ship-row {
+    position: absolute;
+    inset-inline: 0;
+    display: flex;
+    contain: layout style;
+  }
+  .ship-line,
+  .ship-pair {
+    height: var(--ship-line-h);
+    color: var(--text);
+    white-space: pre;
+  }
+  .ship-half {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    & + & {
+      box-shadow: inset var(--hair) 0 0 var(--line);
+    }
+    &[data-kind="none"] {
+      background: var(--fill-1);
+    }
+  }
+  .ship-num {
+    flex: none;
+    width: var(--ship-num-w);
+    padding-inline: var(--space-8);
+    color: var(--text-4);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    user-select: none;
+    &[data-num] {
+      cursor: pointer;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-num[data-num]:hover {
+      color: var(--text);
+    }
+  }
+  .ship-sign {
+    flex: none;
+    width: 2ch;
+    color: var(--text-3);
+    text-align: center;
+    user-select: none;
+  }
+  .ship-code {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    user-select: text;
+  }
+  .ship-code-in {
+    display: inline-block;
+    padding-inline-end: var(--space-24);
+    translate: calc(-1 * var(--ship-sx)) 0;
+  }
+  :is(.ship-line, .ship-half)[data-kind="add"] {
+    background: var(--diff-add-bg);
+    & > .ship-sign {
+      color: var(--diff-add);
+    }
+    & .ship-word {
+      background: var(--diff-add-word);
+    }
+  }
+  :is(.ship-line, .ship-half)[data-kind="del"] {
+    background: var(--diff-del-bg);
+    & > .ship-sign {
+      color: var(--diff-del);
+    }
+    & .ship-word {
+      background: var(--diff-del-word);
+    }
+  }
+  .ship-word {
+    border-radius: var(--r-xs);
+  }
+  .ship-find {
+    border-radius: var(--r-xs);
+    background: var(--warn-soft);
+    box-shadow: 0 0 0 var(--hair) color-mix(in srgb, var(--warn) 40%, transparent);
+  }
+  .ship-find-on {
+    background: color-mix(in srgb, var(--warn) 46%, transparent);
+    box-shadow: 0 0 0 var(--hair) var(--warn);
+  }
+  /* Picked for a note: a bar at the edge and a wash over whatever the line is. */
+  :is(.ship-line, .ship-half)[data-sel] {
+    background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
+    box-shadow: inset 2px 0 0 var(--accent);
+    & > .ship-num {
+      color: var(--text-2);
+    }
+  }
+  .ship-scroll:focus-visible :is(.ship-line, .ship-pair)[data-cursor] {
+    outline: var(--hair) solid var(--line-strong);
+    outline-offset: calc(-1 * var(--hair));
+  }
+
+  /* A file's header: in the flow of the rows, and once more held at the top while its lines pass. */
+  .ship-file {
+    align-items: center;
+    gap: var(--space-6);
+    height: 36px;
+    padding-inline: var(--space-4) var(--space-6);
+    background: var(--bg-surface);
+    box-shadow:
+      inset 0 var(--hair) 0 var(--line),
+      inset 0 calc(-1 * var(--hair)) 0 var(--line);
+    font-family: var(--font-ui);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    &[data-stuck] {
+      position: absolute;
+      inset: 0 var(--scrollbar) auto 0;
+      z-index: 2;
+      display: flex;
+      box-shadow: inset 0 calc(-1 * var(--hair)) 0 var(--line);
+    }
+    &[data-collapsed]:not([data-stuck]) {
+      box-shadow: inset 0 var(--hair) 0 var(--line);
+    }
+  }
+  .ship-file-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    height: 100%;
+    padding-inline: var(--space-4);
+    color: var(--text);
+    text-align: start;
+    cursor: default;
+    & > svg {
+      flex: none;
+      color: var(--text-3);
+    }
+  }
+  .ship-file-path {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    font-weight: var(--weight-medium);
+  }
+  .ship-file-from {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ui-choice.ship-viewed {
+    flex: none;
+    gap: var(--space-6);
+    min-height: 0;
+    margin-inline: var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ship-hunk {
+    align-items: center;
+    gap: var(--space-8);
+    height: 28px;
+    padding-inline: var(--space-8) var(--space-6);
+    background: var(--fill-1);
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ship-expand {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-xs);
+    padding-inline: var(--space-6);
+    border-radius: var(--r-sm);
+    color: var(--text-3);
+    cursor: default;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-expand:hover {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+  }
+  .ship-hunk-rule {
+    flex: none;
+  }
+  .ship-hunk-section {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ship-notice {
+    align-items: center;
+    gap: var(--space-8);
+    height: 40px;
+    padding-inline: var(--space-12);
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
+  /* What floats over the lines: the offer to note a selection, and the note being written. */
+  .ui-btn.ship-note-offer {
+    position: absolute;
+    left: var(--space-8);
+    z-index: 3;
+    margin-top: var(--space-4);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-pop);
+    font-family: var(--font-ui);
+  }
+  .ship-note {
+    position: absolute;
+    inset-inline: var(--space-8);
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    max-width: 520px;
+    margin-top: var(--space-4);
+    padding: var(--space-8);
+    border-radius: var(--r-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-pop);
+    font-family: var(--font-ui);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: normal;
+  }
+  .ship-note-on {
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ship-note-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-6);
+  }
+
+  /* One bar moves every line sideways; lines never wrap. */
+  .ship-hbar {
+    flex: none;
+    height: calc(var(--scrollbar) + var(--space-4));
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-top: var(--hair) solid var(--line);
+    & > div {
+      height: var(--hair);
+    }
+  }
+
+  /* ── Pull request view ────────────────────────────────────────────────── */
+  .ship-pr {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .ship-pr-head {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: var(--space-4) var(--space-12) var(--space-12);
+  }
+  .ship-pr-title {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-8);
+    & > .ui-badge {
+      flex: none;
+      margin-top: calc((var(--type-title-line) - var(--h-chip)) / 2);
+    }
+    & > h2 {
+      min-width: 0;
+      margin: 0;
+      color: var(--text);
+      font-size: var(--type-title);
+      line-height: var(--type-title-line);
+      font-weight: var(--weight-semibold);
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+  }
+  .ship-pr-number {
+    color: var(--text-3);
+    font-weight: var(--weight-regular);
+  }
+  .ship-pr-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    color: var(--text-3);
+  }
+  .ship-pr-branches {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    & > svg {
+      flex: none;
+    }
+  }
+  .ship-branch {
+    min-width: 0;
+    max-width: 100%;
+    padding: var(--space-2) var(--space-6);
+    overflow: hidden;
+    border-radius: var(--r-xs);
+    background: var(--fill-1);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  a.ship-out {
+    text-decoration: none;
+  }
+  .ship-pr-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-20);
+    padding: 0 var(--space-12) var(--space-24);
+  }
+  /* The one thing that moves it forward. */
+  .ship-pr-next {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    padding: var(--space-12);
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .ship-pr-state {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    margin: 0;
+    color: var(--text-2);
+    &[data-tone="ok"] {
+      color: var(--ok);
+    }
+    & > svg {
+      flex: none;
+    }
+  }
+  .ship-pr-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .ship-pr-callout {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+    padding-bottom: var(--space-12);
+    border-bottom: var(--hair) solid var(--line);
+    & > p {
+      margin: 0;
+      color: var(--text-2);
+    }
+    & > .ui-btn {
+      margin-top: var(--space-6);
+    }
+  }
+  .ship-pr-callout > .ship-pr-callout-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .ship-pr-callout[data-tone="warn"] > .ship-pr-callout-title > svg {
+    color: var(--warn);
+  }
+  .ship-pr-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    & > h3 {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-8);
+      margin: 0;
+      color: var(--text);
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+      font-weight: var(--weight-semibold);
+    }
+  }
+  .ship-pr-count {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    font-weight: var(--weight-regular);
+  }
+  .ship-pr-none {
+    margin: 0;
+    color: var(--text-3);
+  }
+  .ship-checks {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ship-check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: var(--h-item);
+    color: var(--text-3);
+    & > :is(svg, .ui-spinner) {
+      flex: none;
+    }
+    &[data-state="failed"] > .ship-check-icon {
+      color: var(--bad);
+    }
+    &[data-state="passed"] > .ship-check-icon {
+      color: var(--ok);
+    }
+    &[data-state="running"] > .ui-spinner {
+      color: var(--busy);
+    }
+  }
+  .ship-check-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ship-check-state {
+    flex: none;
+    font-size: var(--type-meta);
+  }
+  .ship-talk {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ship-talk-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+    &[data-kind="thread"] {
+      padding-inline-start: var(--space-12);
+      box-shadow: inset 2px 0 0 var(--line-strong);
+    }
+  }
+  .ship-said-by {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    margin: 0;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ship-author {
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .ship-review {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    &[data-tone="ok"] {
+      color: var(--ok);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+  .ship-thread-where {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    margin: 0;
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > svg {
+      flex: none;
+      color: var(--text-3);
+    }
+  }
+  .ship-thread {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    & > li {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      min-width: 0;
+    }
+  }
+  .ship-pr-prose {
+    min-width: 0;
+    user-select: text;
+  }
+  .ship-talk-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-inline-start: calc(-1 * var(--space-8));
+  }
+  .ship-write {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+  }
+  .ship-write-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-6);
+  }
+
+  /* ── Settings ─────────────────────────────────────────────────────────── */
+  .ship-remembered {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+  }
+
+  /* ── The dev page ─────────────────────────────────────────────────────── */
+  .ship-dev {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .ship-dev-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--h-header);
+    padding-inline: var(--space-16) var(--space-8);
+    border-bottom: var(--hair) solid var(--line);
+    & > h1 {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      overflow: hidden;
+      font-size: var(--type-ui);
+      font-weight: var(--weight-medium);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  .ship-dev-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-height: 0;
+    padding: var(--space-16);
+    overflow-y: auto;
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    & h2 {
+      margin: 0;
+      color: var(--text-3);
+      font-size: var(--type-meta);
+      font-weight: var(--weight-medium);
+    }
+    & ul {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-6);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    & pre {
+      margin: 0;
+      padding: var(--space-8);
+      overflow: auto;
+      border-radius: var(--r-sm);
+      background: var(--fill-1);
+      font-family: var(--font-mono);
+      font-size: var(--type-code);
+      line-height: var(--type-code-line);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+  }
+  .ship-dev-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .ship-dev-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+}
