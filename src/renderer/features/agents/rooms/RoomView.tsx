@@ -80,14 +80,14 @@ function Quote({
   readonly message: RoomMessage | undefined;
   readonly state: AgentsState;
 }) {
-  const s = useStrings(chiefStrings);
   if (message === undefined) return null;
+  // What the person said needs no name: a quote without one is theirs.
   const name =
-    message.agentId === null ? s.you : (agentOf(state, message.agentId)?.name ?? message.name);
+    message.agentId === null ? null : (agentOf(state, message.agentId)?.name ?? message.name);
   return (
     <span className="rm-quote">
       <Icon name="reply" size={12} />
-      <span className="rm-quote-name">{name}</span>
+      {name !== null && <span className="rm-quote-name">{name}</span>}
       <span className="rm-quote-text">{plainLine(message.text).slice(0, 160)}</span>
     </span>
   );
@@ -380,9 +380,7 @@ export function RoomView({ room }: { readonly room: Room }) {
   const replyName =
     replyTo === null
       ? ''
-      : replyTo.agentId === null
-        ? s.you
-        : (agentOf(state, replyTo.agentId)?.name ?? replyTo.name ?? s.someone);
+      : (agentOf(state, replyTo.agentId ?? '')?.name ?? replyTo.name ?? s.someone);
   const empty = talk?.phase === 'ready' && talk.messages.length === 0;
 
   return (

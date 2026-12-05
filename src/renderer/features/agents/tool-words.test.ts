@@ -125,8 +125,10 @@ describe('a step in plain words', () => {
     expect(actionWords('complot-browser.ask_person', s)).toBe('Asked you to take over');
     expect(actionWords('ask_person', s)).toBe('Asked you to take over');
     expect(actionWords('complot-routines.create_routine', s)).toBe('Created a routine');
-    expect(actionWords('complot-person.ask', es)).toBe('Te preguntó');
-    expect(actionWords('some_other_tool', s)).toBe('some_other_tool');
+    expect(actionWords('complot-person.ask', es)).toBe('Preguntó');
+    // Another tool's action is named as a step row names it, not by its identifier.
+    expect(actionWords('some_other_tool', s)).toBe('Some other tool');
+    expect(actionWords('mcp__files__read_text', s)).toBe('Files: read text');
   });
 
   it('never shows what was typed into a page', () => {

@@ -99,7 +99,7 @@
     flex: 1 10 0;
     min-width: 0;
     overflow: hidden;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     text-overflow: ellipsis;
@@ -320,7 +320,7 @@
     place-items: center;
     width: 28px;
     height: 28px;
-    color: var(--text-3);
+    color: var(--text-2);
   }
 
   /* ── First run: the chief greets ──────────────────────────────────────── */
@@ -338,7 +338,7 @@
   }
   .ch-meet-or {
     margin: var(--space-32) 0 calc(-1 * var(--space-12));
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
   }
@@ -450,7 +450,7 @@
     gap: var(--space-6);
     min-width: 0;
     padding-inline: var(--space-4);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
   }
@@ -582,7 +582,7 @@
   }
   .rm-rule {
     margin-inline-start: var(--space-6);
-    color: var(--text-3);
+    color: var(--text-2);
     font-weight: var(--weight-regular);
   }
   .rm-members {
@@ -666,7 +666,7 @@
     max-width: var(--ab-max);
     min-width: 0;
     padding: 0 var(--space-12) var(--space-2);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
     white-space: nowrap;

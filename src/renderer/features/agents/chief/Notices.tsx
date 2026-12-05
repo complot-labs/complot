@@ -22,6 +22,7 @@ import { agentsStrings } from '../strings';
 import { openAt, teamStore, useTeam } from '../team';
 import { plainLine } from '../text';
 import { JumpRow } from './JumpRow';
+import { refusalWords } from './refusal';
 import { chiefStrings } from './strings';
 
 type NoticeItem = Extract<Item, { kind: 'notice' }>;
@@ -71,6 +72,8 @@ export function DelegationLine({
   readonly fallback: ReactNode;
 }) {
   const s = useStrings(chiefStrings);
+  const a = useStrings(agentsStrings);
+  const language = useLanguage();
   const { agent } = useRoom();
   const state = useAgents();
   const team = useTeam();
@@ -81,6 +84,12 @@ export function DelegationLine({
   const other = agentOf(state, assigned ? delegation.toAgentId : delegation.fromAgentId);
   const name = other?.name ?? s.someone;
   const specialist = agentOf(state, delegation.toAgentId);
+  const refusal =
+    delegation.state === 'refused'
+      ? refusalWords(delegation, specialist?.name ?? s.someone, s, (at) =>
+          whenWords(at, Date.now(), language, a),
+        )
+      : null;
   const openStart = (): void =>
     assigned
       ? openAt(delegation.toAgentId, delegation.toThreadId, delegation.toItemId)
@@ -127,10 +136,16 @@ export function DelegationLine({
           <span>{s.delegationReplied(specialist?.name ?? s.someone)}</span>
         </button>
       )}
-      {(delegation.state === 'failed' || delegation.state === 'refused') && (
+      {delegation.state === 'failed' && (
         <span className="ch-deleg-problem" title={delegation.error ?? undefined}>
-          {delegation.state === 'failed' ? s.delegationFailed : s.delegationRefused}
+          {s.delegationFailed}
           {delegation.error !== null && ` · ${plainLine(delegation.error)}`}
+        </span>
+      )}
+      {delegation.state === 'refused' && (
+        <span className="ch-deleg-problem">
+          {s.delegationRefused}
+          {refusal !== null && ` · ${refusal}`}
         </span>
       )}
     </div>

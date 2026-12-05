@@ -188,10 +188,7 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
   const woke = delegation === null ? wokeIn(row.item.text) : null;
   const task = delegation !== null && delegation.toAgentId === agent.id;
   const answer = delegation !== null && !task && delegation.state === 'replied';
-  const problem =
-    delegation !== null &&
-    !task &&
-    (delegation.state === 'failed' || delegation.state === 'refused');
+  const problem = delegation !== null && !task && delegation.state === 'failed';
   // The event above already says a short task whole: the bubble would only repeat it.
   if (task && fitsTheEvent(delegation.task)) return null;
   return (

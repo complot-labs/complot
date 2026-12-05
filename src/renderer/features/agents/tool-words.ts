@@ -9,6 +9,7 @@
  * its tool gave it.
  */
 import { appServerName } from '../../../shared/tools';
+import { actionName } from '../../../shared/wording';
 import type { AgentsStrings } from './strings';
 
 export interface OwnCall {
@@ -278,11 +279,11 @@ export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
 /**
  * A tool as a list of what was done names it: its words without the mark that
  * leads to a target, since a list keeps the target in a column of its own. A
- * tool that is not the app's keeps the name its coding tool gave it.
+ * tool that is not the app's is named as a step row names it: never as an identifier.
  */
 export function actionWords(tool: string, s: AgentsStrings): string {
   const own = ownCall(tool) ?? bareCall(tool);
-  if (own === null) return tool;
+  if (own === null) return actionName(tool);
   const name = didWords(own, {}, s).name.trim();
   return name.endsWith('·') || name.endsWith(':') ? name.slice(0, -1).trimEnd() : name;
 }

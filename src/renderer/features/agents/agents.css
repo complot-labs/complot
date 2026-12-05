@@ -424,9 +424,10 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     text-wrap: pretty;
-    &[data-tone="bad"] {
-      background: var(--bad-soft);
-      color: var(--bad);
+    /* A value that removes the limits: the same warning, outlined. Red stays for what is lost. */
+    &[data-tone="strong"] {
+      box-shadow: inset 0 0 0 var(--hair) var(--warn);
+      font-weight: var(--weight-medium);
     }
   }
 
