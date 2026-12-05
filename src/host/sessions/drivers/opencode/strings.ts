@@ -8,11 +8,11 @@ import { defineStrings, type Language } from '../../../../shared/i18n.ts';
 
 export const openCodeStrings = defineStrings({
   en: {
-    notInstalled: 'OpenCode is not installed. Install it, then refresh.',
+    notInstalled: 'OpenCode is not installed. Install it, then check again.',
     overrideMissing: (path: string) =>
-      `No OpenCode executable at ${path}. Fix the path in settings, then refresh.`,
+      `No OpenCode executable at ${path}. Fix the path in Settings, then check again.`,
     signedOut:
-      'OpenCode has no model it can use. Run opencode auth login in a terminal, then refresh.',
+      'OpenCode has no model it can use. Run opencode auth login in a terminal, then check again.',
     probeFailed: (detail: string) => `OpenCode did not answer: ${detail}`,
     questions: 'OpenCode asks for approvals over its agent protocol, but not open questions',
     steer: 'OpenCode takes a new message only between turns over its agent protocol',
@@ -31,11 +31,11 @@ export const openCodeStrings = defineStrings({
     variant: 'Variant',
   },
   es: {
-    notInstalled: 'OpenCode no está instalado. Instálalo y actualiza.',
+    notInstalled: 'OpenCode no está instalado. Instalarlo y volver a verificar.',
     overrideMissing: (path: string) =>
-      `No hay un ejecutable de OpenCode en ${path}. Corrige la ruta en la configuración y actualiza.`,
+      `No hay un ejecutable de OpenCode en ${path}. Corregir la ruta en Configuración y volver a verificar.`,
     signedOut:
-      'OpenCode no tiene ningún modelo que pueda usar. Ejecuta opencode auth login en una terminal y actualiza.',
+      'OpenCode no tiene ningún modelo que pueda usar. Ejecutar opencode auth login en una terminal y volver a verificar.',
     probeFailed: (detail: string) => `OpenCode no respondió: ${detail}`,
     questions:
       'OpenCode pide aprobaciones por su protocolo de agentes, pero no hace preguntas abiertas',
@@ -44,7 +44,7 @@ export const openCodeStrings = defineStrings({
     instructions:
       'OpenCode toma instrucciones extra solo de sus propios archivos de reglas, no por sesión en su protocolo de agentes',
     sandbox:
-      'OpenCode no tiene sandbox en Windows: los comandos que ejecuta llegan a todo lo que llega tu cuenta',
+      'OpenCode no tiene sandbox en Windows: los comandos que ejecuta llegan a todo lo que alcanza esta cuenta de Windows',
     permissions: 'Permisos',
     askFirst: 'Preguntar antes',
     askFirstHint: 'Pregunta antes de editar, ejecutar comandos o salir del proyecto',

@@ -291,15 +291,15 @@ export function userInput(id: string, params: UserInputParams): MappedRequest {
   };
 }
 
-function fieldQuestion(name: string, field: ElicitationField): Question {
+function fieldQuestion(name: string, field: ElicitationField, strings: CodexStrings): Question {
   const prompt = field.title ?? field.description ?? name;
   if (field.type === 'boolean') {
     return {
       id: name,
       prompt,
       options: [
-        { id: 'true', label: 'true', hint: null },
-        { id: 'false', label: 'false', hint: null },
+        { id: 'true', label: strings.yes, hint: null },
+        { id: 'false', label: strings.no, hint: null },
       ],
       multiple: false,
       allowText: false,
@@ -370,7 +370,7 @@ export function elicitation(
   const fields = Object.entries(params.requestedSchema?.properties ?? {}).filter(
     (entry): entry is [string, ElicitationField] => entry[1] !== undefined,
   );
-  const questions = fields.map(([name, field]) => fieldQuestion(name, field));
+  const questions = fields.map(([name, field]) => fieldQuestion(name, field, strings));
   return {
     request: base(id, 'question', title, null, choices, questions),
     reply(answer) {

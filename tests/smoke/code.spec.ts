@@ -185,7 +185,9 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     await expect(page.getByText(/Line 2 of a long answer/)).toBeVisible({ timeout: 30_000 });
     await expect(sidebar(page).locator('section', { hasText: 'Working' })).toBeVisible();
     await page.keyboard.press('Control+.');
-    await expect(page.getByText('Interrupted')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Stopped', { exact: true }).first()).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.getByText(/Line 40 of a long answer/)).toHaveCount(0);
     await expect(sidebar(page).locator('section', { hasText: 'Working' })).toHaveCount(0);
 
@@ -214,7 +216,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     await expect(page.locator('.code-branch')).toContainText(branch);
     await expect(page.getByText('Please approve the status check')).toBeVisible();
     await expect(page.getByText('That is all.')).toBeVisible();
-    await expect(page.getByText('Interrupted')).toBeVisible();
+    await expect(page.getByText('Stopped', { exact: true }).first()).toBeVisible();
     await expect(editor(page)).toContainText('half a thought');
     await expect(sidebar(page).getByText('Needs you')).toHaveCount(0);
     await expect(sidebar(page).getByText('Working')).toHaveCount(0);

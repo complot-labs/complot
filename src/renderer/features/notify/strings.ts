@@ -36,8 +36,8 @@ export const notifyStrings = defineStrings({
     open: 'Abrir',
     section: 'Notificaciones',
     kinds: 'Cuándo',
-    needsYou: 'Algo te espera',
-    needsYouTip: 'Una solicitud, una pregunta o una revisión espera tu respuesta',
+    needsYou: 'Algo requiere atención',
+    needsYouTip: 'Una solicitud, una pregunta o una revisión espera respuesta',
     done: 'Trabajo terminado',
     doneTip: 'Un hilo o un agente terminó mientras estabas en otra cosa',
     failed: 'Algo falló',
@@ -50,16 +50,17 @@ export const notifyStrings = defineStrings({
     inApp: 'En la app',
     desktop: 'Escritorio',
     rulesTip:
-      'Nunca se avisa de lo que estás mirando. Las notificaciones de escritorio aparecen solo cuando Complot no está delante.',
+      'Nunca se avisa de lo que está a la vista. Las notificaciones de escritorio aparecen solo cuando Complot no está delante.',
     soundsAndBadge: 'Sonidos y distintivo',
     sounds: 'Sonidos',
-    soundsTip: 'Dos sonidos breves: uno cuando el trabajo termina y otro cuando algo te espera',
+    soundsTip:
+      'Dos sonidos breves: uno cuando el trabajo termina y otro cuando algo requiere atención',
     volume: 'Volumen',
     play: 'Reproducir',
     soundFinished: 'Terminado',
-    soundNeedsYou: 'Te espera',
+    soundNeedsYou: 'Requiere atención',
     taskbar: 'Distintivo en la barra de tareas',
     taskbarTip:
-      'Cuántas cosas te esperan, en el botón de la barra de tareas, y un destello cuando algo empieza a esperar',
+      'Cuántas cosas requieren atención, en el botón de la barra de tareas, y un destello cuando algo empieza a esperar',
   },
 });

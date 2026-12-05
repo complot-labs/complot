@@ -134,7 +134,7 @@
     justify-content: center;
     gap: var(--space-8);
     height: var(--h-control);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     overflow-anchor: none;
@@ -322,7 +322,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-6);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
   }
@@ -391,7 +391,7 @@
       }
     }
     & th {
-      color: var(--text-3);
+      color: var(--text-2);
       font-weight: var(--weight-regular);
       white-space: nowrap;
     }
@@ -481,7 +481,7 @@
     align-items: center;
     height: var(--h-control);
     padding-inline: var(--space-12);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     font-variant-numeric: tabular-nums;
@@ -602,7 +602,7 @@
   .th-user-more {
     display: block;
     margin-top: var(--space-4);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     user-select: none;
@@ -736,7 +736,7 @@
     width: 100%;
     min-width: 0;
     min-height: var(--th-row-h);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     text-align: start;
@@ -746,7 +746,7 @@
     border-radius: var(--r-xs);
     transition: color var(--dur-2) var(--ease-out);
     &[data-panel-open] {
-      color: var(--text-2);
+      color: var(--text);
     }
     &[data-tone="bad"] .th-row-result {
       color: var(--bad);
@@ -890,7 +890,7 @@
     align-items: baseline;
     gap: var(--space-2) var(--space-8);
     min-width: 0;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     overflow-wrap: anywhere;
@@ -986,7 +986,7 @@
     align-items: center;
     gap: var(--space-8);
     margin-bottom: var(--space-2);
-    color: var(--text-3);
+    color: var(--text-2);
     font-family: var(--font-ui);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
@@ -1002,7 +1002,7 @@
   .th-well-label {
     display: block;
     margin-bottom: var(--space-2);
-    color: var(--text-3);
+    color: var(--text-2);
     font-family: var(--font-ui);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
@@ -1140,7 +1140,7 @@
     gap: var(--space-6);
     min-width: 0;
     padding-block: calc((var(--th-row-h) - var(--type-ui-line)) / 2);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     white-space: normal;
@@ -1306,7 +1306,7 @@
     gap: 0 var(--space-8);
     min-width: 0;
     & > span:last-child:not(:first-child) {
-      color: var(--text-3);
+      color: var(--text-2);
     }
   }
   .th-request-field {
@@ -1328,7 +1328,7 @@
     min-width: 0;
     min-height: var(--th-row-h);
     padding-block: calc((var(--th-row-h) - var(--type-ui-line)) / 2);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     & > .th-row-lead {
@@ -1348,7 +1348,7 @@
     text-wrap: pretty;
     user-select: text;
     & > span[data-quiet] {
-      color: var(--text-3);
+      color: var(--text-2);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -1385,7 +1385,7 @@
     align-items: center;
     gap: var(--space-12);
     min-height: var(--th-row-h);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     &::before,
@@ -1505,8 +1505,9 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
     line-height: var(--type-meta-line);
     user-select: none;
   }
@@ -1701,7 +1702,7 @@
     height: var(--h-control);
     padding-inline: var(--space-12);
     border-radius: var(--r-md);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     text-align: start;

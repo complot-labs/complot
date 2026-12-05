@@ -489,3 +489,37 @@ export function planWindowName(window: {
   const scope = rest.length === 0 ? null : asWords(rest.join(isIdentifier(source) ? '_' : ' '));
   return { span, scope: span === null ? null : scope, plain: asWords(source) };
 }
+
+/**
+ * A line that something else follows on the same row ("… · Resets 4:10 pm"): one sentence loses
+ * its final period, two or more keep theirs. The text is a tool's own message, so nothing else
+ * in it changes.
+ */
+export function withoutFinalPeriod(text: string): string {
+  const line = text.trimEnd();
+  if (!line.endsWith('.') || line.endsWith('..')) return line;
+  const body = line.slice(0, -1);
+  const sentences = body.split(' ').filter((word) => {
+    const last = word.at(-1);
+    return last === '.' || last === '?' || last === '!';
+  });
+  return sentences.length > 0 ? line : body;
+}
+
+/**
+ * The name of an action as a step row draws it. A tool's own names stay as it writes them
+ * ("Read", "WebFetch"); an id becomes words (`browser_open` → "Browser open"), and an action of a
+ * tool server names the server first (`mcp__files__read_text` → "Files: read text").
+ */
+export function actionName(name: string): string {
+  const trimmed = name.trim();
+  const parts = trimmed.split('__');
+  if (parts.length >= 3 && parts[0] === 'mcp') {
+    const server = humanize(parts[1] ?? '');
+    const action = humanize(parts.slice(2).join('_'));
+    if (server !== '' && action !== '') {
+      return `${server}: ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+    }
+  }
+  return asWords(trimmed);
+}

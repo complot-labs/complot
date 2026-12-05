@@ -79,10 +79,7 @@ export function noteOf(control: SessionControl, scope: ControlScope): AppliesNot
   return appliesNote(control, { busy: scope.busy, started: scope.started });
 }
 
-const menuTone = (option: ControlOption): 'warn' | 'danger' | undefined => {
-  const tone = riskTone(option.risk);
-  return tone === 'bad' ? 'danger' : tone;
-};
+const menuTone = (option: ControlOption): 'warn' | undefined => riskTone(option.risk);
 
 /** A control's values as the rows of a menu, each in the tool's own words. */
 export function OptionRows({

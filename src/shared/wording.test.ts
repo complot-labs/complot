@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ControlOption, SessionControl } from './sessions';
 import {
+  actionName,
   asWords,
   effortLabel,
   humanize,
@@ -12,6 +13,7 @@ import {
   presentControls,
   sentenceCase,
   toolWords,
+  withoutFinalPeriod,
 } from './wording';
 
 describe('identifiers', () => {
@@ -306,5 +308,29 @@ describe('plan windows', () => {
   it('still reads as words when nothing says how long it lasts', () => {
     expect(name('overage_pool')).toEqual({ span: null, scope: null, plain: 'Overage pool' });
     expect(name('x', 'Spend cap')).toEqual({ span: null, scope: null, plain: 'Spend cap' });
+  });
+});
+
+describe('a line that something follows', () => {
+  it('loses the final period of one sentence and keeps those of two', () => {
+    expect(withoutFinalPeriod('The usage limit was reached.')).toBe('The usage limit was reached');
+    expect(withoutFinalPeriod('The limit was reached. Try later.')).toBe(
+      'The limit was reached. Try later.',
+    );
+    expect(withoutFinalPeriod('Wait…')).toBe('Wait…');
+    expect(withoutFinalPeriod('Working...')).toBe('Working...');
+    expect(withoutFinalPeriod('No period')).toBe('No period');
+  });
+});
+
+describe('the name of an action in a step row', () => {
+  it('keeps a tool’s own names and turns ids into words', () => {
+    expect(actionName('Read')).toBe('Read');
+    expect(actionName('WebFetch')).toBe('WebFetch');
+    expect(actionName('browser_open')).toBe('Browser open');
+    expect(actionName('apply-patch')).toBe('Apply patch');
+    expect(actionName('shell')).toBe('Shell');
+    expect(actionName('mcp__files__read_text')).toBe('Files: read text');
+    expect(actionName('mcp__dev-browser__open')).toBe('Dev browser: open');
   });
 });

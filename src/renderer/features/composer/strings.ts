@@ -47,7 +47,7 @@ export const composerStrings = defineStrings({
     confirmBody: (tool: string) =>
       `${tool} will be able to run any command, change or delete any file and use the network without asking you first`,
     confirmAction: (value: string) => `Use “${value}”`,
-    noApprovals: (tool: string, reason: string) => `${tool} cannot ask before it acts. ${reason}`,
+    noApprovals: (tool: string, reason: string) => `${tool} cannot ask before it acts · ${reason}`,
 
     noTool: 'No coding tool is set up',
     notInstalled: (tool: string) => `${tool} is not installed`,
@@ -70,18 +70,18 @@ export const composerStrings = defineStrings({
 
     dropHere: 'Drop to attach',
     noImages: (tool: string) => `${tool} cannot take images`,
-    noImagesBecause: (tool: string, reason: string) => `${tool} cannot take images. ${reason}`,
+    noImagesBecause: (tool: string, reason: string) => `${tool} cannot take images · ${reason}`,
     tooLarge: (name: string, megabytes: string) =>
       `“${name}” is larger than ${megabytes} MB, the most an image can be`,
     tooMany: (max: number) => `A message holds up to ${max} attachments`,
     noPath: (name: string) => `“${name}” is not a file on this computer`,
     pasteTooLong: (count: string, max: string) =>
-      `That paste has ${count} characters. A message holds ${max}`,
+      `That paste has ${count} characters; a message holds ${max}`,
     messageTooLong: (count: string, max: string) =>
-      `This message has ${count} characters. It can hold ${max}`,
-    imageFailed: (name: string, reason: string) => `“${name}” could not be attached. ${reason}`,
-    sendFailed: (reason: string) => `The message was not sent. ${reason}`,
-    stopFailed: (reason: string) => `The turn could not be stopped. ${reason}`,
+      `This message has ${count} characters; it can hold ${max}`,
+    imageFailed: (name: string, reason: string) => `“${name}” could not be attached · ${reason}`,
+    sendFailed: (reason: string) => `The message was not sent · ${reason}`,
+    stopFailed: (reason: string) => `The turn could not be stopped · ${reason}`,
 
     project: 'Project',
     chooseProject: 'Choose a project',
@@ -95,7 +95,7 @@ export const composerStrings = defineStrings({
     filterBranches: 'Filter branches',
     noProjects: 'No projects yet',
     noBranches: 'No branches',
-    listFailed: (reason: string) => `The list could not be read. ${reason}`,
+    listFailed: (reason: string) => `The list could not be read · ${reason}`,
 
     settingsSection: 'Composer',
     sendKey: 'Send with',
@@ -103,7 +103,7 @@ export const composerStrings = defineStrings({
     sendKeyShiftEnter: 'Shift+Enter',
   },
   es: {
-    placeholder: 'Pregunta lo que quieras',
+    placeholder: 'Preguntar cualquier cosa',
     message: 'Mensaje',
 
     add: 'Agregar',
@@ -137,10 +137,10 @@ export const composerStrings = defineStrings({
 
     confirmTitle: (noun: string, value: string) => `${noun}: ¿usar «${value}»?`,
     confirmBody: (tool: string) =>
-      `${tool} podrá ejecutar cualquier comando, cambiar o eliminar cualquier archivo y usar la red sin preguntarte antes`,
+      `${tool} podrá ejecutar cualquier comando, cambiar o eliminar cualquier archivo y usar la red sin preguntar antes`,
     confirmAction: (value: string) => `Usar «${value}»`,
     noApprovals: (tool: string, reason: string) =>
-      `${tool} no puede preguntar antes de actuar. ${reason}`,
+      `${tool} no puede preguntar antes de actuar · ${reason}`,
 
     noTool: 'No hay ninguna herramienta de código configurada',
     notInstalled: (tool: string) => `${tool} no está instalado`,
@@ -161,34 +161,34 @@ export const composerStrings = defineStrings({
     expand: 'Expandir',
     removeChip: (name: string) => `Quitar ${name}`,
 
-    dropHere: 'Suelta para adjuntar',
+    dropHere: 'Soltar para adjuntar',
     noImages: (tool: string) => `${tool} no admite imágenes`,
-    noImagesBecause: (tool: string, reason: string) => `${tool} no admite imágenes. ${reason}`,
+    noImagesBecause: (tool: string, reason: string) => `${tool} no admite imágenes · ${reason}`,
     tooLarge: (name: string, megabytes: string) =>
       `«${name}» supera los ${megabytes} MB, el máximo para una imagen`,
     tooMany: (max: number) => `Un mensaje admite hasta ${max} adjuntos`,
     noPath: (name: string) => `«${name}» no es un archivo de este equipo`,
     pasteTooLong: (count: string, max: string) =>
-      `Ese texto tiene ${count} caracteres. Un mensaje admite ${max}`,
+      `Ese texto tiene ${count} caracteres; un mensaje admite ${max}`,
     messageTooLong: (count: string, max: string) =>
-      `Este mensaje tiene ${count} caracteres. Admite ${max}`,
-    imageFailed: (name: string, reason: string) => `No se pudo adjuntar «${name}». ${reason}`,
-    sendFailed: (reason: string) => `El mensaje no se envió. ${reason}`,
-    stopFailed: (reason: string) => `No se pudo detener el turno. ${reason}`,
+      `Este mensaje tiene ${count} caracteres; admite ${max}`,
+    imageFailed: (name: string, reason: string) => `No se pudo adjuntar «${name}» · ${reason}`,
+    sendFailed: (reason: string) => `El mensaje no se envió · ${reason}`,
+    stopFailed: (reason: string) => `No se pudo detener el turno · ${reason}`,
 
     project: 'Proyecto',
-    chooseProject: 'Elige un proyecto',
+    chooseProject: 'Elegir un proyecto',
     addFolder: 'Agregar una carpeta',
     filterProjects: 'Filtrar proyectos',
     workspace: 'Espacio de trabajo',
     workspaceRoot: 'Carpeta del proyecto',
     workspaceWorktree: 'Nuevo worktree',
     baseBranch: 'Rama base',
-    chooseBranch: 'Elige una rama',
+    chooseBranch: 'Elegir una rama',
     filterBranches: 'Filtrar ramas',
     noProjects: 'Todavía no hay proyectos',
     noBranches: 'No hay ramas',
-    listFailed: (reason: string) => `No se pudo leer la lista. ${reason}`,
+    listFailed: (reason: string) => `No se pudo leer la lista · ${reason}`,
 
     settingsSection: 'Editor de mensajes',
     sendKey: 'Enviar con',

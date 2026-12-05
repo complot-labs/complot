@@ -8,12 +8,12 @@ import { defineStrings, type Language } from '../../../../shared/i18n.ts';
 
 export const codexStrings = defineStrings({
   en: {
-    notInstalled: 'Codex is not installed. Install it with npm, then refresh.',
+    notInstalled: 'Codex is not installed. Install it with npm, then check again.',
     overrideMissing: (path: string) =>
-      `No Codex executable at ${path}. Fix the path in settings, then refresh.`,
-    signedOut: 'Codex is not signed in. Run codex login in a terminal, then refresh.',
+      `No Codex executable at ${path}. Fix the path in Settings, then check again.`,
+    signedOut: 'Codex is not signed in. Run codex login in a terminal, then check again.',
     unsupported: (version: string, method: string) =>
-      `This Codex (${version}) has no ${method}. Update Codex, then refresh.`,
+      `This Codex (${version}) has no ${method}. Update Codex, then check again.`,
     startFailed: (detail: string) => `Codex could not start: ${detail}`,
     missingMethod: (method: string) => `This Codex version has no ${method}`,
     limitsNeedPlan: 'Codex reports plan usage only when signed in with ChatGPT',
@@ -44,6 +44,8 @@ export const codexStrings = defineStrings({
     decline: 'Deny',
     cancel: 'Deny and stop',
     dismiss: 'Cancel',
+    yes: 'Yes',
+    no: 'No',
     grantTurn: 'Allow for this turn',
     grantSession: 'Allow for this session',
     networkAccess: 'Network access',
@@ -51,18 +53,19 @@ export const codexStrings = defineStrings({
     writeAccess: (paths: string) => `Write ${paths}`,
   },
   es: {
-    notInstalled: 'Codex no está instalado. Instálalo con npm y actualiza.',
+    notInstalled: 'Codex no está instalado. Instalarlo con npm y volver a verificar.',
     overrideMissing: (path: string) =>
-      `No hay un ejecutable de Codex en ${path}. Corrige la ruta en la configuración y actualiza.`,
-    signedOut: 'Codex no tiene sesión iniciada. Ejecuta codex login en una terminal y actualiza.',
+      `No hay un ejecutable de Codex en ${path}. Corregir la ruta en Configuración y volver a verificar.`,
+    signedOut:
+      'Codex no tiene sesión iniciada. Ejecutar codex login en una terminal y volver a verificar.',
     unsupported: (version: string, method: string) =>
-      `Este Codex (${version}) no tiene ${method}. Actualiza Codex y vuelve a intentarlo.`,
+      `Este Codex (${version}) no tiene ${method}. Actualizar Codex y volver a verificar.`,
     startFailed: (detail: string) => `Codex no pudo arrancar: ${detail}`,
     missingMethod: (method: string) => `Esta versión de Codex no tiene ${method}`,
     limitsNeedPlan: 'Codex informa del uso del plan solo con la sesión iniciada en ChatGPT',
     exited: (detail: string) => `Codex se detuvo de forma inesperada (${detail})`,
-    noFolder: (path: string) => `La carpeta ${path} no existe. Elige una carpeta que exista.`,
-    turnRunning: 'Ya hay un turno en curso. Redirígelo o espera a que termine.',
+    noFolder: (path: string) => `La carpeta ${path} no existe. Elegir una carpeta que exista.`,
+    turnRunning: 'Ya hay un turno en curso. Redirigirlo o esperar a que termine.',
     noTurn: 'No hay ningún turno en curso',
     noImages: (model: string) => `${model} no acepta imágenes`,
     unknownOption: (control: string, value: string) => `${value} no es una opción de ${control}`,
@@ -86,6 +89,8 @@ export const codexStrings = defineStrings({
     decline: 'Denegar',
     cancel: 'Denegar y detener',
     dismiss: 'Cancelar',
+    yes: 'Sí',
+    no: 'No',
     grantTurn: 'Permitir en este turno',
     grantSession: 'Permitir en esta sesión',
     networkAccess: 'Acceso a la red',

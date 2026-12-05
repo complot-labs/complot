@@ -49,7 +49,7 @@ export const uiStrings = defineStrings({
     reset: 'Restablecer',
     resetTo: (value: string) => `Restablecer a ${value}`,
     paletteLabel: 'Paleta de comandos',
-    palettePlaceholder: 'Escribe un comando',
+    palettePlaceholder: 'Escribir un comando',
     paletteEmpty: 'Ningún comando coincide',
     paletteNoCommands: 'Todavía no hay comandos',
     paletteRecent: 'Recientes',

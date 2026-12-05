@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { TurnSummary } from '../../../shared/sessions';
-import { modelLabel } from '../../../shared/wording';
+import { modelLabel, withoutFinalPeriod } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { CopyButton } from '../../ui/CopyButton';
 import { Icon } from '../../ui/Icon';
@@ -61,7 +61,7 @@ export const TurnFooter = memo(function TurnFooter({
     ),
     stopped && why !== '' && (
       <span key="reason" data-reason="">
-        {why}
+        {withoutFinalPeriod(why)}
       </span>
     ),
     summary.durationMs >= 1000 && <span key="time">{formatDuration(summary.durationMs)}</span>,

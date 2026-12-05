@@ -94,13 +94,13 @@ describe('controls from a tool', () => {
     expect(optionOf(mode, 'default')?.label).toBe('Ask before edits');
   });
 
-  it('color elevated values as a warning and unrestricted ones as a failure', () => {
+  it('gives the warning tone only to a value that stops asking', () => {
     expect(riskTone('none')).toBeUndefined();
-    expect(riskTone('elevated')).toBe('warn');
-    expect(riskTone('unrestricted')).toBe('bad');
+    expect(riskTone('elevated')).toBeUndefined();
+    expect(riskTone('unrestricted')).toBe('warn');
     expect(controlTone(approval)).toBeUndefined();
-    expect(controlTone({ ...approval, value: 'on-request' })).toBe('warn');
-    expect(controlTone({ ...sandbox, value: 'danger-full-access' })).toBe('bad');
+    expect(controlTone({ ...approval, value: 'on-request' })).toBeUndefined();
+    expect(controlTone({ ...sandbox, value: 'danger-full-access' })).toBe('warn');
   });
 
   it('keep a different glyph each when their words are shed', () => {

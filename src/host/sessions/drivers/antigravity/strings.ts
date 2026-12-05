@@ -8,11 +8,11 @@ import { defineStrings, type Language } from '../../../../shared/i18n.ts';
 
 export const agyStrings = defineStrings({
   en: {
-    notInstalled: 'Antigravity is not installed. Install it, then refresh.',
+    notInstalled: 'Antigravity is not installed. Install it, then check again.',
     overrideMissing: (path: string) =>
-      `No Antigravity executable at ${path}. Fix the path in settings, then refresh.`,
+      `No Antigravity executable at ${path}. Fix the path in Settings, then check again.`,
     unsupported:
-      'This Antigravity version cannot take messages as a stream. Update Antigravity, then refresh.',
+      'This Antigravity version cannot take messages as a stream. Update Antigravity, then check again.',
     probeFailed: (detail: string) => `Antigravity did not answer: ${detail}`,
     approvals:
       'Antigravity cannot ask you for approval when the app drives it: whatever the chosen mode would ask about is refused, and the refusal is shown',
@@ -30,11 +30,11 @@ export const agyStrings = defineStrings({
       `Antigravity refused ${names} without asking you: it cannot ask for approval when the app drives it`,
   },
   es: {
-    notInstalled: 'Antigravity no está instalado. Instálalo y actualiza.',
+    notInstalled: 'Antigravity no está instalado. Instalarlo y volver a verificar.',
     overrideMissing: (path: string) =>
-      `No hay un ejecutable de Antigravity en ${path}. Corrige la ruta en la configuración y actualiza.`,
+      `No hay un ejecutable de Antigravity en ${path}. Corregir la ruta en Configuración y volver a verificar.`,
     unsupported:
-      'Esta versión de Antigravity no acepta mensajes en flujo. Actualiza Antigravity y vuelve a intentarlo.',
+      'Esta versión de Antigravity no acepta mensajes en flujo. Actualizar Antigravity y volver a verificar.',
     probeFailed: (detail: string) => `Antigravity no respondió: ${detail}`,
     approvals:
       'Antigravity no puede pedirte aprobación cuando lo maneja la app: lo que el modo elegido preguntaría se rechaza, y el rechazo se muestra',

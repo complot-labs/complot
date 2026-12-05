@@ -426,9 +426,9 @@ test('the row is built from what each tool reports, in the tool’s own words', 
   await expect(control('tool-grok', 'no-approvals')).toBeVisible();
 
   // The value says how careful it is.
-  await expect(control('elevated', 'permissionMode')).toHaveAttribute('data-tone', 'warn');
-  await expect(control('unrestricted', 'approvalPolicy')).toHaveAttribute('data-tone', 'bad');
-  await expect(control('unrestricted', 'sandbox')).toHaveAttribute('data-tone', 'bad');
+  await expect(control('elevated', 'permissionMode')).not.toHaveAttribute('data-tone');
+  await expect(control('unrestricted', 'approvalPolicy')).toHaveAttribute('data-tone', 'warn');
+  await expect(control('unrestricted', 'sandbox')).toHaveAttribute('data-tone', 'warn');
   await expect(control('tool-claude', 'permissionMode')).not.toHaveAttribute('data-tone');
 
   // A value that cannot be picked says why under the pointer, and stays unpicked.
@@ -480,7 +480,7 @@ test('an unrestricted value asks first, once per thread', async () => {
   await dialog.getByRole('button', { name: 'Use “Full access”' }).click();
   await expect(dialog).toBeHidden();
   await expect(control('tool-codex', 'sandbox')).toHaveText('Full access');
-  await expect(control('tool-codex', 'sandbox')).toHaveAttribute('data-tone', 'bad');
+  await expect(control('tool-codex', 'sandbox')).toHaveAttribute('data-tone', 'warn');
 
   // The same thread was asked already.
   await pick('tool-codex', 'approvalPolicy', 'Never');

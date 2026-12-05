@@ -5,6 +5,7 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, type ReactNode } from 'react';
 import type { PlanStep, ToolCall, ToolCategory } from '../../../shared/sessions';
+import { actionName } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
@@ -97,7 +98,7 @@ function describe(item: WorkItem, s: Strings, active: boolean, stopped: boolean)
       const path = tool.detail?.type === 'edit' || tool.detail?.type === 'read';
       return {
         icon: GLYPH[tool.category],
-        name: tool.name,
+        name: actionName(tool.name),
         target:
           tool.title === '' ? null : path ? (
             <MiddleTruncate text={tool.title} keep={18} />

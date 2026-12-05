@@ -41,7 +41,7 @@ export const sessionStrings = defineStrings({
     stopTimedOut: 'La herramienta no confirmó la detención a tiempo; el turno se cerró',
     stopped: 'Complot se está cerrando: ya no puede empezar nada nuevo',
     probeTimedOut:
-      'La verificación no respondió a tiempo. Vuelve a intentarlo desde Configuración.',
+      'La verificación no respondió a tiempo. Se puede reintentar desde Configuración.',
     probeFailed: (detail: string) => `La verificación falló: ${detail}`,
     driverFailed: (detail: string) => `No se pudo cargar esta herramienta: ${detail}`,
     limitsNotReported: 'Esta herramienta no informa del uso del plan',
@@ -50,7 +50,7 @@ export const sessionStrings = defineStrings({
     providerNotReady: (name: string, reason: string) => `${name} no está lista: ${reason}`,
     forkUnsupported: (name: string) => `${name} no puede ramificar una conversación`,
     threadMissing: 'Este hilo ya no existe',
-    requestMissing: 'Esta petición ya se respondió o se canceló',
+    requestMissing: 'Esta solicitud ya se respondió o se canceló',
     queuedMissing: 'Este mensaje en cola ya se envió o se quitó',
     invalidChoice: 'Esa opción no es una de las que ofreció la herramienta',
     invalidControl: (label: string, value: string) => `"${value}" no es una opción de ${label}`,

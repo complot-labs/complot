@@ -25,15 +25,15 @@ export const claudeStrings = defineStrings({
     processExited: (code: string) => `Claude Code exited (${code})`,
   },
   es: {
-    notInstalled: 'Claude Code no está instalado. Instálalo y vuelve a verificarlo.',
+    notInstalled: 'Claude Code no está instalado. Instalarlo y volver a verificar.',
     overrideMissing: (path: string) => `La ruta indicada en Configuración no existe: ${path}`,
     signedOut:
-      'Claude Code no tiene la sesión iniciada. Ejecuta claude en una terminal e inicia sesión.',
+      'Claude Code no tiene la sesión iniciada. Ejecutar claude en una terminal e iniciar sesión.',
     checkFailed: (detail: string) => `Claude Code no respondió: ${detail}`,
     limitsApiKey:
       'El uso del plan solo se informa cuando Claude Code tiene la sesión iniciada con un plan de Claude',
     limitsOtherProvider: 'El uso del plan no se informa para este tipo de cuenta',
-    autoOff: 'El modo auto está desactivado en tu configuración de Claude Code',
+    autoOff: 'El modo auto está desactivado en la configuración de Claude Code',
     autoModel: 'Este modelo no admite el modo auto',
     allow: 'Permitir',
     allowAlways: (rules: string) => `Permitir siempre ${rules}`,

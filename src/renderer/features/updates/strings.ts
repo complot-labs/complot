@@ -35,6 +35,6 @@ export const updateStrings = defineStrings({
     restartTip: 'Pregunta antes si algo sigue en marcha',
     welcome: 'Pantalla de bienvenida',
     welcomeShow: 'Mostrar de nuevo',
-    welcomeTip: 'Tus herramientas, tu primer proyecto y cómo se ve la app, en tres pasos breves',
+    welcomeTip: 'Herramientas, primer proyecto y apariencia, en tres pasos breves',
   },
 });

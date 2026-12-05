@@ -59,16 +59,16 @@
   --type-micro-line: 0.875rem; /* 14 */
   --type-meta: 0.75rem; /* 12 */
   --type-meta-line: 1rem; /* 16 */
-  --type-ui: 0.8125rem; /* 13 */
-  --type-ui-line: 1.125rem; /* 18 */
+  --type-ui: 0.875rem; /* 14: names, values, explanations */
+  --type-ui-line: 1.25rem; /* 20 */
   --type-prose: 0.875rem; /* 14 */
   --type-prose-line: 1.375rem; /* 22 */
   --type-code: 0.78125rem; /* 12.5 */
   --type-code-line: 1.1875rem; /* 19 */
   --type-term: 0.8125rem; /* 13 */
   --type-term-line: 1.125rem; /* 18 */
-  --type-title: 1rem; /* 16 */
-  --type-title-line: 1.375rem; /* 22 */
+  --type-title: 1.125rem; /* 18 */
+  --type-title-line: 1.5rem; /* 24 */
   --type-title-track: -0.01em;
   --type-hero: 1.375rem; /* 22 */
   --type-hero-line: 1.75rem; /* 28 */
@@ -157,7 +157,7 @@
   --dialog-w: min(960px, 100vw - 48px);
   --dialog-h: min(680px, 100vh - 48px);
   --dialog-sm-w: min(400px, 100vw - 48px);
-  --settings-nav-w: 224px;
+  --settings-nav-w: 248px;
   --settings-rail-w: 56px;
   --settings-column-w: 640px;
   --settings-row-h: var(--h-settings-row);

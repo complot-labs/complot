@@ -29,7 +29,7 @@
     min-width: 0;
   }
   .settings-note {
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     text-wrap: pretty;
@@ -38,6 +38,11 @@
     }
     &[data-tone="bad"] {
       color: var(--bad);
+    }
+    /* A note that stands alone in a card is the card's one line: it reads at the size of a name. */
+    &.settings-block {
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
     }
   }
   .settings-mono {
@@ -68,7 +73,7 @@
     gap: var(--space-6);
     min-width: 0;
     border-radius: var(--r-md);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     text-align: start;
@@ -108,7 +113,7 @@
   .settings-thumb-none {
     width: 104px;
     height: 64px;
-    color: var(--text-3);
+    color: var(--text-2);
   }
   /* Swatches: 20 px dots in a 24 px target. */
   [data-look="swatch"] > .settings-pick {
@@ -275,7 +280,7 @@
   }
   .settings-sample-code {
     overflow: hidden;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-code);
     line-height: var(--type-code-line);
     text-overflow: ellipsis;
@@ -315,7 +320,7 @@
     }
   }
   .settings-recorder-text {
-    color: var(--text-3);
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
     [data-recording] > & {
       color: var(--text);
@@ -371,7 +376,7 @@
   .settings-usage-line {
     min-width: 0;
     overflow: hidden;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     font-variant-numeric: tabular-nums;
     line-height: var(--type-meta-line);
@@ -382,7 +387,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-6);
-    color: var(--text-3);
+    color: var(--text-2);
   }
   .settings-collapsible {
     padding: var(--space-6) var(--space-8);
@@ -444,6 +449,7 @@
     line-height: var(--type-ui-line);
     & > dt {
       color: var(--text);
+      font-weight: var(--weight-semibold);
     }
     & > dd {
       color: var(--text-2);
@@ -454,7 +460,7 @@
     display: flex;
     flex-direction: column;
     padding: var(--space-4) var(--space-8) var(--space-4) var(--space-20);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     & > li {
