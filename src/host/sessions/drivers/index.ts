@@ -12,4 +12,5 @@ import type { DriverLoader } from '../engine/providers';
  */
 export const driverLoaders: Readonly<Record<string, DriverLoader>> = {
   demo: () => import('./demo'),
+  claude: () => import('./claude'),
 };
