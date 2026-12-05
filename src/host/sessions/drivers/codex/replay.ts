@@ -35,6 +35,8 @@ export interface ReplayedConnection {
   /** Recorded tool lines not delivered yet (the driver stopped early or diverged). */
   pendingIn(): number;
   ended: boolean;
+  /** Gone, however it ended. */
+  closed: boolean;
 }
 
 export interface Replay {
@@ -47,6 +49,14 @@ export interface Replay {
 function sameRequest(recorded: Record<string, unknown>, written: Record<string, unknown>): boolean {
   if (typeof recorded.method === 'string') return recorded.method === written.method;
   return written.method === undefined && recorded.id === written.id;
+}
+
+/** The replayed connections as the dispose contract counts them. */
+export function countConnections(played: Replay): { started: number; running: number } {
+  return {
+    started: played.connections.length,
+    running: played.connections.filter((connection) => !connection.closed).length,
+  };
 }
 
 export function replay(recording: readonly Recorded[], only?: readonly number[]): Replay {
@@ -73,12 +83,14 @@ export function replay(recording: readonly Recorded[], only?: readonly number[])
       unexpected: [],
       pendingIn: () => script.slice(emitAt).filter((entry) => entry.dir === 'in').length,
       ended: false,
+      closed: false,
     };
     connections.push(seen);
 
     const close = (error: string | null) => {
       if (closed) return;
       closed = true;
+      seen.closed = true;
       for (const listener of closeListeners) listener(error);
     };
 
@@ -151,6 +163,9 @@ export function replay(recording: readonly Recorded[], only?: readonly number[])
       async stop() {
         transport.end();
         await new Promise((done) => setImmediate(done));
+      },
+      async kill() {
+        close(null);
       },
       crash: (reason) => close(reason),
     };

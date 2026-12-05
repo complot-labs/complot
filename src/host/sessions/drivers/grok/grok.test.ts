@@ -8,8 +8,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DriverContext } from '../../driver.ts';
-import { loadRecording, type Replay, replay } from '../acp/replay.ts';
+import type { DriverContext, ProviderDriver } from '../../driver.ts';
+import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { GrokDriver } from './index.ts';
 import { grokStrings } from './strings.ts';
@@ -32,9 +32,20 @@ function deps(played: Replay) {
   return { start: played.start, candidates: () => [process.execPath], probeListenMs: 0 };
 }
 
+const played = new WeakMap<ProviderDriver, Replay>();
+
 driverContract({
   name: 'grok (recorded)',
-  create: (context, scenario) => new GrokDriver(context, deps(SCENARIOS[scenario]())),
+  create: (context, scenario) => {
+    const replayed = SCENARIOS[scenario]();
+    const driver = new GrokDriver(context, deps(replayed));
+    played.set(driver, replayed);
+    return driver;
+  },
+  processes: (driver) => {
+    const replayed = played.get(driver);
+    return replayed ? countProcesses(replayed) : { started: 0, running: 0 };
+  },
   cwd: 'C:\\work\\project',
   controls: CONTROLS,
   prompts: {
@@ -182,7 +193,9 @@ describe('grok driver, replayed', () => {
     const last = tools.at(-1);
     expect(last?.status).toBe('failed');
     expect(last?.detail).toMatchObject({ type: 'command', command: 'rm note.txt' });
-    // Grok's own refusal, in its words.
+    // Grok's own refusal, in its words, and marked as the tool's.
     expect(last?.detail?.type === 'command' && last.detail.output).toContain('Auto mode blocked');
+    expect(last?.deniedBy).toBe('tool');
+    expect(tools.slice(0, -1).every((call) => call.deniedBy === undefined)).toBe(true);
   });
 });

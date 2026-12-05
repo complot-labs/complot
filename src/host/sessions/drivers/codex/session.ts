@@ -175,6 +175,14 @@ export function buildInput(input: TurnInput): UserInput[] {
   return [...out, ...images];
 }
 
+/**
+ * How long a call to one of the app's tool servers may take, in seconds
+ * (`mcp_servers.<name>.tool_timeout_sec`, a field of the installed tool's own
+ * server config, read from 0.172.0). Such a call may wait on the person (an
+ * approval), and the tool's default of 60 s would cut it off.
+ */
+export const TOOL_SERVER_TIMEOUT_SEC = 3_600;
+
 /** Session configuration overrides: extra writable folders and the app's tool servers. */
 export function sessionConfig(options: SessionOptions): {
   config: Record<string, unknown>;
@@ -203,6 +211,7 @@ export function sessionConfig(options: SessionOptions): {
       }
     }
     if (Object.keys(headers).length > 0) entry.env_http_headers = headers;
+    entry.tool_timeout_sec = TOOL_SERVER_TIMEOUT_SEC;
     config[`mcp_servers.${name}`] = entry;
   });
   return { config, env };
@@ -935,9 +944,13 @@ export class CodexSession implements DriverSession {
       settledByTool: false,
     };
     this.pending.set(key, entry);
+    // An approval names the item it is about: a decline marks that call as the person's refusal.
+    const itemId = (params as { itemId?: unknown } | null)?.itemId;
     try {
       const answer: RequestAnswer = await this.options.onRequest(
-        mapped.request satisfies PersonRequest,
+        typeof itemId === 'string'
+          ? { ...(mapped.request satisfies PersonRequest), toolId: itemId }
+          : mapped.request,
         entry.controller.signal,
       );
       if (entry.settledByTool) return NO_REPLY;

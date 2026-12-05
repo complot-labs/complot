@@ -24,11 +24,14 @@ import type {
 import { onPath, resolveExecutable } from '../acp/executable.ts';
 import {
   type CommandRunner,
+  heldRunner,
+  heldStarter,
   type ProcessStarter,
   runCommand,
   startProcess,
 } from '../acp/process.ts';
 import { acpWords } from '../acp/strings.ts';
+import { DriverLife } from '../lifecycle.ts';
 import { type AgyFeatures, type AgyModel, parseHelp, parseModels } from './catalog.ts';
 import { type AgyCatalog, buildControls, launchArgs, modelId, resolveValues } from './controls.ts';
 import { AGY_ENV, type AgyControlSource, AgySession } from './session.ts';
@@ -69,7 +72,8 @@ export class AgyDriver implements ProviderDriver {
   #loading: Promise<AgyModel[] | null> | null = null;
   #looking: Promise<ProviderProbe> | null = null;
   #warm: ReturnType<typeof setTimeout> | null = null;
-  #abort = new AbortController();
+  /** Every process and command this driver started, until it ends; refuses work after dispose. */
+  readonly #life = new DriverLife('Antigravity');
   readonly #unavailable: Record<string, string> = {};
 
   constructor(context: DriverContext, deps: AgyDeps = {}) {
@@ -86,17 +90,18 @@ export class AgyDriver implements ProviderDriver {
   }
 
   #run(): CommandRunner {
-    return this.#deps.run ?? runCommand;
+    return heldRunner(this.#life, this.#deps.run ?? runCommand);
   }
 
   #start(): ProcessStarter {
-    return (
+    return heldStarter(
+      this.#life,
       this.#deps.start ??
-      ((spec) =>
-        startProcess(spec, {
-          log: this.#context.log,
-          ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
-        }))
+        ((spec) =>
+          startProcess(spec, {
+            log: this.#context.log,
+            ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
+          })),
     );
   }
 
@@ -109,11 +114,7 @@ export class AgyDriver implements ProviderDriver {
 
   #command(path: string, args: readonly string[]) {
     mkdirSync(this.#context.cacheDir, { recursive: true });
-    return this.#run()(
-      { path, args, cwd: this.#context.cacheDir, env: AGY_ENV },
-      60_000,
-      this.#abort.signal,
-    );
+    return this.#run()({ path, args, cwd: this.#context.cacheDir, env: AGY_ENV }, 60_000);
   }
 
   /** The flags this version takes, from its own help. */
@@ -178,7 +179,8 @@ export class AgyDriver implements ProviderDriver {
     return { features: this.#features, models: this.#models ?? [], unavailable: this.#unavailable };
   }
 
-  probe(): Promise<ProviderProbe> {
+  async probe(): Promise<ProviderProbe> {
+    this.#life.check();
     this.#looking ??= this.#probe().finally(() => {
       this.#looking = null;
     });
@@ -256,6 +258,7 @@ export class AgyDriver implements ProviderDriver {
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    this.#life.check();
     const located = this.#locate();
     const catalog = located.kind === 'found' ? await this.#ready(located.path) : null;
     return buildControls(catalog, values, this.#words());
@@ -283,6 +286,7 @@ export class AgyDriver implements ProviderDriver {
   }
 
   async open(options: SessionOptions): Promise<DriverSession> {
+    this.#life.check();
     const words = this.#words();
     const located = this.#locate();
     if (located.kind === 'overrideMissing') throw new Error(words.overrideMissing(located.path));
@@ -310,14 +314,13 @@ export class AgyDriver implements ProviderDriver {
     return session;
   }
 
+  /** Stops every process and command it started by PID tree; nothing starts after. */
   async dispose(): Promise<void> {
-    // Probes and list commands still running are stopped, not waited for.
     if (this.#warm !== null) clearTimeout(this.#warm);
     this.#warm = null;
-    this.#abort.abort();
+    await this.#life.dispose();
     await this.#looking?.catch(() => undefined);
     await this.#loading?.catch(() => undefined);
-    this.#abort = new AbortController();
   }
 }
 

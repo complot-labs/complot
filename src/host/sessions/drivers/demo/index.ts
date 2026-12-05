@@ -1,19 +1,21 @@
+import { type ChildProcess, spawn } from 'node:child_process';
 import type {
   GenerateRequest,
   GenerateResult,
-  PersonRequest,
   ProviderLimits,
   SessionControl,
   ToolCall,
 } from '../../../../shared/sessions';
 import type {
   DriverContext,
+  DriverRequest,
   DriverSession,
   ProviderDriver,
   ProviderProbe,
   SessionOptions,
   TurnInput,
 } from '../../driver';
+import { DriverLife, killProcessTree } from '../lifecycle';
 import { chunks, type Step, scriptFor } from './script';
 
 /**
@@ -34,6 +36,11 @@ function isPackaged(): boolean {
 export interface DemoOptions {
   /** Pause between stream deltas. 0 plays a turn as fast as possible. */
   readonly delayMs?: number;
+  /**
+   * Each session starts a harmless idle process, so tests can check by PID
+   * that stopping the app leaves none behind. Off unless a test asks.
+   */
+  readonly child?: boolean;
 }
 
 const MODELS = [
@@ -115,12 +122,20 @@ class DemoSession implements DriverSession {
   #abort: AbortController | null = null;
   #steered: string[] = [];
   #closed = false;
+  #closing: Promise<void> | null = null;
+  readonly #child: ChildProcess | null;
 
-  constructor(driver: DemoDriver, options: SessionOptions, sessionId: string) {
+  constructor(
+    driver: DemoDriver,
+    options: SessionOptions,
+    sessionId: string,
+    child: ChildProcess | null,
+  ) {
     this.#driver = driver;
     this.#options = options;
     this.#sessionId = sessionId;
     this.#controls = { ...options.controls };
+    this.#child = child;
   }
 
   async send(input: TurnInput): Promise<void> {
@@ -145,11 +160,16 @@ class DemoSession implements DriverSession {
     return id === 'effort' ? 'nextTurn' : 'applied';
   }
 
-  async close(): Promise<void> {
-    if (this.#closed) return;
+  close(): Promise<void> {
+    this.#closing ??= this.#close();
+    return this.#closing;
+  }
+
+  async #close(): Promise<void> {
     this.#closed = true;
     this.#abort?.abort();
-    this.#driver.sessions.delete(this);
+    if (this.#child !== null) await killProcessTree(this.#child);
+    this.#driver.forget(this);
     this.#emit({ type: 'closed', error: null });
   }
 
@@ -269,8 +289,9 @@ class DemoSession implements DriverSession {
           parentItemId: null,
         };
         this.#emit({ type: 'tool', id: step.id, tool: call });
-        const request: PersonRequest = {
+        const request: DriverRequest = {
           id: step.id,
+          toolId: step.id,
           type: 'approval',
           title: `Run ${step.command}?`,
           detail: call.detail,
@@ -413,7 +434,7 @@ class DemoSession implements DriverSession {
     }
   }
 
-  async #ask(request: PersonRequest, signal: AbortSignal) {
+  async #ask(request: DriverRequest, signal: AbortSignal) {
     try {
       return await this.#options.onRequest(request, signal);
     } catch (error) {
@@ -432,12 +453,37 @@ export class DemoDriver implements ProviderDriver {
   /** Turn count per conversation id: what "resume" brings back. */
   readonly conversations = new Map<string, number>();
   readonly sessions = new Set<DemoSession>();
+  /** PIDs of the harmless processes its sessions started (option `child`), in order. */
+  readonly pids: number[] = [];
+  readonly #child: boolean;
+  readonly #life = new DriverLife('Demo');
+  readonly #releases = new Map<DemoSession, () => void>();
 
   constructor(_context: DriverContext, options: DemoOptions = {}) {
     this.delayMs = options.delayMs ?? 20;
+    this.#child = options.child === true;
+  }
+
+  /** A session is gone: it no longer holds the driver open. */
+  forget(session: DemoSession): void {
+    this.sessions.delete(session);
+    this.#releases.get(session)?.();
+    this.#releases.delete(session);
+  }
+
+  #spawnChild(): ChildProcess {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.once('error', () => undefined);
+    if (child.pid !== undefined) this.pids.push(child.pid);
+    return child;
   }
 
   async probe(): Promise<ProviderProbe> {
+    this.#life.check();
     return {
       state: 'ready',
       reason: null,
@@ -461,22 +507,34 @@ export class DemoDriver implements ProviderDriver {
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    this.#life.check();
     return demoControls(values);
   }
 
   async open(options: SessionOptions): Promise<DriverSession> {
+    this.#life.check();
     let sessionId = options.resume ?? crypto.randomUUID();
     if (options.fork === true && options.resume !== null) {
       sessionId = crypto.randomUUID();
       this.conversations.set(sessionId, this.conversations.get(options.resume) ?? 0);
     }
-    const session = new DemoSession(this, options, sessionId);
+    const session = new DemoSession(
+      this,
+      options,
+      sessionId,
+      this.#child ? this.#spawnChild() : null,
+    );
     this.sessions.add(session);
+    this.#releases.set(
+      session,
+      this.#life.hold({ stop: () => session.close(), kill: () => session.close() }),
+    );
     options.onEvent({ type: 'session', providerSessionId: sessionId });
     return session;
   }
 
   async limits(): Promise<ProviderLimits | null> {
+    this.#life.check();
     return this.snapshot('ok');
   }
 
@@ -502,6 +560,7 @@ export class DemoDriver implements ProviderDriver {
   }
 
   async generate(request: GenerateRequest): Promise<GenerateResult> {
+    this.#life.check();
     const words = request.input.split(/\s+/).filter(Boolean).slice(0, 5).join(' ');
     switch (request.purpose) {
       case 'threadTitle':
@@ -514,7 +573,7 @@ export class DemoDriver implements ProviderDriver {
   }
 
   async dispose(): Promise<void> {
-    await Promise.all([...this.sessions].map((session) => session.close()));
+    await this.#life.dispose();
   }
 }
 

@@ -77,6 +77,8 @@ export class ProviderRegistry {
   #probing: Promise<readonly ProviderStatus[]> | null = null;
   #firstProbe: Promise<readonly ProviderStatus[]> | null = null;
   #probedAt = 0;
+  /** Set by `dispose`: nothing is probed or reported afterwards. */
+  #disposed: Promise<void> | null = null;
 
   constructor(options: ProviderRegistryOptions) {
     this.#options = options;
@@ -111,10 +113,13 @@ export class ProviderRegistry {
 
   /** Probes now (joins a probe already running). */
   probe(): Promise<readonly ProviderStatus[]> {
+    if (this.#disposed !== null) return Promise.resolve(this.statuses());
     if (this.#probing !== null) return this.#probing;
     const started = this.#now();
     this.#probing = Promise.all([...this.#entries.values()].map((entry) => this.#probeOne(entry)))
       .then(() => {
+        // A probe that ends after dispose reports nothing.
+        if (this.#disposed !== null) return this.statuses();
         this.#probedAt = this.#now();
         const statuses = this.statuses();
         this.#options.log.info('providers probed', {
@@ -140,6 +145,7 @@ export class ProviderRegistry {
 
   /** Probes again when the last probe is older than `maxAgeMs`. */
   refreshIfOlder(maxAgeMs: number): void {
+    if (this.#disposed !== null) return;
     if (this.#probing !== null || this.#now() - this.#probedAt < maxAgeMs) return;
     void this.probe();
   }
@@ -177,8 +183,9 @@ export class ProviderRegistry {
     return driver.controls(values);
   }
 
-  async dispose(): Promise<void> {
-    await Promise.all(
+  /** Disposes every driver (each stops what it started). Idempotent; nothing is probed after. */
+  dispose(): Promise<void> {
+    this.#disposed ??= Promise.all(
       [...this.#entries.values()].map(async (entry) => {
         try {
           await entry.driver?.dispose();
@@ -186,7 +193,8 @@ export class ProviderRegistry {
           this.#options.log.warn('driver dispose failed', { provider: entry.id, error });
         }
       }),
-    );
+    ).then(() => undefined);
+    return this.#disposed;
   }
 
   async #probeOne(entry: Entry): Promise<void> {
@@ -200,6 +208,7 @@ export class ProviderRegistry {
       );
       entry.status = { id: entry.id, name: driver.name, ...probe };
     } catch (error) {
+      if (this.#disposed !== null) return;
       this.#options.log.warn('probe failed', { provider: entry.id, error });
       entry.status = {
         ...placeholder(entry.id, driver.name),

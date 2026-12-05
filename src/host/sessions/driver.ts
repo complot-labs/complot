@@ -8,8 +8,9 @@
  *
  * Rules for every driver:
  *  - Spawn the tool's real executable, never a shell shim, hidden, attached.
- *    Stop the whole process tree on close. Use the tool's own switch to keep it
- *    from starting background services that outlive the app.
+ *    Stop the whole process tree on close, by the PID you started. Use the
+ *    tool's own switch to keep it from starting background services that
+ *    outlive the app. `dispose` has its own contract below.
  *  - Start every session in the tool's careful mode unless the controls say
  *    otherwise. Never widen access on your own.
  *  - Report the tool's vocabulary as is: model names, effort levels, mode names,
@@ -99,7 +100,17 @@ export interface SessionOptions {
    * choices; a list without a `deny` choice is fine. Never log the answer: a
    * question marked `secret` carries a password or a token.
    */
-  onRequest(request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer>;
+  onRequest(request: DriverRequest, signal: AbortSignal): Promise<RequestAnswer>;
+}
+
+/** A request as a driver raises it: what the person sees, and the call it is about. */
+export interface DriverRequest extends PersonRequest {
+  /**
+   * The driver's own `id` of the tool call this request is about, as in its
+   * `tool` events. When the person declines or dismisses the request, the
+   * engine marks that call `deniedBy: 'person'`. Never shown or stored.
+   */
+  readonly toolId?: string;
 }
 
 export interface TurnInput {
@@ -178,7 +189,23 @@ export interface ProviderDriver {
   limits?(): Promise<ProviderLimits | null>;
   /** One-shot, tool-less writing with the tool's cheapest suitable model. */
   generate?(request: GenerateRequest): Promise<GenerateResult>;
-  /** Stops anything the driver keeps warm. */
+  /**
+   * The driver is done: the app is stopping. What it owes:
+   *  - Idempotent: a second call returns the same promise (or an equally
+   *    finished one) and does nothing new.
+   *  - Stops every child the driver started — probes, version checks, model
+   *    lists, generations, sessions and their processes — by the PID it
+   *    started, with the whole tree. Never by name.
+   *  - Each child gets at most `DISPOSE_GRACE_MS` (1.5 s) to end on its own;
+   *    then its tree is stopped by force.
+   *  - Resolves only when those children are gone.
+   *  - From the moment it is called, every method (`probe`, `controls`,
+   *    `open`, `limits`, `generate`) rejects and nothing is spawned. A call
+   *    already in flight ends — resolves or rejects — without starting
+   *    anything new and without leaving a process behind.
+   * `drivers/lifecycle.ts` keeps this for a driver; `drivers/contract.test-suite.ts`
+   * proves it for each one.
+   */
   dispose(): Promise<void>;
 }
 

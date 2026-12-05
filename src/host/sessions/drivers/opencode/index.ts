@@ -27,12 +27,15 @@ import { handshake } from '../acp/handshake.ts';
 import { RpcFailure } from '../acp/jsonrpc.ts';
 import {
   type CommandRunner,
+  heldRunner,
+  heldStarter,
   type ProcessStarter,
   runCommand,
   startProcess,
 } from '../acp/process.ts';
 import { type AcpHooks, AcpSession } from '../acp/session.ts';
 import { acpWords } from '../acp/strings.ts';
+import { DriverLife } from '../lifecycle.ts';
 import { carefulRules, parseAgents, parseModels } from './catalog.ts';
 import {
   buildControls,
@@ -98,7 +101,8 @@ export class OpenCodeDriver implements ProviderDriver {
   #loading: Promise<OpenCodeCatalog | null> | null = null;
   #looking: Promise<ProviderProbe> | null = null;
   #warm: ReturnType<typeof setTimeout> | null = null;
-  #abort = new AbortController();
+  /** Every process and command this driver started, until it ends; refuses work after dispose. */
+  readonly #life = new DriverLife('OpenCode');
 
   constructor(context: DriverContext, deps: OpenCodeDeps = {}) {
     this.#context = context;
@@ -114,13 +118,14 @@ export class OpenCodeDriver implements ProviderDriver {
   }
 
   #start(): ProcessStarter {
-    return (
+    return heldStarter(
+      this.#life,
       this.#deps.start ??
-      ((spec) =>
-        startProcess(spec, {
-          log: this.#context.log,
-          ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
-        }))
+        ((spec) =>
+          startProcess(spec, {
+            log: this.#context.log,
+            ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
+          })),
     );
   }
 
@@ -137,12 +142,12 @@ export class OpenCodeDriver implements ProviderDriver {
       return Promise.resolve(this.#catalog);
     }
     this.#loading ??= (async () => {
-      const run = this.#deps.run ?? runCommand;
+      const run = heldRunner(this.#life, this.#deps.run ?? runCommand);
       const cwd = this.#context.cacheDir;
       mkdirSync(cwd, { recursive: true });
       const [models, agents] = await Promise.all([
-        run({ path, args: ['models', '--verbose'], cwd, env: {} }, 60_000, this.#abort.signal),
-        run({ path, args: ['agent', 'list'], cwd, env: {} }, 60_000, this.#abort.signal),
+        run({ path, args: ['models', '--verbose'], cwd, env: {} }, 60_000),
+        run({ path, args: ['agent', 'list'], cwd, env: {} }, 60_000),
       ]);
       // A stopped or failed listing may be partial: it never replaces a whole one.
       const parsed = models.code === 0 && agents.code === 0 ? parseModels(models.stdout) : [];
@@ -164,7 +169,8 @@ export class OpenCodeDriver implements ProviderDriver {
     return this.#loading;
   }
 
-  probe(): Promise<ProviderProbe> {
+  async probe(): Promise<ProviderProbe> {
+    this.#life.check();
     this.#looking ??= this.#probe().finally(() => {
       this.#looking = null;
     });
@@ -196,7 +202,7 @@ export class OpenCodeDriver implements ProviderDriver {
         clientVersion: this.#deps.clientVersion ?? '0.0.0',
         timeoutMs: 30_000,
         listenMs: 0,
-        signal: this.#abort.signal,
+        signal: this.#life.signal,
         log: this.#context.log,
       });
       result = shaken.result;
@@ -240,6 +246,7 @@ export class OpenCodeDriver implements ProviderDriver {
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    this.#life.check();
     if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
       const located = this.#locate();
       if (located.kind === 'found') await this.#load(located.path).catch(() => null);
@@ -265,6 +272,7 @@ export class OpenCodeDriver implements ProviderDriver {
   }
 
   async open(options: SessionOptions): Promise<DriverSession> {
+    this.#life.check();
     const words = this.#words();
     const located = this.#locate();
     if (located.kind === 'overrideMissing') throw new Error(words.overrideMissing(located.path));
@@ -295,14 +303,13 @@ export class OpenCodeDriver implements ProviderDriver {
     return session;
   }
 
+  /** Stops every process and command it started by PID tree; nothing starts after. */
   async dispose(): Promise<void> {
-    // Probes and list commands still running are stopped, not waited for.
     if (this.#warm !== null) clearTimeout(this.#warm);
     this.#warm = null;
-    this.#abort.abort();
+    await this.#life.dispose();
     await this.#looking?.catch(() => undefined);
     await this.#loading?.catch(() => undefined);
-    this.#abort = new AbortController();
   }
 }
 

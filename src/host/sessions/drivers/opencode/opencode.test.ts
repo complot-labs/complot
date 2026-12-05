@@ -9,9 +9,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DriverContext } from '../../driver.ts';
+import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import type { CommandRunner } from '../acp/process.ts';
-import { loadRecording, type Replay, replay } from '../acp/replay.ts';
+import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { carefulRules, parseAgents, parseModels } from './catalog.ts';
 import { OpenCodeDriver } from './index.ts';
@@ -43,9 +43,20 @@ function deps(played: Replay) {
   return { start: played.start, run, candidates: () => [process.execPath] };
 }
 
+const played = new WeakMap<ProviderDriver, Replay>();
+
 driverContract({
   name: 'opencode (recorded)',
-  create: (context, scenario) => new OpenCodeDriver(context, deps(SCENARIOS[scenario]())),
+  create: (context, scenario) => {
+    const replayed = SCENARIOS[scenario]();
+    const driver = new OpenCodeDriver(context, deps(replayed));
+    played.set(driver, replayed);
+    return driver;
+  },
+  processes: (driver) => {
+    const replayed = played.get(driver);
+    return replayed ? countProcesses(replayed) : { started: 0, running: 0 };
+  },
   cwd: CWD,
   controls: CONTROLS,
   prompts: {

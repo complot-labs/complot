@@ -1,15 +1,17 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '../../node/log';
 import type { Contract } from '../../shared/contract';
 import { RpcClient } from '../../shared/rpc/client';
+import { RpcServer } from '../../shared/rpc/server';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
 import type { ItemOp } from '../../shared/sessions';
 import { type Kernel, startKernel } from '../kernel/kernel';
 import { setDriverLoadersForTests } from '.';
-import { createDemoDriver } from './drivers/demo';
+import { isRunning } from './drivers/contract.test-suite';
+import { createDemoDriver, type DemoDriver } from './drivers/demo';
 
 const silent: Logger = {
   debug: () => undefined,
@@ -25,11 +27,55 @@ afterEach(async () => {
   setDriverLoadersForTests(null);
 });
 
-async function boot(dataDir: string): Promise<{ kernel: Kernel; client: RpcClient<Contract> }> {
+/** Warnings and errors, as one line each, to show that nothing is logged after a stop. */
+function recordingLog(): { readonly log: Logger; readonly lines: string[] } {
+  const lines: string[] = [];
+  const log: Logger = {
+    debug: () => undefined,
+    info: () => undefined,
+    warn: (message) => lines.push(`warn ${message}`),
+    error: (message) => lines.push(`error ${message}`),
+    child: () => log,
+  };
+  return { log, lines };
+}
+
+interface BootOptions {
+  /** Each demo session starts a harmless idle child process. */
+  readonly child?: boolean;
+  readonly delayMs?: number;
+  readonly log?: Logger;
+  /** The demo's probes wait for this first. */
+  readonly holdProbe?: Promise<void>;
+  /** Receives every demo driver built. */
+  readonly drivers?: DemoDriver[];
+}
+
+async function boot(
+  dataDir: string,
+  options: BootOptions = {},
+): Promise<{ kernel: Kernel; client: RpcClient<Contract> }> {
   setDriverLoadersForTests({
-    demo: async () => ({ default: (context) => createDemoDriver(context, { delayMs: 1 }) }),
+    demo: async () => ({
+      default: (context) => {
+        const driver = createDemoDriver(context, {
+          delayMs: options.delayMs ?? 1,
+          child: options.child === true,
+        });
+        const hold = options.holdProbe;
+        if (hold !== undefined) {
+          const probe = driver.probe.bind(driver);
+          driver.probe = async () => {
+            await hold;
+            return probe();
+          };
+        }
+        options.drivers?.push(driver);
+        return driver;
+      },
+    }),
   });
-  const kernel = await startKernel({ dataDir, log: silent });
+  const kernel = await startKernel({ dataDir, log: options.log ?? silent });
   const client = new RpcClient<Contract>({ timeoutMs: 5000 });
   const [a, b] = createMemoryTransportPair();
   kernel.accept(b, { id: 'test', kind: 'test' });
@@ -123,5 +169,76 @@ describe('sessions domain over RPC', () => {
     expect(after.items).toEqual(before.items);
     expect(after.items.at(-1)).toMatchObject({ kind: 'turnEnd', summary: { status: 'completed' } });
     expect(ops.filter((op) => op.op === 'add').length).toBe(after.items.length);
+  });
+});
+
+describe('sessions domain at quit', () => {
+  const newThread = (client: RpcClient<Contract>, cwd: string) =>
+    client.call('sessions.createThread', {
+      scope: { kind: 'project', projectId: 'p1' },
+      cwd,
+      providerId: 'demo',
+      controls: {},
+      title: null,
+      instructions: null,
+    });
+
+  it('stops with live turns within the bound, says nothing after, and leaves no process', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'complot-sessions-'));
+    cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+    const drivers: DemoDriver[] = [];
+    const { log, lines } = recordingLog();
+    const { kernel, client } = await boot(dataDir, { child: true, delayMs: 50, log, drivers });
+    let stopped = false;
+    cleanup.push(async () => {
+      if (!stopped) await kernel.stop();
+    });
+    await client.call('sessions.refreshProviders');
+    for (const thread of [await newThread(client, dataDir), await newThread(client, dataDir)]) {
+      await client.call('sessions.send', {
+        threadId: thread.id,
+        text: 'slow',
+        attachments: [],
+        whenBusy: 'auto',
+      });
+    }
+    const [driver] = drivers;
+    if (driver === undefined) throw new Error('the demo driver was not built');
+    await expect.poll(() => driver.pids.filter(isRunning).length, { timeout: 10_000 }).toBe(2);
+    expect(await client.call('system.busy')).toEqual({ count: 2 });
+
+    const published = vi.spyOn(RpcServer.prototype, 'publish');
+    cleanup.push(() => published.mockRestore());
+    const started = performance.now();
+    await kernel.stop();
+    stopped = true;
+    // The app process gives the host 3 s before it ends it.
+    expect(performance.now() - started).toBeLessThan(2_500);
+    const said = published.mock.calls.length;
+    const logged = lines.length;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(published.mock.calls.length).toBe(said);
+    expect(lines.slice(logged)).toEqual([]);
+    expect(driver.pids.filter(isRunning)).toEqual([]);
+  });
+
+  it('a first probe still running at quit reports nothing afterwards', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'complot-sessions-'));
+    cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+    let release = () => undefined as void;
+    const holdProbe = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { log, lines } = recordingLog();
+    const { kernel } = await boot(dataDir, { log, holdProbe });
+    const published = vi.spyOn(RpcServer.prototype, 'publish');
+    cleanup.push(() => published.mockRestore());
+    await kernel.stop();
+    const said = published.mock.calls.length;
+    const logged = lines.length;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(published.mock.calls.map(([topic]) => topic).slice(said)).toEqual([]);
+    expect(lines.slice(logged)).toEqual([]);
   });
 });

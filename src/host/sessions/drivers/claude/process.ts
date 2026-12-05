@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { killProcessTree } from '../lifecycle';
 
 /**
  * Process hygiene for the Claude driver: every process is the real
@@ -43,28 +44,12 @@ export function toolEnvironment(
   return { ...env, ...extra };
 }
 
-/** Stops a process and everything it started. Only for PIDs this process spawned. */
+/**
+ * Stops a process and everything it started, and resolves once it has exited.
+ * Only for PIDs this process spawned.
+ */
 export function killTree(child: ChildProcess): Promise<void> {
-  const pid = child.pid;
-  if (pid === undefined || child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve();
-  }
-  if (process.platform !== 'win32') {
-    child.kill('SIGKILL');
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
-    const killer = spawn('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    const done = () => resolve();
-    killer.once('exit', done);
-    killer.once('error', () => {
-      child.kill();
-      done();
-    });
-  });
+  return killProcessTree(child);
 }
 
 export interface RunResult {
@@ -73,13 +58,20 @@ export interface RunResult {
   readonly stderr: string;
 }
 
-/** Runs the tool once (`--version`, `auth status`, `--help`), hidden, with a hard time limit. */
+/**
+ * Runs the tool once (`--version`, `auth status`, `--help`), hidden, with a hard
+ * time limit. An abort stops its tree; the promise then rejects once it is gone.
+ */
 export function runOnce(
   executable: string,
   args: readonly string[],
-  options: { timeoutMs: number; cwd?: string },
+  options: { timeoutMs: number; cwd?: string; signal?: AbortSignal },
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(new Error(`${args.join(' ')} was stopped`));
+      return;
+    }
     const child = spawn(executable, args, {
       cwd: options.cwd,
       env: toolEnvironment(),
@@ -99,13 +91,18 @@ export function runOnce(
       void killTree(child);
       reject(new Error(`${args.join(' ')} did not finish in ${options.timeoutMs} ms`));
     }, options.timeoutMs);
+    const stop = () => void killTree(child);
+    options.signal?.addEventListener('abort', stop, { once: true });
     child.once('error', (error) => {
       clearTimeout(timer);
+      options.signal?.removeEventListener('abort', stop);
       reject(error);
     });
     child.once('close', (code) => {
       clearTimeout(timer);
-      resolve({ code, stdout, stderr });
+      options.signal?.removeEventListener('abort', stop);
+      if (options.signal?.aborted) reject(new Error(`${args.join(' ')} was stopped`));
+      else resolve({ code, stdout, stderr });
     });
   });
 }

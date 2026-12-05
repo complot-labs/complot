@@ -39,6 +39,8 @@ export interface ToolHooks {
   parent?(fields: ToolCallFields): string | null;
   /** The call's output, when the agent keeps it somewhere the protocol does not say. */
   output?(fields: ToolCallFields): string | null;
+  /** True when the agent decided this call by its own settings, without asking the person. */
+  decidedAlone?(toolCallId: string): boolean;
 }
 
 export function boundTail(text: string, max = MAX_OUTPUT): { text: string; truncated: boolean } {
@@ -229,6 +231,10 @@ export function toToolCall(
   const status: ToolCall['status'] = denied ? 'denied' : statusOf(merged.status);
   const startedAt = previous?.call.startedAt ?? now;
   const ended = status !== 'running';
+  // A call the agent decided alone that did not go through was refused by the tool itself.
+  const refusedAlone =
+    (status === 'failed' || status === 'denied') &&
+    hooks.decidedAlone?.(merged.toolCallId) === true;
   return {
     fields: merged,
     denied,
@@ -241,6 +247,7 @@ export function toToolCall(
       startedAt,
       endedAt: ended ? (previous?.call.endedAt ?? now) : null,
       parentItemId: hooks.parent?.(merged) ?? previous?.call.parentItemId ?? null,
+      ...(refusedAlone ? { deniedBy: 'tool' as const } : {}),
     },
   };
 }

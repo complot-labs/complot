@@ -16,6 +16,7 @@ import type {
   ProviderProbe,
   SessionOptions,
 } from '../../driver';
+import { DriverLife, untilAborted } from '../lifecycle';
 import {
   type Catalog,
   catalogFrom,
@@ -28,7 +29,7 @@ import {
 import { ClaudeLimits } from './limits';
 import { type Located, locateClaude } from './locate';
 import { killTree, maskEmails, type RunResult, runOnce, toolEnvironment } from './process';
-import { ClaudeSession, hiddenSpawner, type QueryFactory, type QueryLike } from './session';
+import { ClaudeSession, hiddenSpawner, type QueryFactory } from './session';
 import { type ClaudeStrings, claudeStrings } from './strings';
 
 /**
@@ -47,10 +48,11 @@ export interface ClaudeSdk {
 /** What the driver reaches outside itself; tests and recorded fixtures replace these. */
 export interface ClaudeDeps {
   readonly locate: (override: string | null) => Located;
+  /** Runs the tool once. An abort of `signal` stops its tree; it settles once that is gone. */
   readonly run: (
     executable: string,
     args: readonly string[],
-    options: { timeoutMs: number },
+    options: { timeoutMs: number; signal?: AbortSignal },
   ) => Promise<RunResult>;
   readonly loadSdk: () => Promise<ClaudeSdk>;
 }
@@ -128,7 +130,8 @@ export class ClaudeDriver implements ProviderDriver {
   readonly #context: DriverContext;
   readonly #deps: ClaudeDeps;
   readonly #limits = new ClaudeLimits();
-  readonly #writers = new Set<QueryLike>();
+  /** Every process and session this driver started, until it is gone; refuses work after dispose. */
+  readonly #life = new DriverLife('Claude Code');
   #executable: string | null = null;
   #version: string | null = null;
   #catalog: Catalog | null = null;
@@ -150,7 +153,22 @@ export class ClaudeDriver implements ProviderDriver {
     return this.#sdk;
   }
 
+  /** Runs the tool once under the driver's lifeline: dispose stops it by PID. */
+  #run(path: string, args: readonly string[]): Promise<RunResult> {
+    return this.#life.command((signal) =>
+      this.#deps.run(path, args, { timeoutMs: RUN_TIMEOUT_MS, signal }),
+    );
+  }
+
+  /** Holds a process the SDK started for the driver until it exits; dispose stops its tree. */
+  #adopt(child: ChildProcess): void {
+    const stop = () => killTree(child);
+    const release = this.#life.hold({ stop, kill: stop });
+    child.once('exit', release);
+  }
+
   async probe(): Promise<ProviderProbe> {
+    this.#life.check();
     const strings = this.#strings();
     const empty = { account: null, capabilities: [], missing: {} } as const;
     const located = this.#deps.locate(this.#context.executableOverride);
@@ -170,7 +188,7 @@ export class ClaudeDriver implements ProviderDriver {
     const path = located.path;
     let version: string | null = null;
     try {
-      const result = await this.#deps.run(path, ['--version'], { timeoutMs: RUN_TIMEOUT_MS });
+      const result = await this.#run(path, ['--version']);
       version = /(\d+\.\d+\.\d+)/.exec(result.stdout)?.[1] ?? null;
       if (version === null) throw new Error(lastLine(result.stderr) ?? `exit ${result.code}`);
     } catch (error) {
@@ -192,6 +210,8 @@ export class ClaudeDriver implements ProviderDriver {
     }
 
     const catalog = await this.#ensureCatalog();
+    // Stopped while it looked: what it found is not reported.
+    this.#life.check();
     const capabilities = [...CAPABILITIES];
     const missing: Record<string, string> = {};
     if (auth?.authMethod === 'claude.ai') {
@@ -225,9 +245,7 @@ export class ClaudeDriver implements ProviderDriver {
   /** `claude auth status --json`: who is signed in, without reading any credential file. */
   async #authStatus(path: string): Promise<Record<string, unknown> | null> {
     try {
-      const result = await this.#deps.run(path, ['auth', 'status', '--json'], {
-        timeoutMs: RUN_TIMEOUT_MS,
-      });
+      const result = await this.#run(path, ['auth', 'status', '--json']);
       const parsed: unknown = JSON.parse(result.stdout);
       return typeof parsed === 'object' && parsed !== null
         ? (parsed as Record<string, unknown>)
@@ -260,7 +278,7 @@ export class ClaudeDriver implements ProviderDriver {
       // not cached yet
     }
     try {
-      const help = await this.#deps.run(path, ['--help'], { timeoutMs: RUN_TIMEOUT_MS });
+      const help = await this.#run(path, ['--help']);
       const models = await this.#initModels(path);
       const catalog = catalogFrom(version, models, parseModes(help.stdout));
       await mkdir(this.#context.cacheDir, { recursive: true });
@@ -278,6 +296,7 @@ export class ClaudeDriver implements ProviderDriver {
     const sdk = await this.#loadSdk();
     // The tool starts as soon as the query exists: its folder must be there first.
     await mkdir(this.#context.cacheDir, { recursive: true });
+    this.#life.check();
     let child: ChildProcess | null = null;
     const never: AsyncIterable<never> = {
       [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => undefined) }),
@@ -293,12 +312,13 @@ export class ClaudeDriver implements ProviderDriver {
         permissionMode: 'default',
         spawnClaudeCodeProcess: hiddenSpawner((spawned) => {
           child = spawned;
+          this.#adopt(spawned);
         }),
       },
     });
     try {
       const init = await withTimeout(
-        query.initializationResult(),
+        untilAborted(query.initializationResult(), this.#life.signal, 'The model list'),
         CATALOG_TIMEOUT_MS,
         'Claude Code',
       );
@@ -332,21 +352,29 @@ export class ClaudeDriver implements ProviderDriver {
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    this.#life.check();
     const [catalog, settings] = await Promise.all([this.#ensureCatalog(), this.#toolSettings()]);
     return controlsFor(catalog, settings, values, this.#strings());
   }
 
   async open(options: SessionOptions): Promise<DriverSession> {
+    this.#life.check();
     const executable = this.#executable ?? this.#relocate();
     const [sdk, catalog] = await Promise.all([this.#loadSdk(), this.#ensureCatalog()]);
-    return new ClaudeSession(options, {
+    // Stopped while it prepared: the tool is not started.
+    this.#life.check();
+    let release: () => void = () => undefined;
+    const session = new ClaudeSession(options, {
       query: sdk.query,
       executable,
       catalog,
       limits: this.#limits,
       strings: () => this.#strings(),
       log: this.#context.log,
+      onGone: () => release(),
     });
+    release = this.#life.hold({ stop: () => session.close(), kill: () => session.kill() });
+    return session;
   }
 
   #relocate(): string {
@@ -357,11 +385,13 @@ export class ClaudeDriver implements ProviderDriver {
   }
 
   async limits(): Promise<ProviderLimits | null> {
+    this.#life.check();
     const snapshot = this.#limits.snapshot();
     return snapshot.updatedAt === null ? null : snapshot;
   }
 
   async generate(request: GenerateRequest): Promise<GenerateResult> {
+    this.#life.check();
     const executable = this.#executable ?? this.#relocate();
     const [sdk, catalog] = await Promise.all([this.#loadSdk(), this.#ensureCatalog()]);
     const model = catalog?.models.find((row) => row.id === catalog.writerModel);
@@ -380,17 +410,21 @@ export class ClaudeDriver implements ProviderDriver {
       canUseTool: async () => ({ behavior: 'deny', message: 'No tools.' }),
       spawnClaudeCodeProcess: hiddenSpawner((spawned) => {
         child = spawned;
+        this.#adopt(spawned);
       }),
       ...(model === undefined ? {} : { model: model.id }),
       ...(model?.efforts.includes('low') === true ? { effort: 'low' as const } : {}),
     };
     await mkdir(this.#context.cacheDir, { recursive: true });
+    this.#life.check();
     const query = sdk.query({ prompt: writerPrompt(request), options });
-    this.#writers.add(query);
     try {
       let text: string | null = null;
-      for await (const message of query) {
-        const m = message as {
+      const messages = query[Symbol.asyncIterator]();
+      while (true) {
+        const next = await untilAborted(messages.next(), this.#life.signal, 'The writing');
+        if (next.done === true) break;
+        const m = next.value as {
           type?: string;
           subtype?: string;
           is_error?: boolean;
@@ -410,16 +444,18 @@ export class ClaudeDriver implements ProviderDriver {
         .trim();
       return { title, body };
     } finally {
-      this.#writers.delete(query);
       query.close();
       const spawned = child as ChildProcess | null;
       if (spawned !== null) await killTree(spawned);
     }
   }
 
+  /**
+   * Stops every process and session the driver started, by PID tree, and
+   * resolves when they are gone; nothing starts afterwards.
+   */
   async dispose(): Promise<void> {
-    for (const query of this.#writers) query.close();
-    this.#writers.clear();
+    await this.#life.dispose();
   }
 }
 

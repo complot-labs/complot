@@ -99,7 +99,8 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
   engine.recover();
 
   // The first probe runs in the background: startup never waits on a tool.
-  void providers.probe().then(() => limits.refresh());
+  // Through the engine, so that a probe still running at quit reports nothing.
+  engine.start();
   const off = ctx.settings.subscribe((change) => {
     if (change.key === 'sessions.executablePaths') void providers.probe();
   });

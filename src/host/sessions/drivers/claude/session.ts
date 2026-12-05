@@ -17,7 +17,14 @@ import type {
   RequestAnswer,
   RequestChoice,
 } from '../../../../shared/sessions';
-import type { DriverContext, DriverSession, SessionOptions, TurnInput } from '../../driver';
+import type {
+  DriverContext,
+  DriverRequest,
+  DriverSession,
+  SessionOptions,
+  TurnInput,
+} from '../../driver';
+import { DISPOSE_GRACE_MS, settlesWithin } from '../lifecycle';
 import { type Catalog, carefulMode, modeName, sdkMode } from './catalog';
 import type { ClaudeLimits } from './limits';
 import { ClaudeMapper } from './mapper';
@@ -151,7 +158,12 @@ export interface SessionDeps {
   readonly limits: ClaudeLimits;
   readonly strings: () => ClaudeStrings;
   readonly log: DriverContext['log'];
+  /** Called once when the session has ended and its process is gone. */
+  readonly onGone?: () => void;
 }
+
+/** How long a closing session waits for its stream to end after the process is stopped. */
+const PUMP_WAIT_MS = 1_000;
 
 /** One live conversation with the installed tool. */
 export class ClaudeSession implements DriverSession {
@@ -165,6 +177,7 @@ export class ClaudeSession implements DriverSession {
   #stderr = '';
   #closing = false;
   #closed: Promise<void> | null = null;
+  #goneReported = false;
   #pump: Promise<void> = Promise.resolve();
 
   constructor(options: SessionOptions, deps: SessionDeps) {
@@ -233,9 +246,24 @@ export class ClaudeSession implements DriverSession {
         if (tail !== undefined && tail !== '' && !error.includes(tail)) error = `${error} ${tail}`;
       }
     }
-    if (!this.#closing) this.#o.onEvent({ type: 'closed', error });
+    if (this.#closing) return;
+    // The stream ended by itself: whatever is left of the process goes too.
     this.#closing = true;
     this.#input.end();
+    await this.#reap();
+    this.#o.onEvent({ type: 'closed', error });
+    this.#gone();
+  }
+
+  #reap(): Promise<void> {
+    const child = this.#child;
+    return child === null ? Promise.resolve() : killTree(child);
+  }
+
+  #gone(): void {
+    if (this.#goneReported) return;
+    this.#goneReported = true;
+    this.#deps.onGone?.();
   }
 
   async send(input: TurnInput): Promise<void> {
@@ -288,13 +316,28 @@ export class ClaudeSession implements DriverSession {
     }
     const child = this.#child;
     if (child !== null && child.exitCode === null && child.signalCode === null) {
-      await Promise.race([
+      // The tool gets a moment to save its conversation, then its tree is stopped.
+      await settlesWithin(
         new Promise<void>((resolve) => child.once('exit', () => resolve())),
-        new Promise<void>((resolve) => setTimeout(resolve, 1500).unref()),
-      ]);
+        DISPOSE_GRACE_MS,
+      );
       await killTree(child);
     }
-    await this.#pump;
+    await settlesWithin(this.#pump, PUMP_WAIT_MS);
+    this.#gone();
+  }
+
+  /** Stops the tool's process tree now, without the moment `close` gives it. */
+  async kill(): Promise<void> {
+    this.#closing = true;
+    this.#input.end();
+    try {
+      this.#query.close();
+    } catch {
+      // already gone
+    }
+    await this.#reap();
+    this.#gone();
   }
 
   // ------------------------------------------------------------- permissions
@@ -323,8 +366,9 @@ export class ClaudeSession implements DriverSession {
     ];
     if (extra.defaultToNo === true) choices.unshift(...choices.splice(-1, 1));
     const plan = typeof input.plan === 'string' ? input.plan : null;
-    const request: PersonRequest = {
+    const request: DriverRequest = {
       id: extra.toolUseID,
+      toolId: extra.toolUseID,
       type: isPlan ? 'plan' : 'approval',
       title:
         extra.title ?? (isPlan ? name : `${extra.displayName ?? name}: ${titleOf(name, input)}`),

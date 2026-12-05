@@ -3,8 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RequestAnswer } from '../../../../shared/sessions';
-import type { DriverContext, DriverEvent } from '../../driver';
-import { driverContract, recorder } from '../contract.test-suite';
+import type { DriverContext, DriverEvent, ProviderDriver } from '../../driver';
+import {
+  DISPOSE_BOUND_MS,
+  driverContract,
+  harmlessTool,
+  isRunning,
+  recorder,
+} from '../contract.test-suite';
+import { settlesWithin } from '../lifecycle';
 import { type ClaudeDeps, ClaudeDriver } from '.';
 import {
   catalogFrom,
@@ -22,8 +29,8 @@ import {
 } from './fixtures';
 import { ClaudeLimits } from './limits';
 import { ClaudeMapper } from './mapper';
-import { toolEnvironment } from './process';
-import { userMessage } from './session';
+import { runOnce, toolEnvironment } from './process';
+import { type QueryFactory, userMessage } from './session';
 import { claudeStrings } from './strings';
 
 // ------------------------------------------------------------------ fixtures
@@ -135,9 +142,52 @@ const SCENARIOS = {
   resume: () => [...fixture('tiny'), ...fixture('resume')],
 };
 
+/** Each replayed query stands for one process of the tool: started when made, gone when closed. */
+const queries = new WeakMap<ProviderDriver, { started: number; running: number }>();
+
+function countedDeps(sessions: FixtureSession[]): {
+  deps: ClaudeDeps;
+  count: { started: number; running: number };
+} {
+  const count = { started: 0, running: 0 };
+  const deps = fakeDeps(sessions);
+  return {
+    count,
+    deps: {
+      ...deps,
+      loadSdk: async () => {
+        const sdk = await deps.loadSdk();
+        return {
+          ...sdk,
+          query: (params) => {
+            const query = sdk.query(params);
+            count.started++;
+            count.running++;
+            let open = true;
+            return {
+              ...query,
+              close: () => {
+                if (open) count.running--;
+                open = false;
+                query.close();
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+}
+
 driverContract({
   name: 'claude (recorded)',
-  create: (ctx, scenario) => new ClaudeDriver(ctx, fakeDeps(SCENARIOS[scenario]())),
+  create: (ctx, scenario) => {
+    const { deps, count } = countedDeps(SCENARIOS[scenario]());
+    const driver = new ClaudeDriver(ctx, deps);
+    queries.set(driver, count);
+    return driver;
+  },
+  processes: (driver) => ({ ...(queries.get(driver) ?? { started: 0, running: 0 }) }),
   cwd: '<cwd>',
   controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
   prompts: {
@@ -323,6 +373,8 @@ describe('claude driver', () => {
     const tools = rec.events.filter(
       (e): e is Extract<DriverEvent, { type: 'tool' }> => e.type === 'tool',
     );
+    // The request names its call, so the engine can tell when the person refused it.
+    expect(request).toMatchObject({ toolId: tools.at(-1)?.id });
     expect(tools.at(-1)?.tool).toMatchObject({
       name: 'Bash',
       category: 'command',
@@ -416,6 +468,112 @@ describe('claude driver', () => {
       { type: 'text', text: 'Look\n\nAttached file: C:/a.txt' },
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw==' } },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------- stop
+
+/**
+ * A query whose tool is a harmless real process that never answers. Like the
+ * real one, its close only stops the process after a grace of about 2 s.
+ */
+function hangingQuery(tool: ReturnType<typeof harmlessTool>): QueryFactory {
+  return ({ options }) => {
+    const controller = new AbortController();
+    options.spawnClaudeCodeProcess?.({
+      command: tool.command,
+      args: tool.args(),
+      env: process.env,
+      signal: controller.signal,
+    });
+    const never = () => new Promise<never>(() => undefined);
+    return {
+      [Symbol.asyncIterator]: () => ({ next: never }),
+      interrupt: async () => undefined,
+      setModel: async () => undefined,
+      setPermissionMode: async () => undefined,
+      applyFlagSettings: async () => undefined,
+      initializationResult: never,
+      close: () => {
+        setTimeout(() => controller.abort(), 2_000).unref();
+      },
+    };
+  };
+}
+
+describe('claude driver: stop', () => {
+  function stand(deps: Partial<ClaudeDeps> = {}) {
+    const tool = harmlessTool();
+    cleanup.push(() => tool.cleanup());
+    const driver = new ClaudeDriver(context(), {
+      ...fakeDeps([]),
+      loadSdk: async () => ({
+        query: hangingQuery(tool),
+        resolveSettings: async () => ({ effective: {} }),
+      }),
+      ...deps,
+    });
+    cleanup.push(() => driver.dispose());
+    return { tool, driver };
+  }
+
+  async function onePid(tool: ReturnType<typeof harmlessTool>): Promise<number> {
+    await expect.poll(() => tool.pids().length, { timeout: 15_000 }).toBe(1);
+    const [pid] = tool.pids();
+    if (pid === undefined) throw new Error('no stand-in started');
+    return pid;
+  }
+
+  async function disposeWithin(driver: ClaudeDriver): Promise<void> {
+    const started = performance.now();
+    await driver.dispose();
+    expect(performance.now() - started).toBeLessThan(DISPOSE_BOUND_MS);
+  }
+
+  it('stops the model listing a probe started, by PID, before dispose resolves', async () => {
+    const { tool, driver } = stand();
+    const probing = driver.probe();
+    const pid = await onePid(tool);
+    await disposeWithin(driver);
+    expect(isRunning(pid)).toBe(false);
+    expect(await settlesWithin(probing, DISPOSE_BOUND_MS)).toBe(true);
+    expect(tool.pids()).toHaveLength(1);
+  });
+
+  it('stops a version check in flight, by PID, before dispose resolves', async () => {
+    const holder: { tool: ReturnType<typeof harmlessTool> | null } = { tool: null };
+    const { tool, driver } = stand({
+      run: (_executable, _args, options) =>
+        runOnce(holder.tool?.command ?? '', holder.tool?.args() ?? [], options),
+    });
+    holder.tool = tool;
+    const probing = driver.probe();
+    const pid = await onePid(tool);
+    await disposeWithin(driver);
+    expect(isRunning(pid)).toBe(false);
+    expect(await settlesWithin(probing, DISPOSE_BOUND_MS)).toBe(true);
+  });
+
+  it('stops a generation in flight, by PID, before dispose resolves', async () => {
+    const { tool, driver } = stand();
+    const generating = driver.generate({ purpose: 'threadTitle', input: 'Hello', cwd: null }).then(
+      () => 'written',
+      () => 'stopped',
+    );
+    const pid = await onePid(tool);
+    await disposeWithin(driver);
+    expect(isRunning(pid)).toBe(false);
+    expect(await generating).toBe('stopped');
+  });
+
+  it('stops an open session, by PID, before dispose resolves', async () => {
+    const { tool, driver } = stand();
+    const rec = recorder('<cwd>');
+    const session = await driver.open(rec.options());
+    const pid = await onePid(tool);
+    await disposeWithin(driver);
+    expect(isRunning(pid)).toBe(false);
+    await session.close();
   });
 });
 

@@ -26,10 +26,11 @@ import type {
 import { onPath, resolveExecutable } from '../acp/executable.ts';
 import { handshake } from '../acp/handshake.ts';
 import { RpcFailure } from '../acp/jsonrpc.ts';
-import { type ProcessStarter, startProcess } from '../acp/process.ts';
+import { heldStarter, type ProcessStarter, startProcess } from '../acp/process.ts';
 import { type ConfigOption, isRecord } from '../acp/protocol.ts';
 import { type AcpHooks, AcpSession } from '../acp/session.ts';
 import { acpWords } from '../acp/strings.ts';
+import { DriverLife } from '../lifecycle.ts';
 import {
   buildControls,
   CONFIG_IDS,
@@ -84,7 +85,8 @@ export class GrokDriver implements ProviderDriver {
   #plan: string | null = null;
   #version: string | null = null;
   #looking: Promise<ProviderProbe> | null = null;
-  #abort = new AbortController();
+  /** Every process this driver started, until it closes; refuses work after dispose. */
+  readonly #life = new DriverLife('Grok');
 
   constructor(context: DriverContext, deps: GrokDeps = {}) {
     this.#context = context;
@@ -100,13 +102,14 @@ export class GrokDriver implements ProviderDriver {
   }
 
   #start(): ProcessStarter {
-    return (
+    return heldStarter(
+      this.#life,
       this.#deps.start ??
-      ((spec) =>
-        startProcess(spec, {
-          log: this.#context.log,
-          ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
-        }))
+        ((spec) =>
+          startProcess(spec, {
+            log: this.#context.log,
+            ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
+          })),
     );
   }
 
@@ -117,7 +120,8 @@ export class GrokDriver implements ProviderDriver {
     );
   }
 
-  probe(): Promise<ProviderProbe> {
+  async probe(): Promise<ProviderProbe> {
+    this.#life.check();
     this.#looking ??= this.#probe().finally(() => {
       this.#looking = null;
     });
@@ -150,7 +154,7 @@ export class GrokDriver implements ProviderDriver {
         // The fresh model list and the plan arrive after the reply when the
         // network is quick; the list in the reply is Grok's cached one.
         listenMs: this.#deps.probeListenMs ?? 2_500,
-        signal: this.#abort.signal,
+        signal: this.#life.signal,
         enough: (notes) =>
           notes.some((note) => note.method === '_x.ai/settings/update') &&
           notes.some((note) => note.method === '_x.ai/models/update'),
@@ -214,6 +218,7 @@ export class GrokDriver implements ProviderDriver {
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    this.#life.check();
     if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
       await this.probe();
     }
@@ -242,9 +247,12 @@ export class GrokDriver implements ProviderDriver {
     // Calls Grok raised a permission card for; a card it closes without having
     // asked the app was decided by its own settings.
     const carded = new Set<string>();
+    // Calls of those it decided without asking the app: a refusal among them is Grok's own.
+    const alone = new Set<string>();
     let told = false;
     return {
       ...grokToolHooks,
+      decidedAlone: (toolCallId) => alone.has(toolCallId),
       configIds: CONFIG_IDS,
       localControls: [CONTROL.permissionMode],
       sessionMeta: (controls, instructions) => {
@@ -268,7 +276,9 @@ export class GrokDriver implements ProviderDriver {
           if (update.sessionUpdate === 'pending_interaction' && update.kind === 'permission') {
             carded.add(id);
           } else if (update.sessionUpdate === 'interaction_resolved' && carded.delete(id)) {
-            if (asks && !told && !session.asked(id)) {
+            if (session.asked(id)) return;
+            alone.add(id);
+            if (asks && !told) {
               told = true;
               session.emit({
                 type: 'notice',
@@ -322,6 +332,7 @@ export class GrokDriver implements ProviderDriver {
   }
 
   async open(options: SessionOptions): Promise<DriverSession> {
+    this.#life.check();
     const words = this.#words();
     const located = this.#locate();
     if (located.kind === 'overrideMissing') throw new Error(words.overrideMissing(located.path));
@@ -349,11 +360,10 @@ export class GrokDriver implements ProviderDriver {
     return this.#version;
   }
 
+  /** Stops every process it started (probes and sessions) by PID tree; nothing starts after. */
   async dispose(): Promise<void> {
-    // Probes and list commands still running are stopped, not waited for.
-    this.#abort.abort();
+    await this.#life.dispose();
     await this.#looking?.catch(() => undefined);
-    this.#abort = new AbortController();
   }
 }
 

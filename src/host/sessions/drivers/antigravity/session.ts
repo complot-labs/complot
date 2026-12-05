@@ -341,7 +341,12 @@ export class AgySession implements DriverSession {
         );
       if (!match) continue;
       const [index, state] = match;
-      const call = { ...state.call, status: 'denied' as const, endedAt: state.call.endedAt ?? now };
+      const call = {
+        ...state.call,
+        status: 'denied' as const,
+        deniedBy: 'tool' as const,
+        endedAt: state.call.endedAt ?? now,
+      };
       turn.tools.set(index, { call, hadOutput: false });
       this.#emit({ type: 'tool', id: `${this.#nonce}:${turn.number}:${index}`, tool: call });
     }

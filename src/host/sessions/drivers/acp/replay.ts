@@ -35,11 +35,21 @@ export interface ReplayedProcess {
   pendingIn(): number;
   /** How it ended: by the driver ending its input, or by a kill. */
   ending: 'running' | 'ended' | 'killed';
+  /** Gone, however it ended (the recording may end it by itself). */
+  closed: boolean;
 }
 
 export interface Replay {
   readonly start: ProcessStarter;
   readonly processes: ReplayedProcess[];
+}
+
+/** The replayed processes as the dispose contract counts them. */
+export function countProcesses(played: Replay): { started: number; running: number } {
+  return {
+    started: played.processes.length,
+    running: played.processes.filter((process) => !process.closed).length,
+  };
 }
 
 /** Whether a driver line answers to a recorded one. */
@@ -89,12 +99,14 @@ export function replay(recording: readonly Recorded[], options: ReplayOptions = 
       unexpected: [],
       pendingIn: () => script.slice(emitAt).filter((entry) => entry.dir === 'in').length,
       ending: 'running',
+      closed: false,
     };
     processes.push(seen);
 
     const close = (error: string | null) => {
       if (closed) return;
       closed = true;
+      seen.closed = true;
       for (const listener of closeListeners) listener(error);
     };
 

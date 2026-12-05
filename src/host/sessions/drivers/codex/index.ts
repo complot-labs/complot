@@ -23,6 +23,7 @@ import type {
   ProviderDriver,
   ProviderProbe,
 } from '../../driver.ts';
+import { DISPOSE_GRACE_MS, DriverLife, KILL_WAIT_MS, settlesWithin } from '../lifecycle.ts';
 import {
   type ClientIdentity,
   Connection,
@@ -68,7 +69,7 @@ export interface CodexDriverContext extends DriverContext {
   /** Replaces the process starter (tests replay recorded conversations through it). */
   readonly starter?: ServerStarter;
   /** Replaces the version read (tests). */
-  readonly readVersion?: (executable: Executable) => Promise<string | null>;
+  readonly readVersion?: (executable: Executable, signal?: AbortSignal) => Promise<string | null>;
   readonly platform?: NodeJS.Platform;
 }
 
@@ -113,7 +114,9 @@ export class CodexDriver implements ProviderDriver {
   private serviceTimer: ReturnType<typeof setTimeout> | null = null;
   private serviceUsers = 0;
   private catalog: Catalog | null = null;
-  private disposed = false;
+  /** Every process this driver started, until it is gone; refuses work after dispose. */
+  private readonly life = new DriverLife('Codex');
+  private disposing: Promise<void> | null = null;
 
   constructor(context: CodexDriverContext) {
     this.context = context;
@@ -138,20 +141,32 @@ export class CodexDriver implements ProviderDriver {
   }
 
   private starter(executable: Executable): ServerStarter {
-    if (this.context.starter) return this.context.starter;
+    if (this.context.starter) return this.held(this.context.starter);
     if (this.started?.path !== executable.path) {
       this.started = {
         path: executable.path,
         starter: processStarter(executable, this.context.log, this.context.onWire),
       };
     }
-    return this.started.starter;
+    return this.held(this.started.starter);
+  }
+
+  /** Every server process is held by the lifeline until it closes: dispose stops its tree. */
+  private held(start: ServerStarter): ServerStarter {
+    return (options) => {
+      this.life.check();
+      const server = start(options);
+      const release = this.life.hold({ stop: () => server.stop(), kill: () => server.kill() });
+      server.transport.onClose(() => release());
+      return server;
+    };
   }
 
   // ------------------------------------------------- service connection
 
   /** Runs `use` on the shared connection, opening it when needed and closing it when idle. */
   private async withService<T>(use: (connection: Connection) => Promise<T>): Promise<T> {
+    this.life.check();
     const executable = this.executable ?? this.resolve();
     if (!executable) throw new Error(this.strings.notInstalled);
     if (this.serviceTimer) clearTimeout(this.serviceTimer);
@@ -187,7 +202,7 @@ export class CodexDriver implements ProviderDriver {
       return await use(await service);
     } finally {
       this.serviceUsers--;
-      if (this.serviceUsers === 0 && !this.disposed) {
+      if (this.serviceUsers === 0 && !this.life.disposed) {
         this.serviceTimer = setTimeout(() => void this.closeService(), SERVICE_IDLE_MS);
       }
     }
@@ -204,6 +219,7 @@ export class CodexDriver implements ProviderDriver {
   // --------------------------------------------------------------- probe
 
   async probe(): Promise<ProviderProbe> {
+    this.life.check();
     const strings = this.strings;
     const result = (
       probe: Omit<ProviderProbe, 'capabilities' | 'missing'> & Partial<ProviderProbe>,
@@ -223,7 +239,10 @@ export class CodexDriver implements ProviderDriver {
         account: null,
       });
     }
-    const version = await (this.context.readVersion ?? readVersion)(executable);
+    const read = this.context.readVersion ?? readVersion;
+    const version = await this.life.command((signal) => read(executable, signal));
+    // Stopped while it looked: what it found is not reported.
+    this.life.check();
     if (!version) {
       return result({
         state: 'error',
@@ -358,6 +377,7 @@ export class CodexDriver implements ProviderDriver {
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    this.life.check();
     const catalog = await this.readCatalog();
     return buildControls(catalog.models, catalog.defaults, values);
   }
@@ -365,7 +385,9 @@ export class CodexDriver implements ProviderDriver {
   // ------------------------------------------------------------ sessions
 
   async open(options: CodexSessionOptions): Promise<DriverSession> {
+    this.life.check();
     if (!this.probed) await this.probe();
+    this.life.check();
     const executable = this.executable ?? this.resolve();
     if (!executable) throw new Error(this.strings.notInstalled);
     const session = new CodexSession(
@@ -400,6 +422,7 @@ export class CodexDriver implements ProviderDriver {
   // -------------------------------------------------------------- limits
 
   async limits(): Promise<ProviderLimits | null> {
+    this.life.check();
     if (!this.probed) await this.probe();
     const label = this.account?.label ?? null;
     if (this.account?.kind !== 'chatgpt' || this.missing.has('account/rateLimits/read')) {
@@ -424,6 +447,7 @@ export class CodexDriver implements ProviderDriver {
   // ------------------------------------------------------------ generate
 
   async generate(request: GenerateRequest): Promise<GenerateResult> {
+    this.life.check();
     const executable = this.executable ?? this.resolve();
     if (!executable) throw new Error(this.strings.notInstalled);
     const catalog = await this.readCatalog();
@@ -433,19 +457,39 @@ export class CodexDriver implements ProviderDriver {
       ? resolveValues(catalog.models, { model: model.model, effort: null }, {})
       : null;
     const lowest = model?.supportedReasoningEfforts[0]?.reasoningEffort ?? resolved?.effort ?? null;
-    return runGenerate(executable, request, {
-      cacheDir: this.context.cacheDir,
-      model: model?.model ?? null,
-      effort: lowest,
-      strings: this.strings,
-    });
+    return this.life.command((signal) =>
+      runGenerate(executable, request, {
+        cacheDir: this.context.cacheDir,
+        model: model?.model ?? null,
+        effort: lowest,
+        strings: this.strings,
+        signal,
+      }),
+    );
   }
 
-  async dispose(): Promise<void> {
-    this.disposed = true;
-    await Promise.all([...this.sessions].map((session) => session.close()));
-    this.sessions.clear();
-    await this.closeService();
+  /**
+   * Stops every process it started (sessions, the shared service, version
+   * checks, generations) by PID tree and resolves when they are gone; nothing
+   * starts afterwards. Idempotent.
+   */
+  dispose(): Promise<void> {
+    this.disposing ??= (async () => {
+      if (this.serviceTimer) clearTimeout(this.serviceTimer);
+      this.serviceTimer = null;
+      const sessions = [...this.sessions];
+      this.sessions.clear();
+      // Sessions and the service end their own way while the lifeline bounds the wait.
+      const ending = Promise.allSettled([
+        ...sessions.map((session) => session.close()),
+        this.closeService(),
+      ]);
+      await Promise.all([
+        this.life.dispose(),
+        settlesWithin(ending, DISPOSE_GRACE_MS + KILL_WAIT_MS),
+      ]);
+    })();
+    return this.disposing;
   }
 }
 

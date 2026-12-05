@@ -709,7 +709,10 @@ export class AcpSession implements DriverSession {
     );
     let answer: Awaited<ReturnType<SessionOptions['onRequest']>>;
     try {
-      answer = await this.options.session.onRequest(person, turn.abort.signal);
+      answer = await this.options.session.onRequest(
+        toolCallId ? { ...person, toolId: toolCallId } : person,
+        turn.abort.signal,
+      );
     } catch (error) {
       if (!isAbort(error) && !turn.abort.signal.aborted) {
         this.options.log.warn('acp: the request was not answered', {

@@ -6,6 +6,7 @@
  */
 
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
+import type { DriverLife } from '../lifecycle.ts';
 import { type LineTransport, lineSplitter } from './jsonrpc.ts';
 import { maskSecrets } from './sanitize.ts';
 
@@ -285,3 +286,25 @@ export const runCommand: CommandRunner = (spec, timeoutMs, signal) =>
     child.on('error', (error) => finish(null, error.message));
     child.on('close', (code) => finish(code));
   });
+
+/**
+ * A starter whose processes the driver's lifeline holds until they close:
+ * nothing starts once the driver is disposed, and dispose stops each tree.
+ */
+export function heldStarter(life: DriverLife, start: ProcessStarter): ProcessStarter {
+  return (spec) => {
+    life.check();
+    const tool = start(spec);
+    const release = life.hold({ stop: () => tool.stop(), kill: () => tool.kill() });
+    tool.transport.onClose(() => release());
+    return tool;
+  };
+}
+
+/** A runner whose commands are refused once the driver is disposed, and stopped by it. */
+export function heldRunner(life: DriverLife, run: CommandRunner): CommandRunner {
+  return (spec, timeoutMs, signal) =>
+    life.command((own) =>
+      run(spec, timeoutMs, signal === undefined ? own : AbortSignal.any([own, signal])),
+    );
+}
