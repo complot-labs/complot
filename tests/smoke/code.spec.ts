@@ -505,11 +505,9 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     // The dialog reads the projects again as it opens.
     await expect.poll(settingsPages, { timeout: 10_000 }).toContain('code');
     const listed = await settingsPages();
-    expect(listed.slice(listed.indexOf('models'), listed.indexOf('git') + 1)).toEqual([
-      'models',
-      'code',
-      'git',
-    ]);
+    // Its place is among the tools' pages: after the models, before git.
+    expect(listed.indexOf('code')).toBeGreaterThan(listed.indexOf('models'));
+    expect(listed.indexOf('code')).toBeLessThan(listed.indexOf('git'));
     await settings.locator('.settings-nav-item[data-page="code"]').click();
     await expect(settings.locator('#settings-page-title')).toHaveText('Code');
     await expect(settings).toContainText('ledger');

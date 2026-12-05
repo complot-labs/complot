@@ -21,7 +21,7 @@ import {
   report,
   revealFolder,
 } from './actions';
-import { folderOf, groupThreads, listedThreads, neighbor, projectIdOf, titleOf } from './derive';
+import { folderOf, groupThreads, listedThreads, neighbor } from './derive';
 import { setCodeKeyHandler } from './shortcuts';
 import { activeThreadId, codeData, screenControls, startSearch } from './state';
 import { codeStrings } from './strings';
@@ -232,9 +232,6 @@ commandPalette.register(
   },
 );
 
-/** Threads offered by name at most: the most recently worked in. */
-const THREADS_LISTED = 200;
-
 function liveCommands(): PaletteCommand[] {
   const s = words();
   const data = codeData.get();
@@ -271,27 +268,6 @@ function liveCommands(): PaletteCommand[] {
     });
   }
 
-  const open = activeThreadId();
-  const threads = [...data.threads.values()]
-    .filter((thread) => thread.archivedAt === null && thread.id !== open)
-    .map((thread) => {
-      const workspace = data.workspaces.get(thread.id);
-      return { thread, workspace, at: workspace?.activeAt ?? thread.updatedAt };
-    })
-    .sort((a, b) => b.at - a.at)
-    .slice(0, THREADS_LISTED);
-  const projects = new Map(data.projects.map((project) => [project.id, project.name]));
-  for (const { thread, workspace } of threads) {
-    const project = projects.get(projectIdOf(thread, workspace) ?? '');
-    commands.push({
-      id: `code.thread.${thread.id}`,
-      title: titleOf(thread, workspace, s.newThread),
-      group: s.groupThreads,
-      icon: 'message-square',
-      keywords: [project ?? '', workspace?.branch ?? ''].filter((word) => word !== ''),
-      run: toCode(() => openThread(thread.id)),
-    });
-  }
   return commands;
 }
 

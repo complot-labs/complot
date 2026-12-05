@@ -31,11 +31,13 @@ import {
   type ContextStripProps,
   type FileSearch,
 } from '../composer';
+import { ContinuingLine } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, useSectionVisible } from '../shell';
-import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion, Timeline } from '../thread';
+import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
+import { UsageWarning } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -56,6 +58,7 @@ import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, loadOlder, useThreadItems } from './items';
 import { PrepStatus } from './PrepStatus';
+import { CodeTimeline } from './services';
 import {
   adopt,
   choices,
@@ -891,6 +894,8 @@ function Screen() {
                       }}
                     />
                   )}
+                  <ContinuingLine threadId={thread.id} />
+                  <UsageWarning providerId={provider?.id ?? null} />
                   {attached.length > 0 && (
                     <div className="code-extras">
                       {attached.map((attachment, index) =>
@@ -959,7 +964,7 @@ function Screen() {
             }
           >
             {thread !== undefined && timeline !== null && (
-              <Timeline
+              <CodeTimeline
                 key={thread.id}
                 threadId={thread.id}
                 items={items}

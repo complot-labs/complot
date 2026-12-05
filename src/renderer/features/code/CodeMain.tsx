@@ -5,16 +5,18 @@ import './code.css';
 import './commands';
 import './snapshots';
 import { CodeBreadcrumb } from './CodeBreadcrumb';
+import { CodeFoot, useCodeOpeners } from './services';
 import { followHost } from './state';
 import { ThreadScreen } from './ThreadScreen';
 import { TurnChangesDialog } from './TurnChangesDialog';
 
 // The path in the title bar is this section's: it is handed to the shell when the section loads.
-shell.registerSection({ id: 'code', breadcrumb: CodeBreadcrumb });
+shell.registerSection({ id: 'code', breadcrumb: CodeBreadcrumb, sidebarFoot: CodeFoot });
 
 /** The Code section's content card: the thread on screen, or the thread that has not started. */
 export function CodeMain() {
   followHost();
+  useCodeOpeners();
   const visible = useSectionVisible('code');
 
   // Coming back to the window: unread marks and change counts are read again.
