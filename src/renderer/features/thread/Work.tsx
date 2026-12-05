@@ -51,11 +51,19 @@ interface RowView {
   readonly mono: boolean;
   readonly result: ReactNode;
   readonly bad: boolean;
+  /** What the person answered, after the target. */
+  readonly said?: string | null;
 }
 
-function toolResult(tool: ToolCall, s: Strings): { result: ReactNode; bad: boolean } {
+function toolResult(
+  tool: ToolCall,
+  s: Strings,
+  stopped: boolean,
+): { result: ReactNode; bad: boolean } {
   const { detail } = tool;
   if (tool.status === 'denied') return { result: s.denied, bad: false };
+  // Stopped by the person: said, but not as a failure.
+  if (stopped) return { result: s.stopped, bad: false };
   if (detail?.type === 'command' && detail.exitCode !== null && detail.exitCode !== 0) {
     return { result: s.exitCode(detail.exitCode), bad: true };
   }
@@ -82,7 +90,7 @@ function toolResult(tool: ToolCall, s: Strings): { result: ReactNode; bad: boole
   return { result: took >= 1000 ? formatDuration(took) : null, bad: false };
 }
 
-function describe(item: WorkItem, s: Strings, active: boolean): RowView {
+function describe(item: WorkItem, s: Strings, active: boolean, stopped: boolean): RowView {
   switch (item.kind) {
     case 'tool': {
       const { tool } = item;
@@ -97,7 +105,7 @@ function describe(item: WorkItem, s: Strings, active: boolean): RowView {
             tool.title
           ),
         mono: tool.category === 'command' || tool.detail?.type === 'search',
-        ...toolResult(tool, s),
+        ...toolResult(tool, s, stopped),
       };
     }
     case 'reasoning':
@@ -135,6 +143,7 @@ function describe(item: WorkItem, s: Strings, active: boolean): RowView {
         mono: false,
         result: null,
         bad: false,
+        said: line.answer,
       };
     }
   }
@@ -182,7 +191,7 @@ export const WorkRow = memo(function WorkRow({
   const active = item.id === activeId;
   const inside = activeId !== null && !active && holds(node, activeId);
   const [chosen, setChosen] = useToggle(item.id);
-  const view = describe(item, s, active);
+  const view = describe(item, s, active, node.stopped === true);
 
   let panel: ReactNode = null;
   if (item.kind === 'tool') {
@@ -195,13 +204,20 @@ export const WorkRow = memo(function WorkRow({
         ))}
       </div>
     );
-    const detail = tool.detail !== null && (
+    // A sub-agent's detail is often only its task again, which the row already says.
+    const repeats =
+      tool.detail?.type === 'generic' &&
+      node.children.length > 0 &&
+      tool.detail.output === null &&
+      tool.detail.input.trim() === tool.title.trim();
+    const detail = tool.detail !== null && !repeats && (
       <div className="th-detail">
         <ToolDetailView
           detail={tool.detail}
           itemId={item.id}
           running={tool.status === 'running'}
           durationMs={took}
+          asked={tool.status === 'denied'}
         />
       </div>
     );
@@ -226,7 +242,7 @@ export const WorkRow = memo(function WorkRow({
   } else if (item.request.detail !== null) {
     panel = (
       <div className="th-detail">
-        <ToolDetailView detail={item.request.detail} />
+        <ToolDetailView detail={item.request.detail} asked />
       </div>
     );
   }
@@ -249,6 +265,9 @@ export const WorkRow = memo(function WorkRow({
           {view.target}
         </span>
       )}
+      {view.said !== undefined && view.said !== null && view.said !== '' && (
+        <span className="th-row-said">{view.said}</span>
+      )}
       <span className="th-row-fill" />
       {active && activity !== null && activity !== '' && (
         <span className="th-row-text">{activity}</span>
@@ -268,7 +287,9 @@ export const WorkRow = memo(function WorkRow({
       </div>
     );
   }
-  const open = chosen ?? (item.kind === 'plan' || inside);
+  // A plan still under way is a checklist to watch; a finished one is one more line.
+  const underWay = item.kind === 'plan' && item.steps.some((step) => step.status !== 'done');
+  const open = chosen ?? (underWay || inside);
   return (
     <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work-item">
       <Collapsible.Trigger className="th-row" data-tone={view.bad ? 'bad' : undefined}>

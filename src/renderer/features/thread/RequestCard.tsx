@@ -86,7 +86,7 @@ function RequestDetail({ request }: { readonly request: PersonRequest }) {
   if (detail.type === 'command') {
     return (
       <div className="th-well">
-        <div className="th-well-scroll" data-wrap="">
+        <div className="th-well-command">
           <div className="th-command">{detail.command}</div>
         </div>
       </div>

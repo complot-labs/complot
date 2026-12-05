@@ -86,6 +86,8 @@ export interface CommandDetailProps {
   readonly itemId?: string;
   readonly running?: boolean;
   readonly durationMs?: number | null;
+  /** The command was asked about, or refused: it did not run, so there is no output to speak of. */
+  readonly asked?: boolean;
 }
 
 /** A command in a well: the line that was run, then what it printed, in the terminal's colors. */
@@ -94,6 +96,7 @@ export const CommandDetail = memo(function CommandDetail({
   itemId,
   running = false,
   durationMs = null,
+  asked = false,
 }: CommandDetailProps) {
   const s = useStrings(threadStrings);
   const { actions } = useThread();
@@ -149,32 +152,34 @@ export const CommandDetail = memo(function CommandDetail({
   return (
     <>
       <div className="th-well">
-        {note !== null && (
-          <div className="th-well-note">
-            <span>{note}</span>
-            {(tail.hidden > 0 || canLoad) && (
-              <button type="button" disabled={loading} onClick={showAll}>
-                {s.showAllOutput}
-              </button>
+        {/* The line that was run stays put; only what it printed scrolls. */}
+        <div className="th-well-command">
+          <div className="th-command">{detail.command}</div>
+        </div>
+        {!(empty && (running || asked)) && (
+          <div
+            ref={scroller}
+            className="th-well-scroll"
+            onScroll={(event) => {
+              const element = event.currentTarget;
+              view.current.stick =
+                element.scrollHeight - element.scrollTop - element.clientHeight < STICK;
+            }}
+          >
+            {/* Where the earlier lines would be: found by scrolling up to them. */}
+            {note !== null && (
+              <div className="th-well-note">
+                <span>{note}</span>
+                {(tail.hidden > 0 || canLoad) && (
+                  <button type="button" disabled={loading} onClick={showAll}>
+                    {s.showAllOutput}
+                  </button>
+                )}
+              </div>
             )}
+            {empty ? <span className="ansi-dim">{s.noOutput}</span> : <AnsiText text={tail.text} />}
           </div>
         )}
-        <div
-          ref={scroller}
-          className="th-well-scroll"
-          onScroll={(event) => {
-            const element = event.currentTarget;
-            view.current.stick =
-              element.scrollHeight - element.scrollTop - element.clientHeight < STICK;
-          }}
-        >
-          <div className="th-command">{detail.command}</div>
-          {empty ? (
-            !running && <span className="ansi-dim">{s.noOutput}</span>
-          ) : (
-            <AnsiText text={tail.text} />
-          )}
-        </div>
         <div className="th-well-tools">
           <CopyButton
             text={() => (empty ? detail.command : stripAnsi(output))}
@@ -184,10 +189,10 @@ export const CommandDetail = memo(function CommandDetail({
           />
         </div>
       </div>
-      {(detail.cwd !== null || durationMs !== null) && (
+      {(detail.cwd !== null || (durationMs !== null && !asked)) && (
         <div className="th-detail-line">
           {detail.cwd !== null && <span>{s.inFolder(detail.cwd)}</span>}
-          {durationMs !== null && <span>{s.tookTime(formatDuration(durationMs))}</span>}
+          {durationMs !== null && !asked && <span>{s.tookTime(formatDuration(durationMs))}</span>}
           {detail.exitCode !== null && detail.exitCode !== 0 && (
             <span>{s.exitCode(detail.exitCode)}</span>
           )}
@@ -297,10 +302,18 @@ export interface ToolDetailViewProps {
   readonly itemId?: string;
   readonly running?: boolean;
   readonly durationMs?: number | null;
+  /** The action was asked about, or refused: it did not happen. */
+  readonly asked?: boolean;
 }
 
 /** The detail of one action, by what kind of action it is. */
-export function ToolDetailView({ detail, itemId, running, durationMs }: ToolDetailViewProps) {
+export function ToolDetailView({
+  detail,
+  itemId,
+  running,
+  durationMs,
+  asked = false,
+}: ToolDetailViewProps) {
   const s = useStrings(threadStrings);
   const { actions } = useThread();
   switch (detail.type) {
@@ -311,6 +324,7 @@ export function ToolDetailView({ detail, itemId, running, durationMs }: ToolDeta
           {...(itemId === undefined ? {} : { itemId })}
           {...(running === undefined ? {} : { running })}
           durationMs={durationMs ?? null}
+          asked={asked}
         />
       );
     case 'edit': {

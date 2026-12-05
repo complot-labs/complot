@@ -27,6 +27,8 @@ export interface WorkNode {
   readonly item: WorkItem;
   /** Calls made by the sub-agent this call started. */
   readonly children: readonly WorkNode[];
+  /** The call was cut short when the person stopped the turn: it did not fail by itself. */
+  readonly stopped?: true;
 }
 
 export type TimelineRow =
@@ -98,6 +100,9 @@ function hasText(item: TextItem): boolean {
   return item.text.trim() !== '';
 }
 
+/** A call closed this close to the end of an interrupted turn was closed by the interruption. */
+const STOPPED_WITHIN_MS = 1000;
+
 export function buildRows(items: readonly Item[], options: BuildOptions): TimelineRow[] {
   // The live turn: the last turn, as long as it has not ended.
   let liveTurn: string | null = null;
@@ -122,9 +127,23 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
     if (list === undefined) childrenOf.set(parent, [item]);
     else list.push(item);
   }
+  // When each interrupted turn ended. A call closed at that moment was stopped with it.
+  const interruptedAt = new Map<string, number>();
+  for (const item of items) {
+    if (item.kind === 'turnEnd' && item.turnId !== null && item.summary.status === 'interrupted') {
+      interruptedAt.set(item.turnId, item.at);
+    }
+  }
+  const wasStopped = (item: WorkItem): boolean => {
+    if (item.kind !== 'tool' || item.tool.status !== 'failed' || item.turnId === null) return false;
+    const at = interruptedAt.get(item.turnId);
+    const { endedAt } = item.tool;
+    return at !== undefined && endedAt !== null && Math.abs(at - endedAt) <= STOPPED_WITHIN_MS;
+  };
   const nodeOf = (item: WorkItem, depth: number): WorkNode => {
     const children = depth < 8 ? (childrenOf.get(item.id) ?? []) : [];
-    return { item, children: children.map((child) => nodeOf(child, depth + 1)) };
+    const node = { item, children: children.map((child) => nodeOf(child, depth + 1)) };
+    return wasStopped(item) ? { ...node, stopped: true } : node;
   };
 
   // The one item that carries the working indicator.

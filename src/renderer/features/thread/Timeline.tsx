@@ -433,16 +433,10 @@ function TimelineView({
     if (follow) {
       const end = view.scrollHeight - view.clientHeight;
       if (Math.abs(view.scrollTop - end) > 0.5) moveTo(end);
-    } else if (current.anchor !== null) {
-      const element = elements.current.get(current.anchor.key);
-      if (element !== undefined) {
-        const offset = element.getBoundingClientRect().top - view.getBoundingClientRect().top;
-        // Where the row would be if only the person's own scrolling had moved it.
-        const expected = current.anchor.offset - (view.scrollTop - current.anchor.top);
-        const drift = offset - expected;
-        if (Math.abs(drift) > 0.5) moveTo(view.scrollTop + drift);
-      }
     }
+    // Not following: a row that turns out taller or shorter than its guess is the browser's to
+    // absorb (its scroll anchoring), because only the browser can do that without stopping a
+    // scroll that is under way.
     captureAnchor();
     syncWindow();
     askForOlder();
@@ -518,9 +512,38 @@ function TimelineView({
     };
   }, []);
 
+  /**
+   * Earlier messages arrived above: the row being read goes back to where it was. This one the
+   * timeline does itself, with the browser's own anchoring switched off for the moment so the
+   * two never both correct: it is a whole page of rows landing at once, the browser does not
+   * anchor at the very top at all, and it has to be right every time.
+   */
+  const holdStill = useCallback((): void => {
+    const view = scroller.current;
+    const anchor = state.current.anchor;
+    const element = anchor === null ? undefined : elements.current.get(anchor.key);
+    if (view === null || anchor === null || element === undefined) return;
+    view.style.overflowAnchor = 'none';
+    const offset = element.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    // Where the row would be if only the person's own scrolling had moved it.
+    const expected = anchor.offset - (view.scrollTop - anchor.top);
+    const drift = offset - expected;
+    if (Math.abs(drift) > 0.5) moveTo(view.scrollTop + drift);
+    view.style.overflowAnchor = '';
+  }, [moveTo]);
+
   // After every commit of the list itself.
+  const firstKey = rows[0]?.key ?? null;
+  const firstBefore = useRef(firstKey);
   useLayoutEffect(() => {
-    if (state.current.started) settle();
+    const was = firstBefore.current;
+    firstBefore.current = firstKey;
+    if (!state.current.started) return;
+    const prepended = was !== null && was !== firstKey && (indexOf.get(was) ?? 0) > 0;
+    const current = state.current;
+    const following = current.pinned && !current.holding && performance.now() >= current.yieldUntil;
+    if (prepended && !following) holdStill();
+    settle();
   });
 
   useEffect(() => {
@@ -559,6 +582,12 @@ function TimelineView({
       }
     };
     const onDown = (event: PointerEvent): void => {
+      // A press on the scrollbar is a scroll, and its release is not always reported.
+      // (The gutter is kept on both edges, so half of what is not content is the bar.)
+      const bar = (view.offsetWidth - view.clientWidth) / 2;
+      if (event.target === view && event.clientX >= view.getBoundingClientRect().right - bar) {
+        return;
+      }
       current.holding = true;
       const row = event.target instanceof Element ? event.target.closest('.th-item') : null;
       current.pressedKey = row instanceof HTMLElement ? (row.dataset.key ?? null) : null;
@@ -587,6 +616,23 @@ function TimelineView({
         before?.from === next?.from && before?.to === next?.to ? before : next,
       );
     };
+    // A turn's actions show while the pointer is on its answer: the footer is the row after it.
+    let near: Element | null = null;
+    const markNear = (footer: Element | null): void => {
+      if (footer === near) return;
+      near?.removeAttribute('data-near');
+      footer?.setAttribute('data-near', '');
+      near = footer;
+    };
+    const onOver = (event: PointerEvent): void => {
+      const row = event.target instanceof Element ? event.target.closest('.th-item') : null;
+      const next = row?.nextElementSibling ?? null;
+      const isFooter = next instanceof HTMLElement && next.dataset.kind === 'footer';
+      markNear(isFooter ? next.firstElementChild : null);
+    };
+    const onLeave = (): void => markNear(null);
+    view.addEventListener('pointerover', onOver, { passive: true });
+    view.addEventListener('pointerleave', onLeave);
     view.addEventListener('scroll', onScroll, { passive: true });
     view.addEventListener('wheel', onWheel, { passive: true });
     view.addEventListener('keydown', onKey);
@@ -596,6 +642,8 @@ function TimelineView({
     document.addEventListener('selectionchange', onSelection);
     return () => {
       clearTimeout(yielding);
+      view.removeEventListener('pointerover', onOver);
+      view.removeEventListener('pointerleave', onLeave);
       view.removeEventListener('scroll', onScroll);
       view.removeEventListener('wheel', onWheel);
       view.removeEventListener('keydown', onKey);

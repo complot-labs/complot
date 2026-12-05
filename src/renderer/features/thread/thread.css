@@ -67,8 +67,12 @@
     min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    /* The timeline keeps the view still itself; the browser must not also try. */
-    overflow-anchor: none;
+    /*
+     * When a row above the view turns out taller or shorter than it was guessed, the browser
+     * keeps what is being read where it is. Only the browser can do that without stopping a
+     * scroll that is under way; the timeline steps in where the browser does not (at the very top).
+     */
+    overflow-anchor: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable both-edges;
     outline-offset: calc(-1 * var(--focus-w));
@@ -79,9 +83,19 @@
     margin-inline: auto;
     padding: var(--space-24) var(--th-gutter) var(--space-32);
   }
+  /*
+   * The app's regions keep their scroll to themselves. Inside the thread it is the other way
+   * round: a wheel over a code block, a table or a well that has nowhere left to go (or nowhere
+   * to go at all) moves the thread.
+   */
+  .th-col * {
+    overscroll-behavior: auto;
+  }
+  /* Room for rows that are not on the page. Never what the view is anchored to. */
   .th-spacer {
     flex: none;
     pointer-events: none;
+    overflow-anchor: none;
   }
   /* Where the first row would start: the timeline measures from here. */
   .th-origin {
@@ -120,6 +134,7 @@
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+    overflow-anchor: none;
   }
 
   /* "Jump to latest": the only thing that floats over the thread. */
@@ -134,9 +149,17 @@
     height: var(--h-control-sm);
     padding-inline: var(--space-8) var(--space-12);
     border-radius: var(--r-full);
-    background: var(--raised-paint);
-    backdrop-filter: var(--raised-backdrop);
-    box-shadow: var(--shadow-pop);
+    /*
+     * A solid surface, a hairline and the smallest shadow there is; never the blurred material
+     * or the wide shadow of a menu. It appears the moment the person starts to scroll, over
+     * text that is moving: measured on this app, the blur cost that scroll 160 ms of frames
+     * and the wide shadow 70 ms more. It is also its own layer from the start, shown and
+     * hidden by opacity alone.
+     */
+    background: var(--bg-raised);
+    box-shadow:
+      0 0 0 var(--hair) var(--line),
+      var(--shadow-thumb);
     color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -144,6 +167,7 @@
     user-select: none;
     cursor: default;
     translate: -50% 0;
+    will-change: opacity, translate;
     transition:
       opacity var(--dur-2) var(--ease-out),
       translate var(--dur-2) var(--ease-out),
@@ -152,11 +176,9 @@
       opacity: 0;
       translate: -50% calc(var(--space-6) * var(--move));
       pointer-events: none;
-      visibility: hidden;
       transition:
         opacity var(--dur-1) var(--ease-out),
-        translate var(--dur-1) var(--ease-out),
-        visibility var(--dur-0) linear var(--dur-1);
+        translate var(--dur-1) var(--ease-out);
     }
     &:hover {
       color: var(--text);
@@ -342,7 +364,6 @@
   .th-table {
     max-width: 100%;
     overflow-x: auto;
-    overscroll-behavior-x: contain;
     & table {
       min-width: 100%;
       border-collapse: collapse;
@@ -373,6 +394,10 @@
     }
     & tr:last-child > td {
       border-bottom: 0;
+    }
+    /* A value in a cell stays in one piece; a table too wide for the column scrolls sideways. */
+    & td code {
+      white-space: nowrap;
     }
   }
 
@@ -407,10 +432,15 @@
     align-items: center;
     gap: var(--space-2);
   }
+  /*
+   * Hover rules in the thread name what they hide by class. A rule that ends in a bare
+   * ":not(…)" makes the browser restyle everything inside the hovered box, and while the
+   * thread scrolls under a resting pointer, that is every row that passes.
+   */
   @media (hover: hover) and (pointer: fine) {
     .th-code:not(:hover, :focus-within)
       .th-code-tools
-      > :not([data-copied], [aria-pressed="true"]) {
+      > .ui-btn:not([data-copied], [aria-pressed="true"]) {
       opacity: 0;
     }
   }
@@ -418,7 +448,6 @@
     margin: 0;
     padding: 0 var(--space-12) var(--space-12);
     overflow-x: auto;
-    overscroll-behavior-x: contain;
     font-family: var(--font-mono);
     font-size: var(--type-code);
     line-height: var(--type-code-line);
@@ -530,6 +559,7 @@
   .th-user-chips {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-end;
     justify-content: flex-end;
     gap: var(--space-6);
     max-width: 80%;
@@ -606,7 +636,7 @@
     }
   }
   @media (hover: hover) and (pointer: fine) {
-    .th-user:not(:hover, :focus-within) .th-user-meta > :not([data-copied]) {
+    .th-user:not(:hover, :focus-within) .th-user-meta > :is(time, .ui-btn):not([data-copied]) {
       opacity: 0;
     }
   }
@@ -786,6 +816,14 @@
       display: flex;
     }
   }
+  /* The answer the person gave: a shade nearer than the question it follows. */
+  .th-row-said {
+    flex: 0 2 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+  }
   .th-row-fill {
     flex: 1;
     min-width: var(--space-8);
@@ -883,7 +921,6 @@
   .th-well-scroll {
     max-height: var(--th-well-max);
     overflow: auto;
-    overscroll-behavior: contain;
     padding: var(--space-8) var(--space-12);
     font-family: var(--font-mono);
     font-size: var(--type-code);
@@ -920,12 +957,32 @@
       content: "$ ";
     }
   }
+  /* The line that was run: above the output, and not part of what scrolls. */
+  .th-well-command {
+    max-height: calc(var(--type-code-line) * 6 + var(--space-8));
+    overflow: auto;
+    padding: var(--space-8) var(--space-12) 0;
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    &:last-child,
+    &:has(+ .th-well-tools) {
+      padding-bottom: var(--space-8);
+    }
+    & + .th-well-scroll {
+      padding-top: 0;
+    }
+  }
   .th-well-note {
+    position: sticky;
+    left: 0;
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    padding: var(--space-6) var(--space-12);
-    border-bottom: var(--hair) solid var(--line);
+    margin-bottom: var(--space-2);
     color: var(--text-3);
     font-family: var(--font-ui);
     font-size: var(--type-meta);
@@ -1136,7 +1193,6 @@
   .th-request-plan {
     max-height: calc(var(--type-prose-line) * 14);
     overflow-y: auto;
-    overscroll-behavior: contain;
     padding: var(--space-12);
     border-radius: var(--r-md);
     background: var(--bg-inset);
@@ -1414,12 +1470,15 @@
     gap: var(--space-2);
     margin-inline-start: var(--space-4);
   }
-  /* Older turns show their actions when the pointer is on the footer or on the answer right above it. */
+  /*
+   * Older turns show their actions when the pointer is on the footer, or on the answer right
+   * above it: the timeline marks that footer "near" (a sibling selector here would have the
+   * browser restyle a row every time its neighbor changes).
+   */
   @media (hover: hover) and (pointer: fine) {
-    .th-item:not(:hover, :focus-within, .th-item:hover + .th-item)
-      .th-footer:not([data-latest])
-      .th-footer-tools
-      > :not([data-copied]) {
+    .th-footer:not([data-latest], [data-near], :hover, :focus-within)
+      > .th-footer-tools
+      > .ui-btn:not([data-copied]) {
       opacity: 0;
     }
   }

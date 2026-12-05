@@ -236,6 +236,31 @@ describe('buildRows', () => {
       'The tool stopped.',
     );
   });
+
+  it('tells a call the person stopped from one that failed by itself', () => {
+    const work = (items: Item[]) => {
+      const row = buildRows(items, { running: false }).find((entry) => entry.kind === 'work');
+      return (row as Extract<TimelineRow, { kind: 'work' }>).nodes.map((node) => node.stopped);
+    };
+    // Closed at the moment the turn was interrupted: stopped. Failed earlier: failed.
+    expect(
+      work([
+        user('u', 't'),
+        tool('early', 't', { status: 'failed', endedAt: 2000 }),
+        tool('cut', 't', { status: 'failed', endedAt: 9000 }),
+        tool('fine', 't', { status: 'done', endedAt: 9000 }),
+        { ...end('e', 't', 'interrupted'), at: 9004 },
+      ]),
+    ).toEqual([undefined, true, undefined]);
+    // A turn that failed by itself stops nothing on the person's behalf.
+    expect(
+      work([
+        user('u', 't'),
+        tool('cut', 't', { status: 'failed', endedAt: 9000 }),
+        { ...end('e', 't', 'failed'), at: 9004 },
+      ]),
+    ).toEqual([undefined]);
+  });
 });
 
 describe('shareRows', () => {
