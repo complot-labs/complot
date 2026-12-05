@@ -4,11 +4,14 @@ import { MicButton } from '../../features/voice/MicButton';
 import { RecorderStrip } from '../../features/voice/RecorderStrip';
 import { useDictation } from '../../features/voice/useDictation';
 import { VoiceSettings } from '../../features/voice/VoiceSettings';
-import { PROVIDERS } from '../composer/fixtures';
+import { Button } from '../../ui';
+import { CONTROLS, PROVIDERS } from '../composer/fixtures';
 import { Page, Section } from '../gallery/parts';
 
 /** A composer that dictates, a plain text box that dictates, and the voice settings. */
 export function VoicePage() {
+  // The settings hold a live meter, which opens the microphone: hide them to test a take alone.
+  const [settings, setSettings] = useState(true);
   return (
     <Page
       title="Voice"
@@ -24,8 +27,11 @@ export function VoicePage() {
         <TextBoxDemo />
       </Section>
       <Section title="Settings" note="The component the settings dialog shows for Voice.">
-        <div className="max-w-[720px]">
-          <VoiceSettings />
+        <div className="flex max-w-[720px] flex-col gap-12">
+          <Button size={28} className="self-start" onClick={() => setSettings((on) => !on)}>
+            {settings ? 'Hide settings' : 'Show settings'}
+          </Button>
+          {settings && <VoiceSettings />}
         </div>
       </Section>
     </Page>
@@ -42,8 +48,8 @@ function ComposerDemo() {
         ref={composer}
         threadId="voice-dev"
         providers={PROVIDERS}
-        providerId={null}
-        controls={[]}
+        providerId="claude"
+        controls={CONTROLS.claude}
         onControlChange={() => undefined}
         onSend={(message) => setSent((before) => [message.text, ...before].slice(0, 5))}
         microphone={<MicButton dictation={dictation} />}

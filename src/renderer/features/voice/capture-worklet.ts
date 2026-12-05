@@ -12,6 +12,14 @@ declare class AudioWorkletProcessor {
 const TARGET_RATE = 16_000;
 /** 50 ms at 16 kHz. */
 const FRAME = 800;
+/**
+ * Clipping is a flat top: several samples in a row stuck at the converter's
+ * limit. A limiter (the browser's gain control has one) only comes close to
+ * full scale, so a high peak alone is not counted.
+ */
+const CLIP_LEVEL = 0.98;
+const CLIP_FLAT = 1 / 4096;
+const CLIP_RUN = 3;
 
 class CaptureProcessor extends AudioWorkletProcessor {
   readonly #frame = new Float32Array(FRAME);
@@ -21,6 +29,9 @@ class CaptureProcessor extends AudioWorkletProcessor {
   /** Where the next output sample falls in the input, relative to the current block. */
   #position = 0;
   #last = 0;
+  /** Consecutive samples at the limit, carried across frames. */
+  #run = 0;
+  #previous = 0;
 
   process(inputs: Float32Array[][]): boolean {
     const channel = inputs[0]?.[0];
@@ -49,15 +60,17 @@ class CaptureProcessor extends AudioWorkletProcessor {
     this.#filled = 0;
     const pcm = new Int16Array(FRAME);
     let sum = 0;
-    let peak = 0;
+    let clipped = 0;
     for (let i = 0; i < FRAME; i++) {
       const value = Math.max(-1, Math.min(1, this.#frame[i] ?? 0));
       pcm[i] = value < 0 ? value * 32768 : value * 32767;
       sum += value * value;
-      const magnitude = Math.abs(value);
-      if (magnitude > peak) peak = magnitude;
+      const flat = Math.abs(value) >= CLIP_LEVEL && Math.abs(value - this.#previous) <= CLIP_FLAT;
+      this.#run = flat ? this.#run + 1 : 0;
+      if (this.#run === CLIP_RUN) clipped++;
+      this.#previous = value;
     }
-    this.port.postMessage({ pcm: pcm.buffer, rms: Math.sqrt(sum / FRAME), peak }, [pcm.buffer]);
+    this.port.postMessage({ pcm: pcm.buffer, rms: Math.sqrt(sum / FRAME), clipped }, [pcm.buffer]);
   }
 }
 

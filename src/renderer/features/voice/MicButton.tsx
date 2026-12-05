@@ -28,13 +28,19 @@ export function MicButton({
 
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>): void => {
     if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
     dictation.claim();
     dictation.press();
-  };
-  const onPointerUp = (event: PointerEvent<HTMLButtonElement>): void => {
-    if (event.button !== 0) return;
-    dictation.release();
+    // The recorder strip takes this button's place at once: the release is
+    // watched on the window, not on a button that is gone.
+    const pointer = event.pointerId;
+    const onUp = (up: globalThis.PointerEvent): void => {
+      if (up.pointerId !== pointer) return;
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+      dictation.release();
+    };
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
   };
 
   return (
@@ -47,8 +53,6 @@ export function MicButton({
       pressed={live}
       className={className}
       onPointerDown={onPointerDown}
-      onPointerUp={onPointerUp}
-      onPointerCancel={() => dictation.release()}
       onClick={(event) => {
         // Pointer presses are handled above; this is Enter or Space.
         if (event.detail !== 0) return;
