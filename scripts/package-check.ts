@@ -475,7 +475,7 @@ function windowsOf(pid: number): WindowInfo[] {
 
 function mainWindow(pid: number): WindowInfo | undefined {
   return windowsOf(pid).find(
-    (w) => w.class.startsWith('Chrome_WidgetWin') && w.title === 'Complot',
+    (w) => w.class === 'Chrome_WidgetWin_1' && /(^|\W)Complot$/.test(w.title),
   );
 }
 
@@ -570,6 +570,19 @@ interface Started {
 
 /** Every process this run started, to stop by id if anything is left. */
 const started = new Set<number>();
+/** The page of the app started last, for a picture when a step fails. */
+let shown: Page | undefined;
+
+/** Waits until these processes have ended (up to 20 s); returns those still running. */
+async function gone(tree: readonly Proc[]): Promise<Proc[]> {
+  const end = Date.now() + 20_000;
+  for (;;) {
+    const living = new Set(allProcesses().map((p) => p.pid));
+    const left = tree.filter((p) => living.has(p.pid));
+    if (left.length === 0 || Date.now() > end) return left;
+    await sleep(500);
+  }
+}
 
 function environment(dataDir: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -617,6 +630,7 @@ async function start(exe: string, dataDir: string): Promise<Started> {
   await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {
     timeout: 60_000,
   });
+  shown = page;
   return { child, pid, browser, page, startMs: Math.round(performance.now() - began) };
 }
 
@@ -785,6 +799,7 @@ async function step(name: string, run: () => Promise<void>): Promise<void> {
   try {
     await run();
   } catch (error) {
+    if (shown !== undefined) await shot(shown, `failed-${name.replace(/\W+/g, '-')}`);
     check(
       'run',
       name,
@@ -925,7 +940,11 @@ async function checkRun(): Promise<void> {
         JSON.parse(readFromArchive(ARCHIVE, `out/renderer/${NOTICES_FILE}`).toString('utf8')),
       );
       const count = notices?.packages.length ?? -1;
-      const listed = await page.getByText(`Built with ${count} open-source packages`).count();
+      const listed = await page
+        .getByText(`Built with ${count} open-source packages`)
+        .waitFor({ timeout: 20_000 })
+        .then(() => 1)
+        .catch(() => 0);
       await shot(page, 'packaged-about');
       check(
         S,
@@ -1009,9 +1028,7 @@ async function checkRun(): Promise<void> {
     await step('quit stops everything', async () => {
       const tree = processTree(app.pid);
       const how = await quit(app, trayId);
-      await sleep(1500);
-      const living = new Set(allProcesses().map((p) => p.pid));
-      const left = tree.filter((p) => living.has(p.pid));
+      const left = await gone(tree);
       check(
         S,
         'quit stops everything',
@@ -1136,7 +1153,7 @@ async function checkRun(): Promise<void> {
           'browser in front',
           async () => (await front.getAttribute('data-kind')) === 'browser',
         );
-        const address = body.getByRole('textbox').first();
+        const address = body.getByRole('combobox', { name: 'Address' });
         await address.click();
         await address.fill(url);
         await address.press('Enter');
@@ -1179,9 +1196,7 @@ async function checkRun(): Promise<void> {
           remote.join(', '),
         );
         const how = await quit(later, trayId);
-        await sleep(1500);
-        const living = new Set(allProcesses().map((p) => p.pid));
-        const left = tree.filter((p) => living.has(p.pid));
+        const left = await gone(tree);
         check(
           S,
           'quit stops everything, the terminal too',
