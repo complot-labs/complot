@@ -317,6 +317,7 @@
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.4);
   /* Glass: how much of the raised color is in the body, and the light on its rim. */
   --glass-tint: 58%;
+  --glass-clamp: brightness(0.45);
   --glass-tint-thick: 78%;
   --glass-tint-bar: 64%;
   --glass-lip: rgb(255 255 255 / 0.17);
@@ -362,6 +363,7 @@
   --drop-dialog: 0 28px 72px -20px rgb(0 0 0 / 0.24);
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.14);
   --glass-tint: 62%;
+  --glass-clamp: contrast(0.5) brightness(1.6);
   --glass-tint-thick: 82%;
   --glass-tint-bar: 68%;
   --glass-lip: rgb(255 255 255 / 0.95);
@@ -522,7 +524,7 @@
  * so the piece never dissolves into what is behind it.
  */
 :root[data-glass="on"] {
-  --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) var(--glass-clamp);
   --glass-body: color-mix(in srgb, var(--bg-raised) var(--glass-tint), transparent);
   --glass-body-thick: color-mix(in srgb, var(--bg-raised) var(--glass-tint-thick), transparent);
   --glass-body-bar: color-mix(in srgb, var(--bg-surface) var(--glass-tint-bar), transparent);
