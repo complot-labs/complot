@@ -15,9 +15,15 @@ export interface OsBridge {
   open(path: string): Promise<void>;
   /** Windows holds notifications back now: focus assist, a full-screen app, a presentation. */
   quiet?(): Promise<boolean>;
+  /** The system's folder dialog, over the app's window; `null` when the person cancels. */
+  pickFolder?(): Promise<string | null>;
+  /** A PowerShell window of the person's own, in that folder. */
+  terminal?(folder: string): Promise<void>;
 }
 
 const TIMEOUT_MS = 15_000;
+/** A dialog stays open while the person looks for the folder. */
+const DIALOG_TIMEOUT_MS = 30 * 60_000;
 
 interface ParentPortLike {
   postMessage(message: unknown): void;
@@ -51,10 +57,13 @@ export function createBridge(port: ParentPortLike): OsBridge {
   const ask = (op: OsRequest['op'], value: string): Promise<string | null> =>
     new Promise((resolve, reject) => {
       const id = nextId++;
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error('The main process did not answer in time'));
-      }, TIMEOUT_MS);
+      const timer = setTimeout(
+        () => {
+          pending.delete(id);
+          reject(new Error('The main process did not answer in time'));
+        },
+        op === 'pickFolder' ? DIALOG_TIMEOUT_MS : TIMEOUT_MS,
+      );
       pending.set(id, {
         resolve: (result) => {
           clearTimeout(timer);
@@ -80,5 +89,9 @@ export function createBridge(port: ParentPortLike): OsBridge {
       await ask('open', path);
     },
     quiet: async () => (await ask('quiet', '')) === '1',
+    pickFolder: () => ask('pickFolder', ''),
+    terminal: async (folder) => {
+      await ask('terminal', folder);
+    },
   };
 }

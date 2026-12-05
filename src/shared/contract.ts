@@ -20,6 +20,7 @@ export type Contract = {
   notify: import('./notify').NotifyDomain;
   limits: import('./limits').LimitsDomain;
   updates: import('./updates').UpdatesDomain;
+  onboarding: import('./onboarding').OnboardingDomain;
 };
 
 export type DomainName = keyof Contract;
