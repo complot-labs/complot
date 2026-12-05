@@ -72,9 +72,9 @@ describe('the chief of staff over RPC', () => {
     ]);
     const routines = await client.call('agents.routines', { agentId: chief.id });
     expect(routines.map((r) => [r.name, r.briefing])).toEqual([['Daily briefing', true]]);
-    expect((await client.call('agents.briefingPreset', { time: '09:00', timeZone: 'UTC' })).id).toBe(
-      routines[0]?.id,
-    );
+    expect(
+      (await client.call('agents.briefingPreset', { time: '09:00', timeZone: 'UTC' })).id,
+    ).toBe(routines[0]?.id);
 
     const quiet = await client.call('agents.briefNow');
     expect(quiet.state).toBe('nothingNew');
@@ -85,7 +85,9 @@ describe('the chief of staff over RPC', () => {
     expect(await client.call('agents.checkIns', { limit: null })).toEqual([]);
     expect(await client.call('agents.delegations', { agentId: null })).toEqual([]);
     expect(await client.call('agents.proposals', { agentId: chief.id })).toEqual([]);
-    await expect(client.call('agents.acceptProposal', { id: 'nope', picks: [9] })).rejects.toThrow();
+    await expect(
+      client.call('agents.acceptProposal', { id: 'nope', picks: [9] }),
+    ).rejects.toThrow();
 
     const room = await client.call('agents.createRoom', {
       name: 'Launch',

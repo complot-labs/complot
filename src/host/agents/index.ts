@@ -21,7 +21,7 @@ import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
 import { upcoming } from './schedule';
-import { agentsTestHooks, clearProfileTestHook } from './test-hooks';
+import { agentsTestHooks, chiefLiveCheck, clearProfileTestHook } from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
 
@@ -293,6 +293,7 @@ export default defineDomain('agents', {
     });
     await core.start();
     void agentsTestHooks(core, sessions, ctx.log);
+    void chiefLiveCheck(core, sessions, ctx.log);
     void clearProfileTestHook(core, tools, ctx.log);
     ctx.onShutdown(() => {
       offContributor();
