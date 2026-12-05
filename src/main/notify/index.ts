@@ -115,7 +115,9 @@ export function startMainNotify(options: MainNotifyOptions): MainNotify {
 
   const flash = (): void => {
     const win = options.window();
-    if (win === undefined || win.isDestroyed() || win.isFocused()) return;
+    if (win === undefined || win.isDestroyed()) return;
+    // A window minimized from code can still report the focus.
+    if (win.isFocused() && win.isVisible() && !win.isMinimized()) return;
     if (record !== null) {
       record.flashes++;
       return;

@@ -94,11 +94,11 @@ test('the demo tool’s limit keyword fills the usage ring from the host', async
   );
 });
 
-test('a request while the window is away raises a notification, the badge and one flash', async () => {
+test('a request while the window is minimized raises a notification, the badge and one flash', async () => {
   await page.getByRole('button', { name: 'Ask once the window is away' }).click();
   await page.waitForSelector('[data-armed]');
-  // What the close button does: hide to the tray.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+  // Minimized, so the taskbar button that carries the badge and the flash is there.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.minimize());
   await expect
     .poll(async () => (await recorded())?.shown.find((entry) => entry.kind === 'needsYou'), {
       timeout: 20_000,
@@ -109,7 +109,7 @@ test('a request while the window is away raises a notification, the badge and on
   expect(after?.flashes).toBeGreaterThanOrEqual(1);
   expect(after?.tray.attention).toBe(true);
   expect(after?.tray.summary).toContain('needs you');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.restore());
   await page.waitForSelector('html[data-window="visible"]');
   // A request still waiting would make quitting ask first.
   const stop = page.getByRole('button', { name: 'Stop the demo request' });
