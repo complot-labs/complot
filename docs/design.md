@@ -60,12 +60,14 @@ Text (solid mixes of ink over the base they sit on; computed for surface, accept
 
 | Token | Value | Use |
 |---|---|---|
-| `--text` | ink | content: prose, titles, values, the active row |
-| `--text-2` | ink 66 % | labels, menu items, sidebar rows at rest |
-| `--text-3` | ink 42 % (light: 48 %) | **the quiet gray**: meta, times, tool rows, placeholders, idle icons, group labels |
-| `--text-4` | ink 26 % | disabled; ghost hints |
+| `--text` | ink | **names and values**: prose, titles, row and menu names, the value in a control |
+| `--text-2` | ink 78 % (never under 75 %; light 76 %) | **explanations**: the one grey line of a row, hints, group labels, empty states, notes, icons at rest. At least 7:1 on every surface |
+| `--text-3` | ink 60 % (light: 65 %; never under 58 % / 64 %) | **true metadata only**: a time, a count, a size, a shortcut, a placeholder. At least 4.5:1 on every surface. Never something a person must read to act |
+| `--text-4` | ink 40 % (light: 48 %) | what cannot be used right now (disabled), and separator dots. 3:1 on the layers |
 
-The contrast knob (Appearance → Contrast, −2 … +2, default 0) scales `--text-3`, `--text-2`, `--line` only: each step is ×1.12. Step +2 brings the quiet gray above 4.5:1.
+Two levels do the work. A name is `--text`, with weight where it names a thing or an action (semibold in Settings and in step rows); what explains it is `--text-2`, regular, at the same size. Size, color and weight are never all three used to tell two things apart.
+
+The contrast knob (Appearance → Contrast, −2 … +2, default 0) scales `--text-3`, `--text-2`, `--line` only: each step is ×1.12. A floor inside each mix keeps `--text-2` at 7:1 and `--text-3` at 4.5:1 at step −2 too. The ratios of every ink on every surface (the four layers, a hovered and a selected row on each), both modes, every accent and every step are held by `src/shared/token-contrast.test.ts`; `node scripts/contrast-table.ts` prints them. State colors and the accent as text read at 4.5:1 or better, on the layers and on their own soft chip.
 
 State colors. Each has a solid (text, icons, dots) and a soft (14 % over the base, for chips and row tints):
 
@@ -92,12 +94,12 @@ Fonts are bundled (variable, latin + latin-ext), self-hosted, `font-display: blo
 | Token | Size / line | Weight | Use |
 |---|---|---|---|
 | `--type-micro` | 11 / 14 | 500 | keycaps, badges, counters |
-| `--type-meta` | 12 / 16 | 400 | meta, tooltips, secondary lines, group labels |
-| `--type-ui` | 13 / 18 | 400 (500 for emphasis) | everything in chrome: rows, menus, buttons, inputs |
+| `--type-meta` | 12 / 16 | 400 (500 for group labels) | metadata, tooltips, group labels |
+| `--type-ui` | 14 / 20 | 400 (600 where it names a thing) | everything in chrome: rows, menus, buttons, inputs, and the line that explains a name |
 | `--type-prose` | 14 / 22 | 400 | the thread: prose and the composer |
 | `--type-code` | 12.5 / 19 | 400 | code in the thread, diff, terminal (terminal 13 / 18) |
-| `--type-title` | 16 / 22 | 600, −0.01em | dialog and page titles |
-| `--type-hero` | 22 / 28 | 600, −0.015em | empty-state greeting |
+| `--type-title` | 18 / 24 | 600, −0.01em | dialog titles |
+| `--type-hero` | 22 / 28 | 600, −0.015em | empty-state greeting, the title of a Settings page |
 | `--type-display` | 30 / 36 | 600, −0.02em | onboarding only |
 
 Rules: weights are 400, 500, 600 and nothing else. Tracking is 0 except titles. `font-variant-numeric: tabular-nums` on every number that changes or sits in a column. `font-synthesis: none`. `text-wrap: balance` on titles, `pretty` on prose. Sentence case everywhere; no trailing periods on labels; never all caps. Appearance → Text size scales the root (85 – 125 %).
@@ -174,7 +176,7 @@ How the rules above are carried out:
 
 ## 3. Iconography and marks
 
-- One icon set: Lucide, through a single `<Icon name size />` component. Stroke 1.5 at every size. Icons take `--text-3` at rest and `--text` on hover or when active. Asymmetric glyphs (send, play, chevrons) are nudged to their optical center in the component's nudge table.
+- One icon set: Lucide, through a single `<Icon name size />` component. Stroke 1.5 at every size. Icons take `--text-2` at rest and `--text` on hover or when active. Asymmetric glyphs (send, play, chevrons) are nudged to their optical center in the component's nudge table.
   The line is one pixel: stroke 1.5 on the 24-unit grid at 16 px. Below 16 px the stroke is raised in proportion so the line does not thin into a blur (12 px draws stroke 2); above 16 px it stays 1.5.
 - Provider and model marks identify the tool a person picked. They are unmodified in shape, monochrome (`currentColor`) inside rows and menus, in their own color only where the provider is the subject (its account card, the model picker's header). They are never animated and never decorative. 14 px inside a 16 px slot.
   The marks are `<ProviderMark id size />` (claude, codex, grok, opencode, antigravity, github; any other id draws a generic terminal glyph). A mark takes the neutral text ink only, never the accent or a state color. Two source files carry their own clear space, so their view is fitted to the ink and every mark reads at the same size. Sources and terms: `docs/assets.md`.
@@ -205,7 +207,7 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 ### 5.1 Controls
 
 - **Button.** Variants: `primary` (accent fill; one per view), `quiet` (no fill at rest, `--fill-1` on hover — the default for almost everything), `outline` (hairline; secondary action in dialogs), `danger` (quiet with `--bad` text; fills only in a confirm dialog). Sizes 24 / 28 / 32 / 36. Icon-only buttons are square with a tooltip.
-- **Chevron control.** A word (or a mark plus a word) followed by a 12 px chevron, no box, `--text-2`, opens a menu. This is the control for model, effort, mode, branch, workspace.
+- **Chevron control.** A word (or a mark plus a word) followed by a 12 px chevron, no box, `--text` (a detail beside it, such as the effort, in `--text-2`), opens a menu. This is the control for model, effort, mode, branch, workspace.
 - **Split button.** A primary action with a divider and a chevron segment. Used for the git action only.
 - **Switch** 30 × 18, thumb 14. **Checkbox** 16, radius 4. **Radio** 16.
 - **Segmented control.** 2 – 4 options, 28 px, sliding thumb.
@@ -231,13 +233,13 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 
 ### 5.3 Lists and rows
 
-- A row is 28 px (sidebar) with 8 px side padding and radius 8. Rest: `--text-2`. Hover: `--fill-1`. Selected: `--fill-2` and `--text`. A row has a leading 16 px slot, a title that truncates with an ellipsis, and one trailing slot.
+- A row is 28 px (sidebar) with 8 px side padding and radius 8. Rest: `--text`. Hover: `--fill-1`. Selected: `--fill-2`. A row has a leading 16 px slot, a title that truncates with an ellipsis, and one trailing slot.
 - Long paths, branch names and model names truncate in the middle; the full value is in the tooltip.
 - Relative times ("2m") update live; the exact time is in the tooltip.
-  Units: now, m, h, d, w, mo, y. One shared clock ticks once a minute and stops while the window is hidden.
+  Units: Now, min, h, d, wk, mo, yr, a space after the number ("2 min"). One shared clock ticks once a minute and stops while the window is hidden.
 - Tabs: the active tab is cut out in `--fill-2`; nothing slides between tabs. Arrow keys move between rows of a list and between tabs.
 - Middle truncation keeps the last 12 characters (a file name, the end of a branch) and lets the head give way.
-- Group labels are meta type in `--text-3`, never uppercase.
+- Group labels are meta type, medium, in `--text-2`, never uppercase.
 - Scrollbars are 8 px, thumb `--fill-3`, visible on hover or while scrolling; regions never chain scroll.
 - Every list has an empty state: one quiet line that says what to do next, plus at most one action.
 
@@ -245,7 +247,7 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 
 - **User message.** Right-aligned, max 80 % of the column, `--fill-1`, radius 16, padding 8 × 12, prose type. Attachments are chips above the text. On hover a meta line appears beneath: time, copy, edit.
 - **Assistant text.** Plain prose across the full column. No container, no avatar, no name. Markdown: headings 600 at 1.25 / 1.12 / 1 em; lists with 4 px between items; links accent (or underlined in Mono); inline code radius 4 on `--fill-1`; code blocks radius 10 on `--fill-1` with a quiet language label and a copy glyph on hover; tables with hairlines only.
-- **Work.** Everything that is not the answer — thinking, reading, edits, commands, searches, sub-agents — is a one-line row in `--text-3`: a 14 px glyph, the tool's own verb, the target, and a compact result (`+12 −3`, `4.1 s`, exit code). Consecutive rows form a group. While a turn runs, the group is open and the last row carries the working indicator. When the turn ends, each group collapses to a single row ("6 steps · 1m 12s") that opens on click. A row opens to its detail (diff, output) in a `--bg-inset` well with a max height and its own scroll.
+- **Work.** Everything that is not the answer — thinking, reading, edits, commands, searches, sub-agents — is a one-line row: a 14 px glyph, the tool's own name for the action in `--text` (an id is drawn as words), the target in `--text-2`, and a compact result (`+12 −3`, `4.1 s`, exit code). Consecutive rows form a group. While a turn runs, the group is open and the last row carries the working indicator. When the turn ends, each group collapses to a single row ("6 steps · 1 min 12 s") that opens on click. A row opens to its detail (diff, output) in a `--bg-inset` well with a max height and its own scroll.
 - **Working indicator.** A dot-matrix glyph that cycles at 10 fps, then the CLI's own activity text, then elapsed seconds in tabular figures. One per thread.
 - **Turn footer.** One meta line: duration · model · changed files with `+` / `−` counts (opens the changes of that turn). Copy and fork appear on hover.
 - **Request cards** (approval, question, plan). Inline at the point they occur, radius 12, hairline, no fill. A 16 px glyph in `--warn`, a title in the CLI's own verb, a mono preview in a well, and the CLI's own choices as buttons (the safe choice is primary). Enter takes the primary, Esc declines. The same request is mirrored in the status line above the composer and in the sidebar.
@@ -268,7 +270,7 @@ As built (`src/renderer/features/thread`, gallery at `#/dev/thread`):
 
 - A card: `--fill-1` over the surface, hairline, radius 20, `--shadow-composer`, max width = the reading column.
 - Row one: the editor. Prose type, placeholder "Ask anything", grows to 40 % of the viewport, then scrolls.
-- Row two (28 px controls): left — `+` (attach, mention, commands), the **model** chevron control (provider mark · the model's exact name · the effort in `--text-3`), the **mode** chevron control (the CLI's own name for the permission mode). Right — the context ring (14 px, fills as the context window fills), the microphone, and Send: a 28 px accent circle with an up arrow, which becomes Stop (a square) while a turn runs and the editor is empty.
+- Row two (28 px controls): left — `+` (attach, mention, commands), the **model** chevron control (provider mark · the model's exact name · the effort in `--text-2`), the **mode** chevron control (the CLI's own name for the permission mode; only a value that stops asking is drawn in `--warn`). Right — the context ring (14 px, fills as the context window fills), the microphone, and Send: a 28 px accent circle with an up arrow, which becomes Stop (a square) while a turn runs and the editor is empty.
 - Container width ≥ 560: labels as above. 420 – 560: the model control keeps its mark and name without the effort, the mode becomes its glyph. < 420: marks and glyphs only.
 - Below the card, only in a thread that has not started: the **context strip** in meta type — project · workspace (the checkout, or a new worktree) · base branch — three chevron controls. It names what the first send will use.
 - Drafts persist per thread. Pasted or dropped files become chips. `@` mentions files, `/` opens commands, `Up` in an empty editor recalls the last message.
@@ -288,11 +290,11 @@ Top: **New thread** and **Search** rows. Then the attention groups, shown only w
 
 ### 5.9 Settings
 
-A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left navigation 224 px (a 56 px icon rail under 820 px) with the search field on top; the page on the right with a 640 px content column. Rows: label left, control right, min 44 px; cards of radius 10 group rows with hairlines between them; a subsection label in meta type above each card. A reset glyph appears beside a label only when the value differs from its default. Only rows that grant power or cannot be undone carry a helper line; everything else explains itself in a tooltip. Search replaces the navigation with grouped results; Enter jumps to the row, focuses its control and pulses it twice. Everything applies immediately.
+A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left navigation 248 px (a 56 px icon rail under 820 px) with the search field on top and, under it, 32 px items of an icon and a semibold name, the chosen one on `--fill-2`; the page on the right with a 640 px content column. The page opens with its title in hero type. Rows: a semibold name left, control right, min 44 px, and at most one line in `--text-2` under the name; cards of radius 10 group rows with hairlines between them; a subsection label in meta type, medium, `--text-2`, above each card, and 32 px of air between groups. A reset glyph appears beside a label only when the value differs from its default. Only rows that grant power or cannot be undone carry a helper line; everything else explains itself in a tooltip. Search replaces the navigation with grouped results; Enter jumps to the row, focuses its control and pulses it twice. Everything applies immediately.
 
 ### 5.10 Agents
 
-- **Roster row.** 52 px: a 32 px face, the name (ui type, 500) with the role in `--text-3`, a second line with the last message in meta type, and a trailing slot: the time, an unread dot, or — when the agent waits for the person — a verb chip in `--warn` soft: Answer, Review, Take over.
+- **Roster row.** 52 px: a 32 px face, the name (ui type, 500) with the role in `--text-2`, a second line with the last message in meta type, and a trailing slot: the time, an unread dot, or — when the agent waits for the person — a verb chip in `--warn` soft: Answer, Review, Take over.
 - **Faces.** Each agent has a generated dot-matrix face: a symmetric pattern of round dots on a 7 × 7 grid (5 × 5 under 24 px, 9 × 9 above 72 px) in the agent's color on a tinted disc. The face is the status light. Idle: a slow breath every few seconds. Working: a wave travels through the dots. Waiting for you: the dots gather and blink. Done: a brief bloom, then rest. Failed: the pattern dims and drops one dot. Asleep: one row of dots, dim. Poses change with `--spring-soft`; loops are sampled at 12 fps and stop when not visible.
 - **Conversation.** Bubbles on both sides, radius 18, padding 8 × 12, max `min(78 %, 640px)`. The agent's bubbles use `--fill-1`; the person's bubbles are tinted with the agent's color (22 % over the surface). Runs of messages from the same author within five minutes share one face and one time. Work collapses into a "3 steps" row above the answer exactly as in Code.
 - **Header.** The face, name, role; the model chevron control; toggles for the agent's computer and its details.
@@ -342,7 +344,8 @@ Appearance → Window: **Solid** (default) or **Translucent** (the system's Mica
 ## 8. Words
 
 - Short, plain, sentence case. A label names the thing; a button names the action with a verb.
-- The words a CLI uses for its models, effort levels and permission modes are shown exactly as the CLI reports them. They are never translated, renamed or merged.
-- Numbers carry their unit and are tabular: `+40 −12`, `1m 12s`, `62 %`, `resets 3:45 pm`.
+- The words a CLI uses for its models, effort levels and permission modes are its own: never translated, renamed across tools or merged. An id it reports (`xhigh`, `workspace-write`) is drawn as that tool's words by one module, `src/shared/wording.ts`.
+- Numbers carry their unit, a space apart, and are tabular: `+40 −12`, `1 min 12 s`, `62 %`, `resets 3:45 pm`.
 - Errors: what failed, why, what to do. No apologies, no exclamation marks.
-- Every string exists in English and Spanish. Spanish is neutral and direct.
+- Every string exists in English and Spanish. Spanish is neutral Latin American, with infinitives and impersonal forms in place of a pronoun.
+- The full rules, each tool's vocabulary and the Spanish glossary are in `docs/words.md`; a test (`src/shared/words-guard.test.ts`) keeps every strings table to them.

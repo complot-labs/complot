@@ -506,17 +506,27 @@ export function withoutFinalPeriod(text: string): string {
   return sentences.length > 0 ? line : body;
 }
 
+/** `server.action`, the way a tool server's action is named when it is not `mcp__server__action`. */
+const SERVER_ACTION = /^([A-Za-z][A-Za-z0-9_-]*)[.]([A-Za-z][A-Za-z0-9_-]*)$/;
+
 /**
  * The name of an action as a step row draws it. A tool's own names stay as it writes them
  * ("Read", "WebFetch"); an id becomes words (`browser_open` → "Browser open"), and an action of a
- * tool server names the server first (`mcp__files__read_text` → "Files: read text").
+ * tool server names the server first (`mcp__files__read_text` and `files.read_text` → "Files: read text").
  */
 export function actionName(name: string): string {
   const trimmed = name.trim();
   const parts = trimmed.split('__');
-  if (parts.length >= 3 && parts[0] === 'mcp') {
-    const server = humanize(parts[1] ?? '');
-    const action = humanize(parts.slice(2).join('_'));
+  const dotted = SERVER_ACTION.exec(trimmed);
+  const pair =
+    parts.length >= 3 && parts[0] === 'mcp'
+      ? ([parts[1] ?? '', parts.slice(2).join('_')] as const)
+      : dotted !== null
+        ? ([dotted[1] ?? '', dotted[2] ?? ''] as const)
+        : null;
+  if (pair !== null) {
+    const server = humanize(pair[0]);
+    const action = humanize(pair[1]);
     if (server !== '' && action !== '') {
       return `${server}: ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
     }

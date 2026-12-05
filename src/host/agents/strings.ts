@@ -29,7 +29,7 @@ export const agentStrings = defineStrings({
     remembered: (text: string) => `Recordado: ${text}`,
     rememberUndone: (text: string) => `Olvidado de nuevo: ${text}`,
     forgot: (text: string) => `Olvidado: ${text}`,
-    questionOpen: (text: string) => `Esperando tu respuesta: ${text}`,
+    questionOpen: (text: string) => `Esperando respuesta: ${text}`,
     questionAnswered: (text: string, answer: string) => `${text} — respondiste: ${answer}`,
     questionDismissed: (text: string) => `Sin respuesta: ${text}`,
     answerLabel: 'Responder',
@@ -40,7 +40,7 @@ export const agentStrings = defineStrings({
     routineCreate: (agent: string, name: string) => `${agent} quiere crear la rutina «${name}»`,
     routineChange: (agent: string, name: string) => `${agent} quiere cambiar la rutina «${name}»`,
     routineFirst:
-      'Las rutinas empiezan turnos con un temporizador mientras Complot está abierto (también en la bandeja). Cada ejecución usa tu suscripción a la herramienta, como si enviaras tú el mensaje.',
+      'Las rutinas empiezan turnos con un temporizador mientras Complot está abierto (también en la bandeja). Cada ejecución usa la suscripción a la herramienta, como un mensaje enviado a mano.',
     allow: 'Permitir',
     deny: 'Denegar',
     notifyTitle: (name: string) => name,

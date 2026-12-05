@@ -424,7 +424,7 @@ export const agentsStrings = defineStrings({
     searchAgents: 'Buscar agentes',
     clearSearch: 'Borrar la búsqueda',
     noMatches: (query: string) => `Ningún agente coincide con «${query}»`,
-    groupNeedsYou: 'Te necesitan',
+    groupNeedsYou: 'Requieren atención',
     groupPinned: 'Fijados',
     groupAgents: 'Agentes',
     verbAnswer: 'Responder',
@@ -436,10 +436,10 @@ export const agentsStrings = defineStrings({
     stateLimited: 'Límite del plan alcanzado',
     stateLimitedUntil: (time: string) => `Límite del plan alcanzado · se renueva ${time}`,
     stateFailed: 'Se detuvo por un error',
-    asksTakeOver: 'Te pide que tomes el control de la página',
-    asksReview: 'Espera tu revisión',
-    asksAnswer: 'Espera tu respuesta',
-    dropToPin: 'Suelta aquí para fijar',
+    asksTakeOver: 'Pide tomar el control de la página',
+    asksReview: 'Espera una revisión',
+    asksAnswer: 'Espera respuesta',
+    dropToPin: 'Soltar aquí para fijar',
     loadFailed: 'No se pudieron leer los agentes',
     retry: 'Reintentar',
 
@@ -459,7 +459,8 @@ export const agentsStrings = defineStrings({
     duplicated: (name: string) => `Se creó ${name}`,
 
     exportTitle: (name: string) => `Exportar ${name}`,
-    exportBody: 'Un archivo con su cara, instrucciones, modelo y acceso. Elige qué más incluye.',
+    exportBody:
+      'Un archivo con su cara, instrucciones, modelo y acceso. Abajo se elige qué más incluye.',
     exportMemories: 'Lo que recuerda',
     exportRoutines: 'Sus rutinas',
     exportFiles: 'Los archivos de su espacio de trabajo',
@@ -477,11 +478,11 @@ export const agentsStrings = defineStrings({
     deleteBrowser: 'Eliminar también sus inicios de sesión y datos de sitios',
     deleteConfirm: 'Eliminar',
 
-    firstTitle: 'Conoce a tu primer agente',
+    firstTitle: 'El primer agente',
     firstLine:
-      'Un agente es un ayudante con nombre que guarda su propia memoria, sus archivos y su navegador, y trabaja para ti con la herramienta de código que ya usas',
+      'Un agente es un ayudante con nombre que guarda su propia memoria, sus archivos y su navegador, y trabaja con la herramienta de código ya instalada',
     startWatcher: (repo: string) => `Vigilar ${repo}`,
-    startWatcherLine: 'Revisa sus pull requests y te dice qué te necesita',
+    startWatcherLine: 'Revisa sus pull requests y avisa qué requiere atención',
     startWatcherName: 'Revisor',
     startWatcherRole: (repo: string) => `Vigila ${repo}`,
     startWatcherDo: (repo: string, path: string) =>
@@ -493,19 +494,19 @@ export const agentsStrings = defineStrings({
     startProjectDo: (project: string, path: string) =>
       `Me ayudas con el proyecto ${project} en ${path}. Aprende cómo está organizado, recuerda lo que te cuente sobre él y responde mis preguntas. Pregunta antes de cambiar archivos.`,
     startResearch: 'Un investigador con navegador',
-    startResearchLine: 'Lee la web en su propio navegador y te informa',
+    startResearchLine: 'Lee la web en su propio navegador e informa',
     startResearchName: 'Explorador',
     startResearchRole: 'Investiga en la web',
     startResearchDo:
       'Investigas temas para mí en la web con tu propio navegador. Compara fuentes, guarda los enlaces y dame un resumen breve con lo que es seguro y lo que no.',
     startNotes: 'Un guardián de notas',
-    startNotesLine: 'Recuerda lo que le dices y te lo recuerda con un horario',
+    startNotesLine: 'Guarda lo que se le dice y lo recuerda con un horario',
     startNotesName: 'Guardián',
     startNotesRole: 'Recuerda cosas por mí',
     startNotesDo:
       'Llevas la cuenta de lo que te pido recordar: decisiones, fechas y cosas por hacer. Recuerda cada una y, cuando pregunte, dime qué sigue pendiente.',
     startBlank: 'Empezar desde cero',
-    startBlankLine: 'Ponle nombre, dile qué hacer y elige su modelo',
+    startBlankLine: 'Nombre, tarea y modelo a elegir',
 
     createTitle: 'Nuevo agente',
     createLine: 'Empieza saludando y preguntando lo que necesita saber',
@@ -517,7 +518,7 @@ export const agentsStrings = defineStrings({
     rolePlaceholder: 'Una línea corta: para qué sirve',
     fieldInstructions: '¿Qué debe hacer?',
     instructionsPlaceholder:
-      'Dile para qué sirve, cómo debe trabajar y qué debe preguntar antes de hacer',
+      'Para qué sirve, cómo debe trabajar y qué debe preguntar antes de hacer',
     fieldModel: 'Modelo',
     fieldFace: 'Cara',
     fieldColor: 'Color',
@@ -525,9 +526,9 @@ export const agentsStrings = defineStrings({
     faceOption: (index: number) => `Cara ${index}`,
     nameMissing: 'Ponle un nombre',
     noTool:
-      'Ninguna herramienta de código está lista. Instala una o inicia sesión en ella y vuelve.',
+      'Ninguna herramienta de código está lista. Instalar una o iniciar sesión en ella y volver.',
     toolNotReady: (tool: string, reason: string) => `${tool} no está lista: ${reason}`,
-    toolsLoading: 'Buscando tus herramientas de código…',
+    toolsLoading: 'Buscando herramientas de código…',
     firstMessage:
       'Hola. Preséntate en una o dos frases y luego pregúntame lo primero que necesitas saber para empezar.',
     colorSlate: 'Pizarra',
@@ -568,11 +569,11 @@ export const agentsStrings = defineStrings({
     yesterday: 'Ayer',
     routineMarker: (name: string) => `Rutina · ${name}`,
     fromAgent: (name: string) => `De ${name}`,
-    answerMarker: 'Tu respuesta',
+    answerMarker: 'Respuesta',
     createdMarker: (name: string) => `${name} empieza aquí`,
     undo: 'Deshacer',
     openRoutine: 'Abrir la rutina',
-    questionPlaceholder: 'Escribe tu respuesta',
+    questionPlaceholder: 'Escribir una respuesta',
     questionSend: 'Responder',
     questionDismiss: 'Descartar',
     pausedLine: (name: string) =>
@@ -594,7 +595,7 @@ export const agentsStrings = defineStrings({
     actWriting: 'Escribiendo',
     actThinking: 'Pensando',
     actWorking: 'Trabajando',
-    actHeld: 'Esperando mientras tienes la página',
+    actHeld: 'Esperando a que se devuelva la página',
 
     suggestInstructions: (sentence: string) => `Empieza con: ${sentence}`,
     suggestInstructionsSend:
@@ -610,10 +611,10 @@ export const agentsStrings = defineStrings({
     suggestAbilities: 'Dime qué puedes hacer aquí',
     suggestAbilitiesSend: 'Dime en pocas líneas qué puedes hacer aquí y qué necesitarías de mí',
 
-    takeOverTitle: (name: string) => `${name} te pide que tomes el control`,
+    takeOverTitle: (name: string) => `${name} pide tomar el control`,
     takeOver: 'Tomar el control',
     notNow: 'Ahora no',
-    youAreInControl: 'Tienes el control',
+    youAreInControl: 'Control manual',
     handBack: 'Devolver',
     stopBrowser: 'Detener',
     asleep: 'Dormido',
@@ -659,7 +660,7 @@ export const agentsStrings = defineStrings({
         ? 'Se elimina la única cosa que recuerda'
         : `Se eliminan las ${count} cosas que recuerda`,
     memoryFromAgent: 'Lo recordó el agente',
-    memoryFromPerson: 'Lo agregaste tú',
+    memoryFromPerson: 'Agregado a mano',
     memoryMore: 'Mostrar más',
 
     routineNew: 'Nueva rutina',
@@ -744,14 +745,14 @@ export const agentsStrings = defineStrings({
     modeFreeTitle: (name: string) => `¿Dejar que ${name} navegue sin preguntar?`,
     modeFreeConfirm: 'Permitir',
     siteRules: 'Sitios',
-    siteRulesEmpty: 'Sin reglas de sitios. Agrega un sitio que pueda abrir siempre o nunca.',
+    siteRulesEmpty: 'Sin reglas de sitios. Agregar un sitio que pueda abrir siempre o nunca.',
     siteAdd: 'Agregar',
     sitePlaceholder: 'https://example.com',
     siteAllow: 'Permitido',
     siteDeny: 'Bloqueado',
     siteRule: (origin: string) => `Regla para ${origin}`,
     siteRemove: 'Quitar la regla',
-    siteInvalid: 'Escribe una dirección web como https://example.com',
+    siteInvalid: 'Escribir una dirección web como https://example.com',
     clearBrowsing: 'Borrar datos de navegación',
     clearBrowsingLine: 'Cierra su sesión en todas partes y cierra sus páginas',
     clearBrowsingTitle: (name: string) => `¿Borrar los datos de navegación de ${name}?`,
@@ -781,7 +782,7 @@ export const agentsStrings = defineStrings({
     workspace: 'Espacio de trabajo',
     folderAdd: 'Agregar una carpeta de proyecto',
     folderRemove: 'Quitar la carpeta',
-    noProjects: 'No queda ningún proyecto por agregar. Agrega una carpeta en Código primero.',
+    noProjects: 'No queda ningún proyecto por agregar. Agregar una carpeta en Código primero.',
 
     pauseLine: 'Detiene sus rutinas y los turnos en curso; no recibe mensajes hasta reanudarlo',
     resumeLine: 'Sus rutinas vuelven a ejecutarse y recibe mensajes',

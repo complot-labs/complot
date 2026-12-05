@@ -1070,7 +1070,7 @@
     }
     & > span:is(:nth-child(1), :nth-child(2)) {
       padding-inline: var(--space-8) 0;
-      color: var(--text-4);
+      color: var(--text-3);
       font-variant-numeric: tabular-nums;
       text-align: end;
       user-select: none;

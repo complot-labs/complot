@@ -1,5 +1,6 @@
 import type { Language } from '../../../../shared/i18n';
 import type { LimitWindow } from '../../../../shared/sessions';
+import { usageStrings } from '../../usage/strings';
 
 /**
  * The arithmetic of the usage bars: how far into a window now is, when it
@@ -131,7 +132,7 @@ export function clockText(at: number, now: number, language: Language): string {
 /** "1 h 12 min", "3 d 4 h", "under a minute". */
 export function durationText(ms: number, language: Language): string {
   const minutes = Math.max(0, Math.round(ms / MINUTE));
-  if (minutes < 1) return language === 'es' ? 'menos de un minuto' : 'under a minute';
+  if (minutes < 1) return usageStrings[language].underMinute;
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   const rest = minutes % 60;
@@ -146,8 +147,7 @@ export function usageLine(window: LimitWindow, now: number, language: Language):
   if (window.resetsAt !== null && window.resetsAt > now) {
     const clock = clockText(window.resetsAt, now, language);
     const left = durationText(window.resetsAt - now, language);
-    parts.push(language === 'es' ? `se restablece ${clock}` : `resets ${clock}`);
-    parts.push(language === 'es' ? `en ${left}` : `in ${left}`);
+    parts.push(usageStrings[language].lineResets(clock), usageStrings[language].lineIn(left));
   }
   return parts.join(' · ');
 }

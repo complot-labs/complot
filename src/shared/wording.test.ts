@@ -332,5 +332,6 @@ describe('the name of an action in a step row', () => {
     expect(actionName('shell')).toBe('Shell');
     expect(actionName('mcp__files__read_text')).toBe('Files: read text');
     expect(actionName('mcp__dev-browser__open')).toBe('Dev browser: open');
+    expect(actionName('dev-browser.ask_person')).toBe('Dev browser: ask person');
   });
 });

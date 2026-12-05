@@ -81,6 +81,9 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   // After the version: "0.4.1 · development build".
   'renderer/features/settings/pages/strings.ts:development',
   // Inside a sentence about where a voice model runs.
+  'renderer/features/usage/strings.ts:lineResets',
+  'renderer/features/usage/strings.ts:lineIn',
+  'renderer/features/usage/strings.ts:underMinute',
   'renderer/features/voice/strings.ts:graphics',
   'renderer/features/voice/strings.ts:processor',
 ]);
@@ -97,12 +100,27 @@ const LITERALS: ReadonlySet<string> = new Set<string>([
   'renderer/features/settings/pages/strings.ts:sampleCode',
 ]);
 
+/**
+ * Entries that pick their text by a value of their own (a kind, a status): the values to call
+ * them with. An entry that gives no text for any sample fails the guard until it is listed here.
+ */
+const KEYED: Readonly<Record<string, readonly unknown[]>> = {
+  'renderer/features/dock/terminal/strings.ts:problem': [
+    'folder',
+    'shell',
+    'noShell',
+    'tooMany',
+    'spawn',
+    'other',
+  ],
+};
+
 /** A table entry in every shape it can take: a function is called with samples of each kind. */
-function texts(entry: Entry): string[] {
+function texts(entry: Entry, id: string): string[] {
   if (typeof entry === 'string') return [entry];
   const call = entry as (...args: unknown[]) => string;
   const out = new Set<string>();
-  for (const value of [sample('Name'), 1, 2, 5]) {
+  for (const value of [...(KEYED[id] ?? []), sample('Name'), 1, 2, 5]) {
     try {
       const text = call(...Array.from({ length: Math.max(entry.length, 1) }, () => value));
       if (typeof text === 'string') out.add(text);
@@ -166,7 +184,11 @@ describe('every strings table', () => {
               continue;
             }
             expect(typeof entry, where).toBe(typeof table.en[key]);
-            for (const text of texts(entry)) {
+            const drawn = texts(entry, id);
+            if (drawn.length === 0) {
+              problems.push({ where, text: '', finding: { rule: 'empty', at: 'no sample' } });
+            }
+            for (const text of drawn) {
               entries += 1;
               problems.push(...problemsOf(where, text, FRAGMENTS.has(id)));
             }
@@ -241,6 +263,22 @@ describe('the settings schema', () => {
       // Spanish needs an article or a preposition more than English for the same name.
       .filter((entry) => wordCount(entry.text) > (entry.where.endsWith('(es)') ? 5 : 4));
     expect(long.map((entry) => `${entry.where}: "${entry.text}"`)).toEqual([]);
+  });
+
+  it('never says the same thing twice: a row is not named like its card or its page', () => {
+    const cardOf = new Map(CARDS.map((card) => [`${card.page}/${card.id}`, card]));
+    const pageOf = new Map(PAGES.map((page) => [page.id, page]));
+    const twice = ROWS.flatMap((row) =>
+      LANGUAGES.flatMap((language) => {
+        const name = row.label(language).toLowerCase();
+        const card = cardOf.get(`${row.page}/${row.card}`)?.label?.(language).toLowerCase();
+        const page = pageOf.get(row.page)?.label(language).toLowerCase();
+        return name === card || name === page
+          ? [`row ${row.page}/${row.id} (${language}): "${row.label(language)}"`]
+          : [];
+      }),
+    );
+    expect(twice).toEqual([]);
   });
 });
 

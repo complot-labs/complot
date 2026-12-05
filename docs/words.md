@@ -1,0 +1,156 @@
+# Words
+
+How Complot writes, in English and in Spanish, and the words each coding tool uses. The rules are
+held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in one module
+(`src/shared/wording.ts`).
+
+## 1. Rules of writing
+
+1. **Sentence case.** A line starts with a capital; nothing else is capitalized except proper
+   names (Complot, Code, Agents, Settings, the tools, Windows, Git, GitHub) and acronyms. No ALL
+   CAPS, no Title Case.
+2. **No final period** on a label, a button, a tooltip or any line that is one sentence. Two
+   sentences keep both periods. A line that ends with "…" is still working.
+3. **A number and its unit are a space apart**, the same everywhere: `5 h`, `2 min`, `0.4 s`,
+   `1 min 12 s`, `100 %`, `12 MB`. Changing numbers use tabular figures.
+4. **No identifiers on screen.** Whatever a tool reports as an id (`xhigh`, `seven_day_deep`,
+   `workspace-write`, `browser_open`) is drawn as words by `wording.ts`.
+5. **Each tool keeps its own vocabulary** (section 2). The names are written properly and never
+   merged, renamed across tools or translated.
+6. **Less.** A name has at most four words (five in Spanish). A row has at most one grey line. A
+   menu item is an icon and one short label. No introductions. An empty state is one line and at
+   most one action.
+7. **A piece after a middle dot** continues in lowercase when it continues the statement
+   ("62 % · resets 3:45 pm"); a new statement keeps its capital ("The message was not sent ·
+   Connection lost").
+8. **Errors** say what failed and what to do, without apology and without an exclamation mark.
+9. **One word per concept.** Allow / Deny for a request; Stop / Stopped for a turn; Check again
+   for looking at the tools again; Delete for what cannot come back, Remove for taking something
+   off a list.
+
+A table of visible text is a `defineStrings({ en, es })` in a file named `strings.ts`; the guard
+walks every one of them and every row of the settings schema, and fails on a lowercase start, a
+final period, an all-caps word, an identifier, a Title Case run, a missing Spanish entry or a name
+that is too long. Its allow-lists (proper names, acronyms, fragments that continue a line, typed
+examples) are in `src/shared/words-guard.ts` and at the top of the test.
+
+## 2. The tools' own words
+
+`presentControls()` in `wording.ts` is the one place where what a driver reports becomes what the
+screen says; the host calls it once, in `src/host/sessions/engine/providers.ts`. Labels were
+checked against each installed tool's `--help` text and the interface text in its installed files.
+No session was started to read them.
+
+### Claude Code (checked on 2.1.337)
+
+| Control | Id | Label | Checked against |
+|---|---|---|---|
+| Permission mode | `manual` (`default` in older versions) | Manual | `--permission-mode` choices in `--help`; the mode's title in the installed files |
+| | `acceptEdits` | Accept edits | same |
+| | `plan` | Plan | same |
+| | `auto` | Auto | same |
+| | `dontAsk` | Don't ask | same (written "Don't Ask" there; sentence case here) |
+| | `bypassPermissions` | Bypass permissions | same (written "Bypass Permissions" there) |
+| Effort | `low` `medium` `high` `max` | Low, Medium, High, Max | `--effort` choices in `--help` |
+| | `xhigh` | Extra high | the tool gives the id only; the words are the app's |
+
+### Codex (checked on 0.172.0)
+
+| Control | Id | Label | Checked against |
+|---|---|---|---|
+| Approval policy | `untrusted` | Untrusted | `--ask-for-approval` choices in `--help` |
+| | `on-request` | On request | same |
+| | `on-failure` | On failure | its protocol's list of policies |
+| | `never` | Never | `--help` |
+| Sandbox | `read-only` | Read only | `--sandbox` choices in `--help`; "Read Only" in the installed files |
+| | `workspace-write` | Workspace write | `--help` |
+| | `danger-full-access` | Full access | `--help`; "Full Access" in the installed files |
+| Reasoning effort | as reported | Low, Medium, High, Extra high | reported by the tool per model |
+
+### Grok (checked on 1.0.96)
+
+| Control | Id | Label | Checked against |
+|---|---|---|---|
+| Permission mode | `ask` | Ask | the mode names in its interface text |
+| | `auto` | Auto-review | same |
+| | `always-approve` | Always approve | same |
+| Reasoning effort | as reported | Low, Medium, High, Extra high | the tool's label "Reasoning Effort" and its levels, in sentence case |
+
+### Antigravity (checked on 1.4.4)
+
+| Control | Id | Label | Checked against |
+|---|---|---|---|
+| Mode | `request-review` | Request review | "Request Review" in the installed files |
+| | `accept-edits` | Accept edits | `--mode` choices in `--help` |
+| | `auto` | Auto | same |
+| | `plan` | Plan | same |
+| | `dangerously-skip-permissions` | Dangerously skip permissions | the flag of that name in `--help` |
+
+### OpenCode (checked on 1.19.0)
+
+| Control | Id | Label | Checked against |
+|---|---|---|---|
+| Agent | `build`, `plan` | Build, Plan | the agents it lists |
+| Variant | as reported | as reported, in sentence case | the model's own variants |
+| Permissions | — | Ask first, As configured, Free | the app's words over the tool's `edit`, `bash` and `external_directory` permissions |
+
+Model names are proper names and are drawn as the tool gives them; a model known only by its id
+is named from the id (`claude-haiku-4-5-20251001` → "Claude Haiku 4.5").
+
+### Plan windows
+
+A limit's window is named from what the tool reports, never from its id:
+
+| Reported | In the popover | In a sentence |
+|---|---|---|
+| a five-hour window | 5-hour | 5-hour limit |
+| a seven-day window | Weekly | Weekly limit |
+| a seven-day window for one model | Weekly · Deep | Weekly limit for Deep |
+| a day, a month, a year | Daily, Monthly, Annual | Daily limit, … |
+
+### Requests
+
+A request card asks one question and offers its choices in one order, with the app's verbs for
+every tool: **Allow** · **Allow for this session** (or **Always allow** followed by what it
+covers) · **Deny** (or **Deny and stop** when declining ends the turn). A tool's longer sentences
+for the same choices are mapped to these, not copied. In the mode control and its menu only the
+value that stops asking is drawn in the warning tone, and choosing it asks first:
+"Sandbox: use “Full access”?" with the button "Use “Full access”".
+
+## 3. Spanish
+
+Neutral Latin American Spanish in the same sentence case. The app does not address a "tú" or an
+"usted": actions are infinitives ("Buscar en la configuración", "Elegir un proyecto"), statements
+are impersonal ("Se puede reintentar desde Configuración", "Requiere atención"). A message the
+person sends to a tool or an agent is written the way a person writes it.
+
+| English | Spanish | Not |
+|---|---|---|
+| Settings (the dialog) | Configuración | Ajustes |
+| a setting | una opción | un ajuste |
+| Add | Agregar | Añadir |
+| Delete | Eliminar | Borrar |
+| Remove (from a list) | Quitar | |
+| Clear (a field, a list) | Borrar | |
+| Clear (a terminal) | Limpiar | |
+| Rename | Renombrar | Cambiar el nombre |
+| Check, check again | Verificar, volver a verificar | Comprobar |
+| Update (a tool, the app) | Actualizar | |
+| Press | Presionar | Pulsar |
+| computer / this computer | computadora / este equipo | ordenador |
+| Manage | Administrar | Gestionar |
+| Allow / Deny / Block | Permitir / Denegar / Bloquear | |
+| a request | una solicitud | una petición |
+| Needs you | Requiere atención | Te necesita |
+| Waiting for you | Espera respuesta | Te espera |
+| Stop / Stopped | Detener / Detenido | Interrumpido |
+| thread | hilo | |
+| tool / coding tool | herramienta / herramienta de código | |
+| terminal | la terminal | el terminal |
+| a limit resets | se restablece | se reinicia |
+| an app restarts | se reinicia | |
+| Something failed | Algo falló | Algo ha fallado |
+| quotes | «…» | "…" |
+
+Names that stay in English: worktree, pull request, shell, sandbox, token, the names of the tools
+and of their modes.

@@ -22,7 +22,7 @@
     max-width: 100%;
     padding-inline: var(--btn-px);
     border-radius: var(--r-md);
-    color: var(--text-2);
+    color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);

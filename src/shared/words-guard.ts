@@ -39,6 +39,7 @@ export const CAPITALIZED: ReadonlySet<string> = new Set([
   'Apariencia',
   // Windows names its own things with a capital.
   'Explorer',
+  'Explorador',
   'Start',
   // Words that take a capital wherever they stand.
   'I',

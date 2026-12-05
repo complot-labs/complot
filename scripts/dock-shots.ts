@@ -261,7 +261,7 @@ const steps: Record<string, (run: Run) => Promise<void>> = {
     await page.getByRole('menuitem', { name: 'dev' }).click();
     // Words when there is room, a glyph when there is not: the same name either way.
     await body(page)
-      .getByRole('button', { name: 'Open in Browser tab' })
+      .getByRole('button', { name: 'Open in the browser tab' })
       .locator('visible=true')
       .first()
       .waitFor({ timeout: 30_000 });
