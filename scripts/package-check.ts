@@ -627,10 +627,25 @@ async function start(exe: string, dataDir: string): Promise<Started> {
     },
     60_000,
   );
-  await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {
-    timeout: 60_000,
-  });
   shown = page;
+  try {
+    await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {
+      timeout: 60_000,
+    });
+  } catch (error) {
+    // Say what the page and the app's own logs show, so a slow start can be told from a broken one.
+    const marks = await page
+      .evaluate(
+        () =>
+          `host ${document.documentElement.dataset.host}, window ${document.documentElement.dataset.window}`,
+      )
+      .catch(() => 'the page did not answer');
+    const logs = ['main.log', 'host.log']
+      .map((name) => join(dataDir, 'logs', name))
+      .filter((file) => existsSync(file))
+      .map((file) => readFileSync(file, 'utf8').trim().split('\n').slice(-3).join('\n'));
+    throw new Error(`${String(error).split('\n')[0]} (${marks})\n${logs.join('\n')}`);
+  }
   return { child, pid, browser, page, startMs: Math.round(performance.now() - began) };
 }
 
@@ -842,7 +857,7 @@ async function checkRun(): Promise<void> {
     try {
       first = await start(exe, dataDir);
     } catch (error) {
-      check(S, 'window opens and the host connects', false, String(error).split('\n')[0]);
+      check(S, 'window opens and the host connects', false, String(error));
       return;
     }
     const app = first;
