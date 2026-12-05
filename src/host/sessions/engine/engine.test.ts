@@ -171,6 +171,28 @@ describe('session engine: turns and items', () => {
     expect(second[0]?.[1]).toMatchObject({ op: 'add', item: { tool: { status: 'done' } } });
   });
 
+  it('publishes what a page holds before the page is read', async () => {
+    const { harness, driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    await sleep(50);
+    const session = driver.last;
+    session.emit({ type: 'text', id: 't', delta: 'a' });
+    await sleep(50);
+    harness.events.length = 0;
+    // Mid-frame: these are in the items but not yet published.
+    for (const delta of ['b', 'c']) session.emit({ type: 'text', id: 't', delta });
+    const page = items(harness, thread.id);
+    expect(page.at(-1)).toMatchObject({ kind: 'text', text: 'abc' });
+    expect(opsOf(harness.events, thread.id)).toEqual([
+      [{ op: 'append', id: page.at(-1)?.id, text: 'bc' }],
+    ]);
+    // Nothing of it is published again afterwards.
+    await sleep(50);
+    expect(opsOf(harness.events, thread.id)).toHaveLength(1);
+  });
+
   it('writes streaming text to the database without waiting for the turn', async () => {
     const { harness, driver, engine } = await setup();
     const thread = await engine.createThread(threadParams());

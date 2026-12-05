@@ -439,7 +439,11 @@ export class SessionEngine {
 
   items(params: Params<'items'>): Result<'items'> {
     this.#requireThread(params.threadId);
-    this.#runtimes.get(params.threadId)?.log.write();
+    const log = this.#runtimes.get(params.threadId)?.log;
+    // What the page holds is published first: a reader that follows the changes
+    // applies only those that arrive after its page, and none of them twice.
+    log?.emit();
+    log?.write();
     return this.#store.readItems(params.threadId, params.beforeSeq, params.limit);
   }
 
