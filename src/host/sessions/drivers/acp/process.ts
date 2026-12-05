@@ -222,12 +222,19 @@ export interface CommandResult {
   readonly timedOut: boolean;
 }
 
-/** Runs a short command of the tool (version, help, lists) and captures its output. */
-export type CommandRunner = (spec: ProcessSpec, timeoutMs: number) => Promise<CommandResult>;
+/**
+ * Runs a short command of the tool (version, help, lists) and captures its
+ * output. An abort stops its process tree; the promise settles once it is gone.
+ */
+export type CommandRunner = (
+  spec: ProcessSpec,
+  timeoutMs: number,
+  signal?: AbortSignal,
+) => Promise<CommandResult>;
 
 const MAX_CAPTURE = 4 * 1024 * 1024;
 
-export const runCommand: CommandRunner = (spec, timeoutMs) =>
+export const runCommand: CommandRunner = (spec, timeoutMs, signal) =>
   new Promise((resolve) => {
     let child: ChildProcessWithoutNullStreams;
     try {
@@ -263,10 +270,16 @@ export const runCommand: CommandRunner = (spec, timeoutMs) =>
       timedOut = true;
       if (child.pid !== undefined) void killTree(child.pid);
     }, timeoutMs);
+    const stop = () => {
+      if (child.pid !== undefined) void killTree(child.pid);
+    };
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
     const finish = (code: number | null, error?: string) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
       resolve({ code, stdout, stderr: error ?? stderr, timedOut });
     };
     child.on('error', (error) => finish(null, error.message));

@@ -48,6 +48,8 @@ import { openCodeToolHooks } from './tools.ts';
 
 export const OPENCODE_ARGS = ['acp'] as const;
 const CATALOG_TTL_MS = 10 * 60 * 1000;
+/** Models and agents are listed a while after a probe, never in the startup burst. */
+const WARM_DELAY_MS = 5_000;
 const AUTH_REQUIRED = -32000;
 
 export interface OpenCodeDeps {
@@ -95,6 +97,8 @@ export class OpenCodeDriver implements ProviderDriver {
   #catalogAt = 0;
   #loading: Promise<OpenCodeCatalog | null> | null = null;
   #looking: Promise<ProviderProbe> | null = null;
+  #warm: ReturnType<typeof setTimeout> | null = null;
+  #abort = new AbortController();
 
   constructor(context: DriverContext, deps: OpenCodeDeps = {}) {
     this.#context = context;
@@ -137,10 +141,11 @@ export class OpenCodeDriver implements ProviderDriver {
       const cwd = this.#context.cacheDir;
       mkdirSync(cwd, { recursive: true });
       const [models, agents] = await Promise.all([
-        run({ path, args: ['models', '--verbose'], cwd, env: {} }, 60_000),
-        run({ path, args: ['agent', 'list'], cwd, env: {} }, 60_000),
+        run({ path, args: ['models', '--verbose'], cwd, env: {} }, 60_000, this.#abort.signal),
+        run({ path, args: ['agent', 'list'], cwd, env: {} }, 60_000, this.#abort.signal),
       ]);
-      const parsed = parseModels(models.stdout);
+      // A stopped or failed listing may be partial: it never replaces a whole one.
+      const parsed = models.code === 0 && agents.code === 0 ? parseModels(models.stdout) : [];
       if (parsed.length === 0) return this.#catalog;
       const previous = this.#catalog;
       this.#catalog = {
@@ -185,17 +190,15 @@ export class OpenCodeDriver implements ProviderDriver {
     mkdirSync(this.#context.cacheDir, { recursive: true });
     let result: Awaited<ReturnType<typeof handshake>>['result'];
     try {
-      const [shaken] = await Promise.all([
-        handshake({
-          spec: { path, args: OPENCODE_ARGS, cwd: this.#context.cacheDir, env: {} },
-          start: this.#start(),
-          clientVersion: this.#deps.clientVersion ?? '0.0.0',
-          timeoutMs: 30_000,
-          listenMs: 0,
-          log: this.#context.log,
-        }),
-        this.#load(path).catch(() => null),
-      ]);
+      const shaken = await handshake({
+        spec: { path, args: OPENCODE_ARGS, cwd: this.#context.cacheDir, env: {} },
+        start: this.#start(),
+        clientVersion: this.#deps.clientVersion ?? '0.0.0',
+        timeoutMs: 30_000,
+        listenMs: 0,
+        signal: this.#abort.signal,
+        log: this.#context.log,
+      });
       result = shaken.result;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -206,8 +209,12 @@ export class OpenCodeDriver implements ProviderDriver {
         path,
       };
     }
-    if (this.#catalog && this.#catalog.models.length === 0) {
-      return { ...base, state: 'signedOut', reason: words.signedOut, path };
+    if (this.#warm === null && this.#catalog === null) {
+      this.#warm = setTimeout(() => {
+        this.#warm = null;
+        void this.#load(path).catch(() => null);
+      }, WARM_DELAY_MS);
+      this.#warm.unref?.();
     }
     const caps = result.agentCapabilities ?? {};
     const capabilities: Capability[] = ['approvals', 'interrupt'];
@@ -289,8 +296,13 @@ export class OpenCodeDriver implements ProviderDriver {
   }
 
   async dispose(): Promise<void> {
+    // Probes and list commands still running are stopped, not waited for.
+    if (this.#warm !== null) clearTimeout(this.#warm);
+    this.#warm = null;
+    this.#abort.abort();
     await this.#looking?.catch(() => undefined);
     await this.#loading?.catch(() => undefined);
+    this.#abort = new AbortController();
   }
 }
 

@@ -24,6 +24,8 @@ export interface HandshakeOptions {
   readonly enough?: (notifications: HandshakeResult['notifications']) => boolean;
   /** How long to listen after the reply, at most. */
   readonly listenMs: number;
+  /** Stops the agent at once (the driver is being disposed). */
+  readonly signal?: AbortSignal;
   readonly log: {
     debug(message: string, fields?: Record<string, unknown>): void;
     warn(message: string, fields?: Record<string, unknown>): void;
@@ -47,6 +49,12 @@ export async function handshake(options: HandshakeOptions): Promise<HandshakeRes
     },
     options.log,
   );
+  const stop = () => {
+    void process.kill();
+    wake?.();
+  };
+  if (options.signal?.aborted) stop();
+  else options.signal?.addEventListener('abort', stop, { once: true });
   try {
     const result = await peer.request<InitializeResult>(
       METHODS.initialize,
@@ -58,7 +66,12 @@ export async function handshake(options: HandshakeOptions): Promise<HandshakeRes
       options.timeoutMs,
     );
     const until = Date.now() + options.listenMs;
-    while (Date.now() < until && !(options.enough?.(notifications) ?? false) && !peer.closed) {
+    while (
+      Date.now() < until &&
+      !(options.enough?.(notifications) ?? false) &&
+      !peer.closed &&
+      !options.signal?.aborted
+    ) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, Math.max(0, until - Date.now()));
         wake = () => {
@@ -70,6 +83,7 @@ export async function handshake(options: HandshakeOptions): Promise<HandshakeRes
     }
     return { result, notifications };
   } finally {
+    options.signal?.removeEventListener('abort', stop);
     await process.kill();
   }
 }

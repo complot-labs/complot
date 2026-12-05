@@ -84,6 +84,7 @@ export class GrokDriver implements ProviderDriver {
   #plan: string | null = null;
   #version: string | null = null;
   #looking: Promise<ProviderProbe> | null = null;
+  #abort = new AbortController();
 
   constructor(context: DriverContext, deps: GrokDeps = {}) {
     this.#context = context;
@@ -149,6 +150,7 @@ export class GrokDriver implements ProviderDriver {
         // The fresh model list and the plan arrive after the reply when the
         // network is quick; the list in the reply is Grok's cached one.
         listenMs: this.#deps.probeListenMs ?? 2_500,
+        signal: this.#abort.signal,
         enough: (notes) =>
           notes.some((note) => note.method === '_x.ai/settings/update') &&
           notes.some((note) => note.method === '_x.ai/models/update'),
@@ -348,7 +350,10 @@ export class GrokDriver implements ProviderDriver {
   }
 
   async dispose(): Promise<void> {
+    // Probes and list commands still running are stopped, not waited for.
+    this.#abort.abort();
     await this.#looking?.catch(() => undefined);
+    this.#abort = new AbortController();
   }
 }
 
