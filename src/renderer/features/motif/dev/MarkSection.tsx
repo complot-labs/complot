@@ -103,7 +103,7 @@ export function MarkSection() {
     <div className="flex flex-col gap-32">
       <section className="flex flex-col gap-16">
         <h2 className="text-title font-semibold">The mark</h2>
-        <div className="flex flex-wrap items-end gap-24">
+        <div className="flex flex-wrap items-start gap-24">
           <Tile rows={MARK} size={256} />
           <div className="flex flex-col gap-12">
             {TONES.map((tone) => (
