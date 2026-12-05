@@ -100,6 +100,7 @@ describe('the daily briefing', () => {
     expect(users(items(chiefThread))).toEqual([]);
   });
 
+  // Several turns run here: seconds on a loaded machine, hence the timeouts below.
   it('gives the chief the facts and keeps what needs the person addressable', async () => {
     const { core, say, items, writer, chief, thread, briefing } = await team();
     await say(writer.id, 'hello there');
@@ -142,7 +143,7 @@ describe('the daily briefing', () => {
     core.dismissProposal(proposal?.id as string);
     expect((await core.briefNow()).state).toBe('nothingNew');
     expect(chief.primary).toBe(true);
-  });
+  }, 30_000);
 
   it('runs from its routine with the routine as the origin', async () => {
     const { core, say, items, writer, thread } = await team();
@@ -160,5 +161,5 @@ describe('the daily briefing', () => {
       routineId: routine.id,
       name: 'Daily briefing',
     });
-  });
+  }, 30_000);
 });

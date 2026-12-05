@@ -230,4 +230,24 @@ export const agentsMigrations: readonly Migration[] = [
       CREATE INDEX agents_briefings_made ON agents_briefings(created_at);
     `,
   },
+  {
+    // What the engine told the person in the chief's conversation, and the causes already handled.
+    name: 'check-ins',
+    up: `
+      CREATE TABLE agents_checkins (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        facts TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX agents_checkins_made ON agents_checkins(created_at);
+      CREATE TABLE agents_checkin_causes (
+        key TEXT PRIMARY KEY,
+        checkin_id TEXT,
+        at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
 ];

@@ -627,6 +627,48 @@ export interface AttentionItem {
   readonly text: string;
 }
 
+/** Everything that waits for the person, oldest first, and how many of each kind. */
+export interface AttentionList {
+  readonly items: readonly AttentionItem[];
+  readonly counts: Readonly<Record<AttentionKind, number>>;
+}
+
+/**
+ * Why the engine checked in with the person in the chief's conversation:
+ * something waited for them past the setting's minutes (`waiting`), a
+ * specialist's turn failed (`failed`) or hit its plan limit (`limited`), a
+ * tool agents need is signed out (`signedOut`), a routine's time came while
+ * its previous run still ran (`skipped`).
+ */
+export type CheckInCause = 'waiting' | 'failed' | 'limited' | 'signedOut' | 'skipped';
+
+/** One fact of a check-in, with where to jump to. */
+export interface CheckInFact {
+  readonly cause: CheckInCause;
+  readonly agentId: string;
+  readonly threadId: string | null;
+  readonly itemId: string | null;
+  /** The thing's own id: the attention item's subject, the turn, the run, the provider. */
+  readonly subjectId: string;
+  readonly since: number;
+  /** One line, in the person's language. */
+  readonly text: string;
+}
+
+/**
+ * A notice the engine wrote in the chief's conversation without spending a
+ * turn (subject `{ kind: 'checkIn', id }`). Facts found together share one.
+ */
+export interface CheckIn {
+  readonly id: string;
+  /** The chief it was written to. */
+  readonly agentId: string;
+  readonly threadId: string;
+  readonly itemId: string;
+  readonly facts: readonly CheckInFact[];
+  readonly createdAt: number;
+}
+
 // ----------------------------------------------------------------- contract
 
 export interface AgentsDomain {
@@ -840,6 +882,10 @@ export interface AgentsDomain {
     briefNow: { params: undefined; result: Briefing };
     /** The latest briefings, newest first. */
     briefings: { params: { readonly limit: number | null }; result: readonly Briefing[] };
+    /** Everything that waits for the person across every agent (also `attentionChanged`). */
+    attention: { params: undefined; result: AttentionList };
+    /** The latest check-ins, newest first. */
+    checkIns: { params: { readonly limit: number | null }; result: readonly CheckIn[] };
   };
   events: {
     changed: Agent;
@@ -860,6 +906,9 @@ export interface AgentsDomain {
     delegationChanged: Delegation;
     proposalChanged: Proposal;
     briefingChanged: Briefing;
+    /** The attention list changed (never on a timer: from the engine's own events). */
+    attentionChanged: AttentionList;
+    checkInAdded: CheckIn;
   };
 }
 
@@ -878,4 +927,8 @@ export const agentsSettings = {
   memoryBudget: integer(4000, { min: 0, max: 20_000 }),
   /** Tasks the chief of staff may have open with one agent at a time. */
   delegationsPerAgent: integer(3, { min: 1, max: 10 }),
+  /** The engine checks in with the person in the chief's conversation (no turn is spent). */
+  checkIns: flag(true),
+  /** How long something waits for the person before a check-in, in minutes. */
+  checkInMinutes: integer(20, { min: 5, max: 1440 }),
 };

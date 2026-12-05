@@ -64,6 +64,13 @@ export const agentStrings = defineStrings({
           ? 'Briefing: 1 thing needs you'
           : `Briefing: ${count} things need you`,
     briefingFailed: (error: string) => `The briefing could not be written: ${error}`,
+    // Check-ins: one line per fact, written by the engine in the chief's conversation.
+    checkInWaiting: (name: string, minutes: number, text: string) =>
+      `${name} has waited ${minutes} min for you: ${text}`,
+    checkInFailed: (name: string, error: string) => `${name} stopped on an error: ${error}`,
+    checkInSkipped: (name: string, routine: string) =>
+      `${name}: the routine “${routine}” was skipped because its previous run was still going`,
+    checkInMany: (count: number) => `${count} things need a look:`,
   },
   es: {
     remembered: (text: string) => `Recordado: ${text}`,
@@ -122,5 +129,11 @@ export const agentStrings = defineStrings({
           ? 'Resumen: 1 cosa te necesita'
           : `Resumen: ${count} cosas te necesitan`,
     briefingFailed: (error: string) => `No se pudo escribir el resumen: ${error}`,
+    checkInWaiting: (name: string, minutes: number, text: string) =>
+      `${name} lleva ${minutes} min esperándote: ${text}`,
+    checkInFailed: (name: string, error: string) => `${name} se detuvo por un error: ${error}`,
+    checkInSkipped: (name: string, routine: string) =>
+      `${name}: la rutina «${routine}» se saltó porque la ejecución anterior seguía en marcha`,
+    checkInMany: (count: number) => `${count} cosas necesitan tu atención:`,
   },
 });

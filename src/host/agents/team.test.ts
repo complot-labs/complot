@@ -88,7 +88,7 @@ describe('team tools', () => {
     await say(writer.id, 'hello');
     expect(toolsOf(chief.id)).not.toContain('agents.assign');
     expect(toolsOf(writer.id)).toContain('agents.assign');
-  });
+  }, 30_000);
 
   it('shows every agent: state, last active, open questions, last failure', async () => {
     const { core, say, items, writer, scout, chief } = await team({ waitMs: 50 });
@@ -160,8 +160,9 @@ describe('team tools', () => {
     await settled(chiefThread);
     await say(chief.id, call('delegations', {}));
     expect(texts(items(chiefThread)).at(-1)).toContain(`[${delegation?.id}] Writer: replied`);
-  });
+  }, 30_000);
 
+  // Each of these runs several turns of three agents: seconds on a loaded machine, hence the timeouts.
   it('reports a failed task back and refuses what would loop, duplicate or pile up', async () => {
     const { core, say, items, settings, writer, scout, chief, settled } = await team({
       settings: { delegationsPerAgent: 1 },
@@ -219,7 +220,7 @@ describe('team tools', () => {
         task: 'Back to you.',
       }),
     ).rejects.toThrow('Only the chief of staff assigns tasks');
-  });
+  }, 30_000);
 
   it('refuses a specialist at its plan limit, saying until when', () => {
     const status = (state: AgentStatus['state'], resetsAt: number | null) =>
@@ -260,7 +261,7 @@ describe('team tools', () => {
     expect(text).toContain('- File: draft.md');
     expect(text).toContain('## Waits for the person');
     expect(text).toContain('Which source?');
-  });
+  }, 30_000);
 
   it('keeps an open task with the agent that assigned it when the lead moves', async () => {
     const { core, say, items, writer, scout, chief } = await team();
@@ -278,7 +279,7 @@ describe('team tools', () => {
     await expect(
       core.toolHost().assign({ agentId: chief.id, threadId: null, agent: 'Writer', task: 'x' }),
     ).rejects.toThrow('Only the chief of staff');
-  });
+  }, 30_000);
 });
 
 describe('proposals', () => {

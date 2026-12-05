@@ -23,7 +23,7 @@ import { RpcError } from '../../shared/rpc/errors';
 import { parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { AttentionBook } from './attention';
-import { decide, Pace } from './rules';
+import { decide, onScreen, Pace } from './rules';
 import { notifyStrings } from './strings';
 import { Watcher } from './watch';
 
@@ -140,6 +140,7 @@ export default defineDomain('notify', {
           if (!stopped) ctx.log.warn('notification failed', { error });
           return false;
         }),
+      onScreen: (target) => onScreen(target, presence),
     };
     ctx.provide('notify', service);
 

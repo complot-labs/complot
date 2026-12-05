@@ -15,9 +15,12 @@ import {
   type AgentsDomain,
   type AgentTool,
   type AttentionItem,
+  type AttentionList,
   type Briefing,
   type BriefingItem,
   type BriefingTime,
+  type CheckIn,
+  type CheckInFact,
   type CreatePrimary,
   type Delegation,
   type Memory,
@@ -63,8 +66,9 @@ import {
   safeControls,
 } from './access';
 import { AppStore, type SecretBox } from './apps';
-import { attentionItems, proposalLine, proposalSummary } from './attention';
+import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
 import { BriefingStore } from './briefings';
+import { attentionCauses, type Cause, CheckInStore, nextWait, statusCause } from './checkins';
 import { stateWords } from './chief';
 import {
   type DelegationRecord,
@@ -118,6 +122,9 @@ export interface CoreSettings {
   language(): Language;
   /** Open tasks the chief may have with one agent. */
   delegationsPerAgent(): number;
+  /** The engine checks in with the person in the chief's conversation. */
+  checkIns(): boolean;
+  checkInMinutes(): number;
 }
 
 export interface CoreOptions {
@@ -208,6 +215,7 @@ export class AgentsCore {
   readonly delegations: DelegationStore;
   readonly proposals: ProposalStore;
   readonly briefings: BriefingStore;
+  readonly checkInStore: CheckInStore;
   readonly apps: AppStore;
   readonly questions: Questions;
   readonly status: StatusTracker;
@@ -228,7 +236,14 @@ export class AgentsCore {
   readonly #signedOut = new Map<string, number>();
 
   constructor(options: CoreOptions) {
-    this.#o = options;
+    // Every event the engine raises also tells the attention list and the check-ins.
+    this.#o = {
+      ...options,
+      emit: (event, payload) => {
+        options.emit(event, payload);
+        this.#emitted(event, payload);
+      },
+    };
     this.#clock = options.clock ?? realClock;
     this.store = new AgentStore(options.db);
     this.memories = new MemoryStore(options.db);
@@ -237,6 +252,7 @@ export class AgentsCore {
     this.delegations = new DelegationStore(options.db);
     this.proposals = new ProposalStore(options.db);
     this.briefings = new BriefingStore(options.db);
+    this.checkInStore = new CheckInStore(options.db);
     this.apps = new AppStore(options.db, options.box);
     const sessions = options.sessions;
     this.questions = new Questions(options.db, {
@@ -250,7 +266,7 @@ export class AgentsCore {
       note: (threadId, notice, replace) => sessions.note(threadId, notice, replace),
       lastTurn: (threadId) => this.#lastTurn.get(threadId) ?? null,
       emit: (question) => {
-        options.emit('questionChanged', question);
+        this.#o.emit('questionChanged', question);
         this.status.update(question.agentId);
       },
       now: () => this.#clock.now(),
@@ -271,7 +287,7 @@ export class AgentsCore {
         tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
         browserAvailable: () => this.#browser()?.available === true,
       },
-      (status) => options.emit('statusChanged', status),
+      (status) => this.#o.emit('statusChanged', status),
     );
     this.scheduler = new Scheduler(
       {
@@ -283,9 +299,11 @@ export class AgentsCore {
         run: (routine, run, progress) => this.#runRoutine(routine, run, progress),
         catchUp: () => options.settings.catchUp(),
         onAutoPaused: (routine) => this.#autoPaused(routine),
-        onRoutine: (routine) => options.emit('routineChanged', this.#routine(routine)),
-        onRun: (run) => options.emit('runChanged', run),
-        onStatus: () => options.emit('schedulerChanged', this.schedulerStatus()),
+        onRoutine: (routine) => this.#o.emit('routineChanged', this.#routine(routine)),
+        onRun: (run) => this.#o.emit('runChanged', run),
+        onStatus: () => this.#o.emit('schedulerChanged', this.schedulerStatus()),
+        deadline: () => this.#checkInDeadline(),
+        onDeadline: () => this.#flush(),
       },
       this.#clock,
     );
@@ -329,6 +347,8 @@ export class AgentsCore {
       this.routines.saveRun({ ...run, outcome: 'interrupted', endedAt: now });
     }
     this.scheduler.start();
+    this.checkInStore.load(this.#clock.now());
+    this.#flush();
   }
 
   /** Why an agent's thread takes no message now, in words that read as its state. */
@@ -1789,6 +1809,227 @@ export class AgentsCore {
     return updated;
   }
 
+  // ------------------------------------------------- attention and check-ins
+
+  /** Everything that waits for the person across every agent, and how many of each kind. */
+  attention(): AttentionList {
+    const items = this.attentionItems();
+    return { items, counts: attentionCounts(items) };
+  }
+
+  listCheckIns(limit: number | null): CheckIn[] {
+    return this.checkInStore.list(Math.max(1, Math.min(limit ?? 20, 200)));
+  }
+
+  #attentionList: AttentionList | null = null;
+  #flushQueued = false;
+  readonly #causes: Cause[] = [];
+
+  /** What an event the engine raised means for the attention list and the check-ins. */
+  #emitted(event: keyof Events, payload: unknown): void {
+    switch (event) {
+      case 'statusChanged': {
+        const status = payload as AgentStatus;
+        const cause = statusCause(status);
+        const agent = this.store.get(status.agentId);
+        if (cause !== null && agent !== null) {
+          this.#causes.push({
+            key: cause.key,
+            fact: {
+              ...cause.fact,
+              threadId: cause.fact.threadId ?? agent.mainThreadId,
+              since: this.#clock.now(),
+              text: this.#words().atLimit(agent.name, this.#timeWords(status.resetsAt)),
+            },
+          });
+        }
+        this.#touch();
+        return;
+      }
+      case 'runChanged': {
+        const run = payload as RoutineRun;
+        if (run.outcome !== 'skipped') return;
+        const agent = this.store.get(run.agentId);
+        const routine = this.routines.get(run.routineId);
+        if (agent === null || routine === null) return;
+        this.#causes.push({
+          key: `skipped:${run.id}`,
+          fact: {
+            cause: 'skipped',
+            agentId: agent.id,
+            threadId: run.threadId ?? routine.threadId ?? agent.mainThreadId,
+            itemId: null,
+            subjectId: run.id,
+            since: run.scheduledFor,
+            text: this.#words().checkInSkipped(agent.name, routine.name),
+          },
+        });
+        this.#touch();
+        return;
+      }
+      case 'questionChanged':
+      case 'proposalChanged':
+      case 'routineChanged':
+      case 'routineRemoved':
+      case 'changed':
+      case 'removed':
+        this.#touch();
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** A specialist's turn failed: one check-in, unless a delegation already reports it. */
+  #turnFailed(outcome: TurnOutcome): void {
+    if (outcome.status !== 'failed' || outcome.turnId === null) return;
+    const agentId = this.#agentOfThread(outcome.threadId);
+    const agent = agentId === null ? null : this.store.get(agentId);
+    if (agent === null || agent.primary) return;
+    const turnId = outcome.turnId;
+    if (this.delegations.list(agent.id).some((d) => d.toTurnId === turnId)) return;
+    this.#causes.push({
+      key: `failed:${turnId}`,
+      fact: {
+        cause: 'failed',
+        agentId: agent.id,
+        threadId: outcome.threadId,
+        itemId: null,
+        subjectId: turnId,
+        since: this.#clock.now(),
+        text: this.#words().checkInFailed(agent.name, outcome.error ?? 'The turn failed'),
+      },
+    });
+    this.#touch();
+  }
+
+  /** Looks again once the current burst of events is over: never on a timer. */
+  #touch(): void {
+    if (this.#flushQueued || this.#stopped) return;
+    this.#flushQueued = true;
+    queueMicrotask(() => this.#flush());
+  }
+
+  /** Recomputes the attention list (says so when it changed) and writes the check-ins due. */
+  #flush(): void {
+    this.#flushQueued = false;
+    if (this.#stopped) return;
+    const now = this.#clock.now();
+    const list = this.attention();
+    const before = this.#attentionList;
+    this.#attentionList = list;
+    if (before !== null && JSON.stringify(before) !== JSON.stringify(list)) {
+      this.#o.emit('attentionChanged', list);
+    }
+    const settings = this.#o.settings;
+    const causes = this.#causes.splice(0);
+    if (settings.checkIns()) {
+      causes.push(
+        ...attentionCauses(list.items, now, settings.checkInMinutes() * 60_000, (key) =>
+          this.checkInStore.seen(key),
+        ),
+      );
+      this.#checkIn(causes, now);
+    }
+    this.scheduler.rearm();
+  }
+
+  /** When a wait reaches its check-in, for the scheduler's one timer; `null`: nothing to wait for. */
+  #checkInDeadline(): number | null {
+    const list = this.#attentionList;
+    if (list === null || !this.#o.settings.checkIns() || this.store.primary() === null) return null;
+    return nextWait(list.items, this.#o.settings.checkInMinutes() * 60_000, (key) =>
+      this.checkInStore.seen(key),
+    );
+  }
+
+  #checkIn(causes: readonly Cause[], now: number): void {
+    const chief = this.store.primary();
+    if (chief === null || causes.length === 0) return;
+    const notify = this.#o.notify();
+    const unique = new Map<string, Cause>();
+    for (const cause of causes) {
+      if (!this.checkInStore.seen(cause.key)) unique.set(cause.key, cause);
+    }
+    const handled: string[] = [];
+    const facts: CheckInFact[] = [];
+    for (const [key, cause] of unique) {
+      const { fact } = cause;
+      let looking = false;
+      try {
+        looking =
+          notify?.onScreen?.({ kind: 'agent', agentId: fact.agentId, threadId: fact.threadId }) ===
+          true;
+      } catch {}
+      // The chief's own waits are already in its conversation; the person already sees one on screen.
+      if (fact.agentId === chief.id || looking) handled.push(key);
+      else facts.push(this.#factLine(fact, now));
+    }
+    this.checkInStore.mark(handled, null, now);
+    if (facts.length === 0) return;
+    const id = crypto.randomUUID();
+    this.checkInStore.mark(
+      [...unique.keys()].filter((key) => !handled.includes(key)),
+      id,
+      now,
+    );
+    void this.#writeCheckIn(chief, id, facts, now).catch((error: unknown) => {
+      if (!this.#stopped) this.#o.log.warn('check-in not written', { error });
+    });
+  }
+
+  #factLine(fact: CheckInFact, now: number): CheckInFact {
+    if (fact.cause !== 'waiting') return fact;
+    const name = this.store.get(fact.agentId)?.name ?? fact.agentId;
+    const minutes = Math.floor((now - fact.since) / 60_000);
+    return { ...fact, text: this.#words().checkInWaiting(name, minutes, fact.text) };
+  }
+
+  async #writeCheckIn(
+    chief: Agent,
+    id: string,
+    facts: readonly CheckInFact[],
+    now: number,
+  ): Promise<void> {
+    const thread = await this.#ensureMain(chief);
+    if (this.#stopped) return;
+    const words = this.#words();
+    const text =
+      facts.length === 1
+        ? (facts[0] as CheckInFact).text
+        : `${words.checkInMany(facts.length)} ${facts.map((f) => f.text).join(' · ')}`;
+    const itemId = this.#note(thread.id, {
+      level: 'info',
+      code: 'checkIn',
+      text,
+      resetsAt: null,
+      subject: { kind: 'checkIn', id },
+    });
+    if (itemId === null) return;
+    const checkIn: CheckIn = {
+      id,
+      agentId: chief.id,
+      threadId: thread.id,
+      itemId,
+      facts,
+      createdAt: now,
+    };
+    this.checkInStore.insert(checkIn);
+    this.#o.emit('checkInAdded', checkIn);
+    // One notification per check-in, through the notify rules (none while it is on screen).
+    const blocking = facts.some((f) => f.cause === 'waiting' || f.cause === 'signedOut');
+    try {
+      await this.#o.notify()?.notify({
+        kind: blocking ? 'needsYou' : 'info',
+        title: chief.name,
+        body: text.slice(0, 500),
+        target: { kind: 'agent', agentId: chief.id, threadId: thread.id },
+      });
+    } catch (error) {
+      if (!this.#stopped) this.#o.log.warn('check-in not notified', { error });
+    }
+  }
+
   // ------------------------------------------------------------- the briefing
 
   /** Turns the chief's daily briefing on at a time of day, or moves it: the person's explicit act. */
@@ -2748,11 +2989,13 @@ export class AgentsCore {
       }
       case 'turnEnded': {
         this.#lastTurn.set(event.outcome.threadId, event.outcome.status);
+        this.#turnFailed(event.outcome);
         const agentId = this.#agentOfThread(event.outcome.threadId);
         if (agentId !== null) this.status.update(agentId);
         return;
       }
       case 'providersChanged':
+        this.#touch();
         for (const provider of event.providers) {
           this.#providers.set(provider.id, provider);
           if (provider.state !== 'signedOut') this.#signedOut.delete(provider.id);

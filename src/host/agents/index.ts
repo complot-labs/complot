@@ -253,6 +253,8 @@ export default defineDomain('agents', {
         replyMinutes: () => settings.get('agents.replyMinutes'),
         memoryBudget: () => settings.get('agents.memoryBudget'),
         delegationsPerAgent: () => settings.get('agents.delegationsPerAgent'),
+        checkIns: () => settings.get('agents.checkIns'),
+        checkInMinutes: () => settings.get('agents.checkInMinutes'),
         language: () => settings.get('general.language'),
       },
       emit: (event, payload) => ctx.emit(event, payload),
@@ -529,6 +531,13 @@ export default defineDomain('agents', {
       },
       briefingPreset: (params) => guard(() => core.briefingPreset(briefingTime(params))),
       briefNow: () => guard(() => core.briefNow()),
+      attention: () => core.attention(),
+      checkIns: (params) => {
+        const limit = obj(params ?? {}).limit;
+        return core.listCheckIns(
+          limit === null || limit === undefined ? null : int(limit, 'limit', 1, 200),
+        );
+      },
       briefings: (params) => {
         const limit = obj(params ?? {}).limit;
         return core.listBriefings(

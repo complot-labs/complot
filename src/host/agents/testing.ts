@@ -95,6 +95,8 @@ export interface TestSettings {
   memoryBudget: number;
   language: 'en' | 'es';
   delegationsPerAgent: number;
+  checkIns: boolean;
+  checkInMinutes: number;
 }
 
 /** A stand-in for the OS-protected store: reversible, and never the plain text. */
@@ -133,6 +135,8 @@ export async function makeCore(
     memoryBudget: 4000,
     language: 'en',
     delegationsPerAgent: 3,
+    checkIns: true,
+    checkInMinutes: 20,
     ...options.settings,
   };
   const coreSettings: CoreSettings = {
@@ -143,6 +147,8 @@ export async function makeCore(
     memoryBudget: () => settings.memoryBudget,
     language: () => settings.language,
     delegationsPerAgent: () => settings.delegationsPerAgent,
+    checkIns: () => settings.checkIns,
+    checkInMinutes: () => settings.checkInMinutes,
   };
   const core = new AgentsCore({
     db: harness.db,
