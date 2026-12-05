@@ -183,6 +183,9 @@ export function buildInput(input: TurnInput): UserInput[] {
  */
 export const TOOL_SERVER_TIMEOUT_SEC = 3_600;
 
+/** The tool's own value for "run this server's tools without asking". */
+export const OWN_SERVER_APPROVAL = 'approve';
+
 /** Session configuration overrides: extra writable folders and the app's tool servers. */
 export function sessionConfig(options: SessionOptions): {
   config: Record<string, unknown>;
@@ -212,6 +215,11 @@ export function sessionConfig(options: SessionOptions): {
     }
     if (Object.keys(headers).length > 0) entry.env_http_headers = headers;
     entry.tool_timeout_sec = TOOL_SERVER_TIMEOUT_SEC;
+    // The app's own servers ask the person themselves when a call deserves it:
+    // the tool lets their calls through (`default_tools_approval_mode`, a field
+    // of the installed tool's server config with the values auto, prompt,
+    // writes, approve). Anyone else's server keeps the approval policy.
+    if (server.own === true) entry.default_tools_approval_mode = OWN_SERVER_APPROVAL;
     config[`mcp_servers.${name}`] = entry;
   });
   return { config, env };
