@@ -24,6 +24,7 @@ import { SettingsCard } from '../../../ui/Settings';
 import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
+import { Tooltip } from '../../../ui/Tooltip';
 import { fail, messageOf } from '../actions';
 import { chiefStrings } from '../chief/strings';
 import { scheduleWords, weekdayName, whenWords } from '../format';
@@ -522,11 +523,18 @@ function RoutineRow({
     >
       <div className="ag-routine-text">
         <span className="ag-routine-name">
+          {/* Its name says what it does; the mark says it is the chief's briefing. */}
           {routine.briefing && (
-            <span className="ag-routine-mark" data-mark="briefing">
-              <Icon name="calendar-clock" size={12} />
-              {c.briefing}
-            </span>
+            <Tooltip label={c.briefing} side="top">
+              <span
+                className="ag-routine-mark"
+                data-mark="briefing"
+                role="img"
+                aria-label={c.briefing}
+              >
+                <Icon name="calendar-clock" size={12} />
+              </span>
+            </Tooltip>
           )}
           {routine.name}
         </span>
