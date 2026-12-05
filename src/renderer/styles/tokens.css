@@ -230,6 +230,9 @@
   --dur-toast: var(--dur-4);
   --dur-toast-exit: var(--dur-3);
   --dur-key-exit: 80ms; /* a keyboard-opened surface closing */
+  --dur-backdrop-in: 600ms; /* the empty-thread backdrop arriving */
+  --dur-backdrop-out: 280ms; /* …and dissolving on the first send */
+  --dur-shimmer: 1600ms; /* one sweep of the shimmer over a label */
   --loop-state: running; /* every looping animation reads this */
 
   /* ── Layers ────────────────────────────────────────────────────────── */

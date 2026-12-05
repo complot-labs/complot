@@ -1,0 +1,162 @@
+/*
+ * Development page only. Nothing here ships in the release package.
+ * It also defines, for this page alone, the tokens of docs/design.md §2 that
+ * the token files of this tree do not hold yet.
+ */
+@layer components {
+  .motif-dev {
+    --type-hero: 22px;
+    --type-hero-line: 28px;
+    --type-prose: 14px;
+    --type-prose-line: 22px;
+    --r-3xl: 20px;
+    /* design-guard: allow a dev-page stand-in for the composer's shadow */
+    --shadow-composer: 0 8px 24px -12px rgb(0 0 0 / 0.35);
+    --line-strong: color-mix(in srgb, var(--seed-ink) 14%, transparent);
+    /* The taskbar the icons are judged against, in both system themes. */
+    --dev-taskbar-dark: #1c1c1c; /* design-guard: allow the system taskbar's color, not ours */
+    --dev-taskbar-light: #eef0f3; /* design-guard: allow the system taskbar's color, not ours */
+    container-type: inline-size;
+  }
+
+  .motif-dev-pixels {
+    display: block;
+    image-rendering: pixelated;
+  }
+
+  .motif-dev-taskbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-md);
+  }
+  .motif-dev-taskbar[data-tone="dark"] {
+    background: var(--dev-taskbar-dark);
+  }
+  .motif-dev-taskbar[data-tone="light"] {
+    background: var(--dev-taskbar-light);
+  }
+
+  .motif-dev-swatch {
+    width: var(--space-16);
+    height: var(--space-16);
+    border-radius: var(--r-full);
+    border: var(--hair) solid var(--line);
+  }
+  .motif-dev-swatch[aria-pressed="true"] {
+    outline: var(--space-2) solid var(--text);
+    outline-offset: var(--space-2);
+  }
+}
+
+@layer components {
+  .motif-dev-zoom {
+    display: inline-flex;
+    zoom: 4;
+  }
+  .motif-dev .text-prose {
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+  }
+}
+
+@layer components {
+  .motif-dev-stage {
+    isolation: isolate;
+    overflow: clip;
+  }
+  .motif-dev-hero {
+    font-size: var(--type-hero);
+    line-height: var(--type-hero-line);
+    font-weight: var(--weight-semibold);
+  }
+  .motif-dev-composer {
+    border-radius: var(--r-3xl);
+    box-shadow:
+      0 0 0 var(--hair) var(--line-strong),
+      var(--shadow-composer);
+  }
+  /* Over the middle of the stage, or of the window when the stage fills it. */
+  .motif-dev-cover {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+    border-radius: var(--r-lg);
+    translate: -50% -50%;
+  }
+  .motif-dev-cover[data-full] {
+    position: fixed;
+  }
+}
+
+/* The face built from elements: only for the bench, to be measured against the canvas. */
+@layer components {
+  .motif-dev-cssface {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--text) 14%, transparent);
+    color: var(--text);
+  }
+  .motif-dev-cssface > i {
+    position: absolute;
+    border-radius: var(--r-full);
+    background: currentColor;
+    opacity: var(--dev-alpha);
+  }
+  .motif-dev-cssface[data-state="working"] > i:not([data-eye]) {
+    /* design-guard: allow the bench's deliberately naive CSS face */
+    animation: motif-dev-wave 1500ms infinite;
+    animation-delay: var(--dev-delay);
+  }
+  .motif-dev-cssface[data-state="idle"] > i[data-eye] {
+    /* design-guard: allow the bench's deliberately naive CSS face */
+    animation: motif-dev-blink 5200ms infinite;
+    animation-delay: var(--dev-delay);
+  }
+}
+
+@keyframes motif-dev-wave {
+  0% {
+    opacity: calc(var(--dev-alpha) * 0.62);
+    animation-timing-function: steps(4, end);
+  }
+  22% {
+    opacity: 0.96;
+    animation-timing-function: steps(5, end);
+  }
+  50%,
+  100% {
+    opacity: calc(var(--dev-alpha) * 0.62);
+  }
+}
+
+@keyframes motif-dev-blink {
+  0%,
+  96% {
+    transform: none;
+    animation-timing-function: steps(1, end);
+  }
+  98% {
+    transform: scaleY(0.2);
+    animation-timing-function: steps(1, end);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@layer components {
+  .motif-dev-tick {
+    display: inline-block;
+    width: var(--space-4);
+    height: var(--space-4);
+    background: currentColor;
+  }
+}

@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { BrowserDev } from '../features/browser/BrowserDev';
+import { MotifPage } from '../features/motif/dev/MotifPage';
 import { Gallery } from './Gallery';
 import {
   GalleryControls,
@@ -31,4 +32,5 @@ export const devPages = {
   'gallery/lists': { title: 'Gallery · Lists', Component: GalleryLists },
   'gallery/shell': { title: 'Gallery · Shell', Component: GalleryShell },
   browser: { title: 'Browser', Component: BrowserDev },
+  motif: { title: 'Motif', Component: MotifPage },
 } satisfies Record<string, DevPage>;

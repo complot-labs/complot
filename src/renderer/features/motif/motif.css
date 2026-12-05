@@ -1,0 +1,378 @@
+/*
+ * The dot-matrix family: the mark, the working indicator, the shimmer, the
+ * agent faces and the empty-thread backdrop. Values come from tokens only.
+ */
+@layer components {
+  .motif-mark {
+    display: block;
+    flex: none;
+  }
+}
+
+/*
+ * Working indicator: three by three dots. Geometry per size is whole pixels
+ * (--p pitch, --d dot, --o offset of the first dot). The loop itself is in
+ * indicator/patterns.ts: a timer writes the opacity of the dots that change,
+ * ten times a second. There is no CSS animation here on purpose: a running
+ * animation is sampled at the display's rate however coarse its steps.
+ */
+@layer components {
+  .motif-ind {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: var(--s);
+    height: var(--s);
+    vertical-align: middle;
+  }
+  .motif-ind[data-size="12"] {
+    --s: 12px;
+    --p: 3px;
+    --d: 2px;
+    --o: 2px;
+  }
+  .motif-ind[data-size="14"] {
+    --s: 14px;
+    --p: 4px;
+    --d: 3px;
+    --o: 1px;
+  }
+  .motif-ind[data-size="16"] {
+    --s: 16px;
+    --p: 5px;
+    --d: 3px;
+    --o: 1px;
+  }
+
+  .motif-ind > i {
+    position: absolute;
+    left: calc(var(--o) + var(--col) * var(--p));
+    top: calc(var(--o) + var(--row) * var(--p));
+    width: var(--d);
+    height: var(--d);
+    border-radius: var(--r-full);
+    background: currentColor;
+  }
+  /* A two-pixel dot is two whole pixels: rounding it would only blur it. */
+  .motif-ind[data-size="12"] > i {
+    border-radius: 0; /* design-guard: allow a two-pixel dot stays square */
+  }
+  .motif-ind > i:nth-child(3n + 1) {
+    --col: 0;
+  }
+  .motif-ind > i:nth-child(3n + 2) {
+    --col: 1;
+  }
+  .motif-ind > i:nth-child(3n) {
+    --col: 2;
+  }
+  .motif-ind > i:nth-child(-n + 3) {
+    --row: 0;
+  }
+  .motif-ind > i:nth-child(n + 4) {
+    --row: 1;
+  }
+  .motif-ind > i:nth-child(n + 7) {
+    --row: 2;
+  }
+}
+
+/*
+ * Shimmer: a window two fifths of the label wide slides across it while the
+ * lit copy inside slides back by the same distance. Two transforms and one
+ * static mask, sampled thirty times a second.
+ */
+@layer components {
+  .motif-shimmer {
+    position: relative;
+    display: inline-block;
+    white-space: nowrap;
+  }
+  .motif-shimmer-window {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 40%;
+    overflow: clip;
+    pointer-events: none;
+    mask-image: linear-gradient(90deg, transparent, black 50%, transparent);
+    transform: translateX(-100%);
+    animation: motif-shimmer-window var(--dur-shimmer) steps(48) infinite;
+  }
+  .motif-shimmer-light {
+    display: block;
+    width: 250%;
+    color: var(--text);
+    transform: translateX(40%);
+    animation: motif-shimmer-light var(--dur-shimmer) steps(48) infinite;
+  }
+  @keyframes motif-shimmer-window {
+    to {
+      transform: translateX(250%);
+    }
+  }
+  @keyframes motif-shimmer-light {
+    to {
+      transform: translateX(-100%);
+    }
+  }
+  .motif-shimmer[data-offscreen] .motif-shimmer-window,
+  .motif-shimmer[data-offscreen] .motif-shimmer-light {
+    animation-play-state: paused;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .motif-shimmer-window {
+      display: none;
+    }
+  }
+}
+
+/*
+ * Agent faces. The disc is painted here; the dots are drawn on the canvas in
+ * the element's color. The state colors reach the canvas through registered
+ * properties, so it reads resolved colors.
+ */
+@property --motif-face-warn {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --motif-face-bad {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@layer components {
+  .motif-face {
+    --motif-face-warn: var(--warn);
+    --motif-face-bad: var(--bad);
+    --motif-face-tone: var(--motif-face-color, var(--text));
+    display: inline-block;
+    flex: none;
+    width: var(--motif-face-size);
+    height: var(--motif-face-size);
+    overflow: clip;
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--motif-face-tone) 14%, transparent);
+    color: var(--motif-face-color, var(--text));
+    vertical-align: middle;
+    transition: background-color var(--dur-3) var(--ease-out);
+  }
+  .motif-face > canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .motif-face[data-state="waiting"] {
+    --motif-face-tone: var(--warn);
+  }
+  .motif-face[data-state="failed"],
+  .motif-face[data-state="asleep"] {
+    --motif-face-tone: var(--text-3);
+  }
+}
+
+/* The face picker: a preview, a row of faces, a row of colors. */
+@layer components {
+  .motif-picker {
+    display: flex;
+    align-items: center;
+    gap: var(--space-20);
+  }
+  .motif-picker-side {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+  .motif-picker-row {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .motif-picker-face {
+    display: inline-flex;
+    padding: var(--space-2);
+    border-radius: var(--r-full);
+    box-shadow: inset 0 0 0 var(--hair) transparent;
+  }
+  .motif-picker-face:hover {
+    background: var(--fill-1);
+  }
+  .motif-picker-face[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 var(--space-2) var(--text);
+  }
+  .motif-picker-shuffle {
+    height: var(--control-h);
+    padding: 0 var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .motif-picker-shuffle:hover {
+    background: var(--fill-1);
+    color: var(--text);
+  }
+  .motif-picker-color {
+    position: relative;
+    display: inline-block;
+    width: var(--space-20);
+    height: var(--space-20);
+    flex: none;
+    border-radius: var(--r-full);
+    background: currentColor;
+    color: var(--text);
+    box-shadow: 0 0 0 var(--space-2) var(--bg-surface);
+  }
+  .motif-picker-color[aria-pressed="true"],
+  .motif-picker-custom[data-chosen="true"] {
+    box-shadow:
+      0 0 0 var(--space-2) var(--bg-surface),
+      0 0 0 var(--space-4) var(--text);
+  }
+  /* No color of its own yet: an outlined swatch with a plus. */
+  .motif-picker-custom[data-chosen="false"] {
+    background:
+      linear-gradient(var(--text-3), var(--text-3)) center / var(--space-8) var(--hair) no-repeat,
+      linear-gradient(var(--text-3), var(--text-3)) center / var(--hair) var(--space-8) no-repeat;
+    box-shadow: inset 0 0 0 var(--hair) var(--text-4);
+  }
+  .motif-picker-custom:focus-within {
+    outline: var(--hair) solid var(--focus);
+    outline-offset: var(--hair);
+  }
+  .motif-picker-custom > input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+}
+
+/*
+ * The backdrop of the empty thread. The canvas holds one pixel per dot cell
+ * and is scaled up without smoothing; a static mask cuts a round dot out of
+ * every cell. How strong it is (theme, intensity, calm, the fades) is one
+ * opacity on the layer, so none of that ever redraws the canvas.
+ */
+@layer components {
+  .motif-backdrop {
+    --motif-backdrop-alpha: 0.26;
+    --motif-grain: url("./backdrop/grain-4.png");
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: clip;
+    contain: strict;
+    pointer-events: none;
+    color: var(--text);
+    /* Any change of the color, from any cause, ends a transition the script can hear. */
+    transition: color 1ms; /* design-guard: allow a probe the script listens to, not motion */
+  }
+  html[data-theme="light"] .motif-backdrop {
+    --motif-backdrop-alpha: 0.3;
+  }
+  /* A grid has few dots, far apart: each one carries more. */
+  .motif-backdrop[data-variant="matrix"],
+  html[data-theme="light"] .motif-backdrop[data-variant="matrix"] {
+    --motif-backdrop-alpha: 0.8;
+  }
+  /* A picture is made of fewer dots than a field: each one carries more. */
+  .motif-backdrop[data-variant="picture"] {
+    --motif-backdrop-alpha: 0.5;
+  }
+  html[data-theme="light"] .motif-backdrop[data-variant="picture"] {
+    --motif-backdrop-alpha: 0.56;
+  }
+  /* The accent is a color, not a contrast: it needs more of itself to show as much. */
+  .motif-backdrop[data-color="accent"] {
+    --motif-backdrop-boost: 1.8;
+    color: var(--accent);
+  }
+  .motif-backdrop[data-dot="3"] {
+    --motif-grain: url("./backdrop/grain-3.png");
+  }
+  .motif-backdrop[data-dot="5"] {
+    --motif-grain: url("./backdrop/grain-5.png");
+  }
+
+  .motif-backdrop-layer {
+    position: absolute;
+    inset: 0;
+    opacity: calc(
+      var(--motif-backdrop-alpha) *
+      var(--motif-backdrop-boost, 1) *
+      var(--motif-level, 0)
+    );
+    transition: opacity var(--dur-4) var(--ease-out);
+    mask-image: radial-gradient(
+      circle at center,
+      black calc(var(--motif-dot) - 0.35px),
+      transparent calc(var(--motif-dot) + 0.45px)
+    );
+    mask-size: var(--motif-cell) var(--motif-cell);
+  }
+  .motif-backdrop[data-phase="shown"] > .motif-backdrop-layer {
+    transition-duration: var(--dur-backdrop-in);
+  }
+  .motif-backdrop[data-phase="leaving"] > .motif-backdrop-layer {
+    transition-duration: var(--dur-backdrop-out);
+  }
+
+  .motif-backdrop-canvas {
+    display: block;
+    width: calc(var(--motif-cols) * var(--motif-cell));
+    height: calc(var(--motif-rows) * var(--motif-cell));
+    image-rendering: pixelated;
+  }
+
+  /* Still: the grain tile, faded at the edges of the box, taken out under the clear zones. */
+  .motif-backdrop-layer.motif-backdrop-still {
+    background: currentColor;
+    mask-image:
+      linear-gradient(90deg, transparent, black 180px, black calc(100% - 180px), transparent),
+      linear-gradient(transparent, black 130px, black calc(100% - 130px), transparent),
+      var(--motif-grain), var(--motif-zone-1, none), var(--motif-zone-2, none);
+    mask-composite: intersect, intersect, subtract, add;
+    mask-size:
+      100% 100%,
+      100% 100%,
+      auto,
+      100% 100%,
+      100% 100%;
+    mask-repeat: no-repeat, no-repeat, repeat, no-repeat, no-repeat;
+  }
+}
+
+/* A still miniature of a backdrop variant. */
+@layer components {
+  .motif-thumb {
+    display: inline-block;
+    flex: none;
+    overflow: clip;
+    border-radius: var(--r-md);
+    background: var(--bg-surface);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .motif-thumb > canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    opacity: 0.55;
+    color: var(--text);
+    transition: color 1ms; /* design-guard: allow a probe the script listens to, not motion */
+  }
+  .motif-thumb[data-color="accent"] > canvas {
+    opacity: 0.8;
+    color: var(--accent);
+  }
+}
