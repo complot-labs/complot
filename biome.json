@@ -7,7 +7,15 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/node_modules", "!**/out", "!**/dist", "!**/test-results", "!**/*.md"]
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/out",
+      "!**/dist",
+      "!**/test-results",
+      "!**/*.md",
+      "!**/assets/marks/svg"
+    ]
   },
   "formatter": {
     "enabled": true,
