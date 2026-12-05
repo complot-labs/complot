@@ -227,6 +227,8 @@ export class PullRequestWatcher {
     try {
       detail = await this.#options.read(repo, row.number);
     } catch (error) {
+      // Stopped while the request was in flight: the database may be closed by now.
+      if (this.#stopped) return false;
       const code = error instanceof RpcError ? error.code : 'unknown';
       if (code === 'hosting.network') {
         this.#pausedUntil = Date.now() + this.#timing.offlineMs;
@@ -252,6 +254,7 @@ export class PullRequestWatcher {
       this.#options.log.warn('pull request poll failed', { code });
       return true;
     }
+    if (this.#stopped) return false;
 
     const before = parseLast(row.last);
     const after = lastSeen(detail);
