@@ -74,6 +74,12 @@ it('demo: its modes and the choices of its requests follow the language', async 
       'Aceptar ediciones',
       'No preguntar nunca',
     ]);
+    const effort = (await driver.controls({})).find((control) => control.role === 'effort');
+    expect(effort?.label).toBe('Esfuerzo');
+    expect(effort?.options.map((option) => [option.id, option.label])).toEqual([
+      ['low', 'Bajo'],
+      ['medium', 'Medio'],
+    ]);
     // What a value is and what it risks never depends on the language.
     expect(access?.options.map((option) => [option.id, option.risk])).toEqual([
       ['ask', 'none'],

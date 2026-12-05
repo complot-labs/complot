@@ -92,7 +92,7 @@ function demoControls(
       label: words.effort,
       options: efforts.map((level) => ({
         id: level,
-        label: level,
+        label: words[level as 'low' | 'medium' | 'high'],
         hint: null,
         risk: 'none',
         group: null,

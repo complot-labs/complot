@@ -15,6 +15,9 @@ export const demoStrings = defineStrings({
     askFirst: 'Ask first',
     acceptEdits: 'Accept edits',
     neverAsk: 'Never ask',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
 
     runCommand: (command: string) => `Run ${command}?`,
     allow: 'Allow',
@@ -33,6 +36,9 @@ export const demoStrings = defineStrings({
     askFirst: 'Preguntar antes',
     acceptEdits: 'Aceptar ediciones',
     neverAsk: 'No preguntar nunca',
+    low: 'Bajo',
+    medium: 'Medio',
+    high: 'Alto',
 
     runCommand: (command: string) => `¿Ejecutar ${command}?`,
     allow: 'Permitir',
