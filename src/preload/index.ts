@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   BROWSER_PORT_MESSAGE,
   type Bridge,
@@ -74,6 +74,20 @@ const bridge: Bridge = {
     ),
     open: (target) => {
       if (target === 'models' || target === 'privacy') ipcRenderer.send(IPC.voiceOpen, target);
+    },
+  },
+  files: {
+    pathOf: (file: File) => {
+      try {
+        const path = webUtils.getPathForFile(file);
+        return path === '' ? null : path;
+      } catch {
+        return null;
+      }
+    },
+    pickFolder: async () => {
+      const path: unknown = await ipcRenderer.invoke(IPC.dialogPickFolder);
+      return typeof path === 'string' && path !== '' ? path : null;
     },
   },
 };

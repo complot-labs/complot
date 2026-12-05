@@ -333,6 +333,43 @@ describe('claude driver', () => {
     ]);
   });
 
+  it('lets calls to the app’s own servers through by an allow rule, and nothing else', async () => {
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const session = await driver.open(
+      rec.options({
+        controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
+        toolServers: [
+          { name: 'complot-memory', url: 'http://127.0.0.1:9/mcp/memory', headers: {}, own: true },
+          { name: 'complot-person', url: 'http://127.0.0.1:9/mcp/person', headers: {}, own: true },
+          { name: 'app-notes', url: 'https://notes.example/mcp', headers: {} },
+        ],
+      }),
+    );
+    cleanup.push(() => session.close());
+    const options = log.options.at(-1);
+    // The tool's own rule syntax for every tool of one server; the mode stays the careful one.
+    expect(options?.allowedTools).toEqual(['mcp__complot-memory', 'mcp__complot-person']);
+    expect(options?.permissionMode).toBe('default');
+    expect(Object.keys(options?.mcpServers ?? {})).toEqual([
+      'complot-memory',
+      'complot-person',
+      'app-notes',
+    ]);
+
+    // Without the app's own servers, no rule at all.
+    const plain = await driver.open(
+      rec.options({
+        controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
+        toolServers: [{ name: 'app-notes', url: 'https://notes.example/mcp', headers: {} }],
+      }),
+    );
+    cleanup.push(() => plain.close());
+    expect(log.options.at(-1)?.allowedTools).toBeUndefined();
+  });
+
   it('asks the person with the tool offers kept apart, and passes back only the one picked', async () => {
     const log = replayLog();
     const driver = new ClaudeDriver(context(), fakeDeps(fixture('approval'), log));

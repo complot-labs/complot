@@ -20,7 +20,7 @@ import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
 import { upcoming } from './schedule';
-import { agentsTestHooks } from './test-hooks';
+import { agentsTestHooks, clearProfileTestHook } from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
 
@@ -257,6 +257,11 @@ export default defineDomain('agents', {
       tools.register(agentsToolset(host)),
     ];
     const offContributor = sessions.addContributor((thread) => core.contribute(thread));
+    // Every agent's workspace is a files root: the interface lists, reads, reveals
+    // and opens what is inside it; paths outside stay refused by the files service.
+    const offRoots = ctx
+      .service('files')
+      .addRootSource(() => core.list().map((agent) => agent.workspace));
     ctx.provide('agents', {
       list: () => core.list(),
       get: (agentId) => core.get(agentId),
@@ -266,8 +271,10 @@ export default defineDomain('agents', {
     });
     await core.start();
     void agentsTestHooks(core, sessions, ctx.log);
+    void clearProfileTestHook(core, tools, ctx.log);
     ctx.onShutdown(() => {
       offContributor();
+      offRoots();
       for (const off of offToolsets) off();
       core.stop();
     });

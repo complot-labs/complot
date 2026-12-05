@@ -39,7 +39,7 @@ export const TurnFooter = memo(function TurnFooter({
   const why = (reason ?? summary.error ?? '').trim();
   const openChanges = actions.onOpenChanges;
   const retry = actions.onRetry;
-  const fork = actions.onFork;
+  const fork = turnId !== null && actions.canFork?.(turnId) === false ? undefined : actions.onFork;
   const files = summary.filesChanged > 0 && (
     <>
       {s.files(summary.filesChanged)}

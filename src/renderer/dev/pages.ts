@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import { BrowserDev } from '../features/browser/BrowserDev';
+import { PanelHostDev } from '../features/code/dev/PanelHostDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
+import { ServicesPage } from '../features/notify/dev/ServicesPage';
 import { SettingsDev } from '../features/settings/dev/SettingsDev';
 import { ShipDevPage } from '../features/ship/dev/ShipDevPage';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
@@ -54,5 +56,7 @@ export const devPages = {
   'thread/empty': { title: 'Thread · Empty', Component: ThreadEmpty },
   voice: { title: 'Voice', Component: VoicePage },
   settings: { title: 'Settings', Component: SettingsDev },
+  services: { title: 'App services', Component: ServicesPage },
+  'code/panel': { title: 'Code · Stand-in side panel', Component: PanelHostDev },
   ship: { title: 'Ship', Component: ShipDevPage },
 } satisfies Record<string, DevPage>;

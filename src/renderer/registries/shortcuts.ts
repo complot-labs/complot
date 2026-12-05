@@ -1,3 +1,5 @@
+import { agentsShortcuts } from '../features/agents/shortcuts';
+import { codeShortcuts } from '../features/code/shortcuts';
 import { settingsShortcuts } from '../features/settings/shortcuts';
 import { shellShortcuts } from '../features/shell/shortcuts';
 import { shipShortcuts } from '../features/ship/shortcuts';
@@ -12,6 +14,8 @@ export const shortcuts = {
   ...shellShortcuts,
   ...settingsShortcuts,
   ...voiceShortcuts,
+  ...agentsShortcuts,
+  ...codeShortcuts,
   ...shipShortcuts,
 } satisfies Record<string, ShortcutDefinition>;
 

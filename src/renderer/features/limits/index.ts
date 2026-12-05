@@ -1,0 +1,9 @@
+export { ContinuingLine } from './ContinuingLine';
+export { type LimitChoice, limitChoices } from './model';
+export { freezeContinuations, useContinuation, useContinuations } from './store';
+export {
+  cancelContinuation,
+  continueAt,
+  type LimitActions,
+  useLimitActions,
+} from './useLimitActions';

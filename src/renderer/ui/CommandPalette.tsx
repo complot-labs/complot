@@ -1,19 +1,20 @@
 import { Dialog as Base } from '@base-ui/react/dialog';
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { PALETTE_RECENT_KEPT } from '../../shared/palette';
 import { useLanguage, useStrings } from '../lib/i18n';
+import { getSetting, setSetting, useSetting } from '../lib/settings';
 import { useStore } from '../lib/store';
 import { Icon } from './Icon';
 import { Keycap } from './Keycap';
 import { useModalFlag } from './modal-state';
-import { rank } from './palette-match';
-import { commandPalette, type PaletteCommand, wordsOf } from './palette-store';
+import { arrangePalette, type PaletteEntry } from './palette-arrange';
+import { commandPalette } from './palette-store';
 import { uiStrings } from './strings';
 
-interface Entry {
-  readonly command: PaletteCommand;
-  readonly title: string;
-  readonly group: string;
-  readonly keywords?: readonly string[];
+/** A command ran from the palette: it is listed first next time. */
+function remember(id: string): void {
+  const next = [id, ...getSetting('palette.recent').filter((other) => other !== id)];
+  setSetting('palette.recent', next.slice(0, PALETTE_RECENT_KEPT)).catch(() => undefined);
 }
 
 /**
@@ -32,36 +33,23 @@ export function CommandPalette() {
   const listId = useId();
   useModalFlag(open);
 
-  // Results: ranked within their group, groups in the order they were registered.
+  const recent = useSetting('palette.recent');
+  // Results: recent first, then what the sources and the commands answer (see palette-arrange.ts).
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` says a source has new answers
-  const results = useMemo(() => {
-    if (!open) return [];
-    const entries: Entry[] = commands
-      .filter((command) => command.when === undefined || command.when())
-      .map((command) => ({
-        command,
-        title: wordsOf(command.title, language),
-        group: command.group === undefined ? '' : wordsOf(command.group, language),
-        ...(command.keywords === undefined ? {} : { keywords: command.keywords }),
-      }));
-    const groups = [...new Set(entries.map((entry) => entry.group))];
-    const ranked = rank(entries, query);
-    // What the sources find comes after the commands, in the order each source gives.
-    const found: Entry[] =
-      query.trim() === ''
-        ? []
-        : sources.flatMap((source) =>
-            source.find(query, language).map((command) => ({
-              command,
-              title: wordsOf(command.title, language),
-              group: command.group === undefined ? '' : wordsOf(command.group, language),
-            })),
-          );
-    return [
-      ...groups.flatMap((group) => ranked.filter((entry) => entry.group === group)),
-      ...found,
-    ];
-  }, [open, commands, sources, version, language, query]);
+  const results = useMemo(
+    () =>
+      open
+        ? arrangePalette({
+            commands,
+            sources,
+            recent,
+            query,
+            language,
+            recentLabel: s.paletteRecent,
+          })
+        : [],
+    [open, commands, sources, version, language, query, recent, s.paletteRecent],
+  );
 
   const current = Math.min(active, Math.max(0, results.length - 1));
 
@@ -70,9 +58,10 @@ export function CommandPalette() {
     list.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
   }, [current, results]);
 
-  const run = (entry: Entry | undefined): void => {
+  const run = (entry: PaletteEntry | undefined): void => {
     if (entry === undefined) return;
     commandPalette.close();
+    remember(entry.command.id);
     entry.command.run();
   };
 

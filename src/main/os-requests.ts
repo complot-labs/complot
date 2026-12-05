@@ -1,7 +1,10 @@
+import { spawn } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { safeStorage, shell } from 'electron';
+import { BrowserWindow, dialog, safeStorage, shell } from 'electron';
 import { isRunnablePath } from '../shared/files';
 import type { OsRequest, OsResult } from '../shared/host-control';
+import { quietTime } from './notify/quiet';
 
 const MAX_VALUE = 1024 * 1024;
 
@@ -15,7 +18,10 @@ export function isOsRequest(value: unknown): value is OsRequest {
       v.op === 'decrypt' ||
       v.op === 'trash' ||
       v.op === 'reveal' ||
-      v.op === 'open') &&
+      v.op === 'open' ||
+      v.op === 'quiet' ||
+      v.op === 'pickFolder' ||
+      v.op === 'terminal') &&
     typeof v.value === 'string' &&
     v.value.length <= MAX_VALUE
   );
@@ -23,7 +29,8 @@ export function isOsRequest(value: unknown): value is OsRequest {
 
 /**
  * Answers a host domain's request for an OS service that only main can use:
- * the OS-protected store (async API) and the recycle bin. Never logs values.
+ * the OS-protected store (async API), the recycle bin and the folder dialog.
+ * Never logs values.
  */
 export async function answerOsRequest(request: OsRequest): Promise<OsResult> {
   const done = (value: string | null): OsResult => ({
@@ -63,6 +70,36 @@ export async function answerOsRequest(request: OsRequest): Promise<OsResult> {
         if (isRunnablePath(request.value)) throw new Error('Programs are not opened this way');
         const failure = await shell.openPath(request.value);
         if (failure !== '') throw new Error(failure);
+        return done(null);
+      }
+      case 'quiet':
+        return done((await quietTime()) ? '1' : '0');
+      case 'pickFolder': {
+        const owner =
+          BrowserWindow.getFocusedWindow() ??
+          BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && win.isVisible());
+        const options: Electron.OpenDialogOptions = {
+          properties: ['openDirectory', 'createDirectory'],
+        };
+        const picked =
+          owner === undefined
+            ? await dialog.showOpenDialog(options)
+            : await dialog.showOpenDialog(owner, options);
+        return done(picked.canceled ? null : (picked.filePaths[0] ?? null));
+      }
+      case 'terminal': {
+        if (!isAbsolute(request.value) || !statSync(request.value).isDirectory()) {
+          throw new Error('A terminal opens only in an existing folder');
+        }
+        // A window of its own for the person: the app never types into it and does not keep it.
+        const child = spawn('powershell.exe', ['-NoLogo', '-NoExit'], {
+          cwd: request.value,
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: false,
+        });
+        child.on('error', () => undefined);
+        child.unref();
         return done(null);
       }
     }

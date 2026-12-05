@@ -1,0 +1,93 @@
+/**
+ * Updates of the app itself. They exist only when the build was given an
+ * update feed (`MAIN_VITE_UPDATE_FEED` at build time); without one the state
+ * is `none` and no update control exists anywhere.
+ *
+ * Main checks and downloads; this domain only holds the state for the window
+ * and passes the person's requests to main, which listens to its events.
+ */
+
+export type UpdateState =
+  /** No feed was configured for this build. */
+  | { readonly kind: 'none' }
+  | { readonly kind: 'idle'; readonly checkedAt: number | null }
+  | { readonly kind: 'checking'; readonly checkedAt: number | null }
+  | {
+      readonly kind: 'downloading';
+      readonly version: string;
+      /** 0 – 100, or `null` while the size is not known. */
+      readonly percent: number | null;
+    }
+  /** Downloaded and verified: "Restart to update". */
+  | { readonly kind: 'ready'; readonly version: string }
+  | { readonly kind: 'error'; readonly message: string; readonly checkedAt: number | null };
+
+export interface UpdatesDomain {
+  methods: {
+    state: { params: undefined; result: UpdateState };
+    /** Main reports its state (refused from any other peer). */
+    report: { params: UpdateState; result: void };
+    /** Look for an update now. */
+    check: { params: undefined; result: void };
+    /** Restart into the downloaded update; main asks first when something is running. */
+    install: { params: undefined; result: void };
+  };
+  events: {
+    changed: UpdateState;
+    checkRequested: { readonly at: number };
+    installRequested: { readonly at: number };
+  };
+}
+
+const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,64})?$/;
+
+export function isVersion(value: unknown): value is string {
+  return typeof value === 'string' && VERSION.test(value);
+}
+
+/** A state from across a process boundary, or `undefined` when it is not one. */
+export function parseUpdateState(value: unknown): UpdateState | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  const time = (x: unknown): x is number | null =>
+    x === null || (typeof x === 'number' && Number.isFinite(x));
+  switch (v.kind) {
+    case 'none':
+      return { kind: 'none' };
+    case 'idle':
+    case 'checking':
+      return time(v.checkedAt) ? { kind: v.kind, checkedAt: v.checkedAt } : undefined;
+    case 'downloading':
+      if (!isVersion(v.version)) return undefined;
+      if (v.percent !== null && (typeof v.percent !== 'number' || v.percent < 0 || v.percent > 100))
+        return undefined;
+      return { kind: 'downloading', version: v.version, percent: v.percent as number | null };
+    case 'ready':
+      return isVersion(v.version) ? { kind: 'ready', version: v.version } : undefined;
+    case 'error':
+      return typeof v.message === 'string' && time(v.checkedAt)
+        ? { kind: 'error', message: v.message.slice(0, 300), checkedAt: v.checkedAt }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** `a` is newer than `b` (numeric parts; a pre-release is older than its release). */
+export function isNewer(a: string, b: string): boolean {
+  const parse = (text: string) => {
+    const [core = '', pre = ''] = text.split(/[-+]/, 2);
+    return { parts: core.split('.').map((part) => Number(part)), pre };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  for (let index = 0; index < 3; index++) {
+    const left = x.parts[index] ?? 0;
+    const right = y.parts[index] ?? 0;
+    if (left !== right) return left > right;
+  }
+  if (x.pre === y.pre) return false;
+  if (x.pre === '') return true;
+  if (y.pre === '') return false;
+  return x.pre > y.pre;
+}

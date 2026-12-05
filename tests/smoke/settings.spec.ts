@@ -64,13 +64,16 @@ test('opens on the search, lists only the pages that have something, and gives t
   await expect(dialog()).toBeVisible();
   await expect(search()).toBeFocused();
   // A page without content is not in the navigation: no project yet, so no Code;
-  // nothing registered for notifications, agents, apps or the terminal.
+  // nothing registered for the terminal.
   expect(await navPages()).toEqual([
     'general',
     'appearance',
     'shortcuts',
+    'notifications',
     'accounts',
     'models',
+    'agents',
+    'apps',
     'git',
     'browser',
     'voice',

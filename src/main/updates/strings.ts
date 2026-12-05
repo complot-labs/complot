@@ -1,0 +1,28 @@
+import { defineStrings } from '../../shared/i18n';
+
+/** What the updater says itself: the question before a restart that would stop work. */
+export const updateStrings = defineStrings({
+  en: {
+    title: 'Restart to update?',
+    busy: (count: number) =>
+      count === 1 ? '1 task is still running.' : `${count} tasks are still running.`,
+    detail: 'Restarting stops them. The update installs and Complot opens again.',
+    confirm: 'Restart and update',
+    cancel: 'Not now',
+    badFeed: 'The update feed answered with something that is not a release.',
+    badFile: 'The downloaded update did not match its checksum and was removed.',
+    unreachable: (status: string) => `The update feed could not be reached (${status}).`,
+  },
+  es: {
+    title: '¿Reiniciar para actualizar?',
+    busy: (count: number) =>
+      count === 1 ? 'Hay 1 tarea en marcha.' : `Hay ${count} tareas en marcha.`,
+    detail: 'Al reiniciar se detienen. La actualización se instala y Complot vuelve a abrirse.',
+    confirm: 'Reiniciar y actualizar',
+    cancel: 'Ahora no',
+    badFeed: 'El servidor de actualizaciones respondió con algo que no es una versión.',
+    badFile: 'La actualización descargada no coincidía con su suma de control y se eliminó.',
+    unreachable: (status: string) =>
+      `No se pudo llegar al servidor de actualizaciones (${status}).`,
+  },
+});

@@ -244,6 +244,37 @@ describe('opencode driver, replayed', () => {
     expect(await session.setControl('permissionMode', 'ask')).toBe('restartNeeded');
   });
 
+  it('lets calls to the app’s own servers through by an allow rule, in every mode', async () => {
+    const own = [
+      { name: 'complot-memory', url: 'http://127.0.0.1:9/mcp/memory', headers: {}, own: true },
+      { name: 'app-notes', url: 'https://notes.example/mcp', headers: {} },
+    ];
+    const played = SCENARIOS.tiny();
+    const driver = setup(played);
+    await driver.probe();
+    const session = await driver.open(recorder(CWD, CONTROLS).options({ toolServers: own }));
+    cleanup.push(() => session.close());
+    // OpenCode names an MCP tool `<server>_<tool>`; its rules take wildcards and
+    // the last matching rule wins (checked with `opencode agent list`).
+    expect(JSON.parse(played.processes[1]?.spec.env.OPENCODE_PERMISSION ?? '{}')).toEqual({
+      edit: 'ask',
+      bash: 'ask',
+      external_directory: 'ask',
+      'complot-memory_*': 'allow',
+    });
+
+    const asConfigured = SCENARIOS.tiny();
+    const other = setup(asConfigured);
+    await other.probe();
+    const plain = await other.open(
+      recorder(CWD, { ...CONTROLS, permissionMode: 'config' }).options({ toolServers: own }),
+    );
+    cleanup.push(() => plain.close());
+    expect(JSON.parse(asConfigured.processes[1]?.spec.env.OPENCODE_PERMISSION ?? '{}')).toEqual({
+      'complot-memory_*': 'allow',
+    });
+  });
+
   it('restarts to change to an agent whose rules differ', async () => {
     const played = SCENARIOS.tiny();
     const driver = setup(played);

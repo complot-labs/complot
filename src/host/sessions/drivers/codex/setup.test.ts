@@ -222,6 +222,30 @@ describe('session configuration', () => {
     expect(JSON.stringify(config)).not.toContain('abc123');
   });
 
+  it('approves the app’s own servers by their own config field, and only those', () => {
+    const seen = new Collector();
+    const { config } = sessionConfig(
+      seen.options({
+        controls: { approvalPolicy: 'untrusted' },
+        toolServers: [
+          {
+            name: 'complot-memory',
+            url: 'http://127.0.0.1:4000/mcp/memory',
+            headers: { Authorization: 'Bearer abc123' },
+            own: true,
+          },
+          { name: 'app-notes', url: 'https://notes.example/mcp', headers: {} },
+        ],
+      }),
+    );
+    // `default_tools_approval_mode` is a field of the installed tool's server
+    // config (0.172.0); `approve` is one of its values (auto, prompt, writes, approve).
+    expect(config['mcp_servers.complot-memory']).toMatchObject({
+      default_tools_approval_mode: 'approve',
+    });
+    expect(config['mcp_servers.app-notes']).not.toHaveProperty('default_tools_approval_mode');
+  });
+
   it('builds the message: text, attached paths and fenced selections, then images', () => {
     const input = buildInput({
       text: 'Look',

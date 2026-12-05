@@ -1,34 +1,106 @@
-import { Menu, nativeImage, Tray } from 'electron';
+import { Menu, type MenuItemConstructorOptions, nativeImage, nativeTheme, Tray } from 'electron';
 import { PRODUCT_NAME } from './paths';
 
+/** The tray glyph for each taskbar theme, plain and with the attention dot. */
+export interface TrayIcons {
+  readonly onDark: string;
+  readonly onLight: string;
+  readonly onDarkAttention: string;
+  readonly onLightAttention: string;
+}
+
 export interface TrayOptions {
+  /** Used when `icons` is not given. */
   readonly icon: string;
+  readonly icons?: TrayIcons;
   readonly labels: () => { readonly open: string; readonly quit: string };
   readonly onOpen: () => void;
   readonly onQuit: () => void;
 }
 
+/** What is working and what waits for the person, shown above Open and Quit. */
+export interface TrayView {
+  /** Turns the glyph's attention dot on. */
+  readonly attention: boolean;
+  /** After the product name in the tooltip: "3 working · 1 needs you". Empty: the name alone. */
+  readonly summary: string;
+  /** Groups of entries, each with a heading; a click opens the entry. */
+  readonly groups: readonly {
+    readonly label: string;
+    readonly entries: readonly { readonly label: string; readonly open: () => void }[];
+    /** "2 more", when the group was cut short. */
+    readonly more: string | null;
+  }[];
+}
+
 export interface AppTray {
   /** Rebuilds the menu, e.g. after the language changed. */
   refresh(): void;
+  /** Shows what is working and what needs the person. */
+  show(view: TrayView): void;
   destroy(): void;
 }
 
-/** Tray icon: left click opens the window; the menu has Open and Quit. */
+const EMPTY: TrayView = { attention: false, summary: '', groups: [] };
+
+/** Menu labels treat `&` as an accelerator; a title must show it as written. */
+function plain(text: string): string {
+  return text.replaceAll('&', '&&');
+}
+
+/** Tray icon: left click opens the window; the menu lists what is going on, then Open and Quit. */
 export function createTray(options: TrayOptions): AppTray {
-  const tray = new Tray(nativeImage.createFromPath(options.icon));
-  tray.setToolTip(PRODUCT_NAME);
+  let view = EMPTY;
+  const image = (): string => {
+    const icons = options.icons;
+    if (icons === undefined) return options.icon;
+    const dark = nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
+    if (view.attention) return dark ? icons.onDarkAttention : icons.onLightAttention;
+    return dark ? icons.onDark : icons.onLight;
+  };
+  let shownImage = image();
+  const tray = new Tray(nativeImage.createFromPath(shownImage));
   tray.on('click', options.onOpen);
+
   const refresh = (): void => {
     const labels = options.labels();
-    tray.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: labels.open, click: options.onOpen },
-        { type: 'separator' },
-        { label: labels.quit, click: options.onQuit },
-      ]),
+    const items: MenuItemConstructorOptions[] = [];
+    for (const group of view.groups) {
+      if (group.entries.length === 0) continue;
+      items.push({ label: plain(group.label), enabled: false });
+      for (const entry of group.entries) {
+        items.push({ label: plain(entry.label), click: entry.open });
+      }
+      if (group.more !== null) items.push({ label: plain(group.more), enabled: false });
+      items.push({ type: 'separator' });
+    }
+    items.push(
+      { label: labels.open, click: options.onOpen },
+      { type: 'separator' },
+      { label: labels.quit, click: options.onQuit },
     );
+    tray.setContextMenu(Menu.buildFromTemplate(items));
+    tray.setToolTip(view.summary === '' ? PRODUCT_NAME : `${PRODUCT_NAME} · ${view.summary}`);
+    const next = image();
+    if (next !== shownImage) {
+      shownImage = next;
+      tray.setImage(nativeImage.createFromPath(next));
+    }
   };
+
+  // The taskbar's own theme picks the glyph (it can differ from the app's).
+  const onTheme = (): void => refresh();
+  if (options.icons !== undefined) nativeTheme.on('updated', onTheme);
   refresh();
-  return { refresh, destroy: () => tray.destroy() };
+  return {
+    refresh,
+    show: (next) => {
+      view = next;
+      refresh();
+    },
+    destroy: () => {
+      nativeTheme.removeListener('updated', onTheme);
+      tray.destroy();
+    },
+  };
 }

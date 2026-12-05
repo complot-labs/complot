@@ -15,7 +15,7 @@ export interface HostServices {
   terminal: import('./terminal/service').TerminalService;
   browser: import('./browser/service').BrowserService;
   agents: import('./agents/services').AgentsService;
-  notify: import('./agents/services').NotifyService;
+  notify: import('../shared/notify').NotifyService;
 }
 
 export type ServiceName = keyof HostServices;

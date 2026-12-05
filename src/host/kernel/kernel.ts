@@ -70,6 +70,20 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
       log.error('handler failed', { method, peer: peer.id, error }),
   });
   if (options.onBusyChange) busy.onChange(options.onBusyChange);
+  // In-process listeners of published events (`ctx.listen`), by topic.
+  const taps = new Map<string, Set<(payload: unknown) => void>>();
+  const publish = (topic: string, payload: unknown): void => {
+    server.publish(topic, payload);
+    const listeners = taps.get(topic);
+    if (listeners === undefined) return;
+    for (const listener of [...listeners]) {
+      try {
+        listener(payload);
+      } catch (error) {
+        log.error('event listener failed', { topic, error });
+      }
+    }
+  };
 
   for (const [domain, module] of modules) {
     const ctx: HostContext<DomainName> = {
@@ -79,12 +93,21 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
       log: log.child(domain),
       settings,
       busy,
-      emit: (event, payload) => server.publish(`${domain}.${event}`, payload),
+      emit: (event, payload) => publish(`${domain}.${event}`, payload),
       onShutdown: (task) => {
         shutdownTasks.push(task);
       },
       provide: (name, api) => services.provide(name, api, domain),
       service: (name) => services.resolve(name, domain),
+      listen: (name, listener) => {
+        const set = taps.get(name) ?? new Set<(payload: unknown) => void>();
+        taps.set(name, set);
+        const tap = listener as (payload: unknown) => void;
+        set.add(tap);
+        return () => {
+          set.delete(tap);
+        };
+      },
     };
     const domainHandlers = await module.setup(ctx);
     for (const [method, handler] of Object.entries(domainHandlers)) {

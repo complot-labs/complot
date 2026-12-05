@@ -274,6 +274,29 @@ describe('tool items', () => {
     expect(events[1]?.tool.detail).toMatchObject({ type: 'edit', added: 0, removed: 2 });
   });
 
+  it('places a call to the app’s browser server under browser, by its prefixed name', () => {
+    const read = (server: string) => {
+      const item = readItem({
+        type: 'mcpToolCall',
+        id: 'item-9',
+        server,
+        tool: 'navigate',
+        status: 'completed',
+        arguments: { url: 'http://127.0.0.1/' },
+        result: { content: [{ type: 'text', text: 'opened' }] },
+        error: null,
+      });
+      if (!item) throw new Error('not read');
+      return toolsFromItem(item, { startedAt: 1, endedAt: 2 }, null)[0]?.tool;
+    };
+    expect(read('complot-browser')).toMatchObject({
+      category: 'browser',
+      title: 'complot-browser/navigate',
+    });
+    // A person's own server that happens to be called `browser` is not the app's.
+    expect(read('browser')?.category).toBe('other');
+  });
+
   it('keeps only the tail of a long output', () => {
     const tail = new OutputTail();
     tail.append('a'.repeat(70 * 1024));

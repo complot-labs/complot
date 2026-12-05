@@ -1,0 +1,86 @@
+/*
+ * Plan usage: the ring that opens the popover of windows, and the composer's
+ * warning line. Every value is a token.
+ */
+
+/*
+ * This sheet can be bundled into a chunk that the page links before the main
+ * stylesheet; naming the layer order here keeps preflight under the components.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .usage-popover {
+    width: calc(var(--space-48) * 5);
+  }
+
+  .usage-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+
+  .usage-tool {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+
+  .usage-tool-name {
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+  }
+
+  .usage-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .usage-row-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+
+  .usage-row-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .usage-row-percent {
+    color: var(--text);
+  }
+
+  .usage-row-reset,
+  .usage-updated {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
+  .usage-updated {
+    margin-top: var(--space-12);
+    padding-top: var(--space-8);
+    border-top: var(--hair) solid var(--line);
+  }
+
+  /* ── The composer's warning line ──────────────────────────────────────── */
+  .usage-warning {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    color: var(--warn);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+}

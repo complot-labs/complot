@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type { GrantInfo, ToolActivity } from '../../shared/tools';
 import { openDatabase } from '../kernel/database';
@@ -6,6 +7,9 @@ import { ActivityLog, toolsMigrations } from './activity';
 import { ToolHub } from './hub';
 
 /** Helpers for tests that need a real hub without a whole kernel. */
+
+/** A tiny tool server started by a local command (run it with `process.execPath`). */
+export const STDIO_APP = join(import.meta.dirname, 'fixtures', 'stdio-app.mjs');
 
 export const quiet: Logger = {
   debug: () => undefined,
