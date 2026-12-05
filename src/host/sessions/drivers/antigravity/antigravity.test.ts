@@ -8,9 +8,16 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DriverContext } from '../../driver.ts';
+import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import type { CommandRunner, ProcessStarter } from '../acp/process.ts';
-import { loadRecording, type Matcher, type Recorded, type Replay, replay } from '../acp/replay.ts';
+import {
+  countProcesses,
+  loadRecording,
+  type Matcher,
+  type Recorded,
+  type Replay,
+  replay,
+} from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { families, parseHelp, parseModels } from './catalog.ts';
 import { AgyDriver } from './index.ts';
@@ -55,9 +62,20 @@ function deps(start: ProcessStarter) {
   return { start, run, candidates: () => [process.execPath], initTimeoutMs: 5_000 };
 }
 
+const played = new WeakMap<ProviderDriver, Replay>();
+
 driverContract({
   name: 'antigravity (recorded)',
-  create: (context, scenario) => new AgyDriver(context, deps(SCENARIOS[scenario]().start)),
+  create: (context, scenario) => {
+    const replayed = SCENARIOS[scenario]();
+    const driver = new AgyDriver(context, deps(replayed.start));
+    played.set(driver, replayed);
+    return driver;
+  },
+  processes: (driver) => {
+    const replayed = played.get(driver);
+    return replayed ? countProcesses(replayed) : { started: 0, running: 0 };
+  },
   cwd: CWD,
   controls: CONTROLS,
   prompts: {

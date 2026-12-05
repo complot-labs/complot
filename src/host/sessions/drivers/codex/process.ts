@@ -17,6 +17,8 @@ export interface ServerProcess {
   stderrTail(): string;
   /** Ends the input, waits for a clean exit, then stops the tree. Idempotent. */
   stop(): Promise<void>;
+  /** Stops the tree now, by the PID we started, and waits for the exit. Idempotent. */
+  kill(): Promise<void>;
 }
 
 export interface StartOptions {
@@ -141,6 +143,17 @@ export function startServer(executable: Executable, options: StartOptions): Serv
     });
 
   let stopped: Promise<void> | null = null;
+  let killed: Promise<void> | null = null;
+
+  const kill = () => {
+    stopping = true;
+    killed ??= (async () => {
+      if (exited) return;
+      if (child.pid !== undefined) await killTree(child.pid);
+      await waitExit(GRACE_MS);
+    })();
+    return killed;
+  };
 
   const transport: LineTransport = {
     write(line) {
@@ -164,6 +177,7 @@ export function startServer(executable: Executable, options: StartOptions): Serv
     pid: child.pid ?? null,
     transport,
     stderrTail: () => stderr.join('\n'),
+    kill,
     stop() {
       if (stopped) return stopped;
       stopping = true;
@@ -171,8 +185,7 @@ export function startServer(executable: Executable, options: StartOptions): Serv
         if (exited) return;
         transport.end();
         if (await waitExit(GRACE_MS)) return;
-        if (child.pid !== undefined) await killTree(child.pid);
-        await waitExit(GRACE_MS);
+        await kill();
       })();
       return stopped;
     },

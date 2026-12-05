@@ -141,8 +141,11 @@ export async function runGenerate(
     readonly model: string | null;
     readonly effort: string | null;
     readonly strings: CodexStrings;
+    /** Aborting stops the tool's tree by PID; the call then rejects once it is gone. */
+    readonly signal?: AbortSignal;
   },
 ): Promise<GenerateResult> {
+  if (options.signal?.aborted) throw new Error(options.strings.generateFailed('stopped'));
   const folder = join(options.cacheDir, 'generate', randomUUID());
   await mkdir(folder, { recursive: true });
   const schema = join(folder, 'schema.json');
@@ -180,17 +183,24 @@ export async function runGenerate(
         timedOut = true;
         if (child.pid !== undefined) void killTree(child.pid);
       }, TIMEOUT_MS);
+      const stop = () => {
+        if (child.pid !== undefined) void killTree(child.pid);
+      };
+      options.signal?.addEventListener('abort', stop, { once: true });
       child.on('error', (error) => {
         clearTimeout(timer);
+        options.signal?.removeEventListener('abort', stop);
         resolve({ code: null, stdout: out, stderr: error.message, timedOut });
       });
       child.on('close', (exitCode) => {
         clearTimeout(timer);
+        options.signal?.removeEventListener('abort', stop);
         resolve({ code: exitCode, stdout: out, stderr: err, timedOut });
       });
       child.stdin.on('error', () => undefined);
       child.stdin.end(generatePrompt(request));
     });
+    if (options.signal?.aborted) throw new Error(options.strings.generateFailed('stopped'));
     const answer = await readFile(output, 'utf8').catch(() => '');
     const result = parseResult(request.purpose, answer);
     if (result) return result;

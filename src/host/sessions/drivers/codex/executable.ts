@@ -11,6 +11,7 @@
 import { execFile } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import { delimiter, dirname, extname, join } from 'node:path';
+import { killTree } from './process.ts';
 
 export interface Executable {
   readonly path: string;
@@ -145,10 +146,20 @@ export function parseVersion(output: string): string | null {
   return match?.[1] ?? null;
 }
 
-/** Runs `<exe> --version`. Hidden, bounded in time. */
-export function readVersion(executable: Executable): Promise<string | null> {
+/**
+ * Runs `<exe> --version`. Hidden, bounded in time. An abort of `signal` stops
+ * its tree by PID; it then settles (with null) once the process is gone.
+ */
+export function readVersion(executable: Executable, signal?: AbortSignal): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile(
+    if (signal?.aborted) {
+      resolve(null);
+      return;
+    }
+    const stop = () => {
+      if (child.pid !== undefined) void killTree(child.pid);
+    };
+    const child = execFile(
       executable.path,
       ['--version'],
       {
@@ -158,8 +169,10 @@ export function readVersion(executable: Executable): Promise<string | null> {
         env: { ...process.env, ...executable.env },
       },
       (error, stdout) => {
-        resolve(error ? null : parseVersion(String(stdout)));
+        signal?.removeEventListener('abort', stop);
+        resolve(error || signal?.aborted ? null : parseVersion(String(stdout)));
       },
     );
+    signal?.addEventListener('abort', stop, { once: true });
   });
 }
