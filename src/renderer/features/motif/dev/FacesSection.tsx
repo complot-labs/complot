@@ -6,19 +6,11 @@ import { type FaceChoice, FacePicker } from '../face/FacePicker';
 import { FACE_STATES, type FaceState, type GestureId, LOOKS, type Look } from '../face/looks';
 import { formatSeed } from '../face/recipe';
 import { perform } from '../face/stage';
+import { Strips } from './Strips';
 
 const WALL_SIZES = [20, 28, 32, 56] as const;
 const LADDER = [16, 20, 24, 28, 32, 36, 56, 96] as const;
-const GESTURES: readonly GestureId[] = [
-  'blink',
-  'twice',
-  'glance',
-  'regard',
-  'read',
-  'scan',
-  'swell',
-  'nod',
-];
+const GESTURES: readonly GestureId[] = ['blink', 'shift', 'swell', 'nod'];
 const NAMES = [
   'Ada',
   'Bruno',
@@ -221,6 +213,12 @@ export function FacesSection() {
           <Face seed={formatSeed('kite', 'stage')} color={colorOf(8)} size={28} state={played} />
           <Face seed={formatSeed('bean', 'stage')} color={colorOf(3)} size={20} state={played} />
         </div>
+      </section>
+
+      <section className="flex flex-col gap-16" data-block="strips">
+        <h2 className={HEAD}>Each gesture, pose by pose</h2>
+        <Strips size={56} />
+        <Strips size={28} />
       </section>
 
       <section className="flex flex-col gap-16" data-block="picker">

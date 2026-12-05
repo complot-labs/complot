@@ -110,6 +110,18 @@ export function BenchSection() {
         >
           scheduler readout
         </button>
+        {/* For the measurements: the scheduler's totals so far, written without drawing anything. */}
+        <button
+          type="button"
+          data-action="count"
+          onClick={(event) => {
+            const { wakes, steps } = theTroupe().stats();
+            event.currentTarget.dataset.count = `${wakes} ${steps}`;
+          }}
+          className={BUTTON}
+        >
+          count
+        </button>
       </div>
       {readout && <TroupeReadout />}
       <div

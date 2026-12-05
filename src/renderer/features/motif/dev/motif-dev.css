@@ -101,7 +101,9 @@
     grid-template-columns: max-content repeat(10, minmax(max-content, 1fr));
     align-items: center;
     justify-items: center;
-    gap: var(--space-24) var(--space-16);
+    gap: var(--space-16);
+    /* Room for what goes round the last row. */
+    padding-block-end: var(--space-12);
     max-width: calc(var(--space-48) * 20);
     & > :first-child,
     & > div > :first-child {
@@ -131,6 +133,29 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     opacity: 0.5;
+  }
+  .motif-dev-strips {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-48) * 7), 1fr));
+    gap: var(--space-32) var(--space-24);
+    &[data-strips="28"] {
+      grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-48) * 5), 1fr));
+    }
+  }
+  .motif-dev-strip {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    margin: 0;
+  }
+  .motif-dev-strip-frames {
+    display: flex;
+    align-items: center;
+    gap: var(--space-24);
+    padding: var(--space-12) var(--space-8);
+  }
+  .motif-dev-frame {
+    display: inline-flex;
   }
   .motif-dev-play {
     display: flex;

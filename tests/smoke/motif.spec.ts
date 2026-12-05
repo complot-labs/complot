@@ -45,7 +45,13 @@ test('the characters draw and the backdrop appears, stops and releases everythin
     await expect(page.locator('[data-wall] .chr[data-state="waiting"] .chr-ring')).toHaveCount(12);
     await expect(page.locator('[data-wall] .chr[data-state="thinking"] .chr-dots')).toHaveCount(12);
     await expect(page.locator('[data-wall] .chr[data-state="working"] .chr-orbit')).toHaveCount(12);
-    // A change of state reaches the character, and its one scheduler steps the work.
+    // A change of state reaches the character, and its one scheduler steps the work. (Characters
+    // stand still behind another window: this one comes to the front first.)
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win?.moveTop();
+      win?.focus();
+    });
     await page.click('[data-replay="working"]');
     const turned = (): Promise<string> =>
       page.evaluate<string>("document.querySelector('[data-play] .chr-orbit')?.style.rotate ?? ''");
@@ -55,9 +61,9 @@ test('the characters draw and the backdrop appears, stops and releases everythin
     await page.click('[data-replay="failed"]');
     await expect(page.locator('[data-play] .chr[data-state="failed"] .chr-bang')).toHaveCount(5);
     // The picker: a body, a color, a whole new character.
-    await page.click('[data-block="picker"] [data-body="star"]');
+    await page.click('[data-block="picker"] button[data-body="star"]');
     await expect(page.locator('[data-picked]')).toContainText('star:');
-    await page.click('[data-block="picker"] [data-color="pink"]');
+    await page.click('[data-block="picker"] button[data-color="pink"]');
     await expect(page.locator('[data-picked]')).toContainText('pink');
     const before = await page.locator('[data-picked]').textContent();
     await page.click('[data-block="picker"] [data-action="shuffle"]');
