@@ -1,0 +1,136 @@
+/* The base layer: reset on top of Tailwind's preflight, type setup, selection, focus, scrollbars, motion rules. */
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    /* Appearance → Text size scales the root; every type token is in rem. */
+    font-size: calc(16px * var(--text-scale));
+    background: var(--bg-window);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-weight: var(--weight-regular);
+    font-synthesis: none;
+    font-optical-sizing: auto;
+    font-kerning: normal;
+    text-size-adjust: none;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow: hidden;
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  a {
+    color: var(--link);
+    text-decoration-line: var(--link-decoration);
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: from-font;
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--selection);
+  }
+
+  /* Focus ring: keyboard only, never animated, drawn outside the box so it is never clipped by it. */
+  :focus-visible {
+    outline: var(--focus-w) solid var(--focus);
+    outline-offset: var(--focus-off);
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  /* Native scrollbars: thin, quiet, shown while the pointer is over the region. */
+  ::-webkit-scrollbar {
+    width: var(--scrollbar);
+    height: var(--scrollbar);
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: var(--hair) solid transparent;
+    border-radius: var(--r-full);
+    background: transparent;
+    background-clip: content-box;
+  }
+  :hover::-webkit-scrollbar-thumb {
+    background-color: var(--fill-3);
+  }
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--line-strong);
+  }
+  /* Regions never chain scroll to their parent. */
+  * {
+    overscroll-behavior: contain;
+  }
+
+  /* Changing numbers never jitter. */
+  [data-numeric],
+  time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Hidden window: nothing animates. It must win over any component animation. */
+  html[data-window="hidden"] *,
+  html[data-window="hidden"] *::before,
+  html[data-window="hidden"] *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: a global pause must override component animations */
+    animation-play-state: paused !important;
+  }
+
+  /* A theme change repaints in one frame: no element fades from the old palette to the new one. */
+  html[data-switching] *,
+  html[data-switching] *::before,
+  html[data-switching] *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: one frame without transitions, whatever a component declares */
+    transition: none !important;
+  }
+
+  /* Base UI hides native scrollbars with this class; inline style elements are disabled by the CSP. */
+  .base-ui-disable-scrollbar {
+    scrollbar-width: none;
+  }
+  .base-ui-disable-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Touch and pen: hit targets grow to 36 px. */
+@media (pointer: coarse) {
+  :root {
+    --h-control-xs: 36px;
+    --h-control-sm: 36px;
+    --h-control: 36px;
+    --h-row: 36px;
+    --h-item: 36px;
+    --hit-min: 36px;
+  }
+}

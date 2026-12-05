@@ -108,6 +108,7 @@ Rules: weights are 400, 500, 600 and nothing else. Tracking is 0 except titles. 
 - **Radius:** `--r-xs` 4 (keycaps, inline code) · `--r-sm` 6 (chips, small controls) · `--r-md` 8 (rows, buttons, inputs, menu items) · `--r-lg` 10 (cards, code blocks) · `--r-xl` 12 (menus, popovers, the content card) · `--r-2xl` 16 (dialogs, user messages) · `--r-3xl` 20 (the composer) · `--r-full` (pills, avatars).
 - **Nesting:** inner radius = outer radius − padding (a menu of radius 12 with padding 4 has items of radius 8).
 - **Corner smoothing:** surfaces of radius ≥ 12 and avatars use `corner-shape: squircle`.
+  A smoothed corner reads tighter than an arc of the same radius, so smoothed surfaces use `--r-xl-smooth`, `--r-2xl-smooth` and `--r-3xl-smooth` (the radius × 1.6 where the engine supports the shape, × 1 where it does not): the corner then matches the arc it replaces. Utilities: `smooth-xl`, `smooth-2xl`, `smooth-3xl`.
 - **Control heights:** 24 (dense chips), 28 (toolbars, composer controls), 32 (default buttons and inputs), 36 (primary action in dialogs).
 - **Rows:** 28 (sidebar thread), 30 (menu item), 44 min (settings row), 52 (agent in the roster).
 - **Icons:** 16 px slot, stroke 1.5, 14 px in dense chips, 20 px only in empty states. Hit targets never below 24 × 24.
@@ -163,10 +164,20 @@ Choreography:
 
 Loops (spinners, shimmers, pulses, avatar idles) are sampled with `steps()` at 8 – 30 fps, pause when not visible or the window is hidden or blurred, and never run under a blurred surface. At most one shimmer is on screen. Reduced motion removes movement and scaling, keeps short fades, and freezes loops on their rest frame.
 
+How the rules above are carried out:
+
+- **Keyboard or pointer.** The root element carries `data-input="key|pointer"` (the last kind of input). Under `key` the movement tokens resolve to zero: surfaces appear at once and leave with the 80 ms fade; the section switch, the sidebar and the panels change without travel.
+- **Reduced motion** (system, or forced on or off in Appearance) sets movement and scale to zero and the slide durations to 0; opacity fades stay, and loops rest on their first frame.
+- **Sidebar and side panel.** The surface travels with `transform` while the content card's edge follows as a clip, not as a width: collapsing commits the layout at the start and uncovers it, expanding commits it at the end. Nothing reflows during the 200 ms.
+- **Section switch.** Both sections stay mounted; the hidden one carries `hidden` and does not render. By keyboard, or while the window is hidden, the switch is instant.
+- **Timers that belong to motion** (toast life, copy confirmation, the skeleton rule, tooltip delay) live in `src/renderer/styles/motion.ts`; durations in CSS are tokens. Nothing else writes a time by hand: `pnpm lint` runs a guard that fails on a color literal, a hand-written radius or a raw duration outside `src/renderer/styles/` (`design-guard: allow <reason>` on the line excuses one).
+
 ## 3. Iconography and marks
 
 - One icon set: Lucide, through a single `<Icon name size />` component. Stroke 1.5 at every size. Icons take `--text-3` at rest and `--text` on hover or when active. Asymmetric glyphs (send, play, chevrons) are nudged to their optical center in the component's nudge table.
+  The line is one pixel: stroke 1.5 on the 24-unit grid at 16 px. Below 16 px the stroke is raised in proportion so the line does not thin into a blur (12 px draws stroke 2); above 16 px it stays 1.5.
 - Provider and model marks identify the tool a person picked. They are unmodified in shape, monochrome (`currentColor`) inside rows and menus, in their own color only where the provider is the subject (its account card, the model picker's header). They are never animated and never decorative. 14 px inside a 16 px slot.
+  The marks are `<ProviderMark id size />` (claude, codex, grok, opencode, antigravity, github; any other id draws a generic terminal glyph). A mark takes the neutral text ink only, never the accent or a state color. Two source files carry their own clear space, so their view is fitted to the ink and every mark reads at the same size. Sources and terms: `docs/assets.md`.
 - The app's own mark is a dot-matrix glyph. Dots are the product's motif: the empty-state background, the agent faces and the working indicator all speak the same language.
 
 ## 4. The window
@@ -175,12 +186,20 @@ Loops (spinners, shimmers, pulses, avatar idles) are sampled with `steps()` at 8
 - Title bar, left to right: sidebar toggle · section switch **Code | Agents** (a two-segment pill, 28 px, sliding thumb in `--fill-2`) · quiet breadcrumb (project / thread, or the agent's name) centered in the remaining space · right-aligned tools for the active section · the caption buttons.
 - The sidebar and title bar paint `--bg-window`. The main area is the **content card**: `--bg-surface`, radius 12, a hairline, with a 6 px gap to the right and bottom window edges (and to the left when the sidebar is collapsed).
 - Sidebar: 264 px by default, resizable 208 – 420, collapsible. Below a 720 px window it becomes an overlay sheet.
+  The width is kept (`workspace.sidebarWidth`); a double-click on the edge resets it, and dragging it well past the minimum collapses it. As a sheet it floats one gap from the window edges on the raised layer, over a scrim; Escape or a click outside closes it.
+- **Settings** has one home: the foot of the sidebar, as a full row, or as a glyph beside whatever a section puts in the foot (the usage ring and the account). When the sidebar is collapsed or is a sheet, the same glyph moves to the right of the title bar, so Settings is always one click away and never shown twice.
+- The title bar starts 10 px from the window edge so the sidebar toggle's glyph sits on the same vertical line as the icons of the rows below it.
 - Side panel (right): lives inside the content card, separated by one hairline. Default 44 % of the card, min 340 px. When the card is narrower than 900 px the panel overlays the thread as a sheet.
+  One open state and one width for every panel (`workspace.panelOpen`, `workspace.panelWidth`; 0 means the 44 % share), so the panel stays where the person left it across threads and sections. It never squeezes the thread under 360 px. As a sheet it takes 60 % of the card.
+- Shortcuts: toggle sidebar Ctrl+B · Code Ctrl+1 · Agents Ctrl+2 · toggle side panel Ctrl+Alt+B · settings Ctrl+, · command palette Ctrl+K. All rebindable through the registry; keycaps show the person's binding.
+- A section fills the shell through `shell.registerSection({ id, sidebar, sidebarFoot, main, breadcrumb, titleTools })` (`src/renderer/features/shell`).
 - Minimum window 420 × 520.
 
 ## 5. Components
 
 Every component exists once in `src/renderer/ui/`, is documented in the gallery (`/#/dev/gallery` in development), and supports: both themes, every accent, focus-visible, disabled, the three densities of width, and reduced motion.
+
+Behavior and accessibility come from Base UI; the look is ours. A component's styles are `ui-*` classes in `src/renderer/styles/ui/` (one stylesheet per group), driven by `data-*` attributes for variant, size and state; screens are laid out with the token utilities (`gap-8`, `text-ink-3`, `bg-surface`, `hairline`, `smooth-xl`). A screen never restyles a primitive from outside: if a variant is missing, it is added to the primitive.
 
 ### 5.1 Controls
 
@@ -194,6 +213,8 @@ Every component exists once in `src/renderer/ui/`, is documented in the gallery 
 - **Keycap.** 18 px high, radius 4, `--fill-2`, micro type. Shortcuts are shown in tooltips and menus as keycaps.
 - **Badge / chip.** 20 px, radius 6, micro type. Neutral, or a state color in its soft form.
 - **Focus ring.** 2 px, offset 2 px, `--focus`; `:focus-visible` only; never clipped.
+- **Details decided while building the kit.** A quiet button shows a fill only while its menu is open or it is pressed-on (`aria-pressed`), never merely because something it controls is expanded. A loading button keeps its look and width and swaps its label for the spinner. An unchecked checkbox or radio is outlined in `--text-3` so it reads as a control on every layer. Segments of a segmented control are equal in width and the thumb only translates. Dialog actions are 36 px. A select is a menu: a word in an inset well (or a chevron control) that opens the list at the width of its trigger, with a filter row above ten options; a combobox selects its text on focus so typing replaces the choice. A chip is 24 px when it can be removed or toggled.
+- **Spinner.** Twelve steps, ten a second, for generic loading only. **Progress ring** 14 px with the percent in its tooltip. **Meter**: a 4 px bar with a tick at the even pace.
 
 ### 5.2 Floating surfaces
 
@@ -203,6 +224,8 @@ Every component exists once in `src/renderer/ui/`, is documented in the gallery 
 - **Dialog.** `--bg-raised`, radius 16, `--shadow-dialog`, overlay black 50 % (light: 28 %). Title, optional one-line body, actions bottom-right: quiet Cancel, then the primary. Destructive dialogs name exactly what will be lost.
 - **Toast.** Bottom-right of the content card, 320 px, one line plus an optional action word.
 - **Command palette.** Centered at 20 % from the top, 560 px, radius 16; one input row, grouped results, keycaps on the right.
+  The palette has no scrim and opens at once: it is a tool, not an interruption. It matches the start of the title, then the start of a word, then inside a word, then the first letters of several words ("tsp" finds "Toggle side panel"); keywords count half. Features add commands with `commandPalette.register(…)`.
+- **Details decided while building the kit.** A menu is never narrower than its trigger. A filter row hides separators and group labels while it has text. A destructive confirm puts the focus on Cancel. Toasts: the newest is lowest; the clock stops under the pointer, while focus is inside, and while the window is in the background; a toast with an action word has only that button, an error carries a close glyph and stays, a plain one shows the glyph on hover.
 - Raised surfaces use `backdrop-filter` blur only when "Translucent menus" is on (default on, blur 16 px, tint 82 %); nothing animates beneath them.
 
 ### 5.3 Lists and rows
@@ -210,6 +233,9 @@ Every component exists once in `src/renderer/ui/`, is documented in the gallery 
 - A row is 28 px (sidebar) with 8 px side padding and radius 8. Rest: `--text-2`. Hover: `--fill-1`. Selected: `--fill-2` and `--text`. A row has a leading 16 px slot, a title that truncates with an ellipsis, and one trailing slot.
 - Long paths, branch names and model names truncate in the middle; the full value is in the tooltip.
 - Relative times ("2m") update live; the exact time is in the tooltip.
+  Units: now, m, h, d, w, mo, y. One shared clock ticks once a minute and stops while the window is hidden.
+- Tabs: the active tab is cut out in `--fill-2`; nothing slides between tabs. Arrow keys move between rows of a list and between tabs.
+- Middle truncation keeps the last 12 characters (a file name, the end of a branch) and lets the head give way.
 - Group labels are meta type in `--text-3`, never uppercase.
 - Scrollbars are 8 px, thumb `--fill-3`, visible on hover or while scrolling; regions never chain scroll.
 - Every list has an empty state: one quiet line that says what to do next, plus at most one action.

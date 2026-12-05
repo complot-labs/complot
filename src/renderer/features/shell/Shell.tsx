@@ -1,55 +1,224 @@
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SECTIONS, type Section } from '../../../shared/workspace';
-import { useSetting } from '../../lib/settings';
-import { workspaces } from '../../registries/workspaces';
+import { useStrings } from '../../lib/i18n';
+import { setSetting, useSetting } from '../../lib/settings';
+import { useStore } from '../../lib/store';
+import { IconButton } from '../../ui/IconButton';
+import { Row } from '../../ui/Row';
+import { Splitter } from '../../ui/Splitter';
+import { openSettings } from '../settings/dialog-store';
+import './commands';
+import { clipLeft, slideX, tokenMs, tokenPx, usePresence, windowShown } from './motion';
+import { useSectionSlots } from './sections';
+import { closeSidebarSheet, shellInternals, shellState } from './state';
+import { shellStrings } from './strings';
 import { TitleBar } from './TitleBar';
 
+const SIDEBAR = { min: 208, max: 420, default: 264 } as const;
+const NARROW = '(width < 720px)';
+
 /**
- * Title bar over the active section's workspace: the sidebar on the window
- * layer and the main area as the content card. A section is mounted the first
- * time it is shown and then stays mounted (hidden), so switching back finds it
- * exactly as it was. Below the narrow width the sidebar overlays the card.
+ * The window: a title bar over the sidebar (on the window layer) and the
+ * content card. Each section keeps its own sidebar and main area; a section
+ * is mounted the first time it is shown and then stays mounted, hidden, so
+ * switching back finds it exactly as it was.
  */
 export function Shell() {
+  const s = useStrings(shellStrings);
   const active = useSetting('workspace.section');
   const collapsed = useSetting('workspace.sidebarCollapsed');
-  const [visited, setVisited] = useState<ReadonlySet<Section>>(() => new Set([active]));
+  const storedWidth = useSetting('workspace.sidebarWidth');
+  const { narrow, sheetOpen } = useStore(shellState);
+  const [width, setWidth] = useState(storedWidth);
+  const [seenStored, setSeenStored] = useState(storedWidth);
+  if (seenStored !== storedWidth) {
+    setSeenStored(storedWidth);
+    setWidth(storedWidth);
+  }
 
+  const root = useRef<HTMLDivElement>(null);
+  const visited = useRef(new Set<Section>());
+  visited.current.add(active);
+
+  // The window under 720 px: the sidebar becomes a sheet over the card.
+  useLayoutEffect(() => {
+    const query = window.matchMedia(NARROW);
+    const apply = (): void => shellInternals.patch({ narrow: query.matches, sheetOpen: false });
+    apply();
+    shellInternals.patch({ mounted: true });
+    query.addEventListener('change', apply);
+    return () => {
+      query.removeEventListener('change', apply);
+      shellInternals.patch({ mounted: false, sheetOpen: false });
+    };
+  }, []);
+
+  // Section switch: the one that leaves stays on screen while the two cross.
+  const [leaving, setLeaving] = useState<{ from: Section; to: Section } | null>(null);
+  const [shown, setShown] = useState(active);
+  if (shown !== active) {
+    setShown(active);
+    const crossing = windowShown() && tokenMs('--dur-swap') > 0;
+    setLeaving(crossing ? { from: shown, to: active } : null);
+  }
   useEffect(() => {
-    setVisited((previous) => (previous.has(active) ? previous : new Set([...previous, active])));
-  }, [active]);
+    if (leaving === null) return;
+    const timer = setTimeout(() => setLeaving(null), tokenMs('--dur-swap'));
+    return () => clearTimeout(timer);
+  }, [leaving]);
+  const direction =
+    leaving === null || SECTIONS.indexOf(leaving.to) > SECTIONS.indexOf(leaving.from) ? 1 : -1;
+
+  // The sidebar slides; the card's layout commits under it (docs/design.md §2.5).
+  const open = narrow ? sheetOpen : !collapsed;
+  const presence = usePresence(open, narrow, (opening) => {
+    const duration = tokenMs('--dur-slide');
+    const shell = root.current;
+    const aside = shell?.querySelector<HTMLElement>(
+      '.shell-section:not([hidden]) > .shell-sidebar',
+    );
+    if (duration === 0 || !windowShown() || !shell || !aside) return [];
+    if (narrow) {
+      // The sheet floats one gap from the edge and casts a shadow: it leaves a little further than its width.
+      return [slideX(aside, opening ? '-110%' : '0%', opening ? '0%' : '-110%', duration)];
+    }
+    // Docked, the card starts where the sidebar ends; undocked, one gap from the window edge.
+    const covered = aside.offsetWidth - tokenPx('--card-gap');
+    const animations = [
+      slideX(aside, opening ? '-100%' : '0%', opening ? '0%' : '-100%', duration),
+    ];
+    for (const element of shell.querySelectorAll(
+      '.shell-card, .shell-section:not([hidden]) > .shell-main',
+    )) {
+      animations.push(clipLeft(element, opening ? 0 : covered, opening ? covered : 0, duration));
+    }
+    return animations;
+  });
+  const present = presence !== 'closed';
+  const docked = !narrow && presence === 'open';
+
+  // The sheet closes on Escape.
+  useEffect(() => {
+    if (!narrow || !sheetOpen) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !event.defaultPrevented) closeSidebarSheet();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [narrow, sheetOpen]);
 
   return (
-    <div className="flex h-full flex-col">
+    <div
+      ref={root}
+      className="shell"
+      data-docked={docked ? '' : undefined}
+      data-narrow={narrow ? '' : undefined}
+      style={{ '--sidebar-live': `${width}px`, '--dir': direction } as CSSProperties}
+    >
       <TitleBar />
-      <div className="@container relative flex min-h-0 flex-1">
-        {SECTIONS.filter((section) => visited.has(section)).map((section) => {
-          const { Sidebar, Main } = workspaces[section];
-          return (
-            <section
-              key={section}
-              id={`section-${section}`}
-              role="tabpanel"
-              aria-labelledby={`section-tab-${section}`}
-              data-section={section}
-              hidden={section !== active}
-              className="flex min-h-0 min-w-0 flex-1"
-            >
-              <aside
-                hidden={collapsed}
-                className="flex w-(--sidebar-w) shrink-0 flex-col @max-narrow:absolute @max-narrow:inset-y-0 @max-narrow:start-0 @max-narrow:z-10 @max-narrow:bg-raised @max-narrow:hairline-r"
-              >
-                <Sidebar />
-              </aside>
-              <main
-                className={`mb-(--card-gap) me-(--card-gap) flex min-w-0 flex-1 flex-col rounded-xl bg-surface hairline ${collapsed ? 'ms-(--card-gap)' : '@max-narrow:ms-(--card-gap)'}`}
-              >
-                <Main />
-              </main>
-            </section>
-          );
-        })}
+      <div className="shell-body">
+        <div className="shell-card" />
+        {SECTIONS.filter((section) => visited.current.has(section)).map((section) => (
+          <SectionFrame
+            key={section}
+            section={section}
+            phase={
+              leaving === null
+                ? section === active
+                  ? 'shown'
+                  : 'hidden'
+                : section === leaving.to
+                  ? 'in'
+                  : section === leaving.from
+                    ? 'out'
+                    : 'hidden'
+            }
+            sidebarPresent={present}
+            settingsLabel={s.settings}
+            sidebarLabel={s.sidebar}
+          />
+        ))}
+        {narrow && present && (
+          <button
+            type="button"
+            className="shell-scrim"
+            data-open={sheetOpen ? '' : undefined}
+            tabIndex={-1}
+            aria-label={s.toggleSidebar}
+            onClick={closeSidebarSheet}
+          />
+        )}
+        {docked && (
+          <Splitter
+            className="shell-sidebar-grip"
+            label={s.resizeSidebar}
+            value={width}
+            onValueChange={setWidth}
+            onCommit={(next) => void setSetting('workspace.sidebarWidth', next)}
+            min={SIDEBAR.min}
+            max={SIDEBAR.max}
+            defaultValue={SIDEBAR.default}
+            snap={[SIDEBAR.default]}
+            collapseAfter={72}
+            onCollapse={() => {
+              setWidth(storedWidth);
+              void setSetting('workspace.sidebarCollapsed', true);
+            }}
+          />
+        )}
       </div>
     </div>
+  );
+}
+
+interface SectionFrameProps {
+  readonly section: Section;
+  readonly phase: 'shown' | 'hidden' | 'in' | 'out';
+  readonly sidebarPresent: boolean;
+  readonly settingsLabel: string;
+  readonly sidebarLabel: string;
+}
+
+function SectionFrame({
+  section,
+  phase,
+  sidebarPresent,
+  settingsLabel,
+  sidebarLabel,
+}: SectionFrameProps) {
+  const { sidebar: Sidebar, sidebarFoot: Foot, main: Main } = useSectionSlots(section);
+  return (
+    <section
+      id={`section-${section}`}
+      role="tabpanel"
+      aria-labelledby={`section-tab-${section}`}
+      data-section={section}
+      data-phase={phase === 'in' || phase === 'out' ? phase : undefined}
+      hidden={phase === 'hidden'}
+      className="shell-section"
+    >
+      <aside className="shell-sidebar" aria-label={sidebarLabel} hidden={!sidebarPresent}>
+        <div className="shell-sidebar-content">{Sidebar !== undefined && <Sidebar />}</div>
+        <div className="shell-sidebar-foot">
+          {Foot === undefined ? (
+            <Row icon="settings" title={settingsLabel} onClick={() => openSettings()} />
+          ) : (
+            <>
+              <div className="shell-sidebar-slot">
+                <Foot />
+              </div>
+              <IconButton
+                label={settingsLabel}
+                icon="settings"
+                shortcut="settings.open"
+                tooltipSide="top"
+                onClick={() => openSettings()}
+              />
+            </>
+          )}
+        </div>
+      </aside>
+      <main className="shell-main">{Main !== undefined && <Main />}</main>
+    </section>
   );
 }

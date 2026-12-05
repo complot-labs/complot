@@ -9,10 +9,12 @@ import { useRoute } from '../lib/route';
 import { getSetting } from '../lib/settings';
 import { type ShortcutContext, useShortcutDispatcher } from '../lib/shortcuts';
 import { shortcuts } from '../registries/shortcuts';
+import { isModalOpen } from '../ui/modal-state';
+import { UiProvider } from '../ui/UiProvider';
 
 const shortcutContext: ShortcutContext = {
   section: () => getSetting('workspace.section'),
-  modalOpen: () => settingsDialog.get().open,
+  modalOpen: () => settingsDialog.get().open || isModalOpen(),
 };
 
 /** Compiled out of the release package (the flag is a build-time constant). */
@@ -34,14 +36,16 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      {DevRoute !== undefined && devId !== undefined ? (
-        <Suspense>
-          <DevRoute id={devId} />
-        </Suspense>
-      ) : (
-        <Shell />
-      )}
-      <SettingsDialog />
+      <UiProvider>
+        {DevRoute !== undefined && devId !== undefined ? (
+          <Suspense>
+            <DevRoute id={devId} />
+          </Suspense>
+        ) : (
+          <Shell />
+        )}
+        <SettingsDialog />
+      </UiProvider>
     </ErrorBoundary>
   );
 }

@@ -1,0 +1,114 @@
+import { AlertDialog as Base } from '@base-ui/react/alert-dialog';
+import { useRef } from 'react';
+import { useStrings } from '../lib/i18n';
+import { createStore, useStore } from '../lib/store';
+import { Button } from './Button';
+import { useModalFlag } from './modal-state';
+import { uiStrings } from './strings';
+
+export interface ConfirmOptions {
+  /** The question, with the thing named: "Delete the thread “Fix login”?" */
+  readonly title: string;
+  /** Exactly what will be lost, in one line. */
+  readonly body?: string;
+  /** The verb of the action: "Delete", "Discard". Never "OK". */
+  readonly confirmLabel: string;
+  readonly cancelLabel?: string;
+  /** A destructive action: the confirm button fills with the failure color and Cancel takes the focus. */
+  readonly danger?: boolean;
+}
+
+export interface ConfirmDialogProps extends ConfirmOptions {
+  readonly open: boolean;
+  /** `true` when the action was confirmed. */
+  readonly onResolve: (confirmed: boolean) => void;
+}
+
+/** Asks before something is lost. It closes only through one of its two buttons or Escape. */
+export function ConfirmDialog({
+  open,
+  onResolve,
+  title,
+  body,
+  confirmLabel,
+  cancelLabel,
+  danger,
+}: ConfirmDialogProps) {
+  const s = useStrings(uiStrings);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  useModalFlag(open);
+  return (
+    <Base.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onResolve(false);
+      }}
+    >
+      <Base.Portal>
+        <Base.Backdrop className="ui-backdrop" />
+        <Base.Viewport className="ui-dialog-viewport">
+          <Base.Popup className="ui-dialog" data-size="sm" initialFocus={danger ? cancel : confirm}>
+            <div className="ui-dialog-head">
+              <Base.Title className="ui-dialog-title">{title}</Base.Title>
+              {body !== undefined && (
+                <Base.Description className="ui-dialog-text">{body}</Base.Description>
+              )}
+            </div>
+            <div className="ui-dialog-actions">
+              <Button ref={cancel} size={36} onClick={() => onResolve(false)}>
+                {cancelLabel ?? s.cancel}
+              </Button>
+              <Button
+                ref={confirm}
+                size={36}
+                variant={danger ? 'danger' : 'primary'}
+                fill={danger}
+                onClick={() => onResolve(true)}
+              >
+                {confirmLabel}
+              </Button>
+            </div>
+          </Base.Popup>
+        </Base.Viewport>
+      </Base.Portal>
+    </Base.Root>
+  );
+}
+
+interface Pending extends ConfirmOptions {
+  readonly open: boolean;
+  readonly resolve: (confirmed: boolean) => void;
+}
+
+const pending = createStore<Pending | null>(null);
+
+/**
+ * Asks from anywhere and resolves with the answer:
+ * `if (await confirm({ title, body, confirmLabel, danger: true })) …`
+ * A question asked while another is open answers the first one with "no".
+ */
+export function confirm(options: ConfirmOptions): Promise<boolean> {
+  pending.get()?.resolve(false);
+  return new Promise((resolve) => {
+    pending.set({ ...options, open: true, resolve });
+  });
+}
+
+/** Mounted once by `UiProvider`. */
+export function ConfirmHost() {
+  const current = useStore(pending);
+  if (current === null) return null;
+  const { open, resolve, ...options } = current;
+  return (
+    <ConfirmDialog
+      {...options}
+      open={open}
+      onResolve={(confirmed) => {
+        resolve(confirmed);
+        // Keep the words while the panel fades out.
+        pending.set((previous) => (previous === current ? { ...current, open: false } : previous));
+      }}
+    />
+  );
+}

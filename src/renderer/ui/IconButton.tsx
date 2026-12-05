@@ -1,22 +1,58 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import type { ShortcutId } from '../registries/shortcuts';
+import { cx } from './cx';
+import { Icon, type IconName } from './Icon';
+import { type Side, Tooltip } from './Tooltip';
 
-interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** Accessible name; also the hover tooltip. */
+export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'children'> {
+  /** The accessible name, and the tooltip. A glyph alone always has both. */
   readonly label: string;
-  readonly children: ReactNode;
+  readonly icon?: IconName;
+  /** A custom glyph (a provider mark, the app mark) instead of `icon`. */
+  readonly children?: ReactNode;
+  /** The shortcut that does the same; shown in the tooltip. */
+  readonly shortcut?: ShortcutId;
+  readonly keys?: string;
+  readonly size?: 24 | 28 | 32;
+  readonly variant?: 'quiet' | 'outline' | 'primary';
+  /** A toggle: `true` or `false` sets aria-pressed and the active look. */
+  readonly pressed?: boolean;
+  readonly tooltipSide?: Side;
 }
 
-/** A glyph-only control. The label is its name and its tooltip. */
-export function IconButton({ label, children, className, ...rest }: IconButtonProps) {
+/** A square, glyph-only button. The label is its name and its tooltip. */
+export function IconButton({
+  label,
+  icon,
+  children,
+  shortcut,
+  keys,
+  size = 28,
+  variant = 'quiet',
+  pressed,
+  tooltipSide = 'bottom',
+  className,
+  ...rest
+}: IconButtonProps) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className={`app-no-drag inline-flex size-(--control-h) items-center justify-center rounded-md text-(length:--icon) text-ink-3 hover:bg-fill-1 hover:text-ink ${className ?? ''}`}
-      {...rest}
+    <Tooltip
+      label={label}
+      side={tooltipSide}
+      {...(shortcut === undefined ? {} : { shortcut })}
+      {...(keys === undefined ? {} : { keys })}
     >
-      {children}
-    </button>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={pressed}
+        {...rest}
+        className={cx('ui-btn', className)}
+        data-variant={variant}
+        data-size={size}
+        data-icon-only=""
+      >
+        {icon === undefined ? children : <Icon name={icon} size={size === 24 ? 14 : 16} />}
+      </button>
+    </Tooltip>
   );
 }

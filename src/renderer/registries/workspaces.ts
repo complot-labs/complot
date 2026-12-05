@@ -8,6 +8,10 @@ import { CodeSidebar } from '../features/code/CodeSidebar';
 export interface Workspace {
   readonly Sidebar: ComponentType;
   readonly Main: ComponentType;
+  /** Optional slots of the window shell; see features/shell. */
+  readonly SidebarFoot?: ComponentType;
+  readonly Breadcrumb?: ComponentType;
+  readonly TitleTools?: ComponentType;
 }
 
 /** What each section shows. Exactly one entry per section, checked by the compiler. */
