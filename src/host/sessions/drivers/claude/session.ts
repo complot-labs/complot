@@ -17,6 +17,7 @@ import type {
   RequestAnswer,
   RequestChoice,
 } from '../../../../shared/sessions';
+import { modeLabel } from '../../../../shared/wording';
 import type {
   DriverContext,
   DriverRequest,
@@ -524,7 +525,10 @@ export function offers(
     result.push({
       choice: {
         id: `mode:${index}`,
-        label: strings.allowMode(modeName(catalog, update.mode)),
+        // The mode in the tool's words, as its own menu names it: never its id.
+        label: strings.allowMode(
+          modeLabel('claude', 'permissionMode', modeName(catalog, update.mode)),
+        ),
         role: 'other',
       },
       updates: [update],

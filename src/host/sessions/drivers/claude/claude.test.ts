@@ -30,7 +30,7 @@ import {
 import { ClaudeLimits } from './limits';
 import { ClaudeMapper } from './mapper';
 import { runOnce, toolEnvironment } from './process';
-import { type QueryFactory, userMessage } from './session';
+import { offers, type QueryFactory, userMessage } from './session';
 import { claudeStrings } from './strings';
 
 // ------------------------------------------------------------------ fixtures
@@ -211,6 +211,25 @@ describe('claude driver', () => {
     });
     expect(probe.capabilities).toContain('limits');
     expect(JSON.stringify(probe)).not.toContain('@');
+  });
+
+  it('offers a mode switch in the words of the tool, never by its id', () => {
+    // Claude Code 2.1.337, a Write in its careful mode: the request suggested this one
+    // switch, and the card read "Allow and switch to acceptEdits".
+    const offered = offers(
+      [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+      claudeStrings.en,
+      null,
+    );
+    expect(offered.map((offer) => offer.choice.label)).toEqual([
+      'Allow and switch to Accept edits',
+    ]);
+    const spanish = offers(
+      [{ type: 'setMode', mode: 'plan', destination: 'session' }],
+      claudeStrings.es,
+      null,
+    );
+    expect(spanish.map((offer) => offer.choice.label)).toEqual(['Permitir y cambiar a Plan']);
   });
 
   it('names the plan as the tool does, never by its id', () => {
