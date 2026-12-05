@@ -258,7 +258,7 @@ function StripTab({
             {s.close}
           </MenuItem>
           {!alone && (
-            <MenuItem icon="list-filter" onSelect={() => void closeOtherTabs(context, tab.id)}>
+            <MenuItem icon="circle-x" onSelect={() => void closeOtherTabs(context, tab.id)}>
               {s.closeOthers}
             </MenuItem>
           )}

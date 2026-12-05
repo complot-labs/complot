@@ -38,9 +38,10 @@
     padding-inline: var(--space-8) var(--space-4);
     outline-offset: calc(-1 * var(--focus-w));
 
+    /* The kit trims a label's box to its letters: clipping it both ways would cut the descenders. */
     & > .ui-label {
       min-width: 0;
-      overflow: hidden;
+      overflow-x: clip;
       text-overflow: ellipsis;
     }
     & > img {

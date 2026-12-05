@@ -87,6 +87,11 @@
     line-height: var(--type-code-line);
     tab-size: 2;
     --dv-gutter: calc(var(--dv-digits, 3) * 1ch + var(--space-24));
+
+    /* The line the caret is on says where the focus is; a ring around the whole text adds nothing to it. */
+    &:focus-visible:has([data-current]) {
+      outline: none;
+    }
   }
   /* As tall as the whole file; only the lines in sight are inside it. */
   .dv-sizer {
