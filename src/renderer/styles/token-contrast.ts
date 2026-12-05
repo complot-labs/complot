@@ -410,3 +410,82 @@ export function worst(measurements: readonly Measurement[]): Measurement {
   if (first === undefined) throw new Error('Nothing was measured');
   return measurements.reduce((low, entry) => (entry.ratio < low.ratio ? entry : low), first);
 }
+
+// --------------------------------------------------------------------- glass
+
+/** The weights of the glass material (docs/design.md §2.6). */
+export const GLASS_WEIGHTS = ['regular', 'thick', 'bar'] as const;
+export type GlassWeight = (typeof GLASS_WEIGHTS)[number];
+
+const GLASS_BODY: Readonly<
+  Record<GlassWeight, { readonly layer: string; readonly tint: string; readonly sheen: boolean }>
+> = {
+  regular: { layer: '--bg-raised', tint: '--glass-tint', sheen: true },
+  thick: { layer: '--bg-raised', tint: '--glass-tint-thick', sheen: true },
+  bar: { layer: '--bg-surface', tint: '--glass-tint-bar', sheen: false },
+};
+
+export const WHITE: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+export const BLACK: Rgba = { r: 0, g: 0, b: 0, a: 1 };
+
+/** How much of a glass body is its own layer, 0 to 1; the rest is whatever is behind it. */
+export function glassTint(tokens: ReadonlyMap<string, string>, weight: GlassWeight): number {
+  const value = tokens.get(GLASS_BODY[weight].tint);
+  const share = Number.parseFloat(value ?? '');
+  if (!Number.isFinite(share)) throw new Error(`No tint for the ${weight} glass`);
+  return share / 100;
+}
+
+/**
+ * What text is read on when a glass surface floats over `backdrop`, with the
+ * material on: the tinted body, the body under the sheen of its top edge, and
+ * the body under the hover and the selected fill. The blur and the saturation
+ * behind the body move no extreme: a white backdrop stays white, a black one
+ * black, so those two bound every picture and every page.
+ */
+export function glassSurfaces(
+  tokens: ReadonlyMap<string, string>,
+  weight: GlassWeight,
+  backdrop: Rgba,
+): Surface[] {
+  const { layer, sheen } = GLASS_BODY[weight];
+  const body = over({ ...tokenColor(tokens, layer), a: glassTint(tokens, weight) }, backdrop);
+  const list: Surface[] = [{ name: weight, color: body }];
+  if (sheen) {
+    const top = tokens.get('--glass-sheen-top');
+    if (top === undefined) throw new Error('Unknown token --glass-sheen-top');
+    list.push({
+      name: `${weight} + sheen`,
+      color: over(parseColor(substitute(top, tokens)), body),
+    });
+  }
+  list.push({ name: `${weight} + hover`, color: over(tokenColor(tokens, '--fill-1'), body) });
+  list.push({ name: `${weight} + selected`, color: over(tokenColor(tokens, '--fill-2'), body) });
+  return list;
+}
+
+/** The backdrop that takes the most from the mode's text: light behind dark glass, dark behind light. */
+export function harshestBackdrop(theme: ThemeName): Rgba {
+  return theme === 'dark' ? WHITE : BLACK;
+}
+
+/**
+ * The share of its own layer a glass body needs for `ink` to keep `floor`
+ * over the harshest backdrop, on the body alone: the tint that would hold it.
+ */
+export function tintToHold(
+  tokens: ReadonlyMap<string, string>,
+  theme: ThemeName,
+  weight: GlassWeight,
+  ink: string,
+  floor: number,
+): number {
+  const layer = tokenColor(tokens, GLASS_BODY[weight].layer);
+  const color = tokenColor(tokens, ink);
+  const backdrop = harshestBackdrop(theme);
+  for (let percent = 0; percent <= 100; percent += 1) {
+    const body = over({ ...layer, a: percent / 100 }, backdrop);
+    if (ratio(color.a < 1 ? over(color, body) : color, body) >= floor) return percent / 100;
+  }
+  return Number.NaN;
+}

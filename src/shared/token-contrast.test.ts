@@ -7,14 +7,21 @@ import {
   baseSurfaces,
   CONTRAST_STEPS,
   evaluateMath,
+  GLASS_WEIGHTS,
+  type GlassWeight,
+  glassSurfaces,
+  glassTint,
+  harshestBackdrop,
   measure,
   over,
   parseColor,
   ratio,
   surfaces,
   type ThemeName,
+  tintToHold,
   tokenColor,
   tokensFor,
+  WHITE,
   worst,
 } from '../renderer/styles/token-contrast';
 
@@ -124,6 +131,117 @@ describe('colors drawn as words', () => {
       });
     }
   }
+});
+
+describe('ink over glass', () => {
+  /**
+   * With a picture or a page behind it, the material cannot keep every level: at 7:1 over white
+   * an explanation would need a dark body that is 91 % its own layer. What it keeps is this.
+   */
+  const OVER_ANYTHING = {
+    /** A name on what is read (menus, popovers, dialogs, toasts): body text, on every row state. */
+    thickName: 4.5,
+    /** An explanation there: still a shape that reads. */
+    thickExplanation: 3,
+    /** A name on what only holds a few controls (the pill, the chips, a header bar). */
+    name: 3,
+  } as const;
+
+  for (const theme of THEMES) {
+    it(`${theme}: over the app's own layers every level keeps its floor on every weight`, () => {
+      for (const step of CONTRAST_STEPS) {
+        const tokens = tokensFor(css, theme, 'mono', step);
+        for (const weight of GLASS_WEIGHTS) {
+          const on = baseSurfaces(tokens).flatMap((layer) =>
+            glassSurfaces(tokens, weight, layer.color).map((surface) => ({
+              ...surface,
+              name: `${surface.name} over ${layer.name}, contrast ${step}`,
+            })),
+          );
+          const low = (ink: string) => worst(measure(tokens, ink, on));
+          expect(low('--text').ratio, `--text on ${low('--text').surface}`).toBeGreaterThanOrEqual(
+            FLOOR.text,
+          );
+          expect(
+            low('--text-2').ratio,
+            `--text-2 on ${low('--text-2').surface}`,
+          ).toBeGreaterThanOrEqual(FLOOR.text2);
+          expect(
+            low('--text-3').ratio,
+            `--text-3 on ${low('--text-3').surface}`,
+          ).toBeGreaterThanOrEqual(FLOOR.text3);
+        }
+      }
+    });
+
+    it(`${theme}: over the harshest backdrop a name still reads on every weight`, () => {
+      const tokens = tokensFor(css, theme, 'mono', 0);
+      const behind = harshestBackdrop(theme);
+      const low = (weight: GlassWeight, ink: string) =>
+        worst(measure(tokens, ink, glassSurfaces(tokens, weight, behind)));
+      expect(
+        low('thick', '--text').ratio,
+        `--text on ${low('thick', '--text').surface}`,
+      ).toBeGreaterThanOrEqual(OVER_ANYTHING.thickName);
+      expect(
+        low('thick', '--text-2').ratio,
+        `--text-2 on ${low('thick', '--text-2').surface}`,
+      ).toBeGreaterThanOrEqual(OVER_ANYTHING.thickExplanation);
+      for (const weight of ['regular', 'bar'] as const) {
+        expect(
+          low(weight, '--text').ratio,
+          `--text on ${low(weight, '--text').surface}`,
+        ).toBeGreaterThanOrEqual(OVER_ANYTHING.name);
+      }
+    });
+  }
+
+  it('reads a body as the browser paints it', () => {
+    const tokens = tokensFor(css, 'dark', 'mono', 0);
+    const raised = tokenColor(tokens, '--bg-raised');
+    // Over its own layer a body is that layer, whatever its tint.
+    const [same] = glassSurfaces(tokens, 'thick', raised);
+    expect(same?.color.r).toBeCloseTo(raised.r, 5);
+    // Over white it is the tint's share of the layer and the rest white.
+    const tint = glassTint(tokens, 'regular');
+    const [body] = glassSurfaces(tokens, 'regular', WHITE);
+    expect(body?.color.r).toBeCloseTo(raised.r * tint + 255 * (1 - tint), 5);
+    // The bar has no sheen; the others do.
+    expect(glassSurfaces(tokens, 'bar', WHITE).map((surface) => surface.name)).toEqual([
+      'bar',
+      'bar + hover',
+      'bar + selected',
+    ]);
+    expect(glassSurfaces(tokens, 'thick', WHITE)).toHaveLength(4);
+  });
+
+  it('fails when the material is too thin: the check is not vacuous', () => {
+    const thin = css.replace(/--glass-tint-thick: [0-9.]+%/g, '--glass-tint-thick: 58%');
+    expect(thin).not.toBe(css);
+    for (const theme of THEMES) {
+      const tokens = tokensFor(thin, theme, 'mono', 0);
+      const on = glassSurfaces(tokens, 'thick', harshestBackdrop(theme));
+      expect(worst(measure(tokens, '--text-2', on)).ratio).toBeLessThan(
+        OVER_ANYTHING.thickExplanation,
+      );
+    }
+    const dark = tokensFor(thin, 'dark', 'mono', 0);
+    expect(
+      worst(measure(dark, '--text', glassSurfaces(dark, 'thick', harshestBackdrop('dark')))).ratio,
+    ).toBeLessThan(OVER_ANYTHING.thickName);
+  });
+
+  it('says which tint would hold a floor', () => {
+    const dark = tokensFor(css, 'dark', 'mono', 0);
+    // A name at 7:1 over white: what the thick body is made of today.
+    expect(tintToHold(dark, 'dark', 'thick', '--text', 7)).toBeLessThanOrEqual(
+      glassTint(dark, 'thick'),
+    );
+    // An explanation at 7:1 over white: more than any weight has.
+    expect(tintToHold(dark, 'dark', 'thick', '--text-2', 7)).toBeGreaterThan(
+      glassTint(dark, 'thick'),
+    );
+  });
 });
 
 describe('reading the stylesheet', () => {

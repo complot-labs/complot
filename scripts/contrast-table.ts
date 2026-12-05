@@ -1,7 +1,8 @@
 /**
  * Prints how well each ink level reads on each surface, straight from
  * `src/renderer/styles/tokens.css`: both modes, every accent preset, every
- * step of Appearance → Contrast. The same numbers are held by a unit test
+ * step of Appearance → Contrast, and every ink over each weight of the glass
+ * material. The same numbers are held by a unit test
  * (`src/shared/token-contrast.test.ts`); this is the table to read.
  *
  *   node scripts/contrast-table.ts [--css <file>] [--all]
@@ -14,13 +15,19 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ACCENT_PRESETS,
+  baseSurfaces,
   CONTRAST_STEPS,
+  GLASS_WEIGHTS,
+  glassSurfaces,
+  glassTint,
+  harshestBackdrop,
   hexOf,
   measure,
   over,
   ratio,
   surfaces,
   type ThemeName,
+  tintToHold,
   tokenColor,
   tokensFor,
   worst,
@@ -96,6 +103,33 @@ for (const theme of ['dark', 'light'] as readonly ThemeName[]) {
     const fill = ratio(tokenColor(tokens, '--on-accent'), tokenColor(tokens, '--accent'));
     process.stdout.write(
       `${theme.padEnd(5)} ${accent.padEnd(7)} --accent-text ${text.inkHex} ${fixed(text.ratio)} (${text.surface})  |  --on-accent on --accent ${fixed(fill)}\n`,
+    );
+  }
+}
+
+process.stdout.write(
+  '\nGlass, contrast step 0: the lowest ratio over the body, its sheen, hover and selected.\n' +
+    'own layers = the app behind it; harshest = white behind dark glass, black behind light;\n' +
+    'holds = how much of the body would have to be its own layer for that ink to keep that ratio there\n',
+);
+const GLASS_INKS = ['--text', '--text-2', '--text-3'] as const;
+for (const theme of ['dark', 'light'] as readonly ThemeName[]) {
+  const tokens = tokensFor(css, theme, 'mono', 0);
+  for (const weight of GLASS_WEIGHTS) {
+    const own = baseSurfaces(tokens).flatMap((layer) => glassSurfaces(tokens, weight, layer.color));
+    const harsh = glassSurfaces(tokens, weight, harshestBackdrop(theme));
+    const state = (name: string): string =>
+      name.replace(`${weight} + `, '').replace(weight, 'body');
+    const cells = GLASS_INKS.map((ink) => {
+      const inside = worst(measure(tokens, ink, own));
+      const outside = worst(measure(tokens, ink, harsh));
+      const body = measure(tokens, ink, harsh.slice(0, 1))[0];
+      return `${ink} own ${fixed(inside.ratio)}, harshest ${fixed(outside.ratio)} (${state(outside.surface)}; body ${fixed(body?.ratio ?? 0)} on ${body?.surfaceHex})`;
+    });
+    const percent = (ink: string, floor: number): string =>
+      `${Math.round(tintToHold(tokens, theme, weight, ink, floor) * 100)} %`;
+    process.stdout.write(
+      `${theme.padEnd(5)} ${weight.padEnd(7)} ${Math.round(glassTint(tokens, weight) * 100)} %  ${cells.join('  |  ')}  |  holds: --text 7:1 at ${percent('--text', 7)}, --text-2 7:1 at ${percent('--text-2', 7)}, --text-2 4.5:1 at ${percent('--text-2', 4.5)}, --text-3 4.5:1 at ${percent('--text-3', 4.5)}\n`,
     );
   }
 }
