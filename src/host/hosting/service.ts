@@ -499,6 +499,9 @@ export class HostingService {
       summarizeChecks(checkRuns),
       reviewDecision(reviews, requested),
     );
+    // What was just read is newer than any summary remembered for this repository:
+    // the next question about one of its branches reads again.
+    this.#forget(repo);
     return {
       ...summary,
       body: pull.body ?? '',
