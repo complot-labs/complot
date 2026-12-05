@@ -6,7 +6,7 @@ import { useStore } from '../../lib/store';
 import { useWindowVisibility } from '../../lib/visibility';
 import { TerminalController, type TerminalSearchOptions, type ViewSettings } from './controller';
 import { terminalStrings } from './strings';
-import { terminalTheme } from './theme';
+import { terminalLook } from './theme';
 import './terminal.css';
 
 export type { TerminalSearchOptions } from './controller';
@@ -92,14 +92,14 @@ export function TerminalView({
   const mountRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<TerminalController | null>(null);
   const settings = useViewSettings();
-  const theme = useStore(terminalTheme());
+  const look = useStore(terminalLook());
   const text = useStrings(terminalStrings);
   const windowVisibility = useWindowVisibility();
   const [inView, setInView] = useState(true);
   const shown = visible && inView && windowVisibility === 'visible';
   const latest = useRef({
     settings,
-    theme,
+    look,
     text,
     shown,
     autoFocus,
@@ -107,7 +107,7 @@ export function TerminalView({
   });
   latest.current = {
     settings,
-    theme,
+    look,
     text,
     shown,
     autoFocus,
@@ -124,7 +124,7 @@ export function TerminalView({
       mount,
       sessionId,
       current.settings,
-      current.theme,
+      current.look,
       current.text,
       current.callbacks,
     );
@@ -145,7 +145,7 @@ export function TerminalView({
 
   useEffect(() => controllerRef.current?.setShown(shown), [shown]);
   useEffect(() => controllerRef.current?.setSettings(settings), [settings]);
-  useEffect(() => controllerRef.current?.setTheme(theme), [theme]);
+  useEffect(() => controllerRef.current?.setLook(look), [look]);
   useEffect(() => controllerRef.current?.setText(text), [text]);
   useEffect(
     () => controllerRef.current?.setCallbacks({ onInfo, onExit, onTitle }),

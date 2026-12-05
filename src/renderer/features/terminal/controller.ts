@@ -3,7 +3,7 @@ import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { type ITheme, Terminal } from '@xterm/xterm';
+import { Terminal } from '@xterm/xterm';
 import { RpcError } from '../../../shared/rpc/errors';
 import { PTY_PROFILE, type TerminalInfo, type TerminalOutput } from '../../../shared/terminal';
 import { reportError } from '../../lib/errors';
@@ -12,7 +12,7 @@ import { filePathLinks } from './links';
 import { silenceQueries } from './queries';
 import { acknowledge, forgetAcks, onExit, onInfo, onOutput, sendInput } from './stream';
 import { mirrorInlineStyles } from './styles';
-import { designMonospace } from './theme';
+import type { TerminalLook } from './theme';
 import { acquireContext, markHidden, releaseContext } from './webgl';
 
 export interface ViewSettings {
@@ -53,6 +53,23 @@ const BELL_MS = 150;
  * acknowledgements, fits without storms, stops drawing and detaches when it is
  * not on screen, and follows the Windows copy/paste conventions.
  */
+let measure: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * xterm's line height multiplies the measured character height (the font's
+ * ascent plus descent, the way xterm measures it), not the font size: this
+ * turns the setting's pixels into that factor.
+ */
+function lineHeightFactor(family: string, fontSize: number, linePx: number): number {
+  if (measure === undefined) measure = document.createElement('canvas').getContext('2d');
+  const fallback = Math.max(1, linePx / fontSize);
+  if (measure === null) return fallback;
+  measure.font = `${fontSize}px ${family}`;
+  const metrics = measure.measureText('W');
+  const height = Math.ceil(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent);
+  return height > 0 ? Math.max(1, (linePx + 0.01) / height) : fallback;
+}
+
 export class TerminalController {
   readonly #id: string;
   readonly #root: HTMLElement;
@@ -62,6 +79,7 @@ export class TerminalController {
   readonly #search = new SearchAddon();
   readonly #disposers: (() => void)[] = [];
   #settings: ViewSettings;
+  #look: TerminalLook;
   #text: ViewText;
   #callbacks: ViewCallbacks;
   #info: TerminalInfo | null = null;
@@ -87,7 +105,7 @@ export class TerminalController {
     mount: HTMLElement,
     sessionId: string,
     settings: ViewSettings,
-    theme: ITheme,
+    look: TerminalLook,
     text: ViewText,
     callbacks: ViewCallbacks,
   ) {
@@ -95,6 +113,7 @@ export class TerminalController {
     this.#root = root;
     this.#mount = mount;
     this.#settings = settings;
+    this.#look = look;
     this.#text = text;
     this.#callbacks = callbacks;
     this.#term = new Terminal({
@@ -103,7 +122,7 @@ export class TerminalController {
       cursorInactiveStyle: 'outline',
       cursorBlink: false,
       scrollback: settings.scrollback,
-      theme,
+      theme: look.colors,
       allowProposedApi: true,
       windowsPty: { ...PTY_PROFILE },
       rightClickSelectsWord: false,
@@ -211,16 +230,19 @@ export class TerminalController {
       previous.fontSize !== settings.fontSize ||
       previous.lineHeight !== settings.lineHeight
     ) {
-      Object.assign(options, this.#fontOptions(settings));
-      this.#whenFontLoaded();
-      this.#scheduleFit();
+      this.#applyFont();
     }
     if (previous.cursorStyle !== settings.cursorStyle) options.cursorStyle = settings.cursorStyle;
     if (previous.scrollback !== settings.scrollback) options.scrollback = settings.scrollback;
   }
 
-  setTheme(theme: ITheme): void {
-    this.#term.options.theme = theme;
+  setLook(look: TerminalLook): void {
+    const previous = this.#look;
+    this.#look = look;
+    if (previous.colors !== look.colors) this.#term.options.theme = look.colors;
+    if (previous.monospace !== look.monospace && this.#settings.fontFamily.trim() === '') {
+      this.#applyFont();
+    }
   }
 
   setText(text: ViewText): void {
@@ -340,8 +362,10 @@ export class TerminalController {
       .load(`${fontSize}px ${fontFamily}`)
       .then(() => {
         if (this.#disposed || this.#term.options.fontFamily !== fontFamily) return;
-        this.#term.options.fontFamily = 'monospace';
-        this.#term.options.fontFamily = fontFamily;
+        const options = this.#term.options;
+        options.lineHeight = this.#fontOptions(this.#settings).lineHeight;
+        options.fontFamily = 'monospace';
+        options.fontFamily = fontFamily;
         this.#scheduleFit();
       })
       .catch(() => undefined);
@@ -349,11 +373,19 @@ export class TerminalController {
 
   #fontOptions(settings: ViewSettings) {
     const fontSize = settings.fontSize;
+    const fontFamily =
+      settings.fontFamily.trim() === '' ? this.#look.monospace : settings.fontFamily;
     return {
-      fontFamily: settings.fontFamily.trim() === '' ? designMonospace() : settings.fontFamily,
+      fontFamily,
       fontSize,
-      lineHeight: Math.max(1, settings.lineHeight / fontSize),
+      lineHeight: lineHeightFactor(fontFamily, fontSize, settings.lineHeight),
     };
+  }
+
+  #applyFont(): void {
+    Object.assign(this.#term.options, this.#fontOptions(this.#settings));
+    this.#whenFontLoaded();
+    this.#scheduleFit();
   }
 
   #scheduleFit(): void {

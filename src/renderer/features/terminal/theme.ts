@@ -51,6 +51,7 @@ function toRgba(css: string): string {
   }
   if (canvas === null) return css;
   canvas.clearRect(0, 0, 1, 1);
+  // design-guard: allow resets the probe so an unparsable color reads as black, not as the last one
   canvas.fillStyle = '#000';
   canvas.fillStyle = css;
   canvas.fillRect(0, 0, 1, 1);
@@ -76,30 +77,50 @@ export function readTheme(): ITheme {
 }
 
 /** The design's monospace family, for when the setting leaves it empty. */
-export function designMonospace(): string {
+function designMonospace(): string {
   return (
     getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace'
   );
 }
 
-let themeStore: Store<ITheme> | null = null;
+/** What the appearance gives a terminal: its colors and the code face. */
+export interface TerminalLook {
+  readonly colors: ITheme;
+  readonly monospace: string;
+}
+
+function readLook(): TerminalLook {
+  return { colors: readTheme(), monospace: designMonospace() };
+}
+
+/** The `<html>` attributes that carry the appearance (theme runtime in styles/theme.ts). */
+const APPEARANCE_ATTRIBUTES = [
+  'style',
+  'class',
+  'data-theme',
+  'data-material',
+  'data-accent',
+  'data-font',
+];
+
+let lookStore: Store<TerminalLook> | null = null;
 
 /**
- * The theme as a store shared by every view, re-read when the appearance
- * changes (`<html>` attributes or inline token overrides).
+ * The look as a store shared by every view, re-read when the appearance
+ * changes; input-device and focus attributes do not cause a re-read.
  */
-export function terminalTheme(): Store<ITheme> {
-  if (themeStore !== null) return themeStore;
-  const store = createStore<ITheme>(readTheme());
+export function terminalLook(): Store<TerminalLook> {
+  if (lookStore !== null) return lookStore;
+  const store = createStore<TerminalLook>(readLook());
   let queued = false;
   new MutationObserver(() => {
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      store.set(readTheme());
+      store.set(readLook());
     });
-  }).observe(document.documentElement, { attributes: true });
-  themeStore = store;
+  }).observe(document.documentElement, { attributeFilter: APPEARANCE_ATTRIBUTES });
+  lookStore = store;
   return store;
 }
