@@ -1,5 +1,6 @@
 import { appearanceSettings } from './appearance';
 import { generalSettings } from './general';
+import { sessionsSettings } from './sessions';
 import type { SettingSpec } from './setting';
 import { workspaceSettings } from './workspace';
 
@@ -11,4 +12,5 @@ export const settingsRegistry = {
   general: generalSettings,
   appearance: appearanceSettings,
   workspace: workspaceSettings,
+  sessions: sessionsSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

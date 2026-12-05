@@ -1,0 +1,474 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { readFile, stat } from 'node:fs/promises';
+import { extname } from 'node:path';
+import type {
+  Options,
+  PermissionMode,
+  PermissionResult,
+  PermissionUpdate,
+  SDKMessage,
+  SDKUserMessage,
+  SpawnedProcess,
+  SpawnOptions,
+} from '@anthropic-ai/claude-agent-sdk';
+import type {
+  Attachment,
+  PersonRequest,
+  RequestAnswer,
+  RequestChoice,
+} from '../../../../shared/sessions';
+import type { DriverContext, DriverSession, SessionOptions, TurnInput } from '../../driver';
+import { type Catalog, carefulMode, modeName, sdkMode } from './catalog';
+import type { ClaudeLimits } from './limits';
+import { ClaudeMapper } from './mapper';
+import { killTree, toolEnvironment } from './process';
+import type { ClaudeStrings } from './strings';
+import { detailOf, titleOf } from './tools';
+
+/** The part of the SDK's query handle the driver uses; fixtures implement the same. */
+export interface QueryLike extends AsyncIterable<SDKMessage> {
+  interrupt(): Promise<unknown>;
+  setModel(model?: string): Promise<void>;
+  setPermissionMode(mode: PermissionMode): Promise<unknown>;
+  applyFlagSettings(settings: Record<string, unknown>): Promise<void>;
+  initializationResult(): Promise<{ readonly models: readonly unknown[] }>;
+  close(): void;
+}
+
+export type QueryFactory = (params: {
+  prompt: string | AsyncIterable<SDKUserMessage>;
+  options: Options;
+}) => QueryLike;
+
+/** A spawner for the tool: hidden, attached, killed with its tree. */
+export function hiddenSpawner(
+  onChild: (child: ChildProcess) => void,
+  onStderr?: (text: string) => void,
+) {
+  return (options: SpawnOptions): SpawnedProcess => {
+    const child = spawn(options.command, options.args, {
+      cwd: options.cwd,
+      env: options.env,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    onChild(child);
+    child.stderr?.on('data', (chunk: Buffer) => onStderr?.(chunk.toString('utf8')));
+    options.signal?.addEventListener('abort', () => void killTree(child), { once: true });
+    return child as unknown as SpawnedProcess;
+  };
+}
+
+/** Messages for the tool, handed over as the person sends them. */
+class InputQueue implements AsyncIterable<SDKUserMessage> {
+  readonly #items: SDKUserMessage[] = [];
+  #wake: (() => void) | null = null;
+  #ended = false;
+
+  push(message: SDKUserMessage): void {
+    if (this.#ended) return;
+    this.#items.push(message);
+    this.#wake?.();
+  }
+
+  end(): void {
+    this.#ended = true;
+    this.#wake?.();
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    while (true) {
+      const next = this.#items.shift();
+      if (next !== undefined) {
+        yield next;
+        continue;
+      }
+      if (this.#ended) return;
+      await new Promise<void>((resolve) => {
+        this.#wake = resolve;
+      });
+      this.#wake = null;
+    }
+  }
+}
+
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+};
+const IMAGE_LIMIT = 5 * 1024 * 1024;
+
+/** The person's message as the tool takes it: text, then images as image blocks. */
+export async function userMessage(input: TurnInput): Promise<SDKUserMessage> {
+  const notes: string[] = [];
+  const images: unknown[] = [];
+  for (const attachment of input.attachments) {
+    const image = attachment.kind === 'image' ? await imageBlock(attachment) : null;
+    if (image !== null) images.push(image);
+    else notes.push(attachmentNote(attachment));
+  }
+  const text = [input.text, ...notes].filter((part) => part.trim() !== '').join('\n\n');
+  const content = [...(text === '' ? [] : [{ type: 'text', text }]), ...images];
+  return {
+    type: 'user',
+    message: { role: 'user', content } as SDKUserMessage['message'],
+    parent_tool_use_id: null,
+  };
+}
+
+async function imageBlock(attachment: Attachment & { kind: 'image' }): Promise<unknown | null> {
+  const mediaType = IMAGE_TYPES[extname(attachment.path).toLowerCase()];
+  if (mediaType === undefined) return null;
+  try {
+    if ((await stat(attachment.path)).size > IMAGE_LIMIT) return null;
+    const data = (await readFile(attachment.path)).toString('base64');
+    return { type: 'image', source: { type: 'base64', media_type: mediaType, data } };
+  } catch {
+    return null;
+  }
+}
+
+function attachmentNote(attachment: Attachment): string {
+  switch (attachment.kind) {
+    case 'image':
+    case 'file':
+      return `Attached file: ${attachment.path}`;
+    case 'selection': {
+      const lines = `${attachment.path}:${attachment.startLine}-${attachment.endLine}`;
+      const note = attachment.note === null ? '' : `\n${attachment.note}`;
+      return `${lines}\n\`\`\`\n${attachment.text}\n\`\`\`${note}`;
+    }
+  }
+}
+
+export interface SessionDeps {
+  readonly query: QueryFactory;
+  readonly executable: string;
+  readonly catalog: Catalog | null;
+  readonly limits: ClaudeLimits;
+  readonly strings: () => ClaudeStrings;
+  readonly log: DriverContext['log'];
+}
+
+/** One live conversation with the installed tool. */
+export class ClaudeSession implements DriverSession {
+  readonly #o: SessionOptions;
+  readonly #deps: SessionDeps;
+  readonly #input = new InputQueue();
+  readonly #mapper: ClaudeMapper;
+  readonly #query: QueryLike;
+  readonly #bypassAllowed: boolean;
+  #child: ChildProcess | null = null;
+  #stderr = '';
+  #closing = false;
+  #closed: Promise<void> | null = null;
+  #pump: Promise<void> = Promise.resolve();
+
+  constructor(options: SessionOptions, deps: SessionDeps) {
+    this.#o = options;
+    this.#deps = deps;
+    this.#mapper = new ClaudeMapper({
+      cwd: options.cwd,
+      limits: deps.limits,
+      strings: deps.strings,
+      modeName: (mode) => modeName(deps.catalog, mode),
+    });
+    const controls = options.controls;
+    const mode = controls.permissionMode ?? carefulMode(deps.catalog);
+    this.#bypassAllowed = mode === 'bypassPermissions';
+    const toolServers = Object.fromEntries(
+      options.toolServers.map((server) => [
+        server.name,
+        { type: 'http' as const, url: server.url, headers: { ...server.headers } },
+      ]),
+    );
+    const sdkOptions: Options = {
+      pathToClaudeCodeExecutable: deps.executable,
+      cwd: options.cwd,
+      env: toolEnvironment(options.env),
+      settingSources: ['user', 'project', 'local'],
+      systemPrompt: {
+        type: 'preset',
+        preset: 'claude_code',
+        ...(options.instructions === null ? {} : { append: options.instructions }),
+      },
+      includePartialMessages: true,
+      permissionMode: sdkMode(mode) as PermissionMode,
+      ...(this.#bypassAllowed ? { allowDangerouslySkipPermissions: true } : {}),
+      ...(controls.model === undefined ? {} : { model: controls.model }),
+      ...(controls.effort === undefined ? {} : { effort: controls.effort as Options['effort'] }),
+      ...(options.resume === null ? {} : { resume: options.resume }),
+      ...(options.resume !== null && options.fork === true ? { forkSession: true } : {}),
+      ...(options.toolServers.length === 0 ? {} : { mcpServers: toolServers }),
+      ...(options.additionalDirectories.length === 0
+        ? {}
+        : { additionalDirectories: [...options.additionalDirectories] }),
+      canUseTool: (name, input, extra) => this.#canUseTool(name, input, extra),
+      spawnClaudeCodeProcess: hiddenSpawner(
+        (child) => {
+          this.#child = child;
+        },
+        (text) => {
+          this.#stderr = (this.#stderr + text).slice(-2048);
+        },
+      ),
+    };
+    this.#query = deps.query({ prompt: this.#input, options: sdkOptions });
+    this.#pump = this.#run();
+  }
+
+  async #run(): Promise<void> {
+    let error: string | null = null;
+    try {
+      for await (const message of this.#query) {
+        for (const event of this.#mapper.map(message)) this.#o.onEvent(event);
+      }
+    } catch (failure) {
+      if (!this.#closing) {
+        error = failure instanceof Error ? failure.message : String(failure);
+        const tail = this.#stderr.trim().split('\n').at(-1);
+        if (tail !== undefined && tail !== '' && !error.includes(tail)) error = `${error} ${tail}`;
+      }
+    }
+    if (!this.#closing) this.#o.onEvent({ type: 'closed', error });
+    this.#closing = true;
+    this.#input.end();
+  }
+
+  async send(input: TurnInput): Promise<void> {
+    this.#input.push(await userMessage(input));
+  }
+
+  async steer(input: TurnInput): Promise<void> {
+    this.#input.push(await userMessage(input));
+  }
+
+  async interrupt(): Promise<void> {
+    this.#mapper.markInterrupting();
+    await this.#query.interrupt();
+  }
+
+  async setControl(id: string, value: string): Promise<'applied' | 'nextTurn' | 'restartNeeded'> {
+    try {
+      switch (id) {
+        case 'model':
+          await this.#query.setModel(value);
+          return 'applied';
+        case 'effort':
+          await this.#query.applyFlagSettings({ effortLevel: value });
+          return 'applied';
+        case 'permissionMode':
+          if (value === 'bypassPermissions' && !this.#bypassAllowed) return 'restartNeeded';
+          await this.#query.setPermissionMode(sdkMode(value) as PermissionMode);
+          return 'applied';
+        default:
+          return 'restartNeeded';
+      }
+    } catch (error) {
+      this.#deps.log.warn('control change refused', { control: id, error });
+      return 'restartNeeded';
+    }
+  }
+
+  close(): Promise<void> {
+    this.#closed ??= this.#close();
+    return this.#closed;
+  }
+
+  async #close(): Promise<void> {
+    this.#closing = true;
+    this.#input.end();
+    try {
+      this.#query.close();
+    } catch {
+      // already gone
+    }
+    const child = this.#child;
+    if (child !== null && child.exitCode === null && child.signalCode === null) {
+      await Promise.race([
+        new Promise<void>((resolve) => child.once('exit', () => resolve())),
+        new Promise<void>((resolve) => setTimeout(resolve, 1500).unref()),
+      ]);
+      await killTree(child);
+    }
+    await this.#pump;
+  }
+
+  // ------------------------------------------------------------- permissions
+
+  async #canUseTool(
+    name: string,
+    input: Record<string, unknown>,
+    extra: Parameters<NonNullable<Options['canUseTool']>>[2],
+  ): Promise<PermissionResult> {
+    const strings = this.#deps.strings();
+    const { signal } = extra;
+    if (name === 'AskUserQuestion') return this.#ask(input, signal, extra.toolUseID);
+    const isPlan = name === 'ExitPlanMode';
+    const suggestions = extra.suppressAlwaysAllowRule === true ? [] : (extra.suggestions ?? []);
+    // Each of the tool's offers is its own choice, so one never carries
+    // another along (a "don't ask again" rule must not also switch the mode).
+    const offered = offers(
+      isPlan ? suggestions.filter((u) => u.type === 'setMode') : suggestions,
+      strings,
+      this.#deps.catalog,
+    );
+    const choices: RequestChoice[] = [
+      { id: 'allow', label: isPlan ? strings.planApprove : strings.allow, role: 'allow' },
+      ...offered.map((offer) => offer.choice),
+      { id: 'deny', label: isPlan ? strings.planKeep : strings.deny, role: 'deny' },
+    ];
+    if (extra.defaultToNo === true) choices.unshift(...choices.splice(-1, 1));
+    const plan = typeof input.plan === 'string' ? input.plan : null;
+    const request: PersonRequest = {
+      id: extra.toolUseID,
+      type: isPlan ? 'plan' : 'approval',
+      title:
+        extra.title ?? (isPlan ? name : `${extra.displayName ?? name}: ${titleOf(name, input)}`),
+      detail: isPlan
+        ? plan === null
+          ? null
+          : { type: 'generic', input: plan, output: null }
+        : detailOf(name, input, this.#o.cwd),
+      questions: [],
+      choices,
+      state: 'pending',
+      answeredWith: null,
+    };
+    let answer: RequestAnswer;
+    try {
+      answer = await this.#o.onRequest(request, signal);
+    } catch {
+      this.#mapper.markDenied(extra.toolUseID);
+      return { behavior: 'deny', message: strings.interrupted, interrupt: true };
+    }
+    if (answer.choiceId === 'allow') return { behavior: 'allow', updatedInput: input };
+    const offer = offered.find((entry) => entry.choice.id === answer.choiceId);
+    if (offer !== undefined) {
+      return { behavior: 'allow', updatedInput: input, updatedPermissions: offer.updates };
+    }
+    this.#mapper.markDenied(extra.toolUseID);
+    const reason = (answer.note ?? answer.text)?.trim();
+    return {
+      behavior: 'deny',
+      message: reason !== undefined && reason !== '' ? reason : strings.denied,
+    };
+  }
+
+  async #ask(
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+    toolUseId: string,
+  ): Promise<PermissionResult> {
+    const raw = Array.isArray(input.questions)
+      ? (input.questions as Record<string, unknown>[])
+      : [];
+    const questions = raw.map((question, index) => ({
+      id: `q${index}`,
+      prompt: String(question.question ?? ''),
+      options: (Array.isArray(question.options)
+        ? (question.options as Record<string, unknown>[])
+        : []
+      ).map((entry, at) => ({
+        id: `o${at}`,
+        label: String(entry.label ?? ''),
+        hint: typeof entry.description === 'string' ? entry.description : null,
+      })),
+      multiple: question.multiSelect === true,
+      allowText: true,
+    }));
+    const first = raw[0];
+    const request: PersonRequest = {
+      id: toolUseId,
+      type: 'question',
+      title: String(first?.header ?? first?.question ?? ''),
+      detail: null,
+      questions,
+      choices: [],
+      state: 'pending',
+      answeredWith: null,
+    };
+    let answer: RequestAnswer;
+    try {
+      answer = await this.#o.onRequest(request, signal);
+    } catch {
+      return { behavior: 'deny', message: this.#deps.strings().interrupted, interrupt: true };
+    }
+    const answers: Record<string, string> = {};
+    for (const question of questions) {
+      const picked = (answer.picks[question.id] ?? [])
+        .map((id) => question.options.find((entry) => entry.id === id)?.label)
+        .filter((label): label is string => label !== undefined);
+      const text =
+        (answer.texts?.[question.id] ?? (questions.length === 1 ? answer.text : null))?.trim() ??
+        '';
+      answers[question.prompt] =
+        picked.length > 0 ? picked.join(', ') : text !== '' ? text : '[No preference]';
+    }
+    return { behavior: 'allow', updatedInput: { ...input, answers } };
+  }
+}
+
+function ruleText(rule: { toolName: string; ruleContent?: string }): string {
+  return rule.ruleContent === undefined ? rule.toolName : `${rule.toolName}(${rule.ruleContent})`;
+}
+
+export interface Offer {
+  readonly choice: RequestChoice;
+  readonly updates: PermissionUpdate[];
+}
+
+/**
+ * The tool's own "don't ask again" offers, one choice per kind: allow rules,
+ * extra folders, and each mode switch. Deny or ask rules are never offered.
+ */
+export function offers(
+  suggestions: readonly PermissionUpdate[],
+  strings: ClaudeStrings,
+  catalog: Catalog | null,
+): Offer[] {
+  const rules = suggestions.filter(
+    (update) => update.type === 'addRules' && update.behavior === 'allow',
+  );
+  const dirs = suggestions.filter((update) => update.type === 'addDirectories');
+  const result: Offer[] = [];
+  const ruleNames = rules.flatMap((update) => (update.type === 'addRules' ? update.rules : []));
+  if (ruleNames.length > 0) {
+    result.push({
+      choice: {
+        id: 'always',
+        label: strings.allowAlways(ruleNames.map(ruleText).join(', ')),
+        role: 'allowAlways',
+      },
+      updates: rules,
+    });
+  }
+  const dirNames = dirs.flatMap((update) =>
+    update.type === 'addDirectories' ? update.directories : [],
+  );
+  if (dirNames.length > 0) {
+    result.push({
+      choice: {
+        id: 'folders',
+        label: strings.allowDirectories(dirNames.join(', ')),
+        role: 'allowAlways',
+      },
+      updates: dirs,
+    });
+  }
+  for (const [index, update] of suggestions.entries()) {
+    if (update.type !== 'setMode') continue;
+    result.push({
+      choice: {
+        id: `mode:${index}`,
+        label: strings.allowMode(modeName(catalog, update.mode)),
+        role: 'other',
+      },
+      updates: [update],
+    });
+  }
+  return result;
+}

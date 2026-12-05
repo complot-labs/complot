@@ -1,0 +1,76 @@
+import type { Migration } from '../kernel/migrations';
+
+/** Schema of the sessions domain. Append-only (see kernel/migrations.ts). */
+export const sessionsMigrations: readonly Migration[] = [
+  {
+    name: 'threads-items-turns-queue',
+    up: `
+      CREATE TABLE sessions_threads (
+        id TEXT PRIMARY KEY,
+        scope_kind TEXT NOT NULL,
+        scope_id TEXT,
+        title TEXT NOT NULL,
+        title_source TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        controls TEXT NOT NULL,
+        cwd TEXT NOT NULL,
+        instructions TEXT,
+        provider_session_id TEXT,
+        fork_of TEXT,
+        state TEXT NOT NULL,
+        pending_request_id TEXT,
+        unread INTEGER NOT NULL DEFAULT 0,
+        preview TEXT,
+        context TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        archived_at INTEGER
+      ) STRICT;
+      CREATE INDEX sessions_threads_scope
+        ON sessions_threads (scope_kind, scope_id, updated_at);
+
+      CREATE TABLE sessions_items (
+        thread_id TEXT NOT NULL REFERENCES sessions_threads (id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        id TEXT NOT NULL UNIQUE,
+        turn_id TEXT,
+        kind TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (thread_id, seq)
+      ) STRICT;
+      CREATE INDEX sessions_items_turn ON sessions_items (thread_id, turn_id);
+
+      CREATE TABLE sessions_turns (
+        id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL REFERENCES sessions_threads (id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        model TEXT,
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER
+      ) STRICT;
+      CREATE INDEX sessions_turns_thread ON sessions_turns (thread_id, started_at);
+
+      CREATE TABLE sessions_queue (
+        id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL REFERENCES sessions_threads (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        attachments TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX sessions_queue_thread ON sessions_queue (thread_id, position);
+
+      CREATE TABLE sessions_provider_defaults (
+        provider_id TEXT PRIMARY KEY,
+        controls TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+
+      CREATE TABLE sessions_limits (
+        provider_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
+];

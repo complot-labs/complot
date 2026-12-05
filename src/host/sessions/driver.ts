@@ -18,13 +18,17 @@
  *    version lacks is reported as a missing capability with its reason.
  *  - Never read or write the tool's credential stores. Never log message text,
  *    tokens or environment values.
+ *  - A sub-agent's tool call sets `parentItemId` to the driver's own `id` of
+ *    the call that started the sub-agent; the engine turns it into the item id.
  */
 
+import type { Language } from '../../shared/i18n';
 import type {
   Attachment,
   Capability,
   GenerateRequest,
   GenerateResult,
+  NoticeAction,
   PersonRequest,
   PlanStep,
   ProviderId,
@@ -43,8 +47,13 @@ export interface DriverContext {
     warn(message: string, fields?: Record<string, unknown>): void;
     error(message: string, fields?: Record<string, unknown>): void;
   };
-  /** A path the person set for this tool's executable, if any. */
+  /** A path the person set for this tool's executable, if any. Always current. */
   readonly executableOverride: string | null;
+  /**
+   * The interface language, for the few words a driver writes itself and for
+   * tools that take a locale. Always current: read it when needed.
+   */
+  readonly language?: Language;
 }
 
 export interface ProviderProbe {
@@ -72,6 +81,12 @@ export interface SessionOptions {
   readonly controls: Readonly<Record<string, string>>;
   /** Resume this conversation of the tool instead of starting a new one. */
   readonly resume: string | null;
+  /**
+   * With `resume`: open a fork of that conversation (a new id that starts from
+   * its history) instead of continuing it. The new id arrives as a `session`
+   * event. Only asked of drivers with the `fork` capability.
+   */
+  readonly fork?: boolean;
   /** Extra instructions appended to the tool's own, when the tool supports it. */
   readonly instructions: string | null;
   readonly toolServers: readonly ToolServerRef[];
@@ -80,7 +95,9 @@ export interface SessionOptions {
   onEvent(event: DriverEvent): void;
   /**
    * The tool needs the person. Resolves with their answer. Rejects with an
-   * AbortError when the turn is interrupted first.
+   * AbortError when the turn is interrupted first. Report the tool's own
+   * choices; a list without a `deny` choice is fine. Never log the answer: a
+   * question marked `secret` carries a password or a token.
    */
   onRequest(request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer>;
 }
@@ -121,12 +138,18 @@ export type DriverEvent =
       readonly windowTokens: number | null;
     }
   | { readonly type: 'limits'; readonly limits: ProviderLimits }
+  /**
+   * Something the person should know, in the tool's words (kept whole). Also
+   * how a tool says it cannot do something on this machine for its own
+   * reasons (a sandbox needing a one-time setup), with the fix as `action`.
+   */
   | {
       readonly type: 'notice';
       readonly level: 'info' | 'warn' | 'error';
       readonly code: string;
       readonly text: string;
       readonly resetsAt: number | null;
+      readonly action?: NoticeAction | null;
     }
   | {
       readonly type: 'turnEnded';
@@ -134,6 +157,11 @@ export type DriverEvent =
       readonly model: string | null;
       readonly error: string | null;
     }
+  /**
+   * The tool changed a control by itself (it left plan mode, say). `value` is
+   * one of the control's option ids. The engine stores it on the thread.
+   */
+  | { readonly type: 'control'; readonly id: string; readonly value: string }
   /** The tool's process is gone. `error` is null for a clean exit. */
   | { readonly type: 'closed'; readonly error: string | null };
 

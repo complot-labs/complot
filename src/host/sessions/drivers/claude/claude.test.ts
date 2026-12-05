@@ -1,0 +1,746 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { RequestAnswer } from '../../../../shared/sessions';
+import type { DriverContext, DriverEvent } from '../../driver';
+import { driverContract, recorder } from '../contract.test-suite';
+import { type ClaudeDeps, ClaudeDriver } from '.';
+import {
+  catalogFrom,
+  controlsFor,
+  NO_TOOL_SETTINGS,
+  parseModes,
+  toolSettingsFrom,
+} from './catalog';
+import {
+  type FixtureSession,
+  type ReplayLog,
+  replayFactory,
+  replayLog,
+  sanitize,
+} from './fixtures';
+import { ClaudeLimits } from './limits';
+import { ClaudeMapper } from './mapper';
+import { toolEnvironment } from './process';
+import { userMessage } from './session';
+import { claudeStrings } from './strings';
+
+// ------------------------------------------------------------------ fixtures
+
+function fixture(name: string): FixtureSession[] {
+  return JSON.parse(
+    readFileSync(join(import.meta.dirname, 'fixtures', `${name}.json`), 'utf8'),
+  ) as FixtureSession[];
+}
+
+const HELP = `Options:
+  --permission-mode <mode>              Permission mode to use for the session
+                                        (choices: "acceptEdits", "auto",
+                                        "bypassPermissions", "manual",
+                                        "dontAsk", "plan")
+  --model <model>                       Model for the current session`;
+
+const MODELS = [
+  {
+    value: 'default',
+    resolvedModel: 'claude-opus-5-5',
+    displayName: 'Default (recommended)',
+    description: 'Opus 5.5 · Best for everyday, complex tasks',
+    supportsEffort: true,
+    supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    supportsAutoMode: true,
+  },
+  {
+    value: 'opus',
+    resolvedModel: 'claude-opus-5-5',
+    displayName: 'Opus 5.5',
+    description: 'For complex work and everyday tasks',
+    supportsEffort: true,
+    supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    supportsAutoMode: true,
+  },
+  {
+    value: 'haiku',
+    resolvedModel: 'claude-haiku-5-5',
+    displayName: 'Haiku 5.5',
+    description: 'Fastest for quick answers',
+    supportsEffort: true,
+    supportedEffortLevels: ['low', 'medium', 'high'],
+    supportsAutoMode: true,
+  },
+  {
+    value: 'claude-haiku-4-5-20251001',
+    displayName: 'Haiku 4.5',
+    description: 'Older',
+  },
+];
+
+interface FakeTool {
+  auth?: Record<string, unknown> | 'broken';
+  located?: boolean;
+  settings?: Record<string, unknown>;
+}
+
+function fakeDeps(sessions: FixtureSession[], log?: ReplayLog, tool: FakeTool = {}): ClaudeDeps {
+  const auth = tool.auth ?? {
+    loggedIn: true,
+    authMethod: 'claude.ai',
+    apiProvider: 'firstParty',
+    subscriptionType: 'max',
+    orgName: "person@example.com's Organization",
+  };
+  return {
+    locate: () =>
+      tool.located === false
+        ? { found: false, overrideMissing: null }
+        : { found: true, path: 'C:/tools/claude.exe' },
+    run: async (_exe, args) => {
+      if (args[0] === '--version')
+        return { code: 0, stdout: '2.1.337 (Claude Code)\n', stderr: '' };
+      if (args[0] === '--help') return { code: 0, stdout: HELP, stderr: '' };
+      return { code: 0, stdout: auth === 'broken' ? 'nope' : JSON.stringify(auth), stderr: '' };
+    },
+    loadSdk: async () => ({
+      query: replayFactory(sessions, log, MODELS),
+      resolveSettings: async () => ({ effective: tool.settings ?? {} }),
+    }),
+  };
+}
+
+const cleanup: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const task of cleanup.splice(0).reverse()) await task();
+});
+
+function context(): DriverContext {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-claude-'));
+  cleanup.push(() => rmSync(cacheDir, { recursive: true, force: true }));
+  return {
+    cacheDir,
+    executableOverride: null,
+    language: 'en',
+    log: {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: () => undefined,
+      error: () => undefined,
+    },
+  };
+}
+
+const SCENARIOS = {
+  tiny: () => fixture('tiny'),
+  interrupt: () => fixture('interrupt'),
+  resume: () => [...fixture('tiny'), ...fixture('resume')],
+};
+
+driverContract({
+  name: 'claude (recorded)',
+  create: (ctx, scenario) => new ClaudeDriver(ctx, fakeDeps(SCENARIOS[scenario]())),
+  cwd: '<cwd>',
+  controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
+  prompts: {
+    tiny: 'Reply with the single word: hello',
+    long: 'Count from 1 to 300, one number per line.',
+    resume: 'Which single word did you reply with in your previous answer?',
+  },
+});
+
+// -------------------------------------------------------------------- driver
+
+describe('claude driver', () => {
+  it('probes version, plan and limits support without showing an email', async () => {
+    const driver = new ClaudeDriver(context(), fakeDeps([]));
+    const probe = await driver.probe();
+    expect(probe).toMatchObject({
+      state: 'ready',
+      version: '2.1.337',
+      path: 'C:/tools/claude.exe',
+      account: { label: null, plan: 'max' },
+    });
+    expect(probe.capabilities).toContain('limits');
+    expect(JSON.stringify(probe)).not.toContain('@');
+  });
+
+  it('says why plan usage is missing, and when it is signed out or absent', async () => {
+    const apiKey = new ClaudeDriver(
+      context(),
+      fakeDeps([], undefined, {
+        auth: { loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty' },
+      }),
+    );
+    const probe = await apiKey.probe();
+    expect(probe.capabilities).not.toContain('limits');
+    expect(probe.missing.limits).toBe(claudeStrings.en.limitsApiKey);
+
+    const out = new ClaudeDriver(context(), fakeDeps([], undefined, { auth: { loggedIn: false } }));
+    expect(await out.probe()).toMatchObject({
+      state: 'signedOut',
+      reason: claudeStrings.en.signedOut,
+    });
+
+    const absent = new ClaudeDriver(context(), fakeDeps([], undefined, { located: false }));
+    expect(await absent.probe()).toMatchObject({ state: 'notInstalled', path: null });
+  });
+
+  it('offers the tool models, exact names, no default row, and the careful mode first', async () => {
+    const driver = new ClaudeDriver(context(), fakeDeps([]));
+    await driver.probe();
+    const controls = await driver.controls({});
+    const [model, effort, mode] = controls;
+    expect(model?.options.map((o) => o.label)).toEqual(['Opus 5.5', 'Haiku 5.5', 'Haiku 4.5']);
+    expect(model?.value).toBe('claude-opus-5-5');
+    expect(effort).toMatchObject({ label: 'Effort', value: 'high' });
+    expect(effort?.options.map((o) => o.id)).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(mode).toMatchObject({
+      label: 'Permission mode',
+      value: 'manual',
+      defaultValue: 'manual',
+    });
+    expect(mode?.options.map((o) => o.id)).toEqual([
+      'acceptEdits',
+      'auto',
+      'manual',
+      'dontAsk',
+      'plan',
+    ]);
+
+    const old = await driver.controls({
+      model: 'claude-haiku-4-5-20251001',
+      permissionMode: 'auto',
+    });
+    expect(old.map((c) => c.id)).toEqual(['model', 'permissionMode']);
+    expect(old[1]?.options.find((o) => o.id === 'auto')?.unavailable).toBe(
+      claudeStrings.en.autoModel,
+    );
+    expect(old[1]?.value).toBe('manual');
+  });
+
+  it('offers bypass only when the tool settings allow it, marked unrestricted', () => {
+    const catalog = catalogFrom('2.1.337', MODELS, parseModes(HELP));
+    const strings = claudeStrings.en;
+    const hidden = controlsFor(catalog, NO_TOOL_SETTINGS, {}, strings).at(-1);
+    expect(hidden?.options.some((o) => o.id === 'bypassPermissions')).toBe(false);
+    const allowed = toolSettingsFrom({ skipDangerousModePermissionPrompt: true });
+    const shown = controlsFor(catalog, allowed, {}, strings).at(-1);
+    expect(shown?.options.find((o) => o.id === 'bypassPermissions')?.risk).toBe('unrestricted');
+    const off = toolSettingsFrom({
+      skipDangerousModePermissionPrompt: true,
+      permissions: { disableBypassPermissionsMode: 'disable' },
+      disableAutoMode: 'disable',
+      effortLevel: 'medium',
+    });
+    const controls = controlsFor(catalog, off, {}, strings);
+    expect(controls.at(-1)?.options.some((o) => o.id === 'bypassPermissions')).toBe(false);
+    expect(controls.at(-1)?.options.find((o) => o.id === 'auto')?.unavailable).toBe(
+      strings.autoOff,
+    );
+    expect(controls.find((c) => c.id === 'effort')?.value).toBe('medium');
+    expect(catalog.writerModel).toBe('claude-haiku-5-5');
+  });
+
+  it('starts the installed tool with its own prompt, settings and the asked controls', async () => {
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const session = await driver.open(
+      rec.options({
+        controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
+        instructions: 'Be brief.',
+        toolServers: [{ name: 'memory', url: 'http://127.0.0.1:9/mcp', headers: { 'x-key': 'k' } }],
+        additionalDirectories: ['C:/shared'],
+      }),
+    );
+    cleanup.push(() => session.close());
+    const options = log.options.at(-1);
+    expect(options).toMatchObject({
+      pathToClaudeCodeExecutable: 'C:/tools/claude.exe',
+      cwd: 'C:/work',
+      settingSources: ['user', 'project', 'local'],
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Be brief.' },
+      includePartialMessages: true,
+      permissionMode: 'default',
+      model: 'claude-haiku-5-5',
+      effort: 'low',
+      mcpServers: {
+        memory: { type: 'http', url: 'http://127.0.0.1:9/mcp', headers: { 'x-key': 'k' } },
+      },
+      additionalDirectories: ['C:/shared'],
+    });
+    expect(options?.allowDangerouslySkipPermissions).toBeUndefined();
+    expect(options?.resume).toBeUndefined();
+
+    expect(await session.setControl('model', 'claude-opus-5-5')).toBe('applied');
+    expect(await session.setControl('effort', 'max')).toBe('applied');
+    expect(await session.setControl('permissionMode', 'manual')).toBe('applied');
+    expect(await session.setControl('permissionMode', 'bypassPermissions')).toBe('restartNeeded');
+    expect(log.controls).toEqual([
+      ['model', 'claude-opus-5-5'],
+      ['settings', { effortLevel: 'max' }],
+      ['permissionMode', 'default'],
+    ]);
+  });
+
+  it('asks the person with the tool offers kept apart, and passes back only the one picked', async () => {
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps(fixture('approval'), log));
+    await driver.probe();
+    const rec = recorder('<cwd>');
+    const session = await driver.open(
+      rec.options({
+        onRequest: async (request) => {
+          rec.requests.push(request);
+          return { choiceId: 'always', text: null, picks: {} };
+        },
+      }),
+    );
+    cleanup.push(() => session.close());
+    await session.send({ text: 'Run the shell command: mkdir complot-check', attachments: [] });
+    const ended = await rec.next('turnEnded');
+    expect(ended.status).toBe('completed');
+    const [request] = rec.requests;
+    expect(request).toMatchObject({
+      type: 'approval',
+      detail: { type: 'command', command: 'mkdir complot-check' },
+    });
+    expect(request?.choices.map((c) => [c.id, c.role])).toEqual([
+      ['allow', 'allow'],
+      ['always', 'allowAlways'],
+      ['folders', 'allowAlways'],
+      ['mode:2', 'other'],
+      ['deny', 'deny'],
+    ]);
+    expect(request?.choices[1]?.label).toBe('Always allow Bash(mkdir complot-check *)');
+    expect(log.permissions[0]).toMatchObject({
+      behavior: 'allow',
+      updatedPermissions: [{ type: 'addRules' }],
+    });
+    expect(
+      (log.permissions[0] as { updatedPermissions: unknown[] }).updatedPermissions,
+    ).toHaveLength(1);
+    const tools = rec.events.filter(
+      (e): e is Extract<DriverEvent, { type: 'tool' }> => e.type === 'tool',
+    );
+    expect(tools.at(-1)?.tool).toMatchObject({
+      name: 'Bash',
+      category: 'command',
+      title: 'mkdir complot-check',
+      status: 'done',
+      detail: { exitCode: 0 },
+    });
+  });
+
+  it('records denials and answers questions with the picked labels', async () => {
+    const question: FixtureSession = {
+      version: 'test',
+      resumed: false,
+      turns: [
+        {
+          input: 'x',
+          steps: [
+            {
+              kind: 'permission',
+              toolName: 'AskUserQuestion',
+              input: {
+                questions: [
+                  {
+                    question: 'Which color?',
+                    header: 'Color',
+                    multiSelect: false,
+                    options: [
+                      { label: 'Red', description: 'Warm' },
+                      { label: 'Blue', description: 'Cool' },
+                    ],
+                  },
+                ],
+              },
+              options: { toolUseID: 'q1' },
+            },
+            {
+              kind: 'permission',
+              toolName: 'Bash',
+              input: { command: 'rm -rf build' },
+              options: { toolUseID: 'b1', suggestions: [] },
+            },
+          ],
+        },
+      ],
+    };
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps([question], log));
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const session = await driver.open(
+      rec.options({
+        onRequest: async (request): Promise<RequestAnswer> => {
+          rec.requests.push(request);
+          return request.type === 'question'
+            ? { choiceId: null, text: null, picks: { q0: ['o1'] } }
+            : { choiceId: 'deny', text: null, picks: {}, note: 'Not that folder.' };
+        },
+      }),
+    );
+    cleanup.push(() => session.close());
+    await session.send({ text: 'x', attachments: [] });
+    await expect.poll(() => log.permissions.length).toBe(2);
+    expect(rec.requests[0]).toMatchObject({
+      type: 'question',
+      title: 'Color',
+      questions: [
+        { prompt: 'Which color?', multiple: false, options: [{ label: 'Red' }, { label: 'Blue' }] },
+      ],
+    });
+    expect(rec.requests[1]?.choices.map((c) => c.id)).toEqual(['allow', 'deny']);
+    expect(log.permissions[0]).toMatchObject({
+      behavior: 'allow',
+      updatedInput: { answers: { 'Which color?': 'Blue' } },
+    });
+    expect(log.permissions[1]).toEqual({ behavior: 'deny', message: 'Not that folder.' });
+  });
+
+  it('sends images as image blocks and other attachments as notes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'complot-img-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const image = join(dir, 'shot.png');
+    writeFileSync(image, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const message = await userMessage({
+      text: 'Look',
+      attachments: [
+        { kind: 'image', path: image, name: 'shot.png' },
+        { kind: 'file', path: 'C:/a.txt', name: 'a.txt' },
+      ],
+    });
+    expect(message.message.content).toEqual([
+      { type: 'text', text: 'Look\n\nAttached file: C:/a.txt' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw==' } },
+    ]);
+  });
+});
+
+// -------------------------------------------------------------------- mapper
+
+function mapperFor(modes = ['acceptEdits', 'manual', 'plan']) {
+  const limits = new ClaudeLimits();
+  const mapper = new ClaudeMapper({
+    cwd: 'C:/work',
+    limits,
+    strings: () => claudeStrings.en,
+    modeName: (mode) => (mode === 'default' && modes.includes('manual') ? 'manual' : mode),
+    now: () => 1000,
+  });
+  return { mapper, limits };
+}
+
+function play(mapper: ClaudeMapper, messages: unknown[]): DriverEvent[] {
+  return messages.flatMap((message) => mapper.map(message));
+}
+
+function recordedMessages(name: string): unknown[] {
+  return (fixture(name)[0]?.turns ?? []).flatMap((turn) =>
+    turn.steps.flatMap((step) => (step.kind === 'message' ? [step.message] : [])),
+  );
+}
+
+describe('claude stream mapping', () => {
+  it('maps a recorded turn without repeating streamed text', () => {
+    const { mapper } = mapperFor();
+    const events = play(mapper, recordedMessages('tiny'));
+    const texts = events.filter((e) => e.type === 'textDone');
+    expect(texts.map((e) => e.text)).toEqual(['hello']);
+    expect(events.filter((e) => e.type === 'turnStarted')).toHaveLength(1);
+    expect(events.at(-1)).toEqual({
+      type: 'turnEnded',
+      status: 'completed',
+      model: 'claude-haiku-5-5',
+      error: null,
+    });
+    const context = events.find((e) => e.type === 'context');
+    expect(context).toMatchObject({ windowTokens: 1_000_000 });
+    const limits = events.find((e) => e.type === 'limits');
+    expect(limits).toMatchObject({
+      limits: { state: 'ok', windows: [{ id: 'seven_day', label: '', usedPercent: 43 }] },
+    });
+    expect(events.find((e) => e.type === 'control')).toEqual({
+      type: 'control',
+      id: 'permissionMode',
+      value: 'manual',
+    });
+  });
+
+  it('ends an interrupted turn as interrupted', () => {
+    const { mapper } = mapperFor();
+    const messages = recordedMessages('interrupt');
+    const result = messages.findIndex((m) => (m as { type?: string }).type === 'result');
+    const before = play(mapper, messages.slice(0, result));
+    expect(before.some((e) => e.type === 'text')).toBe(true);
+    mapper.markInterrupting();
+    const after = play(mapper, messages.slice(result));
+    expect(after.at(-1)).toMatchObject({ type: 'turnEnded', status: 'interrupted', error: null });
+  });
+
+  it('keeps the turn open while the tool has queued sends, and reports failures', () => {
+    const { mapper } = mapperFor();
+    const start = {
+      type: 'stream_event',
+      parent_tool_use_id: null,
+      event: {
+        type: 'message_start',
+        message: { id: 'm1', model: 'x', usage: { input_tokens: 10 } },
+      },
+    };
+    expect(
+      play(mapper, [
+        start,
+        { type: 'result', subtype: 'success', is_error: false, queued_turn_count: 1 },
+      ]).some((e) => e.type === 'turnEnded'),
+    ).toBe(false);
+    const failed = play(mapper, [
+      {
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        errors: ['boom'],
+        queued_turn_count: 0,
+      },
+    ]);
+    expect(failed.at(-1)).toMatchObject({ type: 'turnEnded', status: 'failed', error: 'boom' });
+  });
+
+  it('shows sub-agent calls under their agent, to-do lists as a plan, and compaction', () => {
+    const { mapper } = mapperFor();
+    const events = play(mapper, [
+      {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          id: 'm1',
+          model: 'x',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'a1',
+              name: 'Agent',
+              input: { description: 'Check callers', prompt: 'p' },
+            },
+            {
+              type: 'tool_use',
+              id: 't1',
+              name: 'TodoWrite',
+              input: {
+                todos: [
+                  { content: 'One', status: 'in_progress' },
+                  { content: 'Two', status: 'pending' },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      {
+        type: 'assistant',
+        parent_tool_use_id: 'a1',
+        message: {
+          id: 'm2',
+          content: [
+            { type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'C:/work/a.ts' } },
+            { type: 'text', text: 'inner' },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        parent_tool_use_id: 'a1',
+        message: { content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'file text' }] },
+      },
+      {
+        type: 'system',
+        subtype: 'compact_boundary',
+        compact_metadata: { trigger: 'auto', pre_tokens: 1 },
+      },
+      { type: 'system', subtype: 'status', status: null, permissionMode: 'acceptEdits' },
+    ]);
+    const tools = events.filter(
+      (e): e is Extract<DriverEvent, { type: 'tool' }> => e.type === 'tool',
+    );
+    expect(tools.map((e) => [e.id, e.tool.category, e.tool.status, e.tool.parentItemId])).toEqual([
+      ['a1', 'agent', 'running', null],
+      ['r1', 'read', 'running', 'a1'],
+      ['r1', 'read', 'done', 'a1'],
+    ]);
+    expect(events.find((e) => e.type === 'plan')).toEqual({
+      type: 'plan',
+      steps: [
+        { text: 'One', status: 'active' },
+        { text: 'Two', status: 'pending' },
+      ],
+    });
+    expect(events.some((e) => e.type === 'text')).toBe(false);
+    expect(events.find((e) => e.type === 'notice')).toMatchObject({ code: 'compacted' });
+    expect(events.at(-1)).toEqual({ type: 'control', id: 'permissionMode', value: 'acceptEdits' });
+  });
+
+  it('reads edits with their patch and line counts, and marks denied calls', () => {
+    const { mapper } = mapperFor();
+    mapper.markDenied('e2');
+    const events = play(mapper, [
+      {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          id: 'm1',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'e1',
+              name: 'Edit',
+              input: { file_path: 'a.ts', old_string: 'a', new_string: 'b\nc' },
+            },
+            {
+              type: 'tool_use',
+              id: 'e2',
+              name: 'Write',
+              input: { file_path: 'b.ts', content: 'x' },
+            },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        message: { content: [{ type: 'tool_result', tool_use_id: 'e1', content: 'ok' }] },
+        tool_use_result: {
+          filePath: 'a.ts',
+          structuredPatch: [
+            { oldStart: 1, oldLines: 1, newStart: 1, newLines: 2, lines: ['-a', '+b', '+c'] },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        message: {
+          content: [{ type: 'tool_result', tool_use_id: 'e2', content: 'denied', is_error: true }],
+        },
+      },
+    ]);
+    const done = events.filter(
+      (e): e is Extract<DriverEvent, { type: 'tool' }> =>
+        e.type === 'tool' && e.tool.status !== 'running',
+    );
+    expect(done[0]?.tool.detail).toEqual({
+      type: 'edit',
+      path: 'a.ts',
+      added: 2,
+      removed: 1,
+      patch: '--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,2 @@\n-a\n+b\n+c\n',
+    });
+    expect(done[1]?.tool.status).toBe('denied');
+  });
+
+  it('turns a refused request into a limit notice with its reset time', () => {
+    const { mapper } = mapperFor();
+    const events = play(mapper, [
+      {
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'rejected',
+          resetsAt: 1_800_000_000,
+          rateLimitType: 'five_hour',
+          utilization: 1,
+        },
+      },
+    ]);
+    expect(events[0]).toMatchObject({
+      limits: {
+        state: 'reached',
+        windows: [{ id: 'five_hour', usedPercent: 100, resetsAt: 1_800_000_000_000 }],
+      },
+    });
+    expect(events[1]).toMatchObject({
+      type: 'notice',
+      code: 'limitReached',
+      resetsAt: 1_800_000_000_000,
+    });
+  });
+});
+
+// --------------------------------------------------------------- the rest
+
+describe('claude helpers', () => {
+  it('reads the permission modes as the installed version spells them', () => {
+    expect(parseModes(HELP)).toEqual([
+      'acceptEdits',
+      'auto',
+      'bypassPermissions',
+      'manual',
+      'dontAsk',
+      'plan',
+    ]);
+    expect(parseModes('no such option')).toEqual([]);
+  });
+
+  it('keeps another session’s markers and the app’s own variables out of the tool', () => {
+    process.env.CLAUDECODE = '1';
+    process.env.COMPLOT_SOMETHING = 'x';
+    try {
+      const env = toolEnvironment({ EXTRA: 'y' });
+      expect(env.CLAUDECODE).toBeUndefined();
+      expect(env.COMPLOT_SOMETHING).toBeUndefined();
+      expect(env.EXTRA).toBe('y');
+    } finally {
+      delete process.env.CLAUDECODE;
+      delete process.env.COMPLOT_SOMETHING;
+    }
+  });
+
+  it('keeps nothing personal in a recording', () => {
+    const session: FixtureSession = {
+      version: '1',
+      resumed: false,
+      turns: [
+        {
+          input: 'hi',
+          steps: [
+            {
+              kind: 'message',
+              message: { type: 'system', subtype: 'hook_response', output: 'secret context' },
+            },
+            {
+              kind: 'message',
+              message: {
+                type: 'system',
+                subtype: 'init',
+                session_id: 's',
+                tools: ['Mine'],
+                cwd: 'C:\\Users\\me\\p',
+              },
+            },
+            {
+              kind: 'message',
+              message: {
+                type: 'rate_limit_event',
+                rate_limit_info: { status: 'allowed', overageDisabledReason: 'out_of_credits' },
+              },
+            },
+            {
+              kind: 'message',
+              message: {
+                type: 'assistant',
+                message: {
+                  content: [{ type: 'text', text: 'mail me@example.org at C:\\Users\\me\\p' }],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const clean = JSON.stringify(sanitize(session, { 'C:\\Users\\me\\p': '<cwd>' }));
+    expect(clean).not.toContain('secret context');
+    expect(clean).not.toContain('Mine');
+    expect(clean).not.toContain('out_of_credits');
+    expect(clean).not.toContain('me@example.org');
+    expect(clean).not.toContain('Users');
+    expect(clean).toContain('mail person@example.com at <cwd>');
+  });
+});

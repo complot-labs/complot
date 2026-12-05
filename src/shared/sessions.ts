@@ -11,6 +11,8 @@
  * never `undefined`. Times are epoch milliseconds.
  */
 
+import { choice, flag, integer, type SettingSpec, text } from './setting';
+
 /** `claude`, `codex`, `grok`, `opencode`, `antigravity`, or another registered driver. */
 export type ProviderId = string;
 
@@ -240,29 +242,61 @@ export interface Question {
   }[];
   readonly multiple: boolean;
   readonly allowText: boolean;
+  /**
+   * The answer is a secret (a password, a token): masked while typed, never
+   * logged, never stored. The thread keeps only that it was answered.
+   */
+  readonly secret?: boolean;
 }
 
+/**
+ * One of the tool's own decisions, in its order. A tool's list may have no
+ * `deny` at all (accept / accept with an amendment / cancel): never assume one.
+ */
 export interface RequestChoice {
   readonly id: string;
   readonly label: string;
   readonly role: 'allow' | 'allowAlways' | 'deny' | 'other';
+  /**
+   * Picked when the person dismisses the request (Esc). At most one choice
+   * has it; without one, Esc picks the `deny` choice, and does nothing when
+   * there is neither.
+   */
+  readonly dismisses?: boolean;
 }
 
 export interface RequestAnswer {
   readonly choiceId: string | null;
-  /** Free text: a reason for a denial, or the answer to an open question. */
+  /**
+   * Free text: the answer of a request with one open question, or a reason for
+   * a denial. Older form, still read; `texts` and `note` say which is which.
+   */
   readonly text: string | null;
   /** Picked option ids per question id. */
   readonly picks: Readonly<Record<string, readonly string[]>>;
+  /** Typed answers per question id, for questions with `allowText`. */
+  readonly texts?: Readonly<Record<string, string>>;
+  /** With a `deny` choice: the person's reason, passed back to the tool. */
+  readonly note?: string | null;
+}
+
+/** Something the interface can offer next to a notice: the tool's own label and command. */
+export interface NoticeAction {
+  readonly label: string;
+  /** Shown to the person and run only by them (in a terminal), never by the app on its own. */
+  readonly command: string;
 }
 
 export interface Notice {
   readonly level: 'info' | 'warn' | 'error';
   /** Machine code: `limitReached`, `compacted`, `modelChanged`, `interrupted`, `processExited`… */
   readonly code: string;
+  /** In the tool's own words when the tool wrote it; kept whole. */
   readonly text: string;
   /** For `limitReached`: when the limit resets. */
   readonly resetsAt: number | null;
+  /** A fix the tool names (a one-time setup, say). */
+  readonly action?: NoticeAction | null;
 }
 
 export interface TurnSummary {
@@ -410,6 +444,25 @@ export interface SessionsDomain {
 
     limits: { params: void; result: readonly ProviderLimits[] };
     generate: { params: GenerateRequest; result: GenerateResult };
+
+    /**
+     * The window regained focus: probes and limits refresh when their last
+     * reading is older than a minute. Cheap to call on every focus.
+     */
+    windowFocused: { params: void; result: void };
+    /** Runs a queued message now: starts it when idle, steers it when the tool can, else moves it first. */
+    sendQueued: {
+      params: { readonly threadId: string; readonly queuedId: string };
+      result: { readonly turnId: string | null; readonly queuedId: string | null };
+    };
+    /**
+     * The full output of a tool call whose stored output was bounded
+     * (`truncated: true`). `null` when the item has no saved output.
+     */
+    toolOutput: {
+      params: { readonly threadId: string; readonly itemId: string };
+      result: { readonly text: string } | null;
+    };
   };
   events: {
     providersChanged: readonly ProviderStatus[];
@@ -419,3 +472,35 @@ export interface SessionsDomain {
     limitsChanged: readonly ProviderLimits[];
   };
 }
+
+// ----------------------------------------------------------------- settings
+
+/** Executable path per provider id. Empty means "find it". */
+const executablePaths: SettingSpec<Readonly<Record<string, string>>> = {
+  default: {},
+  parse: (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+    const entries = Object.entries(value);
+    if (entries.length > 32) return undefined;
+    const out: Record<string, string> = {};
+    for (const [id, path] of entries) {
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) return undefined;
+      if (typeof path !== 'string' || path.length > 1024) return undefined;
+      if (path !== '') out[id] = path;
+    }
+    return out;
+  },
+};
+
+export const WHEN_BUSY = ['queue', 'steer'] as const;
+
+export const sessionsSettings = {
+  /** What `send` does with `whenBusy: 'auto'` while a turn runs. */
+  whenBusy: choice(WHEN_BUSY, 'queue'),
+  /** Minutes an idle session stays open before its process is closed; 0 keeps it open. */
+  idleCloseMinutes: integer(10, { min: 0, max: 1440 }),
+  /** Provider used for titles, branch names and messages. Empty: the first ready one that can. */
+  writerProvider: text('', 64),
+  executablePaths,
+  showReasoning: flag(true),
+};

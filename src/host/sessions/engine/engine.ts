@@ -1,0 +1,1513 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Logger } from '../../../node/log';
+import { RpcError } from '../../../shared/rpc/errors';
+import type {
+  Attachment,
+  GenerateRequest,
+  GenerateResult,
+  Item,
+  PersonRequest,
+  ProviderId,
+  ProviderLimits,
+  ProviderStatus,
+  QueuedMessage,
+  RequestAnswer,
+  SessionControl,
+  SessionsDomain,
+  Thread,
+  ToolCall,
+  TurnSummary,
+} from '../../../shared/sessions';
+import type { SettingKey, SettingValue } from '../../../shared/settings';
+import type { DriverEvent, DriverSession, ToolServerRef, TurnInput } from '../driver';
+import type { SessionStrings } from '../strings';
+import { ItemLog, realTimers, type Timers } from './items';
+import type { LimitsBook } from './limits';
+import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
+import type {
+  CreateThreadInput,
+  SessionContribution,
+  SessionContributor,
+  SessionsEvent,
+  TurnOutcome,
+} from './service';
+import type { SessionStore, ThreadRecord } from './store';
+import { clip, firstLine, type Writer } from './writer';
+
+type Methods = SessionsDomain['methods'];
+type Params<M extends keyof Methods> = Methods[M]['params'];
+type Result<M extends keyof Methods> = Methods[M]['result'];
+
+export interface EngineOptions {
+  readonly store: SessionStore;
+  readonly providers: ProviderRegistry;
+  readonly limits: LimitsBook;
+  readonly writer: Writer;
+  readonly setting: <K extends SettingKey>(key: K) => SettingValue<K>;
+  readonly busy: { hold(label: string): () => void };
+  readonly log: Logger;
+  /** Where long tool outputs are kept, one folder per thread. */
+  readonly outputsDir: string;
+  readonly strings: () => SessionStrings;
+  /** Publishes an event to the renderer (RPC). In-process listeners are the engine's own. */
+  readonly publish: (event: SessionsEvent) => void;
+  /** How long an interrupted turn may take to confirm before the engine closes it. */
+  readonly stopTimeoutMs?: number;
+  readonly timers?: Timers;
+  readonly now?: () => number;
+}
+
+interface PendingRequest {
+  readonly itemId: string;
+  readonly resolve: (answer: RequestAnswer) => void;
+  readonly reject: (error: unknown) => void;
+}
+
+interface ActiveTurn {
+  readonly id: string;
+  readonly startedAt: number;
+  model: string | null;
+  release: (() => void) | null;
+  readonly texts: Map<string, string>;
+  readonly reasonings: Map<string, { itemId: string; startedAt: number }>;
+  readonly tools: Map<string, string>;
+  planItemId: string | null;
+  readonly requests: Map<string, PendingRequest>;
+  interrupting: boolean;
+  stopTimer: unknown;
+  ended: boolean;
+  lastText: string;
+  readonly waiters: ((outcome: TurnOutcome) => void)[];
+}
+
+interface Runtime {
+  readonly threadId: string;
+  readonly log: ItemLog;
+  session: DriverSession | null;
+  opening: Promise<DriverSession> | null;
+  /** Bumped on every open and close; events from an older process are dropped. */
+  generation: number;
+  turn: ActiveTurn | null;
+  idleTimer: unknown;
+  restartAfterTurn: boolean;
+}
+
+type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId?: string };
+
+const STOP_TIMEOUT_MS = 5_000;
+const CLOSE_TIMEOUT_MS = 2_000;
+const PREVIEW_LENGTH = 160;
+
+function abortError(): Error {
+  return new DOMException('The turn was interrupted', 'AbortError');
+}
+
+/**
+ * The session engine: threads, turns, items, requests, the queue and the
+ * lifecycle of every tool process. Drivers speak `DriverEvent`; this turns
+ * them into stored items and batched renderer updates.
+ */
+export class SessionEngine {
+  readonly #o: EngineOptions;
+  readonly #store: SessionStore;
+  readonly #timers: Timers;
+  readonly #now: () => number;
+  readonly #runtimes = new Map<string, Runtime>();
+  readonly #listeners = new Set<Listener>();
+  readonly #contributors = new Set<SessionContributor>();
+  readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
+  /** Session parts given at creation, for this host run only. */
+  readonly #extras = new Map<string, SessionContribution>();
+  #stopping = false;
+
+  constructor(options: EngineOptions) {
+    this.#o = options;
+    this.#store = options.store;
+    this.#timers = options.timers ?? realTimers;
+    this.#now = options.now ?? Date.now;
+  }
+
+  // ------------------------------------------------------------ lifecycle
+
+  /** Closes turns a previous host left running: they end as interrupted, with a notice. */
+  recover(): number {
+    const strings = this.#o.strings();
+    let count = 0;
+    for (const thread of this.#store.listBusyThreads()) {
+      const log = this.#makeLog(thread.id);
+      for (const turn of this.#store.runningTurns(thread.id)) {
+        const items = this.#store.itemsOfTurn(thread.id, turn.id);
+        for (const item of items) {
+          if ((item.kind === 'text' || item.kind === 'reasoning') && item.streaming) {
+            log.replace({ ...item, streaming: false });
+          } else if (item.kind === 'request' && item.request.state === 'pending') {
+            log.replace({ ...item, request: { ...item.request, state: 'cancelled' } });
+          } else if (item.kind === 'tool' && item.tool.status === 'running') {
+            log.replace({
+              ...item,
+              tool: { ...item.tool, status: 'failed', endedAt: this.#now() },
+            });
+          }
+        }
+        log.add({
+          kind: 'notice',
+          turnId: turn.id,
+          notice: {
+            level: 'warn',
+            code: 'interrupted',
+            text: strings.hostRestarted,
+            resetsAt: null,
+            action: null,
+          },
+        });
+        const summary = summarize(items, 'interrupted', turn.startedAt, this.#now(), turn.model);
+        log.add({ kind: 'turnEnd', turnId: turn.id, summary });
+        this.#store.endTurn(turn.id, 'interrupted', turn.model, this.#now());
+        count++;
+      }
+      log.close();
+      thread.state = 'idle';
+      thread.pendingRequestId = null;
+      thread.updatedAt = this.#now();
+      this.#store.saveThread(thread);
+    }
+    if (count > 0) this.#o.log.info('interrupted turns closed after restart', { count });
+    return count;
+  }
+
+  /** Ends running turns, closes every tool process. Bounded in time. */
+  async stop(): Promise<void> {
+    this.#stopping = true;
+    const strings = this.#o.strings();
+    const closing: Promise<void>[] = [];
+    for (const runtime of this.#runtimes.values()) {
+      this.#clearIdle(runtime);
+      if (runtime.turn !== null && !runtime.turn.ended) {
+        this.#addNotice(runtime, runtime.turn, 'info', 'interrupted', strings.interrupted);
+        this.#endTurn(runtime, 'interrupted', null, null);
+      }
+      runtime.log.close();
+      const session = runtime.session;
+      runtime.session = null;
+      runtime.generation++;
+      if (session !== null) closing.push(this.#closeSession(session));
+    }
+    await Promise.race([
+      Promise.all(closing),
+      new Promise((resolve) => setTimeout(resolve, CLOSE_TIMEOUT_MS).unref?.()),
+    ]);
+    this.#runtimes.clear();
+    await this.#o.providers.dispose();
+  }
+
+  // ------------------------------------------------------------ providers
+
+  async providers(): Promise<readonly ProviderStatus[]> {
+    return this.#o.providers.ready();
+  }
+
+  refreshProviders(): Promise<readonly ProviderStatus[]> {
+    const probing = this.#o.providers.probe();
+    void probing.then(() => this.#o.limits.refresh());
+    return probing;
+  }
+
+  windowFocused(): void {
+    this.#o.providers.refreshIfOlder(FOCUS_REFRESH_MS);
+    this.#o.limits.refreshIfOlder(FOCUS_REFRESH_MS);
+  }
+
+  async controls(params: Params<'controls'>): Promise<readonly SessionControl[]> {
+    this.#requireProvider(params.providerId);
+    return this.#o.providers.controls(params.providerId, params.values);
+  }
+
+  isReady(providerId: ProviderId): boolean {
+    return this.#o.providers.status(providerId)?.state === 'ready';
+  }
+
+  // -------------------------------------------------------------- threads
+
+  threads(params: Params<'threads'>): readonly Thread[] {
+    return this.#store
+      .listThreads(params.scope, params.archived)
+      .map((record) => this.#toThread(record));
+  }
+
+  thread(params: Params<'thread'>): Thread | null {
+    const record = this.#store.getThread(params.id);
+    return record === undefined ? null : this.#toThread(record);
+  }
+
+  async createThread(params: CreateThreadInput): Promise<Thread> {
+    this.#requireProvider(params.providerId);
+    const controls = await this.#resolveControls(params.providerId, params.controls, {
+      remembered: this.#store.providerDefaults(params.providerId),
+      strict: true,
+    });
+    const now = this.#now();
+    const named = params.title !== null && params.title.trim() !== '';
+    const record: ThreadRecord = {
+      id: crypto.randomUUID(),
+      scope: params.scope,
+      title: named ? clip(params.title ?? '', 200) : '',
+      titleSource: named ? 'person' : 'placeholder',
+      providerId: params.providerId,
+      controls: controls.values,
+      cwd: params.cwd,
+      instructions: params.instructions,
+      providerSessionId: null,
+      forkOf: null,
+      state: 'idle',
+      pendingRequestId: null,
+      unread: false,
+      preview: null,
+      context: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+    };
+    this.#store.insertThread(record);
+    this.#remember(params.providerId, controls.values, controls.list);
+    if (params.extras !== undefined && params.extras !== null) {
+      this.#extras.set(record.id, params.extras);
+    }
+    const thread = this.#toThread(record);
+    this.#emit({ type: 'threadChanged', thread });
+    return thread;
+  }
+
+  async updateThread(params: Params<'updateThread'>): Promise<Thread> {
+    const current = this.#requireThread(params.id);
+    let controls = current.controls;
+    if (params.controls !== null) {
+      const resolved = await this.#resolveControls(
+        current.providerId,
+        { ...current.controls, ...params.controls },
+        { remembered: {}, strict: true },
+      );
+      controls = resolved.values;
+      await this.#applyControls(current, controls);
+      this.#remember(current.providerId, controls, resolved.list);
+    }
+    const record = this.#requireThread(params.id);
+    if (params.title !== null) {
+      const title = params.title.trim();
+      record.title = title === '' ? record.title : clip(title, 200);
+      record.titleSource = title === '' ? record.titleSource : 'person';
+    }
+    record.controls = controls;
+    if (params.cwd !== null && params.cwd !== record.cwd) {
+      record.cwd = params.cwd;
+      this.#restartSession(params.id);
+    }
+    if (params.archived !== null) {
+      record.archivedAt = params.archived ? (record.archivedAt ?? this.#now()) : null;
+    }
+    if (params.unread !== null) record.unread = params.unread;
+    record.updatedAt = this.#now();
+    this.#store.saveThread(record);
+    const thread = this.#toThread(record);
+    this.#emit({ type: 'threadChanged', thread });
+    return thread;
+  }
+
+  async removeThread(params: Params<'removeThread'>): Promise<void> {
+    const record = this.#store.getThread(params.id);
+    if (record === undefined) return;
+    const runtime = this.#runtimes.get(params.id);
+    if (runtime !== undefined) {
+      this.#clearIdle(runtime);
+      if (runtime.turn !== null && !runtime.turn.ended) {
+        this.#endTurn(runtime, 'interrupted', null, null);
+      }
+      runtime.log.close();
+      const session = runtime.session;
+      runtime.session = null;
+      runtime.generation++;
+      this.#runtimes.delete(params.id);
+      if (session !== null) void this.#closeSession(session);
+    }
+    for (const queued of this.#store.listQueue(params.id)) this.#resolveQueued(queued.id, null);
+    this.#extras.delete(params.id);
+    this.#store.deleteThread(params.id);
+    ItemLog.removeOutputs(join(this.#o.outputsDir, params.id));
+    this.#emit({ type: 'threadRemoved', threadId: params.id });
+  }
+
+  async forkThread(params: Params<'forkThread'>): Promise<Thread> {
+    const source = this.#requireThread(params.id);
+    const provider = this.#o.providers.status(source.providerId);
+    const branchFrom = source.providerSessionId ?? source.forkOf;
+    if (branchFrom !== null && !this.#o.providers.can(source.providerId, 'fork')) {
+      throw new RpcError(
+        'sessions.unsupported',
+        this.#o.strings().forkUnsupported(provider?.name ?? source.providerId),
+      );
+    }
+    this.#runtimes.get(source.id)?.log.write();
+    const now = this.#now();
+    const record: ThreadRecord = {
+      ...source,
+      id: crypto.randomUUID(),
+      providerSessionId: null,
+      forkOf: branchFrom,
+      state: 'idle',
+      pendingRequestId: null,
+      unread: false,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+    };
+    const sourceOutputs = join(this.#o.outputsDir, source.id);
+    const targetOutputs = join(this.#o.outputsDir, record.id);
+    this.#store.transaction(() => {
+      this.#store.insertThread(record);
+      for (const item of this.#store.allItems(source.id)) {
+        const copy = forkedItem(item);
+        this.#store.insertItem(record.id, copy);
+        const output = join(sourceOutputs, `${item.id}.txt`);
+        if (existsSync(output)) {
+          mkdirSync(targetOutputs, { recursive: true });
+          copyFileSync(output, join(targetOutputs, `${copy.id}.txt`));
+        }
+      }
+    });
+    const thread = this.#toThread(record);
+    this.#emit({ type: 'threadChanged', thread });
+    return thread;
+  }
+
+  items(params: Params<'items'>): Result<'items'> {
+    this.#requireThread(params.threadId);
+    this.#runtimes.get(params.threadId)?.log.write();
+    return this.#store.readItems(params.threadId, params.beforeSeq, params.limit);
+  }
+
+  toolOutput(params: Params<'toolOutput'>): Result<'toolOutput'> {
+    this.#requireThread(params.threadId);
+    this.#runtimes.get(params.threadId)?.log.write();
+    const file = join(this.#o.outputsDir, params.threadId, `${params.itemId}.txt`);
+    if (!/^[\w-]{1,80}$/.test(params.itemId) || !existsSync(file)) return null;
+    return { text: readFileSync(file, 'utf8') };
+  }
+
+  // ---------------------------------------------------------------- turns
+
+  async send(params: Params<'send'>): Promise<Result<'send'>> {
+    return this.#send(params, null);
+  }
+
+  sendAndWait(params: {
+    readonly threadId: string;
+    readonly text: string;
+    readonly attachments?: readonly Attachment[];
+  }): Promise<TurnOutcome> {
+    return new Promise<TurnOutcome>((resolve, reject) => {
+      this.#send(
+        {
+          threadId: params.threadId,
+          text: params.text,
+          attachments: params.attachments ?? [],
+          whenBusy: 'queue',
+        },
+        resolve,
+      ).catch(reject);
+    });
+  }
+
+  async sendQueued(params: Params<'sendQueued'>): Promise<Result<'sendQueued'>> {
+    const record = this.#requireThread(params.threadId);
+    const queued = this.#store.listQueue(record.id).find((q) => q.id === params.queuedId);
+    if (queued === undefined) {
+      throw new RpcError('sessions.not_found', this.#o.strings().queuedMissing);
+    }
+    const runtime = this.#runtime(record.id);
+    if (runtime.turn === null) {
+      this.#store.removeQueued(record.id, queued.id);
+      const waiters = this.#takeQueuedWaiters(queued.id);
+      const turnId = this.#startTurn(runtime, record.id, queued, waiters);
+      return { turnId, queuedId: null };
+    }
+    if (await this.#steer(runtime, record, queued)) {
+      this.#store.removeQueued(record.id, queued.id);
+      this.#resolveQueuedIntoTurn(queued.id, runtime.turn);
+      this.#emitThread(record.id);
+      return { turnId: runtime.turn?.id ?? null, queuedId: null };
+    }
+    this.#store.moveQueuedFirst(record.id, queued.id);
+    this.#emitThread(record.id);
+    return { turnId: null, queuedId: queued.id };
+  }
+
+  async interrupt(params: Params<'interrupt'>): Promise<void> {
+    this.#requireThread(params.threadId);
+    const runtime = this.#runtimes.get(params.threadId);
+    const turn = runtime?.turn;
+    if (runtime === undefined || turn === null || turn === undefined || turn.ended) return;
+    if (turn.interrupting) return;
+    turn.interrupting = true;
+    this.#cancelRequests(runtime, turn);
+    const session = runtime.session;
+    if (session === null) {
+      // Still opening: nothing reached the tool yet.
+      this.#addNotice(runtime, turn, 'info', 'interrupted', this.#o.strings().interrupted);
+      this.#endTurn(runtime, 'interrupted', null, null);
+      return;
+    }
+    turn.stopTimer = this.#timers.setTimeout(() => {
+      if (turn.ended) return;
+      this.#o.log.warn('stop not confirmed; closing the turn', { thread: runtime.threadId });
+      this.#addNotice(runtime, turn, 'warn', 'interrupted', this.#o.strings().stopTimedOut);
+      this.#endTurn(runtime, 'interrupted', null, null);
+      this.#restartSession(runtime.threadId);
+    }, this.#o.stopTimeoutMs ?? STOP_TIMEOUT_MS);
+    try {
+      await session.interrupt();
+    } catch (error) {
+      this.#o.log.warn('interrupt failed', { thread: runtime.threadId, error: errorText(error) });
+    }
+  }
+
+  answer(params: Params<'answer'>): void {
+    const runtime = this.#runtimes.get(params.threadId);
+    const pending = runtime?.turn?.requests.get(params.requestId);
+    if (runtime === undefined || runtime.turn === null || pending === undefined) {
+      throw new RpcError('sessions.not_found', this.#o.strings().requestMissing);
+    }
+    const item = runtime.log.get(pending.itemId);
+    if (item === undefined || item.kind !== 'request') {
+      throw new RpcError('sessions.not_found', this.#o.strings().requestMissing);
+    }
+    const request = item.request;
+    const choice =
+      params.answer.choiceId === null
+        ? null
+        : request.choices.find((c) => c.id === params.answer.choiceId);
+    if (choice === undefined) {
+      throw new RpcError('invalid_params', this.#o.strings().invalidChoice);
+    }
+    // A reason travels only with a decline.
+    const answer: RequestAnswer =
+      choice?.role === 'deny' || params.answer.note === undefined
+        ? params.answer
+        : { ...params.answer, note: null };
+    for (const questionId of Object.keys(answer.texts ?? {})) {
+      const question = request.questions.find((q) => q.id === questionId);
+      if (question === undefined) throw new RpcError('invalid_params', 'Unknown question');
+      if (!question.allowText) {
+        throw new RpcError('invalid_params', 'This question takes no typed answer');
+      }
+    }
+    for (const [questionId, picks] of Object.entries(answer.picks)) {
+      const question = request.questions.find((q) => q.id === questionId);
+      if (question === undefined) throw new RpcError('invalid_params', 'Unknown question');
+      if (!question.multiple && picks.length > 1) {
+        throw new RpcError('invalid_params', 'This question takes one answer');
+      }
+      if (picks.some((pick) => !question.options.some((option) => option.id === pick))) {
+        throw new RpcError('invalid_params', this.#o.strings().invalidChoice);
+      }
+    }
+    runtime.turn.requests.delete(params.requestId);
+    runtime.log.replace({
+      ...item,
+      request: { ...request, state: 'answered', answeredWith: describeAnswer(request, answer) },
+    });
+    runtime.log.emit();
+    this.#syncWaiting(runtime);
+    pending.resolve(answer);
+  }
+
+  editQueued(params: Params<'editQueued'>): void {
+    this.#requireThread(params.threadId);
+    const done =
+      params.text === null
+        ? this.#store.removeQueued(params.threadId, params.queuedId)
+        : this.#store.updateQueued(params.threadId, params.queuedId, params.text);
+    if (!done) throw new RpcError('sessions.not_found', this.#o.strings().queuedMissing);
+    if (params.text === null) this.#resolveQueued(params.queuedId, params.threadId);
+    this.#emitThread(params.threadId);
+  }
+
+  // ------------------------------------------------------------ the rest
+
+  limits(): readonly ProviderLimits[] {
+    return this.#o.limits.snapshot();
+  }
+
+  generate(request: GenerateRequest): Promise<GenerateResult> {
+    return this.#o.writer.generate(request);
+  }
+
+  addContributor(contributor: SessionContributor): () => void {
+    this.#contributors.add(contributor);
+    return () => this.#contributors.delete(contributor);
+  }
+
+  subscribe(fn: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void {
+    const listener: Listener = { fn, threadId: filter?.threadId };
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** Publishes provider and limit changes that come from outside the engine. */
+  notify(event: SessionsEvent): void {
+    this.#emit(event);
+  }
+
+  // ============================================================ internals
+
+  async #send(
+    params: Params<'send'>,
+    waiter: ((outcome: TurnOutcome) => void) | null,
+  ): Promise<Result<'send'>> {
+    const record = this.#requireThread(params.threadId);
+    const runtime = this.#runtime(record.id);
+    const input: TurnInput = { text: params.text, attachments: params.attachments };
+    if (runtime.turn !== null) {
+      const mode =
+        params.whenBusy === 'auto' ? this.#o.setting('sessions.whenBusy') : params.whenBusy;
+      if (mode === 'steer' && (await this.#steer(runtime, record, input))) {
+        const turn = runtime.turn;
+        if (turn !== null && waiter !== null) turn.waiters.push(waiter);
+        return { turnId: turn?.id ?? null, queuedId: null };
+      }
+      const queued: QueuedMessage = {
+        id: crypto.randomUUID(),
+        text: params.text,
+        attachments: params.attachments,
+      };
+      this.#store.enqueue(record.id, queued, this.#now());
+      if (waiter !== null) this.#queuedWaiters.set(queued.id, [waiter]);
+      this.#emitThread(record.id);
+      return { turnId: null, queuedId: queued.id };
+    }
+    const turnId = this.#startTurn(runtime, record.id, input, waiter === null ? [] : [waiter]);
+    return { turnId, queuedId: null };
+  }
+
+  /** Adds a message to the running turn when the tool can. */
+  async #steer(runtime: Runtime, record: ThreadRecord, input: TurnInput): Promise<boolean> {
+    const turn = runtime.turn;
+    const session = runtime.session;
+    if (turn === null || turn.ended || turn.interrupting || session === null) return false;
+    if (session.steer === undefined || !this.#o.providers.can(record.providerId, 'steer')) {
+      return false;
+    }
+    try {
+      await session.steer({ text: input.text, attachments: input.attachments });
+    } catch (error) {
+      this.#o.log.warn('steer failed; queueing instead', {
+        thread: record.id,
+        error: errorText(error),
+      });
+      return false;
+    }
+    if (turn.ended) return false;
+    runtime.log.add({
+      kind: 'user',
+      turnId: turn.id,
+      text: input.text,
+      attachments: input.attachments,
+    });
+    return true;
+  }
+
+  #startTurn(
+    runtime: Runtime,
+    threadId: string,
+    input: TurnInput,
+    waiters: ((outcome: TurnOutcome) => void)[],
+  ): string {
+    this.#clearIdle(runtime);
+    const now = this.#now();
+    const turn: ActiveTurn = {
+      id: crypto.randomUUID(),
+      startedAt: now,
+      model: null,
+      release: null,
+      texts: new Map(),
+      reasonings: new Map(),
+      tools: new Map(),
+      planItemId: null,
+      requests: new Map(),
+      interrupting: false,
+      stopTimer: null,
+      ended: false,
+      lastText: '',
+      waiters,
+    };
+    runtime.turn = turn;
+    this.#store.insertTurn({
+      id: turn.id,
+      threadId,
+      status: 'running',
+      model: null,
+      startedAt: now,
+      endedAt: null,
+    });
+    runtime.log.add({
+      kind: 'user',
+      turnId: turn.id,
+      text: input.text,
+      attachments: input.attachments,
+    });
+    runtime.log.emit();
+    turn.release = this.#o.busy.hold(`session:${threadId}`);
+    const record = this.#requireThread(threadId);
+    record.state = 'running';
+    record.pendingRequestId = null;
+    record.updatedAt = now;
+    if (record.titleSource === 'placeholder' && record.title === '') {
+      record.title = clip(firstLine(input.text), 60);
+    }
+    this.#store.saveThread(record);
+    this.#emitThread(threadId, record);
+    void this.#deliver(runtime, turn, input);
+    return turn.id;
+  }
+
+  async #deliver(runtime: Runtime, turn: ActiveTurn, input: TurnInput): Promise<void> {
+    const strings = this.#o.strings();
+    let session: DriverSession;
+    try {
+      session = await this.#ensureSession(runtime);
+    } catch (error) {
+      if (turn.ended) return;
+      this.#o.log.warn('session did not open', {
+        thread: runtime.threadId,
+        error: errorText(error),
+      });
+      this.#addNotice(runtime, turn, 'error', 'openFailed', strings.openFailed(errorText(error)));
+      this.#endTurn(runtime, 'failed', null, errorText(error));
+      return;
+    }
+    if (turn.ended) return;
+    if (turn.interrupting) {
+      this.#addNotice(runtime, turn, 'info', 'interrupted', strings.interrupted);
+      this.#endTurn(runtime, 'interrupted', null, null);
+      return;
+    }
+    try {
+      await session.send(input);
+    } catch (error) {
+      if (turn.ended) return;
+      this.#o.log.warn('send failed', { thread: runtime.threadId, error: errorText(error) });
+      this.#addNotice(runtime, turn, 'error', 'sendFailed', strings.sendFailed(errorText(error)));
+      this.#endTurn(runtime, 'failed', null, errorText(error));
+    }
+  }
+
+  #ensureSession(runtime: Runtime): Promise<DriverSession> {
+    if (runtime.session !== null) return Promise.resolve(runtime.session);
+    if (runtime.opening !== null) return runtime.opening;
+    const generation = ++runtime.generation;
+    const opening = (async () => {
+      const record = this.#requireThread(runtime.threadId);
+      const driver = this.#o.providers.driver(record.providerId);
+      if (driver === undefined) {
+        throw new Error(this.#o.strings().providerUnknown(record.providerId));
+      }
+      const status = this.#o.providers.status(record.providerId);
+      if (status !== undefined && status.state !== 'ready') {
+        throw new Error(
+          this.#o.strings().providerNotReady(status.name, status.reason ?? status.state),
+        );
+      }
+      const extras = await this.#collectExtras(runtime, record);
+      const resume = record.forkOf ?? record.providerSessionId;
+      const session = await driver.open({
+        cwd: record.cwd,
+        env: extras.env,
+        controls: record.controls,
+        resume,
+        fork: record.forkOf !== null,
+        instructions: extras.instructions,
+        toolServers: extras.toolServers,
+        additionalDirectories: extras.additionalDirectories,
+        onEvent: (event) => {
+          if (runtime.generation !== generation && event.type !== 'session') return;
+          this.#onEvent(runtime, event);
+        },
+        onRequest: (request, signal) => this.#onRequest(runtime, request, signal),
+      });
+      if (runtime.generation !== generation || this.#stopping) {
+        void this.#closeSession(session);
+        throw new Error('The session was closed while it opened');
+      }
+      runtime.session = session;
+      this.#o.log.info('session opened', {
+        thread: runtime.threadId,
+        provider: record.providerId,
+        resumed: resume !== null,
+      });
+      return session;
+    })().finally(() => {
+      if (runtime.opening === opening) runtime.opening = null;
+    });
+    runtime.opening = opening;
+    return opening;
+  }
+
+  async #collectExtras(
+    runtime: Runtime,
+    record: ThreadRecord,
+  ): Promise<{
+    instructions: string | null;
+    toolServers: ToolServerRef[];
+    env: Record<string, string>;
+    additionalDirectories: string[];
+  }> {
+    const thread = this.#toThread(record);
+    const parts: SessionContribution[] = [];
+    const extras = this.#extras.get(runtime.threadId);
+    if (extras !== undefined) parts.push(extras);
+    for (const contributor of this.#contributors) {
+      try {
+        const part = await contributor(thread);
+        if (part !== null) parts.push(part);
+      } catch (error) {
+        this.#o.log.warn('session contributor failed', {
+          thread: record.id,
+          error: errorText(error),
+        });
+      }
+    }
+    const instructions = [record.instructions, ...parts.map((part) => part.instructions)]
+      .filter((text): text is string => typeof text === 'string' && text.trim() !== '')
+      .join('\n\n');
+    return {
+      instructions: instructions === '' ? null : instructions,
+      toolServers: parts.flatMap((part) => part.toolServers ?? []),
+      env: Object.assign({}, ...parts.map((part) => part.env ?? {})) as Record<string, string>,
+      additionalDirectories: [
+        ...new Set(parts.flatMap((part) => part.additionalDirectories ?? [])),
+      ],
+    };
+  }
+
+  #onEvent(runtime: Runtime, event: DriverEvent): void {
+    try {
+      this.#handleEvent(runtime, event);
+    } catch (error) {
+      this.#o.log.error('driver event failed', {
+        thread: runtime.threadId,
+        event: event.type,
+        error,
+      });
+    }
+  }
+
+  #handleEvent(runtime: Runtime, event: DriverEvent): void {
+    const turn = runtime.turn !== null && !runtime.turn.ended ? runtime.turn : null;
+    switch (event.type) {
+      case 'session': {
+        const record = this.#store.getThread(runtime.threadId);
+        if (record === undefined) return;
+        if (record.providerSessionId === event.providerSessionId && record.forkOf === null) {
+          return;
+        }
+        record.providerSessionId = event.providerSessionId;
+        record.forkOf = null;
+        this.#store.saveThread(record);
+        return;
+      }
+      case 'turnStarted':
+        if (turn !== null && event.model !== null) turn.model = event.model;
+        return;
+      case 'text': {
+        if (turn === null) return;
+        const itemId = turn.texts.get(event.id);
+        if (itemId === undefined) {
+          const item = runtime.log.add({
+            kind: 'text',
+            turnId: turn.id,
+            text: event.delta,
+            streaming: true,
+          });
+          turn.texts.set(event.id, item.id);
+        } else {
+          runtime.log.append(itemId, event.delta);
+        }
+        return;
+      }
+      case 'textDone': {
+        if (turn === null) return;
+        const itemId = turn.texts.get(event.id);
+        if (itemId === undefined) {
+          const item = runtime.log.add({
+            kind: 'text',
+            turnId: turn.id,
+            text: event.text,
+            streaming: false,
+          });
+          turn.texts.set(event.id, item.id);
+        } else {
+          const item = runtime.log.get(itemId);
+          if (item?.kind === 'text') {
+            runtime.log.replace({ ...item, text: event.text, streaming: false });
+          }
+        }
+        if (event.text.trim() !== '') turn.lastText = event.text;
+        runtime.log.write();
+        return;
+      }
+      case 'reasoning': {
+        if (turn === null) return;
+        const known = turn.reasonings.get(event.id);
+        if (known === undefined) {
+          const item = runtime.log.add({
+            kind: 'reasoning',
+            turnId: turn.id,
+            text: event.delta,
+            streaming: true,
+            durationMs: null,
+          });
+          turn.reasonings.set(event.id, { itemId: item.id, startedAt: this.#now() });
+        } else {
+          runtime.log.append(known.itemId, event.delta);
+        }
+        return;
+      }
+      case 'reasoningDone': {
+        if (turn === null) return;
+        const known = turn.reasonings.get(event.id);
+        if (known === undefined) {
+          if (event.text === null) return;
+          const item = runtime.log.add({
+            kind: 'reasoning',
+            turnId: turn.id,
+            text: event.text,
+            streaming: false,
+            durationMs: null,
+          });
+          turn.reasonings.set(event.id, { itemId: item.id, startedAt: this.#now() });
+        } else {
+          const item = runtime.log.get(known.itemId);
+          if (item?.kind === 'reasoning') {
+            runtime.log.replace({
+              ...item,
+              text: event.text ?? item.text,
+              streaming: false,
+              durationMs: this.#now() - known.startedAt,
+            });
+          }
+        }
+        runtime.log.write();
+        return;
+      }
+      case 'tool': {
+        if (turn === null) return;
+        const parent =
+          event.tool.parentItemId === null
+            ? null
+            : (turn.tools.get(event.tool.parentItemId) ?? null);
+        const tool: ToolCall = { ...event.tool, parentItemId: parent };
+        const itemId = turn.tools.get(event.id);
+        if (itemId === undefined) {
+          const item = runtime.log.add({ kind: 'tool', turnId: turn.id, tool });
+          turn.tools.set(event.id, item.id);
+        } else {
+          const item = runtime.log.get(itemId);
+          if (item?.kind === 'tool') runtime.log.replace({ ...item, tool });
+        }
+        return;
+      }
+      case 'plan': {
+        if (turn === null) return;
+        if (turn.planItemId === null) {
+          const item = runtime.log.add({ kind: 'plan', turnId: turn.id, steps: event.steps });
+          turn.planItemId = item.id;
+        } else {
+          const item = runtime.log.get(turn.planItemId);
+          if (item?.kind === 'plan') runtime.log.replace({ ...item, steps: event.steps });
+        }
+        return;
+      }
+      case 'context': {
+        const record = this.#store.getThread(runtime.threadId);
+        if (record === undefined) return;
+        record.context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
+        this.#store.saveThread(record);
+        this.#emitThread(runtime.threadId, record);
+        return;
+      }
+      case 'control': {
+        const record = this.#store.getThread(runtime.threadId);
+        if (record === undefined || !(event.id in record.controls)) return;
+        if (record.controls[event.id] === event.value) return;
+        record.controls = { ...record.controls, [event.id]: event.value };
+        this.#store.saveThread(record);
+        this.#emitThread(runtime.threadId, record);
+        return;
+      }
+      case 'limits': {
+        const providerId = this.#store.getThread(runtime.threadId)?.providerId;
+        if (providerId === undefined) return;
+        this.#o.limits.record({ ...event.limits, providerId });
+        return;
+      }
+      case 'notice': {
+        runtime.log.add({
+          kind: 'notice',
+          turnId: turn?.id ?? null,
+          notice: {
+            level: event.level,
+            code: event.code,
+            text: event.text,
+            resetsAt: event.resetsAt,
+            action: event.action ?? null,
+          },
+        });
+        if (turn === null) runtime.log.settle();
+        return;
+      }
+      case 'turnEnded': {
+        if (turn === null) return;
+        const status =
+          turn.interrupting && event.status === 'failed' ? 'interrupted' : event.status;
+        if (status === 'interrupted' && !this.#hasInterruptNotice(runtime, turn)) {
+          this.#addNotice(runtime, turn, 'info', 'interrupted', this.#o.strings().interrupted);
+        }
+        this.#endTurn(runtime, status, event.model, event.error);
+        return;
+      }
+      case 'closed': {
+        runtime.session = null;
+        runtime.generation++;
+        if (turn !== null) {
+          const strings = this.#o.strings();
+          if (turn.interrupting) {
+            this.#addNotice(runtime, turn, 'info', 'interrupted', strings.interrupted);
+            this.#endTurn(runtime, 'interrupted', null, null);
+          } else {
+            this.#addNotice(
+              runtime,
+              turn,
+              'error',
+              'processExited',
+              event.error === null
+                ? strings.processExitedClean
+                : strings.processExited(event.error),
+            );
+            this.#endTurn(runtime, 'failed', null, event.error);
+          }
+        }
+        this.#o.log.info('session closed', {
+          thread: runtime.threadId,
+          error: event.error !== null,
+        });
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  #hasInterruptNotice(runtime: Runtime, turn: ActiveTurn): boolean {
+    return this.#store
+      .itemsOfTurn(runtime.threadId, turn.id)
+      .some((item) => item.kind === 'notice' && item.notice.code === 'interrupted');
+  }
+
+  #onRequest(
+    runtime: Runtime,
+    request: PersonRequest,
+    signal: AbortSignal,
+  ): Promise<RequestAnswer> {
+    const turn = runtime.turn;
+    if (turn === null || turn.ended || turn.interrupting || signal.aborted) {
+      return Promise.reject(abortError());
+    }
+    const stored: PersonRequest = {
+      ...request,
+      id: crypto.randomUUID(),
+      state: 'pending',
+      answeredWith: null,
+    };
+    const item = runtime.log.add({ kind: 'request', turnId: turn.id, request: stored });
+    runtime.log.emit();
+    return new Promise<RequestAnswer>((resolve, reject) => {
+      turn.requests.set(stored.id, { itemId: item.id, resolve, reject });
+      this.#syncWaiting(runtime);
+      signal.addEventListener(
+        'abort',
+        () => {
+          const pending = turn.requests.get(stored.id);
+          if (pending === undefined) return;
+          turn.requests.delete(stored.id);
+          this.#markRequest(runtime, pending.itemId, 'cancelled');
+          this.#syncWaiting(runtime);
+          pending.reject(abortError());
+        },
+        { once: true },
+      );
+    });
+  }
+
+  #cancelRequests(runtime: Runtime, turn: ActiveTurn): void {
+    const pending = [...turn.requests.values()];
+    turn.requests.clear();
+    for (const request of pending) {
+      this.#markRequest(runtime, request.itemId, 'cancelled');
+      request.reject(abortError());
+    }
+    if (pending.length > 0) this.#syncWaiting(runtime);
+  }
+
+  #markRequest(runtime: Runtime, itemId: string, state: 'cancelled'): void {
+    const item = runtime.log.get(itemId);
+    if (item?.kind !== 'request' || item.request.state !== 'pending') return;
+    runtime.log.replace({ ...item, request: { ...item.request, state } });
+    runtime.log.emit();
+  }
+
+  /** Keeps `state` and `pendingRequestId` in step with the open requests. */
+  #syncWaiting(runtime: Runtime): void {
+    const turn = runtime.turn;
+    const record = this.#store.getThread(runtime.threadId);
+    if (record === undefined || turn === null || turn.ended) return;
+    const first = turn.requests.keys().next();
+    const pendingId = first.done ? null : first.value;
+    const state = pendingId === null ? 'running' : 'waiting';
+    if (record.state === state && record.pendingRequestId === pendingId) return;
+    record.state = state;
+    record.pendingRequestId = pendingId;
+    record.updatedAt = this.#now();
+    this.#store.saveThread(record);
+    this.#emitThread(runtime.threadId, record);
+  }
+
+  #addNotice(
+    runtime: Runtime,
+    turn: ActiveTurn,
+    level: 'info' | 'warn' | 'error',
+    code: string,
+    text: string,
+  ): void {
+    runtime.log.add({
+      kind: 'notice',
+      turnId: turn.id,
+      notice: { level, code, text, resetsAt: null, action: null },
+    });
+  }
+
+  #endTurn(
+    runtime: Runtime,
+    status: TurnSummary['status'],
+    model: string | null,
+    error: string | null,
+  ): void {
+    const turn = runtime.turn;
+    if (turn === null || turn.ended) return;
+    turn.ended = true;
+    if (turn.stopTimer !== null) this.#timers.clearTimeout(turn.stopTimer);
+    this.#cancelRequests(runtime, turn);
+    const now = this.#now();
+    for (const itemId of [
+      ...turn.texts.values(),
+      ...[...turn.reasonings.values()].map((r) => r.itemId),
+    ]) {
+      const item = runtime.log.get(itemId);
+      if ((item?.kind === 'text' || item?.kind === 'reasoning') && item.streaming) {
+        runtime.log.replace({ ...item, streaming: false });
+      }
+    }
+    for (const itemId of turn.tools.values()) {
+      const item = runtime.log.get(itemId);
+      if (item?.kind === 'tool' && item.tool.status === 'running') {
+        runtime.log.replace({
+          ...item,
+          tool: { ...item.tool, status: status === 'completed' ? 'done' : 'failed', endedAt: now },
+        });
+      }
+    }
+    const turnModel = model ?? turn.model;
+    const toolItems = [...turn.tools.values()]
+      .map((id) => runtime.log.get(id))
+      .filter((item): item is Item => item !== undefined);
+    const summary = summarize(toolItems, status, turn.startedAt, now, turnModel, error);
+    runtime.log.add({ kind: 'turnEnd', turnId: turn.id, summary });
+    runtime.log.settle();
+    this.#store.endTurn(turn.id, status, turnModel, now);
+    turn.release?.();
+    turn.release = null;
+    runtime.turn = null;
+
+    const record = this.#store.getThread(runtime.threadId);
+    if (record !== undefined) {
+      record.state = status === 'failed' ? 'failed' : 'idle';
+      record.pendingRequestId = null;
+      record.unread = true;
+      if (turn.lastText !== '') record.preview = clip(turn.lastText, PREVIEW_LENGTH);
+      record.updatedAt = now;
+      this.#store.saveThread(record);
+      this.#emitThread(runtime.threadId, record);
+    }
+    const outcome: TurnOutcome = {
+      threadId: runtime.threadId,
+      turnId: turn.id,
+      status,
+      text: turn.lastText,
+      error,
+    };
+    for (const waiter of turn.waiters) waiter(outcome);
+    this.#emit({ type: 'turnEnded', outcome });
+    if (this.#stopping || record === undefined) return;
+
+    if (runtime.restartAfterTurn) {
+      runtime.restartAfterTurn = false;
+      this.#restartSession(runtime.threadId);
+    }
+    if (record.titleSource === 'placeholder') void this.#generateTitle(record.id);
+    if (status === 'completed' && this.#drainQueue(runtime)) return;
+    this.#scheduleIdle(runtime);
+  }
+
+  /** Starts the next queued message. Returns true when one started. */
+  #drainQueue(runtime: Runtime): boolean {
+    const next = this.#store.listQueue(runtime.threadId)[0];
+    if (next === undefined) return false;
+    this.#store.removeQueued(runtime.threadId, next.id);
+    this.#startTurn(runtime, runtime.threadId, next, this.#takeQueuedWaiters(next.id));
+    return true;
+  }
+
+  #takeQueuedWaiters(queuedId: string): ((outcome: TurnOutcome) => void)[] {
+    const waiters = this.#queuedWaiters.get(queuedId) ?? [];
+    this.#queuedWaiters.delete(queuedId);
+    return waiters;
+  }
+
+  #resolveQueuedIntoTurn(queuedId: string, turn: ActiveTurn | null): void {
+    const waiters = this.#takeQueuedWaiters(queuedId);
+    if (turn !== null) turn.waiters.push(...waiters);
+  }
+
+  /** A queued message that will never run. */
+  #resolveQueued(queuedId: string, threadId: string | null): void {
+    for (const waiter of this.#takeQueuedWaiters(queuedId)) {
+      waiter({
+        threadId: threadId ?? '',
+        turnId: null,
+        status: 'cancelled',
+        text: '',
+        error: null,
+      });
+    }
+  }
+
+  async #generateTitle(threadId: string): Promise<void> {
+    const first = this.#store.firstUserText(threadId);
+    if (first === null || first.trim() === '') return;
+    const record = this.#store.getThread(threadId);
+    if (record === undefined) return;
+    try {
+      const result = await this.#o.writer.generate({
+        purpose: 'threadTitle',
+        input: first,
+        cwd: record.cwd,
+      });
+      const latest = this.#store.getThread(threadId);
+      if (latest === undefined || latest.titleSource !== 'placeholder') return;
+      latest.title = result.title === '' ? latest.title : result.title;
+      latest.titleSource = 'generated';
+      this.#store.saveThread(latest);
+      this.#emitThread(threadId, latest);
+    } catch (error) {
+      this.#o.log.warn('title not generated', { thread: threadId, error: errorText(error) });
+    }
+  }
+
+  async #applyControls(
+    record: ThreadRecord,
+    next: Readonly<Record<string, string>>,
+  ): Promise<void> {
+    const runtime = this.#runtimes.get(record.id);
+    const session = runtime?.session;
+    if (runtime === undefined || session === null || session === undefined) return;
+    for (const [id, value] of Object.entries(next)) {
+      if (record.controls[id] === value) continue;
+      let result: 'applied' | 'nextTurn' | 'restartNeeded';
+      try {
+        result = await session.setControl(id, value);
+      } catch (error) {
+        this.#o.log.warn('control change needs a restart', {
+          thread: record.id,
+          control: id,
+          error: errorText(error),
+        });
+        result = 'restartNeeded';
+      }
+      if (result === 'restartNeeded') this.#restartSession(record.id);
+    }
+  }
+
+  /** Closes the tool's process now, or after the running turn; the next send resumes. */
+  #restartSession(threadId: string): void {
+    const runtime = this.#runtimes.get(threadId);
+    if (runtime === undefined) return;
+    if (runtime.turn !== null) {
+      runtime.restartAfterTurn = true;
+      return;
+    }
+    const session = runtime.session;
+    runtime.session = null;
+    runtime.generation++;
+    if (session !== null) void this.#closeSession(session);
+  }
+
+  #scheduleIdle(runtime: Runtime): void {
+    this.#clearIdle(runtime);
+    const minutes = this.#o.setting('sessions.idleCloseMinutes');
+    if (minutes <= 0) return;
+    runtime.idleTimer = this.#timers.setTimeout(() => {
+      runtime.idleTimer = null;
+      if (runtime.turn !== null || runtime.opening !== null) return;
+      const session = runtime.session;
+      runtime.session = null;
+      runtime.generation++;
+      runtime.log.settle();
+      if (this.#runtimes.get(runtime.threadId) === runtime) {
+        this.#runtimes.delete(runtime.threadId);
+      }
+      if (session !== null) {
+        this.#o.log.info('idle session closed', { thread: runtime.threadId });
+        void this.#closeSession(session);
+      }
+    }, minutes * 60_000);
+  }
+
+  #clearIdle(runtime: Runtime): void {
+    if (runtime.idleTimer !== null) {
+      this.#timers.clearTimeout(runtime.idleTimer);
+      runtime.idleTimer = null;
+    }
+  }
+
+  async #closeSession(session: DriverSession): Promise<void> {
+    try {
+      await session.close();
+    } catch (error) {
+      this.#o.log.warn('session close failed', { error: errorText(error) });
+    }
+  }
+
+  async #resolveControls(
+    providerId: ProviderId,
+    requested: Readonly<Record<string, string>>,
+    options: { remembered: Readonly<Record<string, string>>; strict: boolean },
+  ): Promise<{ values: Record<string, string>; list: readonly SessionControl[] }> {
+    let list: readonly SessionControl[];
+    try {
+      list = await this.#o.providers.controls(providerId, { ...options.remembered, ...requested });
+    } catch (error) {
+      this.#o.log.warn('controls unavailable; keeping the values given', {
+        provider: providerId,
+        error: errorText(error),
+      });
+      return { values: { ...requested }, list: [] };
+    }
+    const values: Record<string, string> = {};
+    for (const control of list) {
+      const asked = requested[control.id];
+      const usable = (value: string | undefined): value is string =>
+        value !== undefined &&
+        control.options.some((option) => option.id === value && option.unavailable === null);
+      if (asked !== undefined && !usable(asked)) {
+        if (options.strict) {
+          throw new RpcError(
+            'invalid_params',
+            this.#o.strings().invalidControl(control.label, asked),
+          );
+        }
+      }
+      const remembered = options.remembered[control.id];
+      values[control.id] = usable(asked)
+        ? asked
+        : usable(remembered) && !isUnrestricted(control, remembered)
+          ? remembered
+          : control.value;
+    }
+    return { values, list };
+  }
+
+  /** The values a person used last with a provider; unrestricted access is never carried over. */
+  #remember(
+    providerId: ProviderId,
+    values: Readonly<Record<string, string>>,
+    list: readonly SessionControl[],
+  ): void {
+    const kept: Record<string, string> = {};
+    for (const [id, value] of Object.entries(values)) {
+      const control = list.find((c) => c.id === id);
+      if (control !== undefined && isUnrestricted(control, value)) continue;
+      kept[id] = value;
+    }
+    this.#store.setProviderDefaults(providerId, kept);
+  }
+
+  #runtime(threadId: string): Runtime {
+    let runtime = this.#runtimes.get(threadId);
+    if (runtime === undefined) {
+      runtime = {
+        threadId,
+        log: this.#makeLog(threadId),
+        session: null,
+        opening: null,
+        generation: 0,
+        turn: null,
+        idleTimer: null,
+        restartAfterTurn: false,
+      };
+      this.#runtimes.set(threadId, runtime);
+    }
+    return runtime;
+  }
+
+  #makeLog(threadId: string): ItemLog {
+    return new ItemLog({
+      store: this.#store,
+      threadId,
+      outputDir: join(this.#o.outputsDir, threadId),
+      publish: (ops) => this.#emit({ type: 'itemsChanged', threadId, ops }),
+      timers: this.#timers,
+      now: this.#now,
+    });
+  }
+
+  #requireThread(id: string): ThreadRecord {
+    const record = this.#store.getThread(id);
+    if (record === undefined) {
+      throw new RpcError('sessions.not_found', this.#o.strings().threadMissing);
+    }
+    return record;
+  }
+
+  #requireProvider(id: ProviderId): void {
+    if (!this.#o.providers.has(id)) {
+      throw new RpcError('sessions.unknown_provider', this.#o.strings().providerUnknown(id));
+    }
+  }
+
+  #toThread(record: ThreadRecord): Thread {
+    return {
+      id: record.id,
+      scope: record.scope,
+      title: record.title,
+      titleSource: record.titleSource,
+      providerId: record.providerId,
+      controls: record.controls,
+      cwd: record.cwd,
+      state: record.state,
+      pendingRequestId: record.pendingRequestId,
+      unread: record.unread,
+      preview: record.preview,
+      queued: this.#store.listQueue(record.id),
+      context: record.context,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      archivedAt: record.archivedAt,
+    };
+  }
+
+  #emitThread(threadId: string, record?: ThreadRecord): void {
+    const current = record ?? this.#store.getThread(threadId);
+    if (current === undefined) return;
+    this.#emit({ type: 'threadChanged', thread: this.#toThread(current) });
+  }
+
+  #emit(event: SessionsEvent): void {
+    try {
+      this.#o.publish(event);
+    } catch (error) {
+      this.#o.log.error('publish failed', { event: event.type, error });
+    }
+    const threadId =
+      event.type === 'threadChanged'
+        ? event.thread.id
+        : event.type === 'threadRemoved' || event.type === 'itemsChanged'
+          ? event.threadId
+          : event.type === 'turnEnded'
+            ? event.outcome.threadId
+            : undefined;
+    for (const listener of [...this.#listeners]) {
+      if (listener.threadId !== undefined && listener.threadId !== threadId) continue;
+      try {
+        listener.fn(event);
+      } catch (error) {
+        this.#o.log.error('sessions listener failed', { event: event.type, error });
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+
+function isUnrestricted(control: SessionControl, value: string): boolean {
+  return control.options.some((option) => option.id === value && option.risk === 'unrestricted');
+}
+
+/** The turn's closing summary; edits count only when they finished. */
+export function summarize(
+  items: readonly Item[],
+  status: TurnSummary['status'],
+  startedAt: number,
+  endedAt: number,
+  model: string | null,
+  error: string | null = null,
+): TurnSummary {
+  const files = new Set<string>();
+  let added = 0;
+  let removed = 0;
+  for (const item of items) {
+    if (item.kind !== 'tool' || item.tool.status !== 'done') continue;
+    const detail = item.tool.detail;
+    if (detail?.type !== 'edit') continue;
+    files.add(detail.path);
+    added += detail.added;
+    removed += detail.removed;
+  }
+  return {
+    status,
+    durationMs: Math.max(0, endedAt - startedAt),
+    model,
+    filesChanged: files.size,
+    added,
+    removed,
+    error,
+  };
+}
+
+/**
+ * What the thread keeps of an answer. Nothing typed into a secret question
+ * is kept: the request only shows as answered.
+ */
+function describeAnswer(request: PersonRequest, answer: RequestAnswer): string | null {
+  if (answer.choiceId !== null) return answer.choiceId;
+  const picked: string[] = [];
+  for (const question of request.questions) {
+    if (question.secret === true) continue;
+    for (const pick of answer.picks[question.id] ?? []) {
+      picked.push(question.options.find((option) => option.id === pick)?.label ?? pick);
+    }
+    const typed = answer.texts?.[question.id]?.trim();
+    if (typed !== undefined && typed !== '') picked.push(typed);
+  }
+  const secret = request.questions.some((question) => question.secret === true);
+  if (!secret && answer.text !== null && answer.text.trim() !== '') picked.push(answer.text.trim());
+  return picked.length === 0 ? null : clip(picked.join(', '), 500);
+}
+
+function forkedItem(item: Item): Item {
+  const copy = { ...item, id: crypto.randomUUID() } as Item;
+  if (copy.kind === 'request' && copy.request.state === 'pending') {
+    return { ...copy, request: { ...copy.request, state: 'cancelled' } };
+  }
+  if ((copy.kind === 'text' || copy.kind === 'reasoning') && copy.streaming) {
+    return { ...copy, streaming: false };
+  }
+  return copy;
+}

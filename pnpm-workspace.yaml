@@ -1,3 +1,9 @@
 allowBuilds:
   electron: true
   electron-winstaller: false
+# The agent SDK's bundled per-platform executables are never used: the app
+# drives the person's installed tool. Keep them out of the install.
+ignoredOptionalDependencies:
+  - "@anthropic-ai/claude-agent-sdk-*"
+minimumReleaseAgeExclude:
+  - "@anthropic-ai/claude-agent-sdk@0.3.337"

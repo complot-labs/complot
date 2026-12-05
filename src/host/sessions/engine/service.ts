@@ -1,0 +1,110 @@
+import type {
+  Attachment,
+  GenerateRequest,
+  GenerateResult,
+  ItemOp,
+  ProviderId,
+  ProviderLimits,
+  ProviderStatus,
+  SessionControl,
+  SessionsDomain,
+  Thread,
+  TurnSummary,
+} from '../../../shared/sessions';
+import type { ToolServerRef } from '../driver';
+
+type Methods = SessionsDomain['methods'];
+type Params<M extends keyof Methods> = Methods[M]['params'];
+type Result<M extends keyof Methods> = Methods[M]['result'];
+
+/**
+ * What a session gets from the domain that owns its thread, every time the
+ * tool's process starts (a thread's first message, and again after an idle
+ * close or a restart). Nothing here is stored: tool servers carry live
+ * addresses and headers.
+ */
+export interface SessionContribution {
+  /** Appended after the thread's own instructions. */
+  readonly instructions?: string | null;
+  readonly toolServers?: readonly ToolServerRef[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly additionalDirectories?: readonly string[];
+}
+
+/** Return `null` for threads that are not yours (look at `thread.scope`). */
+export type SessionContributor = (
+  thread: Thread,
+) => SessionContribution | null | Promise<SessionContribution | null>;
+
+export type CreateThreadInput = Params<'createThread'> & {
+  /**
+   * Extra session parts for this thread while the host runs. They are not
+   * stored; for anything that must survive a host restart, register a
+   * contributor instead.
+   */
+  readonly extras?: SessionContribution | null;
+};
+
+/** How a turn started with `sendAndWait` ended. */
+export interface TurnOutcome {
+  readonly threadId: string;
+  /** `null` when the message never started a turn (removed from the queue, thread removed). */
+  readonly turnId: string | null;
+  readonly status: TurnSummary['status'] | 'cancelled';
+  /** The last text block of the answer; empty when there was none. */
+  readonly text: string;
+  readonly error: string | null;
+}
+
+/** Events of the engine, the same ones the renderer receives. */
+export type SessionsEvent =
+  | { readonly type: 'threadChanged'; readonly thread: Thread }
+  | { readonly type: 'threadRemoved'; readonly threadId: string }
+  | { readonly type: 'itemsChanged'; readonly threadId: string; readonly ops: readonly ItemOp[] }
+  | { readonly type: 'turnEnded'; readonly outcome: TurnOutcome }
+  | { readonly type: 'providersChanged'; readonly providers: readonly ProviderStatus[] }
+  | { readonly type: 'limitsChanged'; readonly limits: readonly ProviderLimits[] };
+
+/**
+ * The session engine as other host domains use it (`ctx.service('sessions')`).
+ * Every RPC method is here with the same parameters, plus the hooks agents,
+ * schedules and git need.
+ */
+export interface SessionsService {
+  providers(): Promise<readonly ProviderStatus[]>;
+  refreshProviders(): Promise<readonly ProviderStatus[]>;
+  controls(params: Params<'controls'>): Promise<readonly SessionControl[]>;
+
+  threads(params: Params<'threads'>): readonly Thread[];
+  thread(params: Params<'thread'>): Thread | null;
+  createThread(params: CreateThreadInput): Promise<Thread>;
+  updateThread(params: Params<'updateThread'>): Promise<Thread>;
+  removeThread(params: Params<'removeThread'>): Promise<void>;
+  forkThread(params: Params<'forkThread'>): Promise<Thread>;
+  items(params: Params<'items'>): Result<'items'>;
+
+  send(params: Params<'send'>): Promise<Result<'send'>>;
+  /**
+   * Sends and resolves when the turn that message ran in has ended (it may
+   * wait in the queue first). For agents and schedules that need the answer.
+   */
+  sendAndWait(params: {
+    readonly threadId: string;
+    readonly text: string;
+    readonly attachments?: readonly Attachment[];
+  }): Promise<TurnOutcome>;
+  sendQueued(params: Params<'sendQueued'>): Promise<Result<'sendQueued'>>;
+  interrupt(params: Params<'interrupt'>): Promise<void>;
+  answer(params: Params<'answer'>): void;
+  editQueued(params: Params<'editQueued'>): void;
+
+  limits(): readonly ProviderLimits[];
+  generate(request: GenerateRequest): Promise<GenerateResult>;
+
+  /** Adds session parts to the threads a domain owns. Returns the remover. */
+  addContributor(contributor: SessionContributor): () => void;
+  /** Every engine event; pass `threadId` to hear one thread only. Returns the remover. */
+  subscribe(listener: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void;
+  /** Whether a provider is registered and ready. */
+  isReady(providerId: ProviderId): boolean;
+}
