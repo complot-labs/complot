@@ -97,10 +97,27 @@ type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId
 
 const STOP_TIMEOUT_MS = 5_000;
 const CLOSE_TIMEOUT_MS = 2_000;
+/** The whole engine stop: the app process gives the host 3 s, other domains included. */
+const ENGINE_STOP_MS = 2_500;
 const PREVIEW_LENGTH = 160;
 
 function abortError(): Error {
   return new DOMException('The turn was interrupted', 'AbortError');
+}
+
+/** Waits for `work`, at most `ms`; the timer is cleared either way. */
+async function atMost(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      work.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -119,7 +136,11 @@ export class SessionEngine {
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
+  /** Set when `stop` begins: nothing new starts afterwards. */
   #stopping = false;
+  /** Set once `stop` has ended the turns: no event leaves the engine afterwards. */
+  #silent = false;
+  #stopped: Promise<void> | null = null;
 
   constructor(options: EngineOptions) {
     this.#o = options;
@@ -176,9 +197,24 @@ export class SessionEngine {
     return count;
   }
 
-  /** Ends running turns, closes every tool process. Bounded in time. */
-  async stop(): Promise<void> {
+  /** The background work of a running engine: the first probe, then the limits. */
+  start(): void {
+    void this.refreshProviders();
+  }
+
+  /**
+   * Ends running turns, closes every tool process and disposes the drivers,
+   * at once and bounded in time. Idempotent. Afterwards the engine starts
+   * nothing (no probe, no limits read, no session, no timer) and emits nothing.
+   */
+  stop(): Promise<void> {
+    this.#stopped ??= this.#stop();
+    return this.#stopped;
+  }
+
+  async #stop(): Promise<void> {
     this.#stopping = true;
+    this.#o.limits.stop();
     const strings = this.#o.strings();
     const closing: Promise<void>[] = [];
     for (const runtime of this.#runtimes.values()) {
@@ -193,12 +229,15 @@ export class SessionEngine {
       runtime.generation++;
       if (session !== null) closing.push(this.#closeSession(session));
     }
-    await Promise.race([
-      Promise.all(closing),
-      new Promise((resolve) => setTimeout(resolve, CLOSE_TIMEOUT_MS).unref?.()),
-    ]);
+    // Callers waiting on a queued message hear that it will not run in this host.
+    for (const queuedId of [...this.#queuedWaiters.keys()]) this.#resolveQueued(queuedId, null);
+    this.#silent = true;
+    // Sessions close while the drivers stop what they started; both are bounded.
+    await atMost(
+      Promise.all([atMost(Promise.all(closing), CLOSE_TIMEOUT_MS), this.#o.providers.dispose()]),
+      ENGINE_STOP_MS,
+    );
     this.#runtimes.clear();
-    await this.#o.providers.dispose();
   }
 
   // ------------------------------------------------------------ providers
@@ -208,12 +247,14 @@ export class SessionEngine {
   }
 
   refreshProviders(): Promise<readonly ProviderStatus[]> {
+    if (this.#stopping) return Promise.resolve(this.#o.providers.statuses());
     const probing = this.#o.providers.probe();
-    void probing.then(() => this.#o.limits.refresh());
+    void probing.then(() => (this.#stopping ? undefined : this.#o.limits.refresh()));
     return probing;
   }
 
   windowFocused(): void {
+    if (this.#stopping) return;
     this.#o.providers.refreshIfOlder(FOCUS_REFRESH_MS);
     this.#o.limits.refreshIfOlder(FOCUS_REFRESH_MS);
   }
@@ -418,6 +459,7 @@ export class SessionEngine {
   }
 
   async sendQueued(params: Params<'sendQueued'>): Promise<Result<'sendQueued'>> {
+    this.#requireRunning();
     const record = this.#requireThread(params.threadId);
     const queued = this.#store.listQueue(record.id).find((q) => q.id === params.queuedId);
     if (queued === undefined) {
@@ -537,7 +579,8 @@ export class SessionEngine {
     return this.#o.limits.snapshot();
   }
 
-  generate(request: GenerateRequest): Promise<GenerateResult> {
+  async generate(request: GenerateRequest): Promise<GenerateResult> {
+    this.#requireRunning();
     return this.#o.writer.generate(request);
   }
 
@@ -549,7 +592,7 @@ export class SessionEngine {
   /** Asks the person inside a thread's running turn (a tool server's approval). */
   ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer> {
     const runtime = this.#runtimes.get(threadId);
-    if (runtime === undefined) return Promise.reject(abortError());
+    if (runtime === undefined || this.#stopping) return Promise.reject(abortError());
     return this.#onRequest(runtime, request, signal);
   }
 
@@ -570,6 +613,7 @@ export class SessionEngine {
     params: Params<'send'>,
     waiter: ((outcome: TurnOutcome) => void) | null,
   ): Promise<Result<'send'>> {
+    this.#requireRunning();
     const record = this.#requireThread(params.threadId);
     const runtime = this.#runtime(record.id);
     const input: TurnInput = { text: params.text, attachments: params.attachments };
@@ -724,6 +768,9 @@ export class SessionEngine {
         );
       }
       const extras = await this.#collectExtras(runtime, record);
+      if (runtime.generation !== generation || this.#stopping) {
+        throw new Error('The session was closed while it opened');
+      }
       const resume = record.forkOf ?? record.providerSessionId;
       const session = await driver.open({
         cwd: record.cwd,
@@ -1217,6 +1264,7 @@ export class SessionEngine {
         input: first,
         cwd: record.cwd,
       });
+      if (this.#stopping) return;
       const latest = this.#store.getThread(threadId);
       if (latest === undefined || latest.titleSource !== 'placeholder') return;
       latest.title = result.title === '' ? latest.title : result.title;
@@ -1224,6 +1272,7 @@ export class SessionEngine {
       this.#store.saveThread(latest);
       this.#emitThread(threadId, latest);
     } catch (error) {
+      if (this.#stopping) return;
       this.#o.log.warn('title not generated', { thread: threadId, error: errorText(error) });
     }
   }
@@ -1393,6 +1442,11 @@ export class SessionEngine {
     return record;
   }
 
+  /** Refuses new work once the engine is stopping. */
+  #requireRunning(): void {
+    if (this.#stopping) throw new RpcError('sessions.stopped', this.#o.strings().stopped);
+  }
+
   #requireProvider(id: ProviderId): void {
     if (!this.#o.providers.has(id)) {
       throw new RpcError('sessions.unknown_provider', this.#o.strings().providerUnknown(id));
@@ -1427,6 +1481,7 @@ export class SessionEngine {
   }
 
   #emit(event: SessionsEvent): void {
+    if (this.#silent) return;
     try {
       this.#o.publish(event);
     } catch (error) {

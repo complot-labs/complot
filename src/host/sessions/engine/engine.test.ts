@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Item, ItemOp, ToolCall } from '../../../shared/sessions';
+import type { Item, ItemOp, PersonRequest, ToolCall } from '../../../shared/sessions';
+import { sessionStrings } from '../strings';
 import type { SessionsEvent } from './service';
 import {
   type Harness,
@@ -832,5 +833,175 @@ describe('session engine: answers and notices from tools', () => {
     expect(items(harness, thread.id).find((i) => i.kind === 'notice')).toMatchObject({
       notice: { level: 'error', text, action: { label: 'Set up', command: 'tool sandbox setup' } },
     });
+  });
+});
+
+/** A driver whose probes can be held open, and which counts what it is asked. */
+class CountingDriver extends ManualDriver {
+  probes = 0;
+  limitReads = 0;
+  hold: Promise<void> | null = null;
+  /** Sessions whose close never ends, and a dispose that never ends. */
+  hang = false;
+
+  override async probe() {
+    this.probes++;
+    if (this.hold !== null) await this.hold;
+    return super.probe();
+  }
+
+  async limits() {
+    this.limitReads++;
+    return null;
+  }
+
+  override async open(options: Parameters<ManualDriver['open']>[0]) {
+    const session = await super.open(options);
+    if (this.hang) session.close = () => new Promise(() => undefined);
+    return session;
+  }
+
+  override dispose(): Promise<void> {
+    return this.hang ? new Promise(() => undefined) : super.dispose();
+  }
+}
+
+const personRequest = (): PersonRequest => ({
+  id: 'server-request',
+  type: 'approval',
+  title: 'Open the page?',
+  detail: null,
+  questions: [],
+  choices: [
+    { id: 'allow', label: 'Allow', role: 'allow' },
+    { id: 'deny', label: 'Deny', role: 'deny' },
+  ],
+  state: 'pending',
+  answeredWith: null,
+});
+
+describe('session engine: after stop', () => {
+  it('a probe that ends after stop reports nothing and reads no limits', async () => {
+    const driver = new CountingDriver();
+    const { harness, engine } = await setup({ driver });
+    let release = () => undefined as void;
+    driver.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const probing = engine.refreshProviders();
+    await engine.stop();
+    const seen = harness.events.length;
+    release();
+    await probing.catch(() => undefined);
+    await settle();
+    expect(harness.events.slice(seen)).toEqual([]);
+    expect(driver.limitReads).toBe(0);
+  });
+
+  it('starts nothing after stop: no probe, no limits read, no session, no event', async () => {
+    const driver = new CountingDriver();
+    const { harness, engine } = await setup({ driver });
+    const thread = await engine.createThread(threadParams());
+    await engine.stop();
+    const seen = harness.events.length;
+    const probes = driver.probes;
+    await engine.refreshProviders();
+    engine.windowFocused();
+    await expect(
+      engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' }),
+    ).rejects.toThrow(sessionStrings.en.stopped);
+    await expect(engine.sendAndWait({ threadId: thread.id, text: 'hi' })).rejects.toThrow(
+      sessionStrings.en.stopped,
+    );
+    await settle();
+    expect(driver.probes).toBe(probes);
+    expect(driver.limitReads).toBe(0);
+    expect(driver.sessions).toHaveLength(0);
+    expect(harness.events.slice(seen)).toEqual([]);
+  });
+
+  it('ends within its bound even when a session and a tool never finish closing', {
+    timeout: 15_000,
+  }, async () => {
+    const driver = new CountingDriver();
+    driver.hang = true;
+    const { engine } = await setup({ driver });
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const started = performance.now();
+    await engine.stop();
+    // The app process gives the host 3 s to stop, other domains included.
+    expect(performance.now() - started).toBeLessThan(2_800);
+  });
+
+  it('a pending ask rejects on thread removal, on its own signal and on stop', async () => {
+    const { driver, engine } = await setup();
+    const removed = await engine.createThread(threadParams());
+    const kept = await engine.createThread(threadParams());
+    for (const thread of [removed, kept]) {
+      await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    }
+    await settle();
+    expect(driver.sessions).toHaveLength(2);
+    const aborted = { name: 'AbortError' };
+
+    const onRemoval = engine.ask(removed.id, personRequest(), new AbortController().signal);
+    const removal = expect(onRemoval).rejects.toMatchObject(aborted);
+    await engine.removeThread({ id: removed.id });
+    await removal;
+
+    const controller = new AbortController();
+    const bySignal = engine.ask(kept.id, personRequest(), controller.signal);
+    const withdrawn = expect(bySignal).rejects.toMatchObject(aborted);
+    controller.abort();
+    await withdrawn;
+    expect(engine.thread({ id: kept.id })?.state).toBe('running');
+
+    const onStop = engine.ask(kept.id, personRequest(), new AbortController().signal);
+    const stopping = expect(onStop).rejects.toMatchObject(aborted);
+    await engine.stop();
+    await stopping;
+    await expect(
+      engine.ask(kept.id, personRequest(), new AbortController().signal),
+    ).rejects.toMatchObject(aborted);
+  });
+});
+
+describe('session engine: races and restarts', () => {
+  it('starts exactly one turn when two sends race on an idle thread', async () => {
+    const { driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    const sent = await Promise.all(
+      ['one', 'two'].map((text) =>
+        engine.send({ threadId: thread.id, text, attachments: [], whenBusy: 'auto' }),
+      ),
+    );
+    await settle();
+    expect(sent.filter((result) => result.turnId !== null)).toHaveLength(1);
+    expect(driver.sessions).toHaveLength(1);
+    expect(driver.last.sent.map((input) => input.text)).toEqual(['one']);
+    expect(engine.thread({ id: thread.id })?.queued.map((queued) => queued.text)).toEqual(['two']);
+  });
+
+  it('keeps queued messages when a crashed host left the turn running', async () => {
+    const driver = new ManualDriver();
+    const first = await makeHarness({ drivers: [driver] });
+    const thread = await first.engine.createThread(threadParams());
+    for (const text of ['hi', 'later']) {
+      await first.engine.send({ threadId: thread.id, text, attachments: [], whenBusy: 'auto' });
+    }
+    await settle();
+
+    const second = await makeHarness({ drivers: [new ManualDriver()], dir: first.dir });
+    cleanup.push(async () => {
+      first.db.close();
+      await second.dispose();
+    });
+    expect(second.engine.thread({ id: thread.id })).toMatchObject({
+      state: 'idle',
+      queued: [{ text: 'later' }],
+    });
+    expect(items(second, thread.id).at(-2)).toMatchObject({ notice: { code: 'interrupted' } });
   });
 });

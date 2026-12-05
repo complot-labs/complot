@@ -21,6 +21,7 @@ export class LimitsBook {
   readonly #latest = new Map<ProviderId, ProviderLimits>();
   #refreshing: Promise<void> | null = null;
   #refreshedAt = 0;
+  #stopped = false;
 
   constructor(options: {
     store: SessionStore;
@@ -39,9 +40,14 @@ export class LimitsBook {
     for (const limits of this.#store.allLimits()) this.#latest.set(limits.providerId, limits);
   }
 
+  /** The engine stopped: nothing is read, stored or reported afterwards. */
+  stop(): void {
+    this.#stopped = true;
+  }
+
   /** A snapshot a tool reported (complete for that tool: it replaces the last one). */
   record(limits: ProviderLimits): void {
-    if (!this.#providers.has(limits.providerId)) return;
+    if (this.#stopped || !this.#providers.has(limits.providerId)) return;
     const stamped: ProviderLimits = { ...limits, updatedAt: limits.updatedAt ?? this.#now() };
     this.#latest.set(limits.providerId, stamped);
     try {
@@ -85,6 +91,7 @@ export class LimitsBook {
 
   /** Asks every ready driver that can report outside a session. */
   refresh(): Promise<void> {
+    if (this.#stopped) return Promise.resolve();
     if (this.#refreshing !== null) return this.#refreshing;
     this.#refreshing = (async () => {
       const ids = this.#providers
@@ -97,7 +104,7 @@ export class LimitsBook {
           if (driver?.limits === undefined) return;
           try {
             const limits = await withTimeout(driver.limits(), LIMITS_TIMEOUT_MS);
-            if (limits === null) return;
+            if (limits === null || this.#stopped) return;
             const stamped = {
               ...limits,
               providerId: id,
@@ -107,12 +114,13 @@ export class LimitsBook {
             this.#store.setLimits(stamped);
             changed = true;
           } catch (error) {
+            if (this.#stopped) return;
             this.#log.warn('limits refresh failed', { provider: id, error: errorText(error) });
           }
         }),
       );
       this.#refreshedAt = this.#now();
-      if (changed) this.#onChange(this.snapshot());
+      if (changed && !this.#stopped) this.#onChange(this.snapshot());
     })().finally(() => {
       this.#refreshing = null;
     });
@@ -120,6 +128,7 @@ export class LimitsBook {
   }
 
   refreshIfOlder(maxAgeMs: number): void {
+    if (this.#stopped) return;
     if (this.#refreshing !== null || this.#now() - this.#refreshedAt < maxAgeMs) return;
     void this.refresh();
   }
