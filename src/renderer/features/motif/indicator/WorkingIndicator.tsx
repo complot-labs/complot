@@ -45,6 +45,10 @@ export function WorkingIndicator({
     if (element === null) return;
     const dots = Array.from(element.children) as HTMLElement[];
     const frames = framesOf(pattern);
+    // Start from the rest frame whatever the last loop left on the dots.
+    dots.forEach((dot, index) => {
+      dot.style.opacity = String(levelAt(pattern, index, 0));
+    });
     let shown = 0;
     const show = (frame: number): void => {
       const next = frame % frames;
@@ -54,12 +58,7 @@ export function WorkingIndicator({
       });
       shown = next;
     };
-    const stop = stepper.add(element, show);
-    return () => {
-      stop();
-      // Back to the rest frame, which is also what the next render draws.
-      show(0);
-    };
+    return stepper.add(element, show);
   }, [pattern]);
 
   const naming =
