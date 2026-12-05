@@ -9,7 +9,7 @@
  * typed into the connect dialog is made up. Nothing here reaches the network.
  *
  *   node scripts/ship-run.ts [--theme dark|light] [--out <dir>] [--no-build]
- *                            [--only main,default,failures,hands,perf] [--keep]
+ *                            [--only main,default,failures,hands,perf,real] [--keep]
  */
 import './lib/ts-hooks.ts';
 import { execFileSync } from 'node:child_process';
@@ -38,7 +38,7 @@ const { values } = parseArgs({
   options: {
     theme: { type: 'string', default: 'dark' },
     out: { type: 'string', default: 'D:/Complot/research/shots/ship' },
-    only: { type: 'string', default: 'main,default,failures,hands,perf' },
+    only: { type: 'string', default: 'main,default,failures,hands,perf,real' },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
   },
@@ -201,7 +201,9 @@ async function launch(options: {
   }
   env.COMPLOT_DATA_DIR = options.dataDir;
   env.COMPLOT_DEMO_DRIVER = '1';
-  env.COMPLOT_TEST_SETTINGS = JSON.stringify(options.settings);
+  // Desktop notifications are kept for the run to read, not shown; the welcome would cover the app.
+  env.COMPLOT_TEST_NOTIFY = 'record';
+  env.COMPLOT_TEST_SETTINGS = JSON.stringify({ 'onboarding.done': true, ...options.settings });
   Object.assign(env, options.env);
   for (let attempt = 1; ; attempt++) {
     const running = await _electron.launch({ args: [ROOT], cwd: ROOT, env, timeout: 60_000 });
@@ -984,6 +986,107 @@ async function perf(): Promise<void> {
   await closePanel();
 }
 
+/**
+ * The same pieces inside the real thread screen of the Code section: the git
+ * action in its header and, through the stand-in side panel (the panel's own
+ * tab system is not part of this build), the Changes and Pull request tabs.
+ */
+async function real(): Promise<void> {
+  const { root } = seed('checkout');
+
+  await step('a real thread: the tool changes files in a worktree of its own', async () => {
+    await page.evaluate("window.location.hash = '#/'");
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = (async () => ({
+        canceled: false,
+        filePaths: [path],
+      })) as typeof dialog.showOpenDialog;
+    }, root);
+    await page
+      .getByRole('navigation', { name: 'Threads' })
+      .getByRole('button', { name: 'Add project' })
+      .click();
+    await page.getByRole('button', { name: 'Project: checkout' }).waitFor({ timeout: 20_000 });
+    await page.locator('.code-main [role="textbox"]').click();
+    await page.keyboard.type('Please approve the status check');
+    await page.keyboard.press('Enter');
+    const allow = page.getByRole('button', { name: 'Allow', exact: true });
+    await allow.waitFor({ timeout: 40_000 });
+    // The tool works while the turn is open: its edits land in the thread's worktree.
+    const worktree =
+      git(root, 'worktree', 'list', '--porcelain')
+        .split('\n')
+        .filter((line) => line.startsWith('worktree '))
+        .map((line) => line.slice('worktree '.length).trim())
+        .find((path) => resolve(path) !== resolve(root)) ?? '';
+    if (worktree === '') throw new Error('the thread has no worktree');
+    agentEdits(worktree);
+    await allow.click();
+    await page.getByText('The command ran.').waitFor({ timeout: 40_000 });
+    await actionIs('commitPushOpen');
+    // No side panel in this build: the counts are there, and they are not a button.
+    await page.waitForSelector(`span${ship('chip')}`);
+    say(`      worktree: ${git(worktree, 'status', '--porcelain').trim().split('\n').join(' | ')}`);
+    await shot('70-real-thread-next-step');
+  });
+
+  await step(
+    'with a side panel: the changes of the turn, and a note into the composer',
+    async () => {
+      await page.evaluate("window.location.hash = '#/dev/ship/panel'");
+      await page.waitForSelector(ship('standin-state'));
+      await page.evaluate("window.location.hash = '#/'");
+      await page.waitForSelector(`button${ship('chip')}`, { timeout: 20_000 });
+      await page.click(ship('chip'));
+      await page.waitForSelector(`${ship('changes')} .ship-line`, { timeout: 20_000 });
+      await page.locator(ship('changes')).getByText('This turn', { exact: true }).click();
+      await page.waitForSelector(`${ship('changes')}[data-scope="turn"] .ship-line`, {
+        timeout: 20_000,
+      });
+      await shot('71-real-thread-this-turn');
+      await page
+        .locator(`${ship('changes')} .ship-line[data-kind="add"] [data-num="new"]`)
+        .nth(3)
+        .click();
+      await page.waitForSelector(ship('note'));
+      await page.keyboard.type('Round each line, not the sum.');
+      await page.click(ship('note-add'));
+      await page.waitForSelector('.code-extras', { timeout: 10_000 });
+      await shot('72-real-thread-note-in-composer');
+    },
+  );
+
+  await step('one press in the real header: commit, push, pull request', async () => {
+    const before = fake.pulls('acme', 'checkout').length;
+    await page.click(ship('action'));
+    await page.waitForSelector(`${ship('outcome')}, #ship-token`, { timeout: 60_000 });
+    if ((await page.locator('#ship-token').count()) > 0) {
+      await page.fill('#ship-token', TOKEN);
+      await page.press('#ship-token', 'Enter');
+      await page.waitForSelector(ship('outcome'), { timeout: 60_000 });
+    }
+    const pulls = fake.pulls('acme', 'checkout');
+    if (pulls.length !== before + 1) throw new Error('no pull request reached the fake server');
+    say(`      pull request #${pulls.at(-1)?.number} from ${pulls.at(-1)?.head.ref}`);
+    await page.getByRole('tab', { name: 'Pull request' }).click();
+    await page.waitForSelector(`${ship('pull-request')}[data-state="open"]`, { timeout: 30_000 });
+    await shot('73-real-thread-pull-request');
+  });
+
+  await step('merge from the real header', async () => {
+    await page.click(`${ship('action')}[data-action="merge"]`, { timeout: 60_000 });
+    await page.waitForSelector('.ui-dialog');
+    await page.locator('.ui-dialog').getByRole('button', { name: 'Merge', exact: true }).click();
+    await quietIs('Merged');
+    await page.waitForSelector(`${ship('pull-request')}[data-state="merged"]`, {
+      timeout: 30_000,
+    });
+    const merged = fake.pulls('acme', 'checkout').at(-1)?.merged === true;
+    if (!merged) throw new Error('the fake server does not have the pull request merged');
+    await shot('74-real-thread-merged');
+  });
+}
+
 // --------------------------------------------------------------------- run
 
 let failed = false;
@@ -996,11 +1099,13 @@ try {
     if (message.type() === 'error') say(`console error: ${message.text().slice(0, 1200)}`);
   });
   if (only.has('main')) await main();
-  else await connectFirst();
+  // The real thread screen signs in by itself when it has to.
+  else if (!(only.size === 1 && only.has('real'))) await connectFirst();
   if (only.has('default')) await onDefaultBranch();
   if (only.has('failures')) await failures();
   if (only.has('hands')) await hands();
   if (only.has('perf')) await perf();
+  if (only.has('real')) await real();
   say(`done: ${shots} screenshots in ${outDir}`);
 } catch (error) {
   failed = true;

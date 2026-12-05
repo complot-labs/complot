@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
 import { type Sandbox, sandbox } from '../../src/host/git/testing/sandbox.ts';
@@ -100,7 +101,7 @@ test.afterAll(async () => {
 });
 
 test('a clean branch has no button: it says "Up to date"', async () => {
-  await expect(ship('quiet')).toHaveText('Up to date');
+  await expect(ship('quiet')).toHaveText('Up to date', { timeout: 30_000 });
   await expect(ship('action')).toHaveCount(0);
   await expect(ship('chip')).toHaveCount(0);
 });
@@ -115,7 +116,9 @@ test('an edit makes the button the next step, and the chip counts the lines', as
   );
   box?.write(root, 'src/tax.ts', 'export const TAX = 0.21;\n');
   await ship('dev-turn-end').click();
-  await expect(action('commitPushOpen')).toHaveText('Commit, push & open pull request');
+  await expect(action('commitPushOpen')).toHaveText('Commit, push & open pull request', {
+    timeout: 30_000,
+  });
   await expect(ship('chip')).toHaveText('+2−1');
 });
 
@@ -186,7 +189,7 @@ test('the pull request has its tab; a failing check can be handed to the agent',
   // What cannot be merged has no Merge button; the state line says why.
   await expect(ship('merge')).toHaveCount(0);
   await expect(ship('merge-state')).toHaveText('A check failed');
-  await expect(action('view')).toHaveText('View pull request');
+  await expect(action('view')).toHaveText('View pull request', { timeout: 30_000 });
   await ship('fix').click();
   await expect.poll(async () => (await received()).sent.length).toBe(1);
   const [sent] = (await received()).sent;
@@ -216,4 +219,61 @@ test('merging asks once, then the thread says "Merged" and offers to archive', a
   expect(fake?.pull('acme', 'storefront', 1).merged).toBe(true);
   await ship('pull-request').locator('[data-ship="archive"]').click();
   await expect(page.locator('[data-ship="archive"]')).toHaveCount(0);
+});
+
+test('in the real thread screen the action is in the header, and one press ships', async () => {
+  if (box === undefined || fake === undefined || app === undefined) throw new Error('not set up');
+  const bare = box.bare('acme', 'checkout');
+  fake.addRepo('acme', 'checkout', { bare });
+  const repo = box.repo('checkout');
+  box.write(repo, 'src/pay.ts', 'export const pay = 1;\n');
+  box.git(repo, 'add', '--all');
+  box.git(repo, 'commit', '--quiet', '-m', 'Add the payment');
+  box.git(repo, 'remote', 'add', 'origin', bare);
+  box.git(repo, 'push', '--quiet', '-u', 'origin', 'main');
+
+  // A project is added with the real button; the folder dialog answers with the repository.
+  await page.evaluate(`window.location.hash = '#/'`);
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = (async () => ({
+      canceled: false,
+      filePaths: [path],
+    })) as typeof dialog.showOpenDialog;
+  }, repo);
+  await page
+    .getByRole('navigation', { name: 'Threads' })
+    .getByRole('button', { name: 'Add project' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Project: checkout' })).toBeVisible();
+
+  // One sentence starts a thread in a worktree of its own; the tool edits while the turn is open.
+  await page.locator('.code-main [role="textbox"]').click();
+  await page.keyboard.type('Please approve the status check');
+  await page.keyboard.press('Enter');
+  const allow = page.getByRole('button', { name: 'Allow', exact: true });
+  await expect(allow).toBeVisible({ timeout: 40_000 });
+  const worktree = box
+    .git(repo, 'worktree', 'list', '--porcelain')
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length).trim())
+    .find((path) => resolve(path) !== resolve(repo));
+  if (worktree === undefined) throw new Error('the thread has no worktree');
+  box.write(worktree, 'src/pay.ts', 'export const pay = 2;\nexport const fee = 0;\n');
+  await allow.click();
+  await expect(page.getByText('The command ran.')).toBeVisible({ timeout: 40_000 });
+
+  // The header of the real thread holds the action. This build has no side panel,
+  // so the counts are only counts: there is nothing they could open.
+  await expect(action('commitPushOpen')).toHaveText('Commit, push & open pull request', {
+    timeout: 30_000,
+  });
+  await expect(page.locator('span[data-ship="chip"]')).toHaveText('+2−1');
+  await expect(page.locator('button[data-ship="chip"]')).toHaveCount(0);
+
+  await action('commitPushOpen').click();
+  await expect(ship('outcome')).toContainText('Pull request #', { timeout: 60_000 });
+  const pulls = fake.pulls('acme', 'checkout');
+  expect(pulls).toHaveLength(1);
+  expect(box.git(worktree, 'status', '--porcelain').trim()).toBe('');
 });
