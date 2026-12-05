@@ -1,11 +1,15 @@
 import { Dialog as Base } from '@base-ui/react/dialog';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { cx } from './cx';
 import { useModalFlag } from './modal-state';
 
 export interface DialogProps {
   readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
+  /**
+   * `reason` says what asked: `escape-key`, `outside-press`, `close-press`…
+   * A workspace that peels its own layers on Escape decides with it.
+   */
+  readonly onOpenChange: (open: boolean, reason?: string) => void;
   readonly title: ReactNode;
   /** One line under the title. */
   readonly description?: ReactNode;
@@ -16,6 +20,13 @@ export interface DialogProps {
   readonly actions?: ReactNode;
   /** `false` keeps it open on Escape and outside presses, for work that must not be lost. */
   readonly dismissible?: boolean;
+  /**
+   * A workspace lays itself out: the children fill the panel edge to edge and
+   * the title is only read aloud (the workspace shows its own headings).
+   */
+  readonly bare?: boolean;
+  /** What takes the focus when it opens; the first control otherwise. */
+  readonly initialFocus?: RefObject<HTMLElement | null>;
   readonly className?: string;
 }
 
@@ -29,6 +40,8 @@ export function Dialog({
   children,
   actions,
   dismissible = true,
+  bare,
+  initialFocus,
   className,
 }: DialogProps) {
   useModalFlag(open);
@@ -37,24 +50,40 @@ export function Dialog({
       open={open}
       onOpenChange={(next, details) => {
         if (!next && !dismissible && details.reason !== 'close-press') return;
-        onOpenChange(next);
+        onOpenChange(next, details.reason);
       }}
     >
       <Base.Portal>
         <Base.Backdrop className="ui-backdrop" />
         <Base.Viewport className="ui-dialog-viewport">
-          <Base.Popup className={cx('ui-dialog', className)} data-size={size}>
-            <div className="ui-dialog-head">
-              <Base.Title className="ui-dialog-title">{title}</Base.Title>
-              {description !== undefined && (
-                <Base.Description className="ui-dialog-text">{description}</Base.Description>
-              )}
-            </div>
-            {children !== undefined && <div className="ui-dialog-body">{children}</div>}
-            {actions !== undefined ? (
-              <div className="ui-dialog-actions">{actions}</div>
+          <Base.Popup
+            className={cx('ui-dialog', className)}
+            data-size={size}
+            data-bare={bare ? '' : undefined}
+            {...(initialFocus === undefined ? {} : { initialFocus })}
+          >
+            {bare ? (
+              <>
+                <Base.Title className="ui-dialog-title" data-hidden="">
+                  {title}
+                </Base.Title>
+                {children}
+              </>
             ) : (
-              <div className="ui-dialog-foot" />
+              <>
+                <div className="ui-dialog-head">
+                  <Base.Title className="ui-dialog-title">{title}</Base.Title>
+                  {description !== undefined && (
+                    <Base.Description className="ui-dialog-text">{description}</Base.Description>
+                  )}
+                </div>
+                {children !== undefined && <div className="ui-dialog-body">{children}</div>}
+                {actions !== undefined ? (
+                  <div className="ui-dialog-actions">{actions}</div>
+                ) : (
+                  <div className="ui-dialog-foot" />
+                )}
+              </>
             )}
           </Base.Popup>
         </Base.Viewport>
