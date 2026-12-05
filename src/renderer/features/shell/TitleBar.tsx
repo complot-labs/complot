@@ -1,40 +1,59 @@
 import { useHostStatus } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
-import { getSetting, setSetting } from '../../lib/settings';
+import { useSetting } from '../../lib/settings';
+import { useStore } from '../../lib/store';
 import { IconButton } from '../../ui/IconButton';
-import { SettingsGlyph, SidebarGlyph } from '../../ui/icons';
 import { openSettings } from '../settings/dialog-store';
 import { SectionSwitch } from './SectionSwitch';
+import { useSectionSlots } from './sections';
+import { shellState, toggleSidebar } from './state';
 import { shellStrings } from './strings';
 
 /**
- * The window's title bar. The whole bar is a native drag region (double-click
- * maximizes, Snap works); the caption buttons are the system's own, drawn in
- * the overlay on the right, which `caption-safe` keeps clear.
+ * The window's title bar, 40 px. The whole bar is a native drag region
+ * (double-click maximizes, Snap works); its controls opt out. The caption
+ * buttons are the system's own, drawn in the overlay on the right, which
+ * `caption-safe` keeps clear.
+ *
+ * Left to right: sidebar toggle · Code | Agents · the section's breadcrumb,
+ * centered in what is left · the section's tools · the caption buttons.
  */
 export function TitleBar() {
   const s = useStrings(shellStrings);
   const status = useHostStatus();
+  const section = useSetting('workspace.section');
+  const collapsed = useSetting('workspace.sidebarCollapsed');
+  const { mounted, narrow, sheetOpen } = useStore(shellState);
+  const { breadcrumb: Breadcrumb, titleTools: TitleTools } = useSectionSlots(section);
+  // Settings lives at the foot of the sidebar; it moves up here whenever that foot is not on screen.
+  const sidebarShown = mounted && (narrow ? sheetOpen : !collapsed);
   return (
-    <header className="app-drag caption-safe flex h-(--titlebar-h) shrink-0 items-center gap-4 ps-8">
+    <header className="shell-titlebar app-drag caption-safe">
       <IconButton
         label={s.toggleSidebar}
-        onClick={() =>
-          void setSetting('workspace.sidebarCollapsed', !getSetting('workspace.sidebarCollapsed'))
-        }
-      >
-        <SidebarGlyph />
-      </IconButton>
+        icon="panel-left"
+        shortcut="shell.toggleSidebar"
+        aria-expanded={mounted ? sidebarShown : undefined}
+        onClick={toggleSidebar}
+      />
       <SectionSwitch />
-      <div className="min-w-0 flex-1" />
-      {status === 'disconnected' && (
-        <span role="status" className="truncate text-meta text-warn">
-          {s.reconnecting}
-        </span>
-      )}
-      <IconButton label={s.settings} onClick={() => openSettings()}>
-        <SettingsGlyph />
-      </IconButton>
+      <div className="shell-crumbs">{mounted && Breadcrumb !== undefined && <Breadcrumb />}</div>
+      <div className="shell-tools">
+        {status === 'disconnected' && (
+          <span role="status" className="shell-status">
+            {s.reconnecting}
+          </span>
+        )}
+        {mounted && TitleTools !== undefined && <TitleTools />}
+        {!sidebarShown && (
+          <IconButton
+            label={s.settings}
+            icon="settings"
+            shortcut="settings.open"
+            onClick={() => openSettings()}
+          />
+        )}
+      </div>
     </header>
   );
 }
