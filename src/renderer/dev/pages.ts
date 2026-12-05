@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { BrowserDev } from '../features/browser/BrowserDev';
 import { PanelHostDev } from '../features/code/dev/PanelHostDev';
+import { DockDev } from '../features/dock/dev/DockDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
 import { ServicesPage } from '../features/notify/dev/ServicesPage';
 import { SettingsDev } from '../features/settings/dev/SettingsDev';
@@ -59,4 +60,5 @@ export const devPages = {
   services: { title: 'App services', Component: ServicesPage },
   'code/panel': { title: 'Code · Stand-in side panel', Component: PanelHostDev },
   'gallery/material': { title: 'Gallery · Material', Component: GalleryMaterial },
+  dock: { title: 'Side panel (Code)', Component: DockDev },
 } satisfies Record<string, DevPage>;

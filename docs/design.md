@@ -214,6 +214,7 @@ How the rules above are carried out:
 - The title bar starts 10 px from the window edge so the sidebar toggle's glyph sits on the same vertical line as the icons of the rows below it.
 - Side panel (right): lives inside the content card, separated by one hairline. Default 44 % of the card, min 340 px. When the card is narrower than 900 px the panel overlays the thread as a sheet.
   One open state and one width for every panel (`workspace.panelOpen`, `workspace.panelWidth`; 0 means the 44 % share), so the panel stays where the person left it across threads and sections. It never squeezes the thread under 360 px. As a sheet it takes 60 % of the card.
+  In Code each thread remembers its own: a thread comes back with its panel open or closed and as wide as it was left there (§5.11); a thread seen for the first time takes the panel as it is.
 - Shortcuts: toggle sidebar Ctrl+B · Code Ctrl+1 · Agents Ctrl+2 · toggle side panel Ctrl+Alt+B · settings Ctrl+, · command palette Ctrl+K. All rebindable through the registry; keycaps show the person's binding.
 - A section fills the shell through `shell.registerSection({ id, sidebar, sidebarFoot, main, breadcrumb, titleTools })` (`src/renderer/features/shell`).
 - Minimum window 420 × 520.
@@ -329,6 +330,16 @@ A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left nav
 - **The agent's computer.** Three levels: a lit indicator on the face and header while the browser is in use; a live preview in the side panel with the agent's cursor and the current action; and **Take over**, which hands the real page to the person until they press **Hand back**.
 - **Composer.** The pill of §5.5 without the foot (the model is in the header): `+` · "Message {name}" · microphone · Send. A paused agent shows a line and Resume in the same pill.
 - **Tokens.** `--agent-<name>` are the ten colors an agent can wear (slate, red, orange, amber, green, teal, blue, indigo, violet, pink); the light theme mixes each toward the ink (`--agent-ink`) so it holds on a light surface. `--r-bubble` is the bubble radius, 20. An agent's room carries a breath of its color from the top (9 %, fading out over 240 px): light on the card, never a second surface.
+
+### 5.11 Side panel (Code)
+
+- **Tabs.** The panel's head (44 px) is a tab strip: glyph + label per tab, the front one on `--fill-2`. Under 560 px of panel only the front tab keeps its label; the others are glyphs with their name in the tooltip. A tab shows one small dot at its end: `--busy` while it works, ink for unsaved edits, `--bad` when its last command failed; the dot gives way to the close glyph under the pointer. `+` at the end of the strip adds a tab; the strip scrolls sideways (the wheel too) when it overflows, and the front tab is always in view.
+  Press shows a tab, drag reorders (live, no ghost), the middle button or the close glyph closes; with the keys: arrows move along, Ctrl+Shift+arrows reorder, Delete closes, Enter or Space asks the tab to start. Ctrl+PageDown / Ctrl+PageUp step through the tabs from anywhere, Ctrl+Alt+W closes the front one; Files Ctrl+Shift+E, Terminal Ctrl+J, Browser Ctrl+Shift+B.
+- **What a thread remembers.** Its tabs and their order, the one in front, what each tab holds (the file and line, the terminal's sessions and split, the page's address and device width), and the panel's open state and width. Files, Terminal and Browser open by themselves in a new thread; one the person closes stays closed there.
+- **Nothing starts by itself.** A tab that costs something (a shell, a page) starts when the person asks for it — a press on the tab, `+`, a link that opens it — never because a thread came back on screen. Until then it shows one quiet line and one action (Start terminal, Load page). Only the front tab is drawn; a hidden tab keeps its shell running and puts its page to sleep.
+- **Inside a tab.** One 36 px tool row under the head: a quiet title (the path, the folder, the address field), then glyph controls of 28 px with tooltips and keycaps, a hairline under it. Find is a second row of the same height that pushes the content down. Nothing in a tab paints a second surface: the tree, the file and the page sit on the card; the terminal sits in its well.
+- **Closing asks only when something is lost**, and says what: a command still running ("`npm run dev` is still running and will be stopped"), unsaved edits, a file going to the recycle bin.
+- **Over a page.** A web page is a native view: the app cannot draw over it. While a menu, a dialog, the palette or a toast overlaps the page, the page is swapped for a still image of itself; tooltips never land on it (the tool row's and the strip's go above).
 
 ## 6. Responsive rules
 

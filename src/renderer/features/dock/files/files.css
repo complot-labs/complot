@@ -1,0 +1,228 @@
+/*
+ * The Files tab: the tree of the thread's folder. Its rows are the kit's
+ * rows; what is added here is the indent, the fold glyph, the git sign at the
+ * end of a row, the notes inside a folder and the field a name is typed in.
+ * Every value is a token.
+ */
+
+/*
+ * This sheet can land in a chunk the page links before the main stylesheet;
+ * the first layer named anywhere fixes the order of all of them.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .df-root {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  /* The part that answers to the secondary button: everything under the tool row. */
+  .df-area {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* ── The list: it scrolls, it holds the focus, its rows are drawn in a window ── */
+  .df-scroll {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding-block: var(--space-4);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    outline: none;
+
+    /* The focus shows on the selected row; on the list itself only while no row is selected. */
+    &:focus-visible:not(:has([aria-selected="true"])) {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+    &:focus-visible .df-row[aria-selected="true"] {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  /* As tall as every row together, and never shorter than the list: the empty part is the folder itself. */
+  .df-space {
+    position: relative;
+    flex: 1 0 auto;
+    min-width: 0;
+  }
+  .df-window {
+    position: absolute;
+    inset-inline: var(--space-8);
+    top: 0;
+  }
+
+  /* ── A row: the kit's row, indented by its depth ───────────────────────── */
+  .ui-row.df-row {
+    gap: var(--space-6);
+    padding-inline: calc(var(--space-4) + var(--df-depth, 0) * var(--space-12)) var(--space-4);
+
+    &[data-ignored] {
+      color: var(--text-4);
+
+      & > .ui-row-lead {
+        color: var(--text-4);
+      }
+    }
+    /* Its own menu is open: the row stays lit while the pointer is in the menu. */
+    &[data-menu]:not([aria-selected="true"]) {
+      background: var(--fill-1);
+    }
+  }
+  .df-fold {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--icon-xs);
+    height: var(--icon);
+    color: var(--text-3);
+  }
+
+  /* The end of a row: the git sign, which gives way to the menu glyph under the pointer. */
+  .df-end {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-control-xs);
+    height: var(--h-control-xs);
+  }
+  .df-mark {
+    grid-area: 1 / 1;
+    color: var(--warn);
+    font-size: var(--type-micro);
+    font-weight: var(--weight-medium);
+    line-height: var(--type-micro-line);
+    font-variant-numeric: tabular-nums;
+
+    [data-mark="added"] > .df-end > &,
+    [data-mark="untracked"] > .df-end > & {
+      color: var(--ok);
+    }
+    [data-mark="deleted"] > .df-end > &,
+    [data-mark="conflicted"] > .df-end > & {
+      color: var(--bad);
+    }
+  }
+  .df-dot {
+    grid-area: 1 / 1;
+    width: var(--space-6);
+    height: var(--space-6);
+    border-radius: var(--r-full);
+    background: var(--text-3);
+  }
+  .df-more {
+    grid-area: 1 / 1;
+    opacity: 0;
+
+    &:is(:focus-visible, [data-popup-open], [aria-expanded="true"]) {
+      opacity: 1;
+    }
+  }
+  .df-end:has(.df-more:is(:focus-visible, [data-popup-open], [aria-expanded="true"]))
+    > :is(.df-mark, .df-dot) {
+    opacity: 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .df-row:hover .df-more {
+      opacity: 1;
+    }
+    .df-row:hover .df-end:has(.df-more) > :is(.df-mark, .df-dot) {
+      opacity: 0;
+    }
+  }
+
+  /* ── A name being typed in place ───────────────────────────────────────── */
+  .df-field {
+    flex: 1;
+    min-width: 0;
+    height: calc(var(--h-row) - var(--space-6));
+    padding-inline: var(--space-4);
+    border-radius: var(--r-sm);
+    background: var(--bg-inset);
+    box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    outline: none;
+
+    &:focus-visible {
+      box-shadow: inset 0 0 0 var(--focus-w) var(--focus);
+    }
+  }
+  .df-draft {
+    color: var(--text);
+  }
+
+  /* ── One quiet line inside a folder ────────────────────────────────────── */
+  .df-note {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    height: var(--h-row);
+    padding-inline: calc(
+        var(--space-4) +
+        var(--df-depth, 0) *
+        var(--space-12) +
+        var(--icon-xs) +
+        var(--space-6)
+      )
+      var(--space-4);
+    color: var(--text-4);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: nowrap;
+    user-select: none;
+
+    &[data-note="truncated"] {
+      color: var(--text-3);
+    }
+    &[data-note="error"] {
+      color: var(--bad);
+    }
+  }
+  .df-note-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ── The folder as a whole: being read, unreadable, empty ──────────────── */
+  .df-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .df-failed {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-8);
+    min-height: 0;
+    padding: var(--space-24);
+    color: var(--bad);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
