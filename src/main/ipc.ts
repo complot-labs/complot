@@ -1,0 +1,96 @@
+import { type IpcMainEvent, ipcMain } from 'electron';
+import type { Logger } from '../node/log';
+import { IPC, type RendererErrorReport, type WindowChrome } from '../shared/bridge';
+import type { HostSupervisor } from './host-supervisor';
+import type { MainWindow } from './main-window';
+import { originOf } from './security';
+
+export interface IpcOptions {
+  readonly supervisor: HostSupervisor;
+  readonly mainWindow: () => MainWindow | undefined;
+  readonly allowedOrigins: readonly string[];
+  readonly log: Logger;
+}
+
+const COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%/]+\))$/i;
+const ERRORS_PER_MINUTE = 30;
+
+/** Window-level IPC. Only the app's own top frame is listened to. */
+export function registerIpc(options: IpcOptions): void {
+  const { log } = options;
+  const fromApp = (event: IpcMainEvent): boolean => {
+    const frame = event.senderFrame;
+    const ok =
+      frame !== null &&
+      frame === event.sender.mainFrame &&
+      options.allowedOrigins.includes(originOf(frame.url));
+    if (!ok) log.warn('ignored IPC from an unexpected frame');
+    return ok;
+  };
+  const isMain = (event: IpcMainEvent): MainWindow | undefined => {
+    const main = options.mainWindow();
+    return main !== undefined && main.window.webContents === event.sender ? main : undefined;
+  };
+
+  ipcMain.on(IPC.hostRequestPort, (event) => {
+    if (fromApp(event)) options.supervisor.attachWindow(event.sender);
+  });
+
+  ipcMain.on(IPC.windowReady, (event) => {
+    if (fromApp(event)) isMain(event)?.markReady();
+  });
+
+  ipcMain.on(IPC.windowChrome, (event, payload: unknown) => {
+    if (!fromApp(event)) return;
+    const chrome = parseChrome(payload);
+    if (chrome === undefined) {
+      log.warn('invalid window chrome', { payload });
+      return;
+    }
+    isMain(event)?.applyChrome(chrome);
+  });
+
+  let windowStart = Date.now();
+  let errorCount = 0;
+  ipcMain.on(IPC.rendererError, (event, payload: unknown) => {
+    if (!fromApp(event)) return;
+    const now = Date.now();
+    if (now - windowStart > 60_000) {
+      windowStart = now;
+      errorCount = 0;
+    }
+    if (++errorCount > ERRORS_PER_MINUTE) return;
+    const report = parseError(payload);
+    if (report !== undefined) log.error('renderer error', { ...report });
+  });
+}
+
+function parseChrome(value: unknown): WindowChrome | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  const colors = [v.overlayColor, v.symbolColor, v.backgroundColor];
+  if (!colors.every((c) => typeof c === 'string' && COLOR.test(c))) return undefined;
+  const height = v.overlayHeight;
+  if (typeof height !== 'number' || !Number.isFinite(height) || height < 16 || height > 96) {
+    return undefined;
+  }
+  return {
+    overlayColor: v.overlayColor as string,
+    symbolColor: v.symbolColor as string,
+    backgroundColor: v.backgroundColor as string,
+    overlayHeight: Math.round(height),
+  };
+}
+
+function parseError(value: unknown): RendererErrorReport | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  if (v.kind !== 'error' && v.kind !== 'unhandledrejection' && v.kind !== 'render')
+    return undefined;
+  if (typeof v.message !== 'string') return undefined;
+  return {
+    kind: v.kind,
+    message: v.message.slice(0, 2000),
+    ...(typeof v.stack === 'string' ? { stack: v.stack.slice(0, 8000) } : {}),
+  };
+}

@@ -1,0 +1,139 @@
+import { app, BrowserWindow } from 'electron';
+import type { Logger } from '../node/log';
+import type { WindowMaterial } from '../shared/appearance';
+import { IPC, type WindowChrome, type WindowVisibility } from '../shared/bridge';
+import { PRODUCT_NAME } from './paths';
+import { MIN_SIZE, WindowStateFile } from './window-state';
+
+export interface MainWindowOptions {
+  readonly url: string;
+  readonly preload: string;
+  readonly icon: string;
+  readonly state: WindowStateFile;
+  readonly material: WindowMaterial;
+  readonly log: Logger;
+  /** False while the app keeps running: closing then hides to the tray. */
+  readonly mayClose: () => boolean;
+}
+
+/** Shown anyway if the renderer never reports its first frame. */
+const READY_FALLBACK_MS = 10_000;
+
+/**
+ * The main window: native caption buttons through the window-controls overlay,
+ * a Windows 11 backdrop material, hidden (not closed) by the close button, and
+ * shown only once the renderer has painted with its theme applied.
+ */
+export class MainWindow {
+  readonly window: BrowserWindow;
+  readonly #log: Logger;
+  readonly #maximizeOnShow: boolean;
+  #revealed = false;
+
+  constructor(options: MainWindowOptions) {
+    this.#log = options.log;
+    const saved = options.state.load();
+    this.#maximizeOnShow = saved.maximized;
+    const win = new BrowserWindow({
+      ...WindowStateFile.geometry(saved),
+      minWidth: MIN_SIZE.width,
+      minHeight: MIN_SIZE.height,
+      show: false,
+      title: PRODUCT_NAME,
+      icon: options.icon,
+      titleBarStyle: 'hidden',
+      // Real colors and height come from the renderer's tokens before the window is shown.
+      titleBarOverlay: true,
+      backgroundMaterial: options.material,
+      webPreferences: {
+        preload: options.preload,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        nodeIntegrationInWorker: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        spellcheck: false,
+        devTools: !app.isPackaged,
+      },
+    });
+    this.window = win;
+    options.state.track(win);
+
+    win.on('close', (event) => {
+      if (options.mayClose()) return;
+      event.preventDefault();
+      win.hide();
+    });
+    win.on('show', () => this.#sendVisibility('visible'));
+    win.on('restore', () => this.#sendVisibility('visible'));
+    win.on('hide', () => this.#sendVisibility('hidden'));
+    win.on('minimize', () => this.#sendVisibility('hidden'));
+
+    const contents = win.webContents;
+    contents.on('render-process-gone', (_event, details) => {
+      this.#log.error('renderer gone', { reason: details.reason, exitCode: details.exitCode });
+      if (details.reason !== 'clean-exit' && !win.isDestroyed()) contents.reload();
+    });
+    contents.on('unresponsive', () => this.#log.warn('renderer unresponsive'));
+    if (!app.isPackaged) {
+      contents.on('before-input-event', (_event, input) => {
+        if (input.type === 'keyDown' && input.key === 'F12') contents.toggleDevTools();
+      });
+    }
+
+    setTimeout(() => {
+      if (!this.#revealed) {
+        this.#log.warn('renderer did not report ready; showing the window anyway');
+        this.#reveal();
+      }
+    }, READY_FALLBACK_MS).unref();
+
+    void win.loadURL(options.url);
+  }
+
+  /** The renderer painted its first themed frame. */
+  markReady(): void {
+    if (!this.#revealed) this.#reveal();
+  }
+
+  /** Brings the window back from the tray, the taskbar or behind other windows. */
+  show(): void {
+    const win = this.window;
+    if (win.isDestroyed()) return;
+    if (!this.#revealed) {
+      this.#reveal();
+      return;
+    }
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+
+  setMaterial(material: WindowMaterial): void {
+    if (!this.window.isDestroyed()) this.window.setBackgroundMaterial(material);
+  }
+
+  applyChrome(chrome: WindowChrome): void {
+    const win = this.window;
+    if (win.isDestroyed()) return;
+    win.setTitleBarOverlay({
+      color: chrome.overlayColor,
+      symbolColor: chrome.symbolColor,
+      height: chrome.overlayHeight,
+    });
+    win.setBackgroundColor(chrome.backgroundColor);
+  }
+
+  #reveal(): void {
+    this.#revealed = true;
+    if (this.#maximizeOnShow) this.window.maximize();
+    this.window.show();
+    this.window.focus();
+  }
+
+  #sendVisibility(visibility: WindowVisibility): void {
+    const contents = this.window.webContents;
+    if (!contents.isDestroyed()) contents.send(IPC.windowVisibility, visibility);
+  }
+}

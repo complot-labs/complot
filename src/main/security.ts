@@ -1,0 +1,170 @@
+import { readFile } from 'node:fs/promises';
+import { extname, resolve, sep } from 'node:path';
+import { app, protocol, type Session, shell } from 'electron';
+import type { Logger } from '../node/log';
+
+/**
+ * The renderer is served from a privileged custom scheme instead of file://,
+ * so it has a real origin that CSP and the permission handler can rely on.
+ */
+export const APP_SCHEME = 'app';
+export const APP_HOST = 'complot';
+export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
+
+const CSP_DIRECTIVES = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+];
+
+/** The production policy. */
+export const CSP = CSP_DIRECTIVES.join('; ');
+
+/** Development only: the dev server injects inline scripts and styles and uses a websocket. */
+function devCsp(devOrigin: string): string {
+  const ws = devOrigin.replace(/^http/, 'ws');
+  return CSP_DIRECTIVES.map((directive) => {
+    if (directive.startsWith('script-src')) return "script-src 'self' 'unsafe-inline'";
+    if (directive.startsWith('style-src')) return "style-src 'self' 'unsafe-inline'";
+    if (directive.startsWith('connect-src')) return `connect-src 'self' ${ws}`;
+    return directive;
+  }).join('; ');
+}
+
+/**
+ * Permissions the app may use. Everything not listed is denied.
+ * To allow the microphone for the app's own pages later, add:
+ *   media: ({ origin, mediaTypes }) => origin === APP_ORIGIN && mediaTypes.every((t) => t === 'audio'),
+ */
+type PermissionRule = (request: { origin: string; mediaTypes: readonly string[] }) => boolean;
+const PERMISSIONS: Readonly<Record<string, PermissionRule>> = {};
+
+const MIME: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+};
+
+/** Must run before `ready`. */
+export function registerAppScheme(): void {
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: APP_SCHEME,
+      privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true },
+    },
+  ]);
+}
+
+/** Serves the built renderer folder on `app://complot/`, with the CSP header. */
+export function serveRenderer(rendererDir: string, log: Logger): void {
+  const root = resolve(rendererDir);
+  protocol.handle(APP_SCHEME, async (request) => {
+    try {
+      const url = new URL(request.url);
+      if (url.host !== APP_HOST) return new Response(null, { status: 404 });
+      const pathname = decodeURIComponent(url.pathname);
+      const file = resolve(root, `.${pathname === '/' ? '/index.html' : pathname}`);
+      if (!file.startsWith(root + sep)) return new Response(null, { status: 403 });
+      const body = await readFile(file);
+      return new Response(body, {
+        headers: {
+          'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+          'content-security-policy': CSP,
+          'x-content-type-options': 'nosniff',
+        },
+      });
+    } catch (error) {
+      log.warn('renderer asset not served', { url: request.url, error });
+      return new Response(null, { status: 404 });
+    }
+  });
+}
+
+/** Default-deny permissions and, in development, a CSP on dev-server responses. */
+export function hardenSession(session: Session, devOrigin: string | undefined, log: Logger): void {
+  const decide = (permission: string, origin: string, mediaTypes: readonly string[]): boolean => {
+    const allowed = PERMISSIONS[permission]?.({ origin, mediaTypes }) ?? false;
+    if (!allowed) log.info('permission denied', { permission, origin });
+    return allowed;
+  };
+  session.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    const mediaTypes = 'mediaTypes' in details ? (details.mediaTypes ?? []) : [];
+    callback(decide(permission, originOf(details.requestingUrl), mediaTypes));
+  });
+  session.setPermissionCheckHandler((_contents, permission, requestingOrigin) =>
+    Boolean(PERMISSIONS[permission]?.({ origin: requestingOrigin, mediaTypes: [] })),
+  );
+  session.setDevicePermissionHandler(() => false);
+
+  if (devOrigin !== undefined) {
+    const policy = devCsp(devOrigin);
+    session.webRequest.onHeadersReceived({ urls: [`${devOrigin}/*`] }, (details, callback) => {
+      callback({
+        responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [policy] },
+      });
+    });
+  }
+}
+
+/**
+ * Every web contents: no navigation away from the app, no new windows, no
+ * webviews. http(s) links open in the system browser instead.
+ */
+export function hardenWebContents(allowedOrigins: readonly string[], log: Logger): void {
+  const isApp = (url: string): boolean => allowedOrigins.includes(originOf(url));
+  const openOutside = (url: string): void => {
+    const scheme = url.split(':', 1)[0]?.toLowerCase();
+    if (scheme === 'http' || scheme === 'https') {
+      void shell.openExternal(url);
+    } else {
+      log.warn('blocked a non-web link', { scheme });
+    }
+  };
+
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+    contents.on('will-frame-navigate', (event) => {
+      if (isApp(event.url)) return;
+      event.preventDefault();
+      if (event.isMainFrame) openOutside(event.url);
+    });
+    contents.on('will-redirect', (event) => {
+      if (!isApp(event.url)) event.preventDefault();
+    });
+    contents.setWindowOpenHandler(({ url }) => {
+      openOutside(url);
+      return { action: 'deny' };
+    });
+  });
+}
+
+/**
+ * `scheme://host[:port]` of a URL. `URL.origin` cannot be used: it is "null"
+ * for custom schemes, while Chromium treats our registered scheme as standard.
+ */
+export function originOf(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.host === '' ? '' : `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return '';
+  }
+}

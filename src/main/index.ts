@@ -1,0 +1,118 @@
+import { join } from 'node:path';
+import { app, Menu, nativeTheme, session } from 'electron';
+import appIcon from '../../resources/icon.ico?asset';
+import { createFileLogger } from '../node/log';
+import { HostSupervisor } from './host-supervisor';
+import { registerIpc } from './ipc';
+import { MainWindow } from './main-window';
+import { APP_ID, configurePaths, resolveDataDir } from './paths';
+import { createQuitFlow } from './quit';
+import {
+  APP_ORIGIN,
+  hardenSession,
+  hardenWebContents,
+  originOf,
+  registerAppScheme,
+  serveRenderer,
+} from './security';
+import { SettingsMirror } from './settings-mirror';
+import { mainStrings } from './strings';
+import { createTray } from './tray';
+import { WindowStateFile } from './window-state';
+
+// Everything here runs before `ready`, in this order: paths first, so nothing
+// (not even the single-instance lock) touches a default folder.
+const dataDir = resolveDataDir();
+configurePaths(dataDir);
+registerAppScheme();
+app.enableSandbox();
+
+if (app.requestSingleInstanceLock()) {
+  void start();
+} else {
+  app.exit(0);
+}
+
+async function start(): Promise<void> {
+  const log = createFileLogger({
+    dir: join(dataDir, 'logs'),
+    name: 'main',
+    process: 'main',
+    minLevel: process.env.COMPLOT_LOG_LEVEL === 'debug' ? 'debug' : 'info',
+  });
+  process.on('uncaughtException', (error) => log.error('uncaught exception', { error }));
+  process.on('unhandledRejection', (reason) => log.error('unhandled rejection', { reason }));
+  log.info('starting', {
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    packaged: app.isPackaged,
+  });
+
+  app.setAppUserModelId(APP_ID);
+  await app.whenReady();
+  Menu.setApplicationMenu(null);
+
+  const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
+  const devOrigin = devUrl === undefined ? undefined : originOf(devUrl);
+  const allowedOrigins = devOrigin === undefined ? [APP_ORIGIN] : [APP_ORIGIN, devOrigin];
+  serveRenderer(join(import.meta.dirname, '../renderer'), log.child('protocol'));
+  hardenSession(session.defaultSession, devOrigin, log.child('security'));
+  hardenWebContents(allowedOrigins, log.child('security'));
+
+  const supervisor = new HostSupervisor({
+    dataDir,
+    log: log.child('host'),
+    allowTestHooks: !app.isPackaged,
+  });
+  supervisor.start();
+  const settings = new SettingsMirror(supervisor.client, log.child('settings'));
+  const strings = () => mainStrings[settings.get('general.language')];
+
+  let mainWindow: MainWindow | undefined;
+  const quit = createQuitFlow({
+    supervisor,
+    log: log.child('quit'),
+    window: () => mainWindow?.window,
+    labels: () => {
+      const s = strings();
+      return {
+        title: s.quitTitle,
+        busy: s.quitBusy,
+        detail: s.quitDetail,
+        confirm: s.quitConfirm,
+        cancel: s.quitCancel,
+      };
+    },
+  });
+
+  registerIpc({ supervisor, mainWindow: () => mainWindow, allowedOrigins, log: log.child('ipc') });
+
+  nativeTheme.themeSource = settings.get('appearance.theme');
+  mainWindow = new MainWindow({
+    url: devUrl ?? `${APP_ORIGIN}/index.html`,
+    preload: join(import.meta.dirname, '../preload/index.cjs'),
+    icon: appIcon,
+    state: new WindowStateFile(dataDir),
+    material: settings.get('appearance.material'),
+    log: log.child('window'),
+    mayClose: () => quit.quitting,
+  });
+  mainWindow.window.on('session-end', () => void quit.force());
+
+  const tray = createTray({
+    icon: appIcon,
+    labels: () => ({ open: strings().trayOpen, quit: strings().trayQuit }),
+    onOpen: () => mainWindow?.show(),
+    onQuit: () => void quit.request(),
+  });
+
+  settings.onChange((key) => {
+    if (key === 'general.language') tray.refresh();
+    if (key === 'appearance.theme') nativeTheme.themeSource = settings.get('appearance.theme');
+    if (key === 'appearance.material') mainWindow?.setMaterial(settings.get('appearance.material'));
+  });
+
+  app.on('second-instance', () => mainWindow?.show());
+  // The app lives in the tray; only the quit flow ends it.
+  app.on('window-all-closed', () => undefined);
+}
