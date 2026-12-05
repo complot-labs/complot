@@ -1,0 +1,63 @@
+/**
+ * The OpenCode driver's own words for the person. Words that belong to
+ * OpenCode (its model, agent and variant names, its errors and its choices
+ * on an approval) are passed through untouched and never appear here.
+ */
+
+import { defineStrings, type Language } from '../../../../shared/i18n.ts';
+
+export const openCodeStrings = defineStrings({
+  en: {
+    notInstalled: 'OpenCode is not installed. Install it, then refresh.',
+    overrideMissing: (path: string) =>
+      `No OpenCode executable at ${path}. Fix the path in settings, then refresh.`,
+    signedOut:
+      'OpenCode has no model it can use. Run opencode auth login in a terminal, then refresh.',
+    probeFailed: (detail: string) => `OpenCode did not answer: ${detail}`,
+    questions: 'OpenCode asks for approvals over its agent protocol, but not open questions.',
+    steer: 'OpenCode takes a new message only between turns over its agent protocol.',
+    limits: 'OpenCode reports no plan usage over its agent protocol.',
+    instructions:
+      'OpenCode takes extra instructions only from its own rule files, not per session over its agent protocol.',
+    sandbox:
+      'OpenCode has no sandbox on Windows: commands it runs can reach everything your account can.',
+    permissions: 'Permissions',
+    askFirst: 'Ask first',
+    askFirstHint: 'edit, bash and external_directory ask before they run',
+    asConfigured: 'As configured',
+    asConfiguredHint: "OpenCode's own permission settings, unchanged",
+    free: 'Free',
+    agent: 'Agent',
+    variant: 'Variant',
+  },
+  es: {
+    notInstalled: 'OpenCode no está instalado. Instálalo y actualiza.',
+    overrideMissing: (path: string) =>
+      `No hay un ejecutable de OpenCode en ${path}. Corrige la ruta en los ajustes y actualiza.`,
+    signedOut:
+      'OpenCode no tiene ningún modelo que pueda usar. Ejecuta opencode auth login en una terminal y actualiza.',
+    probeFailed: (detail: string) => `OpenCode no respondió: ${detail}`,
+    questions:
+      'OpenCode pide aprobaciones por su protocolo de agentes, pero no hace preguntas abiertas.',
+    steer: 'OpenCode acepta un mensaje nuevo solo entre turnos por su protocolo de agentes.',
+    limits: 'OpenCode no informa del uso del plan por su protocolo de agentes.',
+    instructions:
+      'OpenCode toma instrucciones extra solo de sus propios archivos de reglas, no por sesión en su protocolo de agentes.',
+    sandbox:
+      'OpenCode no tiene sandbox en Windows: los comandos que ejecuta llegan a todo lo que llega tu cuenta.',
+    permissions: 'Permisos',
+    askFirst: 'Preguntar antes',
+    askFirstHint: 'edit, bash y external_directory preguntan antes de ejecutarse',
+    asConfigured: 'Según su configuración',
+    asConfiguredHint: 'Los permisos de OpenCode, sin cambios',
+    free: 'Gratis',
+    agent: 'Agente',
+    variant: 'Variante',
+  },
+});
+
+export type OpenCodeStrings = (typeof openCodeStrings)['en'];
+
+export function openCodeWords(language: Language | undefined): OpenCodeStrings {
+  return openCodeStrings[language ?? 'en'];
+}

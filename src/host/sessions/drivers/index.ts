@@ -14,4 +14,7 @@ export const driverLoaders: Readonly<Record<string, DriverLoader>> = {
   ...(import.meta.env.MODE === 'package' ? {} : { demo: () => import('./demo') }),
   claude: () => import('./claude'),
   codex: () => import('./codex').then((module) => ({ default: module.createCodexDriver })),
+  grok: () => import('./grok'),
+  opencode: () => import('./opencode'),
+  antigravity: () => import('./antigravity'),
 };
