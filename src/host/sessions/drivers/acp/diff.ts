@@ -77,16 +77,17 @@ function operations(before: readonly string[], after: readonly string[]): Op[] |
       i++;
       j++;
     } else if (
-      j < m &&
-      (i >= n ||
-        ((table[i] as Uint32Array)[j + 1] as number) >=
-          ((table[i + 1] as Uint32Array)[j] as number))
+      i < n &&
+      (j >= m ||
+        ((table[i + 1] as Uint32Array)[j] as number) >=
+          ((table[i] as Uint32Array)[j + 1] as number))
     ) {
-      ops.push({ kind: '+', text: b[j] as string });
-      j++;
-    } else {
+      // Removed lines come before the lines that replace them.
       ops.push({ kind: '-', text: a[i] as string });
       i++;
+    } else {
+      ops.push({ kind: '+', text: b[j] as string });
+      j++;
     }
   }
   for (const text of before.slice(before.length - tail)) ops.push({ kind: ' ', text });

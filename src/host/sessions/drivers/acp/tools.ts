@@ -32,7 +32,7 @@ export interface ToolHooks {
   /** The protocol kind, when the agent reports it somewhere other than `kind`. */
   kind?(fields: ToolCallFields): string | null;
   /** The tool's own name for the action, when the agent reports one beside the kind. */
-  name?(fields: ToolCallFields): string | null;
+  name?(fields: ToolCallFields, previous: string | null): string | null;
   /** A better category than the kind alone gives (todo lists, sub-agents, browser). */
   category?(fields: ToolCallFields, name: string): ToolCategory | null;
   /** The driver id of the call that started the sub-agent which made this call. */
@@ -153,6 +153,11 @@ function mergeFields(previous: ToolCallFields | null, next: ToolCallFields): Too
   for (const [key, value] of Object.entries(next)) {
     if (value !== undefined && value !== null) merged[key] = value;
   }
+  // A diff stays with the call when a later update (a refusal, say) brings only text.
+  const diffs = (previous.content ?? []).filter((entry) => entry.type === 'diff');
+  if (next.content && diffs.length > 0 && !next.content.some((entry) => entry.type === 'diff')) {
+    merged.content = [...diffs, ...next.content];
+  }
   return merged as unknown as ToolCallFields;
 }
 
@@ -217,7 +222,7 @@ export function toToolCall(
 ): ToolState {
   const merged = mergeFields(previous?.fields ?? null, fields);
   const kind = asString(merged.kind) ?? hooks.kind?.(merged) ?? 'other';
-  const name = hooks.name?.(merged) ?? kind;
+  const name = hooks.name?.(merged, previous?.call.name ?? null) ?? kind;
   const category = hooks.category?.(merged, name) ?? KIND_CATEGORY[kind] ?? 'other';
   const title = oneLine(asString(merged.title) ?? '') || pathOf(merged) || name;
   const denied = previous?.denied ?? false;

@@ -78,6 +78,11 @@ export interface AcpHooks extends ToolHooks {
     id: string,
     value: string,
   ): Promise<'applied' | 'nextTurn' | 'restartNeeded'>;
+  /**
+   * Whether this change needs a new process (the process was started for the
+   * old value); the engine then restarts the session with the new one.
+   */
+  needsRestart?(id: string, value: string, session: AcpSessionHandle): boolean;
   /** Agent-specific notifications (methods beginning with `_`). */
   extension?(method: string, params: unknown, session: AcpSessionHandle): void;
   /** Called with the agent's reply to a prompt, before the turn ends (usage in `_meta`). */
@@ -502,6 +507,7 @@ export class AcpSession implements DriverSession {
     if (this.isLocal(id) && this.options.hooks.setLocalControl) {
       return this.options.hooks.setLocalControl(this.handle, id, value);
     }
+    if (this.options.hooks.needsRestart?.(id, value, this.handle)) return 'restartNeeded';
     const configId = this.options.hooks.configIds[id] ?? null;
     const option = configId === null ? null : this.option(configId);
     const timing = this.turn ? 'nextTurn' : 'applied';
@@ -661,7 +667,8 @@ export class AcpSession implements DriverSession {
         return;
       }
       case 'usage_update': {
-        if (typeof record.used === 'number') {
+        // A zero (sent when a turn is stopped early) says nothing about the context.
+        if (typeof record.used === 'number' && record.used > 0) {
           this.emit({
             type: 'context',
             usedTokens: record.used,
