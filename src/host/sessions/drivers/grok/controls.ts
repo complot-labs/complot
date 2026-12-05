@@ -187,7 +187,7 @@ export function buildControls(
   return controls;
 }
 
-/** The session `_meta` for a permission mode. Both flags are always sent, so the tool's own default never widens a session. */
+/** The session `_meta` for a permission mode. Both flags are always sent, so always-approve is on only when chosen. */
 export function modeMeta(mode: PermissionMode): { yoloMode: boolean; autoMode: boolean } {
   return { yoloMode: mode === 'always-approve', autoMode: mode === 'auto' };
 }
