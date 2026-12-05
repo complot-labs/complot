@@ -684,6 +684,16 @@ async function stepFour(): Promise<void> {
     await images.setInputFiles(png);
     await page.waitForTimeout(800);
     await shot('04-attached');
+    // The composer refuses a picture the tool cannot take, and says so: nothing is sent.
+    const refused = page
+      .locator('.code-main')
+      .getByText(/cannot take images/)
+      .first();
+    if (await refused.isVisible().catch(() => false)) {
+      say(`  the composer says: ${((await refused.textContent()) ?? '').trim()}`);
+      check('the tool takes no pictures and the app says so', true);
+      return;
+    }
     const prompt = 'What is in this picture, in three words?';
     const turn = await runTurn(prompt, () => null);
     const answer = ((await page.locator('.code-main .th-prose').last().textContent()) ?? '').trim();

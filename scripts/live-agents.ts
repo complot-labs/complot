@@ -131,13 +131,16 @@ const bubbles = (): Promise<string[]> => page.locator('.ab-agent .ab-bubble').al
  * Waits for the turn to end. Requests are answered with the narrowest choice that lets
  * the call run when `allow` is set, and stop the step otherwise. Samples the roster row.
  */
-async function settle(allow: boolean): Promise<{ states: string[]; requests: string[] }> {
+async function settle(
+  allow: boolean,
+  stateOf: () => Promise<string | null> = () => row().getAttribute('data-state'),
+): Promise<{ states: string[]; requests: string[] }> {
   const states = new Set<string>();
   const requests: string[] = [];
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 30_000 }).catch(() => undefined);
   const deadline = Date.now() + 300_000;
   while (Date.now() < deadline) {
-    const state = await row().getAttribute('data-state');
+    const state = await stateOf().catch(() => null);
     if (state !== null) states.add(state);
     const card = page.locator(`${room} .th-request`).last();
     const buttons = card.locator('.th-request-actions button:enabled');
@@ -161,7 +164,7 @@ async function settle(allow: boolean): Promise<{ states: string[]; requests: str
     if ((await page.locator(`${room}[data-busy]`).count()) === 0) break;
     await page.waitForTimeout(300);
   }
-  const state = await row().getAttribute('data-state');
+  const state = await stateOf().catch(() => null);
   if (state !== null) states.add(state);
   return { states: [...states], requests };
 }
@@ -184,7 +187,11 @@ async function details(section: string): Promise<void> {
 let current = '';
 
 async function look(): Promise<void> {
-  await page.locator('[data-action="new-agent"]').click();
+  // The first run leads with the chief of staff; after it, a new agent.
+  const chiefFirst = page.locator('[data-action="create-chief"]');
+  await page.waitForTimeout(3000);
+  if (await chiefFirst.isVisible().catch(() => false)) await chiefFirst.click();
+  else await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
@@ -201,6 +208,202 @@ async function look(): Promise<void> {
   await shot('00-models');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+}
+
+/** The model (and effort) of the form, by part of its name; nothing is sent without one. */
+async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
+  const control = form.locator('[data-control="model"]');
+  await control.waitFor({ timeout: 120_000 });
+  if (values.model === undefined) {
+    if (!dry) throw new Error('Give --model for a step that sends. Nothing was sent.');
+    return;
+  }
+  const list = page.getByRole('listbox');
+  await control.click();
+  const options = await list.getByRole('option').evaluateAll((items) =>
+    items.map((item) => ({
+      id: item.getAttribute('data-option') ?? '',
+      label: (item.textContent ?? '').trim(),
+      off: item.hasAttribute('data-disabled'),
+    })),
+  );
+  const wanted = values.model.toLowerCase();
+  const pick = options.find(
+    (option) => !option.off && `${option.label} ${option.id}`.toLowerCase().includes(wanted),
+  );
+  if (pick === undefined) throw new Error(`No model matches "${values.model}". Nothing was sent.`);
+  await list.locator(`[data-option="${pick.id}"]`).click();
+  await list.waitFor({ state: 'hidden' });
+  if (values.effort !== undefined) {
+    await control.click();
+    await page
+      .getByRole('radiogroup')
+      .locator(`[data-value="${values.effort}"]`)
+      .click({ timeout: 5000 });
+    if (await list.isVisible()) await page.keyboard.press('Escape');
+  }
+  say(`chosen: ${(await control.getAttribute('aria-label')) ?? ''}`);
+}
+
+const chiefTile = () => page.locator('.ch-tile[data-chief]');
+
+/** The specialist's conversation, when there is one. */
+async function openResearch(): Promise<void> {
+  const research = page.locator('.ag-row[data-agent]', { hasText: 'Research' }).first();
+  if ((await research.count()) === 0) return;
+  await research.locator('.ag-row-hit').click();
+  await page.locator('.ag-head-name', { hasText: 'Research' }).waitFor({ timeout: 15_000 });
+}
+
+/**
+ * Text written for the model that must never be drawn as an agent's words: the
+ * app's own instructions to the chief, tool names, call syntax, ids.
+ */
+const LEAKS: readonly RegExp[] = [
+  /\(delegation [0-9a-f-]{8,}/i,
+  /answer arrives as your next message/i,
+  /\bcomplot-[a-z]+\b/,
+  /\bcall [a-z-]+\.[a-z_]+/i,
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+  /"(agent|task|delegationId|toolCallId)"\s*:/,
+];
+
+/** Everything the person reads as the agents' words, each checked against `LEAKS`. */
+async function leakCheck(where: string): Promise<void> {
+  const places: Record<string, string[]> = {
+    bubbles: await page.locator('.ab-agent .ab-bubble').allInnerTexts(),
+    roster: await page.locator('.ag-row-preview, .ch-tile-team').allInnerTexts(),
+    toasts: await page.locator('.ui-toast').allInnerTexts(),
+    notifications: (
+      await app.evaluate(
+        () =>
+          (globalThis as { __complotNotify?: { shown: { title: string; body: string }[] } })
+            .__complotNotify?.shown ?? [],
+      )
+    ).map((shown) => `${shown.title}: ${shown.body}`),
+  };
+  for (const [place, texts] of Object.entries(places)) {
+    for (const text of texts) {
+      const hit = LEAKS.find((pattern) => pattern.test(text));
+      say(`  ${where} ${place}: ${text.replace(/\s+/g, ' ').slice(0, 300)}`);
+      check(`${where}: no text for the model in the ${place}`, hit === undefined);
+    }
+  }
+}
+
+/** The first run leads with the chief of staff: made from its own dialog. One turn. */
+async function chief(): Promise<void> {
+  await page.locator('[data-meet]').waitFor({ timeout: 60_000 });
+  await shot('10-first-run');
+  await page.locator('[data-action="create-chief"]').click();
+  const form = page.locator('[data-form="create-agent"]');
+  await pickModel(form);
+  await shot('10-create-chief');
+  await form.locator('[data-action="create"]').click();
+  await chiefTile().waitFor({ timeout: 30_000 });
+  const outcome = await settle(false, () => chiefTile().getAttribute('data-state'));
+  const said = await bubbles();
+  say(`the chief: ${JSON.stringify(said)} · states: ${outcome.states.join(', ')}`);
+  record('chief', '(the chief’s first turn)', 'the chief is made and greets', {
+    answer: said.join(' / ').slice(0, 200),
+    states: outcome.states,
+  });
+  check('the chief greeted', said.length > 0);
+  await leakCheck('chief made');
+  await shot('10-chief');
+}
+
+/** A specialist below the chief. One turn. */
+async function specialist(): Promise<void> {
+  await page.locator('[data-action="new-agent"]').first().click();
+  const form = page.locator('[data-form="create-agent"]');
+  await pickModel(form);
+  await form.getByLabel('Name').fill('Research');
+  await form.getByLabel('Role').fill('Finds and checks facts');
+  await form.getByLabel('What should it do?').fill('Answer in one short sentence.');
+  await form.locator('[data-action="create"]').click();
+  await page.locator('.ag-row[data-agent]').first().waitFor({ timeout: 30_000 });
+  const outcome = await settle(false);
+  const said = await bubbles();
+  say(`the specialist: ${JSON.stringify(said)} · states: ${outcome.states.join(', ')}`);
+  record('specialist', '(its first turn)', 'a specialist joins below the chief', {
+    answer: said.join(' / ').slice(0, 200),
+    states: outcome.states,
+  });
+  check('the specialist greeted', said.length > 0);
+  check('the roster showed it working', outcome.states.includes('working'));
+  await leakCheck('specialist made');
+  await shot('11-specialist');
+}
+
+/**
+ * The chief is handed a task that belongs to the specialist, and one that uses the
+ * memory tool there. Up to three turns: the chief's, the specialist's, the chief's reply.
+ */
+async function delegate(): Promise<void> {
+  await page.locator('.ch-tile-hit').click();
+  await page.locator('.ag-head-name .ch-mark').waitFor({ timeout: 15_000 });
+  const prompt = 'Ask Research to remember that my favorite number is 7, then tell me it is done.';
+  await send(
+    dry
+      ? 'call complot-agents.assign {"agent":"Research","task":"Remember that my favorite number is 7."}'
+      : prompt,
+  );
+  const sent = page.locator(`${room} [data-delegation][data-side="from"]`);
+  const replied = await sent
+    .first()
+    .waitFor({ timeout: 240_000 })
+    .then(async () => {
+      const until = Date.now() + 300_000;
+      while (Date.now() < until) {
+        if ((await sent.first().getAttribute('data-state')) === 'replied') return true;
+        await page.waitForTimeout(1000);
+      }
+      return false;
+    })
+    .catch(() => false);
+  const outcome = await settle(true, () => chiefTile().getAttribute('data-state'));
+  const said = await bubbles();
+  say(`the chief: ${JSON.stringify(said.slice(-3))}`);
+  say(
+    `  the delegation: ${(
+      (await sent
+        .first()
+        .textContent()
+        .catch(() => '')) ?? ''
+    ).replace(/\s+/g, ' ')}`,
+  );
+  record('delegate', prompt, 'the chief hands a task to the specialist; it is answered', {
+    answer: said.at(-1)?.slice(0, 200) ?? '',
+    requests: outcome.requests,
+    replied,
+  });
+  check('the chief handed the task over', (await sent.count()) > 0);
+  check('the specialist answered it', replied);
+  await shot('12-chief-conversation');
+  await leakCheck('after the delegation');
+  // The specialist's side, and the memory it now holds.
+  if ((await sent.count()) > 0) {
+    await sent.first().locator('.ch-deleg-chip').click();
+    await page.locator('.ag-head-name', { hasText: 'Research' }).waitFor({ timeout: 15_000 });
+    await settle(false).catch(() => undefined);
+    await shot('12-specialist-side');
+    await leakCheck('the specialist side');
+    const undo = page.locator('[data-action="undo-remember"]');
+    check('the specialist offers to undo the memory', (await undo.count()) > 0);
+    await details('memory');
+    const facts = page.locator('[data-section="memory"] .ag-fact');
+    const text = (await facts.allInnerTexts()).join(' / ');
+    say(`memory: ${text}`);
+    check('the memory holds 7', /\b7\b/.test(text));
+    await shot('12-memory');
+    if ((await undo.count()) > 0) {
+      await undo.first().click();
+      await page.waitForTimeout(1000);
+      check('undo forgets it', (await facts.count()) === 0);
+      await shot('12-memory-undone');
+    }
+  }
 }
 
 async function hello(): Promise<void> {
@@ -282,6 +485,7 @@ async function remember(): Promise<void> {
 }
 
 async function browser(): Promise<void> {
+  await openResearch();
   const prompt = `Open ${siteUrl} and tell me its title.`;
   await page.locator('[data-control="computer"]').click();
   await send(dry ? `call complot-browser.navigate {"url":"${siteUrl}"}` : prompt);
@@ -304,6 +508,7 @@ async function browser(): Promise<void> {
 }
 
 async function routine(): Promise<void> {
+  await openResearch();
   const prompt = 'Say the time.';
   await details('routines');
   await page.locator('[data-action="new-routine"]').click();
@@ -356,6 +561,27 @@ try {
     say(`— step ${step}`);
     if (step === 'look') await look();
     else if (step === 'hello') await hello();
+    else if (step === 'switch') {
+      // No turn: each conversation is still drawn after a trip to the other section.
+      const trip = async (label: string): Promise<void> => {
+        await page.waitForTimeout(1500);
+        const before = await page.locator('.ab-row').count();
+        await page.getByRole('tab', { name: 'Code' }).click();
+        await page.locator('[data-section="agents"]').waitFor({ state: 'hidden' });
+        await page.getByRole('tab', { name: 'Agents' }).click();
+        await page.waitForTimeout(1500);
+        const after = await page.locator('.ab-row').count();
+        say(`  ${label}: ${before} rows before, ${after} after`);
+        check(`${label}: drawn again after Code and back`, after >= before && after > 0);
+      };
+      await openResearch();
+      await trip('the specialist');
+      await shot('20-after-switch');
+      await page.locator('.ch-tile-hit').click();
+      await trip('the chief');
+    } else if (step === 'chief') await chief();
+    else if (step === 'specialist') await specialist();
+    else if (step === 'delegate') await delegate();
     else if (step === 'remember') await remember();
     else if (step === 'browser') await browser();
     else if (step === 'routine') await routine();
