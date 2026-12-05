@@ -1,9 +1,9 @@
-import { useRef } from 'react';
-import { useOffscreenMark } from '../on-screen';
+import { useEffect, useRef } from 'react';
+import { createStepper } from '../stepper';
+import { framesOf, INDICATOR_FRAME_MS, type IndicatorPattern, levelAt } from './patterns';
 import '../motif.css';
 
-export const INDICATOR_PATTERNS = ['orbit', 'wave', 'pulse', 'scan'] as const;
-export type IndicatorPattern = (typeof INDICATOR_PATTERNS)[number];
+export { INDICATOR_PATTERNS, type IndicatorPattern } from './patterns';
 export type IndicatorSize = 12 | 14 | 16;
 
 interface WorkingIndicatorProps {
@@ -17,11 +17,20 @@ interface WorkingIndicatorProps {
 
 const DOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 
+/** Ten frames a second, for every indicator on screen at once. */
+const stepper = createStepper(INDICATOR_FRAME_MS);
+
+/** How many indicators are stepped right now, and how many frames were shown so far. */
+export function indicatorStats(): { loops: number; ticks: number } {
+  return stepper.stats();
+}
+
 /**
  * The "working" glyph: three by three dots that light in a loop, in the
- * current color. The loop is CSS only (opacity, ten frames a second), so it
- * never touches the main thread; it pauses off screen and while the window is
- * hidden, and holds its rest frame under reduced motion.
+ * current color. Only the opacity of the dots changes, ten times a second,
+ * from one timer shared by every indicator on screen: a dot is written only
+ * when its level changes. Nothing runs off screen or while the window is
+ * hidden, and under reduced motion the glyph holds its rest frame.
  */
 export function WorkingIndicator({
   size = 14,
@@ -30,7 +39,29 @@ export function WorkingIndicator({
   className,
 }: WorkingIndicatorProps) {
   const ref = useRef<HTMLSpanElement>(null);
-  useOffscreenMark(ref);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    const dots = Array.from(element.children) as HTMLElement[];
+    const frames = framesOf(pattern);
+    let shown = 0;
+    const show = (frame: number): void => {
+      const next = frame % frames;
+      dots.forEach((dot, index) => {
+        const level = levelAt(pattern, index, next);
+        if (level !== levelAt(pattern, index, shown)) dot.style.opacity = String(level);
+      });
+      shown = next;
+    };
+    const stop = stepper.add(element, show);
+    return () => {
+      stop();
+      // Back to the rest frame, which is also what the next render draws.
+      show(0);
+    };
+  }, [pattern]);
+
   const naming =
     label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
   return (
@@ -42,7 +73,7 @@ export function WorkingIndicator({
       {...naming}
     >
       {DOTS.map((dot) => (
-        <i key={dot} />
+        <i key={dot} style={{ opacity: levelAt(pattern, dot, 0) }} />
       ))}
     </span>
   );
