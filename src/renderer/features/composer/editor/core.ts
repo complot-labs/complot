@@ -84,6 +84,11 @@ export class EditorCore {
     this.#listener = listener;
   }
 
+  /** The editable element. */
+  get root(): HTMLElement {
+    return this.#root;
+  }
+
   get composing(): boolean {
     return this.#composing;
   }

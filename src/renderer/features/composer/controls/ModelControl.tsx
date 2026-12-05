@@ -1,0 +1,414 @@
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import type {
+  ControlOption,
+  ProviderId,
+  ProviderStatus,
+  SessionControl,
+} from '../../../../shared/sessions';
+import { ProviderMark } from '../../../assets/marks/ProviderMark';
+import { useStrings } from '../../../lib/i18n';
+import { useSetting } from '../../../lib/settings';
+import { Icon } from '../../../ui/Icon';
+import { Popover } from '../../../ui/Popover';
+import { Tooltip } from '../../../ui/Tooltip';
+import { WorkingMark } from '../motif';
+import { composerStrings } from '../strings';
+import type { ProviderPick } from '../types';
+import {
+  type ControlSets,
+  flattenGroups,
+  groupOptions,
+  type RowLevel,
+  splitControls,
+  valueLabel,
+} from './model';
+import { type ControlScope, noteOf, TipControl, useNoteText, usePick } from './parts';
+
+export interface ModelControlProps {
+  readonly sets: ControlSets;
+  readonly level: RowLevel;
+  readonly scope: ControlScope;
+  /** Every tool the app knows; the rail shows them when the thread may still change tool. */
+  readonly providers: readonly ProviderStatus[];
+  readonly canSwitchProvider: boolean;
+  readonly onProviderChange: ((pick: ProviderPick) => void) | undefined;
+  readonly loadControls:
+    | ((providerId: ProviderId) => Promise<readonly SessionControl[]>)
+    | undefined;
+  readonly onOpenProviderSettings: ((providerId: ProviderId) => void) | undefined;
+}
+
+/**
+ * The model control: the tool's mark, the model's exact name and, in quiet
+ * gray, the value of the tool's effort-like control. It opens the picker.
+ */
+export function ModelControl(props: ModelControlProps) {
+  const { sets, level, scope } = props;
+  const s = useStrings(composerStrings);
+  const [open, setOpen] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const { provider } = scope;
+  const model = sets.model === null ? provider.name : valueLabel(sets.model);
+  const effort = sets.effort === null ? null : valueLabel(sets.effort);
+  const said = [provider.name, sets.model === null ? null : model, effort]
+    .filter((part) => part !== null)
+    .join(' · ');
+  return (
+    <Popover
+      side="top"
+      align="start"
+      open={open}
+      onOpenChange={setOpen}
+      title={sets.model?.label ?? s.tools}
+      hideTitle
+      className="composer-picker"
+      initialFocus={search}
+      trigger={
+        <TipControl
+          className="composer-model"
+          tip={said}
+          tipOff={open}
+          aria-label={said}
+          data-control="model"
+          mark={<ProviderMark id={provider.id} size={14} />}
+          chevron={level < 3}
+          {...(level < 3 ? { label: model } : {})}
+          {...(level === 0 && effort !== null ? { detail: effort } : {})}
+        />
+      }
+    >
+      <ModelPicker {...props} search={search} close={() => setOpen(false)} />
+    </Popover>
+  );
+}
+
+type Loaded =
+  | { readonly id: ProviderId; readonly sets: ControlSets }
+  | { readonly id: ProviderId; readonly error: string };
+
+const STATE_DOT: Readonly<Record<ProviderStatus['state'], string | undefined>> = {
+  ready: undefined,
+  signedOut: 'signedOut',
+  notInstalled: 'notInstalled',
+  unsupported: 'error',
+  error: 'error',
+};
+
+/** The first option at or after `from`, walking by `step`, that can be picked. */
+function nextPickable(options: readonly ControlOption[], from: number, step: 1 | -1): number {
+  const count = options.length;
+  for (let n = 0; n < count; n++) {
+    const index = (((from + step * n) % count) + count) % count;
+    if (options[index]?.unavailable === null) return index;
+  }
+  return -1;
+}
+
+function ModelPicker({
+  sets: ownSets,
+  scope,
+  providers,
+  canSwitchProvider,
+  onProviderChange,
+  loadControls,
+  onOpenProviderSettings,
+  search,
+  close,
+}: ModelControlProps & {
+  readonly search: RefObject<HTMLInputElement | null>;
+  readonly close: () => void;
+}) {
+  const s = useStrings(composerStrings);
+  const listId = useId();
+  const pick = usePick(scope);
+  const noteText = useNoteText();
+  const recent = useSetting('composer.recentModels');
+  const { provider } = scope;
+  const [browsing, setBrowsing] = useState<ProviderId>(provider.id);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [query, setQuery] = useState('');
+  const own = browsing === provider.id;
+  const sets = own ? ownSets : loaded !== null && 'sets' in loaded ? loaded.sets : null;
+  const model = sets?.model ?? null;
+  const groups = model === null ? [] : groupOptions(model.options, query, recent[browsing] ?? []);
+  const flat = flattenGroups(groups);
+  const current = flat.findIndex((option) => option.id === model?.value);
+  const [moved, setMoved] = useState<number | null>(null);
+  const active = moved !== null && moved < flat.length ? moved : query === '' ? current : 0;
+  const list = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (own || loadControls === undefined) return;
+    let alive = true;
+    setLoaded(null);
+    loadControls(browsing).then(
+      (controls) => {
+        if (alive) setLoaded({ id: browsing, sets: splitControls(controls) });
+      },
+      (error: unknown) => {
+        if (alive) {
+          setLoaded({
+            id: browsing,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [browsing, own, loadControls]);
+
+  // The active row stays in view while the arrows walk the list.
+  useEffect(() => {
+    if (active < 0) return;
+    list.current?.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+
+  const choose = (option: ControlOption | undefined): void => {
+    if (option === undefined || option.unavailable !== null || model === null) return;
+    if (own) pick(model, option.id);
+    else onProviderChange?.({ providerId: browsing, modelId: option.id });
+    close();
+  };
+
+  const onSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = nextPickable(flat, active < 0 ? (step === 1 ? 0 : -1) : active + step, step);
+      if (next >= 0) setMoved(next);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      choose(flat[active]);
+    }
+  };
+
+  const rail = canSwitchProvider
+    ? providers
+    : providers.filter((entry) => entry.id === provider.id);
+  const effort = own ? ownSets.effort : null;
+  const modelNote = model === null || !own ? null : noteText(noteOf(model, scope));
+  let index = -1;
+
+  return (
+    <>
+      <div
+        className="composer-rail"
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label={s.tools}
+      >
+        {rail.map((entry) => {
+          const ready = entry.state === 'ready';
+          return (
+            <Tooltip
+              key={entry.id}
+              side="left"
+              label={entry.reason === null ? entry.name : `${entry.name} · ${entry.reason}`}
+            >
+              <button
+                type="button"
+                role="tab"
+                className="composer-rail-tool"
+                aria-selected={entry.id === browsing}
+                aria-label={entry.name}
+                data-provider={entry.id}
+                data-state={STATE_DOT[entry.state]}
+                onClick={() => {
+                  if (ready) {
+                    setBrowsing(entry.id);
+                    setQuery('');
+                    setMoved(null);
+                    search.current?.focus();
+                  } else {
+                    onOpenProviderSettings?.(entry.id);
+                    close();
+                  }
+                }}
+              >
+                <ProviderMark id={entry.id} size={16} />
+              </button>
+            </Tooltip>
+          );
+        })}
+      </div>
+      <div className="composer-picker-main">
+        <div className="ui-menu-filter">
+          <Icon name="search" />
+          <input
+            ref={search}
+            type="text"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={active < 0 ? undefined : `${listId}-${active}`}
+            aria-label={s.searchModels}
+            placeholder={s.searchModels}
+            spellCheck={false}
+            autoComplete="off"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setMoved(null);
+            }}
+            onKeyDown={onSearchKey}
+          />
+        </div>
+        <div
+          ref={list}
+          id={listId}
+          role="listbox"
+          aria-label={model?.label ?? s.tools}
+          className="ui-menu-list composer-picker-list"
+        >
+          {modelNote !== null && model !== null && (
+            <div className="ui-menu-label">{s.withNote(model.label, modelNote)}</div>
+          )}
+          {sets === null && loaded !== null && 'error' in loaded && (
+            <div className="composer-picker-empty">{s.listFailed(loaded.error)}</div>
+          )}
+          {sets === null && loaded === null && (
+            <div className="composer-trigger-note">
+              <WorkingMark size={14} />
+            </div>
+          )}
+          {sets !== null && flat.length === 0 && (
+            <div className="composer-picker-empty">{s.noModels}</div>
+          )}
+          {groups.map((group, at) => {
+            const heading = group.recent ? s.recent : group.label;
+            return (
+              // biome-ignore lint/a11y/useSemanticElements: a fieldset is a form control; this groups options of a listbox
+              <div key={heading ?? `rest-${at}`} role="group" aria-label={heading ?? undefined}>
+                {at > 0 && heading === null && <div className="ui-menu-sep" />}
+                {heading !== null && <div className="ui-menu-label">{heading}</div>}
+                {group.options.map((option) => {
+                  index += 1;
+                  const mine = index;
+                  const tip = option.unavailable ?? option.hint;
+                  const row = (
+                    // biome-ignore lint/a11y/useKeyWithClickEvents: the search field holds the keyboard and picks the active row with Enter
+                    <div
+                      key={option.id}
+                      id={`${listId}-${mine}`}
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={option.id === model?.value}
+                      aria-disabled={option.unavailable !== null || undefined}
+                      className="ui-menu-item"
+                      data-option={option.id}
+                      data-highlighted={mine === active ? '' : undefined}
+                      data-disabled={option.unavailable !== null ? '' : undefined}
+                      data-tip={tip === null ? undefined : ''}
+                      onMouseMove={
+                        mine === active || option.unavailable !== null
+                          ? undefined
+                          : () => setMoved(mine)
+                      }
+                      onClick={() => choose(option)}
+                    >
+                      <span className="ui-label">{option.label}</span>
+                      {option.id === model?.value && (
+                        <span className="ui-menu-trail">
+                          <Icon name="check" />
+                        </span>
+                      )}
+                    </div>
+                  );
+                  return tip === null ? (
+                    row
+                  ) : (
+                    <Tooltip key={option.id} label={tip} side="right">
+                      {row}
+                    </Tooltip>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+        {effort !== null && <EffortRow control={effort} scope={scope} onPick={pick} />}
+      </div>
+    </>
+  );
+}
+
+/** The tool's effort-like control: its own values in a row, under its own noun. */
+function EffortRow({
+  control,
+  scope,
+  onPick,
+}: {
+  readonly control: SessionControl;
+  readonly scope: ControlScope;
+  readonly onPick: (control: SessionControl, id: string) => void;
+}) {
+  const s = useStrings(composerStrings);
+  const note = useNoteText()(noteOf(control, scope));
+  const row = useRef<HTMLDivElement>(null);
+  const checked = control.options.findIndex((option) => option.id === control.value);
+
+  const onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const step =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? 1
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? -1
+          : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const from = control.options.findIndex(
+      (option) => option.id === (event.target as HTMLElement).dataset.value,
+    );
+    const next = nextPickable(control.options, from + step, step);
+    const option = control.options[next];
+    if (option === undefined) return;
+    onPick(control, option.id);
+    row.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(option.id)}"]`)?.focus();
+  };
+
+  return (
+    <div className="composer-effort">
+      <div className="ui-menu-label">
+        {note === null ? control.label : s.withNote(control.label, note)}
+      </div>
+      <div
+        ref={row}
+        className="composer-values"
+        role="radiogroup"
+        aria-label={control.label}
+        onKeyDown={onKey}
+      >
+        {control.options.map((option, index) => {
+          const tip = option.unavailable ?? option.hint;
+          const value = (
+            // biome-ignore lint/a11y/useSemanticElements: radio inputs cannot be drawn as words in a row
+            <button
+              key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={option.id === control.value}
+              aria-disabled={option.unavailable !== null || undefined}
+              tabIndex={index === Math.max(0, checked) ? 0 : -1}
+              className="composer-value"
+              data-value={option.id}
+              onClick={() => onPick(control, option.id)}
+            >
+              {option.label}
+            </button>
+          );
+          return tip === null ? (
+            value
+          ) : (
+            <Tooltip key={option.id} label={tip} side="top">
+              {value}
+            </Tooltip>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

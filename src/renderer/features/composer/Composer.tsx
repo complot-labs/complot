@@ -1,0 +1,989 @@
+import './composer.css';
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { withRecentModel } from '../../../shared/composer';
+import type {
+  ContextUsage,
+  ProviderId,
+  ProviderStatus,
+  SessionControl,
+  ThreadState,
+} from '../../../shared/sessions';
+import { useStrings } from '../../lib/i18n';
+import { getSetting, setSetting, useSetting } from '../../lib/settings';
+import { MOTION } from '../../styles/motion';
+import { Button } from '../../ui/Button';
+import { cx } from '../../ui/cx';
+import { toast } from '../../ui/Toast';
+import {
+  baseName,
+  type Incoming,
+  LIMITS,
+  megabytes,
+  pastedImageName,
+  planAttachments,
+  type RefusalReason,
+} from './attachments';
+import { ChipBody } from './Chip';
+import { ContextStrip } from './ContextStrip';
+import { ControlsRow } from './controls/ControlsRow';
+import { ModelControl } from './controls/ModelControl';
+import { can, sendKind, splitControls, whyNot } from './controls/model';
+import type { ControlScope } from './controls/parts';
+import { SendButton } from './controls/SendButton';
+import { Editor } from './Editor';
+import type { CoreListener, EditorCore } from './editor/core';
+import {
+  attachmentCount,
+  caret,
+  chipAt,
+  type Doc,
+  EMPTY_DOC,
+  fromDraft,
+  isBlankDoc,
+  isCollapsed,
+  newChipId,
+  pastedDoc,
+  plainText,
+  replaceSelection,
+  selEnd,
+  selStart,
+  textDoc,
+  toDraft,
+  toMessage,
+} from './editor/doc';
+import { caretLine } from './editor/dom';
+import { decodeSlice, parseDraft, SLICE_TYPE } from './editor/draft';
+import { keyIntent, recallStep, stepIndex } from './editor/keys';
+import {
+  acceptCommandText,
+  acceptMention,
+  clearTrigger,
+  filterCommands,
+  findTrigger,
+  sameTrigger,
+  type Trigger,
+} from './editor/triggers';
+import { composerStrings } from './strings';
+import { itemCount, rowId, type TriggerItems, TriggerMenu } from './TriggerMenu';
+import { makeThumbnail } from './thumbnail';
+import type {
+  AttachSource,
+  ComposerChip,
+  ComposerCommand,
+  ComposerDraft,
+  ComposerHandle,
+  ComposerMessage,
+  ContextStripProps,
+  FileHit,
+  FileSearch,
+  ProviderPick,
+} from './types';
+
+export interface ComposerProps {
+  readonly ref?: Ref<ComposerHandle>;
+  /**
+   * The thread this composer writes to. The draft, the recalled messages and
+   * the one confirmation for unrestricted values belong to it; when it
+   * changes the editor is loaded from `initialDraft`.
+   */
+  readonly threadId: string;
+  /** Every tool the app knows, with its state (`sessions.providers`). */
+  readonly providers: readonly ProviderStatus[];
+  /** The thread's tool; `null` when there is none to use. */
+  readonly providerId: ProviderId | null;
+  /** The thread's controls, exactly as the tool reports them (`sessions.controls`). */
+  readonly controls: readonly SessionControl[];
+  readonly onControlChange: (controlId: string, value: string) => void;
+  /** The thread may still change tool: the model picker's rail then lists every tool. */
+  readonly canSwitchProvider?: boolean;
+  /** A model of another tool was picked in the rail. */
+  readonly onProviderChange?: (pick: ProviderPick) => void;
+  /** The controls another tool would start with, to list its models in the picker. */
+  readonly loadControls?: (providerId: ProviderId) => Promise<readonly SessionControl[]>;
+  /** Opens the account settings of a tool that is signed out or missing (`null`: no tool at all). */
+  readonly onOpenProviderSettings?: (providerId: ProviderId | null) => void;
+  /** Default `idle`. `running` and `waiting` turn Send into Stop, Queue or the split choice. */
+  readonly state?: ThreadState;
+  /** The thread has a session already: a control that applies to a new session says so. */
+  readonly started?: boolean;
+  /** Fills the context ring; the ring is absent when the tool reports no window. */
+  readonly context?: ContextUsage | null;
+  /** The source behind `@`. Without it `@` is only a character. */
+  readonly files?: FileSearch;
+  /** The commands behind `/`: the tool's own and the app's, in the order to list them. */
+  readonly commands?: readonly ComposerCommand[];
+  /** Where attachments come from. Without it nothing can be attached. */
+  readonly attach?: AttachSource;
+  /** Earlier messages of the thread, newest first, for Up in an empty editor. Default: what this composer sent. */
+  readonly recall?: readonly (string | ComposerDraft)[];
+  /** Read when `threadId` changes, never in between. Unknown data is fine: it is checked. */
+  readonly initialDraft?: unknown;
+  /** The draft changed (debounced; at once when it is sent or cleared). `null`: nothing to keep. */
+  readonly onDraftChange?: (draft: ComposerDraft | null, threadId: string) => void;
+  /** Sends. A promise keeps the button in its sending state; a rejection puts the message back. */
+  readonly onSend: (message: ComposerMessage) => void | Promise<void>;
+  readonly onStop?: () => void | Promise<void>;
+  /** The microphone, drawn before Send. Supplied by its own feature. */
+  readonly microphone?: ReactNode;
+  /** While recording: replaces the whole right group (context ring, microphone, Send). */
+  readonly recording?: ReactNode;
+  readonly placeholder?: string;
+  /** Project, workspace and base branch of a thread that has not started. */
+  readonly contextStrip?: ContextStripProps;
+  readonly autoFocus?: boolean;
+  readonly className?: string;
+}
+
+interface Picked {
+  readonly file: File;
+  readonly directory: boolean;
+}
+
+interface Search {
+  readonly hits: readonly FileHit[];
+  readonly searching: boolean;
+}
+
+const NO_SEARCH: Search = { hits: [], searching: false };
+/** Results listed for one `@` query; the list scrolls past eight. */
+const MAX_HITS = 50;
+/** Messages this composer remembers having sent, for Up. */
+const SENT_KEPT = 50;
+/** A reason said in the card stays twice as long as a toast: it may be a whole sentence. */
+const NOTE_LIFE = MOTION.toastLife * 2;
+/** What the `+` menu asked for is done when the focus is back in the text, if that happens this soon. */
+const MENU_HANDOVER_MS = 1000;
+/** How long the draft rests before it is reported. */
+const DRAFT_REST_MS = 300;
+const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
+const NOT_RECALLING = { index: -1, stash: null, expect: null } as const;
+const count = new Intl.NumberFormat();
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+function asDoc(item: string | ComposerDraft): Doc {
+  return typeof item === 'string' ? textDoc(item) : fromDraft(parseDraft(item));
+}
+
+function openPicker(input: RefObject<HTMLInputElement | null>): void {
+  const element = input.current;
+  if (element === null) return;
+  // The same file can be picked twice in a row.
+  element.value = '';
+  element.click();
+}
+
+/**
+ * The composer: an editor over a row of controls built from whatever the
+ * thread's tool reports. It holds no session: lists come in through props,
+ * what the person does goes out through callbacks.
+ */
+export function Composer(props: ComposerProps) {
+  const {
+    threadId,
+    providers,
+    providerId,
+    controls,
+    canSwitchProvider = false,
+    state = 'idle',
+    started = false,
+    context,
+    microphone,
+    recording,
+    contextStrip,
+    className,
+  } = props;
+  const s = useStrings(composerStrings);
+  const sendKey = useSetting('composer.sendKey');
+  const live = useRef(props);
+  live.current = props;
+
+  const provider = providers.find((entry) => entry.id === providerId) ?? null;
+  const ready = provider !== null && provider.state === 'ready';
+  const busy = state === 'running' || state === 'waiting';
+  const hasAttach = ready && props.attach !== undefined;
+  const images = hasAttach && can(provider, 'images');
+
+  const core = useRef<EditorCore | null>(null);
+  const editorRoot = useRef<HTMLElement | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const menuId = useId();
+
+  const [blank, setBlank] = useState(true);
+  const [trigger, setTrigger] = useState<Trigger | null>(null);
+  const triggerNow = useRef<Trigger | null>(null);
+  const dismissed = useRef<Pick<Trigger, 'kind' | 'start'> | null>(null);
+  /** The command list opened from the `+` menu, with no slash typed. */
+  const [listing, setListing] = useState(false);
+  const [active, setActive] = useState(0);
+  const [search, setSearch] = useState<Search>(NO_SEARCH);
+  const [sending, setSending] = useState(false);
+  const [storing, setStoring] = useState(0);
+  const [dropping, setDropping] = useState(false);
+  const afterMenu = useRef<{ readonly run: () => void; readonly at: number } | null>(null);
+  /** Why something was not taken: said in the card, where it happened, in as many words as it needs. */
+  const [note, setNote] = useState<string | null>(null);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const say = useCallback((text: string | null): void => {
+    clearTimeout(noteTimer.current);
+    setNote(text);
+    if (text !== null) noteTimer.current = setTimeout(() => setNote(null), NOTE_LIFE);
+  }, []);
+  useEffect(() => () => clearTimeout(noteTimer.current), []);
+
+  const docNow = useRef<Doc>(EMPTY_DOC);
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const draftDirty = useRef(false);
+  const loading = useRef(false);
+  const recall = useRef<{ index: number; stash: Doc | null; expect: Doc | null }>(NOT_RECALLING);
+  const sent = useRef<ComposerDraft[]>([]);
+  const thread = useRef(threadId);
+  thread.current = threadId;
+
+  // ----------------------------------------------------------------- drafts
+
+  const flushDraft = useCallback((owner: string): void => {
+    clearTimeout(draftTimer.current);
+    if (!draftDirty.current) return;
+    draftDirty.current = false;
+    const doc = docNow.current;
+    live.current.onDraftChange?.(doc.text === '' ? null : toDraft(doc), owner);
+  }, []);
+
+  // --------------------------------------------------------------- commands
+
+  const allCommands = useMemo<readonly ComposerCommand[]>(() => {
+    const own: ComposerCommand[] = [];
+    if (hasAttach) {
+      own.push({
+        id: 'composer.attach',
+        name: 'attach',
+        source: 'app',
+        title: s.attachFiles,
+        icon: 'paperclip',
+        run: () => openPicker(fileInput),
+      });
+    }
+    if (images) {
+      own.push({
+        id: 'composer.image',
+        name: 'image',
+        source: 'app',
+        title: s.attachImage,
+        icon: 'image',
+        run: () => openPicker(imageInput),
+      });
+    }
+    return [...(props.commands ?? []), ...own];
+  }, [props.commands, hasAttach, images, s]);
+  const commandsNow = useRef(allCommands);
+  commandsNow.current = allCommands;
+
+  // --------------------------------------------------------------- listener
+
+  const closeMenus = useCallback((): void => {
+    if (triggerNow.current !== null) {
+      triggerNow.current = null;
+      setTrigger(null);
+    }
+    setListing(false);
+  }, []);
+
+  const listener = useMemo<CoreListener>(
+    () => ({
+      change(next) {
+        docNow.current = next.doc;
+        setBlank(isBlankDoc(next.doc));
+        setListing(false);
+        if (recall.current.expect !== next.doc) recall.current = NOT_RECALLING;
+        if (loading.current) return;
+        draftDirty.current = true;
+        clearTimeout(draftTimer.current);
+        draftTimer.current = setTimeout(() => flushDraft(thread.current), DRAFT_REST_MS);
+      },
+      select(next) {
+        let found = core.current?.focused === true ? findTrigger(next) : null;
+        if (found?.kind === 'mention' && live.current.files === undefined) found = null;
+        if (found?.kind === 'command' && commandsNow.current.length === 0) found = null;
+        const closed = dismissed.current;
+        if (found === null) dismissed.current = null;
+        else if (closed !== null && closed.kind === found.kind && closed.start === found.start) {
+          found = null;
+        }
+        if (sameTrigger(found, triggerNow.current)) return;
+        triggerNow.current = found;
+        setTrigger(found);
+        setActive(0);
+      },
+    }),
+    [flushDraft],
+  );
+
+  // The thread: load its draft; hand the last one back when leaving it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the draft is read when the thread changes, never in between
+  useEffect(() => {
+    const editor = core.current;
+    if (editor === null) return;
+    editorRoot.current = editor.root;
+    loading.current = true;
+    editor.reset(fromDraft(parseDraft(live.current.initialDraft)));
+    loading.current = false;
+    draftDirty.current = false;
+    recall.current = NOT_RECALLING;
+    sent.current = [];
+    dismissed.current = null;
+    closeMenus();
+    say(null);
+    if (live.current.autoFocus === true) editor.focus();
+    return () => flushDraft(threadId);
+  }, [threadId, ready]);
+
+  // ------------------------------------------------------------- the @ menu
+
+  const mentionQuery = trigger?.kind === 'mention' ? trigger.query : null;
+  useEffect(() => {
+    const source = live.current.files;
+    if (mentionQuery === null || source === undefined) {
+      setSearch(NO_SEARCH);
+      return;
+    }
+    const abort = new AbortController();
+    setSearch((before) => ({ hits: before.hits, searching: true }));
+    source(mentionQuery, abort.signal).then(
+      (hits) => {
+        if (abort.signal.aborted) return;
+        setSearch({ hits: hits.slice(0, MAX_HITS), searching: false });
+        setActive(0);
+      },
+      () => {
+        if (!abort.signal.aborted) setSearch(NO_SEARCH);
+      },
+    );
+    return () => abort.abort();
+  }, [mentionQuery]);
+
+  const matching =
+    trigger?.kind === 'command' ? filterCommands(allCommands, trigger.query) : allCommands;
+  const items: TriggerItems | null =
+    trigger?.kind === 'mention'
+      ? { kind: 'mention', hits: search.hits, searching: search.searching }
+      : (trigger?.kind === 'command' && matching.length > 0) || (trigger === null && listing)
+        ? { kind: 'command', commands: matching }
+        : null;
+  const rows = itemCount(items);
+  const activeRow = rows === 0 ? -1 : Math.min(active, rows - 1);
+
+  const dismiss = (): void => {
+    const open = triggerNow.current;
+    if (open !== null) dismissed.current = { kind: open.kind, start: open.start };
+    closeMenus();
+  };
+
+  const accept = (index: number): void => {
+    const editor = core.current;
+    if (editor === null || items === null) return;
+    const open = triggerNow.current;
+    const at = editor.syncSelection();
+    if (items.kind === 'mention') {
+      const hit = items.hits[index];
+      if (hit !== undefined && open !== null) editor.apply(acceptMention(at, open, hit), 'other');
+      return;
+    }
+    const command = items.commands[index];
+    if (command === undefined) return;
+    if (command.source === 'tool') {
+      // A tool reads its command at the start of the message.
+      editor.apply(
+        open !== null
+          ? acceptCommandText(at, open, command)
+          : replaceSelection({ doc: at.doc, sel: caret(0) }, textDoc(`/${command.name} `)),
+        'other',
+      );
+    } else {
+      if (open !== null) editor.apply(clearTrigger(at, open), 'other');
+      command.run?.();
+    }
+    setListing(false);
+  };
+
+  // ------------------------------------------------------------ attachments
+
+  const refuse = (reason: RefusalReason, name: string): void => {
+    const tool = provider?.name ?? '';
+    const why = whyNot(provider, 'images');
+    const text =
+      reason === 'noImages'
+        ? why === null
+          ? s.noImages(tool)
+          : s.noImagesBecause(tool, why)
+        : reason === 'tooLarge'
+          ? s.tooLarge(name, megabytes(LIMITS.imageBytes))
+          : reason === 'tooMany'
+            ? s.tooMany(LIMITS.attachments)
+            : s.noPath(name);
+    say(text);
+  };
+
+  const attachAll = async (picked: readonly Picked[]): Promise<void> => {
+    const source: AttachSource | undefined = live.current.attach;
+    const editor = core.current;
+    if (source === undefined || editor === null || picked.length === 0) return;
+    const owner = thread.current;
+    const incoming = picked.map(({ file, directory }): Incoming & { readonly file: File } => ({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      directory,
+      path: source.pathOf(file),
+      file,
+    }));
+    const plan = planAttachments(incoming, {
+      attached: attachmentCount(editor.state.doc) + storing,
+      images: can(provider, 'images'),
+    });
+    const told = new Set<RefusalReason>();
+    for (const { reason, name } of plan.refused) {
+      if (told.has(reason)) continue;
+      told.add(reason);
+      refuse(reason, name);
+    }
+    if (plan.accepted.length === 0) return;
+    setStoring((n) => n + plan.accepted.length);
+    const chips: ComposerChip[] = [];
+    try {
+      for (const { item, kind } of plan.accepted) {
+        if (kind !== 'image') {
+          const path = item.path ?? '';
+          chips.push({
+            kind: 'file',
+            id: newChipId(),
+            path,
+            name: baseName(path) || item.name,
+            folder: kind === 'folder',
+          });
+          continue;
+        }
+        const name = pastedImageName(item.type, item.name);
+        try {
+          const thumb = makeThumbnail(item.file);
+          const stored =
+            item.path === null
+              ? await source.storeImage(item.file, name)
+              : { path: item.path, name };
+          chips.push({
+            kind: 'image',
+            id: newChipId(),
+            path: stored.path,
+            name: stored.name,
+            thumb: await thumb,
+          });
+        } catch (error) {
+          toast({ text: s.imageFailed(name, messageOf(error)), tone: 'error' });
+        }
+      }
+    } finally {
+      setStoring((n) => n - plan.accepted.length);
+    }
+    // The person moved to another thread while a picture was stored: it is not that thread's to receive.
+    if (thread.current === owner && chips.length > 0) core.current?.insertChips(chips);
+  };
+  const attachNow = useRef(attachAll);
+  attachNow.current = attachAll;
+
+  const onPicked = (input: HTMLInputElement): void => {
+    const files = [...(input.files ?? [])];
+    core.current?.focus();
+    void attachAll(files.map((file) => ({ file, directory: false })));
+  };
+
+  const insertDoc = (incoming: Doc): void => {
+    const editor = core.current;
+    if (editor === null || incoming.text === '') return;
+    const size = plainText(incoming).length;
+    if (plainText(editor.state.doc).length + size > LIMITS.messageChars) {
+      say(s.pasteTooLong(count.format(size), count.format(LIMITS.messageChars)));
+      return;
+    }
+    if (incoming.chips.some((chip) => chip.kind === 'image') && !can(provider, 'images')) {
+      refuse('noImages', '');
+      return;
+    }
+    const attached = attachmentCount(editor.state.doc) + attachmentCount(incoming) + storing;
+    if (attachmentCount(incoming) > 0 && attached > LIMITS.attachments) {
+      refuse('tooMany', '');
+      return;
+    }
+    editor.insert(incoming);
+  };
+
+  const onPaste = (event: ClipboardEvent<HTMLDivElement>): void => {
+    event.preventDefault();
+    const data = event.clipboardData;
+    const copied = data.getData(SLICE_TYPE);
+    const slice = copied === '' ? null : decodeSlice(copied);
+    if (slice !== null) {
+      insertDoc(slice);
+      return;
+    }
+    // A program that copies both a picture and text (a table, a formula) means the text.
+    const text = data.getData('text/plain');
+    if (text !== '') {
+      insertDoc(pastedDoc(text));
+      return;
+    }
+    void attachAll([...data.files].map((file) => ({ file, directory: false })));
+  };
+
+  const carriesSomething = (event: DragEvent): boolean =>
+    event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes('text/plain');
+
+  const onDragOver = (event: DragEvent<HTMLDivElement>): void => {
+    if (!carriesSomething(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    if (!dropping) setDropping(true);
+  };
+
+  const onDragLeave = (event: DragEvent<HTMLDivElement>): void => {
+    const to = event.relatedTarget;
+    if (to instanceof Node && event.currentTarget.contains(to)) return;
+    setDropping(false);
+  };
+
+  const onDrop = (event: DragEvent<HTMLDivElement>): void => {
+    if (!carriesSomething(event)) return;
+    event.preventDefault();
+    setDropping(false);
+    const picked: Picked[] = [];
+    for (const item of event.dataTransfer.items) {
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (file === null) continue;
+      picked.push({ file, directory: item.webkitGetAsEntry()?.isDirectory === true });
+    }
+    core.current?.focus();
+    if (picked.length > 0) {
+      void attachAll(picked);
+      return;
+    }
+    insertDoc(pastedDoc(event.dataTransfer.getData('text/plain')));
+  };
+
+  // ------------------------------------------------------------------- send
+
+  const kind = sendKind({
+    state,
+    empty: blank,
+    canSteer: can(provider, 'steer'),
+    canInterrupt: can(provider, 'interrupt') && props.onStop !== undefined,
+  });
+
+  const putBack = (draft: ComposerDraft, error: unknown): void => {
+    toast({ text: s.sendFailed(messageOf(error)), tone: 'error' });
+    sent.current = sent.current.filter((entry) => entry !== draft);
+    const editor = core.current;
+    if (editor === null || thread.current !== threadId) return;
+    const failed = fromDraft(draft);
+    const typed = editor.state.doc;
+    if (isBlankDoc(typed)) {
+      editor.reset(failed);
+      return;
+    }
+    // Something new was typed meanwhile: the failed message goes back above it.
+    editor.apply(
+      replaceSelection(
+        { doc: typed, sel: caret(0) },
+        { text: `${failed.text}\n`, chips: failed.chips },
+      ),
+      'other',
+    );
+  };
+
+  const submit = (choice: 'auto' | 'queue' | 'steer'): void => {
+    const editor = core.current;
+    if (editor === null || !ready || sending || storing > 0) return;
+    if (kind !== 'send' && kind !== 'queue' && kind !== 'split') return;
+    const doc = editor.state.doc;
+    if (isBlankDoc(doc)) return;
+    const out = toMessage(doc);
+    if (out.text.length > LIMITS.messageChars) {
+      say(s.messageTooLong(count.format(out.text.length), count.format(LIMITS.messageChars)));
+      return;
+    }
+    const draft = toDraft(doc);
+    // A turn that waits for an answer cannot be joined: the message waits its turn.
+    const whenBusy = kind === 'queue' ? 'queue' : choice;
+    sent.current = [draft, ...sent.current].slice(0, SENT_KEPT);
+    say(null);
+    editor.reset(EMPTY_DOC);
+    flushDraft(threadId);
+    const model = splitControls(controls).model;
+    if (provider !== null && model !== null) {
+      const before = getSetting('composer.recentModels');
+      const after = withRecentModel(before, provider.id, model.value);
+      if (after !== before) void setSetting('composer.recentModels', after);
+    }
+    let result: void | Promise<void>;
+    try {
+      result = props.onSend({ text: out.text, attachments: out.attachments, whenBusy, draft });
+    } catch (error) {
+      putBack(draft, error);
+      return;
+    }
+    if (result instanceof Promise) {
+      setSending(true);
+      result.then(
+        () => setSending(false),
+        (error: unknown) => {
+          setSending(false);
+          putBack(draft, error);
+        },
+      );
+    }
+  };
+
+  const stop = (): void => {
+    const failed = (error: unknown): void => {
+      toast({ text: s.stopFailed(messageOf(error)), tone: 'error' });
+    };
+    try {
+      const result = props.onStop?.();
+      if (result instanceof Promise) result.catch(failed);
+    } catch (error) {
+      failed(error);
+    }
+  };
+
+  // ------------------------------------------------------------------- keys
+
+  const walk = (direction: 'prev' | 'next'): void => {
+    const editor = core.current;
+    if (editor === null) return;
+    const list = props.recall ?? sent.current;
+    const at = recall.current;
+    const next = recallStep(at.index, direction, list.length);
+    if (next === at.index) return;
+    const stash = at.index === -1 ? editor.state.doc : at.stash;
+    const item = list[next];
+    const doc = next === -1 || item === undefined ? (stash ?? EMPTY_DOC) : asDoc(item);
+    recall.current = { index: next, stash, expect: doc };
+    editor.apply({ doc, sel: caret(doc.text.length) }, 'other');
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const editor = core.current;
+    if (editor === null) return;
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key === 'Escape' && items !== null && rows === 0 && !composing) {
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+      return;
+    }
+    const { doc, sel } = editor.state;
+    const recalling = recall.current.index >= 0;
+    const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+    const line = recalling && arrow ? caretLine(editor.root, doc, sel.focus) : 'both';
+    const intent = keyIntent(
+      {
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        isComposing: event.nativeEvent.isComposing,
+        keyCode: event.keyCode,
+      },
+      {
+        sendKey,
+        empty: doc.text === '',
+        menuOpen: rows > 0,
+        recalling,
+        caretOnFirstLine: line === 'first' || line === 'both',
+        caretOnLastLine: line === 'last' || line === 'both',
+        foldedSelected:
+          !isCollapsed(sel) &&
+          selEnd(sel) - selStart(sel) === 1 &&
+          chipAt(doc, selStart(sel))?.kind === 'text',
+      },
+    );
+    if (intent === null) return;
+    event.preventDefault();
+    switch (intent) {
+      case 'send':
+        submit('auto');
+        break;
+      case 'newline':
+        editor.type('\n');
+        break;
+      case 'menuNext':
+        setActive(stepIndex(activeRow, 1, rows));
+        break;
+      case 'menuPrev':
+        setActive(stepIndex(activeRow, -1, rows));
+        break;
+      case 'menuAccept':
+        accept(activeRow);
+        break;
+      case 'menuClose':
+        event.stopPropagation();
+        dismiss();
+        break;
+      case 'recallPrev':
+        walk('prev');
+        break;
+      case 'recallNext':
+        walk('next');
+        break;
+      case 'expand': {
+        const chip = chipAt(doc, selStart(sel));
+        if (chip !== null) editor.expandChip(chip.id);
+        break;
+      }
+      case 'undo':
+        editor.undo();
+        break;
+      case 'redo':
+        editor.redo();
+        break;
+      case 'blur':
+        editor.root.blur();
+        break;
+    }
+  };
+
+  // ----------------------------------------------------------------- handle
+
+  useImperativeHandle(
+    props.ref,
+    (): ComposerHandle => ({
+      focus: () => core.current?.focus(),
+      insertText: (text) => core.current?.type(text),
+      getDraft: () => toDraft(core.current?.state.doc ?? EMPTY_DOC),
+      setDraft: (draft) => core.current?.reset(fromDraft(parseDraft(draft))),
+      attach: (files) => {
+        void attachNow.current(files.map((file) => ({ file, directory: false })));
+      },
+    }),
+    [],
+  );
+
+  const removeChip = useCallback((id: string) => {
+    core.current?.removeChip(id);
+    core.current?.focus();
+  }, []);
+  const expandChip = useCallback((id: string) => {
+    core.current?.expandChip(id);
+    core.current?.focus();
+  }, []);
+  const renderChip = useCallback(
+    (chip: ComposerChip) => <ChipBody chip={chip} onRemove={removeChip} onExpand={expandChip} />,
+    [removeChip, expandChip],
+  );
+
+  // ----------------------------------------------------------------- render
+
+  const onOpenSettings = props.onOpenProviderSettings;
+  const scope: ControlScope | null =
+    provider === null
+      ? null
+      : { provider, threadId, busy, started, onControlChange: props.onControlChange };
+
+  if (!ready || scope === null) {
+    const reason =
+      provider === null
+        ? s.noTool
+        : (provider.reason ??
+          (provider.state === 'signedOut'
+            ? s.signedOut(provider.name)
+            : provider.state === 'notInstalled'
+              ? s.notInstalled(provider.name)
+              : provider.state === 'unsupported'
+                ? s.unsupported(provider.name)
+                : s.toolError(provider.name)));
+    const action =
+      provider === null || provider.state === 'notInstalled'
+        ? s.setUp
+        : provider.state === 'signedOut'
+          ? s.signIn
+          : s.openSettings;
+    return (
+      <div className={cx('composer', className)} data-state="blocked">
+        <div className="composer-card">
+          <div className="composer-blocked" role="status">
+            <span>{reason}</span>
+            {onOpenSettings !== undefined && (
+              <Button
+                size={28}
+                variant="outline"
+                data-control="fix"
+                onClick={() => onOpenSettings(provider?.id ?? null)}
+              >
+                {action}
+              </Button>
+            )}
+          </div>
+          {scope !== null && canSwitchProvider && providers.length > 1 && (
+            <div className="composer-row">
+              <div className="composer-left">
+                <ModelControl
+                  sets={splitControls(controls)}
+                  level={0}
+                  scope={scope}
+                  providers={providers}
+                  canSwitchProvider
+                  onProviderChange={props.onProviderChange}
+                  loadControls={props.loadControls}
+                  onOpenProviderSettings={onOpenSettings}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+        {contextStrip !== undefined && <ContextStrip {...contextStrip} />}
+      </div>
+    );
+  }
+
+  const addText = (text: string): void => {
+    const editor = core.current;
+    if (editor === null) return;
+    editor.focus();
+    const before = editor.state.doc.text[editor.state.sel.focus - 1];
+    editor.type(before === undefined || /\s/.test(before) ? text : ` ${text}`);
+  };
+  // The `+` menu hands the focus back to the text as it closes, and on the way the text loses it
+  // once more. A list opened before that handover would be closed by it: it opens after.
+  const whenBack = (run: () => void) => (): void => {
+    afterMenu.current = { run, at: performance.now() };
+  };
+  const onEditorFocus = (): void => {
+    const asked = afterMenu.current;
+    afterMenu.current = null;
+    if (asked !== null && performance.now() - asked.at < MENU_HANDOVER_MS) asked.run();
+  };
+  const isRecording = recording !== undefined && recording !== null && recording !== false;
+
+  return (
+    <div className={cx('composer', className)} data-state={sending ? 'sending' : state}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the card takes drops; everything a drop does is also in the + menu */}
+      <div
+        ref={card}
+        className="composer-card"
+        data-drop={dropping ? '' : undefined}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        <Editor
+          ref={core}
+          listener={listener}
+          label={s.message}
+          placeholder={props.placeholder ?? s.placeholder}
+          renderChip={renderChip}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          onFocus={onEditorFocus}
+          onBlur={closeMenus}
+          menuId={items === null ? undefined : menuId}
+          activeId={activeRow < 0 ? undefined : rowId(menuId, activeRow)}
+        />
+        {note !== null && (
+          <p className="composer-note" role="status">
+            {note}
+          </p>
+        )}
+        <ControlsRow
+          scope={scope}
+          controls={controls}
+          providers={providers}
+          canSwitchProvider={canSwitchProvider}
+          onProviderChange={props.onProviderChange}
+          loadControls={props.loadControls}
+          onOpenProviderSettings={onOpenSettings}
+          context={context}
+          recording={isRecording}
+          plus={{
+            editor: editorRoot,
+            onAttachFiles: hasAttach ? () => openPicker(fileInput) : undefined,
+            onAttachImage: images ? () => openPicker(imageInput) : undefined,
+            onMention: props.files === undefined ? undefined : whenBack(() => addText('@')),
+            onCommands:
+              allCommands.length === 0
+                ? undefined
+                : whenBack(() => {
+                    setActive(0);
+                    setListing(true);
+                  }),
+          }}
+          end={
+            isRecording ? (
+              recording
+            ) : (
+              <>
+                {microphone}
+                <SendButton
+                  kind={kind}
+                  working={sending || storing > 0}
+                  onSend={submit}
+                  onStop={stop}
+                />
+              </>
+            )
+          }
+        />
+      </div>
+      <TriggerMenu
+        id={menuId}
+        anchor={card}
+        items={items}
+        providerId={scope.provider.id}
+        active={activeRow}
+        onActive={setActive}
+        onAccept={accept}
+        onClose={dismiss}
+      />
+      {contextStrip !== undefined && <ContextStrip {...contextStrip} />}
+      {hasAttach && (
+        <>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            tabIndex={-1}
+            data-input="files"
+            onChange={(event) => onPicked(event.currentTarget)}
+          />
+          <input
+            ref={imageInput}
+            type="file"
+            multiple
+            hidden
+            tabIndex={-1}
+            accept={IMAGE_ACCEPT}
+            data-input="images"
+            onChange={(event) => onPicked(event.currentTarget)}
+          />
+        </>
+      )}
+    </div>
+  );
+}

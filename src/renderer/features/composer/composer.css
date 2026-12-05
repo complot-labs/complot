@@ -1,0 +1,483 @@
+/*
+ * The composer: docs/design.md §5.5. One card, two rows: the text, then the
+ * controls. Every value is a token; widths respond to the composer's own
+ * container, never to the window.
+ */
+
+@layer components {
+  .composer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    width: 100%;
+    max-width: var(--column-w);
+    min-width: 0;
+    container: composer / inline-size;
+  }
+
+  /* ── The card: the composer's one surface ─────────────────────────────── */
+  .composer-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--r-3xl-smooth);
+    corner-shape: squircle;
+    background: var(--fill-1);
+    box-shadow:
+      inset 0 0 0 var(--hair) var(--line),
+      var(--shadow-composer);
+    -webkit-app-region: no-drag;
+
+    /* The caret says where the focus is; the hairline only firms up. */
+    &:has(.composer-editor:focus) {
+      box-shadow:
+        inset 0 0 0 var(--hair) var(--line-strong),
+        var(--shadow-composer);
+    }
+    /* Something is being dragged over it. */
+    &[data-drop] {
+      box-shadow:
+        inset 0 0 0 var(--hair) var(--text-3),
+        var(--shadow-composer);
+    }
+  }
+
+  /* ── Row one: the editor ──────────────────────────────────────────────── */
+  .composer-editor {
+    position: relative;
+    max-height: 40vh;
+    padding: var(--space-12) var(--space-16) var(--space-4);
+    overflow-y: auto;
+    color: var(--text);
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+    white-space: break-spaces;
+    overflow-wrap: anywhere;
+    outline: none;
+    cursor: text;
+    caret-color: var(--text);
+
+    &[data-empty]::before {
+      position: absolute;
+      inset-inline: var(--space-16);
+      overflow: hidden;
+      color: var(--text-3);
+      content: attr(data-placeholder);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+  }
+
+  /* A reason in place of the editor: what is missing, and the one action that fixes it. */
+  .composer-blocked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-12);
+    min-height: calc(var(--type-prose-line) + var(--space-12) + var(--space-4));
+    padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
+    color: var(--text-3);
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+    text-wrap: pretty;
+
+    & > span {
+      flex: 1;
+      min-width: min(100%, 16ch);
+    }
+  }
+
+  /* ── Chips: atomic, inside the text ───────────────────────────────────── */
+  .composer-chip {
+    display: inline-flex;
+    max-width: min(100%, 15rem);
+    height: var(--h-chip);
+    margin-inline: var(--hair);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--h-chip);
+    vertical-align: baseline;
+    white-space: nowrap;
+    user-select: none;
+    cursor: default;
+
+    /* Inside the selection, or picked with a press. */
+    &[data-selected] {
+      background: var(--selection);
+      box-shadow: inset 0 0 0 var(--hair) var(--focus);
+      color: var(--text);
+    }
+  }
+  .composer-chip-body {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    padding-inline: var(--space-2) var(--space-6);
+  }
+  .composer-chip-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The leading glyph says what the chip is; under the pointer it becomes the way to remove it. */
+  .composer-chip-lead {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--icon);
+    height: var(--icon);
+    border-radius: var(--r-xs);
+    color: var(--text-3);
+    cursor: default;
+
+    & > * {
+      grid-area: 1 / 1;
+    }
+    & > .composer-chip-x {
+      opacity: 0;
+    }
+    & > img {
+      width: var(--icon-sm);
+      height: var(--icon-sm);
+      border-radius: var(--r-xs);
+      object-fit: cover;
+    }
+  }
+  /* A folded paste opens back into its text. */
+  .composer-chip-more {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--icon);
+    height: var(--icon);
+    margin-inline-end: calc(-1 * var(--space-2));
+    border-radius: var(--r-xs);
+    color: var(--text-3);
+    cursor: default;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .composer-chip-more:hover {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+    .composer-chip:hover {
+      color: var(--text);
+      & .composer-chip-lead > :not(.composer-chip-x) {
+        opacity: 0;
+      }
+      & .composer-chip-x {
+        opacity: 1;
+        color: var(--text);
+      }
+    }
+    .composer-chip-lead:hover {
+      background: var(--fill-2);
+    }
+  }
+  /* A picture under the pointer: the same thumbnail, large enough to recognize. */
+  .composer-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding-block: var(--space-4);
+
+    & > img {
+      display: block;
+      max-width: 15rem;
+      max-height: 15rem;
+      border-radius: var(--r-xs);
+    }
+  }
+
+  /* Why something was not taken: one quiet line between the text and the controls. */
+  .composer-note {
+    margin: 0;
+    padding: var(--space-2) var(--space-16) var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+  }
+
+  /* ── Row two: the controls, 28 px, words and glyphs ───────────────────── */
+  .composer-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    padding: var(--space-4) var(--space-8) var(--space-8);
+  }
+  .composer-left {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+
+    /* Words keep their width while the row decides what to shed… */
+    & > * {
+      flex: none;
+    }
+    /* …and once the access controls are glyphs, the model's name gives way before anything leaves. */
+    &[data-level="2"] > .composer-model {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+  }
+  .composer-right {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    margin-inline-start: auto;
+  }
+  /* A glyph that only informs (the context ring, a note): the size of a control, nothing to press. */
+  /* A tool with nothing to choose: its mark and name, drawn like a control that does not open. */
+  .composer-tool {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    min-width: 0;
+    padding-inline: var(--space-6);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: nowrap;
+    user-select: none;
+  }
+  .composer-glyph {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-control-sm);
+    height: var(--h-control-sm);
+    border-radius: var(--r-md);
+    color: var(--text-3);
+
+    &[data-tone="warn"] {
+      color: var(--warn);
+    }
+  }
+
+  /* ── Send: a 28 px accent circle ──────────────────────────────────────── */
+  .composer-send {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-control-sm);
+    height: var(--h-control-sm);
+    border-radius: var(--r-full);
+    background: var(--accent);
+    color: var(--on-accent);
+    cursor: default;
+    transition:
+      background-color var(--dur-2) var(--ease-out),
+      scale var(--dur-1) var(--ease-out);
+
+    &:active {
+      scale: calc(1 - 0.03 * var(--move));
+      background: color-mix(in srgb, var(--accent) 78%, var(--on-accent));
+    }
+    &:disabled {
+      background: var(--fill-2);
+      color: var(--text-4);
+      scale: none;
+      pointer-events: none;
+    }
+    & > .ui-spinner {
+      color: inherit;
+    }
+  }
+  /* Queue or steer: the same circle, grown by a chevron segment. */
+  .composer-send-split {
+    display: inline-flex;
+    flex: none;
+    height: var(--h-control-sm);
+    border-radius: var(--r-full);
+    background: var(--accent);
+    color: var(--on-accent);
+
+    & > .composer-send {
+      background: transparent;
+    }
+    & > .composer-send:last-child {
+      width: var(--space-20);
+      margin-inline-start: calc(-1 * var(--space-2));
+      padding-inline-end: var(--space-2);
+    }
+    & > .composer-send:is(:active, [data-popup-open]) {
+      background: color-mix(in srgb, var(--on-accent) 16%, transparent);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .composer-send:hover {
+      background: color-mix(in srgb, var(--accent) 88%, var(--on-accent));
+      transition-duration: var(--dur-0), var(--dur-1);
+    }
+    .composer-send-split > .composer-send:hover {
+      background: color-mix(in srgb, var(--on-accent) 10%, transparent);
+    }
+  }
+
+  /* ── The @ and / menus: they belong to the editor, which keeps the focus ── */
+  .ui-menu.composer-trigger {
+    width: min(var(--popover-max-w), var(--anchor-width, 100vw));
+    min-width: 0;
+    max-height: min(var(--available-height, 100vh), calc(var(--h-item) * 8 + var(--space-8)));
+    /* Opened by typing: it is there at once and gone at once. */
+    transition: none;
+  }
+  .composer-trigger-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The folder a file is in: quiet, cut in the middle, on the same line. */
+  .composer-trigger-folder {
+    flex: 1 1 0;
+    justify-content: flex-start;
+    min-width: var(--space-32);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .composer-trigger-note {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--h-item);
+    padding-inline: var(--space-8);
+    color: var(--text-3);
+  }
+
+  /* ── The model picker: a rail of tools, the models, the effort ────────── */
+  .ui-popover.composer-picker {
+    display: flex;
+    width: var(--popover-max-w);
+    max-height: min(var(--available-height, 100vh), 26rem);
+    padding: 0;
+    user-select: none;
+    cursor: default;
+  }
+  .composer-rail {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    border-inline-end: var(--hair) solid var(--line);
+    overflow-y: auto;
+  }
+  .composer-rail-tool {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-item);
+    height: var(--h-item);
+    border-radius: var(--r-md);
+    color: var(--text-3);
+    cursor: default;
+    transition: color var(--dur-2) var(--ease-out);
+
+    &[aria-selected="true"] {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+    /* Signed out, missing, broken: a dot says so; the tooltip says why. */
+    &[data-state]::after {
+      position: absolute;
+      top: var(--space-4);
+      right: var(--space-4);
+      width: var(--space-6);
+      height: var(--space-6);
+      border-radius: var(--r-full);
+      background: var(--warn);
+      box-shadow: 0 0 0 var(--space-2) var(--bg-raised);
+      content: "";
+    }
+    &[data-state="error"]::after {
+      background: var(--bad);
+    }
+  }
+  .composer-picker-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    padding: var(--space-4);
+  }
+  .composer-picker-list {
+    flex: 1;
+  }
+  .composer-picker-empty {
+    padding: var(--space-6) var(--space-8);
+    color: var(--text-3);
+  }
+  /* Beneath a hairline: the tool's effort-like control, its values in a row under its own noun. */
+  .composer-effort {
+    flex: none;
+    margin: var(--space-4) calc(-1 * var(--space-4)) 0;
+    padding: var(--space-4) var(--space-4) 0;
+    border-top: var(--hair) solid var(--line);
+  }
+  .composer-values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .composer-value {
+    display: inline-flex;
+    align-items: center;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    white-space: nowrap;
+    cursor: default;
+    transition: color var(--dur-2) var(--ease-out);
+
+    &[aria-checked="true"] {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+    &[aria-disabled="true"] {
+      color: var(--text-4);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .composer-rail-tool:hover {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+    .composer-rail-tool:not([aria-selected="true"]):hover,
+    .composer-value:not([aria-checked="true"], [aria-disabled="true"]):hover {
+      background: var(--fill-1);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+
+  /* ── The context strip of a thread that has not started ───────────────── */
+  .composer-context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-4);
+    min-width: 0;
+    padding-inline: var(--space-8);
+
+    & > * {
+      min-width: 0;
+    }
+  }
+}
