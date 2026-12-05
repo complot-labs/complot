@@ -161,3 +161,36 @@ export const panel = {
     return () => panelListeners.delete(listener);
   },
 };
+
+// ------------------------------------------------------- changes of a turn
+
+/** The file changes of one turn, as the two git snapshots around it. */
+export interface TurnSnapshots {
+  readonly turnId: string;
+  /** Taken before the turn started. */
+  readonly before: string;
+  /** Taken when it ended. Null while it runs: compare with the working tree as it is now. */
+  readonly after: string | null;
+}
+
+/** Whoever records snapshots per turn (the thread screen's host side) answers through this. */
+export interface TurnSnapshotsSource {
+  /** Oldest first. Empty when the thread's folder is not a repository. */
+  list(threadId: string): Promise<readonly TurnSnapshots[]>;
+  /** Tells when a thread's list changed. Returns the undo. */
+  subscribe(listener: (threadId: string) => void): () => void;
+}
+
+let snapshotsSource: TurnSnapshotsSource | null = null;
+
+export function registerTurnSnapshots(source: TurnSnapshotsSource): () => void {
+  snapshotsSource = source;
+  return () => {
+    if (snapshotsSource === source) snapshotsSource = null;
+  };
+}
+
+/** Null when nothing records them: "changes of this turn" then does not exist. */
+export function turnSnapshots(): TurnSnapshotsSource | null {
+  return snapshotsSource;
+}

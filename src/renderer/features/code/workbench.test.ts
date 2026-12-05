@@ -9,7 +9,9 @@ import {
   registerHeaderItem,
   registerMessageTarget,
   registerPanelTab,
+  registerTurnSnapshots,
   type ThreadContext,
+  turnSnapshots,
 } from './workbench';
 
 const context: ThreadContext = {
@@ -76,5 +78,19 @@ describe('workbench seam', () => {
     offAgain();
     offOther();
     expect(listPanelTabs()).toEqual([]);
+  });
+
+  it('answers for the changes of a turn only while someone records them', async () => {
+    expect(turnSnapshots()).toBeNull();
+    const source = {
+      list: async () => [{ turnId: 'turn-1', before: 'refs/a', after: null }],
+      subscribe: () => () => undefined,
+    };
+    const off = registerTurnSnapshots(source);
+    expect(await turnSnapshots()?.list('t1')).toEqual([
+      { turnId: 'turn-1', before: 'refs/a', after: null },
+    ]);
+    off();
+    expect(turnSnapshots()).toBeNull();
   });
 });
