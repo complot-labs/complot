@@ -61,33 +61,77 @@ function base(
   };
 }
 
-export function commandApproval(id: string, params: CommandApprovalParams): MappedRequest {
-  const choices: RequestChoice[] = [
-    choice('accept', decisionLabel('accept'), 'allow'),
-    choice('acceptForSession', decisionLabel('acceptForSession'), 'allowAlways'),
-  ];
+type CommandDecision = NonNullable<CommandApprovalParams['availableDecisions']>[number];
+
+/** The decision's id as the person picks it (network amendments are numbered). */
+function decisionId(decision: CommandDecision, networkIndex: number): string {
+  if (typeof decision === 'string') return decision;
+  if ('acceptWithExecpolicyAmendment' in decision) return 'acceptWithExecpolicyAmendment';
+  return `applyNetworkPolicyAmendment:${networkIndex}`;
+}
+
+/** The decisions the tool would offer when it does not list them itself. */
+function fallbackDecisions(params: CommandApprovalParams): CommandDecision[] {
+  const decisions: CommandDecision[] = ['accept', 'acceptForSession'];
   const amendment = params.proposedExecpolicyAmendment ?? null;
   if (amendment && amendment.length > 0) {
-    choices.push(
-      choice(
-        'acceptWithExecpolicyAmendment',
-        `${decisionLabel('acceptWithExecpolicyAmendment')}: ${amendment.join(' ')}`,
-        'allowAlways',
-      ),
-    );
+    decisions.push({ acceptWithExecpolicyAmendment: { execpolicy_amendment: amendment } });
   }
-  const network = params.proposedNetworkPolicyAmendments ?? [];
-  network.forEach((entry, index) => {
-    choices.push(
-      choice(
-        `applyNetworkPolicyAmendment:${index}`,
-        `${decisionLabel('applyNetworkPolicyAmendment')}: ${entry.action} ${entry.host}`,
-        entry.action === 'allow' ? 'allowAlways' : 'deny',
-      ),
-    );
-  });
-  choices.push(choice('decline', decisionLabel('decline'), 'deny'));
-  choices.push(choice('cancel', decisionLabel('cancel'), 'other'));
+  for (const entry of params.proposedNetworkPolicyAmendments ?? []) {
+    decisions.push({ applyNetworkPolicyAmendment: { network_policy_amendment: entry } });
+  }
+  decisions.push('decline', 'cancel');
+  return decisions;
+}
+
+export function commandApproval(id: string, params: CommandApprovalParams): MappedRequest {
+  // The tool lists, in order, the decisions it accepts for this prompt; only
+  // those are offered. Older versions omit the list.
+  const offered =
+    params.availableDecisions && params.availableDecisions.length > 0
+      ? params.availableDecisions
+      : fallbackDecisions(params);
+  const declines = offered.includes('decline');
+  const byId = new Map<string, CommandDecision>();
+  const choices: RequestChoice[] = [];
+  let networkIndex = 0;
+  for (const decision of offered) {
+    const choiceId = decisionId(decision, networkIndex);
+    if (byId.has(choiceId)) continue;
+    byId.set(choiceId, decision);
+    if (typeof decision === 'string') {
+      const role =
+        decision === 'accept'
+          ? 'allow'
+          : decision === 'acceptForSession'
+            ? 'allowAlways'
+            : decision === 'decline' || !declines
+              ? 'deny'
+              : 'other';
+      choices.push(choice(choiceId, decisionLabel(decision), role));
+    } else if ('acceptWithExecpolicyAmendment' in decision) {
+      const words = decision.acceptWithExecpolicyAmendment.execpolicy_amendment.join(' ');
+      choices.push(
+        choice(
+          choiceId,
+          `${decisionLabel('acceptWithExecpolicyAmendment')}: ${words}`,
+          'allowAlways',
+        ),
+      );
+    } else {
+      networkIndex++;
+      const entry = decision.applyNetworkPolicyAmendment.network_policy_amendment;
+      choices.push(
+        choice(
+          choiceId,
+          `${decisionLabel('applyNetworkPolicyAmendment')}: ${entry.action} ${entry.host}`,
+          entry.action === 'allow' ? 'allowAlways' : 'deny',
+        ),
+      );
+    }
+  }
+  // Refusing without a pick: decline where the tool offers it, else cancel.
+  const refusal: CommandDecision = declines ? 'decline' : 'cancel';
 
   const host = params.networkApprovalContext;
   const command = params.command ?? null;
@@ -111,18 +155,8 @@ export function commandApproval(id: string, params: CommandApprovalParams): Mapp
   return {
     request: base(id, 'approval', title, detail, choices),
     reply(answer) {
-      const picked = answer.choiceId ?? 'decline';
-      if (picked === 'acceptWithExecpolicyAmendment' && amendment) {
-        return { decision: { acceptWithExecpolicyAmendment: { execpolicy_amendment: amendment } } };
-      }
-      if (picked.startsWith('applyNetworkPolicyAmendment:')) {
-        const entry = network[Number(picked.slice(picked.indexOf(':') + 1))];
-        if (entry) {
-          return { decision: { applyNetworkPolicyAmendment: { network_policy_amendment: entry } } };
-        }
-      }
-      const known = ['accept', 'acceptForSession', 'decline', 'cancel'];
-      return { decision: known.includes(picked) ? picked : 'decline' };
+      const picked = answer.choiceId === null ? undefined : byId.get(answer.choiceId);
+      return { decision: picked ?? refusal };
     },
     cancelled: () => ({ decision: 'cancel' }),
   };

@@ -258,11 +258,25 @@ export interface CommandApprovalParams {
   readonly command?: string | null;
   readonly cwd?: string | null;
   readonly proposedExecpolicyAmendment?: readonly string[] | null;
-  readonly proposedNetworkPolicyAmendments?:
-    | readonly { readonly host: string; readonly action: 'allow' | 'deny' }[]
-    | null;
+  readonly proposedNetworkPolicyAmendments?: readonly NetworkPolicyAmendment[] | null;
   readonly networkApprovalContext?: { readonly host: string; readonly protocol: string } | null;
+  /** Ordered list of the decisions this prompt accepts (absent in older versions). */
+  readonly availableDecisions?: readonly CommandApprovalDecision[] | null;
 }
+
+export type NetworkPolicyAmendment = { readonly host: string; readonly action: 'allow' | 'deny' };
+
+export type CommandApprovalDecision =
+  | 'accept'
+  | 'acceptForSession'
+  | { readonly acceptWithExecpolicyAmendment: { readonly execpolicy_amendment: readonly string[] } }
+  | {
+      readonly applyNetworkPolicyAmendment: {
+        readonly network_policy_amendment: NetworkPolicyAmendment;
+      };
+    }
+  | 'decline'
+  | 'cancel';
 
 export interface FileChangeApprovalParams {
   readonly threadId: string;
