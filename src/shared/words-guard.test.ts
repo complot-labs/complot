@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { LANGUAGES, type Language } from './i18n';
 import { CARDS, PAGES, ROWS } from './settings-schema';
 import type { Words } from './settings-schema/types';
+import { settledChoice } from './wording';
 import { checkWords, sample, type WordFinding, wordCount } from './words-guard';
 
 /**
@@ -100,6 +101,42 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   'renderer/features/voice/strings.ts:graphics',
   'renderer/features/voice/strings.ts:processor',
 ]);
+
+/**
+ * The choices of a request, by table. Once one is taken, its line in the thread says it in the
+ * past tense (`settledChoice`): each of these has to start with a verb that function knows.
+ */
+const CHOICES: Readonly<Record<string, readonly string[]>> = {
+  'host/agents/strings.ts': ['allow', 'deny'],
+  'host/browser/strings.ts': ['allow', 'allowForSite', 'deny'],
+  'host/ship/strings.ts': ['allow', 'allowAlways', 'deny'],
+  'host/sessions/drivers/claude/strings.ts': [
+    'allow',
+    'allowAlways',
+    'allowMode',
+    'allowDirectories',
+    'deny',
+    'planApprove',
+    'planKeep',
+  ],
+  'host/sessions/drivers/codex/strings.ts': [
+    'accept',
+    'acceptForSession',
+    'acceptAlways',
+    'networkAllow',
+    'networkDeny',
+    'decline',
+    'cancel',
+    'dismiss',
+  ],
+  'host/sessions/drivers/demo/strings.ts': [
+    'allow',
+    'allowSession',
+    'allowAlways',
+    'deny',
+    'denyStop',
+  ],
+};
 
 /** Prose the app writes into a message for a tool (a hand-off brief): a paragraph keeps its period. */
 const PROSE: ReadonlySet<string> = new Set<string>([
@@ -243,6 +280,35 @@ describe('every strings table', () => {
     }
     expect(entries).toBeGreaterThan(1500);
     expect(report(problems)).toBe('');
+  });
+
+  it('says every choice of a request in the past tense once it is taken', () => {
+    const missing: string[] = [];
+    let checked = 0;
+    for (const { name, module } of loaded) {
+      if (!name.startsWith('host/')) continue;
+      for (const [, value] of Object.entries(module).filter(([, entry]) => isTable(entry))) {
+        const table = value as Table;
+        for (const key of Object.keys(table.en)) {
+          const listed = CHOICES[name]?.includes(key) ?? false;
+          // A new choice has to be listed, so that it cannot be left without its past tense.
+          if (!listed && /^(allow|deny)/.test(key)) missing.push(`${name}:${key} is not listed`);
+          if (!listed) continue;
+          for (const language of LANGUAGES) {
+            const entry = table[language][key];
+            for (const text of entry === undefined ? [] : texts(entry, `${name}:${key}`)) {
+              checked += 1;
+              const past = settledChoice(text.replace(/⟦|⟧/gu, ''));
+              if (past === null) missing.push(`${name}:${key} (${language}): "${text}"`);
+            }
+          }
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(checked).toBeGreaterThan(40);
+    // The check can fail: a tool's own sentence has no past tense here.
+    expect(settledChoice('Yes, and do not ask again')).toBeNull();
   });
 });
 

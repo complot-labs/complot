@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ControlOption, ProviderStatus, SessionControl } from '../../../../shared/sessions';
+import { valueGlyphs } from '../../../../shared/wording';
 import { useStrings } from '../../../lib/i18n';
 import { ChevronControl, type ChevronControlProps } from '../../../ui/ChevronControl';
 import { confirm } from '../../../ui/ConfirmDialog';
@@ -81,23 +82,37 @@ export function noteOf(control: SessionControl, scope: ControlScope): AppliesNot
 
 const menuTone = (option: ControlOption): 'warn' | undefined => riskTone(option.risk);
 
-/** A control's values as the rows of a menu, each in the tool's own words. */
+/**
+ * A control's values as the rows of a menu: a glyph and the tool's own word.
+ * The glyph says what the value does (wording.ts); a value that has none
+ * keeps an empty place while another row has one, so the words stay in line.
+ */
 export function OptionRows({
   control,
+  providerId,
   onPick,
 }: {
   readonly control: SessionControl;
+  /** Whose control it is: the glyphs are read from that tool's own values. */
+  readonly providerId: string;
   readonly onPick: (id: string) => void;
 }) {
+  const glyphs = valueGlyphs(providerId, control);
   return (
     <MenuRadioGroup value={control.value} onValueChange={onPick}>
       {control.options.map((option) => {
         const tip = option.unavailable ?? option.hint;
+        const glyph = glyphs.get(option.id);
         return (
           <MenuRadioItem
             key={option.id}
             value={option.id}
             disabled={option.unavailable !== null}
+            {...(glyph !== undefined
+              ? { icon: glyph }
+              : glyphs.size > 0
+                ? { leading: <span className="composer-no-glyph" aria-hidden="true" /> }
+                : {})}
             {...(menuTone(option) === undefined ? {} : { tone: menuTone(option) })}
             {...(tip === null ? {} : { tip })}
           >

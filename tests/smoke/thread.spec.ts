@@ -149,8 +149,9 @@ test('the thread follows a streaming answer, yields to the person, and keeps its
     await page.locator('.th-scroll').focus();
     // The demo tool offers no "deny": Esc takes "Deny and stop", the choice it marked as the way out.
     await page.keyboard.press('Escape');
+    // Settled, the line says it in the past tense.
     await expect(page.locator('.th-row', { hasText: 'Run npm run dev?' })).toContainText(
-      'Deny and stop',
+      'Denied and stopped',
     );
     await expect(card).toHaveCount(0);
     await page.getByRole('radio', { name: 'Done' }).click();

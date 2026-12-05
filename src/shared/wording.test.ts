@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ControlOption, SessionControl } from './sessions';
 import {
   actionName,
+  askingOf,
   asWords,
   effortLabel,
   humanize,
@@ -13,7 +14,9 @@ import {
   presentControls,
   repeatsAction,
   sentenceCase,
+  settledChoice,
   toolWords,
+  valueGlyphs,
   withoutFinalPeriod,
 } from './wording';
 
@@ -344,5 +347,124 @@ describe('the name of an action in a step row', () => {
     expect(repeatsAction('Bash', 'npm test')).toBe(false);
     expect(repeatsAction('dev-browser.navigate', 'http://localhost:5173/')).toBe(false);
     expect(repeatsAction('Read', '')).toBe(false);
+  });
+});
+
+describe('the glyph of a value', () => {
+  const glyphsOf = (providerId: string, held: SessionControl): Record<string, string> =>
+    Object.fromEntries(valueGlyphs(providerId, held));
+
+  it('says what a mode does to asking, by the tool that owns it', () => {
+    expect(askingOf('claude', 'permissionMode', 'manual')).toBe('asks');
+    expect(askingOf('claude', 'permissionMode', 'acceptEdits')).toBe('edits');
+    expect(askingOf('claude', 'permissionMode', 'plan')).toBe('plans');
+    expect(askingOf('claude', 'permissionMode', 'auto')).toBe('decides');
+    expect(askingOf('claude', 'permissionMode', 'bypassPermissions')).toBe('never');
+    expect(askingOf('codex', 'approvalPolicy', 'on-request')).toBe('decides');
+    expect(askingOf('grok', 'permissionMode', 'always-approve')).toBe('never');
+    expect(askingOf('antigravity', 'permissionMode', 'request-review')).toBe('asks');
+    // The same id is another tool's word: nothing is carried across.
+    expect(askingOf('codex', 'permissionMode', 'plan')).toBeNull();
+    expect(askingOf('a-new-tool', 'permissionMode', 'auto')).toBeNull();
+  });
+
+  it('gives no glyph to a value that is none of the five', () => {
+    expect(askingOf('claude', 'permissionMode', 'dontAsk')).toBeNull();
+    expect(askingOf('codex', 'approvalPolicy', 'on-failure')).toBeNull();
+    expect(askingOf('codex', 'sandbox', 'read-only')).toBeNull();
+    expect(askingOf('codex', 'sandbox', 'workspace-write')).toBeNull();
+    expect(askingOf('opencode', 'permissionMode', 'config')).toBeNull();
+  });
+
+  it("lets the tool's own mark decide which value never asks", () => {
+    // Marked without limits: drawn as that, whatever the table or the name says.
+    expect(askingOf('codex', 'sandbox', 'danger-full-access', 'unrestricted')).toBe('never');
+    expect(askingOf('claude', 'permissionMode', 'manual', 'unrestricted')).toBe('never');
+    expect(askingOf('a-new-tool', 'mode', 'anything', 'unrestricted')).toBe('never');
+    // Not marked: never drawn as the value that stops asking.
+    expect(askingOf('claude', 'permissionMode', 'bypassPermissions', 'none')).toBeNull();
+    expect(askingOf('grok', 'permissionMode', 'always-approve', 'elevated')).toBeNull();
+    // A careful value keeps its glyph under any other mark.
+    expect(askingOf('claude', 'permissionMode', 'acceptEdits', 'elevated')).toBe('edits');
+  });
+
+  it('draws the rows of an access menu', () => {
+    const modes = control('permissionMode', 'access', 'Permission mode', [
+      option('manual', 'Manual'),
+      option('acceptEdits', 'Accept edits', 'elevated'),
+      option('plan', 'Plan'),
+      option('auto', 'Auto', 'elevated'),
+      option('dontAsk', "Don't ask"),
+      option('bypassPermissions', 'Bypass permissions', 'unrestricted'),
+    ]);
+    expect(glyphsOf('claude', modes)).toEqual({
+      manual: 'hand',
+      acceptEdits: 'pencil',
+      plan: 'list-checks',
+      auto: 'sparkles',
+      bypassPermissions: 'zap',
+    });
+    const sandbox = control('sandbox', 'access', 'Sandbox', [
+      option('read-only', 'Read only'),
+      option('workspace-write', 'Workspace write'),
+      option('danger-full-access', 'Full access', 'unrestricted'),
+    ]);
+    expect(glyphsOf('codex', sandbox)).toEqual({ 'danger-full-access': 'zap' });
+    // The words are not touched by any of this.
+    expect(modes.options.map((entry) => entry.label)).toContain("Don't ask");
+  });
+
+  it('gives none to a model, an effort level or any other control', () => {
+    const models = control('model', 'model', 'Model', [option('a', 'A'), option('b', 'B')]);
+    expect(glyphsOf('claude', models)).toEqual({});
+    const agent = control('agent', 'other', 'Agent', [
+      option('plan', 'Plan'),
+      option('build', 'Build'),
+    ]);
+    expect(glyphsOf('opencode', agent)).toEqual({});
+    // An effort level does nothing to asking.
+    const effort = control('effort', 'effort', 'Effort', [
+      option('low', 'Low'),
+      option('high', 'High'),
+    ]);
+    expect(glyphsOf('claude', effort)).toEqual({});
+  });
+});
+
+describe('a choice once it was taken', () => {
+  it('turns the verb to the past and keeps the rest', () => {
+    expect(settledChoice('Allow')).toBe('Allowed');
+    expect(settledChoice('Allow for this session')).toBe('Allowed for this session');
+    expect(settledChoice('Allow in this thread')).toBe('Allowed in this thread');
+    expect(settledChoice('Always allow npm run *')).toBe('Always allowed npm run *');
+    expect(settledChoice('Always allow on this site')).toBe('Always allowed on this site');
+    expect(settledChoice('Always block example.com')).toBe('Always blocked example.com');
+    expect(settledChoice('Allow and switch to Accept edits')).toBe(
+      'Allowed and switched to Accept edits',
+    );
+    expect(settledChoice('Deny')).toBe('Denied');
+    expect(settledChoice('Deny and stop')).toBe('Denied and stopped');
+    expect(settledChoice('Start')).toBe('Started');
+    expect(settledChoice('Keep planning')).toBe('Kept planning');
+  });
+
+  it('does the same in Spanish', () => {
+    expect(settledChoice('Permitir')).toBe('Permitido');
+    expect(settledChoice('Permitir en esta sesión')).toBe('Permitido en esta sesión');
+    expect(settledChoice('Permitir siempre el acceso a C:/work')).toBe(
+      'Permitido siempre el acceso a C:/work',
+    );
+    expect(settledChoice('Permitir y cambiar a Accept edits')).toBe(
+      'Permitido y cambiado a Accept edits',
+    );
+    expect(settledChoice('Denegar y detener')).toBe('Denegado y detenido');
+    expect(settledChoice('Seguir planificando')).toBe('Se siguió planificando');
+  });
+
+  it("leaves a tool's own sentence alone", () => {
+    expect(settledChoice('Yes, and do not ask again')).toBeNull();
+    expect(settledChoice('Allowance')).toBeNull();
+    expect(settledChoice('Denying')).toBeNull();
+    expect(settledChoice('')).toBeNull();
   });
 });

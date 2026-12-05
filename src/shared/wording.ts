@@ -550,3 +550,163 @@ export function actionName(name: string): string {
   }
   return asWords(trimmed);
 }
+
+// ------------------------------------------------------------------- glyphs
+
+/**
+ * What a value of an access control does to asking. A menu row is a glyph and
+ * one short label: the label stays the tool's own word, and the glyph says
+ * which of these the value is. A value that is none of them has no glyph.
+ *
+ * `asks` before it acts · `edits` files without asking · `plans` and changes
+ * nothing · `decides` by itself when to ask · `never` asks.
+ */
+export type AskingKind = 'asks' | 'edits' | 'plans' | 'decides' | 'never';
+
+/**
+ * By provider, by control id, by value id: read from what each tool says the
+ * value does (its `--help` and its interface text, docs/words.md). Left out on
+ * purpose: Claude Code's `dontAsk` (it refuses what was not allowed beforehand:
+ * it neither asks nor acts), Codex's `on-failure` (it asks only after a
+ * sandboxed command fails) and the sandbox values that keep a limit (a sandbox
+ * says what can be reached, not when the tool asks).
+ */
+const ASKING: Readonly<
+  Record<string, Readonly<Record<string, Readonly<Record<string, AskingKind>>>>>
+> = {
+  claude: {
+    permissionMode: {
+      default: 'asks',
+      manual: 'asks',
+      acceptEdits: 'edits',
+      plan: 'plans',
+      auto: 'decides',
+      bypassPermissions: 'never',
+    },
+  },
+  codex: {
+    approvalPolicy: {
+      untrusted: 'asks',
+      'on-request': 'decides',
+      never: 'never',
+    },
+  },
+  grok: {
+    permissionMode: {
+      default: 'asks',
+      ask: 'asks',
+      auto: 'decides',
+      'always-approve': 'never',
+    },
+  },
+  antigravity: {
+    permissionMode: {
+      'request-review': 'asks',
+      'accept-edits': 'edits',
+      auto: 'decides',
+      plan: 'plans',
+      'dangerously-skip-permissions': 'never',
+    },
+  },
+  opencode: {
+    permissionMode: {
+      ask: 'asks',
+    },
+  },
+  demo: {
+    access: {
+      ask: 'asks',
+      edits: 'edits',
+      'never-ask': 'never',
+    },
+  },
+};
+
+/**
+ * What a value of an access control does to asking, or `null` when it is none
+ * of the five. A value the tool marks `unrestricted` never asks, whatever the
+ * tool calls it: that is what the mark means, and it wins over the table.
+ */
+export function askingOf(
+  providerId: string,
+  controlId: string,
+  valueId: string,
+  risk?: ControlOption['risk'],
+): AskingKind | null {
+  if (risk === 'unrestricted') return 'never';
+  const known = ASKING[providerId]?.[controlId]?.[valueId] ?? null;
+  // A value the tool does not mark as the one without limits is never drawn as it.
+  return known === 'never' && risk !== undefined ? null : known;
+}
+
+/** The glyphs a value can take: names of the app's one icon set. */
+export type ValueGlyph = 'hand' | 'pencil' | 'list-checks' | 'sparkles' | 'zap';
+
+const ASKING_GLYPH: Readonly<Record<AskingKind, ValueGlyph>> = {
+  asks: 'hand',
+  edits: 'pencil',
+  plans: 'list-checks',
+  decides: 'sparkles',
+  never: 'zap',
+};
+
+/**
+ * The glyph of each value of a control, by value id; a value that has none is
+ * not in the map. Only an access control has any: what each value does to
+ * asking. An effort level does nothing to asking, and a model is told apart by
+ * its name: their rows are words alone.
+ */
+export function valueGlyphs(
+  providerId: string,
+  control: SessionControl,
+): ReadonlyMap<string, ValueGlyph> {
+  const glyphs = new Map<string, ValueGlyph>();
+  if (control.role !== 'access') return glyphs;
+  for (const option of control.options) {
+    const kind = askingOf(providerId, control.id, option.id, option.risk);
+    if (kind !== null) glyphs.set(option.id, ASKING_GLYPH[kind]);
+  }
+  return glyphs;
+}
+
+// ------------------------------------------------------------------ requests
+
+/**
+ * The app's verbs for the choices of a request, each with its past tense, in
+ * both languages; a longer verb stands before the one it starts with.
+ */
+const CHOICE_VERBS: readonly (readonly [verb: string, past: string])[] = [
+  ['Always allow', 'Always allowed'],
+  ['Always block', 'Always blocked'],
+  ['Allow and switch to', 'Allowed and switched to'],
+  ['Allow', 'Allowed'],
+  ['Deny and stop', 'Denied and stopped'],
+  ['Deny', 'Denied'],
+  ['Cancel', 'Cancelled'],
+  ['Start', 'Started'],
+  ['Keep planning', 'Kept planning'],
+  ['Permitir siempre', 'Permitido siempre'],
+  ['Bloquear siempre', 'Bloqueado siempre'],
+  ['Permitir y cambiar a', 'Permitido y cambiado a'],
+  ['Permitir', 'Permitido'],
+  ['Denegar y detener', 'Denegado y detenido'],
+  ['Denegar', 'Denegado'],
+  ['Cancelar', 'Cancelado'],
+  ['Empezar', 'Empezado'],
+  ['Seguir planificando', 'Se siguió planificando'],
+];
+
+/**
+ * A choice once it was taken: its verb in the past tense, the rest as it was
+ * written ("Allow for this session" → "Allowed for this session"), in the
+ * language the choice was written in. `null` for a label that does not start
+ * with one of the app's verbs: a tool's own sentence, which is never reworded.
+ */
+export function settledChoice(label: string): string | null {
+  const text = label.trim();
+  for (const [verb, past] of CHOICE_VERBS) {
+    if (text === verb) return past;
+    if (text.startsWith(`${verb} `)) return `${past}${text.slice(verb.length)}`;
+  }
+  return null;
+}

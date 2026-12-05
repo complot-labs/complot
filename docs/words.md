@@ -100,6 +100,28 @@ No session was started to read them.
 Model names are proper names and are drawn as the tool gives them; a model known only by its id
 is named from the id (`claude-haiku-4-5-20251001` → "Claude Haiku 4.5").
 
+### The glyph of a value
+
+A menu row is a glyph and one short label. The label is the tool's word; the glyph is the app's
+and says what the value does, read from the same module (`valueGlyphs()` in `wording.ts`). The
+control in the pill shows the glyph of its current value.
+
+| What the value does to asking | Glyph | Values |
+|---|---|---|
+| Asks before it acts | hand | Claude Code: Manual · Codex: Untrusted · Grok: Ask · Antigravity: Request review · OpenCode: Ask first |
+| Edits files without asking | pencil | Claude Code: Accept edits · Antigravity: Accept edits |
+| Plans and changes nothing | checklist | Claude Code: Plan · Antigravity: Plan |
+| Decides by itself when to ask | sparkles | Claude Code: Auto · Codex: On request · Grok: Auto-review · Antigravity: Auto |
+| Never asks | bolt | every value the tool marks as the one without limits (Bypass permissions, Never, Full access, Always approve, Dangerously skip permissions) |
+
+A value that is none of these has no glyph and keeps an empty place in the menu: Claude Code's
+"Don't ask" (it refuses what was not allowed beforehand), Codex's "On failure", the sandbox values
+that keep a limit, OpenCode's "As configured". The bolt follows the tool's own mark and nothing
+else: a value is never drawn as the one that stops asking unless the tool reports it as that, and
+one the tool reports as that is never drawn as a careful one.
+
+An effort level does nothing to asking, so its row is a word alone, like a model's.
+
 ### Plan windows
 
 A limit's window is named from what the tool reports, never from its id:
