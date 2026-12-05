@@ -58,19 +58,18 @@ describe('local addresses in output', () => {
     expect(normalizeLocalUrl('http://localhost:99999')).toBeUndefined();
   });
 
-  it('finds addresses across chunks and colors, only once they are complete', () => {
+  it('finds local addresses in finished lines, once each', () => {
     const detector = new LocalUrlDetector();
-    expect(detector.feed('  ➜  Local:   \u001b[36mhttp://localhost:51')).toBe(false);
-    expect(detector.feed('73/\u001b[39m\r\n')).toBe(true);
+    expect(detector.feedLine('  ➜  Local:   http://localhost:5173/')).toBe(true);
     expect(detector.urls).toEqual(['http://localhost:5173/']);
-    expect(detector.feed('again http://localhost:5173/ \r\n')).toBe(false);
-    expect(detector.feed('remote https://example.com:443/ \r\n')).toBe(false);
+    expect(detector.feedLine('again http://localhost:5173/ ')).toBe(false);
+    expect(detector.feedLine('remote https://example.com:443/ ')).toBe(false);
     expect(detector.urls).toHaveLength(1);
   });
 
   it('keeps a bounded list', () => {
     const detector = new LocalUrlDetector(3);
-    for (let port = 3000; port < 3010; port++) detector.feed(`http://localhost:${port} \n`);
+    for (let port = 3000; port < 3010; port++) detector.feedLine(`http://localhost:${port}`);
     expect(detector.urls).toEqual([
       'http://localhost:3007',
       'http://localhost:3008',

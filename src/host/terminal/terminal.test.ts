@@ -319,6 +319,20 @@ describe('terminal sessions (real shells)', () => {
     expect(h.info(info.id).urls).toEqual(['http://localhost:5199/']);
   }, 90_000);
 
+  it('takes local addresses from output, never from the command line being typed', async () => {
+    const h = harness();
+    const { id } = await h.open({ cols: 100, rows: 30 });
+    // Key by key, as a person types: the shell redraws the line after each key.
+    for (const key of 'Write-Output "http://localhost:5198/ok"') {
+      h.service.write(id, key);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(h.info(id).urls).toEqual([]);
+    await run(h, id, '');
+    expect(h.info(id).urls).toEqual(['http://localhost:5198/ok']);
+  }, 60_000);
+
   it('passes environment additions from the setting and keeps internal variables out', async () => {
     const h = harness({ env: 'COMPLOT_SHOULD_NOT_PASS=1\nGREETING_FOR_TEST=hello-env' });
     process.env.ELECTRON_RUN_AS_NODE = '1';

@@ -194,6 +194,7 @@ export class TerminalSession {
       this.#onMark(payload);
       return true;
     });
+    this.#term.onLineFeed(() => this.#scanLine());
     // The host's emulator answers the shell's queries (device attributes,
     // cursor position), so a shell gets its answer even with no window open.
     this.#term.onData((answer) => this.#pty?.write(answer));
@@ -387,7 +388,6 @@ export class TerminalSession {
       if (this.#echoAt !== null) this.#readEcho(false);
       if (this.#paused) this.#checkFlow();
     });
-    if (this.#urls.feed(data)) this.#queueChanged();
     if (this.#peers.size === 0) {
       this.#sentSeq = this.#seq;
     } else {
@@ -524,6 +524,25 @@ export class TerminalSession {
         return;
       }
     }
+  }
+
+  /**
+   * A line just ended on the screen: look for local addresses in it, unless it
+   * is the command line being typed (its address is not running yet, and the
+   * shell redraws it on every key).
+   */
+  #scanLine(): void {
+    const buffer = this.#term.buffer.active;
+    const end = buffer.baseY + buffer.cursorY - 1;
+    if (end < 0) return;
+    let start = end;
+    while (start > 0 && buffer.getLine(start)?.isWrapped === true) start--;
+    const typed =
+      this.#echoAt ?? (this.#state === 'prompt' || this.#state === 'input' ? this.#inputAt : null);
+    if (typed !== null && typed.y >= start && typed.y <= end) return;
+    let text = '';
+    for (let y = start; y <= end; y++) text += buffer.getLine(y)?.translateToString(true) ?? '';
+    if (this.#urls.feedLine(text)) this.#queueChanged();
   }
 
   /**
