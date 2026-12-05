@@ -369,3 +369,93 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     removeDir(box.dir);
   }
 });
+
+test('the side panel exists only with something registered, and gets the thread on screen', async () => {
+  const dataDir = tempDataDir();
+  const box = gitBox();
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchApp({ dataDir, env: box.env }));
+    const repo = box.repo('gateway');
+    await addProject(app, page, repo);
+    await expect(page.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible();
+    await send(page, 'Describe the gateway');
+    await expect(page.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+    const branch = 'demo-describe-the-gateway';
+    await expect(page.locator('.code-branch')).toContainText(branch);
+    const tree = worktreeOf(box, repo, branch);
+
+    // The shipped section registers nothing: no toggle, and the key opens nothing.
+    const toggle = page.locator('.code-head').getByRole('button', { name: 'Toggle side panel' });
+    await expect(toggle).toHaveCount(0);
+    await page.keyboard.press('Control+Alt+b');
+    await expect(page.locator('.shell-panel')).toHaveCount(0);
+    await page.keyboard.press('Control+k');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    // Settings still lists the key so it can be bound; the command to toggle is not offered.
+    const viewGroup = palette.locator('.ui-menu-label', { hasText: /^View$/ });
+    await palette.getByRole('combobox').fill('toggle side panel');
+    await expect(palette.getByRole('option').first()).toBeVisible();
+    await expect(viewGroup).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+
+    // A development page registers a stand-in for this window.
+    await page.evaluate(() => {
+      window.location.hash = '#/dev/code/panel';
+    });
+    await expect(page.locator('[data-dev-panel-state]')).toContainText('is registered');
+    await page.evaluate(() => {
+      window.location.hash = '#/';
+    });
+
+    // Now the thread has a panel: the toggle is in its header and the body gets the thread's folder.
+    await expect(page.locator('.code-title')).toHaveText(/Describe the gateway/);
+    await expect(toggle).toBeVisible();
+    const panel = page.locator('.shell-panel');
+    await expect(panel).toHaveCount(0);
+    await page.keyboard.press('Control+k');
+    await palette.getByRole('combobox').fill('toggle side panel');
+    await expect(viewGroup).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+    // Opened with the mouse: the panel slides in.
+    await toggle.click();
+    await expect(panel.locator('[data-dev-panel-repository]')).toHaveText('yes');
+    const shown = (await panel.locator('[data-dev-panel-folder]').textContent()) ?? '';
+    expect(shown.replaceAll('/', '|').replaceAll(String.fromCharCode(92), '|').toLowerCase()).toBe(
+      tree.replaceAll('/', '|').replaceAll(String.fromCharCode(92), '|').toLowerCase(),
+    );
+    const firstThread = await panel.locator('[data-dev-panel-thread]').textContent();
+
+    // The empty thread has no folder to show: the panel and its toggle are gone with it.
+    await page.keyboard.press('Control+n');
+    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await expect(toggle).toHaveCount(0);
+
+    // Another thread: the same panel, told about the thread now on screen.
+    await page.getByRole('button', { name: 'Workspace: New worktree' }).click();
+    await page.getByRole('menuitemradio', { name: 'Project folder' }).click();
+    await send(page, 'List the routes');
+    await expect(page.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+    await expect(panel.locator('[data-dev-panel-thread]')).not.toHaveText(firstThread ?? '');
+    const second = (await panel.locator('[data-dev-panel-folder]').textContent()) ?? '';
+    expect(second.replaceAll('/', '|').replaceAll(String.fromCharCode(92), '|').toLowerCase()).toBe(
+      repo.replaceAll('/', '|').replaceAll(String.fromCharCode(92), '|').toLowerCase(),
+    );
+
+    // Closing it is the person's choice and stays closed for the next thread.
+    await toggle.click();
+    await expect(panel).toHaveCount(0);
+    await threadRow(page, /Describe the gateway/).click();
+    await expect(page.locator('.code-title')).toHaveText(/Describe the gateway/);
+    await expect(toggle).toBeVisible();
+    await expect(panel).toHaveCount(0);
+  } finally {
+    await app?.close();
+    removeDir(dataDir);
+    removeDir(box.dir);
+  }
+});

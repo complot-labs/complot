@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { BrowserDev } from '../features/browser/BrowserDev';
+import { PanelHostDev } from '../features/code/dev/PanelHostDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
 import { SettingsDev } from '../features/settings/dev/SettingsDev';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
@@ -53,4 +54,5 @@ export const devPages = {
   'thread/empty': { title: 'Thread · Empty', Component: ThreadEmpty },
   voice: { title: 'Voice', Component: VoicePage },
   settings: { title: 'Settings', Component: SettingsDev },
+  'code/panel': { title: 'Code · Stand-in side panel', Component: PanelHostDev },
 } satisfies Record<string, DevPage>;
