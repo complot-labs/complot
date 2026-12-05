@@ -1,8 +1,10 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type { Item, ProviderId } from '../../shared/sessions';
 import { cheapest } from '../browser/test-hooks';
 import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
+import type { ToolsService } from '../tools/types';
 import type { AgentsCore } from './core';
 
 /** How long one live turn may run before it is interrupted. */
@@ -146,4 +148,64 @@ export async function agentsTestHooks(
     report.error = error instanceof Error ? error.message : String(error);
   }
   write();
+}
+
+/**
+ * `COMPLOT_TEST_AGENTS_CLEAR` (a folder) lets the smoke test exercise how an
+ * agent's browser profile is erased when the agent is deleted, through the
+ * product's own path. It creates an agent (demo tool), grants its browser
+ * profile to the test's protocol client (`<dir>/clear.json`, evaluate on),
+ * then waits for `<dir>/remove` and deletes the agent with "clear its
+ * browser", writing `<dir>/removed.json`. Main never forwards `COMPLOT_TEST_*`
+ * to a packaged build.
+ */
+export async function clearProfileTestHook(
+  core: AgentsCore,
+  tools: ToolsService,
+  log: Logger,
+): Promise<void> {
+  const dir = process.env.COMPLOT_TEST_AGENTS_CLEAR;
+  if (dir === undefined || dir === '') return;
+  const sessionKey = 'test:clear';
+  try {
+    const agent = await core.create({
+      name: 'Clear check',
+      role: '',
+      color: null,
+      faceSeed: null,
+      instructions: '',
+      providerId: 'demo',
+      controls: {},
+      browserMode: 'free',
+      tools: null,
+      folders: [],
+    });
+    const profile = `agent:${agent.id}`;
+    const grant = await tools.grant({
+      sessionKey,
+      toolsets: ['browser'],
+      label: 'Test clear',
+      agentId: agent.id,
+      options: { browser: { profile, mode: 'free', evaluate: true, uploadRoots: [] } },
+    });
+    const server = grant.servers[0];
+    writeFileSync(
+      join(dir, 'clear.json'),
+      JSON.stringify({ url: server?.url, headers: server?.headers, agentId: agent.id, profile }),
+    );
+    const removeFile = join(dir, 'remove');
+    for (let i = 0; i < 1200 && !existsSync(removeFile); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (!existsSync(removeFile)) throw new Error('No remove signal');
+    await core.remove(agent.id, 'keep', true);
+    tools.revoke(sessionKey);
+    writeFileSync(join(dir, 'removed.json'), JSON.stringify({ ok: true }));
+  } catch (error) {
+    log.error('clear profile test hook failed', { error });
+    writeFileSync(
+      join(dir, 'removed.json'),
+      JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+    );
+  }
 }
