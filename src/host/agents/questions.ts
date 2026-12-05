@@ -113,6 +113,21 @@ export class Questions {
     return rows.map(toQuestion);
   }
 
+  /** Every agent's questions waiting for the person, oldest first. */
+  allPending(): AgentQuestion[] {
+    const rows = this.#db
+      .prepare(
+        "SELECT * FROM agents_questions WHERE state IN ('waiting', 'open') ORDER BY asked_at",
+      )
+      .all() as unknown as Row[];
+    return rows.map(toQuestion);
+  }
+
+  /** The notice of a question that outlived its call, once there is one. */
+  noticeItem(id: string): string | null {
+    return this.#noticeItem(id);
+  }
+
   async ask(input: {
     readonly agentId: string;
     readonly threadId: string;

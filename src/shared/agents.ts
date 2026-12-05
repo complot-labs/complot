@@ -465,6 +465,122 @@ export interface CreatePrimary {
   readonly name: string | null;
 }
 
+/**
+ * Where a delegation stands: `sent` (waiting in the specialist's queue),
+ * `working` (its turn runs), `replied`, `failed` (the turn failed or was
+ * stopped), `refused` (the specialist was paused or at its plan limit).
+ */
+export type DelegationState = 'sent' | 'working' | 'replied' | 'failed' | 'refused';
+
+/**
+ * A task the chief of staff handed to another agent with `assign`. Both
+ * conversations carry a notice for it with the subject
+ * `{ kind: 'delegation', id }` (render it as a centred event); the items
+ * below are those notices, so the interface can jump to either side.
+ */
+export interface Delegation {
+  readonly id: string;
+  /** The agent that assigned it (the chief, or the chief it was when it assigned). */
+  readonly fromAgentId: string;
+  readonly toAgentId: string;
+  readonly task: string;
+  readonly state: DelegationState;
+  /** The assigning conversation and the notice there. */
+  readonly fromThreadId: string | null;
+  readonly fromItemId: string | null;
+  /** The specialist's conversation that took the task, the notice there, and the turn that worked on it. */
+  readonly toThreadId: string | null;
+  readonly toItemId: string | null;
+  readonly toTurnId: string | null;
+  /** The specialist's answer (its last text), delivered to the assigner as its next message. */
+  readonly reply: string | null;
+  /** Why it failed or was refused. */
+  readonly error: string | null;
+  /** `refused` at a plan limit: when the limit resets, when known. */
+  readonly resetsAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly endedAt: number | null;
+}
+
+/** An agent as a proposal describes it; accepting creates it exactly so. */
+export interface ProposedAgent {
+  readonly name: string;
+  readonly role: string;
+  readonly instructions: string;
+}
+
+/** A routine as a proposal describes it, for the agent that suggested it. */
+export interface ProposedRoutine {
+  readonly name: string;
+  /** What the agent is told each time. */
+  readonly instruction: string;
+  readonly schedule: RoutineSchedule;
+  readonly timeZone: string;
+}
+
+/**
+ * Something an agent offers and the person decides: a routine (any agent,
+ * `suggest_routine`), one new agent or a team of up to five (the chief,
+ * `propose_agent` / `propose_team`). It shows in the proposing conversation
+ * as a notice with the subject `{ kind: 'proposal', id }` (render it as a
+ * card). Nothing is created until it is accepted; an open one expires
+ * quietly after seven days.
+ */
+export interface Proposal {
+  readonly id: string;
+  /** The agent that proposed it (and, for a routine, the agent it is for). */
+  readonly agentId: string;
+  readonly kind: 'routine' | 'agent' | 'team';
+  /** `kind: 'routine'`. */
+  readonly routine: ProposedRoutine | null;
+  /** `kind: 'agent'` (one) or `'team'` (two to five), in the proposed order. */
+  readonly agents: readonly ProposedAgent[];
+  readonly state: 'open' | 'accepted' | 'dismissed' | 'expired';
+  readonly threadId: string | null;
+  /** The notice in that conversation. */
+  readonly itemId: string | null;
+  /** What accepting created: the routine's id, or the new agents' ids. */
+  readonly created: readonly string[];
+  readonly createdAt: number;
+  readonly answeredAt: number | null;
+  readonly expiresAt: number;
+}
+
+/**
+ * Kinds of things that wait for the person: an agent's `question`; an
+ * `approval` (any request waiting in a conversation); a `takeOver` (a page an
+ * agent asked the person to take); an open `proposal`; a routine paused after
+ * three failures (`routinePaused`); a coding tool that is signed out while
+ * agents need it (`signedOut`).
+ */
+export const ATTENTION_KINDS = [
+  'question',
+  'approval',
+  'takeOver',
+  'proposal',
+  'routinePaused',
+  'signedOut',
+] as const;
+export type AttentionKind = (typeof ATTENTION_KINDS)[number];
+
+/** One thing that waits for the person, with where to jump to act on it. */
+export interface AttentionItem {
+  /** Stable while it waits: `<kind>:<subjectId>`. */
+  readonly key: string;
+  readonly kind: AttentionKind;
+  readonly agentId: string;
+  /** The conversation it lives in, when it has one. */
+  readonly threadId: string | null;
+  /** The item there to scroll to (the request, the question's or the proposal's notice). */
+  readonly itemId: string | null;
+  /** The thing's own id: question, request, tab, proposal, routine, or the tool's provider id. */
+  readonly subjectId: string;
+  readonly since: number;
+  /** One line, in the person's language (the agent's question as it asked it). */
+  readonly text: string;
+}
+
 // ----------------------------------------------------------------- contract
 
 export interface AgentsDomain {
@@ -651,6 +767,20 @@ export interface AgentsDomain {
      * template's name.
      */
     createPrimary: { params: CreatePrimary; result: Agent };
+    /** Open delegations first, then the most recent (at most 100); with an agent, those it gave or took. */
+    delegations: { params: { readonly agentId: string | null }; result: readonly Delegation[] };
+    /** Open proposals first, then the most recent (at most 100); with an agent, those it made. */
+    proposals: { params: { readonly agentId: string | null }; result: readonly Proposal[] };
+    /**
+     * Creates what an open proposal describes, exactly. `picks`: for a team,
+     * the indexes of the members to create (the person may untick some);
+     * `null` creates every one.
+     */
+    acceptProposal: {
+      params: { readonly id: string; readonly picks: readonly number[] | null };
+      result: Proposal;
+    };
+    dismissProposal: { params: { readonly id: string }; result: Proposal };
   };
   events: {
     changed: Agent;
@@ -668,6 +798,8 @@ export interface AgentsDomain {
     runChanged: RoutineRun;
     schedulerChanged: SchedulerStatus;
     appsChanged: readonly ConnectedApp[];
+    delegationChanged: Delegation;
+    proposalChanged: Proposal;
   };
 }
 
@@ -684,4 +816,6 @@ export const agentsSettings = {
   replyMinutes: integer(10, { min: 1, max: 240 }),
   /** Characters of remembered facts placed in a session's instructions. */
   memoryBudget: integer(4000, { min: 0, max: 20_000 }),
+  /** Tasks the chief of staff may have open with one agent at a time. */
+  delegationsPerAgent: integer(3, { min: 1, max: 10 }),
 };

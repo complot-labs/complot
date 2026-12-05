@@ -94,6 +94,7 @@ export interface TestSettings {
   replyMinutes: number;
   memoryBudget: number;
   language: 'en' | 'es';
+  delegationsPerAgent: number;
 }
 
 /** A stand-in for the OS-protected store: reversible, and never the plain text. */
@@ -131,6 +132,7 @@ export async function makeCore(
     replyMinutes: 10,
     memoryBudget: 4000,
     language: 'en',
+    delegationsPerAgent: 3,
     ...options.settings,
   };
   const coreSettings: CoreSettings = {
@@ -140,6 +142,7 @@ export async function makeCore(
     replyMinutes: () => settings.replyMinutes,
     memoryBudget: () => settings.memoryBudget,
     language: () => settings.language,
+    delegationsPerAgent: () => settings.delegationsPerAgent,
   };
   const core = new AgentsCore({
     db: harness.db,

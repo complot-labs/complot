@@ -161,4 +161,48 @@ export const agentsMigrations: readonly Migration[] = [
       CREATE UNIQUE INDEX agents_agents_one_primary ON agents_agents(is_primary) WHERE is_primary = 1;
     `,
   },
+  {
+    // Tasks the chief hands to specialists, and what agents offer the person.
+    name: 'delegations-and-proposals',
+    up: `
+      CREATE TABLE agents_delegations (
+        id TEXT PRIMARY KEY,
+        from_agent_id TEXT NOT NULL,
+        to_agent_id TEXT NOT NULL,
+        task TEXT NOT NULL,
+        task_key TEXT NOT NULL,
+        depth INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        from_thread_id TEXT,
+        from_item_id TEXT,
+        to_thread_id TEXT,
+        to_item_id TEXT,
+        to_turn_id TEXT,
+        reply TEXT,
+        error TEXT,
+        resets_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        ended_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_delegations_to ON agents_delegations(to_agent_id, state);
+      CREATE INDEX agents_delegations_from ON agents_delegations(from_agent_id, created_at);
+
+      CREATE TABLE agents_proposals (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        body TEXT NOT NULL,
+        state TEXT NOT NULL,
+        thread_id TEXT,
+        item_id TEXT,
+        created TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        answered_at INTEGER,
+        expires_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX agents_proposals_agent ON agents_proposals(agent_id, created_at);
+      CREATE INDEX agents_proposals_open ON agents_proposals(state, expires_at);
+    `,
+  },
 ];

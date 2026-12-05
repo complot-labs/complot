@@ -27,6 +27,26 @@ export function parseWaitOptions(raw: unknown): WaitOptions {
   return { waitMs };
 }
 
+/** The `agents` toolset's options: the waits, and what this session may do as a member of the team. */
+export interface AgentsToolOptions extends WaitOptions {
+  /** The session is the chief of staff's: the team tools are offered, `create_agent` is not. */
+  readonly chief: boolean;
+}
+
+export function parseAgentsOptions(raw: unknown): AgentsToolOptions {
+  const wait = parseWaitOptions(raw);
+  const chief = raw === null || raw === undefined ? false : (raw as { chief?: unknown }).chief;
+  if (chief !== undefined && typeof chief !== 'boolean') throw new Error('chief must be a boolean');
+  return { ...wait, chief: chief === true };
+}
+
+/** A new agent as an agent proposes it. */
+export interface AgentProposalInput {
+  readonly name: string;
+  readonly role: string;
+  readonly instructions: string;
+}
+
 export interface RoutineInput {
   readonly name: string;
   readonly instruction: string;
@@ -96,6 +116,34 @@ export interface AgentToolHost {
     input: { readonly name: string; readonly role: string; readonly instructions: string },
     signal: AbortSignal,
   ): Promise<{ readonly id: string; readonly name: string }>;
+
+  // The chief of staff's team tools; each refuses a caller that does not lead.
+  teamStatus(agentId: string): string;
+  assign(input: {
+    readonly agentId: string;
+    readonly threadId: string | null;
+    readonly agent: string;
+    readonly task: string;
+  }): Promise<string>;
+  delegationLines(agentId: string): string;
+  teamDigest(agentId: string, since: string | null): string;
+  propose(
+    agentId: string,
+    threadId: string | null,
+    kind: 'agent' | 'team',
+    members: readonly AgentProposalInput[],
+  ): string;
+  /** Any agent: a routine for itself, offered to the person as a card. */
+  suggestRoutine(
+    agentId: string,
+    threadId: string | null,
+    input: {
+      readonly name: string;
+      readonly prompt: string;
+      readonly schedule: RoutineSchedule | null;
+      readonly timeZone: string | null;
+    },
+  ): string;
 }
 
 type Context = ToolCallContext<WaitOptions>;
@@ -116,18 +164,23 @@ function thread(context: Context): string {
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
 const opt = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-function tool(
+function tool<O extends WaitOptions = WaitOptions>(
   name: string,
   description: string,
   inputSchema: ObjectSchema,
-  run: (input: Input, context: Context) => Promise<ToolResult | string> | ToolResult | string,
-  annotations?: ToolDefinition<WaitOptions>['annotations'],
-): ToolDefinition<WaitOptions> {
+  run: (
+    input: Input,
+    context: ToolCallContext<O>,
+  ) => Promise<ToolResult | string> | ToolResult | string,
+  annotations?: ToolDefinition<O>['annotations'],
+  available?: (options: O) => boolean,
+): ToolDefinition<O> {
   return {
     name,
     description,
     inputSchema,
     ...(annotations === undefined ? {} : { annotations }),
+    ...(available === undefined ? {} : { available }),
     run: async (input, context) => {
       try {
         return await run(input, context);
@@ -470,15 +523,71 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
         },
         { destructiveHint: true },
       ),
+      tool(
+        'suggest_routine',
+        'Offer the person a routine for yourself when recurring work would help them. It shows as a card they accept or dismiss; nothing is created until they accept.',
+        {
+          type: 'object',
+          properties: {
+            name: { type: 'string', maxLength: 80 },
+            prompt: {
+              type: 'string',
+              description: 'What you will be told each time.',
+              maxLength: 4000,
+            },
+            schedule: scheduleSchema,
+            time_zone: fields.time_zone,
+          },
+          required: ['name', 'prompt', 'schedule'],
+          additionalProperties: false,
+        },
+        (input, context) => {
+          const { agentId, threadId } = caller(context);
+          return host.suggestRoutine(agentId, threadId, {
+            name: str(input.name),
+            prompt: str(input.prompt),
+            schedule: scheduleOf(input.schedule),
+            timeZone: opt(input.time_zone),
+          });
+        },
+      ),
     ],
   };
 }
 
-export function agentsToolset(host: AgentToolHost): ToolsetDefinition<WaitOptions> {
+const memberSchema: ObjectSchema = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', maxLength: 40 },
+    role: { type: 'string', description: 'One short line: what it is for.', maxLength: 120 },
+    instructions: { type: 'string', maxLength: 8000 },
+  },
+  required: ['name', 'role', 'instructions'],
+  additionalProperties: false,
+};
+
+function memberOf(raw: unknown): AgentProposalInput {
+  const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Input;
+  return { name: str(value.name), role: str(value.role), instructions: str(value.instructions) };
+}
+
+const leads = (options: AgentsToolOptions) => options.chief;
+
+export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsToolOptions> {
+  const teamTool = (
+    name: string,
+    description: string,
+    inputSchema: ObjectSchema,
+    run: (
+      input: Input,
+      context: ToolCallContext<AgentsToolOptions>,
+    ) => Promise<ToolResult | string> | ToolResult | string,
+    annotations?: ToolDefinition<AgentsToolOptions>['annotations'],
+  ) => tool<AgentsToolOptions>(name, description, inputSchema, run, annotations, leads);
   return {
     id: 'agents',
     instructions: 'The other agents in this app: list them and message them.',
-    parseOptions: parseWaitOptions,
+    parseOptions: parseAgentsOptions,
     tools: [
       tool(
         'list_agents',
@@ -521,7 +630,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
           });
         },
       ),
-      tool(
+      tool<AgentsToolOptions>(
         'create_agent',
         'Create a new agent to hand work to. The person is asked first; it never gets more access than you.',
         {
@@ -543,6 +652,87 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
             context.signal,
           );
           return `Created ${created.name}.`;
+        },
+        undefined,
+        // The chief of staff proposes instead: the person decides.
+        (options) => !options.chief,
+      ),
+      teamTool(
+        'team_status',
+        'Every agent you lead: its state now, what it is doing, when it was last active, open questions, its last failure.',
+        noInput,
+        (_input, context) => host.teamStatus(caller(context).agentId),
+        { readOnlyHint: true },
+      ),
+      teamTool(
+        'assign',
+        'Hand a task to the agent that owns that kind of work. Returns at once with a delegation id; the answer arrives later as your next message naming that delegation, so do not wait or poll. One owner per stage: never give the same task to two agents.',
+        {
+          type: 'object',
+          properties: {
+            agent: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
+            task: {
+              type: 'string',
+              description: 'Everything the agent needs to do it, in one message.',
+              maxLength: 8000,
+            },
+          },
+          required: ['agent', 'task'],
+          additionalProperties: false,
+        },
+        (input, context) => {
+          const { agentId, threadId } = caller(context);
+          return host.assign({ agentId, threadId, agent: str(input.agent), task: str(input.task) });
+        },
+      ),
+      teamTool(
+        'delegations',
+        'The tasks you handed out: open ones first, then the latest, with their state.',
+        noInput,
+        (_input, context) => host.delegationLines(caller(context).agentId),
+        { readOnlyHint: true },
+      ),
+      teamTool(
+        'team_digest',
+        'The facts for a briefing, without asking anyone: what each agent did since a time (conversations, routine runs, delegations, files, failures) and everything that waits for the person.',
+        {
+          type: 'object',
+          properties: {
+            since: {
+              type: 'string',
+              description: 'ISO date and time. Default: the last briefing, or one day ago.',
+              maxLength: 40,
+            },
+          },
+          additionalProperties: false,
+        },
+        (input, context) => host.teamDigest(caller(context).agentId, opt(input.since)),
+        { readOnlyHint: true },
+      ),
+      teamTool(
+        'propose_agent',
+        'Propose one new specialist when a kind of work keeps coming with no owner. It shows as a card; the person decides, and nothing is created until they accept.',
+        memberSchema,
+        (input, context) => {
+          const { agentId, threadId } = caller(context);
+          return host.propose(agentId, threadId, 'agent', [memberOf(input)]);
+        },
+      ),
+      teamTool(
+        'propose_team',
+        'Propose a small team (two to five agents) when the person asks for one. It shows as a card; the person picks who to create.',
+        {
+          type: 'object',
+          properties: {
+            members: { type: 'array', items: memberSchema, maxItems: 5 },
+          },
+          required: ['members'],
+          additionalProperties: false,
+        },
+        (input, context) => {
+          const { agentId, threadId } = caller(context);
+          const members = Array.isArray(input.members) ? input.members.map(memberOf) : [];
+          return host.propose(agentId, threadId, 'team', members);
         },
       ),
     ],

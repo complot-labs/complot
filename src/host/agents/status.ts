@@ -130,6 +130,11 @@ export class StatusTracker {
     this.#errors.delete(threadId);
   }
 
+  /** What the conversation's last failed turn said, while it is the last turn. */
+  errorOf(threadId: string): string | null {
+    return this.#errors.get(threadId) ?? null;
+  }
+
   forget(agentId: string): void {
     this.#last.delete(agentId);
   }

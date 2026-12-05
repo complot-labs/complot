@@ -14,9 +14,14 @@ import {
   type AgentStatus,
   type AgentsDomain,
   type AgentTool,
+  type AttentionItem,
   type CreatePrimary,
+  type Delegation,
   type Memory,
   type MemoryKind,
+  type Proposal,
+  type ProposedAgent,
+  type ProposedRoutine,
   type Routine,
   type RoutineDraft,
   type RoutinePatch,
@@ -27,6 +32,8 @@ import {
 import type { PolicyMode } from '../../shared/browser';
 import type { Language } from '../../shared/i18n';
 import type {
+  Item,
+  ItemOp,
   Notice,
   ProviderLimits,
   ProviderStatus,
@@ -53,10 +60,21 @@ import {
   safeControls,
 } from './access';
 import { AppStore, type SecretBox } from './apps';
+import { attentionItems, proposalLine, proposalSummary } from './attention';
 import { stateWords } from './chief';
+import {
+  type DelegationRecord,
+  DelegationStore,
+  isOpen,
+  refusalOf,
+  taskKey,
+  taskLine,
+} from './delegations';
+import { renderDigest, type TeamDigest, teamDigest } from './digest';
 import { composeInstructions, purposeOf, type TeamMember } from './instructions';
 import { MEMORY_COUNT_LIMIT, MEMORY_TEXT_LIMIT, MemoryStore } from './memory';
 import { MessageStore } from './messages';
+import { PROPOSAL_TTL_MS, ProposalStore, TEAM_LIMIT } from './proposals';
 import { Questions } from './questions';
 import { type RoutineRecord, RoutineStore } from './routines';
 import {
@@ -72,7 +90,7 @@ import type { NotifyService } from './services';
 import { abilitiesOf, StatusTracker } from './status';
 import { AgentStore } from './store';
 import { agentStrings } from './strings';
-import type { AgentToolHost, RoutineInput } from './toolsets';
+import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
 
 type Events = AgentsDomain['events'];
 
@@ -94,6 +112,8 @@ export interface CoreSettings {
   replyMinutes(): number;
   memoryBudget(): number;
   language(): Language;
+  /** Open tasks the chief may have with one agent. */
+  delegationsPerAgent(): number;
 }
 
 export interface CoreOptions {
@@ -181,6 +201,8 @@ export class AgentsCore {
   readonly memories: MemoryStore;
   readonly routines: RoutineStore;
   readonly messages: MessageStore;
+  readonly delegations: DelegationStore;
+  readonly proposals: ProposalStore;
   readonly apps: AppStore;
   readonly questions: Questions;
   readonly status: StatusTracker;
@@ -194,6 +216,11 @@ export class AgentsCore {
   readonly #listeners = new Set<(event: { id: string; agent: Agent | null }) => void>();
   readonly #inlineReplies = new Set<string>();
   readonly #offs: (() => void)[] = [];
+  /** Delegations waiting in a specialist's queue, by its conversation: they start working when their message does. */
+  readonly #starting = new Map<string, Set<string>>();
+  readonly #accepting = new Set<string>();
+  /** When each tool was first seen signed out. */
+  readonly #signedOut = new Map<string, number>();
 
   constructor(options: CoreOptions) {
     this.#o = options;
@@ -202,6 +229,8 @@ export class AgentsCore {
     this.memories = new MemoryStore(options.db);
     this.routines = new RoutineStore(options.db);
     this.messages = new MessageStore(options.db);
+    this.delegations = new DelegationStore(options.db);
+    this.proposals = new ProposalStore(options.db);
     this.apps = new AppStore(options.db, options.box);
     const sessions = options.sessions;
     this.questions = new Questions(options.db, {
@@ -285,6 +314,8 @@ export class AgentsCore {
       },
     );
     this.questions.recover();
+    this.#recoverDelegations();
+    this.#expireProposals();
     const now = this.#clock.now();
     for (const message of this.messages.abandon(now)) this.#o.emit('messageChanged', message);
     for (const run of this.routines.unfinishedRuns()) {
@@ -789,6 +820,11 @@ export class AgentsCore {
       agentId: agent.id,
       options: {
         ...this.#toolOptions,
+        // The team tools follow the role: a session of the chief of staff gets them.
+        agents: {
+          ...((this.#toolOptions.agents as Record<string, unknown> | undefined) ?? {}),
+          chief: agent.primary,
+        },
         ...(withBrowser
           ? {
               browser: {
@@ -1076,7 +1112,679 @@ export class AgentsCore {
       sendMessage: (input) => this.#sendMessage(input),
       createAgent: (agentId, threadId, input, signal) =>
         this.#agentCreatesAgent(agentId, threadId, input, signal),
+      teamStatus: (agentId) => this.#teamStatus(this.#leader(agentId)),
+      assign: (input) => this.#assign(input),
+      delegationLines: (agentId) => this.#delegationLines(this.#leader(agentId)),
+      teamDigest: (agentId, since) => {
+        this.#leader(agentId);
+        return renderDigest(this.digest(this.#sinceOf(since)));
+      },
+      propose: (agentId, threadId, kind, members) =>
+        this.#propose(this.#leader(agentId), threadId, kind, members),
+      suggestRoutine: (agentId, threadId, input) => this.#suggestRoutine(agentId, threadId, input),
     };
+  }
+
+  // ------------------------------------------------------------- the team
+
+  /** Delegations, open ones first. */
+  listDelegations(agentId: string | null): Delegation[] {
+    return this.delegations.list(agentId);
+  }
+
+  /** Proposals, open ones first; ones whose time ran out expire first. */
+  listProposals(agentId: string | null): Proposal[] {
+    this.#expireProposals();
+    return this.proposals.list(agentId);
+  }
+
+  /** Creates exactly what an open proposal describes (for a team, the members picked). */
+  async acceptProposal(id: string, picks: readonly number[] | null): Promise<Proposal> {
+    this.#expireProposals();
+    const proposal = this.proposals.get(id);
+    if (proposal === null) throw new AgentsError('agents.not_found', `No proposal ${id}`);
+    if (proposal.state === 'expired') {
+      throw new AgentsError('agents.expired', 'This proposal expired; ask for it again');
+    }
+    if (proposal.state !== 'open') {
+      throw new AgentsError('agents.answered', `This proposal was already ${proposal.state}`);
+    }
+    if (this.#accepting.has(id)) {
+      throw new AgentsError('agents.answered', 'This proposal is being accepted');
+    }
+    const proposer = this.require(proposal.agentId);
+    this.#accepting.add(id);
+    try {
+      const created: string[] = [];
+      if (proposal.routine !== null) {
+        const routine = this.createRoutine(
+          {
+            agentId: proposer.id,
+            name: proposal.routine.name,
+            instruction: proposal.routine.instruction,
+            schedule: proposal.routine.schedule,
+            timeZone: proposal.routine.timeZone,
+            target: 'main',
+          },
+          'person',
+        );
+        created.push(routine.id);
+      } else {
+        for (const member of this.#picked(proposal, picks)) {
+          const agent = await this.create(
+            {
+              name: member.name,
+              role: member.role,
+              color: null,
+              faceSeed: null,
+              instructions: member.instructions,
+              providerId: proposer.providerId,
+              controls: proposer.controls,
+              browserMode: proposer.browserMode,
+              tools: null,
+              folders: [],
+            },
+            // Never more access than the agent that proposed it.
+            proposer,
+          );
+          created.push(agent.id);
+        }
+      }
+      const names =
+        proposal.routine !== null
+          ? proposal.routine.name
+          : created.map((agentId) => this.store.get(agentId)?.name ?? agentId).join(', ');
+      return this.#answerProposal(
+        proposal,
+        'accepted',
+        created,
+        this.#words().proposalAdded(names),
+      );
+    } finally {
+      this.#accepting.delete(id);
+    }
+  }
+
+  dismissProposal(id: string): Proposal {
+    this.#expireProposals();
+    const proposal = this.proposals.get(id);
+    if (proposal === null) throw new AgentsError('agents.not_found', `No proposal ${id}`);
+    if (proposal.state !== 'open') return proposal;
+    const words = this.#words();
+    return this.#answerProposal(
+      proposal,
+      'dismissed',
+      [],
+      words.proposalDismissed(proposalSummary(proposal)),
+    );
+  }
+
+  /** What every agent did since a time and what waits for the person, without a turn. */
+  digest(since: number, excluded: (turnId: string) => boolean = () => false): TeamDigest {
+    return teamDigest(
+      {
+        agents: () => this.store.list(),
+        threads: (agentId) => this.#threads(agentId, false),
+        items: (threadId) => this.#recentItems(threadId, 300),
+        routines: (agentId) => this.routines.list(agentId),
+        runs: (routineId) => this.routines.runs(routineId, 20),
+        delegations: (agentId) => this.delegations.list(agentId),
+        waiting: () => this.attentionItems(),
+        excluded,
+      },
+      since,
+      this.#clock.now(),
+    );
+  }
+
+  /** Everything that waits for the person across every agent, oldest first. */
+  attentionItems(): AttentionItem[] {
+    return attentionItems({
+      agents: () => this.store.list(),
+      questions: () => this.questions.allPending(),
+      questionNotice: (id) => this.questions.noticeItem(id),
+      threads: (agentId) => this.#threads(agentId, false),
+      items: (threadId) => this.#recentItems(threadId, 60),
+      tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
+      proposals: () => this.proposals.open(),
+      routines: () => this.routines.list(null),
+      providers: () => [...this.#providers.values()],
+      signedOutSince: (providerId) => this.#signedOut.get(providerId) ?? this.#clock.now(),
+      words: () => this.#words(),
+    });
+  }
+
+  #recentItems(threadId: string, limit: number): readonly Item[] {
+    try {
+      return this.#o.sessions.items({ threadId, beforeSeq: null, limit }).items;
+    } catch {
+      return [];
+    }
+  }
+
+  /** The caller of a team tool, if it leads; a refusal it can act on otherwise. */
+  #leader(agentId: string): Agent {
+    const agent = this.require(agentId);
+    if (!agent.primary) {
+      throw new AgentsError(
+        'agents.refused',
+        'Only the chief of staff assigns tasks and uses the team tools',
+      );
+    }
+    return agent;
+  }
+
+  #findAgent(name: string): Agent | null {
+    const wanted = name.trim().toLowerCase();
+    return this.store.list().find((a) => a.id === name || a.name.toLowerCase() === wanted) ?? null;
+  }
+
+  /** How deep the other traffic holds a conversation, and how much the agent sent this hour. */
+  #otherTraffic(
+    agentId: string,
+    threadId: string | null,
+    now: number,
+  ): { depth: number; sent: number } {
+    return {
+      depth: threadId === null ? 0 : this.delegations.depthOf(threadId),
+      sent: this.delegations.sentInHour(agentId, now),
+    };
+  }
+
+  #teamStatus(chief: Agent): string {
+    const lines = this.store
+      .list()
+      .filter((agent) => agent.id !== chief.id)
+      .map((agent) => {
+        const status = this.status.get(agent.id);
+        const threads = this.#threads(agent.id, false);
+        const parts = [stateWords(status)];
+        const last = Math.max(0, ...threads.map((t) => t.updatedAt));
+        parts.push(last === 0 ? 'never active' : `last active ${new Date(last).toISOString()}`);
+        const questions = this.questions.pending(agent.id).length;
+        if (questions > 0) parts.push(`${questions} open question${questions === 1 ? '' : 's'}`);
+        const open = this.delegations.openBetween(chief.id, agent.id).length;
+        if (open > 0) parts.push(`${open} open task${open === 1 ? '' : 's'} from you`);
+        const failure = this.#lastFailure(agent.id, threads);
+        if (failure !== null) parts.push(`last failure: ${failure}`);
+        const role = agent.role.trim() === '' ? '' : ` (${agent.role.trim()})`;
+        return `- ${agent.name}${role}: ${parts.join('; ')}`;
+      });
+    return lines.length === 0 ? 'There are no other agents yet.' : lines.join('\n');
+  }
+
+  #lastFailure(agentId: string, threads: readonly Thread[]): string | null {
+    const failed = [...threads]
+      .filter((t) => t.state === 'failed')
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (failed !== undefined) return this.status.errorOf(failed.id) ?? 'its last turn failed';
+    const day = this.#clock.now() - 24 * 3_600_000;
+    for (const routine of this.routines.list(agentId)) {
+      const run = this.routines.runs(routine.id, 1)[0];
+      if (run?.outcome === 'failed' && (run.endedAt ?? 0) >= day) {
+        return `routine "${routine.name}": ${run.error ?? 'failed'}`;
+      }
+    }
+    return null;
+  }
+
+  #delegationLines(chief: Agent): string {
+    const mine = this.delegations.list(chief.id).filter((d) => d.fromAgentId === chief.id);
+    if (mine.length === 0) return 'You have not assigned any tasks.';
+    return mine
+      .slice(0, 20)
+      .map((d) => {
+        const name = this.store.get(d.toAgentId)?.name ?? d.toAgentId;
+        const error = d.error === null ? '' : ` (${d.error})`;
+        return `- [${d.id}] ${name}: ${d.state}${error} — ${taskLine(d.task)}`;
+      })
+      .join('\n');
+  }
+
+  /** A digest's start: the time the model gave, else the last briefing, else a day ago; at most a week back. */
+  #sinceOf(raw: string | null): number {
+    const now = this.#clock.now();
+    const week = now - 7 * 24 * 3_600_000;
+    let since = raw === null ? Number.NaN : Date.parse(raw);
+    if (raw !== null && Number.isNaN(since)) {
+      throw new AgentsError('agents.invalid', 'since must be an ISO date and time');
+    }
+    if (Number.isNaN(since)) since = this.lastBriefingAt() ?? now - 24 * 3_600_000;
+    return Math.max(week, Math.min(since, now));
+  }
+
+  /** When the last briefing was made, if one was. */
+  lastBriefingAt(): number | null {
+    const value = this.store.state('lastBriefingAt');
+    return value === null ? null : Number(value);
+  }
+
+  async #assign(input: {
+    readonly agentId: string;
+    readonly threadId: string | null;
+    readonly agent: string;
+    readonly task: string;
+  }): Promise<string> {
+    const chief = this.#leader(input.agentId);
+    const target = this.#findAgent(input.agent);
+    if (target === null) {
+      throw new AgentsError('agents.not_found', `There is no agent called ${input.agent}`);
+    }
+    if (target.id === chief.id) {
+      throw new AgentsError(
+        'agents.invalid',
+        'That is you: do it yourself instead of assigning it',
+      );
+    }
+    const task = clean(input.task, MESSAGE_LIMIT, 'The task');
+    const key = taskKey(task);
+    const same = this.delegations.openWithKey(key);
+    if (same !== null) {
+      const owner = this.store.get(same.toAgentId)?.name ?? same.toAgentId;
+      throw new AgentsError(
+        'agents.refused',
+        `That task is already with ${owner} (delegation ${same.id}). One owner per stage: wait for that answer.`,
+      );
+    }
+    const settings = this.#o.settings;
+    const now = this.#clock.now();
+    const chain =
+      input.threadId === null
+        ? 0
+        : Math.max(this.messages.depthOf(input.threadId), this.delegations.depthOf(input.threadId));
+    if (chain + 1 > settings.depth()) {
+      throw new AgentsError(
+        'agents.refused',
+        `This is already a chain of ${settings.depth()} agents handing work on; answer from what you have instead`,
+      );
+    }
+    const sent =
+      this.messages.sentInHour(chief.id, now) + this.delegations.sentInHour(chief.id, now);
+    if (sent >= settings.perHour()) {
+      throw new AgentsError(
+        'agents.refused',
+        `You sent ${settings.perHour()} messages or tasks to other agents in the last hour; wait before sending more`,
+      );
+    }
+    const open = this.delegations.openBetween(chief.id, target.id).length;
+    if (open >= settings.delegationsPerAgent()) {
+      throw new AgentsError(
+        'agents.refused',
+        `${target.name} already has ${open} open task${open === 1 ? '' : 's'} from you; wait for an answer first`,
+      );
+    }
+    const words = this.#words();
+    const line = taskLine(task);
+    const id = crypto.randomUUID();
+    const base: DelegationRecord = {
+      id,
+      fromAgentId: chief.id,
+      toAgentId: target.id,
+      task,
+      taskKey: key,
+      depth: chain + 1,
+      state: 'sent',
+      fromThreadId: input.threadId,
+      fromItemId: null,
+      toThreadId: null,
+      toItemId: null,
+      toTurnId: null,
+      reply: null,
+      error: null,
+      resetsAt: null,
+      createdAt: now,
+      updatedAt: now,
+      endedAt: null,
+    };
+    const refusal = refusalOf(target.name, target.paused, this.status.get(target.id));
+    if (refusal !== null) {
+      const reason = target.paused
+        ? words.paused(target.name)
+        : words.atLimit(target.name, this.#timeWords(refusal.resetsAt));
+      const fromItemId =
+        input.threadId === null
+          ? null
+          : this.#note(input.threadId, {
+              level: 'warn',
+              code: 'delegation',
+              text: words.delegationRefused(target.name, reason),
+              resetsAt: refusal.resetsAt,
+              subject: { kind: 'delegation', id },
+            });
+      this.delegations.insert({
+        ...base,
+        state: 'refused',
+        error: refusal.error,
+        resetsAt: refusal.resetsAt,
+        fromItemId,
+        endedAt: now,
+      });
+      this.#delegationChanged(id);
+      throw new AgentsError('agents.refused', `Refused: ${refusal.error} (delegation ${id})`);
+    }
+    const thread = await this.#ensureMain(target);
+    const subject = { kind: 'delegation', id };
+    const fromItemId =
+      input.threadId === null
+        ? null
+        : this.#note(input.threadId, {
+            level: 'info',
+            code: 'delegation',
+            text: words.delegationAssigned(target.name, line),
+            resetsAt: null,
+            subject,
+          });
+    const toItemId = this.#note(thread.id, {
+      level: 'info',
+      code: 'delegation',
+      text: words.delegationTaken(chief.name, line),
+      resetsAt: null,
+      subject,
+    });
+    this.delegations.insert({ ...base, toThreadId: thread.id, fromItemId, toItemId });
+    const starting = this.#starting.get(thread.id) ?? new Set<string>();
+    starting.add(id);
+    this.#starting.set(thread.id, starting);
+    this.#delegationChanged(id);
+    const framed = [
+      task,
+      '',
+      `(${chief.name} leads the agents here and assigned you this task. Your final message in this turn goes back to ${chief.name} as your answer. Delegation ${id}.)`,
+    ].join('\n');
+    this.#o.sessions
+      .sendAndWait({
+        threadId: thread.id,
+        text: framed,
+        origin: { kind: 'agent', agentId: chief.id, name: chief.name },
+      })
+      .then(
+        (outcome) => this.#delegationEnded(id, outcome),
+        (error: unknown) =>
+          this.#delegationEnded(id, {
+            threadId: thread.id,
+            turnId: null,
+            status: 'failed',
+            text: '',
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      );
+    return `Assigned to ${target.name} (delegation ${id}). The answer arrives as your next message, naming this delegation; do not wait or check for it.`;
+  }
+
+  #delegationChanged(id: string): void {
+    const delegation = this.delegations.get(id);
+    if (delegation !== null && !this.#stopped) this.#o.emit('delegationChanged', delegation);
+  }
+
+  /** A queued task's message started its turn: the specialist is working on it. */
+  #delegationsStarted(threadId: string, ops: readonly ItemOp[]): void {
+    const waiting = this.#starting.get(threadId);
+    if (waiting === undefined) return;
+    for (const op of ops) {
+      if (op.op === 'append' || op.item.kind !== 'user') continue;
+      const item = op.item;
+      for (const id of [...waiting]) {
+        if (!item.text.includes(`Delegation ${id}.`)) continue;
+        waiting.delete(id);
+        const current = this.delegations.get(id);
+        if (current === null || current.state !== 'sent') continue;
+        this.delegations.save({
+          ...current,
+          state: 'working',
+          toTurnId: item.turnId,
+          updatedAt: this.#clock.now(),
+        });
+        this.#delegationChanged(id);
+      }
+    }
+    if (waiting.size === 0) this.#starting.delete(threadId);
+  }
+
+  #delegationEnded(id: string, outcome: TurnOutcome): void {
+    if (this.#stopped) return;
+    const current = this.delegations.get(id);
+    if (current === null || !isOpen(current)) return;
+    if (current.toThreadId !== null) {
+      const waiting = this.#starting.get(current.toThreadId);
+      waiting?.delete(id);
+      if (waiting?.size === 0) this.#starting.delete(current.toThreadId);
+    }
+    const now = this.#clock.now();
+    const replied = outcome.status === 'completed';
+    const error = replied
+      ? null
+      : (outcome.error ??
+        (outcome.status === 'interrupted'
+          ? 'The turn was stopped before it finished'
+          : outcome.status === 'cancelled'
+            ? 'The task was taken off the queue before it started'
+            : 'The turn failed'));
+    const updated: Delegation = {
+      ...current,
+      state: replied ? 'replied' : 'failed',
+      reply: replied ? outcome.text.slice(0, 50_000) : null,
+      error,
+      toTurnId: outcome.turnId ?? current.toTurnId,
+      updatedAt: now,
+      endedAt: now,
+    };
+    this.delegations.save(updated);
+    this.#delegationChanged(id);
+    this.#delegationNotices(updated);
+    // The answer goes to the agent that assigned it, as its next message: no polling.
+    const from = this.store.get(updated.fromAgentId);
+    const to = this.store.get(updated.toAgentId);
+    if (updated.fromThreadId === null || from === null || from.paused) return;
+    const name = to?.name ?? updated.toAgentId;
+    const quoted = (text: string) =>
+      text
+        .split(/\r?\n/)
+        .map((l) => `> ${l}`)
+        .join('\n');
+    const text = replied
+      ? `${name} answered the task you assigned (delegation ${id}):\n${quoted(taskLine(updated.task))}\n\n${quoted(updated.reply === '' || updated.reply === null ? '(no text)' : updated.reply)}`
+      : `${name} could not finish the task you assigned (delegation ${id}):\n${quoted(taskLine(updated.task))}\n\n${quoted(error ?? '')}`;
+    void this.#o.sessions
+      .send({
+        threadId: updated.fromThreadId,
+        text,
+        attachments: [],
+        whenBusy: 'queue',
+        origin: { kind: 'agent', agentId: updated.toAgentId, name },
+      })
+      .catch((reason: unknown) => {
+        if (!this.#stopped) this.#o.log.warn('delegation answer not delivered', { error: reason });
+      });
+  }
+
+  /** Rewrites both notices of a delegation for how it ended. */
+  #delegationNotices(delegation: Delegation): void {
+    const words = this.#words();
+    const line = taskLine(delegation.task);
+    const to = this.store.get(delegation.toAgentId)?.name ?? delegation.toAgentId;
+    const from = this.store.get(delegation.fromAgentId)?.name ?? delegation.fromAgentId;
+    const ok = delegation.state === 'replied';
+    const subject = { kind: 'delegation', id: delegation.id };
+    if (delegation.fromThreadId !== null && delegation.fromItemId !== null) {
+      this.#note(
+        delegation.fromThreadId,
+        {
+          level: ok ? 'info' : 'warn',
+          code: 'delegation',
+          text: ok ? words.delegationAnswered(to, line) : words.delegationFailed(to, line),
+          resetsAt: null,
+          subject,
+        },
+        delegation.fromItemId,
+      );
+    }
+    if (delegation.toThreadId !== null && delegation.toItemId !== null) {
+      this.#note(
+        delegation.toThreadId,
+        {
+          level: ok ? 'info' : 'warn',
+          code: 'delegation',
+          text: ok ? words.delegationDone(from, line) : words.delegationDropped(from, line),
+          resetsAt: null,
+          subject,
+        },
+        delegation.toItemId,
+      );
+    }
+  }
+
+  /** At startup: tasks a previous host was waiting on will not be answered. */
+  #recoverDelegations(): void {
+    const ended = this.delegations.abandon(
+      this.#clock.now(),
+      'Complot stopped before the answer came',
+    );
+    for (const delegation of ended) {
+      this.#o.emit('delegationChanged', delegation);
+      this.#delegationNotices(delegation);
+    }
+  }
+
+  #timeWords(at: number | null): string | null {
+    if (at === null) return null;
+    const language = this.#o.settings.language();
+    return new Intl.DateTimeFormat(language === 'es' ? 'es-ES' : 'en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: systemTimeZone(),
+    }).format(new Date(at));
+  }
+
+  #suggestRoutine(
+    agentId: string,
+    threadId: string | null,
+    input: {
+      readonly name: string;
+      readonly prompt: string;
+      readonly schedule: RoutineSchedule | null;
+      readonly timeZone: string | null;
+    },
+  ): string {
+    this.require(agentId);
+    if (threadId === null) {
+      throw new AgentsError('agents.invalid', 'Suggest a routine from inside a conversation');
+    }
+    const name = clean(input.name, ROUTINE_NAME_LIMIT, 'The name');
+    const instruction = clean(input.prompt, ROUTINE_TEXT_LIMIT, 'The prompt');
+    const schedule = this.#schedule(input.schedule);
+    const timeZone = this.#zone(input.timeZone);
+    this.#checkRuns({ schedule, timeZone } as RoutineRecord);
+    this.#addProposal(agentId, threadId, 'routine', { name, instruction, schedule, timeZone }, []);
+    return 'Suggested. The person will see it as a card and decide; nothing is created until they accept. Do not create it yourself.';
+  }
+
+  #propose(
+    chief: Agent,
+    threadId: string | null,
+    kind: 'agent' | 'team',
+    members: readonly AgentProposalInput[],
+  ): string {
+    if (threadId === null) {
+      throw new AgentsError('agents.invalid', 'Propose from inside a conversation');
+    }
+    if (kind === 'agent' && members.length !== 1) {
+      throw new AgentsError('agents.invalid', 'Propose one agent at a time');
+    }
+    if (kind === 'team' && (members.length < 2 || members.length > TEAM_LIMIT)) {
+      throw new AgentsError('agents.invalid', `A team has 2 to ${TEAM_LIMIT} members`);
+    }
+    const agents = members.map((member) => ({
+      name: clean(member.name, NAME_LIMIT, 'The name'),
+      role: clean(member.role, ROLE_LIMIT, 'The role', false),
+      instructions: clean(member.instructions, 8000, 'The instructions', false),
+    }));
+    this.#addProposal(chief.id, threadId, kind, null, agents);
+    return 'Proposed. The person will see it as a card and decide; nothing is created until they accept.';
+  }
+
+  #addProposal(
+    agentId: string,
+    threadId: string,
+    kind: Proposal['kind'],
+    routine: ProposedRoutine | null,
+    agents: readonly ProposedAgent[],
+  ): Proposal {
+    const now = this.#clock.now();
+    const draft: Proposal = {
+      id: crypto.randomUUID(),
+      agentId,
+      kind,
+      routine,
+      agents,
+      state: 'open',
+      threadId,
+      itemId: null,
+      created: [],
+      createdAt: now,
+      answeredAt: null,
+      expiresAt: now + PROPOSAL_TTL_MS,
+    };
+    const itemId = this.#note(threadId, {
+      level: 'info',
+      code: 'agentProposal',
+      text: proposalLine(this.#words(), draft),
+      resetsAt: null,
+      subject: { kind: 'proposal', id: draft.id },
+    });
+    const proposal = { ...draft, itemId };
+    this.proposals.insert(proposal);
+    this.#o.emit('proposalChanged', proposal);
+    return proposal;
+  }
+
+  #picked(proposal: Proposal, picks: readonly number[] | null): readonly ProposedAgent[] {
+    if (proposal.kind !== 'team' || picks === null) return proposal.agents;
+    const unique = [...new Set(picks)];
+    if (unique.length === 0) throw new AgentsError('agents.invalid', 'Pick at least one member');
+    for (const index of unique) {
+      if (!Number.isInteger(index) || index < 0 || index >= proposal.agents.length) {
+        throw new AgentsError('agents.invalid', `No member ${index} in this team`);
+      }
+    }
+    return unique.sort((a, b) => a - b).map((index) => proposal.agents[index] as ProposedAgent);
+  }
+
+  #answerProposal(
+    proposal: Proposal,
+    state: 'accepted' | 'dismissed' | 'expired',
+    created: readonly string[],
+    text: string,
+  ): Proposal {
+    const updated: Proposal = { ...proposal, state, created, answeredAt: this.#clock.now() };
+    this.proposals.save(updated);
+    if (proposal.threadId !== null && proposal.itemId !== null) {
+      this.#note(
+        proposal.threadId,
+        {
+          level: 'info',
+          code: 'agentProposal',
+          text,
+          resetsAt: null,
+          subject: { kind: 'proposal', id: proposal.id },
+        },
+        proposal.itemId,
+      );
+    }
+    if (!this.#stopped) this.#o.emit('proposalChanged', updated);
+    return updated;
+  }
+
+  /** Open proposals past their seven days expire quietly: the card says so, nothing is notified. */
+  #expireProposals(): void {
+    const words = this.#words();
+    for (const proposal of this.proposals.due(this.#clock.now())) {
+      this.#answerProposal(
+        proposal,
+        'expired',
+        [],
+        words.proposalExpired(proposalSummary(proposal)),
+      );
+    }
   }
 
   // -------------------------------------------------------------- internals
@@ -1573,10 +2281,14 @@ export class AgentsCore {
     const text = clean(input.text, MESSAGE_LIMIT, 'The message');
     const now = this.#clock.now();
     const settings = this.#o.settings;
-    const check = this.messages.check(sender.id, input.threadId, now, {
-      depth: settings.depth(),
-      perHour: settings.perHour(),
-    });
+    const check = this.messages.check(
+      sender.id,
+      input.threadId,
+      now,
+      { depth: settings.depth(), perHour: settings.perHour() },
+      // Tasks handed on count toward the same chain and the same hourly cap.
+      this.#otherTraffic(sender.id, input.threadId, now),
+    );
     let message: AgentMessage = {
       id: crypto.randomUUID(),
       fromAgentId: sender.id,
@@ -1754,6 +2466,7 @@ export class AgentsCore {
         if (agentId !== null && this.status.items(event.threadId, event.ops)) {
           this.status.update(agentId);
         }
+        if (agentId !== null) this.#delegationsStarted(event.threadId, event.ops);
         return;
       }
       case 'turnEnded': {
@@ -1763,7 +2476,13 @@ export class AgentsCore {
         return;
       }
       case 'providersChanged':
-        for (const provider of event.providers) this.#providers.set(provider.id, provider);
+        for (const provider of event.providers) {
+          this.#providers.set(provider.id, provider);
+          if (provider.state !== 'signedOut') this.#signedOut.delete(provider.id);
+          else if (!this.#signedOut.has(provider.id)) {
+            this.#signedOut.set(provider.id, this.#clock.now());
+          }
+        }
         for (const agent of this.store.list()) this.status.update(agent.id);
         return;
       case 'limitsChanged':

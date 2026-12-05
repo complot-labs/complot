@@ -29,6 +29,29 @@ export const agentStrings = defineStrings({
     chiefRole: 'Leads your other agents and hands them the work',
     chiefInstructions:
       'Be my one point of contact. When I give you work, hand it to the agent whose job it is and tell me when it is done. Keep routine routing off my plate and bring me in only when a decision needs me. Keep your updates short.',
+    // Delegations: one notice in each conversation, rewritten when the task ends.
+    delegationAssigned: (name: string, task: string) => `Assigned to ${name}: ${task}`,
+    delegationAnswered: (name: string, task: string) => `${name} answered: ${task}`,
+    delegationFailed: (name: string, task: string) => `${name} could not finish: ${task}`,
+    delegationRefused: (name: string, reason: string) => `Not assigned to ${name}. ${reason}`,
+    delegationTaken: (chief: string, task: string) => `Task from ${chief}: ${task}`,
+    delegationDone: (chief: string, task: string) => `Answered for ${chief}: ${task}`,
+    delegationDropped: (chief: string, task: string) => `Not finished for ${chief}: ${task}`,
+    atLimit: (name: string, time: string | null) =>
+      time === null
+        ? `${name} is at its plan limit.`
+        : `${name} is at its plan limit until ${time}.`,
+    // Proposals: a card in the proposing conversation.
+    proposalRoutine: (name: string) => `Suggested routine: ${name}`,
+    proposalAgent: (name: string) => `Proposed agent: ${name}`,
+    proposalTeam: (names: string) => `Proposed team: ${names}`,
+    proposalAdded: (what: string) => `Added: ${what}`,
+    proposalDismissed: (what: string) => `Dismissed: ${what}`,
+    proposalExpired: (what: string) => `Expired: ${what}`,
+    // What waits for the person, one line each.
+    waitTakeOver: (reason: string) => `Take over a page: ${reason}`,
+    waitRoutine: (name: string) => `The routine “${name}” is paused after three failures`,
+    waitSignedOut: (tool: string, names: string) => `${tool} is signed out; ${names} need it`,
   },
   es: {
     remembered: (text: string) => `Recordado: ${text}`,
@@ -54,5 +77,26 @@ export const agentStrings = defineStrings({
     chiefRole: 'Dirige a tus otros agentes y les reparte el trabajo',
     chiefInstructions:
       'Sé mi único punto de contacto. Cuando te dé trabajo, pásaselo al agente al que le toca y avísame cuando esté hecho. Encárgate tú de repartir el trabajo y tráeme solo las decisiones que me necesitan. Que tus mensajes sean breves.',
+    delegationAssigned: (name: string, task: string) => `Asignado a ${name}: ${task}`,
+    delegationAnswered: (name: string, task: string) => `${name} respondió: ${task}`,
+    delegationFailed: (name: string, task: string) => `${name} no pudo terminar: ${task}`,
+    delegationRefused: (name: string, reason: string) => `No se asignó a ${name}. ${reason}`,
+    delegationTaken: (chief: string, task: string) => `Encargo de ${chief}: ${task}`,
+    delegationDone: (chief: string, task: string) => `Respondido a ${chief}: ${task}`,
+    delegationDropped: (chief: string, task: string) => `Sin terminar para ${chief}: ${task}`,
+    atLimit: (name: string, time: string | null) =>
+      time === null
+        ? `${name} llegó al límite de su plan.`
+        : `${name} llegó al límite de su plan hasta las ${time}.`,
+    proposalRoutine: (name: string) => `Rutina sugerida: ${name}`,
+    proposalAgent: (name: string) => `Agente propuesto: ${name}`,
+    proposalTeam: (names: string) => `Equipo propuesto: ${names}`,
+    proposalAdded: (what: string) => `Añadido: ${what}`,
+    proposalDismissed: (what: string) => `Descartado: ${what}`,
+    proposalExpired: (what: string) => `Caducado: ${what}`,
+    waitTakeOver: (reason: string) => `Toma el control de una página: ${reason}`,
+    waitRoutine: (name: string) => `La rutina «${name}» está en pausa tras tres fallos`,
+    waitSignedOut: (tool: string, names: string) =>
+      `${tool} no tiene la sesión iniciada; la necesitan ${names}`,
   },
 });

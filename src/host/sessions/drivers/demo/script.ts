@@ -22,6 +22,10 @@ import type { PlanStep, ToolCall } from '../../../../shared/sessions';
  * way a coding tool does (over HTTP, with the server's headers); `within`
  * gives up on the call after that long, like a tool's own call timeout.
  * A prompt with such lines plays only those calls.
+ *
+ * Quoted lines (starting with `>`) pick nothing: an answer relayed from
+ * another agent, a room's transcript or a briefing's facts arrive quoted, so
+ * their words never steer the script of the agent that reads them.
  */
 
 export type Step =
@@ -260,7 +264,11 @@ function toolSteps(): Step[] {
 export function scriptFor(prompt: string): Step[] {
   const calls = callSteps(prompt);
   if (calls.length > 0) return calls;
-  const words = new Set(prompt.toLowerCase().split(/[^a-z]+/));
+  const own = prompt
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith('>'))
+    .join('\n');
+  const words = new Set(own.toLowerCase().split(/[^a-z]+/));
   const has = (word: string): boolean => words.has(word);
   if (has('whoami')) return [{ type: 'whoami' }];
   if (has('fail')) {

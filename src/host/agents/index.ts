@@ -241,6 +241,7 @@ export default defineDomain('agents', {
         perHour: () => settings.get('agents.messagesPerHour'),
         replyMinutes: () => settings.get('agents.replyMinutes'),
         memoryBudget: () => settings.get('agents.memoryBudget'),
+        delegationsPerAgent: () => settings.get('agents.delegationsPerAgent'),
         language: () => settings.get('general.language'),
       },
       emit: (event, payload) => ctx.emit(event, payload),
@@ -513,6 +514,26 @@ export default defineDomain('agents', {
           }),
         );
       },
+      delegations: (params) => {
+        const agentId = obj(params ?? {}).agentId;
+        return core.listDelegations(agentId === null || agentId === undefined ? null : id(agentId));
+      },
+      proposals: (params) => {
+        const agentId = obj(params ?? {}).agentId;
+        return core.listProposals(agentId === null || agentId === undefined ? null : id(agentId));
+      },
+      acceptProposal: (params) => {
+        const p = obj(params);
+        let picks: number[] | null = null;
+        if (p.picks !== null && p.picks !== undefined) {
+          if (!Array.isArray(p.picks) || p.picks.length > 5) {
+            throw new RpcError('invalid_params', 'picks must be a list of up to 5 indexes');
+          }
+          picks = p.picks.map((value, index) => int(value, `picks[${index}]`, 0, 4));
+        }
+        return guard(() => core.acceptProposal(id(p.id), picks));
+      },
+      dismissProposal: (params) => guard(() => core.dismissProposal(id(obj(params).id))),
     };
   },
 });
