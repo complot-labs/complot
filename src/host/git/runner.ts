@@ -49,6 +49,8 @@ const GLOBAL_ARGS = [
 ];
 
 const MAX_PARALLEL = 6;
+/** How long output may still arrive after git exited. */
+const EXIT_GRACE_MS = 2000;
 
 export class GitRunner {
   readonly path: string;
@@ -148,6 +150,7 @@ export class GitRunner {
       let stderr = '';
       let settled = false;
       let ending: 'timeout' | 'cancelled' | null = null;
+      let lastOutput = 0;
 
       const finish = (fn: () => void): void => {
         if (settled) return;
@@ -167,6 +170,7 @@ export class GitRunner {
       call.signal?.addEventListener('abort', onAbort, { once: true });
 
       child.stdout?.on('data', (chunk: Buffer) => {
+        lastOutput = performance.now();
         if (truncated) return;
         if (bytes + chunk.length > maxBytes) {
           chunks.push(chunk.subarray(0, maxBytes - bytes));
@@ -180,6 +184,7 @@ export class GitRunner {
         call.onOutput?.('stdout', chunk.toString('utf8'));
       });
       child.stderr?.on('data', (chunk: Buffer) => {
+        lastOutput = performance.now();
         const text = chunk.toString('utf8');
         if (stderr.length < 256 * 1024) stderr += text;
         call.onOutput?.('stderr', text);
@@ -195,7 +200,31 @@ export class GitRunner {
           ),
         );
       });
+      // Output ends when every holder of the pipes is gone. A hook can leave a
+      // grandchild behind that keeps them open (MSYS processes can escape the
+      // Windows process tree a kill walks), so once git itself has exited the
+      // output is given a short grace and then taken as complete.
+      let exitTimer: ReturnType<typeof setTimeout> | undefined;
+      child.on('exit', (code) => {
+        const grace = ending === null ? EXIT_GRACE_MS : 250;
+        const check = (): void => {
+          // Output still flowing (a large result being drained): wait on.
+          if (performance.now() - lastOutput < grace) {
+            exitTimer = setTimeout(check, grace);
+            return;
+          }
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          done(code);
+        };
+        exitTimer = setTimeout(check, grace);
+      });
       child.on('close', (code) => {
+        clearTimeout(exitTimer);
+        done(code);
+      });
+      const done = (code: number | null): void => {
+        clearTimeout(exitTimer);
         finish(() => {
           const ms = Math.round(performance.now() - started);
           if (ending === 'cancelled') {
@@ -223,7 +252,7 @@ export class GitRunner {
           }
           resolve({ code: exit, stdout, stderr, truncated, ms });
         });
-      });
+      };
       if (call.input !== undefined && child.stdin) {
         child.stdin.on('error', () => undefined);
         child.stdin.end(call.input);

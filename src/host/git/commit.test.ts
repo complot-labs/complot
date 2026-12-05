@@ -189,6 +189,38 @@ describe('commit', { timeout: 60_000 }, () => {
   });
 });
 
+describe('cancelling', { timeout: 60_000 }, () => {
+  it('stops a commit whose hook hangs and leaves the repository usable', async () => {
+    const { box, service } = setup();
+    const root = box.repo();
+    const hook = join(root, '.git', 'hooks', 'pre-commit');
+    // The hook marks that it started, then hangs; a commit of chosen paths holds
+    // the index lock while its hook runs.
+    writeFileSync(hook, '#!/bin/sh\ntouch .git/hook-started\nsleep 5\n');
+    box.write(root, 'README.md', 'changed\n');
+    const started = Date.now();
+    const running = service
+      .commit(root, message('Slow'), ['README.md'], false, false, 'op-cancel')
+      .catch((e) => e);
+    await expect
+      .poll(() => existsSync(join(root, '.git', 'hook-started')), { timeout: 30_000 })
+      .toBe(true);
+    expect(existsSync(join(root, '.git', 'index.lock'))).toBe(true);
+    expect(service.cancel('op-cancel')).toBe(true);
+    expect(await running).toMatchObject({ code: 'git.cancelled' });
+    // Cancelling does not wait for the hook: git is stopped and the call returns.
+    expect(Date.now() - started).toBeLessThan(4_500);
+    expect(existsSync(join(root, '.git', 'index.lock'))).toBe(false);
+    expect(service.cancel('op-cancel')).toBe(false);
+
+    writeFileSync(hook, '#!/bin/sh\nexit 0\n');
+    const done = await service.commit(root, message('Fast'), null, false, false, null);
+    expect(done.subject).toBe('Fast');
+    // A hook grandchild that escaped the kill ends on its own; let it go before cleanup.
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+  });
+});
+
 describe('branches', { timeout: 60_000 }, () => {
   it('creates, lists, renames, switches and deletes branches', async () => {
     const { box, service } = setup();
