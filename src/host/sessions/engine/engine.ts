@@ -918,6 +918,15 @@ export class SessionEngine {
         this.#emitThread(runtime.threadId, record);
         return;
       }
+      case 'control': {
+        const record = this.#store.getThread(runtime.threadId);
+        if (record === undefined || !(event.id in record.controls)) return;
+        if (record.controls[event.id] === event.value) return;
+        record.controls = { ...record.controls, [event.id]: event.value };
+        this.#store.saveThread(record);
+        this.#emitThread(runtime.threadId, record);
+        return;
+      }
       case 'limits': {
         const providerId = this.#store.getThread(runtime.threadId)?.providerId;
         if (providerId === undefined) return;

@@ -144,6 +144,11 @@ export type DriverEvent =
       readonly model: string | null;
       readonly error: string | null;
     }
+  /**
+   * The tool changed a control by itself (it left plan mode, say). `value` is
+   * one of the control's option ids. The engine stores it on the thread.
+   */
+  | { readonly type: 'control'; readonly id: string; readonly value: string }
   /** The tool's process is gone. `error` is null for a clean exit. */
   | { readonly type: 'closed'; readonly error: string | null };
 

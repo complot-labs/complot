@@ -720,3 +720,20 @@ describe('session engine: threads, controls and lifecycle', () => {
     ).resolves.toEqual({ title: 'Update 2 files', body: '' });
   });
 });
+
+describe('session engine: changes the tool makes itself', () => {
+  it('stores a control the tool changed, without remembering it as a choice', async () => {
+    const { driver, engine } = await setup();
+    const thread = await engine.createThread({
+      ...threadParams(),
+      controls: { access: 'careful' },
+    });
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({ type: 'control', id: 'access', value: 'edits' });
+    driver.last.emit({ type: 'control', id: 'unknown', value: 'x' });
+    expect(engine.thread({ id: thread.id })?.controls).toEqual({ model: 'small', access: 'edits' });
+    const next = await engine.createThread(threadParams());
+    expect(next.controls.access).toBe('careful');
+  });
+});
