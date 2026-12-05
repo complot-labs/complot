@@ -1,3 +1,4 @@
+import { agentsSection } from '../features/agents/settings-section';
 import { appearanceSection } from '../features/appearance/settings-section';
 import { composerSection } from '../features/composer/settings-section';
 import { generalSection } from '../features/general/settings-section';
@@ -11,4 +12,5 @@ export const settingsSections = {
   general: generalSection,
   appearance: appearanceSection,
   composer: composerSection,
+  agents: agentsSection,
 } satisfies Record<string, SettingsSection>;

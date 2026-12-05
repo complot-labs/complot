@@ -1,0 +1,447 @@
+import { type DragEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import type { Agent, AgentQuestion, AgentStatus } from '../../../shared/agents';
+import type { Language } from '../../../shared/i18n';
+import type { Thread } from '../../../shared/sessions';
+import { useLanguage, useStrings } from '../../lib/i18n';
+import { Button } from '../../ui/Button';
+import { ContextMenu } from '../../ui/ContextMenu';
+import { EmptyState } from '../../ui/EmptyState';
+import { GroupLabel } from '../../ui/GroupLabel';
+import { IconButton } from '../../ui/IconButton';
+import { Input } from '../../ui/Input';
+import { MenuItem, MenuSeparator } from '../../ui/Menu';
+import { RelativeTime } from '../../ui/RelativeTime';
+import { ScrollArea } from '../../ui/ScrollArea';
+import { Skeleton } from '../../ui/Skeleton';
+import { shell } from '../shell';
+import { AgentFace } from './AgentFace';
+import { duplicateAgent, reorderAgents, setPaused, updateAgent } from './actions';
+import { activityWords } from './activity';
+import { openAgentDialog } from './dialogs';
+import { clock } from './format';
+import { lastActivity, reorderPinned, rosterGroups, type Verb, verbOf } from './model';
+import {
+  type AgentsState,
+  mainConversation,
+  openCreate,
+  reloadAgents,
+  selectAgent,
+  useAgents,
+  wireAgents,
+} from './store';
+import { type AgentsStrings, agentsStrings } from './strings';
+
+const VERB_WORDS = {
+  answer: 'verbAnswer',
+  review: 'verbReview',
+  takeOver: 'verbTakeOver',
+} as const satisfies Record<Verb, keyof AgentsStrings>;
+
+/** The thread a roster row speaks about: the one its state names, else its main conversation. */
+function threadOf(
+  state: AgentsState,
+  agent: Agent,
+  status: AgentStatus | undefined,
+): Thread | null {
+  const list = state.conversations[agent.id] ?? [];
+  const named = status?.threadId ?? null;
+  return (
+    list.find((entry) => entry.thread.id === named)?.thread ??
+    mainConversation(state, agent.id)?.thread ??
+    null
+  );
+}
+
+interface Preview {
+  readonly text: string;
+  readonly tone?: 'bad' | 'busy';
+}
+
+/** The second line of a row: what the agent is doing or asking, else its last message. */
+function previewOf(
+  status: AgentStatus | undefined,
+  thread: Thread | null,
+  questions: Readonly<Record<string, AgentQuestion>>,
+  language: Language,
+  s: AgentsStrings,
+): Preview {
+  switch (status?.state) {
+    case 'paused':
+      return { text: s.statePaused };
+    case 'waiting': {
+      if (status.waitingFor === 'takeOver') return { text: s.asksTakeOver };
+      const question = status.questionId === null ? undefined : questions[status.questionId];
+      if (question !== undefined) return { text: question.text };
+      return { text: status.waitingFor === 'review' ? s.asksReview : s.asksAnswer };
+    }
+    case 'working':
+      return { text: activityWords(status, s), tone: 'busy' };
+    case 'limited':
+      return {
+        text:
+          status.resetsAt === null
+            ? s.stateLimited
+            : s.stateLimitedUntil(clock(status.resetsAt, language)),
+      };
+    case 'failed':
+      return { text: status.error ?? s.stateFailed, tone: 'bad' };
+    default:
+      return { text: thread?.preview?.trim() || s.noMessages };
+  }
+}
+
+interface Drag {
+  readonly id: string;
+  /** The pinned row the pointer is over and the side it would land on; `pin` and `unpin` are the group zones. */
+  readonly over: { readonly id: string; readonly after: boolean } | 'pin' | 'unpin' | null;
+}
+
+const DRAG_TYPE = 'application/x-complot-agent';
+
+interface RowProps {
+  readonly agent: Agent;
+  readonly state: AgentsState;
+  readonly group: 'needsYou' | 'pinned' | 'rest';
+  /** Its neighbors among the pinned agents, for "Move up" and "Move down". */
+  readonly before: Agent | null;
+  readonly after: Agent | null;
+  readonly drag: Drag | null;
+  readonly onDrag: (drag: Drag | null) => void;
+  readonly onDropped: (drag: Drag) => void;
+}
+
+function RosterRow({ agent, state, group, before, after, drag, onDrag, onDropped }: RowProps) {
+  const s = useStrings(agentsStrings);
+  const language = useLanguage();
+  const status = state.statuses[agent.id];
+  const thread = threadOf(state, agent, status);
+  const verb = verbOf(status);
+  const preview = previewOf(status, thread, state.questions, language, s);
+  const unread = status?.state === 'doneUnread' || thread?.unread === true;
+  const selected = state.selectedId === agent.id;
+  const at = lastActivity(agent, state.conversations[agent.id]);
+  const hasMessages = thread !== null && thread.preview !== null;
+  const dropSide =
+    drag !== null && typeof drag.over === 'object' && drag.over?.id === agent.id
+      ? drag.over.after
+        ? 'after'
+        : 'before'
+      : undefined;
+
+  const menu = (
+    <>
+      <MenuItem icon="pencil" onSelect={() => openAgentDialog('rename', agent)}>
+        {s.rename}
+      </MenuItem>
+      <MenuItem
+        icon={agent.pinned ? 'pin-off' : 'pin'}
+        onSelect={() => void updateAgent(agent.id, { pinned: !agent.pinned })}
+      >
+        {agent.pinned ? s.unpin : s.pin}
+      </MenuItem>
+      {group === 'pinned' && before !== null && (
+        <MenuItem
+          icon="arrow-up"
+          onSelect={() => void reorderAgents(reorderPinned(state.agents, agent.id, before.id))}
+        >
+          {s.moveUp}
+        </MenuItem>
+      )}
+      {group === 'pinned' && after !== null && (
+        <MenuItem
+          icon="arrow-down"
+          onSelect={() => void reorderAgents(reorderPinned(state.agents, after.id, agent.id))}
+        >
+          {s.moveDown}
+        </MenuItem>
+      )}
+      <MenuItem
+        icon={agent.paused ? 'play' : 'pause'}
+        onSelect={() => void setPaused(agent, !agent.paused)}
+      >
+        {agent.paused ? s.resume : s.pause}
+      </MenuItem>
+      <MenuItem icon="copy" onSelect={() => void duplicateAgent(agent)}>
+        {s.duplicate}
+      </MenuItem>
+      <MenuItem icon="upload" onSelect={() => openAgentDialog('export', agent)}>
+        {s.exportAgent}
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem icon="trash" tone="danger" onSelect={() => openAgentDialog('delete', agent)}>
+        {s.deleteAgent}
+      </MenuItem>
+    </>
+  );
+
+  const onDragOver = (event: DragEvent<HTMLDivElement>): void => {
+    if (drag === null || group !== 'pinned' || drag.id === agent.id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    const box = event.currentTarget.getBoundingClientRect();
+    const afterRow = event.clientY > box.top + box.height / 2;
+    if (
+      typeof drag.over !== 'object' ||
+      drag.over?.id !== agent.id ||
+      drag.over.after !== afterRow
+    ) {
+      onDrag({ id: drag.id, over: { id: agent.id, after: afterRow } });
+    }
+  };
+
+  return (
+    <ContextMenu menu={menu}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging is the pointer's way to reorder; the menu has Move up, Move down, Pin */}
+      <div
+        className="ag-row"
+        data-selected={selected ? '' : undefined}
+        data-agent={agent.id}
+        data-state={status?.state ?? 'idle'}
+        data-dragging={drag?.id === agent.id ? '' : undefined}
+        data-drop={dropSide}
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.setData(DRAG_TYPE, agent.id);
+          event.dataTransfer.effectAllowed = 'move';
+          onDrag({ id: agent.id, over: null });
+        }}
+        onDragEnd={() => onDrag(null)}
+        onDragOver={onDragOver}
+        onDrop={(event) => {
+          if (drag === null || typeof drag.over !== 'object' || drag.over === null) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onDropped(drag);
+        }}
+      >
+        <button
+          type="button"
+          className="ag-row-hit"
+          aria-current={selected ? 'true' : undefined}
+          onClick={() => {
+            selectAgent(agent.id);
+            shell.closeSidebarSheet();
+          }}
+        >
+          <AgentFace agent={agent} status={status} size={32} />
+          <span className="ag-row-text">
+            <span className="ag-row-line">
+              <span className="ag-row-name">{agent.name}</span>
+              {agent.role !== '' && <span className="ag-row-role">{agent.role}</span>}
+            </span>
+            <span className="ag-row-preview" data-tone={preview.tone}>
+              {preview.text}
+            </span>
+          </span>
+          <span className="ag-row-trail">
+            {verb !== null ? (
+              <span className="ag-verb">{s[VERB_WORDS[verb]]}</span>
+            ) : unread ? (
+              <span className="ag-unread" role="img" aria-label={s.unread} />
+            ) : hasMessages ? (
+              <RelativeTime date={at} />
+            ) : null}
+          </span>
+        </button>
+      </div>
+    </ContextMenu>
+  );
+}
+
+function RosterSkeleton() {
+  return (
+    <div className="ag-roster-skeleton" aria-hidden="true">
+      {[62, 48, 70].map((width) => (
+        <div key={width} className="ag-row">
+          <span className="ag-row-hit">
+            <Skeleton shape="circle" width="32px" height="32px" />
+            <span className="ag-row-text">
+              <Skeleton width={`${width}%`} />
+              <Skeleton width={`${width + 20}%`} />
+            </span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The roster: every agent with its live face, grouped by who needs the person. */
+export function AgentsSidebar() {
+  const s = useStrings(agentsStrings);
+  const state = useAgents();
+  const [query, setQuery] = useState('');
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(wireAgents, []);
+
+  const groups = useMemo(
+    () =>
+      rosterGroups(
+        state.agents,
+        state.statuses,
+        (agent) => lastActivity(agent, state.conversations[agent.id]),
+        query,
+      ),
+    [state.agents, state.statuses, state.conversations, query],
+  );
+  const shown = groups.needsYou.length + groups.pinned.length + groups.rest.length;
+  const dragged =
+    drag === null ? null : (state.agents.find((agent) => agent.id === drag.id) ?? null);
+
+  const dropped = (at: Drag): void => {
+    setDrag(null);
+    const agent = state.agents.find((entry) => entry.id === at.id);
+    if (agent === undefined || at.over === null) return;
+    if (at.over === 'unpin') {
+      if (agent.pinned) void updateAgent(agent.id, { pinned: false });
+      return;
+    }
+    let beforeId: string | null = null;
+    if (at.over !== 'pin') {
+      const index = groups.pinned.findIndex((entry) => entry.id === (at.over as { id: string }).id);
+      const target = at.over.after ? groups.pinned[index + 1] : groups.pinned[index];
+      beforeId = target?.id ?? null;
+      if (beforeId === agent.id) return;
+    }
+    const ids = reorderPinned(state.agents, agent.id, beforeId);
+    void (async () => {
+      if (!agent.pinned) await updateAgent(agent.id, { pinned: true });
+      await reorderAgents(ids);
+    })();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>('.ag-row-hit') ?? [])];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    const next = rows[at + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (next === undefined) return;
+    event.preventDefault();
+    next.focus();
+  };
+
+  const rows = (agents: readonly Agent[], group: RowProps['group']) =>
+    agents.map((agent, index) => (
+      <RosterRow
+        key={agent.id}
+        agent={agent}
+        state={state}
+        group={group}
+        before={group === 'pinned' ? (agents[index - 1] ?? null) : null}
+        after={group === 'pinned' ? (agents[index + 1] ?? null) : null}
+        drag={drag}
+        onDrag={setDrag}
+        onDropped={dropped}
+      />
+    ));
+
+  const zone = (over: 'pin' | 'unpin') => ({
+    onDragOver: (event: DragEvent<HTMLElement>): void => {
+      if (drag === null || dragged === null) return;
+      if (over === 'unpin' && !dragged.pinned) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      if (drag.over !== over) setDrag({ id: drag.id, over });
+    },
+    onDrop: (event: DragEvent<HTMLElement>): void => {
+      if (drag === null || drag.over !== over) return;
+      event.preventDefault();
+      dropped(drag);
+    },
+  });
+
+  return (
+    <nav aria-label={s.agents} className="ag-roster">
+      <div className="ag-roster-top">
+        <Button icon="plus" size={28} block data-action="new-agent" onClick={() => openCreate()}>
+          {s.newAgent}
+        </Button>
+        {state.agents.length > 0 && (
+          <Input
+            size={28}
+            icon="search"
+            type="search"
+            value={query}
+            placeholder={s.searchAgents}
+            aria-label={s.searchAgents}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && query !== '') {
+                event.stopPropagation();
+                setQuery('');
+              }
+            }}
+            trailing={
+              query === '' ? undefined : (
+                <IconButton label={s.clearSearch} icon="x" size={24} onClick={() => setQuery('')} />
+              )
+            }
+          />
+        )}
+      </div>
+      {state.phase === 'loading' && <RosterSkeleton />}
+      {state.phase === 'error' && (
+        <EmptyState
+          size="sm"
+          icon="circle-alert"
+          title={s.loadFailed}
+          line={state.error}
+          action={
+            <Button size={28} variant="outline" onClick={() => void reloadAgents()}>
+              {s.retry}
+            </Button>
+          }
+        />
+      )}
+      {state.phase === 'ready' && state.agents.length === 0 && (
+        <EmptyState size="sm" line={s.noAgents} />
+      )}
+      {state.phase === 'ready' && state.agents.length > 0 && shown === 0 && (
+        <EmptyState size="sm" line={s.noMatches(query.trim())} />
+      )}
+      {state.phase === 'ready' && shown > 0 && (
+        <ScrollArea className="ag-roster-scroll" viewportClassName="ag-roster-view">
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the rows, which are buttons */}
+          <div ref={list} className="ag-roster-list" onKeyDown={onKeyDown}>
+            {groups.needsYou.length > 0 && (
+              <section className="ag-group" aria-label={s.groupNeedsYou}>
+                <GroupLabel trailing={<span className="ag-count">{groups.needsYou.length}</span>}>
+                  {s.groupNeedsYou}
+                </GroupLabel>
+                {rows(groups.needsYou, 'needsYou')}
+              </section>
+            )}
+            {(groups.pinned.length > 0 || (dragged !== null && !dragged.pinned)) && (
+              <section
+                className="ag-group"
+                aria-label={s.groupPinned}
+                data-over={drag?.over === 'pin' ? '' : undefined}
+                {...zone('pin')}
+              >
+                <GroupLabel>{s.groupPinned}</GroupLabel>
+                {rows(groups.pinned, 'pinned')}
+                {groups.pinned.length === 0 && <p className="ag-dropzone">{s.dropToPin}</p>}
+              </section>
+            )}
+            {groups.rest.length > 0 && (
+              <section
+                className="ag-group"
+                aria-label={s.groupAgents}
+                data-over={drag?.over === 'unpin' ? '' : undefined}
+                {...zone('unpin')}
+              >
+                {(groups.needsYou.length > 0 || groups.pinned.length > 0 || dragged !== null) && (
+                  <GroupLabel>{s.groupAgents}</GroupLabel>
+                )}
+                {rows(groups.rest, 'rest')}
+              </section>
+            )}
+          </div>
+        </ScrollArea>
+      )}
+    </nav>
+  );
+}

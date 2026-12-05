@@ -1,0 +1,88 @@
+/** The section's entries in the command palette. Registered once, when the section loads. */
+import { getSetting } from '../../lib/settings';
+import { commandPalette } from '../../ui/palette-store';
+import { shell } from '../shell';
+import { importAgent, setPaused } from './actions';
+import { stepAgent } from './shortcuts';
+import { agentOf, agentsStore, openCreate, showPanelTab } from './store';
+import { agentsStrings } from './strings';
+
+const here = (): boolean => getSetting('workspace.section') === 'agents';
+const selected = () => {
+  const state = agentsStore.get();
+  return agentOf(state, state.selectedId);
+};
+const openPanel = (tab: 'computer' | 'details'): void => {
+  showPanelTab(tab);
+  if (!getSetting('workspace.panelOpen')) shell.togglePanel();
+};
+
+commandPalette.register(
+  {
+    id: 'agents.new',
+    title: (language) => agentsStrings[language].newAgent,
+    group: (language) => agentsStrings[language].agents,
+    icon: 'plus',
+    shortcut: 'agents.new',
+    keywords: ['agent', 'agente', 'create', 'crear'],
+    run: () => {
+      shell.showSection('agents');
+      openCreate();
+    },
+  },
+  {
+    id: 'agents.import',
+    title: (language) => agentsStrings[language].cmdImport,
+    group: (language) => agentsStrings[language].agents,
+    icon: 'download',
+    run: () => {
+      shell.showSection('agents');
+      importAgent();
+    },
+  },
+  {
+    id: 'agents.pause',
+    title: (language) => agentsStrings[language].cmdPause,
+    group: (language) => agentsStrings[language].agents,
+    icon: 'circle-pause',
+    when: () => here() && selected() !== null,
+    run: () => {
+      const agent = selected();
+      if (agent !== null) void setPaused(agent, !agent.paused);
+    },
+  },
+  {
+    id: 'agents.next',
+    title: (language) => agentsStrings[language].cmdNextAgent,
+    group: (language) => agentsStrings[language].agents,
+    icon: 'arrow-down',
+    shortcut: 'agents.next',
+    when: () => here() && agentsStore.get().agents.length > 1,
+    run: () => stepAgent(1),
+  },
+  {
+    id: 'agents.previous',
+    title: (language) => agentsStrings[language].cmdPreviousAgent,
+    group: (language) => agentsStrings[language].agents,
+    icon: 'arrow-up',
+    shortcut: 'agents.previous',
+    when: () => here() && agentsStore.get().agents.length > 1,
+    run: () => stepAgent(-1),
+  },
+  {
+    id: 'agents.computer',
+    title: (language) => agentsStrings[language].showComputer,
+    group: (language) => agentsStrings[language].agents,
+    icon: 'monitor',
+    when: () => here() && selected() !== null,
+    run: () => openPanel('computer'),
+  },
+  {
+    id: 'agents.details',
+    title: (language) => agentsStrings[language].showDetails,
+    group: (language) => agentsStrings[language].agents,
+    icon: 'sliders',
+    when: () => here() && selected() !== null,
+    run: () => openPanel('details'),
+  },
+);

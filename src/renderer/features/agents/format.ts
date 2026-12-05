@@ -1,0 +1,138 @@
+/** Times and schedules in plain words. */
+import type { RoutineSchedule, Weekday } from '../../../shared/agents';
+import type { Language } from '../../../shared/i18n';
+import type { AgentsStrings } from './strings';
+
+type Words = { readonly [K in keyof AgentsStrings]: AgentsStrings[K] };
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+function dayStart(at: number): number {
+  const date = new Date(at);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+export function clock(at: number, language: Language): string {
+  return new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' }).format(at);
+}
+
+/** `HH:mm` as the language writes a time of day. */
+export function clockOf(time: string, language: Language): string {
+  const [hours, minutes] = time.split(':').map(Number);
+  if (hours === undefined || minutes === undefined || Number.isNaN(hours + minutes)) return time;
+  return clock(new Date(2000, 0, 1, hours, minutes).getTime(), language);
+}
+
+/** The day of a separator: Today, Yesterday, a weekday within the week, else the date. */
+export function dayLabel(at: number, now: number, language: Language, s: Words): string {
+  const days = Math.round((dayStart(now) - dayStart(at)) / DAY);
+  if (days === 0) return s.today;
+  if (days === 1) return s.yesterday;
+  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+  if (days > 1 && days < 7) {
+    return new Intl.DateTimeFormat(language, { weekday: 'long' }).format(at);
+  }
+  return new Intl.DateTimeFormat(language, {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(at);
+}
+
+/** A moment near now, in words: "in 12 min", "tomorrow at 9:00", "Mon at 9:00", "Dec 12 at 9:00". */
+export function whenWords(at: number, now: number, language: Language, s: Words): string {
+  const delta = at - now;
+  if (delta >= 0 && delta < MINUTE) return s.whenNow;
+  if (delta >= MINUTE && delta < 60 * MINUTE) return s.whenInMinutes(Math.round(delta / MINUTE));
+  if (delta < 0 && delta > -60 * MINUTE) return s.whenAgoMinutes(Math.round(-delta / MINUTE));
+  const days = Math.round((dayStart(at) - dayStart(now)) / DAY);
+  const time = clock(at, language);
+  if (days === 0) return s.whenToday(time);
+  if (days === 1) return s.whenTomorrow(time);
+  if (days === -1) return s.whenYesterday(time);
+  const near = Math.abs(days) < 7;
+  const day = new Intl.DateTimeFormat(
+    language,
+    near ? { weekday: 'long' } : { month: 'short', day: 'numeric' },
+  ).format(at);
+  return s.whenDay(day, time);
+}
+
+/** The short name of a weekday (0 is Sunday). */
+export function weekdayName(
+  day: Weekday,
+  language: Language,
+  width: 'short' | 'narrow' = 'short',
+): string {
+  // 2023-01-01 was a Sunday.
+  return new Intl.DateTimeFormat(language, { weekday: width }).format(new Date(2023, 0, 1 + day));
+}
+
+function dayList(days: readonly Weekday[], language: Language): string {
+  const sorted = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  return new Intl.ListFormat(language, { style: 'short', type: 'conjunction' }).format(
+    sorted.map((day) => weekdayName(day, language)),
+  );
+}
+
+const sameDays = (days: readonly Weekday[], set: readonly Weekday[]): boolean =>
+  days.length === set.length && set.every((day) => days.includes(day));
+
+/** A schedule as a sentence: "Every weekday at 9:00". */
+export function scheduleWords(schedule: RoutineSchedule, language: Language, s: Words): string {
+  switch (schedule.kind) {
+    case 'once': {
+      const at = new Date(schedule.at).getTime();
+      if (Number.isNaN(at)) return s.schedOnce(schedule.at);
+      const date = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(at);
+      return s.schedOnce(s.whenDay(date, clock(at, language)));
+    }
+    case 'interval': {
+      const parts = [
+        schedule.unit === 'hours'
+          ? s.schedEveryHours(schedule.every)
+          : s.schedEveryMinutes(schedule.every),
+      ];
+      if (schedule.from !== null && schedule.to !== null) {
+        parts.push(
+          s.schedBetween(clockOf(schedule.from, language), clockOf(schedule.to, language)),
+        );
+      }
+      if (schedule.days !== null && schedule.days.length > 0 && schedule.days.length < 7) {
+        parts.push(s.schedOn(dayList(schedule.days, language)));
+      }
+      return parts.join(' ');
+    }
+    case 'daily':
+      return s.schedDaily(clockOf(schedule.time, language));
+    case 'weekly': {
+      const time = clockOf(schedule.time, language);
+      if (schedule.days.length === 7) return s.schedDaily(time);
+      if (sameDays(schedule.days, [1, 2, 3, 4, 5])) return s.schedWeekdays(time);
+      if (sameDays(schedule.days, [0, 6])) return s.schedWeekends(time);
+      return s.schedWeekly(dayList(schedule.days, language), time);
+    }
+    case 'monthly':
+      return s.schedMonthly(schedule.day, clockOf(schedule.time, language));
+    case 'cron':
+      return s.schedCron(schedule.expression);
+  }
+}
+
+/** A size in bytes, short. */
+export function sizeWords(bytes: number, language: Language): string {
+  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return new Intl.NumberFormat(language, {
+    style: 'unit',
+    unit: units[unit] as string,
+    unitDisplay: 'short',
+    maximumFractionDigits: value < 10 && unit > 0 ? 1 : 0,
+  }).format(value);
+}
