@@ -1,5 +1,14 @@
 import type { ComponentType } from 'react';
 import { Gallery } from './Gallery';
+import {
+  GalleryControls,
+  GalleryFloating,
+  GalleryIcons,
+  GalleryLists,
+  GalleryShell,
+  GalleryTokens,
+  GalleryType,
+} from './gallery/Gallery';
 
 export interface DevPage {
   readonly title: string;
@@ -13,4 +22,11 @@ export interface DevPage {
  */
 export const devPages = {
   gallery: { title: 'Gallery', Component: Gallery },
+  'gallery/tokens': { title: 'Gallery · Tokens', Component: GalleryTokens },
+  'gallery/type': { title: 'Gallery · Type', Component: GalleryType },
+  'gallery/icons': { title: 'Gallery · Icons and marks', Component: GalleryIcons },
+  'gallery/controls': { title: 'Gallery · Controls', Component: GalleryControls },
+  'gallery/floating': { title: 'Gallery · Floating', Component: GalleryFloating },
+  'gallery/lists': { title: 'Gallery · Lists', Component: GalleryLists },
+  'gallery/shell': { title: 'Gallery · Shell', Component: GalleryShell },
 } satisfies Record<string, DevPage>;
