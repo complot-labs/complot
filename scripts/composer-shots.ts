@@ -281,7 +281,7 @@ const SHOTS: readonly Shot[] = [
     run: async (page) => {
       await center(page, 'tool-codex');
       await controlOf(page, 'tool-codex', 'sandbox').click();
-      await page.getByRole('menuitemradio', { name: 'danger-full-access' }).click();
+      await page.getByRole('menuitemradio', { name: 'Full access' }).click();
       await page.waitForTimeout(350);
       await rest(page);
       await shoot(page, 'confirm-unrestricted');
