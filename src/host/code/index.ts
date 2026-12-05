@@ -1,0 +1,123 @@
+import { RpcError } from '../../shared/rpc/errors';
+import { idSegment, oneOf, record, refName, str, strArray } from '../git/validate';
+import { defineDomain } from '../kernel/domain';
+import * as v from '../sessions/engine/validate';
+import { codeMigrations } from './migrations';
+import { CodeService } from './service';
+import { CodeStore } from './store';
+
+const MAX_THREADS = 500;
+/** Base64 of the largest picture the composer accepts, with room for padding. */
+const MAX_IMAGE_TEXT = 7 * 1024 * 1024;
+
+/**
+ * The Code section's host side: where each thread runs, the snapshots around
+ * its turns, drafts, and what archiving or deleting a thread does to its
+ * worktree. It composes the sessions, git, projects and files services and
+ * owns only the `code_*` tables.
+ */
+export default defineDomain('code', {
+  migrations: [...codeMigrations],
+  setup(ctx) {
+    const sessions = ctx.service('sessions');
+    const git = ctx.service('git');
+    const projects = ctx.service('projects');
+    const hosting = ctx.service('hosting');
+    const files = ctx.service('files');
+    const service = new CodeService({
+      dataDir: ctx.dataDir,
+      store: new CodeStore(ctx.db),
+      log: ctx.log,
+      emit: (event, payload) => ctx.emit(event, payload),
+      language: () => ctx.settings.get('general.language'),
+      sessions: () => sessions,
+      git: () => git,
+      projects: () => projects,
+      hosting: () => {
+        try {
+          return { links: hosting.links.bind(hosting), summary: hosting.summary.bind(hosting) };
+        } catch {
+          return null;
+        }
+      },
+    });
+    service.start();
+    ctx.onShutdown(() => service.stop());
+    // Scratch folders and stored pictures are the app's own: the files domain may read them.
+    const offRoots = files.addRootSource(() => [service.scratchDir, service.attachmentsDir]);
+    ctx.onShutdown(offRoots);
+
+    const threadId = (params: unknown): string => idSegment(record(params).threadId, 'threadId');
+    const threadIds = (params: unknown): string[] =>
+      strArray(record(params).threadIds, 'threadIds', MAX_THREADS).map((id) =>
+        idSegment(id, 'threadIds'),
+      );
+
+    return {
+      workspaces: () => service.workspaces(),
+      startThread: (params) => {
+        const p = record(params);
+        const text = p.firstMessage;
+        if (typeof text !== 'string' || text.length > v.MAX_TEXT || text.includes('\0')) {
+          throw new RpcError('invalid_params', 'firstMessage must be text');
+        }
+        return service.startThread({
+          projectId:
+            p.projectId === null || p.projectId === undefined
+              ? null
+              : idSegment(p.projectId, 'projectId'),
+          workspace: oneOf(p.workspace, 'workspace', ['root', 'worktree'] as const),
+          baseRef: p.baseRef === null || p.baseRef === undefined ? null : refName(p.baseRef),
+          providerId: v.id(p.providerId, 'providerId'),
+          controls: v.stringMap(p.controls ?? {}, 'controls'),
+          firstMessage: text,
+          attachments: v.attachments(p.attachments ?? []),
+        });
+      },
+      resolveWorkspace: (params) =>
+        service.resolveWorkspace(
+          threadId(params),
+          oneOf(record(params).workspace, 'workspace', ['root', 'worktree'] as const),
+        ),
+      stopPreparation: (params) =>
+        service.stopPreparation(threadId(params), record(params).startNow === true),
+      pin: (params) => {
+        const pinned = record(params).pinned;
+        if (typeof pinned !== 'boolean') {
+          throw new RpcError('invalid_params', 'pinned must be a boolean');
+        }
+        return service.pin(threadId(params), pinned);
+      },
+      forkThread: (params) => service.forkThread(threadId(params)),
+      archive: (params) => {
+        const archived = record(params).archived;
+        if (typeof archived !== 'boolean') {
+          throw new RpcError('invalid_params', 'archived must be a boolean');
+        }
+        return service.archive(threadIds(params), archived);
+      },
+      removalPreview: (params) => service.removalPreview(threadIds(params)),
+      remove: (params) => service.remove(threadIds(params)),
+
+      turns: (params) => service.turns(threadId(params)),
+      turnChanges: (params) =>
+        service.turnChanges(threadId(params), idSegment(record(params).turnId, 'turnId')),
+      undoTurn: (params) =>
+        service.undoTurn(threadId(params), idSegment(record(params).turnId, 'turnId')),
+
+      drafts: () => service.drafts(),
+      setDraft: (params) => {
+        const p = record(params);
+        service.setDraft(idSegment(p.key, 'key'), p.draft ?? null);
+      },
+      storeImage: (params) => {
+        const p = record(params);
+        return service.storeImage(str(p.name, 'name', 300), str(p.data, 'data', MAX_IMAGE_TEXT));
+      },
+
+      suggestions: (params) =>
+        service.suggestions(idSegment(record(params).projectId, 'projectId')),
+      refreshChanges: () => service.refreshChanges(),
+    };
+  },
+});

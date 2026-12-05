@@ -1,4 +1,5 @@
 import { agentsShortcuts } from '../features/agents/shortcuts';
+import { codeShortcuts } from '../features/code/shortcuts';
 import { settingsShortcuts } from '../features/settings/shortcuts';
 import { shellShortcuts } from '../features/shell/shortcuts';
 import { voiceShortcuts } from '../features/voice/shortcuts';
@@ -13,6 +14,7 @@ export const shortcuts = {
   ...settingsShortcuts,
   ...voiceShortcuts,
   ...agentsShortcuts,
+  ...codeShortcuts,
 } satisfies Record<string, ShortcutDefinition>;
 
 export type ShortcutId = keyof typeof shortcuts;

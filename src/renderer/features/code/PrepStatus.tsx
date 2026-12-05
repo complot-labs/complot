@@ -1,0 +1,129 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ThreadWorkspace } from '../../../shared/code';
+import { host } from '../../lib/host';
+import { useStrings } from '../../lib/i18n';
+import { Icon } from '../../ui/Icon';
+import { WorkingIndicator } from '../motif/indicator/WorkingIndicator';
+import { report } from './actions';
+import { codeStrings } from './strings';
+
+/** Lines of setup output kept on screen. */
+const OUTPUT_LINES = 200;
+
+function failureText(s: (typeof codeStrings)['en'], workspace: ThreadWorkspace): string {
+  const failure = workspace.failure;
+  if (failure === null) return '';
+  switch (failure.code) {
+    case 'code.interrupted':
+      return s.prepInterrupted;
+    case 'code.cancelled':
+      return s.prepCancelled;
+    case 'code.folder_missing':
+      return s.prepFolderMissing;
+    case 'git.branch_not_found':
+      return s.prepBaseMissing;
+    case 'git.busy':
+      return s.prepBusy;
+    case 'git.no_remote':
+      return s.prepNoRemote;
+    default:
+      return s.prepFailed(failure.message);
+  }
+}
+
+/** The setup script's output for one worktree, followed while the line is on screen. */
+function useSetupOutput(path: string | null, following: boolean): string {
+  const [text, setText] = useState('');
+  const owner = useRef<string | null>(null);
+  if (owner.current !== path) {
+    owner.current = path;
+    if (text !== '') setText('');
+  }
+  useEffect(() => {
+    if (path === null || !following) return;
+    const folder = path.toLowerCase();
+    return host.on('git.setupOutput', (chunk) => {
+      if (chunk.path.toLowerCase() !== folder) return;
+      setText((before) => (before + chunk.text).split('\n').slice(-OUTPUT_LINES).join('\n'));
+    });
+  }, [path, following]);
+  return text;
+}
+
+export interface PrepStatusProps {
+  readonly workspace: ThreadWorkspace;
+}
+
+/**
+ * The line above the composer while a thread's worktree is being made, and
+ * what to do when it could not be: try again, or start in the project folder.
+ */
+export function PrepStatus({ workspace }: PrepStatusProps) {
+  const s = useStrings(codeStrings);
+  const [shown, setShown] = useState(false);
+  const setup = workspace.state === 'preparing' && workspace.step === 'setup';
+  const output = useSetupOutput(workspace.folder, setup);
+  const threadId = workspace.threadId;
+  const resolve = (choice: 'root' | 'worktree'): void => {
+    host.call('code.resolveWorkspace', { threadId, workspace: choice }).catch(report);
+  };
+  const stop = (startNow: boolean): void => {
+    host.call('code.stopPreparation', { threadId, startNow }).catch(report);
+  };
+
+  if (workspace.state === 'failed') {
+    const canRetry = workspace.failure?.code !== 'code.folder_missing' && workspace.repository;
+    return (
+      <div className="code-prep" data-tone="warn" role="status">
+        <Icon name="triangle-alert" size={14} />
+        <span className="code-prep-text">{failureText(s, workspace)}</span>
+        {workspace.projectId !== null && (
+          <span className="code-prep-actions">
+            {canRetry && (
+              <button
+                type="button"
+                className="code-prep-action"
+                onClick={() => resolve('worktree')}
+              >
+                {s.tryAgain}
+              </button>
+            )}
+            <button type="button" className="code-prep-action" onClick={() => resolve('root')}>
+              {s.startInFolder}
+            </button>
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="code-prep-box">
+      <div className="code-prep" role="status">
+        <WorkingIndicator size={14} />
+        <span className="code-prep-text">{setup ? s.runningSetup : s.creatingWorktree}</span>
+        <span className="code-prep-actions">
+          {setup && output !== '' && (
+            <button
+              type="button"
+              className="code-prep-action"
+              aria-expanded={shown}
+              onClick={() => setShown((now) => !now)}
+            >
+              {s.output}
+            </button>
+          )}
+          {setup && (
+            <button type="button" className="code-prep-action" onClick={() => stop(true)}>
+              {s.startNow}
+            </button>
+          )}
+          <button type="button" className="code-prep-action" onClick={() => stop(false)}>
+            {s.stop}
+          </button>
+        </span>
+      </div>
+      {setup && shown && output !== '' && <pre className="code-prep-output">{output}</pre>}
+    </div>
+  );
+}

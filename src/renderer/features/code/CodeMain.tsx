@@ -1,8 +1,38 @@
-import { useStrings } from '../../lib/i18n';
-import { EmptyState } from '../../ui/EmptyState';
-import { codeStrings } from './strings';
+import { useEffect } from 'react';
+import { host } from '../../lib/host';
+import { shell, useSectionVisible } from '../shell';
+import './code.css';
+import './commands';
+import './snapshots';
+import { CodeBreadcrumb } from './CodeBreadcrumb';
+import { followHost } from './state';
+import { ThreadScreen } from './ThreadScreen';
+import { TurnChangesDialog } from './TurnChangesDialog';
 
+// The path in the title bar is this section's: it is handed to the shell when the section loads.
+shell.registerSection({ id: 'code', breadcrumb: CodeBreadcrumb });
+
+/** The Code section's content card: the thread on screen, or the thread that has not started. */
 export function CodeMain() {
-  const s = useStrings(codeStrings);
-  return <EmptyState icon="message-square" line={s.noThreads} />;
+  followHost();
+  const visible = useSectionVisible('code');
+
+  // Coming back to the window: unread marks and change counts are read again.
+  useEffect(() => {
+    if (!visible) return;
+    const refresh = (): void => {
+      host.call('sessions.windowFocused').catch(() => undefined);
+      host.call('code.refreshChanges').catch(() => undefined);
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [visible]);
+
+  return (
+    <>
+      <ThreadScreen />
+      <TurnChangesDialog />
+    </>
+  );
 }

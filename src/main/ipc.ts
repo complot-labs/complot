@@ -1,4 +1,4 @@
-import { type IpcMainEvent, ipcMain } from 'electron';
+import { dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from 'electron';
 import type { Logger } from '../node/log';
 import { IPC, type RendererErrorReport, type WindowChrome } from '../shared/bridge';
 import type { HostSupervisor } from './host-supervisor';
@@ -18,7 +18,7 @@ const ERRORS_PER_MINUTE = 30;
 /** Window-level IPC. Only the app's own top frame is listened to. */
 export function registerIpc(options: IpcOptions): void {
   const { log } = options;
-  const fromApp = (event: IpcMainEvent): boolean => {
+  const fromApp = (event: IpcMainEvent | IpcMainInvokeEvent): boolean => {
     const frame = event.senderFrame;
     const ok =
       frame !== null &&
@@ -48,6 +48,17 @@ export function registerIpc(options: IpcOptions): void {
       return;
     }
     isMain(event)?.applyChrome(chrome);
+  });
+
+  // The folder dialog (adding a project). Only the main window may ask, and only for a folder.
+  ipcMain.handle(IPC.dialogPickFolder, async (event) => {
+    if (!fromApp(event)) return null;
+    const main = options.mainWindow();
+    if (main === undefined || main.window.webContents !== event.sender) return null;
+    const result = await dialog.showOpenDialog(main.window, {
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
   });
 
   let windowStart = Date.now();

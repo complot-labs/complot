@@ -1,6 +1,7 @@
 import { agentsSettings } from './agents';
 import { appearanceSettings } from './appearance';
 import { browserSettings } from './browser';
+import { codeSettings } from './code';
 import { composerSettings } from './composer';
 import { filesSettings } from './files';
 import { generalSettings } from './general';
@@ -39,4 +40,5 @@ export const settingsRegistry = {
   limits: limitsSettings,
   onboarding: onboardingSettings,
   palette: paletteSettings,
+  code: codeSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

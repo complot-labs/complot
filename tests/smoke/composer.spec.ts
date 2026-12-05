@@ -371,7 +371,7 @@ test('a tool that takes no pictures does not offer them and says why on a drop',
   await expect(page.getByRole('menuitem', { name: 'Attach files' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Attach image' })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  // The first menu has to be gone: a click while it closes is taken by its own dismissal.
+  // The menu leaves with a short transition; the next press comes once it is gone.
   await expect(page.getByRole('menu')).toHaveCount(0);
 
   await control('tool-claude', 'add').click();

@@ -27,4 +27,5 @@ export const hostDomains: {
   limits: () => import('./limits'),
   updates: () => import('./updates'),
   onboarding: () => import('./onboarding'),
+  code: () => import('./code'),
 };
