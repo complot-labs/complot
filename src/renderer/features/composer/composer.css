@@ -462,11 +462,6 @@
     padding: var(--space-6) var(--space-8);
     color: var(--text-2);
   }
-  /* A menu row whose value has no glyph, beside rows that have one: the same place, empty. */
-  .composer-no-glyph {
-    flex: none;
-    width: var(--icon);
-  }
   /* Beneath a hairline: the tool's effort-like control, its values in a row under its own noun. */
   .composer-effort {
     flex: none;

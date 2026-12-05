@@ -86,6 +86,11 @@
       overflow-x: clip;
       text-overflow: ellipsis;
     }
+    /* A row with no glyph among rows that have one: its place stays empty, the words keep one edge. */
+    & > .ui-menu-no-glyph {
+      flex: none;
+      width: var(--icon);
+    }
     &[data-highlighted] {
       background: var(--fill-1);
       color: var(--text);

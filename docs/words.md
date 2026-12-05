@@ -104,7 +104,8 @@ is named from the id (`claude-haiku-4-5-20251001` → "Claude Haiku 4.5").
 
 A menu row is a glyph and one short label. The label is the tool's word; the glyph is the app's
 and says what the value does, read from the same module (`valueGlyphs()` in `wording.ts`). The
-control in the pill shows the glyph of its current value.
+control in the pill shows the glyph of its current value, and so does the default of that control
+in Settings.
 
 | What the value does to asking | Glyph | Values |
 |---|---|---|

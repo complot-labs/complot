@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { ControlOption, ProviderStatus, SessionControl } from '../../../../shared/sessions';
+import { valueGlyphs } from '../../../../shared/wording';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
@@ -53,6 +54,8 @@ function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
         const held = control.options.filter((option) => option.risk === 'unrestricted');
         // The words are the tool's own: its noun for the control, its names for the values.
         const value = options.some((option) => option.id === control.value) ? control.value : null;
+        // The same glyph the composer's menu draws beside that value; none where it has none.
+        const glyphs = valueGlyphs(provider.id, control);
         return (
           <SettingsRow
             key={control.id}
@@ -71,7 +74,14 @@ function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
                 labelledBy={labelId}
                 value={value}
                 onValueChange={(next) => void setToolDefault(provider.id, control.id, next)}
-                options={options.map((option) => ({ value: option.id, label: option.label }))}
+                options={options.map((option) => {
+                  const icon = glyphs.get(option.id);
+                  return {
+                    value: option.id,
+                    label: option.label,
+                    ...(icon === undefined ? {} : { icon }),
+                  };
+                })}
               />
             )}
           </SettingsRow>

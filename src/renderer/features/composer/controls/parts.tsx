@@ -111,7 +111,7 @@ export function OptionRows({
             {...(glyph !== undefined
               ? { icon: glyph }
               : glyphs.size > 0
-                ? { leading: <span className="composer-no-glyph" aria-hidden="true" /> }
+                ? { leading: <span className="ui-menu-no-glyph" aria-hidden="true" /> }
                 : {})}
             {...(menuTone(option) === undefined ? {} : { tone: menuTone(option) })}
             {...(tip === null ? {} : { tip })}
