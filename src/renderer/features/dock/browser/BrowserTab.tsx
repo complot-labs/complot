@@ -508,7 +508,8 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
         )}
       </div>
 
-      {finding && live !== null && (
+      {/* A page that did not load has nothing to look through. */}
+      {finding && live !== null && live.error === null && (
         <FindBar
           tooltipSide="top"
           value={findText}

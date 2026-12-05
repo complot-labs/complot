@@ -25,8 +25,14 @@ function useLook(tab: DockTab): TabLook {
   const state = readState(tab.state);
   const page = usePage(state.tabId) ?? null;
   const live = page !== null && page.url !== '' && page.url !== 'about:blank';
-  const url = live ? page.url : (state.url ?? '');
-  const title = pageName(page !== null ? page.title : state.title, url, s.newPage);
+  // A page that did not load is named by the address that failed, not by the page before it.
+  const failed = page?.error ?? null;
+  const url = failed !== null ? failed.url : live ? page.url : (state.url ?? '');
+  const title = pageName(
+    failed !== null ? null : page !== null ? page.title : state.title,
+    url,
+    s.newPage,
+  );
   return {
     title,
     icon: 'globe',
