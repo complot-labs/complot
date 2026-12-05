@@ -448,9 +448,25 @@ function ensureThreadEvents(): void {
     });
   });
   host.on('ship.linked', ({ threadId }) => loadThreadPullRequest(threadId));
-  host.on('git.shipFinished', () => {
-    // A run may have opened and linked a pull request for any thread on screen.
-    for (const threadId of threads.keys()) loadThreadPullRequest(threadId);
+  host.on('git.shipFinished', (result) => {
+    const said = result.pullRequest;
+    for (const [threadId, known] of threads) {
+      const link = known.link;
+      if (
+        said !== null &&
+        link != null &&
+        link.number === said.number &&
+        link.repo.owner === said.repo.owner &&
+        link.repo.name === said.repo.name
+      ) {
+        // What the run says of the thread's pull request (merged, pushed to) is newer than
+        // anything remembered: its tab follows at once instead of at the watch's next look.
+        setThreadSummary(threadId, said);
+      } else {
+        // A run may have opened and linked a pull request for any thread on screen.
+        loadThreadPullRequest(threadId);
+      }
+    }
   });
 }
 

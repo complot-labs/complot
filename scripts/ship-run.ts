@@ -1112,7 +1112,13 @@ try {
   say(`FAILED at "${current}": ${error instanceof Error ? error.message : String(error)}`);
   await page.screenshot({ path: join(outDir, 'FAILED.png') }).catch(() => undefined);
 } finally {
-  await app.close().catch(() => undefined);
+  // The instance this run started is never left behind, whatever state the app is in.
+  const child = app.process();
+  await Promise.race([
+    app.close().catch(() => undefined),
+    new Promise((resolveSoon) => setTimeout(resolveSoon, 20_000)),
+  ]);
+  if (child.exitCode === null) child.kill();
   await fake.close();
   if (values.keep) say(`kept ${box.dir} and ${dataDir}`);
   else {
