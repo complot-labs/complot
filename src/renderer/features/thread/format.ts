@@ -1,0 +1,55 @@
+/**
+ * Compact numbers for the thread (docs/design.md §8): durations as `0.4s`,
+ * `12s`, `1m 12s`, `1h 04m`; clock times as `3:45 pm`. Units are the same in
+ * every language the app ships.
+ */
+
+/** A length of time, compact. Under ten seconds it keeps one decimal. */
+export function formatDuration(ms: number): string {
+  const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  if (safe < 9950) return `${(Math.round(safe / 100) / 10).toFixed(1)}s`;
+  const seconds = Math.round(safe / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${String(minutes % 60).padStart(2, '0')}m`;
+}
+
+/** Elapsed time that ticks once a second: whole seconds, never a decimal. */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${String(minutes % 60).padStart(2, '0')}m`;
+}
+
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
+/** `3:45 pm` (or the language's own short clock). */
+export function formatClock(at: number, language: string): string {
+  let format = clocks.get(language);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' });
+    clocks.set(language, format);
+  }
+  return format.format(new Date(at)).replace('AM', 'am').replace('PM', 'pm');
+}
+
+const days = new Map<string, Intl.DateTimeFormat>();
+
+/** A reset time: the clock when it is within a day, otherwise the weekday and the clock. */
+export function formatReset(at: number, now: number, language: string): string {
+  if (at - now < 20 * 3_600_000) return formatClock(at, language);
+  let format = days.get(language);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(language, { weekday: 'short' });
+    days.set(language, format);
+  }
+  return `${format.format(new Date(at))} ${formatClock(at, language)}`;
+}
+
+/** The minus of a removed-lines count is a real minus sign, as wide as the plus. */
+export const MINUS = '\u2212';
