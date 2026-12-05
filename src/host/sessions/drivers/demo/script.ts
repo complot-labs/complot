@@ -12,7 +12,9 @@ import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
  *   decide    an approval whose list has no decline (accept, for the session, cancel)
  *   secret    a question whose answer is a secret
  *   setup     a warning that commands cannot run yet, with the fix the tool names
- *   limit     a plan usage notice and a limits report
+ *   limit     a plan usage notice and a limits report; with `reached`, the
+ *             plan's limit reached (every session of the demo tool is at it
+ *             until a later report says otherwise)
  *   fail      a turn that fails
  *   slow      a long answer, streamed slowly (for interrupt and steer)
  *   plan      a plan one step in, the slow answer under it, then the plan done
@@ -60,7 +62,7 @@ export type Step =
   | { readonly type: 'question' }
   | { readonly type: 'secret' }
   | { readonly type: 'setup' }
-  | { readonly type: 'limit' }
+  | { readonly type: 'limit'; readonly reached?: boolean }
   | { readonly type: 'fail'; readonly error: string }
   | { readonly type: 'pause'; readonly ms: number }
   | { readonly type: 'whoami' }
@@ -450,7 +452,12 @@ export function scriptFor(prompt: string): Step[] {
   if (has('setup')) {
     return [{ type: 'setup' }, { type: 'text', text: 'I could not run the command.' }];
   }
-  if (has('limit')) return [{ type: 'limit' }, { type: 'text', text: 'Noted.' }];
+  if (has('limit')) {
+    return [
+      { type: 'limit', ...(has('reached') ? { reached: true } : {}) },
+      { type: 'text', text: 'Noted.' },
+    ];
+  }
   // After every other keyword: a prompt that names one of those plays as it always did.
   if (has('plan')) {
     return [

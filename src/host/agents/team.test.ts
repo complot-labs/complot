@@ -295,6 +295,26 @@ describe('team tools', () => {
     expect(refusalOf('Writer', false, status('working', null))).toBeNull();
   });
 
+  it('refuses a task once the demo tool reports its plan limit reached, and takes it after', async () => {
+    const { core, say, items, scout, chief } = await team();
+    await say(scout.id, 'limit reached');
+    await until(() => core.status.get(scout.id)?.state === 'limited');
+    const resetsAt = core.status.get(scout.id)?.resetsAt ?? null;
+    expect(resetsAt).not.toBeNull();
+    await say(chief.id, call('assign', { agent: 'Scout', task: 'Find the sources.' }));
+    expect(core.delegations.list(scout.id)[0]).toMatchObject({
+      state: 'refused',
+      reason: 'limited',
+      toName: 'Scout',
+    });
+    // The words for the model stay in the tool's card; the chief says its own.
+    const chiefThread = core.require(chief.id).mainThreadId as string;
+    expect(results(items(chiefThread)).at(-1)).toContain('Refused: Scout is at its plan limit');
+    // A later report below the limit lifts it.
+    await say(scout.id, 'limit');
+    await until(() => core.status.get(scout.id)?.state !== 'limited');
+  }, 30_000);
+
   it('gathers the facts for a briefing without spending a turn', async () => {
     const { core, say, items, writer, scout, chief } = await team({ waitMs: 50 });
     const since = Date.now() - 1000;

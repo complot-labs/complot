@@ -493,13 +493,16 @@ class DemoSession implements DriverSession {
         return;
       case 'limit': {
         await this.#wait(signal);
-        const limits = this.#driver.snapshot('warning');
+        const reached = step.reached === true;
+        const limits = this.#driver.snapshot(reached ? 'reached' : 'warning');
         this.#emit({ type: 'limits', limits });
         this.#emit({
           type: 'notice',
           level: 'warn',
-          code: 'limitWarning',
-          text: 'You have used 85% of the 5-hour limit.',
+          code: reached ? 'limitReached' : 'limitWarning',
+          text: reached
+            ? 'You have reached the 5-hour limit.'
+            : 'You have used 85% of the 5-hour limit.',
           resetsAt: limits.windows[0]?.resetsAt ?? null,
         });
         return;
@@ -680,7 +683,7 @@ export class DemoDriver implements ProviderDriver {
         {
           id: 'five_hour',
           label: '5-hour',
-          usedPercent: state === 'ok' ? 12 : 85,
+          usedPercent: state === 'ok' ? 12 : state === 'reached' ? 100 : 85,
           resetsAt: base + 5 * hour,
           durationMs: 5 * hour,
         },
