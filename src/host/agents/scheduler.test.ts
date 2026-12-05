@@ -1,82 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { RoutineRun, RoutineSchedule } from '../../shared/agents';
 import type { RoutineRecord } from './routines';
-import { type RunResult, Scheduler, type SchedulerClock } from './scheduler';
+import { type RunResult, Scheduler } from './scheduler';
+import { FakeClock, flush } from './testing';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const utc = (iso: string): number => Date.parse(`${iso}Z`);
 const iso = (instant: number | null): string | null =>
   instant === null ? null : new Date(instant).toISOString().slice(0, 16);
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-/** Wall and elapsed time under the test's control. Nothing waits for real. */
-class FakeClock implements SchedulerClock {
-  wall: number;
-  mono = 0;
-  readonly #timers = new Map<number, { at: number; task: () => void }>();
-  #id = 0;
-
-  constructor(start: number) {
-    this.wall = start;
-  }
-
-  now(): number {
-    return this.wall;
-  }
-
-  monotonic(): number {
-    return this.mono;
-  }
-
-  setTimeout(task: () => void, ms: number): unknown {
-    const id = ++this.#id;
-    this.#timers.set(id, { at: this.mono + ms, task });
-    return id;
-  }
-
-  clearTimeout(handle: unknown): void {
-    this.#timers.delete(handle as number);
-  }
-
-  /** The delay of the one armed timer, or `null`. */
-  armed(): number | null {
-    const timers = [...this.#timers.values()];
-    expect(timers.length).toBeLessThanOrEqual(1);
-    return timers[0] === undefined ? null : timers[0].at - this.mono;
-  }
-
-  /** Time passes normally, firing timers in order. */
-  async advance(ms: number): Promise<void> {
-    const end = this.mono + ms;
-    for (;;) {
-      let next: [number, { at: number; task: () => void }] | null = null;
-      for (const entry of this.#timers) {
-        if (entry[1].at <= end && (next === null || entry[1].at < next[1].at)) next = entry;
-      }
-      if (next === null) break;
-      const step = next[1].at - this.mono;
-      this.mono += step;
-      this.wall += step;
-      this.#timers.delete(next[0]);
-      next[1].task();
-      await flush();
-    }
-    this.wall += end - this.mono;
-    this.mono = end;
-    await flush();
-  }
-
-  /** The computer sleeps: wall time passes, elapsed time and timers stand still. */
-  sleep(ms: number): void {
-    this.wall += ms;
-  }
-
-  /** The person sets the clock. */
-  setClock(ms: number): void {
-    this.wall += ms;
-  }
-}
 
 interface Pending {
   readonly run: RoutineRun;

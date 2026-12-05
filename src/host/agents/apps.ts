@@ -1,0 +1,506 @@
+import { execFile, spawn } from 'node:child_process';
+import { extname, isAbsolute } from 'node:path';
+import type {
+  AppGrant,
+  AppTest,
+  AppTransport,
+  AppTransportDraft,
+  ConnectedApp,
+  ToolAppsListing,
+} from '../../shared/agents';
+import type { ProviderStatus } from '../../shared/sessions';
+import type { Database } from '../kernel/database';
+import type { ToolServerRef } from '../sessions/driver';
+
+/** Encrypts with the OS-protected store (`OsBridge` of the git domain). */
+export interface SecretBox {
+  encrypt(text: string): Promise<string>;
+  decrypt(cipher: string): Promise<string>;
+}
+
+interface Row {
+  id: string;
+  name: string;
+  transport: string;
+  secret: string | null;
+  last_test: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
+const HEADER = /^[A-Za-z0-9-]{1,64}$/;
+const ENV = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const TEST_MS = 10_000;
+const OUTPUT_LIMIT = 8_000;
+
+export class AppError extends Error {
+  override readonly name = 'AppError';
+}
+
+/** Checks a draft and splits it into what is stored plainly and what is secret. */
+export function splitDraft(draft: AppTransportDraft): {
+  transport: AppTransport;
+  secrets: Record<string, string>;
+} {
+  if (draft.kind === 'http') {
+    let url: URL;
+    try {
+      url = new URL(draft.url);
+    } catch {
+      throw new AppError('The address is not a URL');
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      throw new AppError('Only http and https addresses connect');
+    }
+    if (url.username !== '' || url.password !== '') {
+      throw new AppError('Put credentials in a header, not in the address');
+    }
+    const headers = Object.entries(draft.headers ?? {});
+    for (const [name, value] of headers) {
+      if (!HEADER.test(name) || typeof value !== 'string' || /[\r\n]/.test(value)) {
+        throw new AppError(`Header ${name} is not valid`);
+      }
+    }
+    return {
+      transport: { kind: 'http', url: url.toString(), headerNames: headers.map(([n]) => n) },
+      secrets: Object.fromEntries(headers),
+    };
+  }
+  if (draft.kind === 'command') {
+    if (typeof draft.command !== 'string' || draft.command.trim() === '') {
+      throw new AppError('The command is empty');
+    }
+    if (!Array.isArray(draft.args) || draft.args.some((a) => typeof a !== 'string')) {
+      throw new AppError('Arguments must be text');
+    }
+    if (draft.cwd !== null && (typeof draft.cwd !== 'string' || !isAbsolute(draft.cwd))) {
+      throw new AppError('The folder must be an absolute path');
+    }
+    const env = Object.entries(draft.env ?? {});
+    for (const [name, value] of env) {
+      if (!ENV.test(name) || typeof value !== 'string') {
+        throw new AppError(`Environment value ${name} is not valid`);
+      }
+    }
+    return {
+      transport: {
+        kind: 'command',
+        command: draft.command,
+        args: [...draft.args],
+        cwd: draft.cwd,
+        envNames: env.map(([n]) => n),
+      },
+      secrets: Object.fromEntries(env),
+    };
+  }
+  throw new AppError('Unknown connection kind');
+}
+
+export function grantTarget(grant: AppGrant): string {
+  return grant.kind === 'agent' ? `agent:${grant.agentId}` : `thread:${grant.threadId}`;
+}
+
+function toGrant(target: string): AppGrant | null {
+  const [kind, id] = [target.slice(0, target.indexOf(':')), target.slice(target.indexOf(':') + 1)];
+  if (kind === 'agent') return { kind: 'agent', agentId: id };
+  if (kind === 'thread') return { kind: 'thread', threadId: id };
+  return null;
+}
+
+/** A tool server name the coding tool shows: lowercase, prefixed, unique per app. */
+function serverName(app: ConnectedApp): string {
+  const slug = app.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return `app-${slug === '' ? app.id.slice(0, 8) : slug}`;
+}
+
+/**
+ * Connected apps: tool servers the person adds once and grants per agent and
+ * per Code thread. Header and environment values are encrypted by the OS
+ * store and never travel back to the interface or the logs.
+ */
+export class AppStore {
+  readonly #db: Database;
+  readonly #box: SecretBox | null;
+
+  constructor(db: Database, box: SecretBox | null) {
+    this.#db = db;
+    this.#box = box;
+  }
+
+  list(): ConnectedApp[] {
+    const rows = this.#db
+      .prepare('SELECT * FROM agents_apps ORDER BY created_at')
+      .all() as unknown as Row[];
+    return rows.map((row) => this.#toApp(row));
+  }
+
+  get(id: string): ConnectedApp | null {
+    const row = this.#row(id);
+    return row === null ? null : this.#toApp(row);
+  }
+
+  async add(name: string, draft: AppTransportDraft, now: number): Promise<ConnectedApp> {
+    const clean = this.#name(name);
+    const { transport, secrets } = splitDraft(draft);
+    const secret = await this.#seal(secrets);
+    const id = crypto.randomUUID();
+    this.#db
+      .prepare(
+        `INSERT INTO agents_apps (id, name, transport, secret, last_test, created_at, updated_at)
+         VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+      )
+      .run(id, clean, JSON.stringify(transport), secret, now, now);
+    return this.get(id) as ConnectedApp;
+  }
+
+  async update(
+    id: string,
+    name: string | null,
+    draft: AppTransportDraft | null,
+    now: number,
+  ): Promise<ConnectedApp> {
+    const row = this.#require(id);
+    const clean = name === null ? row.name : this.#name(name);
+    let transport = row.transport;
+    let secret = row.secret;
+    if (draft !== null) {
+      const split = splitDraft(draft);
+      transport = JSON.stringify(split.transport);
+      secret = await this.#seal(split.secrets);
+    }
+    this.#db
+      .prepare(
+        'UPDATE agents_apps SET name = ?, transport = ?, secret = ?, last_test = ?, updated_at = ? WHERE id = ?',
+      )
+      .run(clean, transport, secret, draft === null ? row.last_test : null, now, id);
+    return this.get(id) as ConnectedApp;
+  }
+
+  remove(id: string): void {
+    this.#db.prepare('DELETE FROM agents_app_grants WHERE app_id = ?').run(id);
+    this.#db.prepare('DELETE FROM agents_apps WHERE id = ?').run(id);
+  }
+
+  grant(id: string, grant: AppGrant, granted: boolean, now: number): ConnectedApp {
+    this.#require(id);
+    const target = grantTarget(grant);
+    if (granted) {
+      this.#db
+        .prepare(
+          'INSERT OR IGNORE INTO agents_app_grants (app_id, target, created_at) VALUES (?, ?, ?)',
+        )
+        .run(id, target, now);
+    } else {
+      this.#db
+        .prepare('DELETE FROM agents_app_grants WHERE app_id = ? AND target = ?')
+        .run(id, target);
+    }
+    return this.get(id) as ConnectedApp;
+  }
+
+  /** Drops every grant to a target (a deleted agent or thread). */
+  forget(target: string): boolean {
+    return (
+      Number(
+        this.#db.prepare('DELETE FROM agents_app_grants WHERE target = ?').run(target).changes,
+      ) > 0
+    );
+  }
+
+  /** Apps granted to any of these targets. */
+  grantedTo(targets: readonly string[]): ConnectedApp[] {
+    return this.list().filter((app) =>
+      app.grants.some((grant) => targets.includes(grantTarget(grant))),
+    );
+  }
+
+  /**
+   * Tool servers for a session, with their header values decrypted. Apps
+   * started by a local command have no address a coding tool can reach yet:
+   * they are listed in `skipped` with the reason.
+   */
+  async servers(apps: readonly ConnectedApp[]): Promise<{
+    servers: ToolServerRef[];
+    skipped: { name: string; reason: string }[];
+  }> {
+    const servers: ToolServerRef[] = [];
+    const skipped: { name: string; reason: string }[] = [];
+    const used = new Set<string>();
+    for (const app of apps) {
+      if (app.transport.kind !== 'http') {
+        skipped.push({
+          name: app.name,
+          reason: 'Apps started by a local command connect only to tests for now',
+        });
+        continue;
+      }
+      try {
+        let name = serverName(app);
+        if (used.has(name)) name = `${name}-${app.id.slice(0, 4)}`;
+        used.add(name);
+        servers.push({ name, url: app.transport.url, headers: await this.#open(app.id) });
+      } catch {
+        skipped.push({ name: app.name, reason: 'Its secret values could not be read' });
+      }
+    }
+    return { servers, skipped };
+  }
+
+  /** Connects, asks for the server's tools, disconnects. Stores the result. */
+  async test(id: string, now: () => number): Promise<AppTest> {
+    const app = this.get(id);
+    if (app === null) throw new AppError(`No app ${id}`);
+    const started = now();
+    let result: AppTest;
+    try {
+      const secrets = await this.#open(id);
+      const tools =
+        app.transport.kind === 'http'
+          ? await testHttp(app.transport.url, secrets)
+          : await testCommand(app.transport, secrets);
+      result = { ok: true, tools, error: null, at: started, ms: now() - started };
+    } catch (error) {
+      result = {
+        ok: false,
+        tools: [],
+        error: error instanceof Error ? error.message : String(error),
+        at: started,
+        ms: now() - started,
+      };
+    }
+    this.#db
+      .prepare('UPDATE agents_apps SET last_test = ? WHERE id = ?')
+      .run(JSON.stringify(result), id);
+    return result;
+  }
+
+  // ------------------------------------------------------------ internals
+
+  #name(name: string): string {
+    const clean = typeof name === 'string' ? name.trim() : '';
+    if (!NAME.test(clean)) throw new AppError('A name of letters, digits, spaces, . _ -');
+    return clean;
+  }
+
+  async #seal(secrets: Record<string, string>): Promise<string | null> {
+    if (Object.keys(secrets).length === 0) return null;
+    if (this.#box === null) {
+      throw new AppError('Secret values can be stored only inside the app');
+    }
+    return this.#box.encrypt(JSON.stringify(secrets));
+  }
+
+  async #open(id: string): Promise<Record<string, string>> {
+    const row = this.#require(id);
+    if (row.secret === null) return {};
+    if (this.#box === null) throw new AppError('Secret values can be read only inside the app');
+    return JSON.parse(await this.#box.decrypt(row.secret)) as Record<string, string>;
+  }
+
+  #row(id: string): Row | null {
+    const row = this.#db.prepare('SELECT * FROM agents_apps WHERE id = ?').get(id) as
+      | Row
+      | undefined;
+    return row ?? null;
+  }
+
+  #require(id: string): Row {
+    const row = this.#row(id);
+    if (row === null) throw new AppError(`No app ${id}`);
+    return row;
+  }
+
+  #toApp(row: Row): ConnectedApp {
+    const targets = this.#db
+      .prepare('SELECT target FROM agents_app_grants WHERE app_id = ? ORDER BY created_at')
+      .all(row.id) as unknown as { target: string }[];
+    return {
+      id: row.id,
+      name: row.name,
+      transport: JSON.parse(row.transport) as AppTransport,
+      grants: targets.map((t) => toGrant(t.target)).filter((g): g is AppGrant => g !== null),
+      lastTest: row.last_test === null ? null : (JSON.parse(row.last_test) as AppTest),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+}
+
+function toolNames(message: unknown): string[] {
+  const result = (message as { result?: { tools?: unknown } } | null)?.result;
+  const tools = Array.isArray(result?.tools) ? result.tools : [];
+  return tools
+    .map((tool) => (tool as { name?: unknown }).name)
+    .filter((name): name is string => typeof name === 'string')
+    .slice(0, 200);
+}
+
+/** Reads a JSON-RPC reply that came as JSON or as an event stream. */
+function parseReply(text: string, contentType: string | null): unknown {
+  if (contentType?.includes('text/event-stream') === true) {
+    for (const line of text.split(/\r?\n/)) {
+      if (line.startsWith('data:')) {
+        try {
+          return JSON.parse(line.slice(5));
+        } catch {}
+      }
+    }
+    return null;
+  }
+  return JSON.parse(text);
+}
+
+async function testHttp(url: string, headers: Record<string, string>): Promise<string[]> {
+  const signal = AbortSignal.timeout(TEST_MS);
+  let session: string | null = null;
+  const post = async (body: unknown) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        ...headers,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        ...(session === null ? {} : { 'mcp-session-id': session }),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new AppError(`The server answered ${response.status}`);
+    session = response.headers.get('mcp-session-id') ?? session;
+    const text = await response.text();
+    return text.trim() === '' ? null : parseReply(text, response.headers.get('content-type'));
+  };
+  await post({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'complot', version: '1' },
+    },
+  });
+  await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  const listed = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+  return toolNames(listed);
+}
+
+/** Starts the command (no shell), lists its tools over standard input and output, and stops it. */
+function testCommand(
+  transport: Extract<AppTransport, { kind: 'command' }>,
+  env: Record<string, string>,
+): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(transport.command, [...transport.args], {
+      cwd: transport.cwd ?? undefined,
+      env: { ...process.env, ...env },
+      shell: false,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    let buffer = '';
+    let done = false;
+    const finish = (error: Error | null, tools: string[] = []) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      // Only the process this test started, by its own handle.
+      if (child.exitCode === null) child.kill();
+      if (error === null) resolve(tools);
+      else reject(error);
+    };
+    const timer = setTimeout(() => finish(new AppError('The app did not answer in time')), TEST_MS);
+    child.on('error', (error) => finish(new AppError(`It did not start: ${error.message}`)));
+    child.on('exit', () => finish(new AppError('It stopped before it answered')));
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      buffer += chunk;
+      if (buffer.length > 1_000_000) finish(new AppError('It answered too much'));
+      let index = buffer.indexOf('\n');
+      while (index >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        index = buffer.indexOf('\n');
+        if (line === '') continue;
+        try {
+          const message = JSON.parse(line) as { id?: unknown };
+          if (message.id === 1) {
+            write({ jsonrpc: '2.0', method: 'notifications/initialized' });
+            write({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+          } else if (message.id === 2) {
+            finish(null, toolNames(message));
+          }
+        } catch {}
+      }
+    });
+    const write = (message: unknown) => child.stdin.write(`${JSON.stringify(message)}\n`);
+    write({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'complot', version: '1' },
+      },
+    });
+  });
+}
+
+/** Removes what must never be shown: account emails and credentials in a tool's output. */
+export function redact(text: string): string {
+  return text
+    .replace(/([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, '$1…@$2')
+    .replace(/\b(Bearer|Basic|token|key|secret|password)([=:\s]+)\S+/gi, '$1$2[hidden]')
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[hidden]');
+}
+
+function run(path: string, args: string[]): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      path,
+      args,
+      { windowsHide: true, timeout: 20_000, maxBuffer: 256 * 1024, shell: false },
+      (error, stdout, stderr) => {
+        resolve({ ok: error === null, output: `${String(stdout)}${String(stderr)}` });
+      },
+    );
+  });
+}
+
+/**
+ * What a coding tool has configured on its own, read through the tool's own
+ * `mcp list` command, only when the installed version's help lists it. Runs
+ * the tool's executable directly (never a shell launcher).
+ */
+export async function toolAppsListing(provider: ProviderStatus | null): Promise<ToolAppsListing> {
+  const id = provider?.id ?? 'demo';
+  const none = (unavailable: string): ToolAppsListing => ({
+    providerId: id,
+    command: null,
+    output: null,
+    unavailable,
+  });
+  if (provider === null || provider.path === null) return none('The tool is not installed');
+  if (provider.id === 'demo') return none('The demo tool keeps no apps of its own');
+  if (extname(provider.path).toLowerCase() !== '.exe' && process.platform === 'win32') {
+    return none('This tool starts through a launcher; run its own "mcp list" in a terminal');
+  }
+  const help = await run(provider.path, ['mcp', '--help']);
+  if (!help.ok || !/\blist\b/.test(help.output)) {
+    return none('This version of the tool has no command that lists its apps');
+  }
+  const listed = await run(provider.path, ['mcp', 'list']);
+  const output = redact(listed.output).slice(0, OUTPUT_LIMIT);
+  return {
+    providerId: id,
+    command: `${provider.id} mcp list`,
+    output,
+    unavailable: listed.ok ? null : 'The listing command failed',
+  };
+}

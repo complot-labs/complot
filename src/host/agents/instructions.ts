@@ -86,7 +86,7 @@ export function composeInstructions(input: InstructionInput): string {
   }
   if (tools.person) {
     how.push(
-      '- When you need the person (a decision, a missing detail, a confirmation), ask them with the ask tool and wait for the answer instead of guessing. Use notify only to tell them something important while they are away.',
+      '- When you need the person (a decision, a missing detail, a confirmation), ask them with the ask tool and wait for the answer instead of guessing. If ask returns before they answer, end your turn: the answer arrives as your next message. Use notify only to tell them something important while they are away.',
     );
   }
   if (tools.browser) {
@@ -101,7 +101,7 @@ export function composeInstructions(input: InstructionInput): string {
   }
   if (tools.agents) {
     how.push(
-      '- Other agents: list_agents shows who else works here; send_message asks one of them for something. Send only what they need.',
+      '- Other agents: list_agents shows who else works here; send_message asks one of them for something and returns its reply (or, when it takes longer, the reply arrives as your next message). Send only what they need.',
     );
   }
   if (tools.apps.length > 0) {

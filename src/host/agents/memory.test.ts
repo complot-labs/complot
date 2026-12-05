@@ -198,7 +198,8 @@ describe('instructions', () => {
 
   it('bounds the person’s instructions', () => {
     const long = compose({ agent: { ...agent, instructions: 'x'.repeat(20_000) } });
-    expect(long.length).toBeLessThan(9_500);
+    expect(long.length).toBeLessThan(8_000 + 2_500);
+    expect(long).toContain('x…');
   });
 });
 

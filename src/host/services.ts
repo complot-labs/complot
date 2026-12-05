@@ -11,6 +11,9 @@ export interface HostServices {
   projects: import('./projects/service').ProjectsService;
   hosting: import('./hosting/service').HostingService;
   tools: import('./tools/types').ToolsService;
+  browser: import('./browser/service').BrowserService;
+  agents: import('./agents/services').AgentsService;
+  notify: import('./agents/services').NotifyService;
 }
 
 export type ServiceName = keyof HostServices;
