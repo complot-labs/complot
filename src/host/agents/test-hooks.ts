@@ -24,7 +24,7 @@ interface LiveCheck {
  * cheapest model and the lowest effort. Creates an agent, has it remember a
  * word, asks for the word in a fresh main conversation, then has it open a
  * local page in its browser and report the title. Allows only the requests
- * that follow a browser tool call. Main never forwards `COMPLOT_TEST_*` to a
+ * that follow a call to the app's own memory, person or browser tools. Main never forwards `COMPLOT_TEST_*` to a
  * packaged build.
  */
 export async function agentsTestHooks(
@@ -68,7 +68,7 @@ export async function agentsTestHooks(
         fresh || main === null
           ? (await core.newConversation(agent.id, null, true)).thread.id
           : main;
-      let lastCategory: string | null = null;
+      let lastTool: { name: string; category: string } | null = null;
       const answered = new Set<string>();
       const off = sessions.subscribe(
         (event) => {
@@ -76,11 +76,18 @@ export async function agentsTestHooks(
           for (const op of event.ops) {
             if (op.op === 'append') continue;
             const item = op.item;
-            if (item.kind === 'tool') lastCategory = item.tool.category;
+            if (item.kind === 'tool')
+              lastTool = { name: item.tool.name, category: item.tool.category };
             if (item.kind !== 'request' || item.request.state !== 'pending') continue;
             if (answered.has(item.request.id)) continue;
             answered.add(item.request.id);
-            const role = lastCategory === 'browser' ? 'allow' : 'deny';
+            // The tool asks before the app's own tool servers too: allow those, nothing else.
+            const own =
+              lastTool !== null &&
+              (lastTool.category === 'browser' ||
+                /^mcp__(memory|person|browser)__/.test(lastTool.name) ||
+                /^(memory|person|browser)\./.test(lastTool.name));
+            const role = own ? 'allow' : 'deny';
             const choice = item.request.choices.find((c) => c.role === role);
             setTimeout(() => {
               try {
