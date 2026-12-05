@@ -19,10 +19,17 @@ export const IPC = {
   windowVisibility: 'window:visibility',
   /** renderer → main: an uncaught error, for the log. */
   rendererError: 'renderer:error',
+  /** renderer → main: send me a port for the browser views (placement, stills, previews). */
+  browserRequestPort: 'browser:request-port',
+  /** main → renderer: the browser views port (carried in `event.ports`). */
+  browserPort: 'browser:port',
 } as const;
 
 /** Type of the `window.postMessage` the preload uses to hand the host port over. */
 export const HOST_PORT_MESSAGE = 'complot:host-port';
+
+/** Type of the `window.postMessage` the preload uses to hand the browser views port over. */
+export const BROWSER_PORT_MESSAGE = 'complot:browser-port';
 
 export type WindowVisibility = 'visible' | 'hidden';
 
@@ -55,5 +62,9 @@ export interface Bridge {
   };
   readonly log: {
     reportError(report: RendererErrorReport): void;
+  };
+  readonly browser: {
+    /** Asks main for the browser views port; it arrives as a `BROWSER_PORT_MESSAGE`. */
+    requestPort(): void;
   };
 }

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import { app, protocol, type Session, shell } from 'electron';
+import { app, protocol, type Session, shell, type WebContents } from 'electron';
 import type { Logger } from '../node/log';
 
 /**
@@ -124,6 +124,14 @@ export function hardenSession(session: Session, devOrigin: string | undefined, l
   }
 }
 
+/** Web contents that keep their own navigation rules: the browser's pages (src/main/browser). */
+const ownRules = new WeakSet<WebContents>();
+
+/** Exempts a browser page from the app's navigation lock; it must enforce its own rules. */
+export function keepOwnNavigationRules(contents: WebContents): void {
+  ownRules.add(contents);
+}
+
 /**
  * Every web contents: no navigation away from the app, no new windows, no
  * webviews. http(s) links open in the system browser instead.
@@ -142,12 +150,12 @@ export function hardenWebContents(allowedOrigins: readonly string[], log: Logger
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.on('will-frame-navigate', (event) => {
-      if (isApp(event.url)) return;
+      if (isApp(event.url) || ownRules.has(contents)) return;
       event.preventDefault();
       if (event.isMainFrame) openOutside(event.url);
     });
     contents.on('will-redirect', (event) => {
-      if (!isApp(event.url)) event.preventDefault();
+      if (!isApp(event.url) && !ownRules.has(contents)) event.preventDefault();
     });
     contents.setWindowOpenHandler(({ url }) => {
       openOutside(url);

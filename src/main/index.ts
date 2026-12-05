@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { app, Menu, nativeTheme, session } from 'electron';
 import appIcon from '../../resources/icon.ico?asset';
 import { createFileLogger } from '../node/log';
+import { startBrowser } from './browser';
 import { HostSupervisor } from './host-supervisor';
 import { registerIpc } from './ipc';
 import { MainWindow } from './main-window';
@@ -86,6 +87,14 @@ async function start(): Promise<void> {
   });
 
   registerIpc({ supervisor, mainWindow: () => mainWindow, allowedOrigins, log: log.child('ipc') });
+  startBrowser({
+    dataDir,
+    log: log.child('browser'),
+    supervisor,
+    window: () => mainWindow?.window,
+    allowedOrigins,
+    sleepAfterMinutes: () => settings.get('browser.sleepAfterMinutes'),
+  });
 
   nativeTheme.themeSource = settings.get('appearance.theme');
   mainWindow = new MainWindow({
