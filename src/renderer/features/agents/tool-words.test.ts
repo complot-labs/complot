@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
 import { activityWords, faceLine } from './activity';
 import { agentsStrings } from './strings';
-import { bareCall, callWords, ownCall, siteOf, withoutCallName } from './tool-words';
+import { actionWords, bareCall, callWords, ownCall, siteOf, withoutCallName } from './tool-words';
 
 const s = agentsStrings.en;
 const es = agentsStrings.es;
@@ -57,7 +57,10 @@ describe("the app's own tools, by any spelling", () => {
     expect(bareCall('navigate')).toEqual({ toolset: 'browser', tool: 'navigate' });
     expect(bareCall('ask')).toEqual({ toolset: 'person', tool: 'ask' });
     expect(bareCall('create_routine')).toEqual({ toolset: 'routines', tool: 'create_routine' });
+    expect(bareCall('propose_team')).toEqual({ toolset: 'agents', tool: 'propose_team' });
     expect(bareCall('read')).toBeNull();
+    expect(bareCall('assign')).toBeNull();
+    expect(bareCall('mention')).toBeNull();
     expect(bareCall('src/app.ts')).toBeNull();
   });
 });
@@ -85,6 +88,45 @@ describe('a step in plain words', () => {
       name: 'Went back a page',
       target: null,
     });
+  });
+
+  it('says what the chief of staff did for the team', () => {
+    expect(
+      callWords(call('complot-agents.assign', { agent: 'Research', task: 'Find it.' }), s),
+    ).toEqual({ name: 'Handed a task to', target: 'Research' });
+    expect(
+      callWords(call('complot-agents.assign', { agent: 'Research', task: 'x' }, 'running'), s),
+    ).toEqual({ name: 'Handing over a task', target: 'Research' });
+    expect(callWords(call('complot-agents.mention', { agent: 'Writer' }), s)).toEqual({
+      name: 'Brought in',
+      target: 'Writer',
+    });
+    expect(callWords(call('complot-agents.delegations', {}), s)).toEqual({
+      name: 'Looked at the tasks it handed out',
+      target: null,
+    });
+    expect(callWords(call('complot-agents.propose_agent', { name: 'Editor' }), s)).toEqual({
+      name: 'Proposed an agent ·',
+      target: 'Editor',
+    });
+    expect(callWords(call('complot-agents.propose_team', { members: [] }), es)).toEqual({
+      name: 'Propuso un equipo',
+      target: null,
+    });
+    expect(
+      callWords(call('complot-routines.suggest_routine', { name: 'Morning inbox' }), s),
+    ).toEqual({ name: 'Suggested a routine ·', target: 'Morning inbox' });
+    expect(
+      callWords(call('complot-routines.suggest_routine', { name: 'x' }, 'running'), s),
+    ).toEqual({ name: 'Preparing a proposal', target: 'x' });
+  });
+
+  it('names a tool in a list of what was done', () => {
+    expect(actionWords('complot-browser.ask_person', s)).toBe('Asked you to take over');
+    expect(actionWords('ask_person', s)).toBe('Asked you to take over');
+    expect(actionWords('complot-routines.create_routine', s)).toBe('Created a routine');
+    expect(actionWords('complot-person.ask', es)).toBe('Te preguntó');
+    expect(actionWords('some_other_tool', s)).toBe('some_other_tool');
   });
 
   it('never shows what was typed into a page', () => {

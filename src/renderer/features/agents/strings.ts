@@ -191,6 +191,8 @@ export const agentsStrings = defineStrings({
     doingMemory: 'Checking its memory',
     doingRoutines: 'Setting up a routine',
     doingAgents: 'Talking to another agent',
+    doingAssign: 'Handing over a task',
+    doingPropose: 'Preparing a proposal',
     // …and once it is done
     didOpen: 'Opened',
     didBack: 'Went back a page',
@@ -227,6 +229,12 @@ export const agentsStrings = defineStrings({
     didAgents: 'Looked at the other agents',
     didMessage: 'Sent a message to',
     didAgentCreate: 'Created an agent ·',
+    didAssign: 'Handed a task to',
+    didMention: 'Brought in',
+    didDelegations: 'Looked at the tasks it handed out',
+    didProposeAgent: 'Proposed an agent ·',
+    didProposeTeam: 'Proposed a team',
+    didSuggestRoutine: 'Suggested a routine ·',
 
     // The line a character shows on hover
     faceWaitsAnswer: 'Waiting for your answer',
@@ -642,6 +650,8 @@ export const agentsStrings = defineStrings({
     doingMemory: 'Consultando su memoria',
     doingRoutines: 'Preparando una rutina',
     doingAgents: 'Hablando con otro agente',
+    doingAssign: 'Encargando una tarea',
+    doingPropose: 'Preparando una propuesta',
     didOpen: 'Abrió',
     didBack: 'Volvió una página atrás',
     didForward: 'Avanzó una página',
@@ -677,6 +687,12 @@ export const agentsStrings = defineStrings({
     didAgents: 'Miró los otros agentes',
     didMessage: 'Envió un mensaje a',
     didAgentCreate: 'Creó un agente ·',
+    didAssign: 'Encargó una tarea a',
+    didMention: 'Sumó a',
+    didDelegations: 'Miró las tareas que encargó',
+    didProposeAgent: 'Propuso un agente ·',
+    didProposeTeam: 'Propuso un equipo',
+    didSuggestRoutine: 'Sugirió una rutina ·',
 
     faceWaitsAnswer: 'Esperando tu respuesta',
     faceWaitsReview: 'Esperando tu revisión',

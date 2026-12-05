@@ -19,6 +19,7 @@ import { clock } from '../format';
 import { useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { mainTab, useAgentTabs } from '../tabs';
+import { actionWords } from '../tool-words';
 import { useCoverUnderOverlays } from './overlays';
 import { Wallpaper } from './Wallpaper';
 
@@ -111,7 +112,9 @@ function ActivityList({ agentId }: { readonly agentId: string }) {
           {list.map((entry) => (
             <li key={entry.id} className="ag-act" data-outcome={entry.outcome}>
               <time dateTime={new Date(entry.at).toISOString()}>{clock(entry.at, language)}</time>
-              <span className="ag-act-tool">{entry.tool}</span>
+              <span className="ag-act-tool" title={entry.tool}>
+                {actionWords(entry.tool, s)}
+              </span>
               <span className="ag-act-target">{entry.target ?? ''}</span>
               <span className="ag-act-outcome" title={entry.error ?? undefined}>
                 {s[OUTCOME_WORDS[entry.outcome]]}
