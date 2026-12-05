@@ -1,5 +1,5 @@
-// Generates the placeholder app icon (PNG + multi-size ICO) from code, so no
-// image asset is copied from anywhere. Run: node scripts/make-icons.mjs
+// Generates the placeholder app icon (PNG + multi-size ICO) from code, so the
+// repository holds no hand-made image. Run: node scripts/make-icons.mjs
 import { writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 

@@ -1,0 +1,421 @@
+/**
+ * Sessions: the conversation engine shared by Code threads and Agents.
+ *
+ * A thread is one conversation driven by one coding tool the person already
+ * has installed. The host owns threads; the renderer reads them through this
+ * contract and renders them. Every word a tool uses for its models, effort
+ * levels and permission modes travels through here exactly as the tool reports
+ * it: the app never renames, translates or merges them.
+ *
+ * Payload rule (see rpc/spec.ts): plain JSON only. Optional values are `null`,
+ * never `undefined`. Times are epoch milliseconds.
+ */
+
+/** `claude`, `codex`, `grok`, `opencode`, `antigravity`, or another registered driver. */
+export type ProviderId = string;
+
+// ---------------------------------------------------------------- providers
+
+export type ProviderState = 'ready' | 'notInstalled' | 'signedOut' | 'unsupported' | 'error';
+
+/** What a tool can do when driven by the app. A missing capability carries its reason. */
+export type Capability =
+  | 'approvals' // the app can answer the tool's permission requests
+  | 'questions' // the tool can ask the person a question mid-turn
+  | 'interrupt'
+  | 'steer' // a message can join the running turn
+  | 'images'
+  | 'resume'
+  | 'fork'
+  | 'limits' // the tool reports plan usage and reset times
+  | 'tools' // the tool accepts the app's tool servers (browser, memory…)
+  | 'instructions'; // extra instructions can be attached to a session
+
+export interface ProviderStatus {
+  readonly id: ProviderId;
+  /** The tool's product name, as its maker writes it. */
+  readonly name: string;
+  readonly state: ProviderState;
+  /** Why it is not ready, for the person. `null` when ready. */
+  readonly reason: string | null;
+  readonly version: string | null;
+  readonly path: string | null;
+  /** Who is signed in, when the tool tells. */
+  readonly account: { readonly label: string | null; readonly plan: string | null } | null;
+  readonly capabilities: readonly Capability[];
+  /** Reason for each capability that is absent, keyed by capability. */
+  readonly missing: Readonly<Record<string, string>>;
+}
+
+/**
+ * One adjustable setting of a session, in the tool's own vocabulary. The app
+ * renders controls generically; `role` only says where a control is placed.
+ */
+export interface SessionControl {
+  /** Stable within a provider: `model`, `effort`, `permissionMode`, `sandbox`… */
+  readonly id: string;
+  readonly role: 'model' | 'effort' | 'access' | 'other';
+  /** The tool's own noun: "Effort", "Reasoning effort", "Variant", "Permission mode"… */
+  readonly label: string;
+  readonly options: readonly ControlOption[];
+  readonly value: string;
+  readonly defaultValue: string;
+  /** When a change takes effect in a live session. */
+  readonly applies: 'now' | 'nextTurn' | 'newSession';
+}
+
+export interface ControlOption {
+  readonly id: string;
+  /** Exactly as the tool reports it. */
+  readonly label: string;
+  /** The tool's own description; shown as a tooltip. */
+  readonly hint: string | null;
+  /** `unrestricted` stops asking or leaves the sandbox; `elevated` widens access. */
+  readonly risk: 'none' | 'elevated' | 'unrestricted';
+  /** A group heading for long lists (a model family). */
+  readonly group: string | null;
+  /** Why the option cannot be picked right now; `null` when it can. */
+  readonly unavailable: string | null;
+}
+
+// ------------------------------------------------------------------ threads
+
+export type ThreadScope =
+  | { readonly kind: 'project'; readonly projectId: string }
+  | { readonly kind: 'agent'; readonly agentId: string }
+  | { readonly kind: 'scratch' };
+
+export type ThreadState = 'idle' | 'running' | 'waiting' | 'failed';
+
+export interface Thread {
+  readonly id: string;
+  readonly scope: ThreadScope;
+  readonly title: string;
+  readonly titleSource: 'placeholder' | 'generated' | 'person';
+  readonly providerId: ProviderId;
+  /** Current value of every control, by control id. */
+  readonly controls: Readonly<Record<string, string>>;
+  /** Where the tool runs. */
+  readonly cwd: string;
+  readonly state: ThreadState;
+  /** The request waiting for the person, when `state` is `waiting`. */
+  readonly pendingRequestId: string | null;
+  readonly unread: boolean;
+  readonly preview: string | null;
+  readonly queued: readonly QueuedMessage[];
+  readonly context: ContextUsage | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly archivedAt: number | null;
+}
+
+export interface QueuedMessage {
+  readonly id: string;
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+}
+
+export interface ContextUsage {
+  readonly usedTokens: number;
+  /** `null` when the tool does not report its window. */
+  readonly windowTokens: number | null;
+}
+
+export type Attachment =
+  | { readonly kind: 'image'; readonly path: string; readonly name: string }
+  | { readonly kind: 'file'; readonly path: string; readonly name: string }
+  | {
+      readonly kind: 'selection';
+      readonly path: string;
+      readonly startLine: number;
+      readonly endLine: number;
+      readonly text: string;
+      /** A review note the person wrote on these lines. */
+      readonly note: string | null;
+    };
+
+// -------------------------------------------------------------------- items
+
+/** Everything shown in a thread, in order. `seq` grows by one per item. */
+export type Item =
+  | (ItemBase & {
+      readonly kind: 'user';
+      readonly text: string;
+      readonly attachments: readonly Attachment[];
+    })
+  | (ItemBase & { readonly kind: 'text'; readonly text: string; readonly streaming: boolean })
+  | (ItemBase & {
+      readonly kind: 'reasoning';
+      readonly text: string;
+      readonly streaming: boolean;
+      readonly durationMs: number | null;
+    })
+  | (ItemBase & { readonly kind: 'tool'; readonly tool: ToolCall })
+  | (ItemBase & { readonly kind: 'plan'; readonly steps: readonly PlanStep[] })
+  | (ItemBase & { readonly kind: 'request'; readonly request: PersonRequest })
+  | (ItemBase & { readonly kind: 'notice'; readonly notice: Notice })
+  | (ItemBase & { readonly kind: 'turnEnd'; readonly summary: TurnSummary });
+
+export interface ItemBase {
+  readonly id: string;
+  readonly seq: number;
+  readonly turnId: string | null;
+  readonly at: number;
+}
+
+export type ToolCategory =
+  | 'command'
+  | 'edit'
+  | 'read'
+  | 'search'
+  | 'fetch'
+  | 'browser'
+  | 'agent'
+  | 'todo'
+  | 'other';
+
+export interface ToolCall {
+  /** The tool's own name for the action. */
+  readonly name: string;
+  readonly category: ToolCategory;
+  /** One short line naming the target: a path, a command, a query. */
+  readonly title: string;
+  readonly status: 'running' | 'done' | 'failed' | 'denied';
+  readonly detail: ToolDetail | null;
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  /** Set when a sub-agent made this call. */
+  readonly parentItemId: string | null;
+}
+
+export type ToolDetail =
+  | {
+      readonly type: 'command';
+      readonly command: string;
+      readonly cwd: string | null;
+      /** The last part of the output, bounded. */
+      readonly output: string;
+      readonly truncated: boolean;
+      readonly exitCode: number | null;
+    }
+  | {
+      readonly type: 'edit';
+      readonly path: string;
+      readonly added: number;
+      readonly removed: number;
+      /** Unified diff, bounded; `null` when the tool gave none. */
+      readonly patch: string | null;
+    }
+  | { readonly type: 'read'; readonly path: string }
+  | { readonly type: 'search'; readonly query: string; readonly matches: number | null }
+  | { readonly type: 'fetch'; readonly url: string }
+  | { readonly type: 'generic'; readonly input: string; readonly output: string | null };
+
+export interface PlanStep {
+  readonly text: string;
+  readonly status: 'pending' | 'active' | 'done';
+}
+
+/** Something the tool needs from the person before it can go on. */
+export interface PersonRequest {
+  readonly id: string;
+  readonly type: 'approval' | 'question' | 'plan';
+  /** In the tool's own words. */
+  readonly title: string;
+  readonly detail: ToolDetail | null;
+  readonly questions: readonly Question[];
+  /** The tool's own choices, in its order. */
+  readonly choices: readonly RequestChoice[];
+  readonly state: 'pending' | 'answered' | 'cancelled';
+  readonly answeredWith: string | null;
+}
+
+export interface Question {
+  readonly id: string;
+  readonly prompt: string;
+  readonly options: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly hint: string | null;
+  }[];
+  readonly multiple: boolean;
+  readonly allowText: boolean;
+}
+
+export interface RequestChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly role: 'allow' | 'allowAlways' | 'deny' | 'other';
+}
+
+export interface RequestAnswer {
+  readonly choiceId: string | null;
+  /** Free text: a reason for a denial, or the answer to an open question. */
+  readonly text: string | null;
+  /** Picked option ids per question id. */
+  readonly picks: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface Notice {
+  readonly level: 'info' | 'warn' | 'error';
+  /** Machine code: `limitReached`, `compacted`, `modelChanged`, `interrupted`, `processExited`… */
+  readonly code: string;
+  readonly text: string;
+  /** For `limitReached`: when the limit resets. */
+  readonly resetsAt: number | null;
+}
+
+export interface TurnSummary {
+  readonly status: 'completed' | 'interrupted' | 'failed';
+  readonly durationMs: number;
+  /** The model that answered, as the tool names it. */
+  readonly model: string | null;
+  readonly filesChanged: number;
+  readonly added: number;
+  readonly removed: number;
+  readonly error: string | null;
+}
+
+/** Changes to a thread's items, batched (at most ~30 batches a second). */
+export type ItemOp =
+  | { readonly op: 'add'; readonly item: Item }
+  | { readonly op: 'replace'; readonly item: Item }
+  | { readonly op: 'append'; readonly id: string; readonly text: string };
+
+// ------------------------------------------------------------------- limits
+
+export interface ProviderLimits {
+  readonly providerId: ProviderId;
+  readonly account: string | null;
+  readonly state: 'ok' | 'warning' | 'reached' | 'unknown';
+  readonly windows: readonly LimitWindow[];
+  readonly updatedAt: number | null;
+  /** Why there is nothing to show (the tool reports no usage); `null` otherwise. */
+  readonly unavailable: string | null;
+}
+
+export interface LimitWindow {
+  readonly id: string;
+  /** The tool's own name for the window when it has one ("5-hour", "Weekly"). */
+  readonly label: string;
+  readonly usedPercent: number;
+  readonly resetsAt: number | null;
+}
+
+// --------------------------------------------------------------- generation
+
+/** A short, tool-less, one-shot piece of writing. Used for names and messages. */
+export type GeneratePurpose = 'threadTitle' | 'branchName' | 'commitMessage' | 'pullRequest';
+
+export interface GenerateRequest {
+  readonly purpose: GeneratePurpose;
+  /** The material: the first message, a diff summary, recent commit subjects… */
+  readonly input: string;
+  readonly cwd: string | null;
+}
+
+export interface GenerateResult {
+  /** `threadTitle`, `branchName`: the text. `commitMessage`: subject. `pullRequest`: title. */
+  readonly title: string;
+  /** `commitMessage` and `pullRequest` body; empty otherwise. */
+  readonly body: string;
+}
+
+// ----------------------------------------------------------------- contract
+
+export interface SessionsDomain {
+  methods: {
+    providers: { params: void; result: readonly ProviderStatus[] };
+    refreshProviders: { params: void; result: readonly ProviderStatus[] };
+    /** Controls of a provider, resolved for the given values (effort depends on the model). */
+    controls: {
+      params: {
+        readonly providerId: ProviderId;
+        readonly values: Readonly<Record<string, string>>;
+      };
+      result: readonly SessionControl[];
+    };
+
+    threads: {
+      params: { readonly scope: ThreadScope | null; readonly archived: boolean };
+      result: readonly Thread[];
+    };
+    thread: { params: { readonly id: string }; result: Thread | null };
+    createThread: {
+      params: {
+        readonly scope: ThreadScope;
+        readonly cwd: string;
+        readonly providerId: ProviderId;
+        readonly controls: Readonly<Record<string, string>>;
+        readonly title: string | null;
+        /** Extra instructions attached to every session of this thread. */
+        readonly instructions: string | null;
+      };
+      result: Thread;
+    };
+    updateThread: {
+      params: {
+        readonly id: string;
+        readonly title: string | null;
+        readonly controls: Readonly<Record<string, string>> | null;
+        readonly cwd: string | null;
+        readonly archived: boolean | null;
+        readonly unread: boolean | null;
+      };
+      result: Thread;
+    };
+    removeThread: { params: { readonly id: string }; result: void };
+    forkThread: { params: { readonly id: string }; result: Thread };
+
+    /** A page of items, newest last. `beforeSeq: null` reads the latest page. */
+    items: {
+      params: {
+        readonly threadId: string;
+        readonly beforeSeq: number | null;
+        readonly limit: number;
+      };
+      result: { readonly items: readonly Item[]; readonly hasMore: boolean };
+    };
+
+    /**
+     * Sends a message. With a turn running: `queue` waits for it to end, `steer`
+     * joins it when the tool can, `auto` follows the person's setting.
+     */
+    send: {
+      params: {
+        readonly threadId: string;
+        readonly text: string;
+        readonly attachments: readonly Attachment[];
+        readonly whenBusy: 'auto' | 'queue' | 'steer';
+      };
+      result: { readonly turnId: string | null; readonly queuedId: string | null };
+    };
+    interrupt: { params: { readonly threadId: string }; result: void };
+    answer: {
+      params: {
+        readonly threadId: string;
+        readonly requestId: string;
+        readonly answer: RequestAnswer;
+      };
+      result: void;
+    };
+    editQueued: {
+      params: {
+        readonly threadId: string;
+        readonly queuedId: string;
+        readonly text: string | null;
+      };
+      result: void;
+    };
+
+    limits: { params: void; result: readonly ProviderLimits[] };
+    generate: { params: GenerateRequest; result: GenerateResult };
+  };
+  events: {
+    providersChanged: readonly ProviderStatus[];
+    threadChanged: Thread;
+    threadRemoved: { readonly id: string };
+    itemsChanged: { readonly threadId: string; readonly ops: readonly ItemOp[] };
+    limitsChanged: readonly ProviderLimits[];
+  };
+}

@@ -1,0 +1,158 @@
+/**
+ * The driver contract: how the session engine talks to one coding tool.
+ *
+ * A driver wraps one installed tool behind this interface and nothing else. It
+ * owns the tool's process and wire protocol; it knows nothing about threads,
+ * storage, RPC or the interface. The engine (../engine) owns all of that and
+ * turns driver events into thread items.
+ *
+ * Rules for every driver:
+ *  - Spawn the tool's real executable, never a shell shim, hidden, attached.
+ *    Stop the whole process tree on close. Use the tool's own switch to keep it
+ *    from starting background services that outlive the app.
+ *  - Start every session in the tool's careful mode unless the controls say
+ *    otherwise. Never widen access on your own.
+ *  - Report the tool's vocabulary as is: model names, effort levels, mode names,
+ *    tool names, approval choices.
+ *  - Feature-detect against the installed version. A feature the installed
+ *    version lacks is reported as a missing capability with its reason.
+ *  - Never read or write the tool's credential stores. Never log message text,
+ *    tokens or environment values.
+ */
+
+import type {
+  Attachment,
+  Capability,
+  GenerateRequest,
+  GenerateResult,
+  PersonRequest,
+  PlanStep,
+  ProviderId,
+  ProviderLimits,
+  RequestAnswer,
+  SessionControl,
+  ToolCall,
+} from '../../shared/sessions';
+
+export interface DriverContext {
+  /** A private folder for this driver's caches (model lists, probes). */
+  readonly cacheDir: string;
+  readonly log: {
+    debug(message: string, fields?: Record<string, unknown>): void;
+    info(message: string, fields?: Record<string, unknown>): void;
+    warn(message: string, fields?: Record<string, unknown>): void;
+    error(message: string, fields?: Record<string, unknown>): void;
+  };
+  /** A path the person set for this tool's executable, if any. */
+  readonly executableOverride: string | null;
+}
+
+export interface ProviderProbe {
+  readonly state: 'ready' | 'notInstalled' | 'signedOut' | 'unsupported' | 'error';
+  readonly reason: string | null;
+  readonly version: string | null;
+  readonly path: string | null;
+  readonly account: { readonly label: string | null; readonly plan: string | null } | null;
+  readonly capabilities: readonly Capability[];
+  readonly missing: Readonly<Record<string, string>>;
+}
+
+/** A tool server the app offers to the session (browser, memory…). Streamable HTTP on loopback. */
+export interface ToolServerRef {
+  readonly name: string;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+export interface SessionOptions {
+  readonly cwd: string;
+  /** Extra environment for the tool's process, merged over the inherited one. */
+  readonly env: Readonly<Record<string, string>>;
+  /** Value per control id. Missing ids use the control's default. */
+  readonly controls: Readonly<Record<string, string>>;
+  /** Resume this conversation of the tool instead of starting a new one. */
+  readonly resume: string | null;
+  /** Extra instructions appended to the tool's own, when the tool supports it. */
+  readonly instructions: string | null;
+  readonly toolServers: readonly ToolServerRef[];
+  readonly additionalDirectories: readonly string[];
+  /** Everything the session reports, in order. Never throws back into the driver. */
+  onEvent(event: DriverEvent): void;
+  /**
+   * The tool needs the person. Resolves with their answer. Rejects with an
+   * AbortError when the turn is interrupted first.
+   */
+  onRequest(request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer>;
+}
+
+export interface TurnInput {
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+}
+
+export interface DriverSession {
+  /** Starts a turn. Resolves once the tool accepted it; the rest arrives as events. */
+  send(input: TurnInput): Promise<void>;
+  /** Adds a message to the running turn. Present only when the tool can. */
+  steer?(input: TurnInput): Promise<void>;
+  /** Stops the running turn. The session stays usable. */
+  interrupt(): Promise<void>;
+  /** Changes a control on the live session. */
+  setControl(id: string, value: string): Promise<'applied' | 'nextTurn' | 'restartNeeded'>;
+  /** Ends the session and its processes. Idempotent. */
+  close(): Promise<void>;
+}
+
+export type DriverEvent =
+  /** The tool's own id for this conversation; needed to resume. May arrive late. */
+  | { readonly type: 'session'; readonly providerSessionId: string }
+  | { readonly type: 'turnStarted'; readonly model: string | null }
+  /** Streaming text of the answer. `id` groups deltas of one text block. */
+  | { readonly type: 'text'; readonly id: string; readonly delta: string }
+  | { readonly type: 'textDone'; readonly id: string; readonly text: string }
+  | { readonly type: 'reasoning'; readonly id: string; readonly delta: string }
+  | { readonly type: 'reasoningDone'; readonly id: string; readonly text: string | null }
+  /** A tool call began or changed. Same `id` updates the same call. */
+  | { readonly type: 'tool'; readonly id: string; readonly tool: ToolCall }
+  | { readonly type: 'plan'; readonly steps: readonly PlanStep[] }
+  | {
+      readonly type: 'context';
+      readonly usedTokens: number;
+      readonly windowTokens: number | null;
+    }
+  | { readonly type: 'limits'; readonly limits: ProviderLimits }
+  | {
+      readonly type: 'notice';
+      readonly level: 'info' | 'warn' | 'error';
+      readonly code: string;
+      readonly text: string;
+      readonly resetsAt: number | null;
+    }
+  | {
+      readonly type: 'turnEnded';
+      readonly status: 'completed' | 'interrupted' | 'failed';
+      readonly model: string | null;
+      readonly error: string | null;
+    }
+  /** The tool's process is gone. `error` is null for a clean exit. */
+  | { readonly type: 'closed'; readonly error: string | null };
+
+export interface ProviderDriver {
+  readonly id: ProviderId;
+  /** The tool's product name, as its maker writes it. */
+  readonly name: string;
+  /** Is it installed, which version, who is signed in, what can it do. Cheap; cached by the engine. */
+  probe(): Promise<ProviderProbe>;
+  /** The tool's controls, resolved for these values. Lists come from the tool at run time. */
+  controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]>;
+  open(options: SessionOptions): Promise<DriverSession>;
+  /** Plan usage, when the tool reports it outside a session. */
+  limits?(): Promise<ProviderLimits | null>;
+  /** One-shot, tool-less writing with the tool's cheapest suitable model. */
+  generate?(request: GenerateRequest): Promise<GenerateResult>;
+  /** Stops anything the driver keeps warm. */
+  dispose(): Promise<void>;
+}
+
+/** How the engine builds a driver. One line per driver in ./index.ts (append-only). */
+export type DriverFactory = (context: DriverContext) => ProviderDriver;
