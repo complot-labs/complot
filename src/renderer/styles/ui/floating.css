@@ -307,6 +307,18 @@
       transition-duration: var(--dur-dialog-exit);
     }
   }
+  /* A workspace (settings) lays itself out: it fills the panel and is clipped to its corners. */
+  .ui-dialog[data-bare] {
+    overflow: hidden;
+  }
+  .ui-dialog-title[data-hidden] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .ui-dialog-head {
     display: flex;
     flex-direction: column;

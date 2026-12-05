@@ -21,6 +21,9 @@ asarUnpack:
   # Native modules, the console host they start and the output worker script
   # must be real files; the host imports node-pty from this unpacked copy.
   - node_modules/node-pty/**
+  # The speech engine's DLLs and FFI must be real files (see src/voice/build-native.ts).
+  - out/node_modules/@transcribe-cpp/**
+  - out/node_modules/@koromix/**
 npmRebuild: false
 electronFuses:
   runAsNode: false

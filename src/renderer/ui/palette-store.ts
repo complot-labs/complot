@@ -24,12 +24,26 @@ export interface PaletteCommand {
   readonly when?: () => boolean;
 }
 
+/**
+ * Something that answers what was typed with commands of its own, found in a
+ * list too long to register one by one (every setting, every thread). Its
+ * answers come best first, are listed after the registered commands, and only
+ * while something is typed.
+ */
+export interface PaletteSource {
+  readonly id: string;
+  readonly find: (query: string, language: Language) => readonly PaletteCommand[];
+}
+
 export interface PaletteState {
   readonly open: boolean;
   readonly commands: readonly PaletteCommand[];
+  readonly sources: readonly PaletteSource[];
+  /** Grows when a source has new answers for the same words. */
+  readonly version: number;
 }
 
-const state = createStore<PaletteState>({ open: false, commands: [] });
+const state = createStore<PaletteState>({ open: false, commands: [], sources: [], version: 0 });
 
 /**
  * The command palette's registry and switch. A feature registers its commands
@@ -52,6 +66,23 @@ export const commandPalette = {
         commands: previous.commands.filter((command) => !commands.includes(command)),
       }));
     };
+  },
+  /** Adds a source; one with an id already present replaces it. Returns the undo. */
+  addSource(source: PaletteSource): () => void {
+    state.set((previous) => ({
+      ...previous,
+      sources: [...previous.sources.filter((other) => other.id !== source.id), source],
+    }));
+    return () => {
+      state.set((previous) => ({
+        ...previous,
+        sources: previous.sources.filter((other) => other !== source),
+      }));
+    };
+  },
+  /** A source's answers changed (its list arrived): the open palette asks again. */
+  changed(): void {
+    state.set((previous) => ({ ...previous, version: previous.version + 1 }));
   },
   open(): void {
     state.set((previous) => (previous.open ? previous : { ...previous, open: true }));

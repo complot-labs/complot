@@ -23,9 +23,31 @@ export const IPC = {
   browserRequestPort: 'browser:request-port',
   /** main → renderer: the browser views port (carried in `event.ports`). */
   browserPort: 'browser:port',
+  /** renderer → main: send me a port to the speech process (started on demand). */
+  voiceRequestPort: 'voice:request-port',
+  /** main → renderer: a port to the speech process (carried in `event.ports`). */
+  voicePort: 'voice:port',
+  /** main → renderer: the speech process went away (a `SpeechDown`). */
+  voiceDown: 'voice:down',
+  /** renderer → main: the speech process stopped answering; end it. */
+  voiceReset: 'voice:reset',
+  /** main → renderer: the system-wide dictation shortcut was pressed. */
+  voiceToggle: 'voice:toggle',
+  /** renderer → main: what is the system-wide shortcut doing? main → renderer: the answer. */
+  voiceShortcut: 'voice:shortcut',
+  /** renderer → main: open the models folder or the Windows microphone privacy page. */
+  voiceOpen: 'voice:open',
   /** renderer → main (invoke): show the system's folder dialog; answers with the path or null. */
   dialogPickFolder: 'dialog:pick-folder',
 } as const;
+
+/** Type of the `window.postMessage` the preload uses to hand the speech process port over. */
+export const VOICE_PORT_MESSAGE = 'complot:voice-port';
+
+/** The system-wide dictation shortcut: off, on, or wanted but held by another program. */
+export type VoiceShortcutStatus = 'off' | 'registered' | 'taken';
+
+export type VoiceOpenTarget = 'models' | 'privacy';
 
 /** Type of the `window.postMessage` the preload uses to hand the host port over. */
 export const HOST_PORT_MESSAGE = 'complot:host-port';
@@ -68,6 +90,17 @@ export interface Bridge {
   readonly browser: {
     /** Asks main for the browser views port; it arrives as a `BROWSER_PORT_MESSAGE`. */
     requestPort(): void;
+  };
+  readonly voice: {
+    /** Asks main for a port to the speech process; it arrives as a `VOICE_PORT_MESSAGE`. */
+    requestPort(): void;
+    onDown(listener: (down: import('./voice').SpeechDown) => void): () => void;
+    /** The speech process stopped answering: main ends it; the next port starts a new one. */
+    reset(): void;
+    onToggle(listener: () => void): () => void;
+    queryShortcut(): void;
+    onShortcut(listener: (status: VoiceShortcutStatus) => void): () => void;
+    open(target: VoiceOpenTarget): void;
   };
   readonly files: {
     /** The path on disk of a file the person dropped or picked; null when it has none. */

@@ -212,6 +212,15 @@
     & + & {
       border-top: var(--hair) solid var(--line);
     }
+    /* The first and last rows follow the card's corners, so a pulse never pokes out of them. */
+    &:first-child {
+      border-top-left-radius: inherit;
+      border-top-right-radius: inherit;
+    }
+    &:last-child {
+      border-bottom-right-radius: inherit;
+      border-bottom-left-radius: inherit;
+    }
     &[data-pulse] {
       animation: ui-pulse 400ms steps(4, end) 2;
     }
@@ -251,6 +260,27 @@
     gap: var(--space-8);
     min-width: 0;
     max-width: 60%;
+  }
+  .ui-settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .ui-settings-detail {
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Stacked: the control sits under the label, across the card. */
+  .ui-settings-row[data-layout="stack"] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-16);
+    & > .ui-settings-control {
+      justify-content: flex-start;
+      max-width: none;
+    }
   }
   /* Narrow: the control moves under its label. */
   @container (width < 420px) {

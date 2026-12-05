@@ -19,6 +19,7 @@ import {
 import { SettingsMirror } from './settings-mirror';
 import { mainStrings } from './strings';
 import { createTray } from './tray';
+import { prepareVoice, startVoice } from './voice';
 import { WindowStateFile } from './window-state';
 
 // Everything here runs before `ready`, in this order: paths first, so nothing
@@ -27,6 +28,7 @@ const dataDir = resolveDataDir();
 configurePaths(dataDir);
 registerAppScheme();
 app.enableSandbox();
+prepareVoice();
 
 if (app.requestSingleInstanceLock()) {
   void start();
@@ -111,6 +113,19 @@ async function start(): Promise<void> {
     mayClose: () => quit.quitting,
   });
   mainWindow.window.on('session-end', () => void quit.force());
+
+  // The speech process starts only when a window asks for it.
+  const voice = startVoice({
+    dataDir,
+    log: log.child('voice'),
+    settings,
+    allowedOrigins,
+    window: () => mainWindow?.window,
+    show: () => mainWindow?.show(),
+  });
+  app.on('before-quit', () => {
+    if (quit.quitting) void voice.stop();
+  });
 
   const tray = createTray({
     icon: appIcon,

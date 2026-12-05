@@ -5,6 +5,8 @@ import {
   HOST_PORT_MESSAGE,
   IPC,
   type RendererErrorReport,
+  VOICE_PORT_MESSAGE,
+  type VoiceShortcutStatus,
   type WindowChrome,
   type WindowVisibility,
 } from '../shared/bridge';
@@ -20,6 +22,10 @@ ipcRenderer.on(IPC.hostPort, (event) => {
 
 ipcRenderer.on(IPC.browserPort, (event) => {
   window.postMessage({ type: BROWSER_PORT_MESSAGE }, window.location.origin, [...event.ports]);
+});
+
+ipcRenderer.on(IPC.voicePort, (event) => {
+  window.postMessage({ type: VOICE_PORT_MESSAGE }, window.location.origin, [...event.ports]);
 });
 
 function listen<T>(channel: string, accept: (value: unknown) => T | undefined) {
@@ -52,6 +58,23 @@ const bridge: Bridge = {
   },
   browser: {
     requestPort: () => ipcRenderer.send(IPC.browserRequestPort),
+  },
+  voice: {
+    requestPort: () => ipcRenderer.send(IPC.voiceRequestPort),
+    onDown: listen(IPC.voiceDown, (value) =>
+      typeof value === 'object' && value !== null && 'crashed' in value
+        ? { crashed: value.crashed === true }
+        : undefined,
+    ),
+    reset: () => ipcRenderer.send(IPC.voiceReset),
+    onToggle: (listener) => listen(IPC.voiceToggle, () => true)(() => listener()),
+    queryShortcut: () => ipcRenderer.send(IPC.voiceShortcut),
+    onShortcut: listen<VoiceShortcutStatus>(IPC.voiceShortcut, (value) =>
+      value === 'off' || value === 'registered' || value === 'taken' ? value : undefined,
+    ),
+    open: (target) => {
+      if (target === 'models' || target === 'privacy') ipcRenderer.send(IPC.voiceOpen, target);
+    },
   },
   files: {
     pathOf: (file: File) => {

@@ -17,6 +17,8 @@ const shortcutContext: ShortcutContext = {
   modalOpen: () => settingsDialog.get().open || isModalOpen(),
 };
 
+const bindingOverrides = () => getSetting('shortcuts.bindings');
+
 /** Compiled out of the release package (the flag is a build-time constant). */
 const DevRoute = import.meta.env.COMPLOT_DEV_PAGES
   ? lazy(() => import('../dev/DevRoute'))
@@ -24,7 +26,7 @@ const DevRoute = import.meta.env.COMPLOT_DEV_PAGES
 
 export function App() {
   useAppearance();
-  useShortcutDispatcher(shortcuts, shortcutContext);
+  useShortcutDispatcher(shortcuts, shortcutContext, bindingOverrides);
   const route = useRoute();
   const devId = DevRoute === undefined ? undefined : /^\/dev\/?(.*)$/.exec(route)?.[1];
 
