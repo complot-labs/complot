@@ -117,6 +117,7 @@ export const agentsStrings = defineStrings({
     faceOption: (index: number) => `Face ${index}`,
     nameMissing: 'Give it a name.',
     noTool: 'No coding tool is ready. Install one or sign in to it, then come back.',
+    toolsLoading: 'Looking for your coding tools…',
     toolNotReady: (tool: string, reason: string) => `${tool} is not ready: ${reason}`,
     firstMessage:
       'Hello. Introduce yourself in a sentence or two, then ask me the first thing you need to know to get started.',
@@ -526,6 +527,7 @@ export const agentsStrings = defineStrings({
     noTool:
       'Ninguna herramienta de código está lista. Instala una o inicia sesión en ella y vuelve.',
     toolNotReady: (tool: string, reason: string) => `${tool} no está lista: ${reason}`,
+    toolsLoading: 'Buscando tus herramientas de código…',
     firstMessage:
       'Hola. Preséntate en una o dos frases y luego pregúntame lo primero que necesitas saber para empezar.',
     colorSlate: 'Pizarra',

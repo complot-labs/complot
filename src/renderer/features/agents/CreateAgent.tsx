@@ -63,7 +63,7 @@ interface FormProps {
 
 function CreateForm({ preset }: FormProps) {
   const s = useStrings(agentsStrings);
-  const { agents, providers } = useAgents();
+  const { agents, providers, phase } = useAgents();
   const ids = useId();
   const [face, setFace] = useState<FaceChoice>(
     () => preset.face ?? { seed: randomSeed(), color: freeColor(agents) },
@@ -74,18 +74,26 @@ function CreateForm({ preset }: FormProps) {
   );
   const [role, setRole] = useState(blank ? s.defaultRole : preset.role);
   const [instructions, setInstructions] = useState(preset.instructions);
-  const [providerId, setProviderId] = useState(() => startProvider(providers, agents)?.id ?? null);
+  const [pickedId, setPickedId] = useState<string | null>(null);
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const provider = providers.find((entry) => entry.id === providerId) ?? null;
+  // Until the person chooses, the tool follows what is ready: the tools can
+  // still be answering when the dialog opens.
+  const provider =
+    (pickedId === null ? undefined : providers.find((entry) => entry.id === pickedId)) ??
+    startProvider(providers, agents);
+  const change = (id: string, value: string): void => {
+    if (provider !== null) setPickedId(provider.id);
+    setValues((before) => ({ ...before, [id]: value }));
+  };
   const reading = useControls(provider?.state === 'ready' ? provider.id : null, values);
   const controls: readonly SessionControl[] = reading.controls ?? [];
   const usable = provider !== null && provider.state === 'ready';
 
   const pickProvider = (pick: ProviderPick): void => {
-    setProviderId(pick.providerId);
+    setPickedId(pick.providerId);
     // The model control's id is the new tool's to name: it is read with its controls.
     setValues({});
     void host
@@ -178,7 +186,9 @@ function CreateForm({ preset }: FormProps) {
       <div className="ag-field">
         <span>{s.fieldModel}</span>
         {provider === null ? (
-          <p className="ag-form-reason">{s.noTool}</p>
+          <p className="ag-form-reason" role="status">
+            {phase === 'loading' ? s.toolsLoading : s.noTool}
+          </p>
         ) : (
           <div className="ag-form-controls">
             <ToolControls
@@ -186,7 +196,7 @@ function CreateForm({ preset }: FormProps) {
               providers={providers}
               provider={provider}
               controls={controls}
-              onControlChange={(id, value) => setValues((before) => ({ ...before, [id]: value }))}
+              onControlChange={change}
               onProviderChange={pickProvider}
             />
             <ToolControls
@@ -195,7 +205,7 @@ function CreateForm({ preset }: FormProps) {
               provider={provider}
               controls={controls}
               show="access"
-              onControlChange={(id, value) => setValues((before) => ({ ...before, [id]: value }))}
+              onControlChange={change}
             />
           </div>
         )}

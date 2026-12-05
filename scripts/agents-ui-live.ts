@@ -82,6 +82,8 @@ try {
     await list.waitFor();
   };
 
+  // The dialog may open before the tool has answered: its control arrives when it has.
+  await control.waitFor({ timeout: 120_000 });
   // The models, in the tool's own words.
   await open();
   const option = list.getByRole('option');
