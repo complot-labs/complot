@@ -65,6 +65,9 @@ export async function grantTestHook(tools: ToolsService, log: Logger): Promise<v
   }
 }
 
+/** How long the live turn may run before it is interrupted. */
+const LIVE_TURN_MS = 150_000;
+
 interface LiveTurn {
   readonly providerId: ProviderId;
   readonly cwd: string;
@@ -106,31 +109,42 @@ export async function liveTurnHook(sessions: SessionsService, log: Logger): Prom
       instructions: null,
     });
     const answered = new Set<string>();
+    // Requests follow the tool call they are about: only a browser tool's are allowed.
+    let lastCategory: string | null = null;
     const off = sessions.subscribe(
       (event) => {
         if (event.type !== 'itemsChanged') return;
         for (const op of event.ops) {
           if (op.op === 'append') continue;
           const item = op.item;
-          if (item?.kind !== 'request' || item.request.state !== 'pending') continue;
+          if (item.kind === 'tool') lastCategory = item.tool.category;
+          if (item.kind !== 'request' || item.request.state !== 'pending') continue;
           if (answered.has(item.request.id)) continue;
           answered.add(item.request.id);
-          const browserCall = /browser/i.test(
-            `${item.request.title} ${JSON.stringify(item.request.detail)}`,
-          );
-          const choice = item.request.choices.find(
-            (c) => c.role === (browserCall ? 'allow' : 'deny'),
-          );
-          sessions.answer({
-            threadId: thread.id,
-            requestId: item.request.id,
-            answer: { choiceId: choice?.id ?? null, text: null, picks: {} },
-          });
+          const role = lastCategory === 'browser' ? 'allow' : 'deny';
+          const choice = item.request.choices.find((c) => c.role === role);
+          // The request is announced before the engine starts waiting for its answer.
+          setTimeout(() => {
+            try {
+              sessions.answer({
+                threadId: thread.id,
+                requestId: item.request.id,
+                answer: { choiceId: choice?.id ?? null, text: null, picks: {} },
+              });
+            } catch (error) {
+              log.warn('live turn: answer failed', { error });
+            }
+          }, 50);
         }
       },
       { threadId: thread.id },
     );
+    // A turn that does not end in time is interrupted, so the app can quit without asking.
+    const timer = setTimeout(() => {
+      void sessions.interrupt({ threadId: thread.id }).catch(() => undefined);
+    }, LIVE_TURN_MS);
     const outcome = await sessions.sendAndWait({ threadId: thread.id, text: spec.text });
+    clearTimeout(timer);
     off();
     const { items } = sessions.items({ threadId: thread.id, beforeSeq: null, limit: 200 });
     const calls = items

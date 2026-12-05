@@ -49,12 +49,12 @@ const { app } = await launchApp({
   },
 });
 try {
-  const deadline = Date.now() + 240_000;
+  const deadline = Date.now() + 200_000;
   while (!existsSync(out) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   process.stdout.write(
-    existsSync(out) ? `${readFileSync(out, 'utf8')}\n` : 'No outcome after 240 s\n',
+    existsSync(out) ? `${readFileSync(out, 'utf8')}\n` : 'No outcome after 200 s\n',
   );
 } finally {
   await app.close().catch(() => undefined);
