@@ -625,8 +625,9 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     await expect(page.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Base branch: main' })).toBeVisible();
 
-    // The base branch goes away between the choice and the message.
-    box.git(repo, 'branch', '-m', 'main', 'trunk');
+    // Where worktrees are made there is a file in the way: none can be created.
+    expect(existsSync(join(dataDir, 'worktrees'))).toBe(false);
+    writeFileSync(join(dataDir, 'worktrees'), 'not a folder');
     await send(page, 'Fix the tests');
 
     // The thread stays with its message, says what failed, and offers two ways on.
@@ -644,7 +645,7 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
     await expect(inFolder).toHaveCount(0);
     await expect(needs).toHaveCount(0);
-    await expect(page.locator('.code-branch')).toContainText('trunk');
+    await expect(page.locator('.code-branch')).toContainText('main');
     await expect(message).toHaveCount(1);
     expect(box.git(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1);
 
