@@ -1,0 +1,884 @@
+/**
+ * The live check of the Code section, one installed coding tool at a time, in
+ * the real built app, step by step, so a step can run again after a fix
+ * without spending the ones before it. The repository and its git config are
+ * throwaway, under the OS temp folder; the app's data folder is under `.tmp`.
+ * Titles, branch names and commit messages are written by the scripted tool,
+ * so the only requests the installed tool gets are the turns named here.
+ *
+ *   node scripts/live-code.ts --provider <id> --steps look
+ *   node scripts/live-code.ts --provider <id> --model "<label>" [--level "<label>"] --steps 1,2
+ *   node scripts/live-code.ts --provider demo --dry --steps look,1,2,3,4,extras
+ *
+ * Steps: `look` (no turn): the tool's lists and its Accounts card · `1` an edit in
+ * the mode that asks first, allowed, its changes, undone · `2` stopped mid-way,
+ * a message sent while it runs · `3` quit, start again, the tool resumes ·
+ * `4` a picture, or a fork where the tool takes no pictures · `extras` (no
+ * turn): the terminal opens in the worktree, a commit from the Changes tab.
+ * Every turn is added to `.tmp/live-ledger.jsonl`. Spends the tool's own
+ * quota: run it by hand, never from a test.
+ */
+import { execFileSync } from 'node:child_process';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import type { ElectronApplication, Page } from '@playwright/test';
+import { encodePng } from '../src/host/sessions/drivers/demo/pictures.ts';
+import { buildApp, launchApp, ROOT } from './lib/app.ts';
+
+const argv = process.argv.slice(2);
+const { values } = parseArgs({
+  args: argv[0] === '--' ? argv.slice(1) : argv,
+  options: {
+    provider: { type: 'string' },
+    model: { type: 'string' },
+    level: { type: 'string' },
+    steps: { type: 'string', default: 'look' },
+    dry: { type: 'boolean', default: false },
+    fresh: { type: 'boolean', default: false },
+    shots: { type: 'string' },
+    'no-build': { type: 'boolean', default: false },
+  },
+});
+const provider = values.provider ?? '';
+if (!/^[a-z]+$/.test(provider)) {
+  process.stderr.write('Give --provider <id>\n');
+  process.exit(2);
+}
+const dry = values.dry || provider === 'demo';
+const steps = values.steps.split(',').map((step) => step.trim());
+const spends = steps.some((step) => /^[1-4]$/.test(step));
+if (spends && !dry && values.model === undefined) {
+  process.stderr.write('Give --model "<label>" for steps that send (run --steps look first)\n');
+  process.exit(2);
+}
+
+/** Nothing that looks like an address reaches the output: the accounts page names the person. */
+const masked = (text: string): string => text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>');
+const say = (text: string): void => void process.stdout.write(`${masked(text)}\n`);
+let failed = false;
+const check = (what: string, ok: boolean): void => {
+  say(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+  if (!ok) failed = true;
+};
+
+// ------------------------------------------------------------- the folders
+
+const work = join(tmpdir(), 'complot-live', provider);
+const repo = join(work, 'live-check');
+const config = join(work, 'gitconfig');
+const dataDir = join(ROOT, '.tmp', `live-data-${provider}`);
+const shots = resolve(values.shots ?? join(ROOT, '.tmp', 'live-shots', provider));
+const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
+const stateFile = join(work, 'state.json');
+mkdirSync(shots, { recursive: true });
+mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+
+const gitEnv = { GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync('git', args, {
+    cwd,
+    env: { ...process.env, ...gitEnv },
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+
+interface State {
+  branch?: string;
+  worktree?: string;
+}
+if (values.fresh) {
+  for (const folder of [work, dataDir]) {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+mkdirSync(work, { recursive: true });
+const state: State =
+  !values.fresh && existsSync(stateFile)
+    ? (JSON.parse(readFileSync(stateFile, 'utf8')) as State)
+    : {};
+const saveState = (): void => writeFileSync(stateFile, JSON.stringify(state, null, 2));
+
+if (values.fresh || !existsSync(repo)) {
+  mkdirSync(repo, { recursive: true });
+  writeFileSync(
+    config,
+    [
+      '[user]\n\tname = Test Person\n\temail = person@example.invalid',
+      '[init]\n\tdefaultBranch = main',
+      '[core]\n\tautocrlf = false\n\tfsmonitor = false',
+      '[commit]\n\tgpgsign = false',
+      '[gc]\n\tauto = 0',
+      '',
+    ].join('\n'),
+  );
+  if (!existsSync(join(repo, '.git'))) {
+    git(repo, 'init', '--quiet', '--initial-branch=main');
+    writeFileSync(join(repo, 'README.md'), '# live-check\n');
+    git(repo, 'add', '--all');
+    git(repo, 'commit', '--quiet', '-m', 'Initial commit');
+  }
+}
+
+// ------------------------------------------------------------------ the app
+
+if (!values['no-build']) buildApp();
+
+let app!: ElectronApplication;
+let page!: Page;
+
+async function start(): Promise<void> {
+  ({ app, page } = await launchApp({
+    dataDir,
+    settings: {
+      'appearance.theme': 'dark',
+      'code.lastProvider': provider,
+      'sessions.writerProvider': 'demo',
+    },
+    env: {
+      COMPLOT_PROVIDERS: provider === 'demo' ? 'demo' : `demo,${provider}`,
+      COMPLOT_DEMO_DRIVER: '1',
+      ...gitEnv,
+    },
+  }));
+  page.on('pageerror', (error) => say(`PAGE ERROR: ${error.message}`));
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win?.unmaximize();
+    win?.setSize(1280, 800);
+    win?.center();
+  });
+}
+
+/** Quits the whole app; with nothing running it asks nothing. */
+async function quit(): Promise<void> {
+  await app
+    .evaluate(({ dialog }) => {
+      dialog.showMessageBox = (async () => ({
+        response: 0,
+        checkboxChecked: false,
+      })) as typeof dialog.showMessageBox;
+    })
+    .catch(() => undefined);
+  const closed = app.close().then(() => true);
+  const late = new Promise<boolean>((done) => setTimeout(() => done(false), 20_000));
+  if (!(await Promise.race([closed, late]))) app.process().kill();
+}
+
+const shot = async (name: string): Promise<void> => {
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+  say(`  shot ${name}.png`);
+};
+
+const editor = () => page.locator('.code-main [role="textbox"]');
+const footers = () => page.locator('.code-main .th-footer');
+/** The newest row of the timeline, which is pinned to its end while a turn runs. */
+const lastRow = () => page.locator('.code-main .th-item').last();
+/** The key of the footer that closes the timeline, or null while something else ends it. */
+async function lastFooterKey(): Promise<string | null> {
+  const row = lastRow();
+  if ((await row.count()) === 0) return null;
+  if ((await row.getAttribute('data-kind')) !== 'footer') return null;
+  return row.getAttribute('data-key');
+}
+/** A turn ended since `before`: a new footer closes the timeline. */
+async function endedSince(before: string | null): Promise<boolean> {
+  const key = await lastFooterKey().catch(() => null);
+  return key !== null && key !== before;
+}
+const sidebar = () => page.getByRole('navigation', { name: 'Threads' });
+const threadRow = () => page.locator('[data-project] [data-thread]').first();
+
+async function ensureProject(): Promise<void> {
+  // The list is drawn once the host's projects and threads are in: never add before that.
+  await sidebar().locator('.code-group').first().waitFor({ timeout: 30_000 });
+  if ((await page.locator('[data-project]', { hasText: 'live-check' }).count()) > 0) return;
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = (async () => ({
+      canceled: false,
+      filePaths: [folder],
+    })) as typeof dialog.showOpenDialog;
+  }, repo);
+  await sidebar().getByRole('button', { name: 'Add project' }).first().click();
+  await page.locator('[data-project]', { hasText: 'live-check' }).waitFor();
+}
+
+interface Turn {
+  readonly step: string;
+  readonly prompt: string;
+  readonly why: string;
+}
+
+/** One line per real turn: what was asked, why, and what the tool said it used. */
+function record(turn: Turn, outcome: Record<string, unknown>): void {
+  if (dry) return;
+  appendFileSync(
+    ledger,
+    `${masked(
+      JSON.stringify({
+        at: new Date().toISOString(),
+        tool: provider,
+        model: values.model ?? null,
+        level: values.level ?? null,
+        ...turn,
+        ...outcome,
+      }),
+    )}\n`,
+  );
+}
+
+/** The context line under the composer, as the tool reported it. */
+async function usage(): Promise<string> {
+  const strip = page.locator('.code-main .composer-context, .code-main [data-context]').first();
+  if ((await strip.count()) === 0) return '';
+  return ((await strip.getAttribute('aria-label')) ?? (await strip.textContent()) ?? '').trim();
+}
+
+/** Picks the model and the level by the tool's own words, before the first message. */
+async function choose(): Promise<void> {
+  if (values.model === undefined) return;
+  const model = page.locator('.code-main [data-control="model"]');
+  await model.waitFor({ timeout: 90_000 });
+  await model.click();
+  const picker = page.locator('.composer-picker');
+  await picker.getByRole('option', { name: values.model, exact: true }).click();
+  if ((await picker.count()) === 0) await model.click();
+  if (values.level !== undefined) {
+    await picker.getByRole('radio', { name: values.level, exact: true }).click();
+  }
+  await page.keyboard.press('Escape');
+  say(`chosen: ${(await model.getAttribute('aria-label')) ?? ''}`);
+}
+
+async function controlsLine(): Promise<string[]> {
+  const all = page.locator('.code-main [data-control]');
+  const labels: string[] = [];
+  for (let index = 0; index < (await all.count()); index++) {
+    labels.push((await all.nth(index).getAttribute('aria-label')) ?? '');
+  }
+  return labels;
+}
+
+/**
+ * Sends a prompt (`null`: it was sent already, when there were `known` footers) and waits
+ * for its turn to end, answering each request with `answer`.
+ */
+async function runTurn(
+  prompt: string | null,
+  answer: (card: string, choices: string[]) => string | null,
+  during?: () => Promise<void>,
+  known?: string | null,
+): Promise<{ footer: string; requests: string[] }> {
+  const before = known === undefined ? await lastFooterKey() : known;
+  if (prompt !== null) {
+    await editor().click();
+    await page.keyboard.insertText(prompt);
+    await page.keyboard.press('Enter');
+  }
+  const requests: string[] = [];
+  const deadline = Date.now() + 300_000;
+  let answered = 0;
+  while (!(await endedSince(before))) {
+    if (during !== undefined) await during();
+    if (Date.now() > deadline) throw new Error('the turn did not end in 300 s');
+    const card = page.locator('.code-main .th-request').last();
+    const buttons = card.locator('.th-request-actions button:enabled');
+    if ((await buttons.count()) > 0 && (await buttons.first().isVisible())) {
+      const text = ((await card.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+      const choices = (await buttons.allTextContents()).map((label) => label.trim());
+      requests.push(`${text} [${choices.join(' | ')}]`);
+      say(`  the tool asks: ${text}`);
+      say(`  its choices: ${choices.join(' | ')}`);
+      if (answered === 0) {
+        const needs = sidebar().locator('section', { hasText: 'Needs you' });
+        check('the sidebar lists the thread under Needs you', (await needs.count()) > 0);
+        await shot(`${stepName}-request`);
+      }
+      const pick = answer(text, choices);
+      if (pick === null || answered >= 4) throw new Error('stopped at a request (by design)');
+      await buttons.filter({ hasText: pick }).first().click();
+      answered++;
+      say(`  answered: ${pick}`);
+      await page.waitForTimeout(800);
+    }
+    await page.waitForTimeout(400);
+  }
+  await page.waitForTimeout(2500);
+  const footer = ((await footers().last().textContent()) ?? '').replace(/\s+/g, ' ').trim();
+  return { footer, requests };
+}
+
+/** The tool's own "allow once" in its words: the narrowest choice that lets the call run. */
+function allowOnce(_card: string, choices: string[]): string | null {
+  const narrow = choices.find((choice) => /^(allow|yes|approve|accept|run)\b/i.test(choice));
+  const wide = /(always|session|all|don.t ask|every)/i;
+  const once =
+    choices.find(
+      (choice) => /^(allow|yes|approve|accept|run)\b/i.test(choice) && !wide.test(choice),
+    ) ??
+    narrow ??
+    null;
+  return once;
+}
+
+function worktreeOf(branch: string): string {
+  const blocks = git(repo, 'worktree', 'list', '--porcelain').split(/\r?\n\r?\n/);
+  const block = blocks.find((entry) => entry.includes(`branch refs/heads/${branch}`));
+  return /^worktree (.+)$/m.exec(block ?? '')?.[1]?.trim() ?? '';
+}
+
+/** The Changes tab in front stops showing its loading lines within 15 s. */
+async function changesSettled(): Promise<boolean> {
+  const loading = page.locator('#dock-body .ship-loading');
+  const until = Date.now() + 15_000;
+  while (Date.now() < until) {
+    if ((await loading.count()) === 0) return true;
+    await page.waitForTimeout(500);
+  }
+  return false;
+}
+
+async function openThread(): Promise<void> {
+  if ((await page.locator('.code-title').count()) > 0) return;
+  await threadRow().click();
+  await page.locator('.code-title').waitFor();
+}
+
+// ------------------------------------------------------------------ steps
+
+let stepName = '';
+
+async function look(): Promise<void> {
+  const model = page.locator('.code-main [data-control="model"]');
+  await model.waitFor({ timeout: 90_000 });
+  say(`controls: ${(await controlsLine()).join(' · ')}`);
+  await model.click();
+  const picker = page.locator('.composer-picker');
+  await picker.locator('[role="option"]').first().waitFor({ timeout: 90_000 });
+  const models = await picker.locator('[role="option"]').allTextContents();
+  say(`models: ${models.map((text) => text.trim()).join(' | ')}`);
+  const groups = picker.locator('[role="radiogroup"]');
+  for (let index = 0; index < (await groups.count()); index++) {
+    const group = groups.nth(index);
+    const labels = await group.locator('[role="radio"]').allTextContents();
+    say(
+      `${(await group.getAttribute('aria-label')) ?? 'level'}: ${labels.map((text) => text.trim()).join(' | ')}`,
+    );
+  }
+  await shot('00-model-picker');
+  await page.keyboard.press('Escape');
+  // The access controls, each opened once, in the tool's words.
+  const access = page.locator('.code-main [data-control]:not([data-control="model"])');
+  for (let index = 0; index < (await access.count()); index++) {
+    const control = access.nth(index);
+    const id = (await control.getAttribute('data-control')) ?? `control-${index}`;
+    await control.click();
+    const options = page.locator('[role="menuitemradio"], [role="option"]');
+    await page.waitForTimeout(300);
+    const words = (await options.allTextContents()).map((text) => text.trim()).filter(Boolean);
+    say(`${id}: ${words.join(' | ')}`);
+    await shot(`00-control-${id}`);
+    await page.keyboard.press('Escape');
+  }
+  await page.evaluate(`window.location.hash = '#/settings/accounts'`);
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.waitFor();
+  await page.waitForTimeout(1500);
+  say(
+    `accounts: ${((await dialog.locator('.settings-page-scroll').textContent()) ?? '').replace(/\s+/g, ' ').trim()}`,
+  );
+  await shot('00-accounts');
+  await page.keyboard.press('Escape');
+}
+
+async function stepOne(): Promise<void> {
+  await choose();
+  say(`controls: ${(await controlsLine()).join(' · ')}`);
+  check(
+    'a new thread in a repository gets a new worktree',
+    (await page.getByRole('button', { name: 'Workspace: New worktree' }).count()) === 1,
+  );
+  await shot('01-before');
+  const prompt = dry
+    ? 'Please approve: create hello.txt containing the word hi.'
+    : 'Create hello.txt containing the word hi.';
+  let tree = '';
+  const answer = (card: string, choices: string[]): string | null => {
+    // The scripted tool writes nothing: the file appears while it asks, as a tool would write it.
+    if (dry && tree !== '' && !existsSync(join(tree, 'hello.txt'))) {
+      writeFileSync(join(tree, 'hello.txt'), 'hi\n');
+    }
+    return allowOnce(card, choices);
+  };
+  const turn = await runTurn(prompt, answer, async () => {
+    if (state.branch === undefined && (await page.locator('.code-branch').count()) > 0) {
+      state.branch = ((await page.locator('.code-branch').textContent()) ?? '').trim();
+      tree = worktreeOf(state.branch);
+      state.worktree = tree;
+      saveState();
+      say(`  branch ${state.branch} · worktree ${tree}`);
+    }
+  });
+  record(
+    { step: '1', prompt, why: 'ask-first edit, allow, changes, undo' },
+    { footer: turn.footer, requests: turn.requests, usage: await usage() },
+  );
+  say(`turn 1 ends with: ${turn.footer}`);
+  tree = state.worktree ?? '';
+  const file = join(tree, 'hello.txt');
+  check('the thread works in a worktree of its own', tree !== '' && existsSync(tree));
+  check('the tool asked before it wrote', turn.requests.length > 0);
+  check('hello.txt is in the worktree', existsSync(file));
+  check(
+    'it holds the word hi',
+    existsSync(file) && readFileSync(file, 'utf8').trim().toLowerCase() === 'hi',
+  );
+  check('the project folder is untouched', !existsSync(join(repo, 'hello.txt')));
+  // What the turn changed is measured between its snapshots once it ended: it can come later.
+  const counted = await footers()
+    .last()
+    .getByText(/\b1 file\b/)
+    .waitFor({ timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false);
+  check('the footer counts 1 file', counted);
+  const row = ((await threadRow().textContent()) ?? '').replace(/\s+/g, ' ').trim();
+  say(`the thread's row: ${row}`);
+  await shot('01-turn');
+
+  // The changes of the turn, in the Changes tab, then undone.
+  await footers().last().locator('button', { hasText: /file/ }).click();
+  const changes = page.locator('[data-ship="changes"][data-scope="turn"]');
+  await changes.getByText('hello.txt').first().waitFor({ timeout: 20_000 });
+  await shot('01-changes');
+  await changes.getByRole('button', { name: 'Undo this turn' }).click();
+  const undo = page.getByRole('alertdialog');
+  say(`undo asks: ${((await undo.textContent()) ?? '').replace(/\s+/g, ' ').trim()}`);
+  await undo.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByText(/1 file removed/)
+    .first()
+    .waitFor({ timeout: 15_000 });
+  check('undo removed hello.txt', !existsSync(file));
+  const said = page.locator('[data-ship="turn-undone"]');
+  check('the Changes tab says the turn was undone', (await said.count()) > 0);
+  await shot('01-undone');
+  await page.locator('.code-head').getByRole('button', { name: 'Toggle side panel' }).click();
+}
+
+async function stepTwo(): Promise<void> {
+  await openThread();
+  const prompt = dry
+    ? 'Give me the slow answer'
+    : 'Count from 1 to 40, one number per line, slowly.';
+  const before = await lastFooterKey();
+  await editor().click();
+  await page.keyboard.insertText(prompt);
+  await page.keyboard.press('Enter');
+  // A model writes forty lines in a second or two: the next message goes as soon as the
+  // turn runs, and Stop right after it.
+  const answer = page.locator('.code-main .th-prose').last();
+  const working = sidebar().locator('section', { hasText: 'Working' });
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if ((await endedSince(before)) || (await working.count()) > 0) break;
+    await page.waitForTimeout(100);
+  }
+  check('the sidebar lists the thread under Working', (await working.count()) > 0);
+  const running = !(await endedSince(before));
+  check('the count is still running when the next message goes', running);
+  await shot('02-streaming');
+  if (running) {
+    await editor().click();
+    await page.keyboard.insertText('Also end with the word done.');
+    await page.keyboard.press('Enter');
+    const queued = page.getByText(/Queued 1/);
+    await queued
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => undefined);
+    const wasQueued = (await queued.count()) > 0;
+    say(`  the message while it runs: ${wasQueued ? 'queued' : 'not shown as queued'}`);
+    await shot('02-queued');
+    if (wasQueued) {
+      // The queue folds under its count; it opens to show each message.
+      const sendNow = page.getByRole('button', { name: 'Send now' }).first();
+      if ((await sendNow.count()) === 0) await queued.first().click();
+      await shot('02-queue-open');
+      await sendNow.click();
+      await page.waitForTimeout(1500);
+      const still = (await page.getByText(/Queued 1/).count()) > 0;
+      say(
+        `  Send now: ${still ? 'the tool cannot take it while it runs; it stays first' : 'joined the running turn'}`,
+      );
+      if (still) {
+        const remove = page.getByRole('button', { name: 'Remove' }).first();
+        if ((await remove.count()) === 0) await queued.first().click();
+        await remove.click();
+        await page
+          .getByText(/Queued 1/)
+          .first()
+          .waitFor({ state: 'detached', timeout: 5000 });
+      }
+    }
+  }
+  if (!(await endedSince(before))) {
+    if ((await page.locator('.code-main .th-request-actions button:enabled').count()) > 0) {
+      say('  the tool asks during the count: stopped while it waits');
+    }
+    say(
+      `  stopped at: ${((await answer.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').slice(-60)}`,
+    );
+    await page.getByRole('button', { name: 'Stop' }).first().click();
+  } else {
+    say('  the turn ended before Stop could be pressed');
+  }
+  await page
+    .getByText('Interrupted')
+    .last()
+    .waitFor({ timeout: 60_000 })
+    .catch(() => undefined);
+  const footer = ((await footers().last().textContent()) ?? '').replace(/\s+/g, ' ').trim();
+  say(`turn 2 ends with: ${footer}`);
+  record(
+    { step: '2', prompt, why: 'stop mid-way; a message while it runs' },
+    { footer, usage: await usage() },
+  );
+  check('the turn says Interrupted', /Interrupted/.test(footer));
+  const text = ((await answer.textContent().catch(() => '')) ?? '').trim();
+  check('it stopped before 40', !/\b40\b/.test(text));
+  check('the composer takes text again', await editor().isEditable());
+  check('Working is gone from the sidebar', (await working.count()) === 0);
+  await shot('02-stopped');
+}
+
+async function stepThree(): Promise<void> {
+  // The thread is on screen when the app quits, as it would be after turn 2.
+  await openThread();
+  await quit();
+  await start();
+  await page.locator('.code-title').waitFor({ timeout: 30_000 });
+  const title = ((await page.locator('.code-title').textContent()) ?? '').trim();
+  const shown = await page.locator('.code-main .th-user').count();
+  say(`  reopened: "${title}" with ${shown} of its messages drawn`);
+  check('the thread is open again after a restart, with its conversation', shown > 0);
+  await shot('03-restarted');
+  // The scripted tool answers at once; a slow answer leaves the time to look away.
+  const prompt = dry
+    ? 'Which file did you create earlier? Give me the slow answer'
+    : 'Which file did you create earlier?';
+  // The window goes to the tray as soon as the message is sent: the end of the turn is a
+  // notification.
+  const before = await lastFooterKey();
+  await editor().click();
+  await page.keyboard.insertText(prompt);
+  await page.keyboard.press('Enter');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+  type Shown = { kind: string; delivery: string; title: string };
+  const shownNow = (): Promise<Shown[]> =>
+    app.evaluate(
+      () => (globalThis as { __complotNotify?: { shown: Shown[] } }).__complotNotify?.shown ?? [],
+    );
+  const until = Date.now() + 300_000;
+  let recorded: Shown[] = [];
+  while (Date.now() < until) {
+    recorded = await shownNow();
+    if (recorded.length > 0) break;
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+  say(`notifications: ${JSON.stringify(recorded)}`);
+  check('a notification fired while the window was away', recorded.length > 0);
+  // A request shows as a notification too: none is answered here.
+  const turn = await runTurn(null, () => null, undefined, before);
+  const answer = ((await page.locator('.code-main .th-prose').last().textContent()) ?? '').trim();
+  say(`turn 3 answer: ${answer.slice(0, 200)}`);
+  record(
+    { step: '3', prompt, why: 'resumed after a quit' },
+    { footer: turn.footer, answer: answer.slice(0, 200), usage: await usage() },
+  );
+  check('it knows the file', dry || /hello\.txt/i.test(answer));
+  // The host says whether the tool's own conversation was opened again.
+  const log = join(dataDir, 'logs', 'host.log');
+  const opened = existsSync(log)
+    ? readFileSync(log, 'utf8')
+        .split(/\r?\n/)
+        .filter((line) => line.includes('session opened'))
+        .at(-1)
+    : undefined;
+  say(`host: ${opened ?? 'no "session opened" line'}`);
+  check('the session was resumed, not started anew', opened?.includes('"resumed":true') === true);
+  await shot('03-resumed');
+}
+
+async function stepFour(): Promise<void> {
+  await openThread();
+  const images = page.locator('.code-main input[data-input="images"]');
+  if ((await images.count()) > 0) {
+    const png = join(work, 'red-square.png');
+    writeFileSync(
+      png,
+      encodePng(48, 48, (x, y) =>
+        x >= 12 && x < 36 && y >= 12 && y < 36 ? [220, 30, 30, 255] : [255, 255, 255, 255],
+      ),
+    );
+    await images.setInputFiles(png);
+    await page.waitForTimeout(800);
+    await shot('04-attached');
+    const prompt = 'What is in this picture, in three words?';
+    const turn = await runTurn(prompt, () => null);
+    const answer = ((await page.locator('.code-main .th-prose').last().textContent()) ?? '').trim();
+    say(`turn 4 answer: ${answer.slice(0, 200)}`);
+    record(
+      { step: '4', prompt, why: 'a picture' },
+      { footer: turn.footer, answer: answer.slice(0, 200), usage: await usage() },
+    );
+    check('it saw red', dry || /red/i.test(answer));
+    const thumb = page.locator('.code-main .th-user img, .code-main .md-thumb').last();
+    check('the picture shows in the thread', (await thumb.count()) > 0);
+    await shot('04-answered');
+    if ((await thumb.count()) > 0) {
+      await thumb.click();
+      const viewer = page.getByRole('dialog');
+      await viewer.waitFor({ timeout: 10_000 }).catch(() => undefined);
+      check('it opens in the viewer', (await viewer.count()) > 0);
+      await shot('04-viewer');
+      await page.keyboard.press('Escape');
+    }
+    return;
+  }
+  const fork = page.getByRole('button', { name: 'Fork from here' });
+  if ((await fork.count()) === 0) {
+    say('no pictures and no fork for this tool: step 4 has nothing to spend on');
+    await shot('04-no-picture-no-fork');
+    return;
+  }
+  const rows = await page.locator('[data-project] [data-thread]').count();
+  await fork.last().click();
+  await page.waitForTimeout(1500);
+  check(
+    'the fork is a thread of its own',
+    (await page.locator('[data-project] [data-thread]').count()) === rows + 1,
+  );
+  const prompt = 'Which file did you create earlier?';
+  const turn = await runTurn(prompt, () => null);
+  const answer = ((await page.locator('.code-main .th-prose').last().textContent()) ?? '').trim();
+  record(
+    { step: '4', prompt, why: 'fork keeps the conversation' },
+    { footer: turn.footer, answer: answer.slice(0, 200), usage: await usage() },
+  );
+  check('the fork knows the file', dry || /hello\.txt/i.test(answer));
+  await shot('04-fork');
+}
+
+async function extras(): Promise<void> {
+  await openThread();
+  const tree = state.worktree ?? '';
+  // The thread's terminal opens in its worktree: Ctrl+J, the panel's own key for its terminal.
+  await page.locator('.code-main .th-prose').last().click();
+  await page.keyboard.press('Control+j');
+  await page
+    .locator('.dock-tab[aria-selected="true"][data-kind="terminal"]')
+    .waitFor({ timeout: 30_000 });
+  const body = page.locator('#dock-body');
+  const begin = body.getByRole('button', { name: 'Start terminal' });
+  if (await begin.isVisible().catch(() => false)) await begin.click();
+  await body.locator('.xterm').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(2500);
+  await body.locator('.xterm').first().click();
+  // The terminal draws on a canvas: the shell writes where it is to a file of the run.
+  const where = join(work, 'cwd.txt').replaceAll('\\', '/');
+  rmSync(where, { force: true });
+  await page.keyboard.type(`(Get-Location).Path | Set-Content -Encoding ascii '${where}'`);
+  await page.keyboard.press('Enter');
+  const until = Date.now() + 20_000;
+  while (Date.now() < until && !existsSync(where)) await page.waitForTimeout(500);
+  const cwd = existsSync(where) ? readFileSync(where, 'utf8').trim() : '';
+  say(`  the terminal is in: ${cwd}`);
+  check(
+    'the terminal opens in the worktree',
+    cwd !== '' && resolve(cwd).toLowerCase() === resolve(tree).toLowerCase(),
+  );
+  await shot('05-terminal');
+
+  // A file made again, committed from the Changes tab.
+  writeFileSync(join(tree, 'hello.txt'), 'hi\n');
+  await page.locator('.dock-tab[data-kind="changes"]').first().click();
+  await page
+    .locator('[data-ship="changes"]')
+    .getByText('hello.txt')
+    .first()
+    .waitFor({ timeout: 20_000 });
+  const action = page.locator('[data-ship="action"]').first();
+  await action.waitFor({ timeout: 20_000 });
+  say(`the git action: ${(await action.textContent()) ?? ''}`);
+  await shot('05-changes-before-commit');
+  await action.click();
+  const confirm = page.locator('[data-ship="commit-confirm"]');
+  if (
+    (await confirm.count()) > 0 ||
+    (await confirm
+      .waitFor({ timeout: 5000 })
+      .then(() => true)
+      .catch(() => false))
+  ) {
+    await confirm.click();
+  }
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline && git(tree, 'status', '--porcelain').trim() !== '') {
+    await page.waitForTimeout(500);
+  }
+  check(
+    'hello.txt is committed on the thread branch',
+    git(tree, 'status', '--porcelain').trim() === '',
+  );
+  say(`last commit: ${git(tree, 'log', '-1', '--format=%s').trim()}`);
+  check('the Changes tab settles on "nothing to commit"', await changesSettled());
+  await shot('05-committed');
+}
+
+/**
+ * No turn of an installed tool: the scripted one runs a slow answer while the window
+ * goes to the tray, the tray lists it, and Quit asks first (answered "no").
+ */
+async function tray(): Promise<void> {
+  if (provider !== 'demo') throw new Error('the tray step runs with --provider demo only');
+  await openThread();
+  await editor().click();
+  await page.keyboard.insertText('Give me the slow answer');
+  await page.keyboard.press('Enter');
+  await sidebar().locator('section', { hasText: 'Working' }).waitFor({ timeout: 30_000 });
+  // The close button of the window: hides it, the turn goes on.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+  await page.waitForTimeout(1500);
+  const visible = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.isVisible(),
+  );
+  check('closing hides the window', visible === false);
+  const view = await app.evaluate(
+    () =>
+      (globalThis as { __complotNotify?: { tray: { summary: string; entries: string[] } } })
+        .__complotNotify?.tray,
+  );
+  say(`the tray: ${JSON.stringify(view)}`);
+  check('the tray lists what is working', (view?.entries.length ?? 0) > 0);
+  // Quit with the turn running: the question comes first; "no" keeps everything.
+  await app.evaluate(({ dialog }) => {
+    const asked: string[] = [];
+    (globalThis as { __asked?: string[] }).__asked = asked;
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const options = args.at(-1) as { message: string; buttons?: string[] };
+      asked.push(`${options.message} [${(options.buttons ?? []).join(' | ')}]`);
+      return { response: 1, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  await app.evaluate(({ app: electron }) => electron.quit());
+  await page.waitForTimeout(1500);
+  const asked = await app.evaluate(() => (globalThis as { __asked?: string[] }).__asked ?? []);
+  say(`quit asked: ${JSON.stringify(asked)}`);
+  check('quit asks first while a turn runs', asked.length === 1);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+  await page.waitForTimeout(800);
+  check('the app is still there after "no"', await page.locator('.code-title').isVisible());
+  await shot('06-after-quit-no');
+  await page.getByRole('button', { name: 'Stop' }).first().click();
+  await page.getByText('Interrupted').last().waitFor({ timeout: 30_000 });
+}
+
+/** No turn: the same screens in Spanish, for whatever is left in English or cut off. */
+async function spanish(): Promise<void> {
+  await quit();
+  ({ app, page } = await launchApp({
+    dataDir,
+    settings: {
+      'appearance.theme': 'dark',
+      'code.lastProvider': provider,
+      'sessions.writerProvider': 'demo',
+      'general.language': 'es',
+    },
+    env: {
+      COMPLOT_PROVIDERS: provider === 'demo' ? 'demo' : `demo,${provider}`,
+      COMPLOT_DEMO_DRIVER: '1',
+      ...gitEnv,
+    },
+  }));
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win?.unmaximize();
+    win?.setSize(1280, 800);
+    win?.center();
+  });
+  await openThread();
+  await page.waitForTimeout(1500);
+  say(`  the Changes tab settled: ${await changesSettled()}`);
+  await shot('07-es-thread');
+  await page.locator('.code-main [data-control="model"]').click();
+  await shot('07-es-model-picker');
+  await page.keyboard.press('Escape');
+  const access = page.locator('.code-main [data-control="access"]');
+  if ((await access.count()) > 0) {
+    await access.click();
+    await shot('07-es-access');
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('.code-head').getByRole('button').last().click();
+  await page.waitForTimeout(1200);
+  await shot('07-es-panel');
+  for (const where of ['accounts', 'models', 'code', 'git', 'appearance', 'system']) {
+    await page.evaluate(`window.location.hash = '#/settings/${where}'`);
+    await page.waitForTimeout(1200);
+    await shot(`07-es-settings-${where}`);
+  }
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Agentes' }).click();
+  await page.waitForTimeout(1200);
+  await shot('07-es-agents');
+}
+
+// ------------------------------------------------------------------- run
+
+try {
+  await start();
+  await ensureProject();
+  for (const step of steps) {
+    stepName =
+      step === 'look'
+        ? '00'
+        : step === 'extras'
+          ? '05'
+          : step === 'tray'
+            ? '06'
+            : step === 'spanish'
+              ? '07'
+              : `0${step}`;
+    say(`— step ${step}`);
+    if (step === 'look') await look();
+    else if (step === '1') await stepOne();
+    else if (step === '2') await stepTwo();
+    else if (step === '3') await stepThree();
+    else if (step === '4') await stepFour();
+    else if (step === 'extras') await extras();
+    else if (step === 'tray') await tray();
+    else if (step === 'spanish') await spanish();
+    else throw new Error(`unknown step ${step}`);
+  }
+} catch (error) {
+  failed = true;
+  say(`STOPPED: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  await page
+    ?.screenshot({ path: join(shots, `zz-stopped-${stepName}.png`) })
+    .catch(() => undefined);
+} finally {
+  if (app !== undefined) await quit();
+}
+process.exit(failed ? 1 : 0);
