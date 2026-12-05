@@ -846,7 +846,14 @@ export class CodexSession implements DriverSession {
       { startedAt: tracked.startedAt, endedAt: tracked.endedAt },
       tracked.output,
     );
-    for (const event of events) this.emit({ type: 'tool', id: event.id, tool: event.tool });
+    for (const event of events) {
+      this.emit({
+        type: 'tool',
+        id: event.id,
+        tool: event.tool,
+        ...(event.media === undefined ? {} : { media: event.media }),
+      });
+    }
   }
 
   private markDirty(id: string): void {

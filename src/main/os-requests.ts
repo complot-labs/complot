@@ -21,7 +21,8 @@ export function isOsRequest(value: unknown): value is OsRequest {
       v.op === 'open' ||
       v.op === 'quiet' ||
       v.op === 'pickFolder' ||
-      v.op === 'terminal') &&
+      v.op === 'terminal' ||
+      v.op === 'pickSave') &&
     typeof v.value === 'string' &&
     v.value.length <= MAX_VALUE
   );
@@ -86,6 +87,19 @@ export async function answerOsRequest(request: OsRequest): Promise<OsResult> {
             ? await dialog.showOpenDialog(options)
             : await dialog.showOpenDialog(owner, options);
         return done(picked.canceled ? null : (picked.filePaths[0] ?? null));
+      }
+      case 'pickSave': {
+        const owner =
+          BrowserWindow.getFocusedWindow() ??
+          BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && win.isVisible());
+        // Only a name is suggested: the folder is the person's to choose.
+        const name = request.value.replace(/[\\/:*?"<>|]/g, '_').slice(0, 200);
+        const options: Electron.SaveDialogOptions = { defaultPath: name };
+        const picked =
+          owner === undefined
+            ? await dialog.showSaveDialog(options)
+            : await dialog.showSaveDialog(owner, options);
+        return done(picked.canceled || picked.filePath === '' ? null : (picked.filePath ?? null));
       }
       case 'terminal': {
         if (!isAbsolute(request.value) || !statSync(request.value).isDirectory()) {

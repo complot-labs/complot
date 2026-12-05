@@ -1,9 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { nameOf } from '../../../shared/media';
 import { useStrings } from '../../lib/i18n';
-import { Dialog } from '../../ui/Dialog';
 import { Icon } from '../../ui/Icon';
 import { useThread } from './context';
+import { localTarget } from './media/derive';
+import { useImageSrc } from './media/source';
+import { MediaViewer } from './media/Viewer';
+import { useOpenInViewer } from './media/viewer-context';
 import { threadStrings } from './strings';
+
+export { useImageSrc } from './media/source';
 
 export interface ImageViewerProps {
   readonly open: boolean;
@@ -14,41 +20,20 @@ export interface ImageViewerProps {
   readonly name: string;
 }
 
-/** A picture, large, over the thread. Escape or a press outside closes it. */
+/**
+ * A picture, large, over the thread: the thread's one viewer, shown with this
+ * picture alone. Escape or a press outside closes it.
+ */
 export function ImageViewer({ open, onOpenChange, src, name }: ImageViewerProps) {
+  if (!open) return null;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={name} size="lg">
-      <div className="th-viewer">
-        <img src={src} alt={name} />
-      </div>
-    </Dialog>
+    <MediaViewer
+      entries={[{ path: src, name, kind: 'image', stored: false, src }]}
+      current={src}
+      onCurrent={() => undefined}
+      onClose={() => onOpenChange(false)}
+    />
   );
-}
-
-/** A local picture is loaded through the caller; `data:` and `blob:` load as they are. */
-export function useImageSrc(path: string): string | undefined {
-  const { actions } = useThread();
-  const [loaded, setLoaded] = useState<{ path: string; src: string | undefined } | null>(null);
-  const own = /^(?:data:image\/|blob:)/i.test(path);
-  const remote = /^https?:\/\//i.test(path);
-  const answer = own || remote ? undefined : actions.imageSrc?.(path);
-  // The caller may need a moment to read the file: the chip shows until it has.
-  const pending = answer instanceof Promise ? answer : null;
-  useEffect(() => {
-    if (pending === null) return;
-    let live = true;
-    const settle = (src: string | undefined): void => {
-      if (live) setLoaded({ path, src });
-    };
-    pending.then(settle, () => settle(undefined));
-    return () => {
-      live = false;
-    };
-  }, [pending, path]);
-  if (own) return path;
-  if (remote || answer === undefined) return undefined;
-  if (typeof answer === 'string') return answer;
-  return loaded?.path === path ? loaded.src : undefined;
 }
 
 export interface ProseImageProps {
@@ -59,14 +44,17 @@ export interface ProseImageProps {
 /**
  * A picture in an answer. The page loads only what the caller resolves for
  * it; anything else (a remote address, a file that is gone) is named instead
- * of drawn, and a remote one can be opened in the browser.
+ * of drawn, and a remote one can be opened in the browser. A local path is
+ * read as written: the markdown parser hands it over percent-encoded.
  */
 export function ProseImage({ src, alt }: ProseImageProps) {
   const s = useStrings(threadStrings);
   const { actions } = useThread();
-  const resolved = useImageSrc(src);
+  const path = localTarget(src) ?? src;
+  const resolved = useImageSrc(path);
   const [failed, setFailed] = useState(false);
   const [viewing, setViewing] = useState(false);
+  const view = useOpenInViewer();
   const label = alt.trim() === '' ? s.imageUnavailable : alt;
 
   if (resolved === undefined || failed) {
@@ -90,9 +78,18 @@ export function ProseImage({ src, alt }: ProseImageProps) {
       </span>
     );
   }
+  const own = /^(?:data:image\/|blob:)/i.test(path);
   return (
     <>
-      <button type="button" className="th-image-button" onClick={() => setViewing(true)}>
+      <button
+        type="button"
+        className="th-image-button"
+        onClick={() => {
+          if (view !== null && !own)
+            view({ path, name: nameOf(path), kind: 'image', stored: false });
+          else setViewing(true);
+        }}
+      >
         <img
           src={resolved}
           alt={alt}

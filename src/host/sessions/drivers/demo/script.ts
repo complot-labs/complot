@@ -1,4 +1,6 @@
 import type { PlanStep, ToolCall } from '../../../../shared/sessions';
+import type { DriverMedia } from '../../driver';
+import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
 
 /**
  * The demo driver's scripted turns. Deterministic: the same prompt always
@@ -14,6 +16,8 @@ import type { PlanStep, ToolCall } from '../../../../shared/sessions';
  *   fail      a turn that fails
  *   slow      a long answer, streamed slowly (for interrupt and steer)
  *   all       everything above that does not fail, in one turn
+ *   pictures  steps that see pictures (screenshots, pictures in the folder) and
+ *             write a chart, a PDF and a CSV; with `hold`, it waits before writing
  *   whoami    an answer that quotes the instructions the session was given
  *   anything  reasoning and an answer with markdown and code
  *
@@ -37,6 +41,12 @@ export type Step =
       readonly call: Omit<ToolCall, 'startedAt' | 'endedAt' | 'status'>;
       readonly result: 'done' | 'failed';
       readonly output?: string;
+      /** What the call's result carries besides text (a screenshot). */
+      readonly media?: readonly DriverMedia[];
+      /** A file in the folder the call looks at: written first when it is not there. */
+      readonly ensure?: { readonly path: string; readonly bytes: () => Buffer };
+      /** A file the call writes into the folder before it finishes. */
+      readonly write?: { readonly path: string; readonly bytes: () => Buffer };
     }
   | { readonly type: 'plan'; readonly steps: readonly PlanStep[] }
   | {
@@ -261,6 +271,81 @@ function toolSteps(): Step[] {
   ];
 }
 
+function screenshot(id: string, seed: number): Step {
+  return {
+    type: 'tool',
+    id,
+    call: {
+      name: 'screenshot',
+      category: 'browser',
+      title: 'Screenshot',
+      detail: { type: 'generic', input: '{}', output: null },
+      parentItemId: null,
+    },
+    result: 'done',
+    media: [{ type: 'inline', mime: 'image/png', data: screenPng(seed).toString('base64') }],
+  };
+}
+
+function look(id: string, path: string, seed: number): Step {
+  return {
+    type: 'tool',
+    id,
+    call: {
+      name: 'Read',
+      category: 'read',
+      title: path,
+      detail: { type: 'read', path },
+      parentItemId: null,
+    },
+    result: 'done',
+    ensure: { path, bytes: () => screenPng(seed) },
+  };
+}
+
+function make(id: string, path: string, bytes: () => Buffer): Step {
+  return {
+    type: 'tool',
+    id,
+    call: {
+      name: 'Write',
+      category: 'edit',
+      title: path,
+      detail: { type: 'edit', path, added: 0, removed: 0, patch: null },
+      parentItemId: null,
+    },
+    result: 'done',
+    write: { path, bytes },
+  };
+}
+
+const PICTURES_ANSWER = `The page matches the mockups. I drew the quarter numbers:
+
+![Revenue by quarter](out/chart.png)
+
+The [report](out/report.pdf) and the [data](out/data.csv) are next to it.`;
+
+/**
+ * A turn that sees six pictures and makes a picture and two files. Its
+ * screenshots follow the words of the message: another message, other pictures.
+ */
+function pictureSteps(hold: boolean, salt: number): Step[] {
+  return [
+    { type: 'reasoning', text: 'I will look at the page and the mockups, then draw the numbers.' },
+    screenshot('shot-1', salt),
+    look('look-1', 'design/mockup.png', 1),
+    screenshot('shot-2', salt + 2),
+    look('look-2', 'design/header.png', 3),
+    screenshot('shot-3', salt + 5),
+    screenshot('shot-4', salt + 6),
+    ...(hold ? [{ type: 'pause', ms: 10 * 60_000 } as const] : []),
+    make('make-1', 'out/chart.png', chartPng),
+    make('make-2', 'out/report.pdf', reportPdf),
+    make('make-3', 'out/data.csv', dataCsv),
+    { type: 'text', text: PICTURES_ANSWER },
+  ];
+}
+
 export function scriptFor(prompt: string): Step[] {
   const calls = callSteps(prompt);
   if (calls.length > 0) return calls;
@@ -294,6 +379,10 @@ export function scriptFor(prompt: string): Step[] {
     ];
   }
   if (has('tools')) return [...toolSteps(), { type: 'text', text: 'Done.' }];
+  if (has('pictures')) {
+    const salt = ([...prompt].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 997) * 7;
+    return pictureSteps(has('hold'), salt);
+  }
   if (has('approve')) {
     return [{ type: 'approval', id: 'approval-1', command: 'git status' }];
   }

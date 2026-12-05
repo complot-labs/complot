@@ -55,6 +55,18 @@ export interface ThreadActions {
    * tool's own name and target; with words, the tool's name moves into the opened detail.
    */
   readonly toolWords?: (tool: ToolCall) => ToolWords | null;
+  /**
+   * The address of a picture, clip or sound of the thread: a thumbnail about
+   * `width` pixels wide, or the file itself when `width` is `null`. Preferred
+   * over `imageSrc` when present; `undefined` falls back to it.
+   */
+  readonly mediaSrc?: (path: string, width: number | null) => string | undefined;
+  /** Opens a file of the thread with the system's app (never a program). */
+  readonly onOpenMedia?: (path: string) => void;
+  /** Shows a file of the thread in its folder. */
+  readonly onRevealMedia?: (path: string) => void;
+  /** Saves a copy of a file of the thread where the person chooses; `name` is offered first. */
+  readonly onSaveMedia?: (path: string, name?: string) => void;
 }
 
 export interface ThreadContextValue {
@@ -88,6 +100,10 @@ const ACTION_NAMES: readonly ActionName[] = [
   'loadOutput',
   'imageSrc',
   'toolWords',
+  'mediaSrc',
+  'onOpenMedia',
+  'onRevealMedia',
+  'onSaveMedia',
 ];
 
 /**

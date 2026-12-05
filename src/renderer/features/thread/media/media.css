@@ -1,0 +1,300 @@
+/*
+ * Pictures and files in a conversation: the row of thumbnails under a group
+ * of steps, what a turn made under its answer, the file card and the viewer.
+ *
+ * Every box has its size before its picture arrives, so nothing moves when
+ * one loads. Boxes sit on the thread's card and do not paint a second
+ * surface: an inset fill and a hairline, the way the file card always has.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* ── Thumbnails ───────────────────────────────────────────────────────── */
+  .md-thumb {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    width: 64px;
+    height: 48px;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    color: var(--text-3);
+    place-items: center;
+    cursor: zoom-in;
+    &[data-size="step"] {
+      width: 176px;
+      height: 120px;
+    }
+    &[data-size="answer"] {
+      width: 152px;
+      height: 112px;
+    }
+    & > img {
+      grid-area: 1 / 1;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+    &[data-missing] {
+      display: inline-flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: var(--space-4);
+      padding: var(--space-6);
+      cursor: default;
+    }
+  }
+  .md-thumb-glyph {
+    display: grid;
+    grid-area: 1 / 1;
+    place-items: center;
+  }
+  .md-thumb-play {
+    display: grid;
+    grid-area: 1 / 1;
+    width: var(--space-24);
+    height: var(--space-24);
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--bg-raised) 80%, transparent);
+    color: var(--text);
+    place-items: center;
+    pointer-events: none;
+  }
+  .md-thumb-note {
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* One row under a group of steps, in line with the steps' text. */
+  .md-strip {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    padding: var(--space-4) 0 var(--space-4) var(--th-indent, 0);
+  }
+  .md-more {
+    display: inline-grid;
+    flex: none;
+    min-width: 40px;
+    height: 48px;
+    padding: 0 var(--space-8);
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-variant-numeric: tabular-nums;
+    place-items: center;
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+    &[type="button"] {
+      cursor: zoom-in;
+    }
+    &[type="button"]:hover {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+  }
+
+  /* An opened step, and the files under an answer. */
+  .md-call,
+  .md-turn {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .md-turn {
+    padding-block: var(--space-4);
+  }
+  .md-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .md-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+
+  /* ── File card ────────────────────────────────────────────────────────── */
+  .md-card {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    max-width: min(100%, 320px);
+    padding: var(--space-6) var(--space-6) var(--space-6) var(--space-8);
+    border-radius: var(--r-xl);
+    background: var(--fill-1);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .md-card-glyph {
+    display: grid;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-md);
+    background: var(--fill-2);
+    color: var(--text-2);
+    place-items: center;
+  }
+  .md-card-picture {
+    flex: none;
+    width: 72px;
+    height: 54px;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+    cursor: zoom-in;
+    & > img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .md-card-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .md-card-size {
+    color: var(--text-3);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-variant-numeric: tabular-nums;
+  }
+  .md-card-tools {
+    display: flex;
+    flex: none;
+  }
+
+  /* ── Viewer ───────────────────────────────────────────────────────────── */
+  .ui-dialog.md-viewer {
+    width: min(1280px, 100vw - 48px);
+    height: min(900px, 100vh - 48px);
+  }
+  .md-viewer-body {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    /* It holds focus so the arrow keys work; the buttons inside show theirs. */
+    &:focus {
+      outline: none;
+    }
+  }
+  .md-viewer-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
+    border-bottom: var(--hair) solid var(--line);
+  }
+  .md-viewer-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .md-viewer-count {
+    flex: none;
+    padding-inline-start: var(--space-8);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-variant-numeric: tabular-nums;
+  }
+  .md-viewer-fill {
+    flex: 1;
+  }
+  .md-viewer-main {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .md-viewer-stage {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--space-16);
+    overflow: hidden;
+    background: var(--bg-inset);
+    place-items: center;
+    & > img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      user-select: none;
+    }
+    & > video {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: var(--r-md);
+    }
+    & > audio {
+      width: min(480px, 100%);
+    }
+    &[data-zoomed] {
+      place-items: start;
+      overflow: auto;
+      cursor: grab;
+      &:active {
+        cursor: grabbing;
+      }
+    }
+  }
+  .md-viewer-note {
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .md-viewer-step {
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    translate: 0 -50%;
+    background: color-mix(in srgb, var(--bg-raised) 85%, transparent);
+    &[data-side="previous"] {
+      left: var(--space-12);
+    }
+    &[data-side="next"] {
+      right: var(--space-12);
+    }
+  }
+}

@@ -8,6 +8,8 @@ import { IconButton } from '../../ui/IconButton';
 import { MiddleTruncate } from '../../ui/Row';
 import { useThread } from './context';
 import { formatClock } from './format';
+import { thumbPixels } from './media/source';
+import { useOpenInViewer } from './media/viewer-context';
 import { ImageViewer, useImageSrc } from './ProseImage';
 import { threadStrings } from './strings';
 
@@ -20,9 +22,11 @@ type ImageAttachment = Extract<Attachment, { kind: 'image' }>;
 type SelectionAttachment = Extract<Attachment, { kind: 'selection' }>;
 
 function ImageChip({ attachment }: { readonly attachment: ImageAttachment }) {
-  const src = useImageSrc(attachment.path);
+  const src = useImageSrc(attachment.path, thumbPixels('strip'));
+  const full = useImageSrc(attachment.path);
   const [failed, setFailed] = useState(false);
   const [viewing, setViewing] = useState(false);
+  const view = useOpenInViewer();
   if (src === undefined || failed) return <Chip icon="image">{attachment.name}</Chip>;
   return (
     <>
@@ -30,7 +34,11 @@ function ImageChip({ attachment }: { readonly attachment: ImageAttachment }) {
         type="button"
         className="th-thumb"
         aria-label={attachment.name}
-        onClick={() => setViewing(true)}
+        onClick={() => {
+          // In a thread, the thread's viewer, which walks through all its pictures.
+          if (view === null) setViewing(true);
+          else view({ path: attachment.path, name: attachment.name, kind: 'image', stored: false });
+        }}
       >
         <img
           src={src}
@@ -42,7 +50,12 @@ function ImageChip({ attachment }: { readonly attachment: ImageAttachment }) {
         />
       </button>
       {viewing && (
-        <ImageViewer open={viewing} onOpenChange={setViewing} src={src} name={attachment.name} />
+        <ImageViewer
+          open={viewing}
+          onOpenChange={setViewing}
+          src={full ?? src}
+          name={attachment.name}
+        />
       )}
     </>
   );

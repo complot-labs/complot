@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { app, protocol, type Session, shell, type WebContents } from 'electron';
 import type { Logger } from '../node/log';
+import { MEDIA_SCHEME } from '../shared/media';
+import { MEDIA_PRIVILEGES } from './media';
 
 /**
  * The renderer is served from a privileged custom scheme instead of file://,
@@ -15,10 +17,11 @@ const CSP_DIRECTIVES = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data: blob:",
+  // A conversation's pictures and clips come from their own scheme (src/main/media.ts).
+  `img-src 'self' data: blob: ${MEDIA_SCHEME}:`,
   "font-src 'self' data:",
   "connect-src 'self'",
-  "media-src 'self' blob:",
+  `media-src 'self' blob: ${MEDIA_SCHEME}:`,
   "worker-src 'self' blob:",
   "frame-src 'none'",
   "object-src 'none'",
@@ -79,6 +82,7 @@ export function registerAppScheme(): void {
       scheme: APP_SCHEME,
       privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true },
     },
+    MEDIA_PRIVILEGES,
   ]);
 }
 

@@ -16,6 +16,7 @@ import type {
   SessionOptions,
   TurnInput,
 } from '../driver';
+import { MediaStore } from '../media/store';
 import { sessionsMigrations } from '../migrations';
 import { sessionStrings } from '../strings';
 import { SessionEngine } from './engine';
@@ -270,6 +271,7 @@ export async function makeHarness(options: {
     busy,
     log: silent,
     outputsDir: join(dir, 'outputs'),
+    media: new MediaStore({ root: join(dir, 'media') }),
     strings,
     publish: (event) => events.push(event),
     stopTimeoutMs: options.stopTimeoutMs ?? 200,

@@ -24,6 +24,7 @@ export type Contract = {
   code: import('./code').CodeDomain;
   dock: import('./dock').DockDomain;
   ship: import('./ship').ShipDomain;
+  media: import('./media').MediaDomain;
 };
 
 export type DomainName = keyof Contract;

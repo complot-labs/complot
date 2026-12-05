@@ -4,9 +4,11 @@
  * ever injected: raw HTML in an answer is shown as the text it is.
  */
 import type { ReactNode } from 'react';
+import { mediaKindOf } from '../../../../shared/media';
 import { Icon } from '../../../ui/Icon';
 import { Tooltip } from '../../../ui/Tooltip';
 import { CodeBlock } from '../CodeBlock';
+import { localTarget } from '../media/derive';
 import { ProseImage } from '../ProseImage';
 import { decodeEntities, type Token, type Tokens } from './blocks';
 import { asFileRef, type FileRef, splitFileRefs } from './paths';
@@ -21,6 +23,8 @@ export interface RenderContext {
   readonly words: { count: number };
   readonly onOpenLink: ((url: string) => void) | undefined;
   readonly onOpenFile: ((file: FileRef) => void) | undefined;
+  /** Opens a local picture, clip or sound in the thread's viewer. */
+  readonly onViewMedia?: ((path: string) => void) | undefined;
 }
 
 const SPACE = /(\s+)/;
@@ -85,6 +89,11 @@ function words(text: string, key: string, context: RenderContext): ReactNode {
 /** `http`, `https` and `mailto` open outside; a relative address is a file of the project. */
 function linkTarget(href: string): { url: string } | { file: FileRef } | null {
   if (/^(?:https?:\/\/|mailto:)/i.test(href)) return { url: href };
+  // A drive letter is not a scheme: `C:%5Cwork%5Cplot.pdf` is a file.
+  if (/^[a-z]:(?:[\\/]|%5c)/i.test(href)) {
+    const path = decodeURI(href);
+    return { file: asFileRef(path) ?? { path, line: null, column: null } };
+  }
   if (href === '' || href.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return null;
   const file = asFileRef(decodeURI(href.split('#')[0] ?? ''));
   return file === null ? null : { file };
@@ -92,6 +101,24 @@ function linkTarget(href: string): { url: string } | { file: FileRef } | null {
 
 function renderLink(token: Tokens.Link, key: string, context: RenderContext): ReactNode {
   const children = renderInline(token.tokens, key, context);
+  const view = context.onViewMedia;
+  const local = view === undefined ? null : localTarget(token.href);
+  const kind = local === null ? null : mediaKindOf(local);
+  if (view !== undefined && local !== null && kind !== null && kind !== 'file') {
+    return (
+      <a
+        key={key}
+        className="th-file"
+        href={`#${local}`}
+        onClick={(event) => {
+          event.preventDefault();
+          view(local);
+        }}
+      >
+        {children}
+      </a>
+    );
+  }
   let target: ReturnType<typeof linkTarget> = null;
   try {
     target = linkTarget(token.href);

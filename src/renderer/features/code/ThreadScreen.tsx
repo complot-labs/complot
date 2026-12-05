@@ -37,6 +37,7 @@ import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
+import { useMediaActions } from '../thread/media/actions';
 import { UsageWarning } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
@@ -87,6 +88,8 @@ const NO_ITEMS: readonly Item[] = [];
 const NO_ATTACHMENTS: readonly Attachment[] = [];
 /** One U+FFFC stands for each chip in a draft's text. */
 const CHIP = String.fromCharCode(0xfffc);
+/** A file a card opens, in the side panel's file tab. */
+const showInPanel = (path: string): boolean => panel.open({ kind: 'file', path });
 
 const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
@@ -624,10 +627,12 @@ function Screen() {
     toast(s.filesPutBack(count));
   };
 
+  const media = useMediaActions(thread?.id ?? null, showInPanel);
   const timeline =
     thread === undefined
       ? null
       : {
+          ...media,
           onOpenLink: (url: string) => {
             if (!panel.open({ kind: 'browser', url })) window.open(url, '_blank', 'noopener');
           },

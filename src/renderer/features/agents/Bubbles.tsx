@@ -5,21 +5,19 @@
  */
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { FileEntry } from '../../../shared/files';
-import { isRunnablePath } from '../../../shared/files';
+import { mediaKindOf } from '../../../shared/media';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
 import { CopyButton } from '../../ui/CopyButton';
 import { Icon } from '../../ui/Icon';
-import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
-import { MiddleTruncate } from '../../ui/Row';
 import { Face } from '../motif/face/Face';
-import { ImageViewer, type TimelineRow, type TimelineRowInfo } from '../thread';
+import { FileCard as MediaFileCard, type TimelineRow, type TimelineRowInfo } from '../thread';
 import { AgentFace } from './AgentFace';
 import { fail, messageOf } from './actions';
 import { agentColor } from './colors';
-import { clock, dayLabel, sizeWords } from './format';
+import { clock, dayLabel } from './format';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace } from './model';
 import { useRoom } from './room-context';
@@ -332,21 +330,16 @@ function RoutineNotice({
   );
 }
 
-const PICTURE = /\.(?:png|jpe?g|gif|webp|bmp)$/i;
-
 interface Made {
   readonly entry: FileEntry;
-  readonly picture: string | null;
 }
 
 const samePlace = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
 
-/** One file the agent made or changed in its workspace: a picture inline, anything else as a card. */
+/** One file the agent made or changed in its workspace: the thread's file card. */
 function FileCard({ made }: { readonly made: Made }) {
   const s = useStrings(agentsStrings);
-  const language = useLanguage();
-  const [viewing, setViewing] = useState(false);
-  const { entry, picture } = made;
+  const { entry } = made;
   const open = (): void => {
     void host.call('files.openDefault', { path: entry.path }).catch((error: unknown) => {
       fail(new Error(s.fileNotOpened(messageOf(error))));
@@ -356,42 +349,14 @@ function FileCard({ made }: { readonly made: Made }) {
     void host.call('files.reveal', { path: entry.path }).catch(fail);
   };
   return (
-    <div className="ab-file" data-file={entry.name}>
-      {picture !== null ? (
-        <button type="button" className="ab-file-picture" onClick={() => setViewing(true)}>
-          <img src={picture} alt={entry.name} decoding="async" />
-        </button>
-      ) : (
-        <span className="ab-file-glyph">
-          <Icon name="file-text" />
-        </span>
-      )}
-      <span className="ab-file-text">
-        <MiddleTruncate text={entry.name} keep={10} />
-        <span className="ab-file-size">{sizeWords(entry.size, language)}</span>
-      </span>
-      <span className="ab-file-tools">
-        {!isRunnablePath(entry.path) && (
-          <IconButton
-            label={s.fileOpen}
-            icon="external-link"
-            size={24}
-            tooltipSide="top"
-            onClick={open}
-          />
-        )}
-        <IconButton
-          label={s.fileReveal}
-          icon="folder-open"
-          size={24}
-          tooltipSide="top"
-          onClick={reveal}
-        />
-      </span>
-      {viewing && picture !== null && (
-        <ImageViewer open={viewing} onOpenChange={setViewing} src={picture} name={entry.name} />
-      )}
-    </div>
+    <MediaFileCard
+      path={entry.path}
+      name={entry.name}
+      bytes={entry.size}
+      kind={mediaKindOf(entry.path)}
+      onOpen={open}
+      onReveal={reveal}
+    />
   );
 }
 
@@ -412,14 +377,7 @@ function TurnFiles({ turnId }: { readonly turnId: string }) {
           const found = await host.call('files.resolve', { base: workspace, path });
           if (found === null || found.entry.kind !== 'file') return null;
           if (!samePlace(found.entry.path).startsWith(root)) return null;
-          let picture: string | null = null;
-          if (PICTURE.test(found.entry.name)) {
-            picture = await host
-              .call('files.readImage', { path: found.entry.path })
-              .then((image) => image.dataUrl)
-              .catch(() => null);
-          }
-          return { entry: found.entry, picture };
+          return { entry: found.entry };
         } catch {
           // The workspace is not readable from here (yet): there is no card to draw.
           return null;

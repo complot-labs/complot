@@ -8,7 +8,7 @@
 import type { PlanStep } from '../../../../shared/sessions.ts';
 import type { DriverEvent } from '../../driver.ts';
 import { isRecord, type PlanEntry, type SessionUpdate, type ToolCallFields } from './protocol.ts';
-import { denyTool, type ToolHooks, type ToolState, toToolCall } from './tools.ts';
+import { denyTool, type ToolHooks, type ToolState, toolContentMedia, toToolCall } from './tools.ts';
 
 type Emit = (event: DriverEvent) => void;
 
@@ -91,7 +91,13 @@ export class TurnStream {
     const previous = this.tools.get(fields.toolCallId) ?? null;
     const next = toToolCall(fields, previous, this.hooks, this.now());
     this.tools.set(fields.toolCallId, next);
-    this.emit({ type: 'tool', id: fields.toolCallId, tool: next.call });
+    const media = toolContentMedia(fields.content, next.call.category);
+    this.emit({
+      type: 'tool',
+      id: fields.toolCallId,
+      tool: next.call,
+      ...(media.length > 0 ? { media } : {}),
+    });
     return next;
   }
 

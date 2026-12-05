@@ -6,6 +6,8 @@
  */
 
 import type { ToolCall, ToolCategory, ToolDetail } from '../../../../shared/sessions.ts';
+import type { DriverMedia } from '../../driver.ts';
+import { contentMedia } from '../../media/wire.ts';
 import { lineDiff } from './diff.ts';
 import { asString, isRecord, type ToolCallContent, type ToolCallFields } from './protocol.ts';
 
@@ -87,6 +89,16 @@ function pathOf(fields: ToolCallFields): string | null {
     'AbsolutePath',
   );
   return typeof value === 'string' ? value : null;
+}
+
+/** Pictures and links to files the agent attached to the call; a file linked by an edit was made. */
+export function toolContentMedia(
+  content: readonly ToolCallContent[] | null | undefined,
+  category: ToolCategory,
+): DriverMedia[] {
+  if (!content) return [];
+  const blocks = content.flatMap((entry) => (entry.type === 'content' ? [entry.content] : []));
+  return contentMedia(blocks, category === 'edit' ? 'made' : 'seen');
 }
 
 /** Text the agent attached to the call (its output), joined. */

@@ -28,6 +28,7 @@ export interface OsRequest {
    * `quiet`: whether Windows holds notifications back now (focus assist, full screen); answers `1` or `0`.
    * `pickFolder`: the system's folder dialog; answers the path, or `null` when cancelled.
    * `terminal`: opens a PowerShell window in the given folder (the person's own, to run a command they copied).
+   * `pickSave`: the system's save dialog for a copy of a file named as given; answers the path, or `null` when cancelled.
    */
   readonly op:
     | 'encrypt'
@@ -37,7 +38,8 @@ export interface OsRequest {
     | 'open'
     | 'quiet'
     | 'pickFolder'
-    | 'terminal';
+    | 'terminal'
+    | 'pickSave';
   readonly value: string;
 }
 

@@ -19,6 +19,8 @@ export interface OsBridge {
   pickFolder?(): Promise<string | null>;
   /** A PowerShell window of the person's own, in that folder. */
   terminal?(folder: string): Promise<void>;
+  /** The system's save dialog, suggesting this file name; `null` when the person cancels. */
+  pickSave?(name: string): Promise<string | null>;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -62,7 +64,7 @@ export function createBridge(port: ParentPortLike): OsBridge {
           pending.delete(id);
           reject(new Error('The main process did not answer in time'));
         },
-        op === 'pickFolder' ? DIALOG_TIMEOUT_MS : TIMEOUT_MS,
+        op === 'pickFolder' || op === 'pickSave' ? DIALOG_TIMEOUT_MS : TIMEOUT_MS,
       );
       pending.set(id, {
         resolve: (result) => {
@@ -90,6 +92,7 @@ export function createBridge(port: ParentPortLike): OsBridge {
     },
     quiet: async () => (await ask('quiet', '')) === '1',
     pickFolder: () => ask('pickFolder', ''),
+    pickSave: (name) => ask('pickSave', name),
     terminal: async (folder) => {
       await ask('terminal', folder);
     },

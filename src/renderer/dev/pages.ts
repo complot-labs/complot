@@ -20,6 +20,12 @@ import {
 } from './gallery/Gallery';
 import { ThreadConversation } from './thread/Conversation';
 import { ThreadEmpty } from './thread/EmptyPage';
+import {
+  ThreadMedia,
+  ThreadMediaOpened,
+  ThreadMediaRunning,
+  ThreadMediaViewer,
+} from './thread/MediaPage';
 import { ThreadNotices } from './thread/NoticesPage';
 import { ThreadRequests } from './thread/RequestsPage';
 import { ThreadStream } from './thread/StreamPage';
@@ -61,4 +67,8 @@ export const devPages = {
   'code/panel': { title: 'Code · Stand-in side panel', Component: PanelHostDev },
   dock: { title: 'Side panel (Code)', Component: DockDev },
   ship: { title: 'Ship', Component: ShipDevPage },
+  'thread/media': { title: 'Thread · Pictures and files', Component: ThreadMedia },
+  'thread/media/running': { title: 'Thread · Pictures arriving', Component: ThreadMediaRunning },
+  'thread/media/opened': { title: 'Thread · Steps opened', Component: ThreadMediaOpened },
+  'thread/media/viewer': { title: 'Thread · Viewer', Component: ThreadMediaViewer },
 } satisfies Record<string, DevPage>;

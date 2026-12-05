@@ -121,6 +121,7 @@ export function composeInstructions(input: InstructionInput): string {
   const context = [
     `- This conversation started on ${localTime(input.now, input.timeZone)} (${input.timeZone}).`,
     `- Your workspace folder is ${agent.workspace}. Keep your files there.`,
+    `- To show the person a picture or a file, put it in your answer as a markdown image or link with its full path.`,
   ];
   if (agent.folders.length > 0) {
     context.push(
