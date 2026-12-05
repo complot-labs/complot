@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { host } from '../../lib/host';
+import { registerDock } from '../dock';
 import { shell, useSectionVisible } from '../shell';
 import './code.css';
 import './commands';
@@ -17,6 +18,8 @@ shell.registerSection({ id: 'code', breadcrumb: CodeBreadcrumb, sidebarFoot: Cod
 export function CodeMain() {
   followHost();
   useCodeOpeners();
+  // The side panel's tabs (files, terminal, browser) belong to this section.
+  useEffect(registerDock, []);
   const visible = useSectionVisible('code');
 
   // Coming back to the window: unread marks and change counts are read again.
