@@ -128,7 +128,7 @@ function publish(ctx: HostContext<'sessions'>, event: SessionsEvent): void {
 }
 
 /** The in-process API other domains get from `ctx.service('sessions')`. */
-function serviceOf(engine: SessionEngine): SessionsService {
+export function serviceOf(engine: SessionEngine): SessionsService {
   return {
     providers: () => engine.providers(),
     refreshProviders: () => engine.refreshProviders(),
@@ -153,6 +153,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     subscribe: (listener, filter) => engine.subscribe(listener, filter),
     isReady: (providerId) => engine.isReady(providerId),
     note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
+    restartSession: (threadId) => engine.restartSession(threadId),
   };
 }
 

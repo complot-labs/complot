@@ -275,6 +275,11 @@ export type BrowserEngineContract = {
         result: void;
       };
       metrics: { params: undefined; result: readonly TabMemory[] };
+      /**
+       * Closes every tab of an agent's profile and erases what it stored
+       * (cookies and logins, site storage, cache). Refused for the person's profile.
+       */
+      clearProfile: { params: { readonly profile: ProfileId }; result: void };
       /** Navigation rules main enforces for a profile's pages. */
       rules: {
         params: {

@@ -602,6 +602,11 @@ export class SessionEngine {
     }
   }
 
+  /** Closes the tool's process now, or after the running turn; the next send resumes. */
+  restartSession(threadId: string): void {
+    this.#restartSession(threadId);
+  }
+
   /** Publishes provider and limit changes that come from outside the engine. */
   notify(event: SessionsEvent): void {
     this.#emit(event);

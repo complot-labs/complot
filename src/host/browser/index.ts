@@ -13,6 +13,7 @@ import type { SessionsEvent } from '../sessions/engine/service';
 import type { ApprovalHandler } from '../tools/types';
 import { BrowserCore } from './core';
 import { connectEngine } from './engine-link';
+import type { BrowserTabEvent } from './service';
 import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
 import { grantTestHook, liveTurnHook } from './test-hooks';
@@ -31,11 +32,52 @@ export default defineDomain('browser', {
   migrations: browserMigrations,
   setup(ctx) {
     const sites = new SiteRules(ctx.db);
+    const tabListeners = new Set<(event: BrowserTabEvent) => void>();
     const core = new BrowserCore({
       engine: connectEngine(),
       sites,
       log: ctx.log,
-      emit: (event, payload) => ctx.emit(event, payload),
+      emit: (event, payload) => {
+        ctx.emit(event, payload);
+        if (tabListeners.size === 0) return;
+        const change: BrowserTabEvent | null =
+          event === 'tabChanged'
+            ? {
+                tabId: (payload as BrowserTab).id,
+                profile: (payload as BrowserTab).profile,
+                tab: payload as BrowserTab,
+              }
+            : event === 'tabClosed'
+              ? { ...(payload as { tabId: string; profile: ProfileId }), tab: null }
+              : null;
+        if (change !== null) for (const listener of [...tabListeners]) listener(change);
+      },
+    });
+    ctx.provide('browser', {
+      get available() {
+        return core.available;
+      },
+      tabs: (profile) =>
+        core
+          .listSync()
+          .filter((tab) => tab.profile === profile)
+          .map((tab) => core.get(tab.id))
+          .filter((tab): tab is BrowserTab => tab !== null),
+      subscribe: (listener) => {
+        tabListeners.add(listener);
+        return () => tabListeners.delete(listener);
+      },
+      closeProfile: async (profile, options) => {
+        if (!core.available) return;
+        if (options.clear) {
+          await core.call('clearProfile', { profile });
+          return;
+        }
+        for (const tab of core.listSync()) {
+          if (tab.profile === profile)
+            await core.call('close', { tabId: tab.id }).catch(() => undefined);
+        }
+      },
     });
     const strings = () => browserStrings[ctx.settings.get('general.language')];
     const browserTools = new BrowserTools({ core, sites, log: ctx.log, strings });

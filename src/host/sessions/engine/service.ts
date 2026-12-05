@@ -130,4 +130,10 @@ export interface SessionsService {
    * instead. Returns the item id.
    */
   note(threadId: string, notice: Notice, replace?: string | null): string;
+  /**
+   * Closes the thread's tool process now, or after its running turn; the next
+   * message resumes the conversation in a new process, with fresh parts from
+   * the contributors (an agent's changed instructions or tools).
+   */
+  restartSession(threadId: string): void;
 }
