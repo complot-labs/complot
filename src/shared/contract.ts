@@ -22,6 +22,7 @@ export type Contract = {
   updates: import('./updates').UpdatesDomain;
   onboarding: import('./onboarding').OnboardingDomain;
   code: import('./code').CodeDomain;
+  media: import('./media').MediaDomain;
 };
 
 export type DomainName = keyof Contract;

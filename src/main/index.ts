@@ -10,6 +10,7 @@ import { startBrowser } from './browser';
 import { HostSupervisor } from './host-supervisor';
 import { registerIpc } from './ipc';
 import { MainWindow } from './main-window';
+import { serveMedia } from './media';
 import { startMainNotify } from './notify';
 import { APP_ID, configurePaths, resolveDataDir } from './paths';
 import { createQuitFlow } from './quit';
@@ -74,6 +75,7 @@ async function start(): Promise<void> {
     allowTestHooks: !app.isPackaged,
   });
   supervisor.start();
+  serveMedia({ client: supervisor.client, log: log.child('media'), origins: allowedOrigins });
   const settings = new SettingsMirror(supervisor.client, log.child('settings'));
   const strings = () => mainStrings[settings.get('general.language')];
 

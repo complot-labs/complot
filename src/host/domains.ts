@@ -28,4 +28,5 @@ export const hostDomains: {
   updates: () => import('./updates'),
   onboarding: () => import('./onboarding'),
   code: () => import('./code'),
+  media: () => import('./media'),
 };
