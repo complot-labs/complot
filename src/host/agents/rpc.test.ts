@@ -144,5 +144,6 @@ describe('agents domain over RPC', () => {
     ).rejects.toMatchObject({ code: 'agents.paused', message: 'Planner is paused.' });
     await client.call('agents.remove', { id: agent.id, workspace: 'keep', clearBrowser: false });
     expect((await client.call('agents.list')).map((a) => a.id)).toEqual([copy.id]);
-  });
+    // A whole host boots, runs turns and stops here: 2–9 s on a loaded machine.
+  }, 30_000);
 });
