@@ -206,15 +206,17 @@ async function launch(options: {
   env.COMPLOT_TEST_SETTINGS = JSON.stringify({ 'onboarding.done': true, ...options.settings });
   Object.assign(env, options.env);
   for (let attempt = 1; ; attempt++) {
-    const running = await _electron.launch({ args: [ROOT], cwd: ROOT, env, timeout: 60_000 });
+    let running: ElectronApplication | undefined;
     try {
+      // On a busy machine the start itself can run out of time: that is tried again too.
+      running = await _electron.launch({ args: [ROOT], cwd: ROOT, env, timeout: 90_000 });
       const window = await running.firstWindow({ timeout: 45_000 });
       await window.waitForSelector('html[data-host="connected"][data-window="visible"]', {
         timeout: 45_000,
       });
       return { app: running, page: window };
     } catch (error) {
-      await running.close().catch(() => undefined);
+      await running?.close().catch(() => undefined);
       if (attempt === 3) throw error;
       say(`launch ${attempt} did not come up; closed it, trying again`);
     }
@@ -988,8 +990,9 @@ async function perf(): Promise<void> {
 
 /**
  * The same pieces inside the real thread screen of the Code section: the git
- * action in its header and, through the stand-in side panel (the panel's own
- * tab system is not part of this build), the Changes and Pull request tabs.
+ * action in its header, and the Changes and Pull request tabs inside the real
+ * side panel. The app does not register that panel at its start yet, so the
+ * run registers it the way its own development page does.
  */
 async function real(): Promise<void> {
   const { root } = seed('checkout');
@@ -1024,8 +1027,8 @@ async function real(): Promise<void> {
     await allow.click();
     await page.getByText('The command ran.').waitFor({ timeout: 40_000 });
     await actionIs('commitPushOpen');
-    // No side panel in this build: the counts are there, and they are not a button.
-    await page.waitForSelector(`span${ship('chip')}`);
+    // The counts are there; they are a button only where a side panel is registered.
+    await page.waitForSelector(ship('chip'));
     say(`      worktree: ${git(worktree, 'status', '--porcelain').trim().split('\n').join(' | ')}`);
     await shot('70-real-thread-next-step');
   });
@@ -1033,9 +1036,13 @@ async function real(): Promise<void> {
   await step(
     'with a side panel: the changes of the turn, and a note into the composer',
     async () => {
-      await page.evaluate("window.location.hash = '#/dev/ship/panel'");
-      await page.waitForSelector(ship('standin-state'));
-      await page.evaluate("window.location.hash = '#/'");
+      if ((await page.locator(`button${ship('chip')}`).count()) === 0) {
+        // The app does not register the side panel at its start yet: its own development
+        // page does, for this window.
+        await page.evaluate("window.location.hash = '#/dev/dock'");
+        await page.getByPlaceholder('A project folder').waitFor({ timeout: 20_000 });
+        await page.evaluate("window.location.hash = '#/'");
+      }
       await page.waitForSelector(`button${ship('chip')}`, { timeout: 20_000 });
       await page.click(ship('chip'));
       await page.waitForSelector(`${ship('changes')} .ship-line`, { timeout: 20_000 });
@@ -1068,7 +1075,9 @@ async function real(): Promise<void> {
     const pulls = fake.pulls('acme', 'checkout');
     if (pulls.length !== before + 1) throw new Error('no pull request reached the fake server');
     say(`      pull request #${pulls.at(-1)?.number} from ${pulls.at(-1)?.head.ref}`);
-    await page.getByRole('tab', { name: 'Pull request' }).click();
+    // The header's own menu opens the pull request in the side panel.
+    await page.getByRole('button', { name: 'More git actions' }).click();
+    await page.getByRole('menuitem', { name: 'View pull request' }).click();
     await page.waitForSelector(`${ship('pull-request')}[data-state="open"]`, { timeout: 30_000 });
     await shot('73-real-thread-pull-request');
   });
@@ -1112,18 +1121,42 @@ try {
   say(`FAILED at "${current}": ${error instanceof Error ? error.message : String(error)}`);
   await page.screenshot({ path: join(outDir, 'FAILED.png') }).catch(() => undefined);
 } finally {
+  // Quitting asks first while something is still working; a scripted run answers yes.
+  await app
+    .evaluate(({ dialog }) => {
+      dialog.showMessageBox = (async () => ({
+        response: 0,
+        checkboxChecked: false,
+      })) as typeof dialog.showMessageBox;
+    })
+    .catch(() => undefined);
   // The instance this run started is never left behind, whatever state the app is in.
   const child = app.process();
   await Promise.race([
     app.close().catch(() => undefined),
     new Promise((resolveSoon) => setTimeout(resolveSoon, 20_000)),
   ]);
-  if (child.exitCode === null) child.kill();
+  if (child.exitCode === null && child.pid !== undefined) {
+    try {
+      // By the PID this run started, with the processes under it.
+      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+    } catch {
+      // It was already gone.
+    }
+  }
   await fake.close();
   if (values.keep) say(`kept ${box.dir} and ${dataDir}`);
   else {
-    box.cleanup();
-    removeDir(dataDir);
+    for (const remove of [() => box.cleanup(), () => removeDir(dataDir)]) {
+      try {
+        remove();
+      } catch (error) {
+        say(`left behind: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
   }
 }
 if (failed) process.exitCode = 1;

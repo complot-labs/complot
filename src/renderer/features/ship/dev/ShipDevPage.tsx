@@ -21,7 +21,6 @@ import {
 import { PanelToggle, SidePanelFrame } from '../../shell';
 import { registerShip } from '../index';
 import { onThreadPullRequests } from '../store';
-import { StandInPanel } from './PanelStandIn';
 
 /**
  * `#/dev/ship`: the shipping lane on its own. It stands in for the thread
@@ -56,6 +55,11 @@ declare global {
   }
 }
 
+/** Says "this window has a side panel" while the page draws its own; never mounted by the app. */
+function OwnPanel() {
+  return null;
+}
+
 export function ShipDevPage() {
   const [folder, setFolder] = useState(() => localStorage.getItem(FOLDER_KEY) ?? '');
   const [context, setContext] = useState<ThreadContext | null>(null);
@@ -76,7 +80,7 @@ export function ShipDevPage() {
     // Stays registered when the page is left, as the app has it from its start.
     registerShip();
     // The page is its own thread screen: it has a side panel and records its turns itself.
-    const offHost = getPanelHost() === null ? registerPanelHost(StandInPanel) : null;
+    const offHost = getPanelHost() === null ? registerPanelHost(OwnPanel) : null;
     const appTurns = turnSnapshots();
     const offTurns = registerTurnSnapshots({
       list: async () => [...turns.current],

@@ -5,7 +5,6 @@ import { DockDev } from '../features/dock/dev/DockDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
 import { ServicesPage } from '../features/notify/dev/ServicesPage';
 import { SettingsDev } from '../features/settings/dev/SettingsDev';
-import { ShipPanelDev } from '../features/ship/dev/PanelStandIn';
 import { ShipDevPage } from '../features/ship/dev/ShipDevPage';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
 import { ComposerPage } from './composer/ComposerPage';
@@ -62,5 +61,4 @@ export const devPages = {
   'code/panel': { title: 'Code · Stand-in side panel', Component: PanelHostDev },
   dock: { title: 'Side panel (Code)', Component: DockDev },
   ship: { title: 'Ship', Component: ShipDevPage },
-  'ship/panel': { title: 'Ship · Stand-in side panel', Component: ShipPanelDev },
 } satisfies Record<string, DevPage>;
