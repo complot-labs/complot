@@ -30,6 +30,9 @@ export const terminalTabStrings = defineStrings({
     killTitle: 'Stop this terminal?',
     stopScriptTitle: (name: string) => `Stop ${name}?`,
     stillRunning: (command: string) => `“${command}” is still running and will be stopped.`,
+    runningIn: (terminal: string) =>
+      `A command is still running in “${terminal}” and will be stopped.`,
+    commandsRunning: 'Two commands are still running and will be stopped.',
     bothRunning: (first: string, second: string) =>
       `“${first}” and “${second}” are still running and will be stopped.`,
     exited: 'Exited',
@@ -75,6 +78,9 @@ export const terminalTabStrings = defineStrings({
     killTitle: '¿Detener esta terminal?',
     stopScriptTitle: (name: string) => `¿Detener ${name}?`,
     stillRunning: (command: string) => `«${command}» sigue en ejecución y se detendrá.`,
+    runningIn: (terminal: string) =>
+      `Un comando sigue en ejecución en «${terminal}» y se detendrá.`,
+    commandsRunning: 'Dos comandos siguen en ejecución y se detendrán.',
     bothRunning: (first: string, second: string) =>
       `«${first}» y «${second}» siguen en ejecución y se detendrán.`,
     exited: 'Terminó',
@@ -95,12 +101,23 @@ export const terminalTabStrings = defineStrings({
   },
 });
 
-/** What closing would stop, in words: one command, or the two of a split tab. */
+/**
+ * What closing would stop, in words: one command, or the two of a split tab.
+ * `named` is false when a label is only the terminal's name (the shell could
+ * not tell what runs): the words then say that a command runs, not which.
+ */
 export function lostWords(
-  s: { stillRunning(command: string): string; bothRunning(first: string, second: string): string },
+  s: {
+    stillRunning(command: string): string;
+    bothRunning(first: string, second: string): string;
+    runningIn(terminal: string): string;
+    readonly commandsRunning: string;
+  },
   labels: readonly string[],
+  named = true,
 ): string {
   const [first, second] = labels;
   if (first === undefined) return '';
-  return second === undefined ? s.stillRunning(first) : s.bothRunning(first, second);
+  if (second === undefined) return named ? s.stillRunning(first) : s.runningIn(first);
+  return named ? s.bothRunning(first, second) : s.commandsRunning;
 }

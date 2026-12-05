@@ -202,9 +202,19 @@ export function commandLabel(info: TerminalInfo): string {
   return text.length > MAX_LABEL ? `${text.slice(0, MAX_LABEL - 1)}…` : text;
 }
 
+/**
+ * Whether the label is what runs (the command line, or the script's name).
+ * When the shell could not tell, the label is only the terminal's own name.
+ */
+export function commandNamed(info: TerminalInfo): boolean {
+  return (info.command?.text ?? info.task ?? null) !== null;
+}
+
 export interface RunningCommand {
   readonly sessionId: string;
   readonly label: string;
+  /** False when the label names the terminal, not the command. */
+  readonly named: boolean;
 }
 
 /**
@@ -218,7 +228,7 @@ export function runningCommands(
   const running: RunningCommand[] = [];
   for (const info of infos) {
     if (info !== undefined && isBusy(info)) {
-      running.push({ sessionId: info.id, label: commandLabel(info) });
+      running.push({ sessionId: info.id, label: commandLabel(info), named: commandNamed(info) });
     }
   }
   return running;

@@ -189,7 +189,14 @@ describe('closing a terminal', () => {
     const idle = session('s1', { lastCommand: finished(0) });
     const dev = session('s2', { command: running('npm run dev') });
     expect(runningCommands([idle])).toEqual([]);
-    expect(runningCommands([idle, dev])).toEqual([{ sessionId: 's2', label: 'npm run dev' }]);
+    expect(runningCommands([idle, dev])).toEqual([
+      { sessionId: 's2', label: 'npm run dev', named: true },
+    ]);
+    // The shell could not tell what runs: the label is the terminal's name, and the words say so.
+    const unknown = session('s4', { title: 'PowerShell', command: { text: null, startedAt: 1 } });
+    expect(runningCommands([unknown])).toEqual([
+      { sessionId: 's4', label: 'PowerShell', named: false },
+    ]);
     // A session the host does not know holds nothing; an exited shell runs nothing.
     expect(runningCommands([undefined])).toEqual([]);
     expect(
@@ -205,6 +212,12 @@ describe('closing a terminal', () => {
     );
     expect(lostWords(terminalTabStrings.es, ['npm run dev'])).toContain('«npm run dev»');
     expect(lostWords(s, [])).toBe('');
+    expect(lostWords(s, ['PowerShell'], false)).toBe(
+      'A command is still running in “PowerShell” and will be stopped.',
+    );
+    expect(lostWords(s, ['PowerShell', 'npm run dev'], false)).toBe(
+      'Two commands are still running and will be stopped.',
+    );
   });
 
   it('counts a script from the moment it is started until it finishes', () => {

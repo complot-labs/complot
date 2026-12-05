@@ -74,6 +74,7 @@ async function beforeClose(tab: DockTab): Promise<boolean> {
     body: lostWords(
       s,
       running.map((command) => command.label),
+      running.every((command) => command.named),
     ),
     confirmLabel: s.close,
     danger: true,

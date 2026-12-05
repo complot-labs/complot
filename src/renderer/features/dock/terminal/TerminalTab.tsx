@@ -33,6 +33,7 @@ import { getLayout, type Intent } from '../store';
 import { dockStrings } from '../strings';
 import {
   commandLabel,
+  commandNamed,
   failed,
   fenced,
   focusedSession,
@@ -69,7 +70,7 @@ import {
   useDismissedAddresses,
   useSessions,
 } from './sessions';
-import { terminalTabStrings } from './strings';
+import { lostWords, terminalTabStrings } from './strings';
 import './terminal-tab.css';
 
 /**
@@ -391,7 +392,7 @@ function TerminalBody({ tab, context, remember, cwd }: DockTabProps & { readonly
     if (isBusy(info)) {
       const sure = await confirm({
         title,
-        body: s.stillRunning(commandLabel(info)),
+        body: lostWords(s, [commandLabel(info)], commandNamed(info)),
         confirmLabel: s.stop,
         danger: true,
       });
@@ -408,7 +409,7 @@ function TerminalBody({ tab, context, remember, cwd }: DockTabProps & { readonly
     if (info !== undefined && isBusy(info)) {
       const sure = await confirm({
         title: s.closePaneTitle,
-        body: s.stillRunning(commandLabel(info)),
+        body: lostWords(s, [commandLabel(info)], commandNamed(info)),
         confirmLabel: s.close,
         danger: true,
       });
