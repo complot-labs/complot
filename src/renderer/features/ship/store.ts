@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { GitStatus, ShipOptions, ShipPhase, ShipPlan, ShipResult } from '../../../shared/git';
 import type { PullRequestLink, PullRequestSummary } from '../../../shared/hosting';
 import { host } from '../../lib/host';
+import { activeThread } from '../code/workbench';
 import { phasesOf, type RunnableAction } from './labels';
 
 /**
@@ -187,6 +188,24 @@ function sameRepo(plan: ShipPlan | null, pullRequest: PullRequestSummary): boole
   );
 }
 
+// The Code section keeps each thread's uncommitted count for its sidebar and reads it when a
+// turn ends. A tree that changes otherwise (a commit, a discard, an undo) is said to it,
+// once the changes have settled.
+const RECOUNT_AFTER_MS = 300;
+let recount: ReturnType<typeof setTimeout> | null = null;
+
+function recountSoon(folder: string): void {
+  const thread = activeThread.get();
+  if (thread === null || thread.cwd === null) return;
+  if (folderKey(thread.cwd) !== folderKey(folder)) return;
+  const threadId = thread.threadId;
+  if (recount !== null) clearTimeout(recount);
+  recount = setTimeout(() => {
+    recount = null;
+    void host.call('code.recountChanges', { threadId }).catch(() => undefined);
+  }, RECOUNT_AFTER_MS);
+}
+
 function ensureEvents(): void {
   if (listening) return;
   listening = true;
@@ -199,6 +218,7 @@ function ensureEvents(): void {
         (state.plan?.facts.root != null && folderKey(state.plan.facts.root) === root);
       if (!mine) continue;
       patch(state.folder, { status: { ...status, folder: state.folder } });
+      recountSoon(state.folder);
       if (state.run === null) refreshSoon(state.folder);
     }
   });

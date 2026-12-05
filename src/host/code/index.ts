@@ -118,6 +118,7 @@ export default defineDomain('code', {
       suggestions: (params) =>
         service.suggestions(idSegment(record(params).projectId, 'projectId')),
       refreshChanges: () => service.refreshChanges(),
+      recountChanges: (params) => service.recountChanges(threadId(params)),
     };
   },
 });
