@@ -34,8 +34,13 @@
       color: var(--text);
       transition-duration: var(--dur-0);
     }
-    &:is(button, a, [role="option"]):active {
+    &:is(button, a, [role="option"], [data-interactive]):active {
       background: var(--fill-2);
+    }
+    /* The whole row shows the ring of the button inside it. */
+    &:has(> .ui-row-hit:focus-visible) {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
     }
     &:is([aria-selected="true"], [aria-current], [data-selected]):active {
       background: var(--fill-3);
@@ -64,6 +69,18 @@
       opacity: 0;
     }
   }
+  .ui-row-hit {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    height: 100%;
+    color: inherit;
+    text-align: start;
+    cursor: default;
+    outline: none;
+  }
   .ui-row-lead {
     display: inline-grid;
     flex: none;
@@ -73,7 +90,7 @@
     color: var(--text-3);
     [aria-selected="true"] > &,
     [aria-current] > &,
-    [data-selected] > & {
+    [data-selected] > .ui-row-hit > & {
       color: var(--text);
     }
   }
@@ -276,13 +293,14 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     white-space: nowrap;
+    text-decoration: none;
     user-select: none;
     cursor: default;
     transition:
       background-color var(--dur-2) var(--ease-out),
       color var(--dur-2) var(--ease-out);
 
-    &:is([data-active], [aria-selected="true"]) {
+    &:is([data-active], [aria-selected="true"], [aria-current="page"]) {
       background: var(--fill-2);
       color: var(--text);
       transition-duration: var(--dur-0);
@@ -293,7 +311,7 @@
     }
   }
   @media (hover: hover) and (pointer: fine) {
-    .ui-tab:not([data-active], [aria-selected="true"]):hover {
+    .ui-tab:not([data-active], [aria-selected="true"], [aria-current="page"]):hover {
       background: var(--fill-1);
       color: var(--text);
       transition-duration: var(--dur-0);
@@ -504,6 +522,7 @@
     height: var(--space-4);
   }
   .ui-meter-track {
+    display: block;
     width: 100%;
     height: 100%;
     overflow: hidden;
@@ -511,6 +530,7 @@
     background: var(--fill-3);
   }
   .ui-meter-fill {
+    display: block;
     height: 100%;
     border-radius: var(--r-full);
     background: var(--text);
@@ -601,6 +621,9 @@
     height: var(--mark-slot, var(--icon));
     & > svg {
       display: block;
+    }
+    &[data-brand][data-mark="claude"] {
+      color: var(--mark-claude);
     }
   }
 

@@ -210,7 +210,19 @@
   text-box: trim-both cap alphabetic;
 }
 
-/* Surfaces of radius 12 and up, and avatars, use a smoothed corner. */
+/* Surfaces of radius 12 and up, and avatars, use a smoothed corner: the radius and the shape go together. */
+@utility smooth-xl {
+  border-radius: var(--r-xl-smooth);
+  corner-shape: squircle;
+}
+@utility smooth-2xl {
+  border-radius: var(--r-2xl-smooth);
+  corner-shape: squircle;
+}
+@utility smooth-3xl {
+  border-radius: var(--r-3xl-smooth);
+  corner-shape: squircle;
+}
 @utility squircle {
   corner-shape: squircle;
 }

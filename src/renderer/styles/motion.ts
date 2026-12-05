@@ -11,6 +11,8 @@ export const MOTION = {
   submenuDelay: 100,
   /** A toast stays this long; errors stay until dismissed. */
   toastLife: 4000,
+  /** --dur-toast-exit: a toast is removed after its fade. */
+  toastExit: 200,
   /** The copy glyph stays a check this long. */
   copyConfirm: 1500,
   /** A skeleton appears only after this long… */

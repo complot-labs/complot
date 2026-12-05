@@ -28,6 +28,8 @@ export const uiStrings = defineStrings({
     timeHours: (n: number) => `${n}h`,
     timeDays: (n: number) => `${n}d`,
     timeWeeks: (n: number) => `${n}w`,
+    timeMonths: (n: number) => `${n}mo`,
+    timeYears: (n: number) => `${n}y`,
   },
   es: {
     cancel: 'Cancelar',
@@ -55,5 +57,7 @@ export const uiStrings = defineStrings({
     timeHours: (n: number) => `${n} h`,
     timeDays: (n: number) => `${n} d`,
     timeWeeks: (n: number) => `${n} sem`,
+    timeMonths: (n: number) => `${n} mes`,
+    timeYears: (n: number) => `${n} a`,
   },
 });

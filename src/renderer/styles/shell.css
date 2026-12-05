@@ -1,1 +1,258 @@
 /* The window shell: title bar, sidebar frame, content card, side panel (docs/design.md §4). */
+
+@layer components {
+  .shell {
+    --sidebar-live: var(--sidebar-w);
+    --card-left: var(--card-gap);
+    --dir: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+
+    /* Docked: the card starts where the sidebar ends. */
+    &[data-docked] {
+      --card-left: var(--sidebar-live);
+    }
+  }
+
+  /* ── Title bar: 40 px, a drag region except for its controls ──────────── */
+  .shell-titlebar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--titlebar-h);
+    /* The toggle's glyph sits over the icons of the sidebar's rows. */
+    padding-inline-start: calc(var(--space-8) + var(--space-2));
+  }
+  .shell-crumbs {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    padding-inline: var(--space-8);
+  }
+  .shell-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    padding-inline-end: var(--space-8);
+  }
+  .shell-status {
+    padding-inline: var(--space-8);
+    color: var(--warn);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+  }
+
+  /* ── Body: the sidebar on the window layer, the card beside it ────────── */
+  .shell-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .shell-section {
+    display: contents;
+  }
+
+  /* The card is painted once, here; the sections' main areas are content on top of it. */
+  .shell-card,
+  .shell-main {
+    position: absolute;
+    inset: 0 var(--card-gap) var(--card-gap) var(--card-left);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+  }
+  .shell-card {
+    border: var(--hair) solid var(--line);
+    background: var(--bg-surface);
+  }
+  .shell-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    /* Inside the hairline, so content never paints over it. */
+    margin: var(--hair);
+    overflow: hidden;
+    container: card / inline-size;
+  }
+
+  .shell-sidebar {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    width: var(--sidebar-live);
+    min-height: 0;
+  }
+  .shell-sidebar-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .shell-sidebar-foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-8);
+  }
+  .shell-sidebar-slot {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+  }
+  .shell-sidebar-grip {
+    position: absolute;
+    inset-block: 0 var(--card-gap);
+    left: var(--sidebar-live);
+  }
+
+  /* ── Section switch: sidebar content slides 24 px and crossfades; the main area only crossfades ── */
+  .shell-section[data-phase] > :is(.shell-sidebar, .shell-main) {
+    pointer-events: none;
+  }
+  .shell-section[data-phase="in"] > .shell-sidebar > .shell-sidebar-content {
+    animation: shell-side-in var(--dur-swap) var(--ease-out) both;
+  }
+  .shell-section[data-phase="out"] > .shell-sidebar > .shell-sidebar-content {
+    animation: shell-side-out var(--dur-swap) var(--ease-out) both;
+  }
+  /* The foot is the same in both sections: the one that leaves hides it, so it does not double. */
+  .shell-section[data-phase="out"] > .shell-sidebar > .shell-sidebar-foot {
+    visibility: hidden;
+  }
+  .shell-section[data-phase="in"] > .shell-main {
+    animation: shell-fade-in var(--dur-swap-main) var(--ease-out) both;
+  }
+  .shell-section[data-phase="out"] > .shell-main {
+    animation: shell-fade-out var(--dur-swap-main) var(--ease-out) both;
+  }
+  @keyframes shell-side-in {
+    from {
+      opacity: 0;
+      translate: calc(var(--space-24) * var(--dir) * var(--move)) 0;
+    }
+  }
+  @keyframes shell-side-out {
+    to {
+      opacity: 0;
+      translate: calc(var(--space-24) * var(--dir) * var(--move) * -1) 0;
+    }
+  }
+  @keyframes shell-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes shell-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  /* ── Under 720 px: the sidebar is a sheet over the card ───────────────── */
+  .shell[data-narrow] .shell-sidebar {
+    z-index: var(--z-sheet);
+    inset-block: 0 var(--card-gap);
+    left: var(--card-gap);
+    width: min(var(--sidebar-live), 100% - var(--space-48));
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-dialog);
+  }
+  .shell-scrim {
+    position: absolute;
+    z-index: calc(var(--z-sheet) - 1);
+    inset: 0 var(--card-gap) var(--card-gap) var(--card-gap);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    background: var(--scrim);
+    opacity: 0;
+    cursor: default;
+    transition: opacity var(--dur-slide) var(--ease-out);
+    &[data-open] {
+      opacity: 1;
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
+
+  /* ── Side panel: inside the card, one hairline from the content ───────── */
+  .shell-split {
+    --panel-live: 44%;
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .shell-split-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    container: column / inline-size;
+  }
+  .shell-split[data-docked] > .shell-split-main {
+    margin-inline-end: var(--panel-live);
+  }
+  .shell-panel {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    width: var(--panel-live);
+    min-height: 0;
+    border-left: var(--hair) solid var(--line);
+    /* It travels over the content, so it paints the surface it belongs to. */
+    background: var(--bg-surface);
+    container: panel / inline-size;
+  }
+  .shell-split[data-sheet] > .shell-panel {
+    z-index: var(--z-sheet);
+    border-left: 0;
+    box-shadow: var(--shadow-dialog);
+  }
+  .shell-split > .shell-scrim {
+    inset: 0;
+    border-radius: 0;
+  }
+  .shell-panel-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    height: var(--h-header);
+    padding-inline: var(--space-8);
+  }
+  .shell-panel-tabs {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+  }
+  .shell-panel-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .shell-panel-grip {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+  }
+}

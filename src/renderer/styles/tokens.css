@@ -18,8 +18,24 @@
 
 :root {
   /* ── Type ──────────────────────────────────────────────────────────── */
-  --font-ui: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-stack-default:
+    "Geist Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-stack-inter: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-stack-system: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-ui: var(--font-stack-default);
   --font-mono: "Geist Mono Variable", "Cascadia Mono", Consolas, monospace;
+
+  /* Accent presets (Appearance → Accent). The first, mono, is the ink itself. */
+  --accent-blue: #4c8dff;
+  --accent-violet: #8f7cf7;
+  --accent-green: #3fcf8e;
+  --accent-amber: #f2a52b;
+  --accent-coral: #f26d4f;
+  --accent-rose: #ee5d8f;
+  --accent-teal: #2fc4bd;
+
+  /* A provider mark in its maker's own color, where the provider is the subject. The others are monochrome brands. */
+  --mark-claude: #d97757;
 
   /* Appearance → Text size scales the root; type tokens are in rem (16px = 1rem at 100 %). */
   --text-scale: 1;
@@ -70,6 +86,16 @@
   --r-2xl: 16px;
   --r-3xl: 20px;
   --r-full: 9999px;
+  /*
+   * Smoothed corners. A squircle hugs its corner more than an arc of the same
+   * radius, so it reads smaller; surfaces that use one take the radius times
+   * this factor and then look the size the scale says, with softer shoulders.
+   * Engines without corner-shape keep the plain radius (see the @supports below).
+   */
+  --smooth-k: 1;
+  --r-xl-smooth: calc(var(--r-xl) * var(--smooth-k));
+  --r-2xl-smooth: calc(var(--r-2xl) * var(--smooth-k));
+  --r-3xl-smooth: calc(var(--r-3xl) * var(--smooth-k));
   --hair: 1px;
 
   /* ── Sizes ─────────────────────────────────────────────────────────── */
@@ -200,6 +226,7 @@
   --dur-slide: var(--dur-3); /* sidebar, panels, thumbs: things that travel */
   --dur-shift: var(--dur-2); /* small parts that move: a switch thumb, a chevron */
   --dur-swap: 180ms; /* section switch: sidebar content */
+  --dur-swap-main: 120ms; /* section switch: the main area crossfades */
   --dur-toast: var(--dur-4);
   --dur-toast-exit: var(--dur-3);
   --dur-key-exit: 80ms; /* a keyboard-opened surface closing */
@@ -215,6 +242,12 @@
 }
 
 /* A hairline is one device pixel. */
+@supports (corner-shape: squircle) {
+  :root {
+    --smooth-k: 1.6;
+  }
+}
+
 @media (resolution >= 2dppx) {
   :root {
     --hair: 0.5px;
@@ -355,25 +388,25 @@
 /* ── Accent presets ───────────────────────────────────────────────────── */
 
 :root[data-accent="blue"] {
-  --seed-accent: #4c8dff;
+  --seed-accent: var(--accent-blue);
 }
 :root[data-accent="violet"] {
-  --seed-accent: #8f7cf7;
+  --seed-accent: var(--accent-violet);
 }
 :root[data-accent="green"] {
-  --seed-accent: #3fcf8e;
+  --seed-accent: var(--accent-green);
 }
 :root[data-accent="amber"] {
-  --seed-accent: #f2a52b;
+  --seed-accent: var(--accent-amber);
 }
 :root[data-accent="coral"] {
-  --seed-accent: #f26d4f;
+  --seed-accent: var(--accent-coral);
 }
 :root[data-accent="rose"] {
-  --seed-accent: #ee5d8f;
+  --seed-accent: var(--accent-rose);
 }
 :root[data-accent="teal"] {
-  --seed-accent: #2fc4bd;
+  --seed-accent: var(--accent-teal);
 }
 /* A chromatic accent: every preset is light enough to carry black; the runtime computes it for a custom color. */
 :root[data-accent]:not([data-accent="mono"]) {
@@ -392,10 +425,10 @@
 }
 
 :root[data-font="inter"] {
-  --font-ui: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-ui: var(--font-stack-inter);
 }
 :root[data-font="system"] {
-  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-ui: var(--font-stack-system);
   --font-mono: "Cascadia Mono", Consolas, monospace;
 }
 
@@ -428,6 +461,7 @@
   --dur-slide: 0ms;
   --dur-shift: 0ms;
   --dur-swap: 0ms;
+  --dur-swap-main: 0ms;
   --dur-dialog: 0ms;
   --dur-dialog-exit: var(--dur-key-exit);
 }
@@ -437,7 +471,6 @@
   --move: 0;
   --dur-slide: 0ms;
   --dur-shift: 0ms;
-  --dur-swap: 0ms;
   --loop-state: paused;
 }
 
