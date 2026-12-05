@@ -1,7 +1,10 @@
 import { appearanceSection } from '../features/appearance/settings-section';
 import { composerSection } from '../features/composer/settings-section';
 import { generalSection } from '../features/general/settings-section';
+import { notifySection, notifySoundsSection } from '../features/notify/settings-section';
 import type { SettingsSection } from '../features/settings/section';
+import { aboutServicesSection } from '../features/updates/settings-section';
+import { usageSection } from '../features/usage/settings-section';
 import {
   voiceEngineSection,
   voiceMicrophoneSection,
@@ -21,4 +24,8 @@ export const settingsSections = {
   voiceMicrophone: voiceMicrophoneSection,
   voiceModels: voiceModelsSection,
   voiceEngine: voiceEngineSection,
+  notifications: notifySection,
+  notificationSounds: notifySoundsSection,
+  usage: usageSection,
+  aboutServices: aboutServicesSection,
 } satisfies Record<string, SettingsSection>;
