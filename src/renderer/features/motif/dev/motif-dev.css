@@ -1,0 +1,50 @@
+/*
+ * Development page only. Nothing here ships in the release package.
+ * It also defines, for this page alone, the tokens of docs/design.md §2 that
+ * the token files of this tree do not hold yet.
+ */
+@layer components {
+  .motif-dev {
+    --type-hero: 22px;
+    --type-hero-line: 28px;
+    --type-prose: 14px;
+    --type-prose-line: 22px;
+    --r-3xl: 20px;
+    --shadow-composer: 0 8px 24px -12px rgb(0 0 0 / 0.35);
+    --line-strong: color-mix(in srgb, var(--seed-ink) 14%, transparent);
+    /* The taskbar the icons are judged against, in both system themes. */
+    --dev-taskbar-dark: #1c1c1c;
+    --dev-taskbar-light: #eef0f3;
+    container-type: inline-size;
+  }
+
+  .motif-dev-pixels {
+    display: block;
+    image-rendering: pixelated;
+  }
+
+  .motif-dev-taskbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-md);
+  }
+  .motif-dev-taskbar[data-tone="dark"] {
+    background: var(--dev-taskbar-dark);
+  }
+  .motif-dev-taskbar[data-tone="light"] {
+    background: var(--dev-taskbar-light);
+  }
+
+  .motif-dev-swatch {
+    width: var(--space-16);
+    height: var(--space-16);
+    border-radius: var(--r-full);
+    border: var(--hair) solid var(--line);
+  }
+  .motif-dev-swatch[aria-pressed="true"] {
+    outline: var(--space-2) solid var(--text);
+    outline-offset: var(--space-2);
+  }
+}

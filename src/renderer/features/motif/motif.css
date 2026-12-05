@@ -1,0 +1,10 @@
+/*
+ * The dot-matrix family: the mark, the working indicator, the shimmer, the
+ * agent faces and the empty-thread backdrop. Values come from tokens only.
+ */
+@layer components {
+  .motif-mark {
+    display: block;
+    flex: none;
+  }
+}

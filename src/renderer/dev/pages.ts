@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { MotifPage } from '../features/motif/dev/MotifPage';
 import { Gallery } from './Gallery';
 
 export interface DevPage {
@@ -13,4 +14,5 @@ export interface DevPage {
  */
 export const devPages = {
   gallery: { title: 'Gallery', Component: Gallery },
+  motif: { title: 'Motif', Component: MotifPage },
 } satisfies Record<string, DevPage>;
