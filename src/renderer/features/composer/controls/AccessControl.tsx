@@ -35,12 +35,14 @@ export function AccessControl({ control, index, level, scope }: AccessControlPro
       onOpenChange={setOpen}
       trigger={
         <TipControl
+          text="meta"
           tip={glyph ? s.valueOf(noun, value) : noun}
           tipOff={open}
           aria-label={s.valueOf(control.label, value)}
           data-control={control.id}
+          icon={accessGlyph(control, index)}
           {...(controlTone(control) === undefined ? {} : { tone: controlTone(control) })}
-          {...(glyph ? { icon: accessGlyph(control, index), chevron: false } : { label: value })}
+          {...(glyph ? { chevron: false } : { label: value })}
         />
       }
     >
