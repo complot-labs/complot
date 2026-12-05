@@ -9,6 +9,12 @@ import {
   GalleryTokens,
   GalleryType,
 } from './gallery/Gallery';
+import { ThreadConversation } from './thread/Conversation';
+import { ThreadEmpty } from './thread/EmptyPage';
+import { ThreadNotices } from './thread/NoticesPage';
+import { ThreadRequests } from './thread/RequestsPage';
+import { ThreadStream } from './thread/StreamPage';
+import { ThreadWork } from './thread/WorkPage';
 
 export interface DevPage {
   readonly title: string;
@@ -29,4 +35,10 @@ export const devPages = {
   'gallery/floating': { title: 'Gallery · Floating', Component: GalleryFloating },
   'gallery/lists': { title: 'Gallery · Lists', Component: GalleryLists },
   'gallery/shell': { title: 'Gallery · Shell', Component: GalleryShell },
+  thread: { title: 'Thread · Conversation', Component: ThreadConversation },
+  'thread/work': { title: 'Thread · Work', Component: ThreadWork },
+  'thread/stream': { title: 'Thread · Streaming', Component: ThreadStream },
+  'thread/requests': { title: 'Thread · Requests', Component: ThreadRequests },
+  'thread/notices': { title: 'Thread · Notices and errors', Component: ThreadNotices },
+  'thread/empty': { title: 'Thread · Empty', Component: ThreadEmpty },
 } satisfies Record<string, DevPage>;
