@@ -621,10 +621,7 @@ export class AgentsCore {
       ? null
       : (abilities.find((a) => a.id === 'person')?.reason ?? null);
     const apps = can('apps')
-      ? this.apps
-          .grantedTo([`agent:${agent.id}`])
-          .filter((app) => app.transport.kind === 'http')
-          .map((app) => app.name)
+      ? this.apps.grantedTo([`agent:${agent.id}`]).map((app) => app.name)
       : [];
     const memories = can('memory')
       ? this.memories.forInstructions(agent.id, subject, this.#o.settings.memoryBudget())
@@ -655,11 +652,23 @@ export class AgentsCore {
     const provider = await this.#provider(thread.providerId);
     const toolsOk = provider?.capabilities.includes('tools') === true;
     if (thread.scope.kind !== 'agent') {
-      if (!toolsOk) return null;
-      const granted = this.apps.grantedTo([`thread:${thread.id}`]);
-      if (granted.length === 0) return null;
-      const { servers } = await this.apps.servers(granted);
-      return { toolServers: servers };
+      // A Code thread's apps; the relayed ones under their own key, beside the
+      // thread's other grant (the browser's `thread:<id>`).
+      const key = `apps:thread:${thread.id}`;
+      const granted = toolsOk ? this.apps.grantedTo([`thread:${thread.id}`]) : [];
+      const { servers, relays } = await this.apps.servers(granted);
+      if (relays.length === 0) this.#o.tools.revoke(key);
+      else {
+        const grant = await this.#o.tools.grant({
+          sessionKey: key,
+          toolsets: [],
+          relays,
+          label: thread.title,
+          threadId: thread.id,
+        });
+        servers.push(...grant.servers);
+      }
+      return servers.length === 0 ? null : { toolServers: servers };
     }
     const agent = this.store.get(thread.scope.agentId);
     if (agent === null) return null;
@@ -678,6 +687,9 @@ export class AgentsCore {
     if (agent.tools.agents) toolsets.push('agents');
     const withBrowser = agent.tools.browser && browser?.available === true;
     if (withBrowser) toolsets.push('browser');
+    const apps = agent.tools.apps
+      ? await this.apps.servers(this.apps.grantedTo([`agent:${agent.id}`, `thread:${thread.id}`]))
+      : { servers: [], relays: [] };
     const grant = await this.#o.tools.grant({
       sessionKey: `thread:${thread.id}`,
       toolsets,
@@ -698,13 +710,13 @@ export class AgentsCore {
           : {}),
       },
       requestApproval: this.#askInThread(thread.id),
+      relays: apps.relays,
     });
-    const servers = [...grant.servers];
-    if (agent.tools.apps) {
-      const granted = this.apps.grantedTo([`agent:${agent.id}`, `thread:${thread.id}`]);
-      servers.push(...(await this.apps.servers(granted)).servers);
-    }
-    return { instructions, toolServers: servers, additionalDirectories };
+    return {
+      instructions,
+      toolServers: [...grant.servers, ...apps.servers],
+      additionalDirectories,
+    };
   }
 
   /** Options for the agent toolsets in every grant (tests shorten the waits). */
@@ -1637,6 +1649,7 @@ export class AgentsCore {
         this.#lastTurn.delete(event.threadId);
         this.status.forgetThread(event.threadId);
         if (agentId !== null) this.#o.tools.revoke(`thread:${event.threadId}`);
+        this.#o.tools.revoke(`apps:thread:${event.threadId}`);
         if (this.apps.forget(`thread:${event.threadId}`)) {
           this.#o.emit('appsChanged', this.apps.list());
         }

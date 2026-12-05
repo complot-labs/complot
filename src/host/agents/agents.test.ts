@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentDraft, AgentStatus } from '../../shared/agents';
 import type { Item, ProviderStatus } from '../../shared/sessions';
+import { STDIO_APP } from '../tools/testing';
 import { abilitiesOf } from './status';
 import { FakeClock, makeCore, until } from './testing';
 
@@ -28,6 +29,15 @@ const draft = (name: string, extra: Partial<AgentDraft> = {}): AgentDraft => ({
   folders: [],
   ...extra,
 });
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const texts = (items: readonly Item[]) =>
   items.filter((i) => i.kind === 'text').map((i) => (i as { text: string }).text);
@@ -423,6 +433,54 @@ describe('agents', () => {
       },
     ]);
     expect(core.instructionsOf(core.require(agent.id), null)).toContain('Tracker');
+  });
+
+  it('relays an app started by a local command to an agent and to a Code thread', async () => {
+    const { core, sessions, say, items, hub } = await setup();
+    const agent = await core.create(draft('Planner'));
+    const secret = 'kiwi-1234';
+    const app = await core.apps.add(
+      'Notes',
+      {
+        kind: 'command',
+        command: process.execPath,
+        args: [STDIO_APP],
+        cwd: null,
+        env: { FIXTURE_SECRET: secret },
+      },
+      1,
+    );
+    core.apps.grant(app.id, { kind: 'agent', agentId: agent.id }, true, 2);
+    expect(core.instructionsOf(core.require(agent.id), null)).toContain('Notes');
+
+    // The agent calls it like any server of its session; the secret reached only the process.
+    await say(agent.id, 'call app-notes.whoami {}');
+    const thread = core.require(agent.id).mainThreadId as string;
+    const said = texts(items(thread)).at(-1) ?? '';
+    expect(said).toMatch(/^app-notes\.whoami: \{"pid":\d+,"secretLength":9,"leaked":\[\]/);
+    const pid = Number(/"pid":(\d+)/.exec(said)?.[1]);
+    expect(JSON.stringify(hub.grants())).not.toContain(secret);
+
+    // A Code thread the app is granted to gets it under its own key.
+    const code = await sessions.createThread({
+      scope: { kind: 'scratch' },
+      cwd: core.require(agent.id).workspace,
+      providerId: 'demo',
+      controls: {},
+      title: null,
+      instructions: null,
+    });
+    core.apps.grant(app.id, { kind: 'thread', threadId: code.id }, true, 3);
+    const contribution = await core.contribute(sessions.thread({ id: code.id }) ?? code);
+    expect(contribution?.toolServers?.map((server) => server.name)).toEqual(['app-notes']);
+    expect(hub.grantOf(`apps:thread:${code.id}`)).not.toBeNull();
+
+    // Pausing the agent ends its grant: the app's process is stopped by its PID.
+    await core.pause(agent.id);
+    await expect.poll(() => alive(pid), { timeout: 10_000 }).toBe(false);
+    // Removing the Code thread ends its grant too.
+    await sessions.removeThread({ id: code.id });
+    await until(() => hub.grantOf(`apps:thread:${code.id}`) === null);
   });
 
   it('publishes one status per change', async () => {

@@ -13,6 +13,7 @@ import type {
 import type { ProviderStatus } from '../../shared/sessions';
 import type { Database } from '../kernel/database';
 import type { ToolServerRef } from '../sessions/driver';
+import { appEnvironment, type RelaySpec } from '../tools/relay';
 
 /** Encrypts with the OS-protected store (`OsBridge` of the git domain). */
 export interface SecretBox {
@@ -222,35 +223,38 @@ export class AppStore {
   }
 
   /**
-   * Tool servers for a session, with their header values decrypted. Apps
-   * started by a local command have no address a coding tool can reach yet:
-   * they are listed in `skipped` with the reason.
+   * What a session gets from its connected apps, secrets decrypted: a tool
+   * server per app with an address, a relay per app started by a local
+   * command (for the tool hub, which keeps its environment in the host). An
+   * app whose secrets cannot be read is in `skipped` with the reason.
    */
   async servers(apps: readonly ConnectedApp[]): Promise<{
     servers: ToolServerRef[];
+    /** Apps started by a local command: the tool hub relays them (`GrantRequest.relays`). */
+    relays: RelaySpec[];
     skipped: { name: string; reason: string }[];
   }> {
     const servers: ToolServerRef[] = [];
+    const relays: RelaySpec[] = [];
     const skipped: { name: string; reason: string }[] = [];
     const used = new Set<string>();
     for (const app of apps) {
-      if (app.transport.kind !== 'http') {
-        skipped.push({
-          name: app.name,
-          reason: 'Apps started by a local command connect only to tests for now',
-        });
-        continue;
-      }
       try {
+        const secrets = await this.#open(app.id);
         let name = serverName(app);
         if (used.has(name)) name = `${name}-${app.id.slice(0, 4)}`;
         used.add(name);
-        servers.push({ name, url: app.transport.url, headers: await this.#open(app.id) });
+        if (app.transport.kind === 'http') {
+          servers.push({ name, url: app.transport.url, headers: secrets });
+        } else {
+          const { command, args, cwd } = app.transport;
+          relays.push({ name, command, args, cwd, env: secrets });
+        }
       } catch {
         skipped.push({ name: app.name, reason: 'Its secret values could not be read' });
       }
     }
-    return { servers, skipped };
+    return { servers, relays, skipped };
   }
 
   /** Connects, asks for the server's tools, disconnects. Stores the result. */
@@ -400,7 +404,7 @@ function testCommand(
   return new Promise((resolve, reject) => {
     const child = spawn(transport.command, [...transport.args], {
       cwd: transport.cwd ?? undefined,
-      env: { ...process.env, ...env },
+      env: appEnvironment(env),
       shell: false,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'ignore'],
