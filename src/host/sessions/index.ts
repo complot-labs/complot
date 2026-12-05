@@ -21,8 +21,10 @@ export function setDriverLoadersForTests(loaders: Readonly<Record<string, Driver
 
 /**
  * `COMPLOT_PROVIDERS` narrows the tools the engine may load to a comma-separated
- * list of ids (empty: none). Tests and scripted runs set it so that booting a
- * host never starts, probes or spends the quota of an installed tool by accident.
+ * list of ids. `none` loads no tool: an empty value is dropped on the way from
+ * main to this process, so it would mean "every tool". Tests and scripted runs
+ * set it so that booting a host never starts, probes or spends the quota of an
+ * installed tool by accident.
  */
 function allowedLoaders(
   loaders: Readonly<Record<string, DriverLoader>>,

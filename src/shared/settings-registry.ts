@@ -1,11 +1,13 @@
 import { appearanceSettings } from './appearance';
 import { browserSettings } from './browser';
 import { composerSettings } from './composer';
+import { filesSettings } from './files';
 import { generalSettings } from './general';
 import { gitSettings } from './git';
 import { hostingSettings } from './hosting';
 import { sessionsSettings } from './sessions';
 import type { SettingSpec } from './setting';
+import { terminalSettings } from './terminal';
 import { workspaceSettings } from './workspace';
 
 /**
@@ -21,4 +23,6 @@ export const settingsRegistry = {
   hosting: hostingSettings,
   browser: browserSettings,
   composer: composerSettings,
+  terminal: terminalSettings,
+  files: filesSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

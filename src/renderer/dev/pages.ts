@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { BrowserDev } from '../features/browser/BrowserDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
+import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
 import { ComposerPage } from './composer/ComposerPage';
 import { Gallery } from './Gallery';
 import {
@@ -35,4 +36,5 @@ export const devPages = {
   browser: { title: 'Browser', Component: BrowserDev },
   motif: { title: 'Motif', Component: MotifPage },
   composer: { title: 'Composer', Component: ComposerPage },
+  terminal: { title: 'Terminal', Component: TerminalDevPage },
 } satisfies Record<string, DevPage>;

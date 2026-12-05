@@ -104,4 +104,4 @@ export default defineDomain('notes', {
 
 ## Installed tools in tests and scripts
 
-`COMPLOT_PROVIDERS` narrows the coding tools the session engine may load to a comma-separated list of ids (empty: none). `pnpm test` runs with none, and `pnpm smoke` / `pnpm shot` with `demo` (the scripted tool, `COMPLOT_DEMO_DRIVER=1`), so booting a host never starts, probes or spends the quota of an installed tool. A run that needs a real one sets the variable itself (for example `COMPLOT_PROVIDERS=claude`); `pnpm drive` always uses the real tool it is given.
+`COMPLOT_PROVIDERS` narrows the coding tools the session engine may load to a comma-separated list of ids (`none`: no tool at all — write the word, because an empty value does not survive the hop from main into the host process). `pnpm test` runs with `none`, and `pnpm smoke` / `pnpm shot` with `demo` (the scripted tool, `COMPLOT_DEMO_DRIVER=1`), so booting a host never starts, probes or spends the quota of an installed tool. A run that needs a real one sets the variable itself (for example `COMPLOT_PROVIDERS=claude`); `pnpm drive` always uses the real tool it is given.

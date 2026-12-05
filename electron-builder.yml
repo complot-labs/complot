@@ -9,8 +9,18 @@ files:
   - resources/**
   - package.json
   - "!**/*.map"
+  # node-pty: only what runs on Windows x64 with the ConPTY it ships.
+  - "!node_modules/node-pty/{src,deps,third_party,scripts,typings}/**"
+  - "!node_modules/node-pty/binding.gyp"
+  - "!node_modules/node-pty/prebuilds/{darwin-arm64,darwin-x64,win32-arm64}/**"
+  - "!node_modules/node-pty/prebuilds/win32-x64/{*.pdb,winpty*,pty.node}"
+  - "!node_modules/node-pty/lib/**/*.test.js"
+  - "!node_modules/node-addon-api/**"
 asarUnpack:
   - resources/**
+  # Native modules, the console host they start and the output worker script
+  # must be real files; the host imports node-pty from this unpacked copy.
+  - node_modules/node-pty/**
 npmRebuild: false
 electronFuses:
   runAsNode: false

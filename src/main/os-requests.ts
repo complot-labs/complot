@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { safeStorage, shell } from 'electron';
+import { isRunnablePath } from '../shared/files';
 import type { OsRequest, OsResult } from '../shared/host-control';
 
 const MAX_VALUE = 1024 * 1024;
@@ -10,7 +11,11 @@ export function isOsRequest(value: unknown): value is OsRequest {
   return (
     v.type === 'os' &&
     typeof v.id === 'number' &&
-    (v.op === 'encrypt' || v.op === 'decrypt' || v.op === 'trash') &&
+    (v.op === 'encrypt' ||
+      v.op === 'decrypt' ||
+      v.op === 'trash' ||
+      v.op === 'reveal' ||
+      v.op === 'open') &&
     typeof v.value === 'string' &&
     v.value.length <= MAX_VALUE
   );
@@ -46,6 +51,18 @@ export async function answerOsRequest(request: OsRequest): Promise<OsResult> {
         if (!isAbsolute(request.value))
           throw new Error('Only absolute paths can be moved to the recycle bin');
         await shell.trashItem(request.value);
+        return done(null);
+      }
+      case 'reveal': {
+        if (!isAbsolute(request.value)) throw new Error('Only absolute paths can be shown');
+        shell.showItemInFolder(request.value);
+        return done(null);
+      }
+      case 'open': {
+        if (!isAbsolute(request.value)) throw new Error('Only absolute paths can be opened');
+        if (isRunnablePath(request.value)) throw new Error('Programs are not opened this way');
+        const failure = await shell.openPath(request.value);
+        if (failure !== '') throw new Error(failure);
         return done(null);
       }
     }

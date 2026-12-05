@@ -18,4 +18,6 @@ export const hostDomains: {
   hosting: () => import('./hosting'),
   tools: () => import('./tools'),
   browser: () => import('./browser'),
+  files: () => import('./files'),
+  terminal: () => import('./terminal'),
 };
