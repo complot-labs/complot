@@ -1,0 +1,266 @@
+/*
+ * What the pages of Settings draw beyond rows: pickers with previews, the
+ * shortcut recorder, account cards, small lists. Every value is a token.
+ */
+
+@layer components {
+  /* ── Shared small parts ───────────────────────────────────────────────── */
+  .settings-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .settings-stack-end {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .settings-inline {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .settings-note {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+    &[data-tone="warn"] {
+      color: var(--warn);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+  .settings-mono {
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+  }
+
+  /* ── Picker: a choice made by picture ─────────────────────────────────── */
+  .settings-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    min-width: 0;
+    &[data-look="swatch"] {
+      flex-wrap: nowrap;
+      gap: var(--space-2);
+    }
+  }
+  .settings-pick {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+    border-radius: var(--r-md);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: start;
+    cursor: default;
+    outline-offset: var(--space-2);
+  }
+  .settings-pick-frame {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    color: var(--text);
+    transition: box-shadow var(--dur-2) var(--ease-out);
+    & > canvas {
+      display: block;
+    }
+  }
+  .settings-pick:is([aria-checked="true"], [data-checked]) {
+    color: var(--text);
+    & > .settings-pick-frame {
+      box-shadow:
+        0 0 0 var(--focus-off) var(--bg-raised),
+        0 0 0 calc(var(--focus-off) + var(--hair) * 1.5) var(--text);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .settings-pick:hover:not([aria-checked="true"], [data-checked]) > .settings-pick-frame {
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    }
+  }
+  .settings-pick-name {
+    padding-inline: var(--space-2);
+  }
+  .settings-pick-add,
+  .settings-thumb-none {
+    width: 104px;
+    height: 64px;
+    color: var(--text-3);
+  }
+  /* Swatches: 20 px dots in a 24 px target. */
+  [data-look="swatch"] > .settings-pick {
+    display: grid;
+    place-items: center;
+    width: var(--hit-min);
+    height: var(--hit-min);
+    border-radius: var(--r-full);
+    & > .settings-pick-frame {
+      width: var(--icon);
+      height: var(--icon);
+      border-radius: var(--r-full);
+      box-shadow: none;
+    }
+    &:is([aria-checked="true"], [data-checked]) > .settings-pick-frame {
+      box-shadow:
+        0 0 0 var(--space-2) var(--bg-raised),
+        0 0 0 calc(var(--space-2) + var(--hair) * 1.5) var(--text);
+    }
+  }
+  .settings-swatch {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: currentColor;
+    &[data-accent="mono"] {
+      color: var(--text);
+    }
+    &[data-accent="blue"] {
+      color: var(--accent-blue);
+    }
+    &[data-accent="violet"] {
+      color: var(--accent-violet);
+    }
+    &[data-accent="green"] {
+      color: var(--accent-green);
+    }
+    &[data-accent="amber"] {
+      color: var(--accent-amber);
+    }
+    &[data-accent="coral"] {
+      color: var(--accent-coral);
+    }
+    &[data-accent="rose"] {
+      color: var(--accent-rose);
+    }
+    &[data-accent="teal"] {
+      color: var(--accent-teal);
+    }
+    /* The glyph on a custom color: whichever of black or white reads on it. */
+    & > svg {
+      color: white;
+      mix-blend-mode: difference;
+    }
+  }
+  .settings-pick-custom {
+    position: relative;
+    & > input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: default;
+    }
+    &:has(> input:focus-visible) {
+      outline: var(--focus-w) solid var(--focus);
+    }
+  }
+
+  /* ── Theme previews: a window in miniature, in one mode's own colors ──── */
+  .settings-theme {
+    /* The two modes' seeds, as tokens.css sets them; a test keeps them in step. */
+    --p-surface: #141414; /* design-guard: allow the dark mode's seed, to preview it from any mode */
+    --p-ink: #f3f3f3; /* design-guard: allow the dark mode's seed, to preview it from any mode */
+    --p-window: color-mix(in srgb, var(--p-surface), black 30%);
+    display: flex;
+    gap: var(--space-4);
+    width: 184px;
+    height: 104px;
+    padding: var(--space-6);
+    background: var(--p-window);
+    &[data-mode="light"] {
+      --p-surface: #ffffff; /* design-guard: allow the light mode's seed, to preview it from any mode */
+      --p-ink: #111111; /* design-guard: allow the light mode's seed, to preview it from any mode */
+      --p-window: color-mix(in srgb, var(--p-surface), var(--p-ink) 4.5%);
+    }
+    & i {
+      display: block;
+      height: var(--space-4);
+      border-radius: var(--r-full);
+      background: color-mix(in srgb, var(--p-ink) 16%, transparent);
+    }
+    & i:nth-child(2) {
+      width: 70%;
+    }
+    & i:nth-child(3) {
+      width: 45%;
+    }
+  }
+  .settings-theme-side {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-6);
+    width: 26%;
+    padding: var(--space-6) var(--space-2);
+  }
+  .settings-theme-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: var(--space-8);
+    border-radius: var(--r-sm);
+    background: var(--p-surface);
+    box-shadow: inset 0 0 0 var(--hair) color-mix(in srgb, var(--p-ink) 9%, transparent);
+  }
+  .settings-theme-box {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: var(--space-16);
+    margin-top: auto;
+    padding-inline: var(--space-4);
+    border-radius: var(--r-xs);
+    background: color-mix(in srgb, var(--p-ink) 5%, transparent);
+    box-shadow: inset 0 0 0 var(--hair) color-mix(in srgb, var(--p-ink) 9%, transparent);
+    & > b {
+      width: var(--space-8);
+      height: var(--space-8);
+      border-radius: var(--r-full);
+      background: var(--p-ink);
+    }
+  }
+  .settings-theme-split {
+    position: relative;
+    display: block;
+    & > .settings-theme:last-child {
+      position: absolute;
+      inset: 0;
+      clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    }
+  }
+
+  /* ── Text sample ──────────────────────────────────────────────────────── */
+  .settings-sample {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    color: var(--text-2);
+  }
+  .settings-sample-prose {
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+  }
+  .settings-sample-code {
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

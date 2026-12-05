@@ -60,3 +60,24 @@ export async function setSetting<K extends SettingKey>(
     reportError('error', error);
   }
 }
+
+/** Every setting at once, for code that reads many (the Settings dialog's rows and their rules). */
+export function getSettings(): SettingsSnapshot {
+  return store.get();
+}
+
+export function useSettings(): SettingsSnapshot {
+  return useSyncExternalStore(store.subscribe, store.get);
+}
+
+/** Puts a setting back to its default and forgets the stored value. */
+export async function resetSetting(key: SettingKey): Promise<void> {
+  const previous = store.get()[key];
+  store.set((current) => ({ ...current, [key]: defaultSettings()[key] }));
+  try {
+    await host.call('settings.reset', { key });
+  } catch (error) {
+    store.set((current) => ({ ...current, [key]: previous }));
+    reportError('error', error);
+  }
+}
