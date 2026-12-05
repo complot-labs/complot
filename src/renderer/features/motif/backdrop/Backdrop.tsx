@@ -58,12 +58,14 @@ const INTERACTIVE =
 
 type Phase = 'waiting' | 'shown' | 'settled' | 'leaving' | 'gone';
 
-/** Where the sentinel is sampled, along each side: a grid of five by five points. */
-const SAMPLES = [0.1, 0.3, 0.5, 0.7, 0.9] as const;
+/** The middle of the backdrop is sampled on a grid of five by five points: where, along each side. */
+const SAMPLES = [0.34, 0.42, 0.5, 0.58, 0.66] as const;
+/** How often the middle is looked at while the backdrop could run. */
+const LOOK_MS = 500;
 
-/** True when something that does not belong to the container is drawn over the sentinel. */
-function coveredAt(sentinel: Element, container: Element): boolean {
-  const rect = sentinel.getBoundingClientRect();
+/** True when something that does not belong to the container is drawn over the middle of the backdrop. */
+function coveredAt(backdrop: Element, container: Element): boolean {
+  const rect = backdrop.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return false;
   return SAMPLES.some((v) =>
     SAMPLES.some((u) => {
@@ -187,7 +189,6 @@ function DrawnBackdrop({
 }: BackdropProps & { readonly variant: DrawnVariant }) {
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
-  const eye = useRef<HTMLDivElement>(null);
   const session = useRef<BackdropSession | undefined>(undefined);
   const running = useRef(false);
   const [phase, setPhase] = useState<Phase>('waiting');
@@ -313,8 +314,8 @@ function DrawnBackdrop({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new session has to be told whether to run
   useEffect(() => {
     const element = root.current;
-    const sentinel = eye.current;
-    if (element === null || sentinel === null) return;
+    if (element === null) return;
+    const container = element.parentElement ?? element;
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const state: { -readonly [K in keyof Conditions]: Conditions[K] } = {
       windowVisible: document.documentElement.dataset.window !== 'hidden',
@@ -327,21 +328,24 @@ function DrawnBackdrop({
       settled: phase === 'settled',
     };
     let disposed = false;
-    /** The observer reports the sentinel as not visible. */
-    let veiled = false;
+    // Anything drawn over the middle of the backdrop (a dialog, a menu) holds it still. Nothing
+    // reports that without asking for frames of its own, which a hidden window cannot give, so
+    // the middle is looked at: twice a second, and at once when something joins or leaves the
+    // top of the document, where such things live. Only while the backdrop could be running.
     let watch: ReturnType<typeof setInterval> | undefined;
     const look = (): void => {
-      const covered = coveredAt(sentinel, container);
+      const covered = coveredAt(element, container);
       if (covered === state.covered) return;
       state.covered = covered;
       apply();
     };
     const apply = (): void => {
       if (disposed) return;
-      // A transformed or translucent ancestor veils the sentinel for good, and the observer then
-      // has nothing more to say: while that lasts, and someone is looking, look again every second.
-      const watching = veiled && state.windowVisible && state.windowFocused;
-      if (watching && watch === undefined) watch = setInterval(look, 1000);
+      const watching = shouldRun({ ...state, covered: false });
+      if (watching && watch === undefined) {
+        watch = setInterval(look, LOOK_MS);
+        state.covered = coveredAt(element, container);
+      }
       if (!watching && watch !== undefined) {
         clearInterval(watch);
         watch = undefined;
@@ -377,22 +381,10 @@ function DrawnBackdrop({
       apply();
     };
     motion.addEventListener('change', reduce);
-    // Anything drawn over the center of the backdrop (a dialog, a menu) hides the sentinel.
-    // The observer says when its visibility changes; sampling a few points says by what.
-    const container = element.parentElement ?? element;
-    const cover = new IntersectionObserver(
-      (entries) => {
-        const entry = entries.at(-1) as
-          | (IntersectionObserverEntry & { isVisible?: boolean })
-          | undefined;
-        if (entry === undefined || entry.isVisible === undefined) return;
-        veiled = entry.isIntersecting && !entry.isVisible;
-        state.covered = veiled && coveredAt(sentinel, container);
-        apply();
-      },
-      { trackVisibility: true, delay: 200 } as IntersectionObserverInit,
-    );
-    cover.observe(sentinel);
+    const layers = new MutationObserver(() => {
+      if (watch !== undefined) look();
+    });
+    layers.observe(document.body, { childList: true });
     let battery: Battery | undefined;
     const charge = (): void => {
       state.onBattery = battery !== undefined && !battery.charging;
@@ -416,7 +408,7 @@ function DrawnBackdrop({
       window.removeEventListener('blur', blur);
       offScreen();
       motion.removeEventListener('change', reduce);
-      cover.disconnect();
+      layers.disconnect();
       if (watch !== undefined) clearInterval(watch);
       battery?.removeEventListener('chargingchange', charge);
     };
@@ -498,19 +490,16 @@ function DrawnBackdrop({
     '--motif-rows': config?.rows ?? 1,
   } as CSSProperties;
   return (
-    <>
-      <div
-        ref={root}
-        className="motif-backdrop"
-        data-variant={variant}
-        data-color={color}
-        data-phase={phase}
-        aria-hidden="true"
-        style={style}
-      >
-        <div ref={layer} className="motif-backdrop-layer" />
-      </div>
-      <div ref={eye} className="motif-backdrop-eye" aria-hidden="true" />
-    </>
+    <div
+      ref={root}
+      className="motif-backdrop"
+      data-variant={variant}
+      data-color={color}
+      data-phase={phase}
+      aria-hidden="true"
+      style={style}
+    >
+      <div ref={layer} className="motif-backdrop-layer" />
+    </div>
   );
 }

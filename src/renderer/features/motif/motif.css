@@ -351,20 +351,6 @@
       100% 100%;
     mask-repeat: no-repeat, no-repeat, repeat, no-repeat, no-repeat;
   }
-
-  /*
-   * The sentinel: a clear rectangle over the middle of the backdrop, above the
-   * content of its container. When something is drawn over it, the backdrop holds still.
-   */
-  .motif-backdrop-eye {
-    position: absolute;
-    top: 30%;
-    left: 30%;
-    z-index: 2147483646;
-    width: 40%;
-    height: 40%;
-    pointer-events: none;
-  }
 }
 
 /* A still miniature of a backdrop variant. */
