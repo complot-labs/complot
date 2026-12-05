@@ -1,27 +1,54 @@
 /*
- * Design tokens: the one place visual values live (see docs/design.md §2).
- * This file holds only the subset the foundation shell uses, under the names
- * the design language defines; the design pass replaces its contents.
+ * Design tokens: the one place visual values live (docs/design.md §2).
+ *
+ * Each mode is generated from three seeds (surface, ink, accent) with
+ * color-mix(), so a custom theme is three colors. The theme runtime
+ * (theme.ts) only flips attributes and a few custom properties on <html>:
+ *
+ *   data-theme     dark | light          data-accent    mono | blue | … | custom
+ *   data-material  none | mica | acrylic  data-menus     translucent | solid
+ *   data-font      default | inter | system | custom
+ *   data-motion    full | reduce         data-input     pointer | key
+ *   data-active    true | false          data-diff      standard | colorblind
+ *   --contrast-k, --text-scale, --seed-accent, --on-accent, --font-ui
+ *
  * Components never hardcode a value: they use the Tailwind names mapped in
- * index.css, or reference a token directly as `(--token)`.
+ * index.css, or reference a token as var(--token).
  */
 
 :root {
-  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  /* ── Type ──────────────────────────────────────────────────────────── */
+  --font-ui: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Cascadia Mono", Consolas, monospace;
 
-  --type-micro: 11px;
-  --type-micro-line: 14px;
-  --type-meta: 12px;
-  --type-meta-line: 16px;
-  --type-ui: 13px;
-  --type-ui-line: 18px;
-  --type-title: 16px;
-  --type-title-line: 22px;
+  /* Appearance → Text size scales the root; type tokens are in rem (16px = 1rem at 100 %). */
+  --text-scale: 1;
+  --type-micro: 0.6875rem; /* 11 */
+  --type-micro-line: 0.875rem; /* 14 */
+  --type-meta: 0.75rem; /* 12 */
+  --type-meta-line: 1rem; /* 16 */
+  --type-ui: 0.8125rem; /* 13 */
+  --type-ui-line: 1.125rem; /* 18 */
+  --type-prose: 0.875rem; /* 14 */
+  --type-prose-line: 1.375rem; /* 22 */
+  --type-code: 0.78125rem; /* 12.5 */
+  --type-code-line: 1.1875rem; /* 19 */
+  --type-term: 0.8125rem; /* 13 */
+  --type-term-line: 1.125rem; /* 18 */
+  --type-title: 1rem; /* 16 */
+  --type-title-line: 1.375rem; /* 22 */
+  --type-title-track: -0.01em;
+  --type-hero: 1.375rem; /* 22 */
+  --type-hero-line: 1.75rem; /* 28 */
+  --type-hero-track: -0.015em;
+  --type-display: 1.875rem; /* 30 */
+  --type-display-line: 2.25rem; /* 36 */
+  --type-display-track: -0.02em;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
 
+  /* ── Space ─────────────────────────────────────────────────────────── */
   --space-2: 2px;
   --space-4: 4px;
   --space-6: 6px;
@@ -34,26 +61,66 @@
   --space-40: 40px;
   --space-48: 48px;
 
+  /* ── Shape ─────────────────────────────────────────────────────────── */
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 8px;
   --r-lg: 10px;
   --r-xl: 12px;
   --r-2xl: 16px;
+  --r-3xl: 20px;
   --r-full: 9999px;
-
   --hair: 1px;
+
+  /* ── Sizes ─────────────────────────────────────────────────────────── */
+  --h-control-xs: 24px; /* dense chips */
+  --h-control-sm: 28px; /* toolbars, composer controls */
+  --h-control: 32px; /* default buttons and inputs */
+  --h-control-lg: 36px; /* primary action in dialogs */
+  --h-row: 28px; /* sidebar row */
+  --h-item: 30px; /* menu item */
+  --h-settings-row: 44px;
+  --h-roster-row: 52px;
+  --h-keycap: 18px;
+  --h-chip: 20px;
+  --h-header: 44px; /* thread header */
   --icon: 16px;
-  --control-h: 28px;
+  --icon-sm: 14px;
+  --icon-xs: 12px;
+  --icon-lg: 20px;
+  --hit-min: 24px;
+  --switch-w: 30px;
+  --switch-h: 18px;
+  --switch-thumb: 14px;
+  --check: 16px;
+  --ring: 14px;
+  --scrollbar: 8px;
+  --focus-w: 2px;
+  --focus-off: 2px;
+
   /* Also sizes the native caption buttons: the renderer sends it to main. */
   --titlebar-h: 40px;
   --sidebar-w: 264px;
+  --sidebar-min: 208px;
+  --sidebar-max: 420px;
+  --panel-min: 340px;
   --card-gap: var(--space-6);
+  --column-w: 736px; /* the reading column */
+  --menu-min-w: 180px;
+  --popover-max-w: 360px;
+  --tooltip-max-w: 280px;
+  --toast-w: 320px;
+  --palette-w: 560px;
   --dialog-w: min(960px, 100vw - 48px);
   --dialog-h: min(680px, 100vh - 48px);
+  --dialog-sm-w: min(400px, 100vw - 48px);
   --settings-nav-w: 224px;
-  --settings-row-h: 44px;
+  --settings-rail-w: 56px;
+  --settings-column-w: 640px;
+  --settings-row-h: var(--h-settings-row);
+  --control-h: var(--h-control-sm);
 
+  /* ── Motion ────────────────────────────────────────────────────────── */
   --dur-0: 0ms;
   --dur-1: 100ms;
   --dur-2: 150ms;
@@ -61,74 +128,321 @@
   --dur-4: 300ms;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-move: cubic-bezier(0.2, 0, 0, 1);
+  /* Springs as linear() curves, mass 1. snap: stiffness 438.6, damping 41.9. soft: 195, 23.7. */
+  --spring-snap: linear(
+    0,
+    0.05,
+    0.158,
+    0.286,
+    0.413,
+    0.527,
+    0.626,
+    0.707,
+    0.774,
+    0.826,
+    0.868,
+    0.9,
+    0.925,
+    0.943,
+    0.958,
+    0.969,
+    0.977,
+    0.983,
+    0.987,
+    0.991,
+    0.993,
+    0.995,
+    0.996,
+    0.997,
+    1
+  );
+  --spring-snap-dur: 405ms;
+  --spring-soft: linear(
+    0,
+    0.047,
+    0.154,
+    0.287,
+    0.423,
+    0.549,
+    0.659,
+    0.75,
+    0.822,
+    0.879,
+    0.921,
+    0.951,
+    0.973,
+    0.987,
+    0.996,
+    1.002,
+    1.005,
+    1.006,
+    1.006,
+    1.006,
+    1.005,
+    1.004,
+    1.003,
+    1.003,
+    1
+  );
+  --spring-soft-dur: 578ms;
 
-  --z-dialog: 100;
+  /*
+   * Semantic motion. Components use these, never the raw scale, so the two
+   * global rules hold everywhere: nothing moves when the keyboard triggered
+   * it, and reduced motion removes movement but keeps short fades.
+   */
+  --move: 1; /* multiplies every distance and scale delta */
+  --dur-open: var(--dur-2); /* menu, popover open */
+  --dur-exit: var(--dur-1); /* menu, popover close */
+  --dur-tip: 120ms; /* tooltip fade; main-area crossfade */
+  --dur-dialog: var(--dur-3);
+  --dur-dialog-exit: var(--dur-2);
+  --dur-slide: var(--dur-3); /* sidebar, panels, thumbs: things that travel */
+  --dur-shift: var(--dur-2); /* small parts that move: a switch thumb, a chevron */
+  --dur-swap: 180ms; /* section switch: sidebar content */
+  --dur-toast: var(--dur-4);
+  --dur-toast-exit: var(--dur-3);
+  --dur-key-exit: 80ms; /* a keyboard-opened surface closing */
+  --loop-state: running; /* every looping animation reads this */
+
+  /* ── Layers ────────────────────────────────────────────────────────── */
+  /* Portaled layers share one level so the one opened last is on top (a menu opened from a dialog). */
+  --z-sheet: 20;
+  --z-layer: 100;
+  --z-dialog: var(--z-layer);
+  --z-toast: 110;
+  --z-tip: 120;
 }
+
+/* A hairline is one device pixel. */
+@media (resolution >= 2dppx) {
+  :root {
+    --hair: 0.5px;
+  }
+}
+
+/* ── Modes: seeds and the mix amounts that differ between them ────────── */
 
 :root[data-theme="dark"] {
   color-scheme: dark;
   --seed-surface: #141414;
   --seed-ink: #f3f3f3;
-  --bg-window-solid: #0e0e0e;
-  --bg-surface: #141414;
-  --bg-raised: #1f1f1f;
-  --bg-inset: #101010;
-  --fill-1: color-mix(in srgb, var(--seed-ink) 4%, transparent);
-  --fill-2: color-mix(in srgb, var(--seed-ink) 7%, transparent);
-  --fill-3: color-mix(in srgb, var(--seed-ink) 11%, transparent);
-  --line: color-mix(in srgb, var(--seed-ink) 8%, transparent);
-  --text: var(--seed-ink);
-  --text-2: color-mix(in srgb, var(--seed-ink) 66%, var(--seed-surface));
-  --text-3: color-mix(in srgb, var(--seed-ink) 42%, var(--seed-surface));
-  --text-4: color-mix(in srgb, var(--seed-ink) 26%, var(--seed-surface));
+  --bg-window-solid: color-mix(in srgb, var(--seed-surface), black 30%);
+  --bg-raised: color-mix(in srgb, var(--seed-ink) 5%, var(--seed-surface));
+  --bg-inset: color-mix(in srgb, var(--seed-surface), black 18%);
+  --mix-fill-1: 4%;
+  --mix-fill-2: 7%;
+  --mix-fill-3: 11%;
+  --mix-line: 8%;
+  --mix-text-3: 42%;
+  --mix-link: 0%;
   --ok: #46b96e;
   --bad: #ee625c;
   --warn: #e3a33e;
   --busy: #62a8f2;
+  --cb-add: #5aa9f5;
+  --cb-del: #f0934a;
   --scrim: rgb(0 0 0 / 0.5);
   --material-tint: 72%;
+  --shadow-pop:
+    0 0 0 var(--hair) var(--line), 0 10px 28px -10px rgb(0 0 0 / 0.55),
+    0 3px 8px -3px rgb(0 0 0 / 0.4);
+  --shadow-dialog: 0 0 0 var(--hair) var(--line), 0 28px 72px -20px rgb(0 0 0 / 0.65);
+  --shadow-composer: 0 8px 24px -12px rgb(0 0 0 / 0.35);
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.4);
+  --knob: var(--text-2);
+  --on-bad: #000000;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
   --seed-surface: #ffffff;
   --seed-ink: #111111;
-  --bg-window-solid: #f4f4f4;
-  --bg-surface: #ffffff;
-  --bg-raised: #ffffff;
-  --bg-inset: #f8f8f8;
-  --fill-1: color-mix(in srgb, var(--seed-ink) 3.5%, transparent);
-  --fill-2: color-mix(in srgb, var(--seed-ink) 6%, transparent);
-  --fill-3: color-mix(in srgb, var(--seed-ink) 9%, transparent);
-  --line: color-mix(in srgb, var(--seed-ink) 9%, transparent);
-  --text: var(--seed-ink);
-  --text-2: color-mix(in srgb, var(--seed-ink) 66%, var(--seed-surface));
-  --text-3: color-mix(in srgb, var(--seed-ink) 48%, var(--seed-surface));
-  --text-4: color-mix(in srgb, var(--seed-ink) 26%, var(--seed-surface));
+  --bg-window-solid: color-mix(in srgb, var(--seed-surface), var(--seed-ink) 4.5%);
+  --bg-raised: var(--seed-surface);
+  --bg-inset: color-mix(in srgb, var(--seed-ink) 3%, var(--seed-surface));
+  --mix-fill-1: 3.5%;
+  --mix-fill-2: 6%;
+  --mix-fill-3: 9%;
+  --mix-line: 9%;
+  --mix-text-3: 48%;
+  --mix-link: 35%;
   --ok: #1a7f43;
   --bad: #cb2f2a;
   --warn: #a8650a;
   --busy: #1f6fd1;
-  --scrim: rgb(0 0 0 / 0.25);
+  --cb-add: #1f6fd1;
+  --cb-del: #b85c00;
+  --scrim: rgb(0 0 0 / 0.28);
   --material-tint: 65%;
+  --shadow-pop:
+    0 0 0 var(--hair) var(--line), 0 10px 28px -10px rgb(0 0 0 / 0.16),
+    0 3px 8px -3px rgb(0 0 0 / 0.08);
+  --shadow-dialog: 0 0 0 var(--hair) var(--line), 0 28px 72px -20px rgb(0 0 0 / 0.22);
+  --shadow-composer: 0 6px 20px -10px rgb(0 0 0 / 0.1);
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.14);
+  --knob: #ffffff;
+  --on-bad: #ffffff;
 }
 
+/* ── Everything else is a mix of ink over a base ──────────────────────── */
+
 :root {
-  --accent: var(--seed-ink);
-  --on-accent: var(--seed-surface);
-  --focus: color-mix(in srgb, var(--seed-ink) 60%, transparent);
+  /* Appearance → Contrast: 1.12 to the power of the step (−2 … +2). Scales --text-2, --text-3, --line. */
+  --contrast-k: 1;
+
+  --bg-surface: var(--seed-surface);
   /* The window layer: title bar, sidebar, the gap around the content card. */
   --bg-window: var(--bg-window-solid);
+
+  --fill-1: color-mix(in srgb, var(--seed-ink) var(--mix-fill-1), transparent);
+  --fill-2: color-mix(in srgb, var(--seed-ink) var(--mix-fill-2), transparent);
+  --fill-3: color-mix(in srgb, var(--seed-ink) var(--mix-fill-3), transparent);
+
+  --line: color-mix(
+    in srgb,
+    var(--seed-ink) calc(var(--mix-line) * var(--contrast-k)),
+    transparent
+  );
+  --line-strong: color-mix(in srgb, var(--seed-ink) 14%, transparent);
+
+  --text: var(--seed-ink);
+  --text-2: color-mix(in srgb, var(--seed-ink) calc(66% * var(--contrast-k)), var(--seed-surface));
+  --text-3: color-mix(
+    in srgb,
+    var(--seed-ink) calc(var(--mix-text-3) * var(--contrast-k)),
+    var(--seed-surface)
+  );
+  --text-4: color-mix(in srgb, var(--seed-ink) 26%, var(--seed-surface));
+
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
+  --bad-soft: color-mix(in srgb, var(--bad) 14%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+  --busy-soft: color-mix(in srgb, var(--busy) 14%, transparent);
+
+  /* Accent. Mono by default: the accent is the ink, so a primary button is the inverse of the page. */
+  --seed-accent: var(--seed-ink);
+  --accent: var(--seed-accent);
+  --on-accent: var(--seed-surface);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  /* The accent as text on a surface: pulled toward the ink in light mode so it stays readable. */
+  --accent-text: color-mix(in srgb, var(--accent), var(--seed-ink) var(--mix-link));
+  --focus: color-mix(in srgb, var(--seed-ink) 60%, transparent);
+  --selection: color-mix(in srgb, var(--seed-ink) 18%, transparent);
+  --link: var(--text);
+  --link-decoration: underline;
+
+  /* Diff. */
+  --diff-add: var(--ok);
+  --diff-del: var(--bad);
+  --diff-add-bg: color-mix(in srgb, var(--diff-add) 12%, transparent);
+  --diff-del-bg: color-mix(in srgb, var(--diff-del) 12%, transparent);
+  --diff-add-word: color-mix(in srgb, var(--diff-add) 26%, transparent);
+  --diff-del-word: color-mix(in srgb, var(--diff-del) 26%, transparent);
+
+  /* Raised surfaces: menus, popovers, the palette and toasts may be translucent. */
+  --raised-tint: 82%;
+  --raised-blur: 16px;
+  --raised-paint: var(--bg-raised);
+  --raised-backdrop: none;
+
   /* Native colors, resolved and sent to main (caption buttons, window background). */
   --native-caption-bg: var(--bg-window);
   --native-caption-fg: var(--text-2);
   --native-window-bg: var(--bg-window-solid);
 }
 
-/* A system backdrop shows through the window layer only; the card stays solid. */
+/* ── Accent presets ───────────────────────────────────────────────────── */
+
+:root[data-accent="blue"] {
+  --seed-accent: #4c8dff;
+}
+:root[data-accent="violet"] {
+  --seed-accent: #8f7cf7;
+}
+:root[data-accent="green"] {
+  --seed-accent: #3fcf8e;
+}
+:root[data-accent="amber"] {
+  --seed-accent: #f2a52b;
+}
+:root[data-accent="coral"] {
+  --seed-accent: #f26d4f;
+}
+:root[data-accent="rose"] {
+  --seed-accent: #ee5d8f;
+}
+:root[data-accent="teal"] {
+  --seed-accent: #2fc4bd;
+}
+/* A chromatic accent: every preset is light enough to carry black; the runtime computes it for a custom color. */
+:root[data-accent]:not([data-accent="mono"]) {
+  --on-accent: #000000;
+  --focus: var(--accent);
+  --selection: color-mix(in srgb, var(--accent) 26%, transparent);
+  --link: var(--accent-text);
+  --link-decoration: none;
+}
+
+/* ── Options ──────────────────────────────────────────────────────────── */
+
+:root[data-diff="colorblind"] {
+  --diff-add: var(--cb-add);
+  --diff-del: var(--cb-del);
+}
+
+:root[data-font="inter"] {
+  --font-ui: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-font="system"] {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+}
+
+:root[data-menus="translucent"] {
+  --raised-paint: color-mix(in srgb, var(--bg-raised) var(--raised-tint), transparent);
+  --raised-backdrop: blur(var(--raised-blur)) saturate(1.4);
+}
+
+/*
+ * Window material: the system backdrop shows through the window layer only;
+ * the card and every text-heavy surface stay solid. While the window is
+ * inactive the system swaps the backdrop for a flat color, so the token goes
+ * back to its solid value and the app still looks intended.
+ */
 :root[data-material="mica"],
 :root[data-material="acrylic"] {
-  --bg-window: color-mix(in srgb, var(--bg-window-solid) var(--material-tint), transparent);
   --native-window-bg: transparent;
   --native-caption-bg: transparent;
+}
+:root[data-material="mica"][data-active="true"],
+:root[data-material="acrylic"][data-active="true"] {
+  --bg-window: color-mix(in srgb, var(--bg-window-solid) var(--material-tint), transparent);
+}
+
+/* Nothing moves when the keyboard triggered it: surfaces appear at once and leave with a short fade. */
+:root[data-input="key"] {
+  --move: 0;
+  --dur-open: 0ms;
+  --dur-exit: var(--dur-key-exit);
+  --dur-slide: 0ms;
+  --dur-shift: 0ms;
+  --dur-swap: 0ms;
+  --dur-dialog: 0ms;
+  --dur-dialog-exit: var(--dur-key-exit);
+}
+
+/* Reduced motion removes movement and scaling, keeps short fades, and freezes loops on their rest frame. */
+:root[data-motion="reduce"] {
+  --move: 0;
+  --dur-slide: 0ms;
+  --dur-shift: 0ms;
+  --dur-swap: 0ms;
+  --loop-state: paused;
+}
+
+/* Loops also stop while the window is hidden or in the background. */
+:root[data-window="hidden"],
+:root[data-active="false"] {
+  --loop-state: paused;
 }

@@ -74,6 +74,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/renderer/styles/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
     }
   ]
 }

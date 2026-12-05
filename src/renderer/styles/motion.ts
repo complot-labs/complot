@@ -1,0 +1,27 @@
+/**
+ * Timings the scripts need (the stylesheet side lives in tokens.css).
+ * Milliseconds. Keep the two in step with docs/design.md §2.5.
+ */
+export const MOTION = {
+  /** A tooltip waits this long the first time. */
+  tipDelay: 500,
+  /** After one tooltip closed, the next ones in the same toolbar are instant for this long. */
+  tipGroupWindow: 400,
+  /** Hover intent before a submenu opens. */
+  submenuDelay: 100,
+  /** A toast stays this long; errors stay until dismissed. */
+  toastLife: 4000,
+  /** The copy glyph stays a check this long. */
+  copyConfirm: 1500,
+  /** A skeleton appears only after this long… */
+  skeletonDelay: 200,
+  /** …and once shown, stays at least this long. */
+  skeletonMin: 400,
+  /** --dur-3: panels and the sidebar commit their layout after the slide. */
+  slide: 200,
+  /** One frame of a stepped spinner: 12 frames at 10 fps. */
+  spinnerFrame: 100,
+} as const;
+
+/** At most this many toasts are on screen. */
+export const TOAST_LIMIT = 3;

@@ -1,0 +1,42 @@
+import type { ComponentProps, ReactNode } from 'react';
+import { cx } from './cx';
+import { Icon, type IconName } from './Icon';
+
+export interface ChevronControlProps extends Omit<ComponentProps<'button'>, 'children'> {
+  /** A provider mark or another glyph before the word. */
+  readonly mark?: ReactNode;
+  readonly icon?: IconName;
+  /** The current value, in the words of whatever reports it. Omit for the glyph-only form. */
+  readonly label?: ReactNode;
+  /** A quieter second word (an effort level beside a model). */
+  readonly detail?: ReactNode;
+  readonly size?: 24 | 28;
+  /** Without the chevron the control is only its mark; use that below 420 px. */
+  readonly chevron?: boolean;
+}
+
+/**
+ * A word (or a mark plus a word) followed by a 12 px chevron. No box. It opens
+ * a menu: pass it as the `trigger` of `Menu` or `Select`. This is the control
+ * for model, effort, mode, branch and workspace.
+ */
+export function ChevronControl({
+  mark,
+  icon,
+  label,
+  detail,
+  size = 28,
+  chevron = true,
+  className,
+  ...rest
+}: ChevronControlProps) {
+  return (
+    <button type="button" {...rest} className={cx('ui-chev', className)} data-size={size}>
+      {mark}
+      {icon !== undefined && <Icon name={icon} size={size === 24 ? 14 : 16} />}
+      {label !== undefined && <span className="ui-chev-label">{label}</span>}
+      {detail !== undefined && <span className="ui-chev-detail">{detail}</span>}
+      {chevron && <Icon name="chevron-down" size={12} className="ui-chev-arrow" />}
+    </button>
+  );
+}

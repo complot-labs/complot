@@ -1,0 +1,60 @@
+import { Tooltip as Base } from '@base-ui/react/tooltip';
+import type { ReactElement, ReactNode } from 'react';
+import type { ShortcutId } from '../registries/shortcuts';
+import { Keycap } from './Keycap';
+
+export type Side = 'top' | 'bottom' | 'left' | 'right';
+export type Align = 'start' | 'center' | 'end';
+
+export interface TooltipProps {
+  /** What the control does, or the full value of something truncated. Short. */
+  readonly label: ReactNode;
+  /** The shortcut that does the same, shown as a keycap at the end. */
+  readonly shortcut?: ShortcutId;
+  readonly keys?: string;
+  readonly side?: Side;
+  readonly align?: Align;
+  readonly disabled?: boolean;
+  /** The element the tooltip describes. It must accept a ref and spread its props. */
+  readonly children: ReactElement<Record<string, unknown>>;
+}
+
+/**
+ * Explanations live here. The first tooltip waits 500 ms; the next ones in the
+ * same toolbar are instant (the provider in `UiProvider` holds the window).
+ */
+export function Tooltip({
+  label,
+  shortcut,
+  keys,
+  side = 'bottom',
+  align = 'center',
+  disabled,
+  children,
+}: TooltipProps) {
+  return (
+    <Base.Root disabled={disabled}>
+      <Base.Trigger render={children} />
+      <Base.Portal>
+        <Base.Positioner
+          className="ui-positioner"
+          data-layer="tip"
+          side={side}
+          align={align}
+          sideOffset={6}
+          collisionPadding={8}
+        >
+          <Base.Popup className="ui-tip">
+            <span>{label}</span>
+            {(shortcut !== undefined || keys !== undefined) && (
+              <Keycap
+                {...(shortcut === undefined ? {} : { shortcut })}
+                {...(keys === undefined ? {} : { keys })}
+              />
+            )}
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
+  );
+}
