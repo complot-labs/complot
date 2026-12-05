@@ -60,7 +60,7 @@ export function usePick(scope: ControlScope): (control: SessionControl, id: stri
       title: s.confirmTitle(control.label, option.label),
       body: s.confirmBody(scope.provider.name),
       confirmLabel: s.confirmAction(option.label),
-      danger: true,
+      warn: true,
     }).then((yes) => {
       if (!yes) return;
       unrestrictedGrants.add(scope.threadId);

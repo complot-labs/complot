@@ -16,6 +16,12 @@ export interface ConfirmOptions {
   readonly cancelLabel?: string;
   /** A destructive action: the confirm button fills with the failure color and Cancel takes the focus. */
   readonly danger?: boolean;
+  /**
+   * A step that removes a limit and loses nothing (a mode that stops asking):
+   * the confirm button fills with the warning color and Cancel takes the
+   * focus. `danger` wins when both are given.
+   */
+  readonly warn?: boolean;
 }
 
 export interface ConfirmDialogProps extends ConfirmOptions {
@@ -24,7 +30,7 @@ export interface ConfirmDialogProps extends ConfirmOptions {
   readonly onResolve: (confirmed: boolean) => void;
 }
 
-/** Asks before something is lost. It closes only through one of its two buttons or Escape. */
+/** Asks before something is lost or a limit is removed. It closes only through one of its two buttons or Escape. */
 export function ConfirmDialog({
   open,
   onResolve,
@@ -33,8 +39,10 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   danger,
+  warn,
 }: ConfirmDialogProps) {
   const s = useStrings(uiStrings);
+  const tone = danger ? 'danger' : warn ? 'warn' : null;
   const cancel = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   useModalFlag(open);
@@ -52,7 +60,7 @@ export function ConfirmDialog({
             className="ui-dialog ui-glass"
             data-weight="thick"
             data-size="sm"
-            initialFocus={danger ? cancel : confirm}
+            initialFocus={tone === null ? confirm : cancel}
           >
             <div className="ui-dialog-head">
               <Base.Title className="ui-dialog-title">{title}</Base.Title>
@@ -67,8 +75,8 @@ export function ConfirmDialog({
               <Button
                 ref={confirm}
                 size={36}
-                variant={danger ? 'danger' : 'primary'}
-                fill={danger}
+                variant={tone ?? 'primary'}
+                fill={tone !== null}
                 onClick={() => onResolve(true)}
               >
                 {confirmLabel}

@@ -133,6 +133,23 @@ describe('colors drawn as words', () => {
   }
 });
 
+describe('fills that carry words', () => {
+  for (const theme of THEMES) {
+    it(`${theme}: the confirm button of a loss and of a lifted limit carries its label`, () => {
+      const tokens = tokensFor(css, theme, 'mono', 0);
+      for (const [text, fill] of [
+        ['--on-bad', '--bad'],
+        ['--on-warn', '--warn'],
+      ] as const) {
+        expect(
+          ratio(tokenColor(tokens, text), tokenColor(tokens, fill)),
+          `${text} on ${fill}`,
+        ).toBeGreaterThanOrEqual(FLOOR.colored);
+      }
+    });
+  }
+});
+
 describe('ink over glass', () => {
   /**
    * With a picture or a page behind it, the material cannot keep every level: at 7:1 over white

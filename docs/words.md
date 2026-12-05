@@ -116,9 +116,13 @@ A limit's window is named from what the tool reports, never from its id:
 A request card asks one question and offers its choices in one order, with the app's verbs for
 every tool: **Allow** · **Allow for this session** (or **Always allow** followed by what it
 covers) · **Deny** (or **Deny and stop** when declining ends the turn). A tool's longer sentences
-for the same choices are mapped to these, not copied. In the mode control and its menu only the
+for the same choices are mapped to these, not copied. Once a request is settled its line starts
+with the same verb in the past tense ("Allowed for this session", "Denied and stopped",
+"Permitido siempre…": `settledChoice()`); a sentence that is a tool's own is never reworded, it
+follows the app's verb ("Allowed · …"). The guard fails a choice that has no past tense. In the mode control and its menu only the
 value that stops asking is drawn in the warning tone, and choosing it asks first:
-"Sandbox: use “Full access”?" with the button "Use “Full access”".
+"Sandbox: use “Full access”?" with the button "Use “Full access”", filled in the same warning
+tone. Red stays for what is lost.
 
 ## 3. Spanish
 

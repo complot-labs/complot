@@ -124,6 +124,20 @@
         }
       }
     }
+    /* warn: the same in the warning color, for a step that removes a limit and loses nothing. */
+    &[data-variant="warn"] {
+      color: var(--warn);
+      &:active {
+        background: var(--warn-soft);
+      }
+      &[data-fill] {
+        background: var(--warn);
+        color: var(--on-warn);
+        &:active {
+          background: color-mix(in srgb, var(--warn) 78%, var(--on-warn));
+        }
+      }
+    }
 
     &:is(:disabled, [data-disabled], [aria-disabled="true"]) {
       pointer-events: none;
@@ -169,6 +183,12 @@
     }
     .ui-btn[data-variant="danger"][data-fill]:hover {
       background: color-mix(in srgb, var(--bad) 88%, var(--on-bad));
+    }
+    .ui-btn[data-variant="warn"]:hover {
+      background: var(--warn-soft);
+    }
+    .ui-btn[data-variant="warn"][data-fill]:hover {
+      background: color-mix(in srgb, var(--warn) 88%, var(--on-warn));
     }
   }
 

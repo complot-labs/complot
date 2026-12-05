@@ -327,6 +327,7 @@
   --dock-fade: 62%;
   --knob: var(--text-2);
   --on-bad: #000000;
+  --on-warn: #000000;
 }
 
 :root[data-theme="light"] {
@@ -371,6 +372,7 @@
   --dock-fade: 70%;
   --knob: #ffffff;
   --on-bad: #ffffff;
+  --on-warn: #ffffff;
 }
 
 /* ── Everything else is a mix of ink over a base ──────────────────────── */
