@@ -12,7 +12,7 @@ import {
   recorder,
 } from '../contract.test-suite';
 import { settlesWithin } from '../lifecycle';
-import { type ClaudeDeps, ClaudeDriver } from '.';
+import { type ClaudeDeps, ClaudeDriver, planName } from '.';
 import {
   catalogFrom,
   controlsFor,
@@ -207,10 +207,21 @@ describe('claude driver', () => {
       state: 'ready',
       version: '2.1.337',
       path: 'C:/tools/claude.exe',
-      account: { label: null, plan: 'max' },
+      account: { label: null, plan: 'Claude Max' },
     });
     expect(probe.capabilities).toContain('limits');
     expect(JSON.stringify(probe)).not.toContain('@');
+  });
+
+  it('names the plan as the tool does, never by its id', () => {
+    // `claude auth status --json` on 2.1.337 says `"subscriptionType": "max"`; its status
+    // screen says "Claude Max". The badge showed "max".
+    expect(planName('max')).toBe('Claude Max');
+    expect(planName('pro')).toBe('Claude Pro');
+    expect(planName('team')).toBe('Claude Team');
+    expect(planName('enterprise')).toBe('Claude Enterprise');
+    expect(planName('something_new')).toBeNull();
+    expect(planName(undefined)).toBeNull();
   });
 
   it('says why plan usage is missing, and when it is signed out or absent', async () => {

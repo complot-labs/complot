@@ -383,6 +383,10 @@ async function look(): Promise<void> {
     const id = (await control.getAttribute('data-control')) ?? `control-${index}`;
     await control.click();
     const options = page.locator('[role="menuitemradio"], [role="option"]');
+    await options
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => undefined);
     await page.waitForTimeout(300);
     const words = (await options.allTextContents()).map((text) => text.trim()).filter(Boolean);
     say(`${id}: ${words.join(' | ')}`);
