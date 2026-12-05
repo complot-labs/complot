@@ -609,3 +609,64 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     removeDir(box.dir);
   }
 });
+
+test('a worktree that cannot be made keeps the thread and offers the project folder; a thread needs no project', async () => {
+  const dataDir = tempDataDir();
+  const box = gitBox();
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchApp({ dataDir, env: box.env }));
+    const repo = box.repo('atlas');
+    await addProject(app, page, repo);
+    const main = page.locator('.code-main');
+    const threads = page.locator('[data-project] [data-thread]');
+    const needs = sidebar(page).locator('section', { hasText: 'Needs you' });
+    await expect(page.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Base branch: main' })).toBeVisible();
+
+    // The base branch goes away between the choice and the message.
+    box.git(repo, 'branch', '-m', 'main', 'trunk');
+    await send(page, 'Fix the tests');
+
+    // The thread stays with its message, says what failed, and offers two ways on.
+    const inFolder = main.getByRole('button', { name: 'Start in the project folder' });
+    await expect(inFolder).toBeVisible({ timeout: 30_000 });
+    await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible();
+    const message = main.locator('.th-user-text', { hasText: 'Fix the tests' });
+    await expect(message).toHaveCount(1);
+    await expect(threads).toHaveCount(1);
+    await expect(needs.locator('[data-thread]')).toHaveCount(1);
+    await expect(main.getByText('That is all.')).toHaveCount(0);
+
+    // In the project folder the same message goes out, and no worktree is left behind.
+    await inFolder.click();
+    await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+    await expect(inFolder).toHaveCount(0);
+    await expect(needs).toHaveCount(0);
+    await expect(page.locator('.code-branch')).toContainText('trunk');
+    await expect(message).toHaveCount(1);
+    expect(box.git(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1);
+
+    // A thread needs no project: it works in a folder of its own under the data folder.
+    await page.keyboard.press('Control+k');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('combobox').fill('without a project');
+    await palette.getByRole('option', { name: 'New thread without a project' }).click();
+    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Workspace:/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Base branch:/ })).toHaveCount(0);
+    await send(page, 'Just say hello');
+    await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.code-branch')).toHaveCount(0);
+    await expect(threads).toHaveCount(1);
+    await expect(
+      sidebar(page).locator('section', { hasText: 'No project' }).locator('[data-thread]'),
+    ).toHaveCount(1);
+    expect(existsSync(join(dataDir, 'scratch'))).toBe(true);
+  } finally {
+    await app?.close();
+    removeDir(dataDir);
+    removeDir(box.dir);
+  }
+});
