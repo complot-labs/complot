@@ -48,3 +48,14 @@
     outline-offset: var(--space-2);
   }
 }
+
+@layer components {
+  .motif-dev-zoom {
+    display: inline-flex;
+    zoom: 4;
+  }
+  .motif-dev .text-prose {
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+  }
+}

@@ -8,3 +8,253 @@
     flex: none;
   }
 }
+
+/*
+ * Working indicator: three by three dots. Geometry per size is whole pixels
+ * (--p pitch, --d dot, --o offset of the first dot). Every dot of a pattern
+ * plays the same stepped waveform, shifted by its place in the pattern (--ph),
+ * so the loop is opacity only and runs at ten frames a second.
+ */
+@layer components {
+  .motif-ind {
+    --rest: 0.3;
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: var(--s);
+    height: var(--s);
+    vertical-align: middle;
+  }
+  .motif-ind[data-size="12"] {
+    --s: 12px;
+    --p: 3px;
+    --d: 2px;
+    --o: 2px;
+  }
+  .motif-ind[data-size="14"] {
+    --s: 14px;
+    --p: 4px;
+    --d: 3px;
+    --o: 1px;
+  }
+  .motif-ind[data-size="16"] {
+    --s: 16px;
+    --p: 5px;
+    --d: 3px;
+    --o: 1px;
+  }
+
+  .motif-ind > i {
+    position: absolute;
+    left: calc(var(--o) + var(--col) * var(--p));
+    top: calc(var(--o) + var(--row) * var(--p));
+    width: var(--d);
+    height: var(--d);
+    border-radius: var(--r-full);
+    background: currentColor;
+    opacity: var(--rest);
+    animation-duration: calc(var(--n) * 100ms);
+    animation-delay: calc((var(--ph) - var(--n)) * 100ms);
+    animation-timing-function: step-end;
+    animation-iteration-count: infinite;
+  }
+  /* A two-pixel dot is two whole pixels: rounding it would only blur it. */
+  .motif-ind[data-size="12"] > i {
+    border-radius: 0;
+  }
+  .motif-ind > i:nth-child(3n + 1) {
+    --col: 0;
+  }
+  .motif-ind > i:nth-child(3n + 2) {
+    --col: 1;
+  }
+  .motif-ind > i:nth-child(3n) {
+    --col: 2;
+  }
+  .motif-ind > i:nth-child(-n + 3) {
+    --row: 0;
+  }
+  .motif-ind > i:nth-child(n + 4) {
+    --row: 1;
+  }
+  .motif-ind > i:nth-child(n + 7) {
+    --row: 2;
+  }
+
+  /* Orbit: a light with a short tail circles the eight outer dots. */
+  .motif-ind[data-pattern="orbit"] {
+    --n: 8;
+  }
+  .motif-ind[data-pattern="orbit"] > i {
+    animation-name: motif-ind-tail;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(1) {
+    --ph: 0;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(2) {
+    --ph: 1;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(3) {
+    --ph: 2;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(6) {
+    --ph: 3;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(9) {
+    --ph: 4;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(8) {
+    --ph: 5;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(7) {
+    --ph: 6;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(4) {
+    --ph: 7;
+  }
+  .motif-ind[data-pattern="orbit"] > i:nth-child(5) {
+    animation-name: none;
+  }
+
+  /* Wave: a diagonal front crosses the grid, then a short rest. */
+  .motif-ind[data-pattern="wave"] {
+    --n: 8;
+  }
+  .motif-ind[data-pattern="wave"] > i {
+    --ph: calc(var(--col) + var(--row));
+    animation-name: motif-ind-tail;
+  }
+
+  /* Pulse: the center lights, then the cross, then the corners. */
+  .motif-ind[data-pattern="pulse"] {
+    --n: 10;
+  }
+  .motif-ind[data-pattern="pulse"] > i {
+    --ph: 2;
+    animation-name: motif-ind-swell;
+  }
+  .motif-ind[data-pattern="pulse"] > i:nth-child(even) {
+    --ph: 1;
+  }
+  .motif-ind[data-pattern="pulse"] > i:nth-child(5) {
+    --ph: 0;
+  }
+
+  /* Scan: a column of light sweeps from left to right. */
+  .motif-ind[data-pattern="scan"] {
+    --n: 6;
+  }
+  .motif-ind[data-pattern="scan"] > i {
+    --ph: calc(var(--col) * 2);
+    animation-name: motif-ind-bar;
+  }
+
+  @keyframes motif-ind-tail {
+    0% {
+      opacity: 1;
+    }
+    12.5% {
+      opacity: 0.66;
+    }
+    25% {
+      opacity: 0.44;
+    }
+    37.5%,
+    100% {
+      opacity: var(--rest);
+    }
+  }
+  @keyframes motif-ind-swell {
+    0% {
+      opacity: 1;
+    }
+    10% {
+      opacity: 0.8;
+    }
+    20% {
+      opacity: 0.55;
+    }
+    30% {
+      opacity: 0.36;
+    }
+    40%,
+    100% {
+      opacity: var(--rest);
+    }
+  }
+  @keyframes motif-ind-bar {
+    0% {
+      opacity: 1;
+    }
+    16.67% {
+      opacity: 0.6;
+    }
+    33.33% {
+      opacity: 0.34;
+    }
+    50%,
+    100% {
+      opacity: var(--rest);
+    }
+  }
+
+  .motif-ind[data-offscreen] > i {
+    animation-play-state: paused;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* Paused at its first frame: each dot holds the level of its place in the pattern. */
+    .motif-ind > i {
+      animation-play-state: paused;
+    }
+  }
+}
+
+/*
+ * Shimmer: a window two fifths of the label wide slides across it while the
+ * lit copy inside slides back by the same distance. Two transforms and one
+ * static mask, sampled thirty times a second.
+ */
+@layer components {
+  .motif-shimmer {
+    position: relative;
+    display: inline-block;
+    white-space: nowrap;
+  }
+  .motif-shimmer-window {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 40%;
+    overflow: clip;
+    pointer-events: none;
+    mask-image: linear-gradient(90deg, transparent, black 50%, transparent);
+    transform: translateX(-100%);
+    animation: motif-shimmer-window 1.6s steps(48) infinite;
+  }
+  .motif-shimmer-light {
+    display: block;
+    width: 250%;
+    color: var(--text);
+    transform: translateX(40%);
+    animation: motif-shimmer-light 1.6s steps(48) infinite;
+  }
+  @keyframes motif-shimmer-window {
+    to {
+      transform: translateX(250%);
+    }
+  }
+  @keyframes motif-shimmer-light {
+    to {
+      transform: translateX(-100%);
+    }
+  }
+  .motif-shimmer[data-offscreen] .motif-shimmer-window,
+  .motif-shimmer[data-offscreen] .motif-shimmer-light {
+    animation-play-state: paused;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .motif-shimmer-window {
+      display: none;
+    }
+  }
+}

@@ -3,9 +3,13 @@ import { setSetting, useSetting } from '../../../lib/settings';
 import { FACE_COLORS } from '../colors';
 import '../motif.css';
 import './motif-dev.css';
+import { IndicatorSection } from './IndicatorSection';
 import { MarkSection } from './MarkSection';
 
-const TABS = [{ id: 'mark', label: 'Mark', Component: MarkSection }] as const;
+const TABS = [
+  { id: 'mark', label: 'Mark', Component: MarkSection },
+  { id: 'indicator', label: 'Indicator', Component: IndicatorSection },
+] as const;
 
 type TabId = (typeof TABS)[number]['id'];
 
