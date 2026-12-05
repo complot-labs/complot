@@ -194,8 +194,10 @@ test('the setting swaps Enter and Shift+Enter', async () => {
   const setSendKey = async (value: 'enter' | 'shiftEnter'): Promise<void> => {
     await page.keyboard.press('Control+,');
     const settings = page.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('button', { name: 'Composer' }).click();
-    await settings.getByLabel('Send with').selectOption(value);
+    await settings
+      .getByRole('radiogroup', { name: 'Send with' })
+      .getByRole('radio', { name: value === 'enter' ? 'Enter' : 'Shift+Enter', exact: true })
+      .click();
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
   };

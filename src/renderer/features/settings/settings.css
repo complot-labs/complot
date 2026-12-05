@@ -58,6 +58,27 @@
       padding-inline: 0;
     }
   }
+  /* The rail's search is the field folded down to its glyph; typing in it opens the navigation. */
+  [data-rail] > .settings-nav-search > .settings-search {
+    justify-content: center;
+    width: var(--h-control-lg);
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text-2);
+    cursor: default;
+    & > input {
+      position: absolute;
+      width: var(--hair);
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    [data-rail] > .settings-nav-search > .settings-search:hover {
+      background: var(--fill-1);
+    }
+  }
   .settings-nav-scroll {
     flex: 1;
   }

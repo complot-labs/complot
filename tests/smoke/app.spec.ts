@@ -55,14 +55,15 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
     await page.keyboard.press('Control+,');
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings).toBeVisible();
-    await settings.getByLabel('Language').selectOption('es');
+    await settings.getByRole('radio', { name: 'Español' }).click();
     await expect(page.getByRole('dialog', { name: 'Ajustes' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Agentes' })).toBeVisible();
-    await page.getByRole('searchbox').fill('oscuro');
-    await expect(page.getByText('Tema', { exact: true })).toBeVisible();
+    const search = page.getByRole('combobox', { name: 'Buscar en ajustes' });
+    await search.fill('oscuro');
+    await expect(page.getByRole('option', { name: 'Tema' })).toBeVisible();
     // Escape first clears the search box, then closes the dialog.
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('searchbox')).toHaveValue('');
+    await expect(search).toHaveValue('');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 

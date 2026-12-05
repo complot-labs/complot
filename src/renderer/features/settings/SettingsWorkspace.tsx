@@ -7,27 +7,22 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  buildIndex,
-  groupHits,
-  type PageId,
-  type SearchHit,
-  search,
-} from '../../../shared/settings-schema';
+import { groupHits, type PageId, type SearchHit, search } from '../../../shared/settings-schema';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSettings } from '../../lib/settings';
 import { useStore } from '../../lib/store';
 import { IconButton, ScrollArea } from '../../ui';
 import { ensureSettingsData } from './data/start';
 import { closeSettings, openSettings, settingsDialog, showSettingsPage } from './dialog-store';
-import { type ModelPage, modelEntries, rowContext, shownPages } from './model';
+import { type ModelPage, rowContext, shownPages } from './model';
 import { Navigation } from './Navigation';
 import { PageView } from './PageView';
 import { pageTools } from './page-tools';
 import { rowDomId } from './RowView';
 import { settingsModel } from './registry';
-import { facts, liveEntries, liveVersion, pushEscapeLayer } from './runtime';
+import { facts, liveVersion, pushEscapeLayer } from './runtime';
 import { SearchResults } from './SearchResults';
+import { buildSettingsIndex } from './search-now';
 import { settingsStrings } from './strings';
 import './settings.css';
 
@@ -85,7 +80,7 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
   useEffect(() => {
     if (settingsDialog.get().row !== null) return;
     if (root.current?.contains(document.activeElement)) return;
-    (searchField.current ?? root.current?.querySelector<HTMLElement>('button'))?.focus();
+    searchField.current?.focus();
   }, []);
 
   const context = useMemo(() => rowContext(settings, factValues), [settings, factValues]);
@@ -95,13 +90,8 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `live` is the version of the live entries
   const index = useMemo(
-    () =>
-      buildIndex([
-        ...modelEntries(settingsModel, context),
-        ...settingsModel.sectionEntries.flatMap((entries) => [...entries()]),
-        ...liveEntries(),
-      ]),
-    [context, live],
+    () => buildSettingsIndex(settings, factValues),
+    [settings, factValues, live],
   );
   const searching = query.trim() !== '';
   const hits = useMemo(
@@ -161,11 +151,8 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
 
   const focusSearch = (): void => {
     setSearchOpen(true);
-    // In the rail the field appears with the panel: wait for it.
-    requestAnimationFrame(() => {
-      searchField.current?.focus();
-      searchField.current?.select();
-    });
+    searchField.current?.focus();
+    searchField.current?.select();
   };
 
   const enterPage = (): void => {

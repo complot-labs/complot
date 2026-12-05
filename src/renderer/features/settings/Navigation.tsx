@@ -1,7 +1,7 @@
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { GROUP_LABELS, type PageId } from '../../../shared/settings-schema';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { Icon, IconButton, type IconName, Input, ScrollArea, Tooltip } from '../../ui';
+import { Icon, type IconName, Input, ScrollArea, Tooltip } from '../../ui';
 import type { ModelPage } from './model';
 import { settingsStrings } from './strings';
 
@@ -15,7 +15,7 @@ export interface NavigationProps {
   readonly onQuery: (query: string) => void;
   readonly onSearchKey: (event: KeyboardEvent<HTMLInputElement>) => void;
   readonly onSearchBlur: () => void;
-  /** The rail's search glyph: opens the navigation with the field focused. */
+  /** A click on the rail's search glyph: the navigation opens with the field focused. */
   readonly onOpenSearch: () => void;
   readonly onPick: (page: PageId) => void;
   /** Enter or Right on a page: the focus moves into the page. */
@@ -107,35 +107,28 @@ export function Navigation({
         {!rail && <span className="settings-nav-name">{name}</span>}
       </button>
     );
+    // The same element in both shapes: a page keeps the focus while the navigation opens and closes.
     items.push(
-      rail ? (
-        <Tooltip key={spec.id} label={name} side="right">
-          {button}
-        </Tooltip>
-      ) : (
-        button
-      ),
+      <Tooltip key={spec.id} label={name} side="right" disabled={!rail}>
+        {button}
+      </Tooltip>,
     );
   }
 
   return (
     <nav className="settings-nav" aria-label={s.pages} data-rail={rail ? '' : undefined}>
-      <div className="settings-nav-search">
-        {rail ? (
-          <IconButton
-            label={s.search}
-            icon="search"
-            keys="/"
-            tooltipSide="right"
-            onClick={onOpenSearch}
-          />
-        ) : (
+      {/* In the rail the field is its glyph: the same field, so opening it moves no focus. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a click anywhere on the glyph opens the field inside it */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the field itself takes the keys */}
+      <div className="settings-nav-search" onClick={rail ? onOpenSearch : undefined}>
+        <Tooltip label={s.search} side="right" disabled={!rail}>
           <Input
             ref={searchField}
             size={28}
             icon="search"
             type="search"
             role="combobox"
+            fieldClassName="settings-search"
             aria-expanded={children !== null}
             aria-controls="settings-results"
             aria-label={s.search}
@@ -147,7 +140,7 @@ export function Navigation({
             onKeyDown={onSearchKey}
             onBlur={onSearchBlur}
           />
-        )}
+        </Tooltip>
       </div>
       <ScrollArea className="settings-nav-scroll" fade>
         {children ?? (
