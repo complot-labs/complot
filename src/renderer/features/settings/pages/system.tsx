@@ -7,7 +7,6 @@ import { useLanguage, useStrings } from '../../../lib/i18n';
 import { getSettings, resetSetting, setSetting } from '../../../lib/settings';
 import {
   Button,
-  Collapsible,
   CopyButton,
   confirm,
   IconButton,
@@ -289,7 +288,6 @@ export function ResetAllControl(_: RowProps) {
 
 const VERSION = import.meta.env.COMPLOT_VERSION ?? '';
 const COMMIT = import.meta.env.COMPLOT_COMMIT ?? '';
-const PACKAGES = import.meta.env.COMPLOT_PACKAGES ?? [];
 
 export function VersionControl(_: RowProps) {
   const s = useStrings(strings);
@@ -353,25 +351,6 @@ export function LogsFolderControl(_: RowProps) {
   const info = useResource(machine);
   return info.value === undefined ? null : (
     <FolderControl folder="logs" path={info.value.logsDir} />
-  );
-}
-
-/** The packages the app is built with, and the license each one declares. */
-export function LicensesControl(_: RowProps) {
-  const s = useStrings(strings);
-  if (PACKAGES.length === 0) return null;
-  return (
-    <Collapsible className="settings-collapsible" title={s.packages(PACKAGES.length)}>
-      <ul className="settings-licenses">
-        {PACKAGES.map((entry) => (
-          <li key={entry.name}>
-            <span className="font-code">{entry.name}</span>
-            <span>{entry.version}</span>
-            <span>{entry.license}</span>
-          </li>
-        ))}
-      </ul>
-    </Collapsible>
   );
 }
 

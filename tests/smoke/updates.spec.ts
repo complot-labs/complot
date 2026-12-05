@@ -83,11 +83,14 @@ async function about(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
 }
 
-test('without a feed there is no update control', async () => {
+test('without a feed the row says updates are not set up, with nothing to press', async () => {
   await withApp({}, async (_app, page) => {
     await about(page);
     await expect(page.locator('[id="settings-row-about-welcome"]')).toBeVisible();
-    await expect(updatesRow(page)).toHaveCount(0);
+    const row = updatesRow(page);
+    await expect(row).toContainText('Not set up in this build');
+    await expect(row).not.toContainText('Up to date');
+    await expect(row.getByRole('button')).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('data-update', 'none');
   });
 });

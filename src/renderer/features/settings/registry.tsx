@@ -1,5 +1,6 @@
 import { CARDS, PAGES, ROWS } from '../../../shared/settings-schema';
 import { settingsSections } from '../../registries/settings-sections';
+import { LicensesControl } from '../about/licenses';
 import { type BlockComponent, buildModel, type CustomComponent, type ModelInput } from './model';
 import { pageTools } from './page-tools';
 import { AccountsPage, AccountsTools } from './pages/accounts';
@@ -25,7 +26,6 @@ import {
   BrowserMemoryControl,
   DataFolderControl,
   DiagnosticsControl,
-  LicensesControl,
   LogsFolderControl,
   PrivacyStatement,
   RecentModelsControl,
