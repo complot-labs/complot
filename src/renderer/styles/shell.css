@@ -103,10 +103,9 @@
     gap: var(--space-4);
     padding: var(--space-8);
   }
-  .shell-sidebar-slot {
-    display: flex;
+  /* Settings keeps the row; what a section adds sits at its end. */
+  .shell-gear {
     flex: 1;
-    align-items: center;
     min-width: 0;
   }
   .shell-sidebar-grip {

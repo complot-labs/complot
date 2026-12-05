@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStrings } from '../../lib/i18n';
 import { Dialog } from '../../ui/Dialog';
 import { Icon } from '../../ui/Icon';
@@ -28,9 +28,27 @@ export function ImageViewer({ open, onOpenChange, src, name }: ImageViewerProps)
 /** A local picture is loaded through the caller; `data:` and `blob:` load as they are. */
 export function useImageSrc(path: string): string | undefined {
   const { actions } = useThread();
-  if (/^(?:data:image\/|blob:)/i.test(path)) return path;
-  if (/^https?:\/\//i.test(path)) return undefined;
-  return actions.imageSrc?.(path);
+  const [loaded, setLoaded] = useState<{ path: string; src: string | undefined } | null>(null);
+  const own = /^(?:data:image\/|blob:)/i.test(path);
+  const remote = /^https?:\/\//i.test(path);
+  const answer = own || remote ? undefined : actions.imageSrc?.(path);
+  // The caller may need a moment to read the file: the chip shows until it has.
+  const pending = answer instanceof Promise ? answer : null;
+  useEffect(() => {
+    if (pending === null) return;
+    let live = true;
+    const settle = (src: string | undefined): void => {
+      if (live) setLoaded({ path, src });
+    };
+    pending.then(settle, () => settle(undefined));
+    return () => {
+      live = false;
+    };
+  }, [pending, path]);
+  if (own) return path;
+  if (remote || answer === undefined) return undefined;
+  if (typeof answer === 'string') return answer;
+  return loaded?.path === path ? loaded.src : undefined;
 }
 
 export interface ProseImageProps {

@@ -1,17 +1,19 @@
 /**
- * The one door to the dot-matrix pieces. They are being finished in another
- * lane (`features/motif`); until they are on main the working indicator is the
- * kit's stepped spinner. Swapping it is this file and nothing else.
+ * The one door to the dot-matrix pieces: the sign that a thread is working is
+ * the app's own indicator.
  */
-import { Spinner } from '../../ui/Spinner';
+import {
+  WorkingIndicator as Indicator,
+  type IndicatorSize,
+} from '../motif/indicator/WorkingIndicator';
 
 export interface WorkingIndicatorProps {
   /** 14 in a work row, 12 in dense places. */
-  readonly size?: number;
+  readonly size?: IndicatorSize;
   readonly className?: string;
 }
 
 /** The sign that a thread is working. One per thread. */
 export function WorkingIndicator({ size = 14, className }: WorkingIndicatorProps) {
-  return <Spinner size={size} {...(className === undefined ? {} : { className })} />;
+  return <Indicator size={size} {...(className === undefined ? {} : { className })} />;
 }

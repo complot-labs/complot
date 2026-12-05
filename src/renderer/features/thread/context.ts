@@ -29,6 +29,8 @@ export interface ThreadActions {
   readonly onAnswer?: (requestId: string, answer: RequestAnswer) => void;
   readonly onRetry?: (turnId: string) => void;
   readonly onFork?: (turnId: string) => void;
+  /** Which turns can be forked from. Absent: every turn. */
+  readonly canFork?: (turnId: string) => boolean;
   readonly onEditMessage?: (itemId: string) => void;
   /** The fix a tool names next to its notice. The person runs it; the app never does on its own. */
   readonly onNoticeAction?: (itemId: string, action: NoticeAction) => void;
@@ -36,8 +38,12 @@ export interface ThreadActions {
   readonly noticeChoices?: (item: NoticeItem) => readonly NoticeChoice[];
   /** The whole output of a command whose stored output was cut. */
   readonly loadOutput?: (itemId: string) => Promise<string | null>;
-  /** A URL the page may load for a local image path; without it images show as a named chip. */
-  readonly imageSrc?: (path: string) => string | undefined;
+  /**
+   * A URL the page may load for a local image path; without it images show as a
+   * named chip. A promise is waited for: return the same one for the same path
+   * until it settles, then the URL itself.
+   */
+  readonly imageSrc?: (path: string) => string | undefined | Promise<string | undefined>;
 }
 
 export interface ThreadContextValue {
@@ -64,6 +70,7 @@ const ACTION_NAMES: readonly ActionName[] = [
   'onAnswer',
   'onRetry',
   'onFork',
+  'canFork',
   'onEditMessage',
   'onNoticeAction',
   'noticeChoices',

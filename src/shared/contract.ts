@@ -21,6 +21,7 @@ export type Contract = {
   limits: import('./limits').LimitsDomain;
   updates: import('./updates').UpdatesDomain;
   onboarding: import('./onboarding').OnboardingDomain;
+  code: import('./code').CodeDomain;
 };
 
 export type DomainName = keyof Contract;

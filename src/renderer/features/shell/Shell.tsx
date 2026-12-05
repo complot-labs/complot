@@ -3,7 +3,6 @@ import { SECTIONS, type Section } from '../../../shared/workspace';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
-import { IconButton } from '../../ui/IconButton';
 import { Row } from '../../ui/Row';
 import { Splitter } from '../../ui/Splitter';
 import { openSettings } from '../settings/dialog-store';
@@ -200,28 +199,13 @@ function SectionFrame({
       <aside className="shell-sidebar" aria-label={sidebarLabel} hidden={!sidebarPresent}>
         <div className="shell-sidebar-content">{Sidebar !== undefined && <Sidebar />}</div>
         <div className="shell-sidebar-foot">
-          {Foot === undefined ? (
-            <Row
-              className="shell-gear"
-              icon="settings"
-              title={settingsLabel}
-              onClick={() => openSettings()}
-            />
-          ) : (
-            <>
-              <div className="shell-sidebar-slot">
-                <Foot />
-              </div>
-              <IconButton
-                className="shell-gear"
-                label={settingsLabel}
-                icon="settings"
-                shortcut="settings.open"
-                tooltipSide="top"
-                onClick={() => openSettings()}
-              />
-            </>
-          )}
+          <Row
+            className="shell-gear"
+            icon="settings"
+            title={settingsLabel}
+            onClick={() => openSettings()}
+          />
+          {Foot !== undefined && <Foot />}
         </div>
       </aside>
       <main className="shell-main">{Main !== undefined && <Main />}</main>

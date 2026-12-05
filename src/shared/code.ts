@@ -1,0 +1,269 @@
+/**
+ * Code: what ties a thread of the Code section to the folder it works in.
+ *
+ * The session engine owns the conversation; this domain owns where it runs
+ * (the project folder, a worktree of its own, or a scratch folder), the git
+ * snapshots around each turn, the drafts, and what happens to a worktree when
+ * its thread is archived or deleted.
+ *
+ * Optional values are `null`; times are epoch milliseconds.
+ */
+
+import type { ChangeTotals, DiffFile, RestoreResult } from './git';
+import type { Attachment, ProviderId, Thread } from './sessions';
+import { flag, type SettingSpec, text } from './setting';
+
+export type CodeErrorCode =
+  | 'code.not_found'
+  /** The thread's workspace is not in a state that allows the action. `data: { state }`. */
+  | 'code.not_ready'
+  /** The project has no git repository, so it cannot have worktrees. */
+  | 'code.not_repository'
+  /** The turn has no snapshots (the folder is not a repository, or the turn is older than them). */
+  | 'code.no_snapshot'
+  /** The picture is too large or not a picture. `data: { limit }`. */
+  | 'code.bad_image'
+  /** The project folder is gone. `data: { path }`. */
+  | 'code.folder_missing';
+
+/** Where a thread runs: the project folder itself, a worktree of its own, or a folder of its own with no project. */
+export type WorkspaceKind = 'root' | 'worktree' | 'scratch';
+
+/** What is happening while a worktree is being prepared. */
+export type WorkspaceStep = 'worktree' | 'setup';
+
+export interface WorkspaceFailure {
+  /**
+   * A `git.*` code as the git domain reports it, or one of this domain's:
+   * `code.interrupted` (the app stopped while preparing), `code.cancelled`
+   * (the person stopped it), `code.folder_missing` (the folder is gone),
+   * `code.failed`.
+   */
+  readonly code: string;
+  /** Facts for the log; the interface has its own words for the codes it knows. */
+  readonly message: string;
+}
+
+export interface PendingMessage {
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+}
+
+export interface ThreadWorkspace {
+  readonly threadId: string;
+  readonly projectId: string | null;
+  readonly kind: WorkspaceKind;
+  /** The folder the thread works in. Null while its worktree does not exist yet. */
+  readonly folder: string | null;
+  /** Whether the folder is inside a git repository. Git controls do not exist when it is not. */
+  readonly repository: boolean;
+  /** The worktree's branch. Null in the project folder: its branch is whatever is checked out there. */
+  readonly branch: string | null;
+  /** What the worktree's branch started from, e.g. `origin/main`. */
+  readonly baseRef: string | null;
+  readonly state: 'ready' | 'preparing' | 'failed';
+  readonly step: WorkspaceStep | null;
+  readonly failure: WorkspaceFailure | null;
+  /** The first message, kept until the workspace is ready to receive it. */
+  readonly pending: PendingMessage | null;
+  readonly pinned: boolean;
+  /** Uncommitted changes in a thread's own worktree. Null when unknown, or when the folder is shared. */
+  readonly changes: ChangeTotals | null;
+  /**
+   * When the thread was last worked in: it was created, or a turn started or
+   * ended. Lists order by this; renaming or reading a thread does not move it.
+   */
+  readonly activeAt: number;
+}
+
+/** The two git snapshots around one turn. */
+export interface TurnRecord {
+  readonly threadId: string;
+  readonly turnId: string;
+  /** Snapshot id taken before the turn started. */
+  readonly before: string;
+  /** Snapshot id taken when it ended; null while it runs. */
+  readonly after: string | null;
+  readonly startedAt: number;
+  /**
+   * What the turn changed in the folder, measured between its two snapshots:
+   * whatever wrote the files, a tool's edit or a command it ran. Null while
+   * the turn runs.
+   */
+  readonly changes: ChangeTotals | null;
+}
+
+export interface TurnChanges {
+  readonly turnId: string;
+  readonly files: readonly DiffFile[];
+  readonly totals: ChangeTotals;
+}
+
+/** What deleting a thread would lose besides the conversation. */
+export interface RemovalPreview {
+  readonly threadId: string;
+  /** The thread's own worktree, when no other thread uses it. */
+  readonly worktree: {
+    readonly path: string;
+    readonly branch: string | null;
+    /** Files with changes that were never committed. */
+    readonly uncommitted: number;
+  } | null;
+}
+
+/** Something real to start from in a project. The interface writes the words. */
+export type Suggestion =
+  /** The latest thread that works on a branch of its own. */
+  | { readonly kind: 'continue'; readonly threadId: string; readonly branch: string }
+  /** The project folder has uncommitted changes. */
+  | { readonly kind: 'review'; readonly files: number }
+  /** A thread's pull request has failing checks. */
+  | {
+      readonly kind: 'checks';
+      readonly threadId: string;
+      readonly number: number;
+      readonly title: string;
+    };
+
+export interface StartThreadParams {
+  /** Null: a scratch thread, in a folder of its own under the data folder. */
+  readonly projectId: string | null;
+  readonly workspace: 'root' | 'worktree';
+  /** The branch a new worktree starts from; null: the remote's default branch. */
+  readonly baseRef: string | null;
+  readonly providerId: ProviderId;
+  readonly controls: Readonly<Record<string, string>>;
+  readonly firstMessage: string;
+  readonly attachments: readonly Attachment[];
+}
+
+export interface StartedThread {
+  readonly thread: Thread;
+  readonly workspace: ThreadWorkspace;
+}
+
+export interface CodeDomain {
+  methods: {
+    /** The workspace of every Code thread. */
+    workspaces: { params: undefined; result: readonly ThreadWorkspace[] };
+    /**
+     * Creates the thread at once and, when a worktree was asked for, prepares
+     * it in the background and then sends the first message. Follow
+     * `workspaceChanged` for the progress.
+     */
+    startThread: { params: StartThreadParams; result: StartedThread };
+    /** After a failure: try the worktree again, or run in the project folder instead. */
+    resolveWorkspace: {
+      params: { readonly threadId: string; readonly workspace: 'root' | 'worktree' };
+      result: ThreadWorkspace;
+    };
+    /** Stops a preparation. With `startNow` during the setup script: sends the first message without waiting for it. */
+    stopPreparation: {
+      params: { readonly threadId: string; readonly startNow: boolean };
+      result: void;
+    };
+    pin: {
+      params: { readonly threadId: string; readonly pinned: boolean };
+      result: ThreadWorkspace;
+    };
+    /** A new thread that continues from this one, in the same folder. */
+    forkThread: { params: { readonly threadId: string }; result: StartedThread };
+    /** Archives or restores threads. Archiving applies the worktree cleanup policy. */
+    archive: {
+      params: { readonly threadIds: readonly string[]; readonly archived: boolean };
+      result: void;
+    };
+    removalPreview: {
+      params: { readonly threadIds: readonly string[] };
+      result: readonly RemovalPreview[];
+    };
+    /** Deletes threads for good, with their own worktrees (the person was told what is lost). */
+    remove: { params: { readonly threadIds: readonly string[] }; result: void };
+
+    /** Oldest first. Empty when the thread's folder is not a repository. */
+    turns: { params: { readonly threadId: string }; result: readonly TurnRecord[] };
+    /** The files one turn changed; null when the turn has no snapshots. */
+    turnChanges: {
+      params: { readonly threadId: string; readonly turnId: string };
+      result: TurnChanges | null;
+    };
+    /** Puts the files a turn changed back as they were before it. */
+    undoTurn: {
+      params: { readonly threadId: string; readonly turnId: string };
+      result: RestoreResult;
+    };
+
+    /** Every stored draft, by thread id (`new` is the thread that has not started). */
+    drafts: { params: undefined; result: Readonly<Record<string, unknown>> };
+    setDraft: { params: { readonly key: string; readonly draft: unknown }; result: void };
+    /** Keeps a pasted picture under the data folder. `data` is base64. */
+    storeImage: {
+      params: { readonly name: string; readonly data: string };
+      result: { readonly path: string; readonly name: string };
+    };
+
+    suggestions: { params: { readonly projectId: string }; result: readonly Suggestion[] };
+    /** Re-reads the change counts of every worktree thread (the window came back). */
+    refreshChanges: { params: undefined; result: void };
+  };
+  events: {
+    workspaceChanged: ThreadWorkspace;
+    workspaceRemoved: { readonly threadId: string };
+    /** A thread's turn snapshots changed: read `turns` again. */
+    turnsChanged: { readonly threadId: string };
+  };
+}
+
+// ----------------------------------------------------------------- settings
+
+const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** A short list of ids (collapsed projects). */
+const idList: SettingSpec<readonly string[]> = {
+  default: [],
+  parse: (value) => {
+    if (!Array.isArray(value) || value.length > 500) return undefined;
+    if (!value.every((item) => typeof item === 'string' && ID.test(item))) return undefined;
+    return [...new Set(value as string[])];
+  },
+};
+
+/** The values of a tool's controls, by tool and control id, exactly as the tool names them. */
+const controlsByTool: SettingSpec<Readonly<Record<string, Readonly<Record<string, string>>>>> = {
+  default: {},
+  parse: (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+    const tools = Object.entries(value);
+    if (tools.length > 32) return undefined;
+    const kept: Record<string, Record<string, string>> = {};
+    for (const [tool, controls] of tools) {
+      if (!ID.test(tool)) return undefined;
+      if (typeof controls !== 'object' || controls === null || Array.isArray(controls)) {
+        return undefined;
+      }
+      const entries = Object.entries(controls);
+      if (entries.length > 32) return undefined;
+      const values: Record<string, string> = {};
+      for (const [id, chosen] of entries) {
+        if (typeof chosen !== 'string' || id.length > 64 || chosen.length > 200) return undefined;
+        values[id] = chosen;
+      }
+      kept[tool] = values;
+    }
+    return kept;
+  },
+};
+
+export const codeSettings = {
+  /** The project a new thread starts in; empty: the first one. */
+  lastProject: text('', 64),
+  /** The tool a new thread starts with; empty: the first one that is ready. */
+  lastProvider: text('', 64),
+  /** The thread that was on screen; empty: the new-thread screen. */
+  lastThread: text('', 64),
+  /** What the person last chose in each tool's controls: a new thread starts with them. */
+  lastControls: controlsByTool,
+  /** Projects whose threads are folded away in the sidebar. */
+  collapsedProjects: idList,
+  showArchived: flag(false),
+};
