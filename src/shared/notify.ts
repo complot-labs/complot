@@ -24,7 +24,13 @@ export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 /** Where a notification leads when it is clicked. */
 export type NotifyTarget =
   | { readonly kind: 'thread'; readonly threadId: string }
-  | { readonly kind: 'agent'; readonly agentId: string; readonly threadId: string | null }
+  | {
+      readonly kind: 'agent';
+      readonly agentId: string;
+      readonly threadId: string | null;
+      /** The room the agent answered in, when the thread is its conversation for a room. */
+      readonly roomId?: string | null;
+    }
   | { readonly kind: 'pullRequest'; readonly threadId: string; readonly number: number };
 
 /** A notification as another domain raises it. */
@@ -68,6 +74,8 @@ export interface Presence {
   readonly threadId: string | null;
   /** The agent whose conversation is on screen. */
   readonly agentId: string | null;
+  /** The room on screen: its members' answers there are seen as they arrive. */
+  readonly roomId?: string | null;
   /** When the person last typed in the window; `null` when not recently. */
   readonly typedAt: number | null;
 }
@@ -194,7 +202,13 @@ export function parseTarget(value: unknown): NotifyTarget | null | undefined {
   const id = isId;
   if (v.kind === 'thread' && id(v.threadId)) return { kind: 'thread', threadId: v.threadId };
   if (v.kind === 'agent' && id(v.agentId) && (v.threadId === null || id(v.threadId))) {
-    return { kind: 'agent', agentId: v.agentId, threadId: v.threadId as string | null };
+    const roomId = v.roomId === undefined || v.roomId === null || !id(v.roomId) ? null : v.roomId;
+    return {
+      kind: 'agent',
+      agentId: v.agentId,
+      threadId: v.threadId as string | null,
+      ...(roomId === null ? {} : { roomId }),
+    };
   }
   if (
     v.kind === 'pullRequest' &&
@@ -230,6 +244,7 @@ export function parsePresence(value: unknown): Presence | undefined {
   const optId = (x: unknown): x is string | null => x === null || isId(x);
   if (typeof v.focused !== 'boolean' || typeof v.visible !== 'boolean') return undefined;
   if (!optId(v.threadId) || !optId(v.agentId)) return undefined;
+  if (v.roomId !== undefined && !optId(v.roomId)) return undefined;
   if (v.typedAt !== null && (typeof v.typedAt !== 'number' || !Number.isFinite(v.typedAt))) {
     return undefined;
   }
@@ -238,6 +253,7 @@ export function parsePresence(value: unknown): Presence | undefined {
     visible: v.visible,
     threadId: v.threadId,
     agentId: v.agentId,
+    roomId: (v.roomId as string | null | undefined) ?? null,
     typedAt: v.typedAt as number | null,
   };
 }

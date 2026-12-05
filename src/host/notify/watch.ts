@@ -31,7 +31,10 @@ export interface WatchEvents {
 export interface WatcherOptions {
   readonly sessions: Pick<SessionsService, 'subscribe' | 'threads' | 'thread' | 'items'>;
   /** `null` when no agents domain runs (tests). */
-  readonly agents: () => Pick<AgentsService, 'list' | 'get' | 'status'> | null;
+  readonly agents: () =>
+    | (Pick<AgentsService, 'list' | 'get' | 'status'> &
+        Partial<Pick<AgentsService, 'roomOfThread'>>)
+    | null;
   readonly events: WatchEvents;
   readonly words: () => Words;
   readonly notify: (request: NotifyRequest) => void;
@@ -90,7 +93,10 @@ export class Watcher {
     for (const off of this.#offs.splice(0)) off();
   }
 
-  #agentsService(): Pick<AgentsService, 'list' | 'get' | 'status'> | null {
+  #agentsService():
+    | (Pick<AgentsService, 'list' | 'get' | 'status'> &
+        Partial<Pick<AgentsService, 'roomOfThread'>>)
+    | null {
     try {
       return this.#o.agents();
     } catch {
@@ -243,7 +249,17 @@ export class Watcher {
     });
     if (!speak || before === status.state) return;
     const words = this.#o.words();
-    const target = { kind: 'agent' as const, agentId: status.agentId, threadId: status.threadId };
+    // A member's conversation for a room: its answer is seen in the room, so the target says which.
+    const roomId =
+      status.threadId === null
+        ? null
+        : (this.#agentsService()?.roomOfThread?.(status.threadId) ?? null);
+    const target = {
+      kind: 'agent' as const,
+      agentId: status.agentId,
+      threadId: status.threadId,
+      ...(roomId === null ? {} : { roomId }),
+    };
     switch (status.state) {
       case 'waiting':
         this.#notify({

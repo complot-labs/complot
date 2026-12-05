@@ -289,6 +289,7 @@ export default defineDomain('agents', {
       get: (agentId) => core.get(agentId),
       workspaces: () => new Map(core.list().map((agent) => [agent.id, agent.workspace])),
       status: (agentId) => core.status.get(agentId),
+      roomOfThread: (threadId) => core.roomStore.roomOfThread(threadId)?.roomId ?? null,
       subscribe: (listener) => core.subscribe(listener),
     });
     await core.start();

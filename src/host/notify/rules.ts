@@ -76,7 +76,11 @@ function looksAt(target: NotifyTarget, presence: Presence): boolean {
     case 'pullRequest':
       return presence.threadId === target.threadId;
     case 'agent':
-      return presence.agentId === target.agentId;
+      // An answer in a room is seen where it arrives: in the room on screen.
+      return (
+        presence.agentId === target.agentId ||
+        (target.roomId != null && presence.roomId === target.roomId)
+      );
   }
 }
 
