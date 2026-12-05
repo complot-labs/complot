@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentDraft, RoomMessage } from '../../shared/agents';
 import type { BrowserTab } from '../../shared/browser';
-import type { BrowserService, BrowserTabEvent } from '../browser/service';
 import type { Item } from '../../shared/sessions';
+import type { BrowserService, BrowserTabEvent } from '../browser/service';
 import { makeCore, until } from './testing';
 
 const cleanup: (() => Promise<void>)[] = [];
