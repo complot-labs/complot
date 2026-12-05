@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentDraft, AgentStatus } from '../../shared/agents';
 import type { Item, ProviderStatus } from '../../shared/sessions';
+import { STDIO_APP } from '../tools/testing';
 import { abilitiesOf } from './status';
 import { FakeClock, makeCore, until } from './testing';
 
@@ -29,6 +30,15 @@ const draft = (name: string, extra: Partial<AgentDraft> = {}): AgentDraft => ({
   ...extra,
 });
 
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const texts = (items: readonly Item[]) =>
   items.filter((i) => i.kind === 'text').map((i) => (i as { text: string }).text);
 const notices = (items: readonly Item[]) =>
@@ -56,9 +66,9 @@ describe('agents', () => {
   it('remembers in one conversation and knows it in the next', async () => {
     const { core, say, items } = await setup();
     const agent = await core.create(draft('Planner'));
-    await say(agent.id, 'call memory.remember {"text":"The deploy word is kiwi."}');
+    await say(agent.id, 'call complot-memory.remember {"text":"The deploy word is kiwi."}');
     const first = core.require(agent.id).mainThreadId as string;
-    expect(texts(items(first)).at(-1)).toMatch(/^memory\.remember: Remembered \[/);
+    expect(texts(items(first)).at(-1)).toMatch(/^complot-memory\.remember: Remembered \[/);
     const remembered = notices(items(first)).find((n) => n.code === 'agentRemembered');
     expect(remembered?.text).toBe('Remembered: The deploy word is kiwi.');
     const [fact] = core.memories.list(agent.id, null, 10, 0).memories;
@@ -73,7 +83,7 @@ describe('agents', () => {
     const told = texts(items(second)).join('\n');
     expect(told).toContain('You are Planner');
     expect(told).toContain('- (fact) The deploy word is kiwi.');
-    await say(agent.id, 'call memory.recall {"query":"deploy"}');
+    await say(agent.id, 'call complot-memory.recall {"query":"deploy"}');
     expect(texts(items(second)).at(-1)).toContain('(fact) The deploy word is kiwi.');
 
     // The person undoes it: the fact goes and its notice says so.
@@ -86,7 +96,7 @@ describe('agents', () => {
   it('never remembers what looks like a secret', async () => {
     const { core, say, items } = await setup();
     const agent = await core.create(draft('Planner'));
-    await say(agent.id, 'call memory.remember {"text":"password: hunter2"}');
+    await say(agent.id, 'call complot-memory.remember {"text":"password: hunter2"}');
     const thread = core.require(agent.id).mainThreadId as string;
     expect(texts(items(thread)).at(-1)).toContain('looks like a secret');
     expect(core.memories.count(agent.id)).toBe(0);
@@ -95,7 +105,10 @@ describe('agents', () => {
   it('keeps a question open past the asking call and delivers the answer as the next message', async () => {
     const { core, say, items, nextTurn } = await setup({ waitMs: 50 });
     const agent = await core.create(draft('Planner'));
-    await say(agent.id, 'call person.ask {"question":"Which color?","options":["Blue","Gray"]}');
+    await say(
+      agent.id,
+      'call complot-person.ask {"question":"Which color?","options":["Blue","Gray"]}',
+    );
     const thread = core.require(agent.id).mainThreadId as string;
     expect(texts(items(thread)).at(-1)).toContain('has not answered yet');
     await until(() => core.questions.list(agent.id)[0]?.state === 'open');
@@ -143,10 +156,13 @@ describe('agents', () => {
         );
       }
     });
-    await say(agent.id, 'call person.ask {"question":"Which color?","options":["Blue","Gray"]}');
+    await say(
+      agent.id,
+      'call complot-person.ask {"question":"Which color?","options":["Blue","Gray"]}',
+    );
     off();
     const thread = core.require(agent.id).mainThreadId as string;
-    expect(texts(items(thread)).at(-1)).toBe('person.ask: The person answered: Gray');
+    expect(texts(items(thread)).at(-1)).toBe('complot-person.ask: The person answered: Gray');
     expect(items(thread).filter((i) => i.kind === 'user')).toHaveLength(1);
   });
 
@@ -154,11 +170,13 @@ describe('agents', () => {
     const { core, say, items } = await setup();
     const planner = await core.create(draft('Planner'));
     const helper = await core.create(draft('Helper', { role: 'looks things up' }));
-    await say(planner.id, 'call agents.list_agents {}');
+    await say(planner.id, 'call complot-agents.list_agents {}');
     const thread = core.require(planner.id).mainThreadId as string;
     expect(texts(items(thread)).at(-1)).toContain('- Helper (looks things up): free');
-    await say(planner.id, 'call agents.send_message {"to":"helper","text":"Say hello."}');
-    expect(texts(items(thread)).at(-1)).toMatch(/^agents\.send_message: Reply from Helper:/);
+    await say(planner.id, 'call complot-agents.send_message {"to":"helper","text":"Say hello."}');
+    expect(texts(items(thread)).at(-1)).toMatch(
+      /^complot-agents\.send_message: Reply from Helper:/,
+    );
     const helperThread = core.require(helper.id).mainThreadId as string;
     const received = items(helperThread).find((i) => i.kind === 'user');
     expect(received).toMatchObject({
@@ -172,8 +190,8 @@ describe('agents', () => {
     const { core, say, items, settings } = await setup({ settings: { perHour: 1 } });
     const planner = await core.create(draft('Planner'));
     await core.create(draft('Helper'));
-    await say(planner.id, 'call agents.send_message {"to":"Helper","text":"One."}');
-    await say(planner.id, 'call agents.send_message {"to":"Helper","text":"Two."}');
+    await say(planner.id, 'call complot-agents.send_message {"to":"Helper","text":"One."}');
+    await say(planner.id, 'call complot-agents.send_message {"to":"Helper","text":"Two."}');
     const thread = core.require(planner.id).mainThreadId as string;
     expect(texts(items(thread)).at(-1)).toContain('1 messages to other agents in the last hour');
     expect(core.messages.list(planner.id, 10).map((m) => m.state)).toEqual(['refused', 'replied']);
@@ -278,6 +296,26 @@ describe('agents', () => {
     expect(core.routines.runs(routine.id, 10)).toHaveLength(3);
   });
 
+  it('refuses messages to a paused agent at every entry point, as its state', async () => {
+    const { core, sessions } = await setup();
+    const agent = await core.create(draft('Planner'));
+    const threadId = (await core.newConversation(agent.id, null, true)).thread.id;
+    await core.pause(agent.id);
+    const paused = { code: 'agents.paused', message: 'Planner is paused.' };
+    // The engine's own ways in, as the interface and other domains use them.
+    await expect(
+      sessions.send({ threadId, text: 'hi', attachments: [], whenBusy: 'auto' }),
+    ).rejects.toMatchObject(paused);
+    await expect(sessions.sendAndWait({ threadId, text: 'hi' })).rejects.toMatchObject(paused);
+    await expect(sessions.sendQueued({ threadId, queuedId: 'q1' })).rejects.toMatchObject(paused);
+    expect(sessions.items({ threadId, beforeSeq: null, limit: 50 }).items).toHaveLength(0);
+    // Once resumed, the thread takes messages again.
+    core.resume(agent.id);
+    await expect(
+      sessions.send({ threadId, text: 'hi', attachments: [], whenBusy: 'auto' }),
+    ).resolves.toMatchObject({ queuedId: null });
+  });
+
   it('pauses an agent: no new messages, no routines; resuming schedules from now', async () => {
     const clock = new FakeClock(Date.parse('2026-01-05T09:00:00Z'));
     const { core } = await setup({ clock });
@@ -328,7 +366,7 @@ describe('agents', () => {
     });
     await say(
       lead.id,
-      'call agents.create_agent {"name":"Scout","role":"reads pages","instructions":"Be brief."}',
+      'call complot-agents.create_agent {"name":"Scout","role":"reads pages","instructions":"Be brief."}',
     );
     off();
     const scout = core.list().find((a) => a.name === 'Scout');
@@ -395,6 +433,54 @@ describe('agents', () => {
       },
     ]);
     expect(core.instructionsOf(core.require(agent.id), null)).toContain('Tracker');
+  });
+
+  it('relays an app started by a local command to an agent and to a Code thread', async () => {
+    const { core, sessions, say, items, hub } = await setup();
+    const agent = await core.create(draft('Planner'));
+    const secret = 'kiwi-1234';
+    const app = await core.apps.add(
+      'Notes',
+      {
+        kind: 'command',
+        command: process.execPath,
+        args: [STDIO_APP],
+        cwd: null,
+        env: { FIXTURE_SECRET: secret },
+      },
+      1,
+    );
+    core.apps.grant(app.id, { kind: 'agent', agentId: agent.id }, true, 2);
+    expect(core.instructionsOf(core.require(agent.id), null)).toContain('Notes');
+
+    // The agent calls it like any server of its session; the secret reached only the process.
+    await say(agent.id, 'call app-notes.whoami {}');
+    const thread = core.require(agent.id).mainThreadId as string;
+    const said = texts(items(thread)).at(-1) ?? '';
+    expect(said).toMatch(/^app-notes\.whoami: \{"pid":\d+,"secretLength":9,"leaked":\[\]/);
+    const pid = Number(/"pid":(\d+)/.exec(said)?.[1]);
+    expect(JSON.stringify(hub.grants())).not.toContain(secret);
+
+    // A Code thread the app is granted to gets it under its own key.
+    const code = await sessions.createThread({
+      scope: { kind: 'scratch' },
+      cwd: core.require(agent.id).workspace,
+      providerId: 'demo',
+      controls: {},
+      title: null,
+      instructions: null,
+    });
+    core.apps.grant(app.id, { kind: 'thread', threadId: code.id }, true, 3);
+    const contribution = await core.contribute(sessions.thread({ id: code.id }) ?? code);
+    expect(contribution?.toolServers?.map((server) => server.name)).toEqual(['app-notes']);
+    expect(hub.grantOf(`apps:thread:${code.id}`)).not.toBeNull();
+
+    // Pausing the agent ends its grant: the app's process is stopped by its PID.
+    await core.pause(agent.id);
+    await expect.poll(() => alive(pid), { timeout: 10_000 }).toBe(false);
+    // Removing the Code thread ends its grant too.
+    await sessions.removeThread({ id: code.id });
+    await until(() => hub.grantOf(`apps:thread:${code.id}`) === null);
   });
 
   it('publishes one status per change', async () => {

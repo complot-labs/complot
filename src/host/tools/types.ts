@@ -1,5 +1,6 @@
 import type { GrantInfo, ToolActivity, ToolsetInfo } from '../../shared/tools';
 import type { ToolServerRef } from '../sessions/driver';
+import type { RelaySpec } from './relay';
 
 /**
  * The tool hub as other host domains use it (`ctx.service('tools')`).
@@ -139,12 +140,19 @@ export interface GrantRequest {
    * call that needs the person is refused.
    */
   readonly requestApproval?: ApprovalHandler | null;
+  /**
+   * Connected apps started by a local command, relayed through the hub: each
+   * gets a loopback address behind this grant's token. The hub starts the
+   * command on first use and stops it by its PID when the grant ends; its
+   * secret environment never leaves the host.
+   */
+  readonly relays?: readonly RelaySpec[];
 }
 
 export interface ToolGrant {
   readonly id: string;
   readonly sessionKey: string;
-  /** One tool server per toolset, ready for `SessionOptions.toolServers`. */
+  /** One tool server per toolset, then one per relayed app, ready for `SessionOptions.toolServers`. */
   readonly servers: readonly ToolServerRef[];
   revoke(): void;
 }

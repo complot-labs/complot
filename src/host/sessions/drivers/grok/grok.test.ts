@@ -144,6 +144,36 @@ describe('grok driver, replayed', () => {
     });
   });
 
+  it('lets calls to the app’s own servers through by an allow rule, and nothing else', async () => {
+    const played = SCENARIOS.tiny();
+    const driver = setup(played);
+    await driver.probe();
+    const rec = recorder('C:workproject', CONTROLS);
+    const session = await driver.open(
+      rec.options({
+        toolServers: [
+          { name: 'complot-memory', url: 'http://127.0.0.1:9/mcp/memory', headers: {}, own: true },
+          { name: 'app-notes', url: 'https://notes.example/mcp', headers: {} },
+        ],
+      }),
+    );
+    cleanup.push(() => session.close());
+    // `--allow RULE` is Grok's own per-process rule (read from `grok --help`); it
+    // goes before `agent`, which takes no rules of its own. `MCPTool(<server>__*)`
+    // covers every tool of one server. The mode stays the careful one.
+    const launched = played.processes.at(-1)?.spec.args;
+    expect(launched).toEqual([
+      '--allow',
+      'MCPTool(complot-memory__*)',
+      'agent',
+      '--no-leader',
+      'stdio',
+    ]);
+    expect(written(played, 'session/new')[0]?.params).toMatchObject({
+      _meta: { yoloMode: false, autoMode: false },
+    });
+  });
+
   it('restarts the session to change the permission mode', async () => {
     const driver = setup(SCENARIOS.tiny());
     await driver.probe();

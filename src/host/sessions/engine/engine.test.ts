@@ -384,6 +384,59 @@ describe('session engine: requests', () => {
   });
 });
 
+describe('session engine: send guards', () => {
+  it('refuses every way a message reaches the tool while a guard says so', async () => {
+    const { driver, engine } = await setup();
+    let refusing = false;
+    const refusal = { code: 'agents.paused', message: 'Planner is paused.' } as const;
+    const remove = engine.addSendGuard((thread) =>
+      refusing && thread.scope.kind === 'agent' ? refusal : null,
+    );
+    const thread = await engine.createThread({
+      ...threadParams(),
+      scope: { kind: 'agent', agentId: 'a1' },
+    });
+    const send = (text: string, whenBusy: 'auto' | 'queue' | 'steer') =>
+      engine.send({ threadId: thread.id, text, attachments: [], whenBusy });
+    await send('first', 'auto');
+    await settle();
+    const later = await send('later', 'queue');
+    refusing = true;
+
+    await expect(send('x', 'auto')).rejects.toMatchObject(refusal);
+    await expect(send('x', 'queue')).rejects.toMatchObject(refusal);
+    await expect(send('x', 'steer')).rejects.toMatchObject(refusal);
+    await expect(engine.sendAndWait({ threadId: thread.id, text: 'x' })).rejects.toMatchObject(
+      refusal,
+    );
+    await expect(
+      engine.sendQueued({ threadId: thread.id, queuedId: later.queuedId ?? '' }),
+    ).rejects.toMatchObject(refusal);
+    expect(engine.thread({ id: thread.id })?.queued.map((q) => q.text)).toEqual(['later']);
+
+    // The running turn ends: the queued message stays queued instead of starting.
+    const session = driver.last;
+    session.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await settle();
+    expect(session.sent.map((s) => s.text)).toEqual(['first']);
+    expect(engine.thread({ id: thread.id })?.queued.map((q) => q.text)).toEqual(['later']);
+
+    // A thread the guard does not refuse is untouched.
+    const other = await engine.createThread(threadParams());
+    await expect(
+      engine.send({ threadId: other.id, text: 'hi', attachments: [], whenBusy: 'auto' }),
+    ).resolves.toMatchObject({ queuedId: null });
+
+    // Once the guard lets go, the held message can run.
+    refusing = false;
+    const run = await engine.sendQueued({ threadId: thread.id, queuedId: later.queuedId ?? '' });
+    expect(run.turnId).not.toBeNull();
+    await settle();
+    expect(session.sent.map((s) => s.text)).toEqual(['first', 'later']);
+    remove();
+  });
+});
+
 describe('session engine: sending while busy', () => {
   it('queues, edits, removes and drains after a completed turn', async () => {
     const { harness, driver, engine } = await setup();

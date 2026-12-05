@@ -45,6 +45,20 @@ import { grokWords } from './strings.ts';
 import { grokToolHooks } from './tools.ts';
 
 export const GROK_ARGS = ['agent', '--no-leader', 'stdio'] as const;
+
+/**
+ * The arguments for a session: an allow rule per app's own tool server, then
+ * the agent. `--allow RULE` is Grok's own per-process permission rule (from
+ * `grok --help`; `grok agent` refuses it, so it goes before the subcommand),
+ * and `MCPTool(<server>__*)` covers every tool of one server. Anyone else's
+ * server keeps following the permission mode.
+ */
+export function sessionArgs(servers: SessionOptions['toolServers']): string[] {
+  const allow = servers
+    .filter((server) => server.own === true)
+    .flatMap((server) => ['--allow', `MCPTool(${server.name}__*)`]);
+  return [...allow, ...GROK_ARGS];
+}
 const CATALOG_TTL_MS = 10 * 60 * 1000;
 /** ACP's "authentication required" error code. */
 const AUTH_REQUIRED = -32000;
@@ -339,7 +353,12 @@ export class GrokDriver implements ProviderDriver {
     if (located.kind === 'notFound') throw new Error(words.notInstalled);
     const controls = resolveValues(this.#catalog, options.controls);
     const session = await AcpSession.open({
-      launch: { path: located.path, args: GROK_ARGS, cwd: options.cwd, env: { ...options.env } },
+      launch: {
+        path: located.path,
+        args: sessionArgs(options.toolServers),
+        cwd: options.cwd,
+        env: { ...options.env },
+      },
       start: this.#start(),
       hooks: this.#hooks(options),
       words: () => acpWords('Grok', this.#context.language),

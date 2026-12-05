@@ -170,7 +170,10 @@ describe('tool hub', { timeout: 30_000 }, () => {
     });
     expect(grant.servers).toHaveLength(1);
     const server = grant.servers[0] as ToolServerRef;
-    expect(server.name).toBe('echo');
+    // The app's servers carry its name, so they never clash with a person's own
+    // `echo` (or `memory`) server, and are marked as the app's own.
+    expect(server.name).toBe('complot-echo');
+    expect(server.own).toBe(true);
     expect(server.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp\/echo$/);
     expect(server.headers.Authorization).toMatch(/^Bearer [A-Za-z0-9_-]{43}$/);
 
@@ -357,7 +360,7 @@ describe('tool hub', { timeout: 30_000 }, () => {
         return 'allowForSite';
       },
     });
-    expect(grant.servers.map((server) => server.name)).toEqual(['echo', 'other']);
+    expect(grant.servers.map((server) => server.name)).toEqual(['complot-echo', 'complot-other']);
     const client = await connect(grant.servers[0] as ToolServerRef);
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toContain('hidden');

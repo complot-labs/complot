@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -44,6 +44,19 @@ describe('agents domain over RPC', () => {
       folders: [],
     });
     expect(agent.controls.access).toBe('ask');
+    // The agent's workspace is a files root: listed, readable; around it stays refused.
+    writeFileSync(join(agent.workspace, 'notes.txt'), 'kiwi');
+    expect((await client.call('files.roots')).map((root) => root.toLowerCase())).toContain(
+      agent.workspace.toLowerCase(),
+    );
+    const listed = await client.call('files.list', { path: agent.workspace });
+    expect(listed.entries.map((entry) => entry.name)).toContain('notes.txt');
+    await expect(
+      client.call('files.list', { path: join(dataDir, 'agents') }),
+    ).rejects.toMatchObject({ code: 'files.outside_root' });
+    await expect(
+      client.call('files.list', { path: join(agent.workspace, '..', '..') }),
+    ).rejects.toMatchObject({ code: 'files.outside_root' });
     await expect(
       client.call('agents.create', { name: 5, providerId: 'demo' } as never),
     ).rejects.toThrow();
@@ -120,6 +133,15 @@ describe('agents domain over RPC', () => {
         whenBusy: 'auto',
       }),
     ).rejects.toThrow('Planner is paused');
+    // The engine's own way in refuses too, with the agent's state as the words.
+    await expect(
+      client.call('sessions.send', {
+        threadId: sent.threadId,
+        text: 'hi',
+        attachments: [],
+        whenBusy: 'auto',
+      }),
+    ).rejects.toMatchObject({ code: 'agents.paused', message: 'Planner is paused.' });
     await client.call('agents.remove', { id: agent.id, workspace: 'keep', clearBrowser: false });
     expect((await client.call('agents.list')).map((a) => a.id)).toEqual([copy.id]);
   });
