@@ -22,6 +22,7 @@ import { Input } from '../../../ui/Input';
 import { Menu, MenuItem, MenuSeparator, MenuSub } from '../../../ui/Menu';
 import { SplitButton } from '../../../ui/SplitButton';
 import { Splitter } from '../../../ui/Splitter';
+import { toast } from '../../../ui/Toast';
 import { messageTarget, panel } from '../../code/workbench';
 import { TerminalView, type TerminalViewHandle } from '../../terminal/TerminalView';
 import { openTab } from '../actions';
@@ -152,7 +153,16 @@ function noticeFor(error: unknown, retry: () => void, withDefault: (() => void) 
   return kind === 'shell' && withDefault !== null ? { kind, retry, withDefault } : { kind, retry };
 }
 
-function TerminalBody({ tab, context, remember, cwd }: DockTabProps & { readonly cwd: string }) {
+/** Requests whose command was already typed (or could not be): each is answered once. */
+const typedFor = new WeakSet<object>();
+
+function TerminalBody({
+  tab,
+  context,
+  request,
+  remember,
+  cwd,
+}: DockTabProps & { readonly cwd: string }) {
   const s = useStrings(terminalTabStrings);
   const d = useStrings(dockStrings);
   const threadId = context.threadId;
@@ -445,6 +455,31 @@ function TerminalBody({ tab, context, remember, cwd }: DockTabProps & { readonly
     else if (intent === 'ask') void act.current.start(state.shellId);
     else startButton.current?.focus();
   }, [wished, ready, state]);
+
+  // A request may bring a command (a notice in the thread offers one). It is
+  // typed at the prompt and left there: the person runs it, nothing runs by itself.
+  useEffect(() => {
+    if (request === null || typedFor.has(request)) return;
+    const command =
+      typeof request.command === 'string' ? request.command.replace(/\s+/g, ' ').trim() : '';
+    if (command === '') {
+      typedFor.add(request);
+      return;
+    }
+    // The shell the request asked for may still be on its way.
+    const id = focusedSession(state);
+    const info = id === null ? undefined : sessions.get(id);
+    if (id === null || info === undefined || info.status !== 'running') return;
+    typedFor.add(request);
+    if (isBusy(info)) {
+      // Typing now would go to the program that runs, not to a prompt.
+      toast({ text: s.notTyped(command) });
+      return;
+    }
+    host
+      .call('terminal.write', { id, data: command })
+      .catch((error: unknown) => reportError('error', error));
+  }, [request, state, sessions, s]);
 
   // ------------------------------------------------------------ the tools
 

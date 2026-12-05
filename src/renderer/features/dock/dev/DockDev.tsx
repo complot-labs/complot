@@ -55,6 +55,7 @@ export function DockDev() {
   const [received, setReceived] = useState<readonly Received[]>([]);
   const [file, setFile] = useState('');
   const [url, setUrl] = useState('');
+  const [command, setCommand] = useState('');
   /** Pages as stills: what a capture of this window can show of them (a page is a native view). */
   const [still, setStill] = useState(false);
   useEffect(() => (still ? coverBrowserViews() : undefined), [still]);
@@ -80,7 +81,10 @@ export function DockDev() {
   };
 
   // The app registers the dock when the Code section loads; this page does it when nobody has.
-  useEffect(() => (getPanelHost() === null ? registerDock() : undefined), []);
+  // It stays registered for this window, so the real thread screen can be tried with it too.
+  useEffect(() => {
+    if (getPanelHost() === null) registerDock();
+  }, []);
 
   const use = async (path: string): Promise<void> => {
     setError(null);
@@ -237,7 +241,25 @@ export function DockDev() {
             </Button>
           </form>
           <div className="flex flex-wrap gap-8">
-            <Button size={28} variant="outline" onClick={() => panel.open({ kind: 'terminal' })}>
+            <Input
+              size={28}
+              icon="terminal"
+              placeholder="A command to type, not run"
+              aria-label="Command request"
+              fieldClassName="min-w-0 flex-1"
+              value={command}
+              onChange={(event) => setCommand(event.target.value)}
+            />
+            <Button
+              size={28}
+              variant="outline"
+              onClick={() =>
+                panel.open({
+                  kind: 'terminal',
+                  ...(command.trim() === '' ? {} : { command: command.trim() }),
+                })
+              }
+            >
               Open terminal
             </Button>
             <Button size={28} variant="outline" onClick={() => panel.open({ kind: 'files' })}>

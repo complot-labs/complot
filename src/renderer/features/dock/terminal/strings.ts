@@ -37,6 +37,8 @@ export const terminalTabStrings = defineStrings({
       `“${first}” and “${second}” are still running and will be stopped.`,
     exited: 'Exited',
     exitedWithCode: (code: number) => `Exited with code ${code}`,
+    notTyped: (command: string) =>
+      `“${command}” was not typed: a command is running in this terminal.`,
     openInBrowser: 'Open in Browser tab',
     dismiss: 'Dismiss',
     tryAgain: 'Try again',
@@ -85,6 +87,8 @@ export const terminalTabStrings = defineStrings({
       `«${first}» y «${second}» siguen en ejecución y se detendrán.`,
     exited: 'Terminó',
     exitedWithCode: (code: number) => `Terminó con el código ${code}`,
+    notTyped: (command: string) =>
+      `«${command}» no se escribió: hay un comando en ejecución en este terminal.`,
     openInBrowser: 'Abrir en la pestaña Navegador',
     dismiss: 'Descartar',
     tryAgain: 'Reintentar',
