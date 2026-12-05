@@ -48,6 +48,9 @@ export interface SidePanelFrameProps {
  * Open state and width are the shell's (`workspace.panelOpen`, shared by
  * every panel): toggle with `shell.togglePanel()`, `<PanelToggle />` or the
  * shortcut. Mount one frame per section, inside the section's main area.
+ *
+ * With tabs, put one `<Tabs className="contents">` around the frame: the tab
+ * list goes in `tabs` (the panel head) and the tab panels in `panel`.
  */
 export function SidePanelFrame({ children, panel, tabs, tools, label }: SidePanelFrameProps) {
   const s = useStrings(shellStrings);

@@ -60,6 +60,8 @@ export function Combobox({
           aria-labelledby={labelledBy}
           placeholder={placeholder}
           spellCheck={false}
+          // Typing replaces the current choice instead of adding to it.
+          onFocus={(event) => event.currentTarget.select()}
         />
         <Base.Trigger className="ui-input-end" aria-label={label ?? s.more} tabIndex={-1}>
           <Icon name="chevron-down" size={12} />

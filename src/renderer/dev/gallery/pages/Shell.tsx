@@ -54,40 +54,43 @@ export function ShellPage() {
         note="Inside the card, one hairline from the content. 44 % by default, never under 340 px; a sheet when the card is under 900 px. Narrow the stage to see it."
       >
         <Plate layer="surface" className="flex h-[360px] overflow-hidden">
-          <SidePanelFrame
-            label="Review"
-            tabs={
-              <TabList label="Side panel">
-                <Tab value="changes" icon="git-compare">
-                  Changes
-                </Tab>
-                <Tab value="files" icon="folder-tree">
-                  Files
-                </Tab>
-              </TabList>
-            }
-            panel={
-              <Tabs value={tab} onValueChange={setTab} className="flex-1">
-                <TabPanel value="changes" className="flex">
-                  <EmptyState icon="git-compare" line="No changes yet." />
-                </TabPanel>
-                <TabPanel value="files" className="flex">
-                  <EmptyState icon="folder-tree" line="Open a folder to see its files." />
-                </TabPanel>
-              </Tabs>
-            }
-          >
-            <header className="flex h-header flex-none items-center gap-8 px-16">
-              <span className="min-w-0 flex-1 truncate text-ui font-medium text-ink">
-                Fix the login redirect after sign-in
-              </span>
-              <PanelToggle />
-            </header>
-            <EmptyState
-              line="The thread lives here. Open the panel with the glyph above."
-              action={<Keycap shortcut="shell.togglePanel" />}
-            />
-          </SidePanelFrame>
+          {/* One tabs root around the frame: the list sits in the panel head, the panels in its body. */}
+          <Tabs value={tab} onValueChange={setTab} className="contents">
+            <SidePanelFrame
+              label="Review"
+              tabs={
+                <TabList label="Side panel">
+                  <Tab value="changes" icon="git-compare">
+                    Changes
+                  </Tab>
+                  <Tab value="files" icon="folder-tree">
+                    Files
+                  </Tab>
+                </TabList>
+              }
+              panel={
+                <>
+                  <TabPanel value="changes" className="flex">
+                    <EmptyState icon="git-compare" line="No changes yet." />
+                  </TabPanel>
+                  <TabPanel value="files" className="flex">
+                    <EmptyState icon="folder-tree" line="Open a folder to see its files." />
+                  </TabPanel>
+                </>
+              }
+            >
+              <header className="flex h-header flex-none items-center gap-8 px-16">
+                <span className="min-w-0 flex-1 truncate text-ui font-medium text-ink">
+                  Fix the login redirect after sign-in
+                </span>
+                <PanelToggle />
+              </header>
+              <EmptyState
+                line="The thread lives here. Open the panel with the glyph above."
+                action={<Keycap shortcut="shell.togglePanel" />}
+              />
+            </SidePanelFrame>
+          </Tabs>
         </Plate>
       </Section>
 

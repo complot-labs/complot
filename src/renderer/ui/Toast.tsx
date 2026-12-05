@@ -70,14 +70,17 @@ export function ToastViewport() {
               {item.action.label}
             </Button>
           )}
-          <IconButton
-            label={s.close}
-            icon="x"
-            size={24}
-            tooltipSide="top"
-            className="ui-toast-close"
-            onClick={() => queue.dismiss(item.id)}
-          />
+          {/* An error stays until closed. A toast with an action word has that one button and leaves by itself. */}
+          {(item.tone === 'error' || item.action === undefined) && (
+            <IconButton
+              label={s.close}
+              icon="x"
+              size={24}
+              tooltipSide="top"
+              className="ui-toast-close"
+              onClick={() => queue.dismiss(item.id)}
+            />
+          )}
         </div>
       ))}
     </section>

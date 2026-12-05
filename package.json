@@ -14,7 +14,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.preload.json && tsc -p tsconfig.web.json",
-    "lint": "biome check .",
+    "lint": "biome check . && node scripts/design-guard.ts",
     "format": "biome check --write .",
     "test": "vitest run",
     "smoke": "electron-vite build && playwright test",
