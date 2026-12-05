@@ -252,11 +252,6 @@
   --dur-backdrop-in: 600ms; /* the empty-thread backdrop arriving */
   --dur-backdrop-out: 280ms; /* …and dissolving on the first send */
   --dur-shimmer: 1600ms; /* one sweep of the shimmer over a label */
-  /* Agent characters: each gesture is one of these, then the character is still again. */
-  --dur-chr-blink: 70ms; /* the eyes shutting */
-  --dur-chr-look: 180ms; /* an expression changing, the gaze turning */
-  --dur-chr-form: 220ms; /* the body giving way to dots or a mark, and coming back */
-  --dur-chr-burst: 640ms; /* the dots of a finished run flying off */
   --loop-state: running; /* every looping animation reads this */
 
   /* ── Layers ────────────────────────────────────────────────────────── */

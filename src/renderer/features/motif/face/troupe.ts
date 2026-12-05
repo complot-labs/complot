@@ -3,8 +3,14 @@
  *
  * Nothing runs between events: a character at rest is a still picture. The
  * troupe keeps one list of timed steps and one timer for the earliest of
- * them. A step is a single change (the eyes shut, the gaze moves, the body
- * hops) that a short transition carries; then everything is still again.
+ * them. A step is a single change (the eyes shut, the gaze moves, the dot
+ * that goes round moves on): one picture, then everything is still again.
+ * The page animates nothing by itself, so the times this timer fires are all
+ * the pictures the characters ever ask for.
+ * What costs is the number of pictures, so the troupe makes characters share
+ * them: everything that loops steps on one beat, the eyes of a character at
+ * work move on that beat, the characters that wait for the person swell at
+ * the same moment, and a crowd at rest shares one budget of gestures.
  * Characters that are not on screen get no steps at all, and while the troupe
  * is not awake (the window hidden or in the background, motion reduced) there
  * is no list and no timer: the pose alone shows the state.
@@ -17,6 +23,8 @@ import {
   AIM_MS,
   AIM_REST_MS,
   BEAT_MS,
+  BLINK_MS,
+  blinksNow,
   type Cue,
   type FaceState,
   type GestureId,
@@ -27,7 +35,11 @@ import {
   type Manner,
   momentBetween,
   momentCues,
+  newReading,
+  PICTURE_MS,
+  type Reading,
   type Roll,
+  readSteps,
   SHARE,
   type Step,
 } from './looks';
@@ -104,11 +116,14 @@ interface Actor {
   busyUntil: number;
   /** A moment plays until then: its steady loop waits. */
   heldUntil: number;
+  /** Where its eyes are in what it reads while it works. */
+  reading: Reading;
 }
 
 type Entry =
   | { readonly at: number; readonly kind: 'cue'; readonly actor: Actor; readonly step: Step }
   | { readonly at: number; readonly kind: 'next'; readonly actor: Actor }
+  | { readonly at: number; readonly kind: 'chorus'; readonly state: FaceState }
   | { readonly at: number; readonly kind: 'beat' | 'aim' | 'rest' };
 
 /** What a character too small to move may still do. */
@@ -127,6 +142,8 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
   let wakes = 0;
   let frame = 0;
   let beating = false;
+  /** The states whose characters gesture together and have their next time in the list. */
+  const choirs = new Set<FaceState>();
   let pointerAt: { x: number; y: number; at: number } | null = null;
   let aimQueued = false;
   let restQueued = false;
@@ -184,9 +201,10 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
     return Math.round((least + (most - least) * roll()) * shared);
   };
 
+  /** What a character does by itself; those that gesture together have nothing of their own. */
   const repertoire = (actor: Actor, manner: Manner): readonly (readonly [GestureId, number])[] => {
-    if (!actor.traits.tiny) return manner.gestures;
-    return TINY_BLINKS.includes(actor.state) ? [['blink', 1]] : [];
+    if (actor.traits.tiny) return TINY_BLINKS.includes(actor.state) ? [['blink', 1]] : [];
+    return manner.chorus ? [] : manner.gestures;
   };
 
   const choose = (items: readonly (readonly [GestureId, number])[]): GestureId => {
@@ -217,8 +235,8 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
     if (items.length === 0 || actor.hovered) return;
     let id = choose(items);
     // While its eyes are on the pointer it does not look away by itself.
-    if (actor.aimed && (id === 'glance' || id === 'regard')) id = 'blink';
-    const length = play(actor, gestureCues(id, manner.look, roll), now);
+    if (actor.aimed && id === 'shift') id = 'blink';
+    const length = play(actor, gestureCues(id, roll), now);
     push({ at: now + length + pauseOf(actor), kind: 'next', actor });
   };
 
@@ -238,6 +256,24 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
       beating = true;
       push({ at: now + BEAT_MS, kind: 'beat' });
       return;
+    }
+  };
+
+  const sings = (actor: Actor): boolean =>
+    actor.onScreen && !actor.traits.tiny && MANNERS[actor.state].chorus;
+
+  const chorusPause = (state: FaceState): number => {
+    const [least, most] = MANNERS[state].pause;
+    return Math.round(least + (most - least) * roll());
+  };
+
+  /** Every state that gestures together and has a character on screen gets its next time. */
+  const syncChorus = (now: number): void => {
+    if (!awake) return;
+    for (const actor of actors) {
+      if (!sings(actor) || choirs.has(actor.state)) continue;
+      choirs.add(actor.state);
+      push({ at: now + chorusPause(actor.state), kind: 'chorus', state: actor.state });
     }
   };
 
@@ -280,17 +316,48 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
         case 'next':
           plan(entry.actor, now);
           break;
-        case 'beat': {
-          frame++;
+        case 'chorus': {
+          // One gesture, the same for all of them, in the same picture.
+          const cues = gestureCues(choose(MANNERS[entry.state].gestures), roll);
           let any = false;
           for (const actor of actors) {
-            if (!loops(actor) || now < actor.heldUntil) continue;
+            if (!sings(actor) || actor.state !== entry.state) continue;
             any = true;
-            act(actor, { kind: 'beat', frame });
+            if (!actor.hovered && now >= actor.heldUntil) play(actor, cues, now);
           }
-          let waiting = false;
-          for (const actor of actors) if (loops(actor)) waiting = true;
-          beating = any || waiting;
+          if (any) {
+            push({
+              at: now + lengthOf(cues) + chorusPause(entry.state),
+              kind: 'chorus',
+              state: entry.state,
+            });
+          } else {
+            choirs.delete(entry.state);
+          }
+          break;
+        }
+        case 'beat': {
+          frame++;
+          beating = false;
+          for (const actor of actors) {
+            if (!loops(actor)) continue;
+            beating = true;
+            if (now < actor.heldUntil) continue;
+            act(actor, { kind: 'beat', frame });
+            // The eyes move in the picture the beat draws anyway.
+            const eyes = MANNERS[actor.state].eyes;
+            if (eyes === null) continue;
+            for (const step of readSteps(actor.reading, eyes, roll)) act(actor, step);
+            if (blinksNow(actor.reading, roll)) {
+              act(actor, { kind: 'blink', on: true });
+              push({
+                at: now + BLINK_MS,
+                kind: 'cue',
+                actor,
+                step: { kind: 'blink', on: false },
+              });
+            }
+          }
           // Keep the cadence; after a stall, start it again from now.
           if (beating) {
             push({
@@ -323,6 +390,7 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
     actor.aimed = false;
     actor.busyUntil = 0;
     actor.heldUntil = 0;
+    actor.reading = newReading(roll);
     act(actor, { kind: 'still' });
   };
 
@@ -337,6 +405,7 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
         aimed: false,
         busyUntil: 0,
         heldUntil: 0,
+        reading: newReading(roll),
       };
       actors.add(actor);
       return {
@@ -353,6 +422,7 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
             actor.heldUntil = now + length;
             later(actor, now, length, 0.3 + 0.7 * roll());
             syncBeat(now);
+            syncChorus(now);
           }
           arm();
         },
@@ -366,6 +436,7 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
             const now = clock.now();
             later(actor, now, 0, 0.15 + 0.85 * actor.traits.phase);
             syncBeat(now);
+            syncChorus(now);
           }
           arm();
         },
@@ -384,10 +455,11 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
               [
                 { at: 0, step: { kind: 'blink', on: true } },
                 { at: 0, step: { kind: 'gaze', x: 0, y: 0 } },
-                { at: 100, step: { kind: 'blink', on: false } },
-                { at: 100, step: { kind: 'look', look } },
-                { at: 100, step: { kind: 'pose', pose: 'perk' } },
-                { at: 420, step: { kind: 'pose', pose: null } },
+                { at: BLINK_MS, step: { kind: 'blink', on: false } },
+                { at: BLINK_MS, step: { kind: 'look', look } },
+                { at: BLINK_MS, step: { kind: 'pose', pose: 'perk' } },
+                { at: BLINK_MS + 3 * PICTURE_MS, step: { kind: 'pose', pose: 'perk', go: 0.45 } },
+                { at: BLINK_MS + 4 * PICTURE_MS, step: { kind: 'pose', pose: null } },
               ],
               now,
             );
@@ -402,7 +474,7 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
           if (!live(actor) || actor.traits.tiny) return;
           const now = clock.now();
           still(actor);
-          const length = play(actor, gestureCues(gesture, MANNERS[actor.state].look, roll), now);
+          const length = play(actor, gestureCues(gesture, roll), now);
           later(actor, now, length, 1);
           arm();
         },
@@ -419,6 +491,7 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
       awake = next;
       queue = [];
       beating = false;
+      choirs.clear();
       aimQueued = false;
       restQueued = false;
       pointerAt = null;
@@ -432,7 +505,10 @@ export function createTroupe(clock: Clock, roll: Roll): Troupe {
         if (actor.onScreen || !next) act(actor, { kind: 'still' });
         if (next && actor.onScreen) later(actor, now, 0, 0.15 + 0.85 * actor.traits.phase);
       }
-      if (next) syncBeat(now);
+      if (next) {
+        syncBeat(now);
+        syncChorus(now);
+      }
       arm();
     },
 

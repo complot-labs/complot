@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARC_LOOKS,
+  BEAT_MS,
+  BURST_FRAMES,
+  blinksNow,
   FACE_STATES,
   type GestureId,
   gestureCues,
@@ -10,18 +13,16 @@ import {
   type MomentId,
   momentBetween,
   momentCues,
+  newReading,
+  PICTURE_MS,
+  picturesOf,
+  readSteps,
+  SHARE,
+  WORK_BLINK_BEATS,
 } from './looks';
 
-const GESTURES: readonly GestureId[] = [
-  'blink',
-  'twice',
-  'glance',
-  'regard',
-  'read',
-  'scan',
-  'swell',
-  'nod',
-];
+const GESTURES: readonly GestureId[] = ['blink', 'shift', 'swell', 'nod'];
+
 const MOMENTS: readonly MomentId[] = ['listen', 'cheer', 'dismay', 'ask'];
 
 /** A fixed sequence of rolls, so a gesture is the same every run. */
@@ -84,7 +85,7 @@ describe('looks and states', () => {
 
   it('leaves a resting character alone most of the time', () => {
     for (const state of ['idle', 'limited'] as const) {
-      expect(MANNERS[state].pause[0]).toBeGreaterThanOrEqual(3000);
+      expect(MANNERS[state].pause[0]).toBeGreaterThanOrEqual(15_000);
       expect(MANNERS[state].shares).toBe(true);
     }
     // Asleep, done and failed do not move at all.
@@ -100,7 +101,17 @@ describe('gestures', () => {
     const roll = rolls();
     for (const id of GESTURES) {
       for (let run = 0; run < 20; run++) {
-        const cues = gestureCues(id, 'soft', roll);
+        const cues = gestureCues(id, roll);
+        if (id === 'shift') {
+          // The one that does not come back: the eyes rest elsewhere now, never straight ahead.
+          expect(cues).toHaveLength(1);
+          const step = cues[0]?.step;
+          expect(step?.kind === 'gaze' && Math.abs(step.x) >= 0.45 && Math.abs(step.x) <= 1).toBe(
+            true,
+          );
+          expect(step?.kind === 'gaze' && Math.abs(step.y) <= 1).toBe(true);
+          continue;
+        }
         expect(cues.length).toBeGreaterThan(1);
         for (let index = 1; index < cues.length; index++) {
           expect((cues[index]?.at ?? 0) >= (cues[index - 1]?.at ?? 0)).toBe(true);
@@ -121,13 +132,104 @@ describe('gestures', () => {
     }
   });
 
-  it('reads in jumps and glances with ease', () => {
+  it('are one picture or two', () => {
     const roll = rolls();
-    const read = gestureCues('read', 'open', roll).filter(({ step }) => step.kind === 'gaze');
-    expect(read.length).toBeGreaterThanOrEqual(3);
-    for (const { step } of read) expect(step.kind === 'gaze' && step.jump).toBe(true);
-    const glance = gestureCues('glance', 'soft', roll).filter(({ step }) => step.kind === 'gaze');
-    for (const { step } of glance) expect(step.kind === 'gaze' && step.jump).not.toBe(true);
+    for (const id of GESTURES) {
+      for (let run = 0; run < 20; run++) {
+        expect(picturesOf(gestureCues(id, roll))).toBe(id === 'shift' ? 1 : 2);
+      }
+    }
+  });
+
+  it('keep a crowd at rest within one picture every fifteen seconds', () => {
+    const roll = rolls();
+    for (const state of ['idle', 'limited', 'listening'] as const) {
+      const manner = MANNERS[state];
+      let weights = 0;
+      let drawn = 0;
+      for (const [id, weight] of manner.gestures) {
+        weights += weight;
+        drawn += weight * picturesOf(gestureCues(id, roll));
+      }
+      const seconds = (manner.pause[0] + manner.pause[1]) / 2000;
+      // However many there are, together they gesture as often as SHARE characters alone.
+      // A picture after seconds of nothing costs 10 to 16 ms of a core: one every 15 s is a
+      // thousandth of it.
+      expect(((drawn / weights) * SHARE) / seconds).toBeLessThanOrEqual(1 / 15);
+    }
+  });
+});
+
+describe('a character at work', () => {
+  it('asks for at most five pictures a second', () => {
+    expect(BEAT_MS).toBeGreaterThanOrEqual(200);
+    for (const state of ['working', 'browsing', 'thinking'] as const) {
+      // Nothing of its own besides the beat.
+      expect(MANNERS[state].gestures).toEqual([]);
+      expect(MANNERS[state].loop).not.toBeNull();
+    }
+  });
+
+  it('reads lines from left to right in jumps, and stays on a word now and then', () => {
+    const roll = rolls();
+    const reading = newReading(roll);
+    let stayed = 0;
+    // The first line starts wherever: anything is left of this.
+    let before = Number.POSITIVE_INFINITY;
+    let lines = 0;
+    for (let beat = 0; beat < 400; beat++) {
+      const steps = readSteps(reading, 'lines', roll);
+      if (steps.length === 0) {
+        stayed++;
+        continue;
+      }
+      const gaze = steps.at(-1);
+      if (gaze?.kind !== 'gaze') throw new Error('a beat that reads ends on a turn of the eyes');
+      expect(Math.abs(gaze.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(gaze.y)).toBeLessThanOrEqual(1);
+      const look = steps.length > 1 ? steps[0] : undefined;
+      if (look !== undefined) {
+        // A new line: back at the left, perhaps read more closely.
+        expect(look.kind).toBe('look');
+        expect(gaze.x).toBeLessThan(before);
+        lines++;
+      } else {
+        expect(gaze.x).toBeGreaterThan(before);
+      }
+      before = gaze.x;
+    }
+    expect(lines).toBeGreaterThan(40);
+    expect(stayed).toBeGreaterThan(80);
+    expect(stayed).toBeLessThan(220);
+  });
+
+  it('looks all over a page in its browser', () => {
+    const roll = rolls();
+    const reading = newReading(roll);
+    const seen = new Set<string>();
+    for (let beat = 0; beat < 200; beat++) {
+      for (const step of readSteps(reading, 'page', roll)) {
+        if (step.kind !== 'gaze') throw new Error('on a page only the eyes turn');
+        seen.add(`${Math.sign(step.x)} ${Math.sign(step.y)}`);
+      }
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it('blinks once in a while, counted in beats', () => {
+    const roll = rolls();
+    const reading = newReading(roll);
+    let since = 0;
+    let blinks = 0;
+    for (let beat = 0; beat < 2000; beat++) {
+      since++;
+      if (!blinksNow(reading, roll)) continue;
+      expect(since).toBeGreaterThanOrEqual(WORK_BLINK_BEATS[0]);
+      expect(since).toBeLessThanOrEqual(WORK_BLINK_BEATS[1]);
+      since = 0;
+      blinks++;
+    }
+    expect(blinks).toBeGreaterThan(40);
   });
 });
 
@@ -155,10 +257,29 @@ describe('moments', () => {
       for (const { step } of cues) {
         if (step.kind === 'hold') held = step.on;
         if (step.kind === 'pose') posed = step.pose !== null;
-        if (step.kind === 'burst') burst = step.on;
+        if (step.kind === 'burst') burst = step.frame !== null;
       }
       expect([held, posed, burst]).toEqual([false, false, false]);
       expect(lengthOf(cues)).toBeLessThanOrEqual(1200);
     }
+  });
+
+  it('are a few held pictures, twelve a second, in order', () => {
+    for (const id of MOMENTS) {
+      const cues = momentCues(id);
+      expect(picturesOf(cues)).toBeGreaterThanOrEqual(4);
+      expect(picturesOf(cues)).toBeLessThanOrEqual(9);
+      for (let index = 0; index < cues.length; index++) {
+        const cue = cues[index];
+        if (cue === undefined) continue;
+        expect(cue.at % PICTURE_MS).toBe(0);
+        expect(cue.at).toBeGreaterThanOrEqual(cues[index - 1]?.at ?? 0);
+      }
+    }
+    // The dots of a finished run pass through each of their places once, in order.
+    const frames = momentCues('cheer').flatMap(({ step }) =>
+      step.kind === 'burst' && step.frame !== null ? [step.frame] : [],
+    );
+    expect(frames).toEqual(Array.from({ length: BURST_FRAMES }, (_, index) => index + 1));
   });
 });

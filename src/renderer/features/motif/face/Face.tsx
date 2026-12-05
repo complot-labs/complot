@@ -1,8 +1,9 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { ARC_LOOKS, DOTS_EVERY, type FaceState, MANNERS, ORBIT_STEPS } from './looks';
+import { applyAct, slantOf } from './apply';
+import { ARC_LOOKS, type FaceState, MANNERS } from './looks';
 import { type Geometry, geometryOf, recipeOf } from './recipe';
 import { enter } from './stage';
-import type { Act, Member } from './troupe';
+import type { Member } from './troupe';
 import './face.css';
 
 export type { FaceState } from './looks';
@@ -36,14 +37,6 @@ function measures(size: number) {
     orbit: Math.max(1, Math.round(size * 0.06)),
     ring: Math.max(1.5, Math.round(size * 0.09) / 2),
   };
-}
-
-/** The eyes slant into their gaze: this many degrees when they look all the way to one side. */
-const SLANT = 9;
-
-function slantOf(geometry: Geometry, x: number): string {
-  if (geometry.reachX === 0) return '0deg';
-  return `${Math.round((x / geometry.reachX) * SLANT)}deg`;
 }
 
 /** The two arcs that stand for the eyes when they are pleased (arches) or shut (sagging lines). */
@@ -105,63 +98,16 @@ export function Face({
   useEffect(() => {
     const element = root.current;
     if (element === null || still) return;
-    const px = (value: number): number =>
-      latest.current.geometry.tier === 'large' ? Math.round(value * 2) / 2 : Math.round(value);
-    const gaze = (x: number, y: number, jump: boolean): void => {
-      const pair = eyes.current;
-      if (pair === null) return;
-      pair.toggleAttribute('data-jump', jump);
-      pair.style.translate = `${px(x)}px ${px(y)}px`;
-      pair.style.setProperty('--chr-slant', slantOf(latest.current.geometry, x));
-    };
-    const apply = (act: Act): void => {
-      const now = latest.current.geometry;
-      switch (act.kind) {
-        case 'look':
-          element.dataset.look = act.look;
-          break;
-        case 'blink':
-          element.toggleAttribute('data-blink', act.on);
-          break;
-        case 'gaze':
-          gaze(act.x * now.reachX, act.y * now.reachY, act.jump === true);
-          break;
-        case 'pose':
-          if (act.pose === null) delete element.dataset.pose;
-          else element.dataset.pose = act.pose;
-          break;
-        case 'hold':
-          element.toggleAttribute('data-hold', act.on);
-          break;
-        case 'burst':
-          element.toggleAttribute('data-burst', act.on);
-          break;
-        case 'beat':
-          if (orbit.current !== null) {
-            orbit.current.style.rotate = `${(act.frame % ORBIT_STEPS) * (360 / ORBIT_STEPS)}deg`;
-          } else if (act.frame % DOTS_EVERY === 0) {
-            element.dataset.beat = String((act.frame / DOTS_EVERY) % 3);
-          }
-          break;
-        case 'still':
-        case 'settle':
-          if (act.kind === 'still') {
-            delete element.dataset.pose;
-            delete element.dataset.beat;
-            element.removeAttribute('data-hold');
-            element.removeAttribute('data-burst');
-            if (orbit.current !== null) orbit.current.style.rotate = '';
-          }
-          element.removeAttribute('data-blink');
-          element.dataset.look = act.look;
-          gaze(act.ahead ? 0 : now.restX, act.ahead ? 0 : now.restY, false);
-          break;
-      }
-    };
     const joined = enter(
       element,
       {
-        apply,
+        // The parts are looked up at each step: a new state may have drawn others.
+        apply: (act) =>
+          applyAct(
+            { root: element, eyes: eyes.current, orbit: orbit.current },
+            latest.current.geometry,
+            act,
+          ),
         place() {
           const box = element.getBoundingClientRect();
           return box.width === 0

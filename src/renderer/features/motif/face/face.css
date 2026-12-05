@@ -1,11 +1,12 @@
 /*
  * Agent characters: one flat body in the agent's color and two eyes.
  *
- * Nothing here loops. A character at rest is a still picture; the troupe
- * (troupe.ts) changes one attribute now and then and a short transition on
- * `rotate`, `scale`, `translate` or `opacity` carries it. Geometry arrives in
- * pixels from Face.tsx, whole ones for small characters, so the eyes stay
- * crisp. Values come from tokens only.
+ * Nothing here moves by itself: no animation, no transition. A running one is
+ * drawn at every refresh of the display, however coarse its steps, and each
+ * picture the window draws costs the same; so a character is a still picture
+ * and the troupe (troupe.ts) changes one attribute or one transform at a
+ * time, a picture each. Geometry arrives in pixels from Face.tsx, whole ones
+ * for small characters, so the eyes stay crisp. Values come from tokens only.
  */
 /* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
 /* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
@@ -39,10 +40,6 @@
     position: absolute;
     inset: 0;
     transform-origin: 50% 88%;
-    transition:
-      translate var(--spring-soft-dur) var(--spring-soft),
-      scale var(--spring-soft-dur) var(--spring-soft),
-      opacity var(--dur-chr-form) var(--ease-out);
   }
   .chr-body {
     position: absolute;
@@ -52,32 +49,40 @@
     overflow: visible;
     fill: currentColor;
     rotate: var(--chr-lean, 0deg);
-    transition: opacity var(--dur-chr-form) var(--ease-out);
   }
 
-  /* Passing postures. */
+  /*
+   * Passing postures. A moment passes through a few pictures of one: the troupe sets --chr-go,
+   * how far into it the character is (1 when it says nothing).
+   */
+  .chr[data-pose] {
+    --chr-in: var(--chr-go, 1);
+  }
   .chr[data-pose="perk"] > .chr-stage {
-    translate: 0 calc(var(--chr-size) * -0.08);
-    scale: 0.97 1.06;
+    translate: 0 calc(var(--chr-size) * -0.08 * var(--chr-in));
+    scale: calc(1 - 0.03 * var(--chr-in)) calc(1 + 0.06 * var(--chr-in));
   }
   .chr[data-pose="hop"] > .chr-stage {
-    translate: 0 calc(var(--chr-size) * -0.2);
-    scale: 0.95 1.07;
+    translate: 0 calc(var(--chr-size) * -0.2 * var(--chr-in));
+    scale: calc(1 - 0.05 * var(--chr-in)) calc(1 + 0.07 * var(--chr-in));
   }
   .chr[data-pose="swell"] > .chr-stage {
-    scale: 1.09;
+    scale: calc(1 + 0.09 * var(--chr-in));
   }
   .chr[data-pose="sink"] > .chr-stage {
-    translate: 0 calc(var(--chr-size) * 0.04);
-    scale: 1.05 0.9;
+    translate: 0 calc(var(--chr-size) * 0.04 * var(--chr-in));
+    scale: calc(1 + 0.05 * var(--chr-in)) calc(1 - 0.1 * var(--chr-in));
   }
 
   /* Asleep and out of quota: the body dims, the eyes stay readable. */
   .chr[data-state="asleep"] .chr-body {
     opacity: 0.38;
   }
+  /* Out of quota it is also spent: the body sags onto its base, the eyes ride low in it. */
   .chr[data-state="limited"] .chr-body {
     opacity: 0.6;
+    translate: 0 8%;
+    scale: 1.07 0.84;
   }
   /* The moment work arrives, held as a pose: it stands a little taller. */
   .chr[data-state="listening"]:not([data-pose]) > .chr-stage {
@@ -89,12 +94,6 @@
   .chr-eyes {
     position: absolute;
     inset: 0;
-    transition: translate var(--dur-chr-look) var(--ease-out);
-  }
-  /* Reading: the eyes jump from stop to stop. */
-  .chr-eyes[data-jump],
-  .chr-eyes[data-jump] > .chr-eye {
-    transition: none;
   }
   .chr-eye {
     position: absolute;
@@ -113,11 +112,6 @@
         var(--chr-shift, 0px)
       )
       calc(var(--chr-rise, 0) * var(--chr-u) * -1 + var(--chr-shift, 0px));
-    transition:
-      rotate var(--dur-chr-look) var(--ease-out),
-      scale var(--dur-chr-look) var(--ease-out),
-      translate var(--dur-chr-look) var(--ease-out),
-      opacity var(--dur-chr-look) var(--ease-out);
   }
   .chr-eye[data-side="left"] {
     --chr-side: 1;
@@ -152,7 +146,7 @@
     --chr-rise: 2;
   }
   .chr[data-look="keen"] {
-    --chr-tilt: 18deg;
+    --chr-tilt: 12deg;
     --chr-sy: 1.14;
     --chr-rise: 2;
   }
@@ -199,11 +193,10 @@
   /* A blink shuts the stroke along its length. */
   .chr[data-blink] .chr-eye {
     scale: var(--chr-sx, 1) 0.14;
-    transition-duration: var(--dur-chr-blink);
   }
-  /* A slow one for the sleepy. */
-  .chr[data-state="limited"][data-blink] .chr-eye {
-    transition-duration: var(--dur-4);
+  /* A stroke lying on its side shuts across its thickness. */
+  .chr[data-blink]:is([data-look="flat"], [data-look="drowsy"], [data-look="worry"]) .chr-eye {
+    scale: 0.34 var(--chr-sy, 1);
   }
 
   /* Pleased and shut: two arcs take the strokes' place. */
@@ -229,7 +222,6 @@
     scale: none;
     translate: none;
     opacity: 1;
-    transition: none;
   }
   .chr[data-tier="dot"]:is(
       [data-blink],
@@ -244,8 +236,7 @@
 
   /* ── What the body gives way to ───────────────────────────────────────── */
   .chr:is([data-form="dots"], [data-form="bang"]):not([data-hold]) > .chr-stage {
-    opacity: 0;
-    scale: 0.5;
+    visibility: hidden;
   }
   .chr-dots,
   .chr-bang {
@@ -254,20 +245,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition:
-      opacity var(--dur-chr-form) var(--ease-out),
-      scale var(--dur-chr-form) var(--ease-out);
   }
-  .chr[data-hold] > :is(.chr-dots, .chr-bang) {
-    opacity: 0;
-    scale: 0.5;
-  }
-  @starting-style {
-    .chr-dots,
-    .chr-bang {
-      opacity: 0;
-      scale: 0.5;
-    }
+  /* While a moment holds the body, what it will give way to waits. */
+  .chr[data-hold] > :is(.chr-dots, .chr-bang, .chr-orbit) {
+    visibility: hidden;
   }
 
   /* Thinking: three dots in its color, lit in turn (the troupe sets data-beat). */
@@ -327,12 +308,11 @@
   }
 
   /* ── Around the body ──────────────────────────────────────────────────── */
-  /* Working: one small dot goes round it, stepped by the troupe, with two fading behind. */
+  /* Working: one small dot goes round it, a step on each beat of the troupe. */
   .chr-orbit {
     position: absolute;
     inset: 0;
-    rotate: 40deg;
-    transition: opacity var(--dur-chr-form) var(--ease-out);
+    rotate: 30deg;
   }
   .chr-orbit > i {
     --chr-far: calc(var(--chr-orbit) + var(--chr-sat));
@@ -345,31 +325,24 @@
     background: currentColor;
     transform-origin: 50% calc(var(--chr-far) + var(--chr-size) / 2);
   }
+  /* The two behind stand where it stood one step and two steps ago. */
   .chr-orbit > i:nth-child(3n + 2) {
-    rotate: -24deg;
-    opacity: 0.55;
+    rotate: -30deg;
+    opacity: 0.5;
   }
   .chr-orbit > i:nth-child(3n) {
-    rotate: -48deg;
-    opacity: 0.28;
+    rotate: -60deg;
+    opacity: 0.24;
   }
   /* In its browser: a second one, opposite. */
   .chr-orbit > i:nth-child(4) {
     rotate: 180deg;
   }
   .chr-orbit > i:nth-child(5) {
-    rotate: 156deg;
+    rotate: 150deg;
   }
   .chr-orbit > i:nth-child(6) {
-    rotate: 132deg;
-  }
-  .chr[data-hold] > .chr-orbit {
-    opacity: 0;
-  }
-  @starting-style {
-    .chr-orbit {
-      opacity: 0;
-    }
+    rotate: 120deg;
   }
 
   /* Waiting for the person: a quiet ring in the color of attention. */
@@ -378,22 +351,13 @@
     inset: calc(var(--chr-size) * -0.11);
     border-radius: var(--r-full);
     box-shadow: inset 0 0 0 var(--chr-ring) var(--warn);
-    transition:
-      opacity var(--dur-4) var(--ease-out),
-      scale var(--dur-4) var(--ease-out);
   }
   .chr[data-pose="swell"] > .chr-ring {
     opacity: 0.4;
     scale: 1.14;
   }
-  @starting-style {
-    .chr-ring {
-      opacity: 0;
-      scale: 0.8;
-    }
-  }
 
-  /* Done: the app's dots fly off once and are gone. */
+  /* Done: the app's dots fly off once, a picture at a time (the troupe sets data-burst), and are gone. */
   .chr-burst {
     position: absolute;
     inset: 0;
@@ -407,7 +371,10 @@
     height: var(--chr-sat);
     border-radius: var(--r-full);
     background: currentColor;
-    opacity: 0;
+    visibility: hidden;
+    opacity: var(--chr-faint, 1);
+    transform: rotate(var(--chr-way)) translateY(calc(var(--chr-size) * var(--chr-far, 0) * -1))
+      scale(var(--chr-small, 1));
   }
   .chr-burst > i:nth-child(1) {
     --chr-way: -64deg;
@@ -428,20 +395,36 @@
     --chr-way: 262deg;
   }
   .chr[data-burst] > .chr-burst > i {
-    animation: chr-burst var(--dur-chr-burst) var(--ease-out) both;
+    visibility: visible;
   }
-  @keyframes chr-burst {
-    from {
-      opacity: 1;
-      transform: rotate(var(--chr-way)) translateY(calc(var(--chr-size) * -0.42));
-    }
-    60% {
-      opacity: 1;
-    }
-    to {
-      opacity: 0;
-      transform: rotate(var(--chr-way)) translateY(calc(var(--chr-size) * -0.92)) scale(0.5);
-    }
+  /* Out fast, then slower, smaller and fainter. */
+  .chr[data-burst="1"] > .chr-burst {
+    --chr-far: 0.46;
+  }
+  .chr[data-burst="2"] > .chr-burst {
+    --chr-far: 0.64;
+  }
+  .chr[data-burst="3"] > .chr-burst {
+    --chr-far: 0.76;
+  }
+  .chr[data-burst="4"] > .chr-burst {
+    --chr-far: 0.84;
+    --chr-small: 0.9;
+  }
+  .chr[data-burst="5"] > .chr-burst {
+    --chr-far: 0.89;
+    --chr-small: 0.78;
+    --chr-faint: 0.7;
+  }
+  .chr[data-burst="6"] > .chr-burst {
+    --chr-far: 0.92;
+    --chr-small: 0.64;
+    --chr-faint: 0.42;
+  }
+  .chr[data-burst="7"] > .chr-burst {
+    --chr-far: 0.94;
+    --chr-small: 0.5;
+    --chr-faint: 0.2;
   }
 
   /* ── The picker: a live character, twelve bodies, the colors ──────────── */
@@ -535,10 +518,5 @@
       outline: var(--focus-w) solid var(--focus);
       outline-offset: var(--focus-off);
     }
-  }
-
-  /* Reduced motion: the pose alone shows the state. */
-  :root[data-motion="reduce"] .chr :is(.chr-stage, .chr-eyes, .chr-eye, .chr-ring) {
-    transition: none;
   }
 }
