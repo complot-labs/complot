@@ -59,3 +59,32 @@
     line-height: var(--type-prose-line);
   }
 }
+
+@layer components {
+  .motif-dev-stage {
+    isolation: isolate;
+    overflow: clip;
+  }
+  .motif-dev-hero {
+    font-size: var(--type-hero);
+    line-height: var(--type-hero-line);
+    font-weight: var(--weight-semibold);
+  }
+  .motif-dev-composer {
+    border-radius: var(--r-3xl);
+    box-shadow:
+      0 0 0 var(--hair) var(--line-strong),
+      var(--shadow-composer);
+  }
+  .motif-dev-cover {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+    border-radius: var(--r-lg);
+    translate: -50% -50%;
+  }
+}

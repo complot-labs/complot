@@ -3,6 +3,7 @@ import { setSetting, useSetting } from '../../../lib/settings';
 import { FACE_COLORS } from '../colors';
 import '../motif.css';
 import './motif-dev.css';
+import { BackdropSection } from './BackdropSection';
 import { FacesSection } from './FacesSection';
 import { IndicatorSection } from './IndicatorSection';
 import { MarkSection } from './MarkSection';
@@ -11,6 +12,7 @@ const TABS = [
   { id: 'mark', label: 'Mark', Component: MarkSection },
   { id: 'indicator', label: 'Indicator', Component: IndicatorSection },
   { id: 'faces', label: 'Faces', Component: FacesSection },
+  { id: 'backdrop', label: 'Backdrop', Component: BackdropSection },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
