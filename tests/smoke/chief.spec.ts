@@ -27,6 +27,24 @@ async function idle(page: Page): Promise<void> {
 
 const call = (tool: string, args: unknown): string => `call ${tool} ${JSON.stringify(args)}`;
 
+/**
+ * Removes the run's folder once the app has let go of it. The app is told to
+ * leave at once, and on a busy machine its processes hold their files a moment
+ * longer than one removal waits; a folder that is still held after twenty
+ * seconds is a real failure and stays one.
+ */
+async function removeWhenFree(dir: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      removeDir(dir);
+      return;
+    } catch (error) {
+      if (attempt >= 20) throw error;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+}
+
 test('a chief of staff is made, hands a task over, offers an agent and answers in a room', async () => {
   mkdirSync(join(ROOT, '.tmp'), { recursive: true });
   const work = mkdtempSync(join(ROOT, '.tmp', 'chief-'));
@@ -167,6 +185,6 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
     // An agent may still be at work: leave without the "agents are working" question.
     await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
     await app?.close().catch(() => undefined);
-    removeDir(work);
+    await removeWhenFree(work);
   }
 });
