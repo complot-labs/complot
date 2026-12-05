@@ -289,6 +289,8 @@ export interface HostingDomain {
     };
     closePullRequest: { params: Number_; result: PullRequestSummary };
     markReady: { params: Number_; result: PullRequestSummary };
+    /** Brings the base branch's new commits into the pull request's branch, on the service. Refused when they conflict. */
+    updateBranch: { params: Number_ & { readonly expectedHead: string | null }; result: void };
     comment: { params: Number_ & { readonly body: string }; result: ReviewComment };
     reply: {
       params: Number_ & { readonly commentId: number; readonly body: string };

@@ -668,6 +668,17 @@ export class HostingService {
     return this.summary(repo, number);
   }
 
+  /** Merges the base branch into the pull request's branch on the service; it refuses when they conflict. */
+  async updateBranch(repo: RepoRef, number: number, expectedHead: string | null): Promise<void> {
+    await this.#client.request(
+      'PUT',
+      `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls/${number}/update-branch`,
+      expectedHead === null ? {} : { expected_head_sha: expectedHead },
+    );
+    this.#forget(repo);
+    this.#client.clearCache();
+  }
+
   async comment(repo: RepoRef, number: number, body: string): Promise<ReviewComment> {
     const created = await this.#client.request<GhComment>(
       'POST',
