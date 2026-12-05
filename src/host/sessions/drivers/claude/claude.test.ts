@@ -533,6 +533,8 @@ describe('claude driver: stop', () => {
   it('stops the model listing a probe started, by PID, before dispose resolves', async () => {
     const { tool, driver } = stand();
     const probing = driver.probe();
+    // Dispose rejects the probe; it is read further down, so mark it as handled now.
+    probing.catch(() => undefined);
     const pid = await onePid(tool);
     await disposeWithin(driver);
     expect(isRunning(pid)).toBe(false);
@@ -548,6 +550,8 @@ describe('claude driver: stop', () => {
     });
     holder.tool = tool;
     const probing = driver.probe();
+    // Dispose rejects the probe; it is read further down, so mark it as handled now.
+    probing.catch(() => undefined);
     const pid = await onePid(tool);
     await disposeWithin(driver);
     expect(isRunning(pid)).toBe(false);

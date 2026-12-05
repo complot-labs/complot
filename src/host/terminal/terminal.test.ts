@@ -9,7 +9,7 @@ import type { TerminalDomain, TerminalInfo, TerminalOutput } from '../../shared/
 import { BusyTracker } from '../kernel/busy';
 import { cleanOrphans, processTable } from './processes';
 import { TerminalService } from './service';
-import { MAX_CHUNK, PEER_HIGH } from './session';
+import { MAX_CHUNK, PEER_HIGH, STALE_PEER_MS } from './session';
 import { detectShells } from './shells';
 
 /**
@@ -214,6 +214,18 @@ describe('terminal sessions (real shells)', () => {
     expect(live.map((chunk) => chunk.data).join('')).toContain('third-marker');
   }, 60_000);
 
+  /** The highest sequence number sent to windows for a terminal. */
+  const sentTo = (h: ReturnType<typeof harness>, id: string) => (): number =>
+    h.events
+      .filter(
+        (e): e is Extract<Emitted, { event: 'output' }> =>
+          e.event === 'output' && e.payload.id === id,
+      )
+      .reduce((max, e) => Math.max(max, e.payload.seq), 0);
+
+  // 800 KB: enough to cross the high-water mark with room, small enough for a busy machine.
+  const FLOOD = '[Console]::Out.Write((("y" * 99) + "`n") * 8000)\r';
+
   it('pauses a flood for a window that falls behind, with bounded pending output, and resumes on ack', async () => {
     const h = harness();
     const { id } = await h.open();
@@ -221,20 +233,18 @@ describe('terminal sessions (real shells)', () => {
     await h.service.attach(id, 'slow');
     const session = h.service.session(id);
     const start = session?.seq ?? 0;
-    // 800 KB: enough to cross the high-water mark with room, small enough for a busy machine.
-    h.service.write(id, '[Console]::Out.Write((("y" * 99) + "`n") * 8000)\r');
+    const sent = sentTo(h, id);
+    // The window had nothing to acknowledge for longer than the stale wait: that alone
+    // must not count against it once the flood starts.
+    await new Promise((resolve) => setTimeout(resolve, STALE_PEER_MS + 500));
+    h.service.write(id, FLOOD);
     // Generous: on a loaded machine the console host renders the burst slowly.
     await waitFor(() => session?.paused === true, 90_000, 'the shell to be paused');
-    const sent = () =>
-      h.events
-        .filter(
-          (e): e is Extract<Emitted, { event: 'output' }> =>
-            e.event === 'output' && e.payload.id === id,
-        )
-        .reduce((max, e) => Math.max(max, e.payload.seq), 0);
     const atPause = sent();
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    // Longer than one stale check.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
     // Nothing more is sent while the window has not caught up, and the shell is held.
+    expect(session?.paused).toBe(true);
     expect(sent() - atPause).toBeLessThanOrEqual(MAX_CHUNK * 2);
     expect(atPause - start).toBeLessThanOrEqual(PEER_HIGH + MAX_CHUNK * 4);
     expect((session?.seq ?? 0) - atPause).toBeLessThanOrEqual(MAX_CHUNK * 4);
@@ -243,10 +253,43 @@ describe('terminal sessions (real shells)', () => {
     const pump = setInterval(() => h.service.ack(id, 'slow', sent()), 5);
     cleanup.push(() => clearInterval(pump));
     await waitFor(() => (h.info(id).lastCommand?.endedAt ?? 0) > 0, 150_000, 'the flood to end');
+    await waitFor(() => sent() - start > 760_000, 60_000, 'the rest of the flood to arrive');
     clearInterval(pump);
     expect(session?.paused).toBe(false);
-    expect(sent() - start).toBeGreaterThan(760_000);
   }, 300_000);
+
+  it('stops waiting for a window that does not read, and keeps sending to it', async () => {
+    const h = harness();
+    const { id } = await h.open();
+    h.service.detach(id, 'test');
+    await h.service.attach(id, 'stalled');
+    const session = h.service.session(id);
+    const start = session?.seq ?? 0;
+    const sent = sentTo(h, id);
+    h.service.write(id, FLOOD);
+    await waitFor(() => session?.paused === true, 90_000, 'the shell to be paused');
+    const atPause = sent();
+    // The window never acknowledges: after the stale wait the shell runs on without it,
+    // and the window is still sent everything, so it is whole when it reads again.
+    await waitFor(
+      () => session?.paused === false,
+      STALE_PEER_MS + 20_000,
+      'the shell to be released',
+    );
+    await waitFor(() => (h.info(id).lastCommand?.endedAt ?? 0) > 0, 150_000, 'the flood to end');
+    await waitFor(() => sent() - start > 760_000, 60_000, 'the rest of the flood to arrive');
+    expect(sent()).toBeGreaterThan(atPause);
+    // Reading again puts it back under flow control: a second flood is held for it.
+    h.service.ack(id, 'stalled', sent());
+    const before = sent();
+    h.service.write(id, FLOOD);
+    await waitFor(() => session?.paused === true, 90_000, 'the shell to be paused again');
+    expect(sent() - before).toBeLessThanOrEqual(PEER_HIGH + MAX_CHUNK * 4);
+    const pump = setInterval(() => h.service.ack(id, 'stalled', sent()), 5);
+    cleanup.push(() => clearInterval(pump));
+    await waitFor(() => session?.paused === false, 60_000, 'the shell to resume');
+    clearInterval(pump);
+  }, 400_000);
 
   it('kills the whole process tree', async () => {
     const h = harness();

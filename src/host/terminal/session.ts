@@ -59,12 +59,17 @@ export const PEER_HIGH = 512 * 1024;
 export const PEER_LOW = 128 * 1024;
 export const HEADLESS_HIGH = 1024 * 1024;
 export const HEADLESS_LOW = 256 * 1024;
-/** A window that does not acknowledge for this long while the shell waits on it is dropped. */
+/** A window that does not acknowledge for this long while the shell waits on it stops holding the shell. */
 export const STALE_PEER_MS = 10_000;
 
 interface PeerState {
   ackSeq: number;
   lastAckAt: number;
+  /**
+   * It stopped reading while the shell waited on it. It no longer counts for flow control,
+   * output is still sent to it, and its next acknowledgement puts it back under control.
+   */
+  stale: boolean;
 }
 
 type ShellState = 'starting' | 'prompt' | 'input' | 'running';
@@ -159,6 +164,7 @@ export class TerminalSession {
   #lastFlushAt = 0;
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
   #paused = false;
+  #pausedAt = 0;
   #staleTimer: ReturnType<typeof setInterval> | undefined;
   #changedQueued = false;
   #exited = false;
@@ -314,7 +320,7 @@ export class TerminalSession {
     this.#flush();
     const barrier = this.#seq;
     this.#sentSeq = barrier;
-    this.#peers.set(peerId, { ackSeq: barrier, lastAckAt: Date.now() });
+    this.#peers.set(peerId, { ackSeq: barrier, lastAckAt: Date.now(), stale: false });
     return new Promise((resolve) => {
       // Runs right after everything written so far is parsed, before anything newer.
       this.#term.write('', () => {
@@ -340,6 +346,7 @@ export class TerminalSession {
     if (peer === undefined) return;
     peer.ackSeq = Math.max(peer.ackSeq, Math.min(seq, this.#sentSeq));
     peer.lastAckAt = Date.now();
+    peer.stale = false;
     this.#checkFlow();
   }
 
@@ -434,7 +441,7 @@ export class TerminalSession {
     const headlessBehind = this.#seq - this.#parsedSeq;
     let peerBehind = 0;
     for (const peer of this.#peers.values()) {
-      peerBehind = Math.max(peerBehind, this.#sentSeq - peer.ackSeq);
+      if (!peer.stale) peerBehind = Math.max(peerBehind, this.#sentSeq - peer.ackSeq);
     }
     if (!this.#paused) {
       if (headlessBehind > HEADLESS_HIGH || peerBehind > PEER_HIGH) this.#pause();
@@ -445,8 +452,9 @@ export class TerminalSession {
 
   #pause(): void {
     this.#paused = true;
+    this.#pausedAt = Date.now();
     this.#pty?.pause();
-    this.#staleTimer = setInterval(() => this.#dropStalePeers(), 1000);
+    this.#staleTimer = setInterval(() => this.#releaseStalePeers(), 1000);
   }
 
   #resume(): void {
@@ -456,17 +464,22 @@ export class TerminalSession {
     this.#pty?.resume();
   }
 
-  /** A window that stopped acknowledging (reloaded, crashed) must not hold the shell forever. */
-  #dropStalePeers(): void {
+  /**
+   * A window that stopped acknowledging (stalled, reloaded, crashed) must not hold the shell
+   * forever. The wait counts from the pause or from its last acknowledgement, whichever is
+   * later: a window that had nothing to acknowledge before the flood is not behind yet. The
+   * window stays attached, so it keeps receiving and is back under control once it reads again.
+   */
+  #releaseStalePeers(): void {
     const now = Date.now();
     for (const [peerId, peer] of this.#peers) {
-      if (this.#sentSeq - peer.ackSeq > PEER_LOW && now - peer.lastAckAt > STALE_PEER_MS) {
-        this.#peers.delete(peerId);
-        this.#hooks.log.warn('dropped a window that stopped reading', {
-          id: this.id,
-          peer: peerId,
-        });
-      }
+      if (peer.stale || this.#sentSeq - peer.ackSeq <= PEER_LOW) continue;
+      if (now - Math.max(peer.lastAckAt, this.#pausedAt) <= STALE_PEER_MS) continue;
+      peer.stale = true;
+      this.#hooks.log.warn('a window stopped reading; the shell no longer waits for it', {
+        id: this.id,
+        peer: peerId,
+      });
     }
     this.#checkFlow();
   }
