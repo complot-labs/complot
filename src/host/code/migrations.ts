@@ -20,6 +20,7 @@ export const codeMigrations: readonly Migration[] = [
         pending TEXT,
         pinned INTEGER NOT NULL DEFAULT 0,
         changes TEXT,
+        active_at INTEGER NOT NULL,
         created_at INTEGER NOT NULL
       ) STRICT;
 

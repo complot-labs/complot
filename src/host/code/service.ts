@@ -211,6 +211,7 @@ export class CodeService {
       pending: worktree ? first : null,
       pinned: false,
       changes: null,
+      activeAt: this.#now(),
     };
     this.#store.insert(workspace, params.baseRef, this.#now());
     this.#o.emit('workspaceChanged', workspace);
@@ -506,6 +507,7 @@ export class CodeService {
       pinned: false,
       // The folder is now shared: its changes belong to neither thread alone.
       changes: null,
+      activeAt: this.#now(),
     };
     this.#store.insert(workspace, this.#store.wantedBase(threadId), this.#now());
     this.#o.emit('workspaceChanged', workspace);
@@ -661,10 +663,12 @@ export class CodeService {
     if (event.type === 'itemsChanged') {
       for (const op of event.ops) {
         if (op.op === 'add' && op.item.kind === 'user' && op.item.turnId !== null) {
+          this.#touch(event.threadId);
           this.#openTurn(event.threadId, op.item.turnId);
         }
       }
     } else if (event.type === 'turnEnded') {
+      this.#touch(event.outcome.threadId);
       if (event.outcome.turnId !== null) {
         this.#closeTurn(event.outcome.threadId, event.outcome.turnId);
       }
@@ -672,6 +676,12 @@ export class CodeService {
       this.#release(event.threadId);
       this.#forget(event.threadId);
     }
+  }
+
+  /** The thread was worked in just now. */
+  #touch(threadId: string): void {
+    const workspace = this.#store.workspace(threadId);
+    if (workspace !== null) this.#save({ ...workspace, activeAt: this.#now() });
   }
 
   #release(threadId: string): void {

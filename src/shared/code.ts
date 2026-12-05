@@ -22,7 +22,9 @@ export type CodeErrorCode =
   /** The turn has no snapshots (the folder is not a repository, or the turn is older than them). */
   | 'code.no_snapshot'
   /** The picture is too large or not a picture. `data: { limit }`. */
-  | 'code.bad_image';
+  | 'code.bad_image'
+  /** The project folder is gone. `data: { path }`. */
+  | 'code.folder_missing';
 
 /** Where a thread runs: the project folder itself, a worktree of its own, or a folder of its own with no project. */
 export type WorkspaceKind = 'root' | 'worktree' | 'scratch';
@@ -67,6 +69,11 @@ export interface ThreadWorkspace {
   readonly pinned: boolean;
   /** Uncommitted changes in a thread's own worktree. Null when unknown, or when the folder is shared. */
   readonly changes: ChangeTotals | null;
+  /**
+   * When the thread was last worked in: it was created, or a turn started or
+   * ended. Lists order by this; renaming or reading a thread does not move it.
+   */
+  readonly activeAt: number;
 }
 
 /** The two git snapshots around one turn. */

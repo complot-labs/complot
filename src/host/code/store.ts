@@ -24,6 +24,7 @@ interface WorkspaceRow {
   pending: string | null;
   pinned: number;
   changes: string | null;
+  active_at: number;
 }
 
 interface TurnRow {
@@ -36,7 +37,7 @@ interface TurnRow {
 }
 
 const WORKSPACE_COLUMNS =
-  'thread_id, project_id, kind, folder, repository, branch, base_ref, wanted_base, state, step, failure, pending, pinned, changes';
+  'thread_id, project_id, kind, folder, repository, branch, base_ref, wanted_base, state, step, failure, pending, pinned, changes, active_at';
 
 function parse<T>(json: string | null): T | null {
   if (json === null) return null;
@@ -62,6 +63,7 @@ function toWorkspace(row: WorkspaceRow): ThreadWorkspace {
     pending: parse<PendingMessage>(row.pending),
     pinned: row.pinned === 1,
     changes: parse<ChangeTotals>(row.changes),
+    activeAt: row.active_at,
   };
 }
 
@@ -109,7 +111,7 @@ export class CodeStore {
     this.#db
       .prepare(
         `INSERT INTO code_threads (${WORKSPACE_COLUMNS}, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(...this.#values(workspace, wantedBase), now);
   }
@@ -118,7 +120,8 @@ export class CodeStore {
     this.#db
       .prepare(
         `UPDATE code_threads SET project_id = ?, kind = ?, folder = ?, repository = ?, branch = ?,
-           base_ref = ?, state = ?, step = ?, failure = ?, pending = ?, pinned = ?, changes = ?
+           base_ref = ?, state = ?, step = ?, failure = ?, pending = ?, pinned = ?, changes = ?,
+           active_at = ?
          WHERE thread_id = ?`,
       )
       .run(
@@ -134,6 +137,7 @@ export class CodeStore {
         workspace.pending === null ? null : JSON.stringify(workspace.pending),
         workspace.pinned ? 1 : 0,
         workspace.changes === null ? null : JSON.stringify(workspace.changes),
+        workspace.activeAt,
         workspace.threadId,
       );
   }
@@ -154,6 +158,7 @@ export class CodeStore {
       workspace.pending === null ? null : JSON.stringify(workspace.pending),
       workspace.pinned ? 1 : 0,
       workspace.changes === null ? null : JSON.stringify(workspace.changes),
+      workspace.activeAt,
     ];
   }
 
