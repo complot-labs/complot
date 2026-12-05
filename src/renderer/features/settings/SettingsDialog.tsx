@@ -96,9 +96,11 @@ function SettingsBody({ initialSection }: { readonly initialSection: string | un
                 {searching && (
                   <h2 className="mb-4 text-meta text-ink-3">{section.label(language)}</h2>
                 )}
-                {rows.map((row) => (
-                  <Row key={row.id} sectionId={section.id} row={row} />
-                ))}
+                {!searching && section.Page !== undefined ? (
+                  <section.Page />
+                ) : (
+                  rows.map((row) => <Row key={row.id} sectionId={section.id} row={row} />)
+                )}
               </section>
             ))
           )}

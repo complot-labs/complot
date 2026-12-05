@@ -34,4 +34,9 @@ export interface SettingsSection {
   readonly id: string;
   readonly label: (language: Language) => string;
   readonly rows: readonly SettingsRow[];
+  /**
+   * A section that lays itself out (lists, tabs, tests) draws this page in
+   * place of its rows; the rows still feed the search.
+   */
+  readonly Page?: ComponentType;
 }

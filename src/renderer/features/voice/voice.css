@@ -1,0 +1,177 @@
+/*
+ * Voice dictation: the recorder strip that stands in for the composer's
+ * right-hand controls, and the small indicators of the voice settings.
+ * Every value is a token.
+ */
+
+@layer components {
+  /* ── Recorder strip ───────────────────────────────────────────────────── */
+  .voice-strip {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    /* Inside a composer it takes a share of the composer's width; alone, its parent's. */
+    width: clamp(160px, 50cqi, 360px);
+    min-width: 0;
+    height: var(--h-control-sm);
+  }
+
+  .voice-bars {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    min-width: 0;
+    height: var(--space-20);
+    overflow: hidden;
+    color: var(--text-2);
+  }
+
+  .voice-bar {
+    flex: none;
+    width: var(--space-2);
+    min-height: var(--space-2);
+    background: currentColor;
+  }
+
+  .voice-strip-line {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .voice-strip-time {
+    flex: none;
+    min-width: 4ch;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .voice-strip-busy {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-control-sm);
+    height: var(--h-control-sm);
+    color: var(--text-2);
+  }
+
+  /* ── Speed bars: four steps, filled up to the model's ──────────────────── */
+  .voice-speed {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+    height: var(--space-12);
+  }
+
+  .voice-speed > span {
+    width: 3px;
+    background: var(--fill-3);
+  }
+
+  .voice-speed > span[data-on] {
+    background: var(--text-2);
+  }
+
+  .voice-speed > span:nth-child(1) {
+    height: 25%;
+  }
+  .voice-speed > span:nth-child(2) {
+    height: 50%;
+  }
+  .voice-speed > span:nth-child(3) {
+    height: 75%;
+  }
+  .voice-speed > span:nth-child(4) {
+    height: 100%;
+  }
+
+  /* ── Model list ───────────────────────────────────────────────────────── */
+  .voice-models {
+    display: flex;
+    flex-direction: column;
+    container: voice-models / inline-size;
+  }
+
+  .voice-model {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-height: var(--settings-row-h);
+    padding-inline: var(--space-12);
+
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+
+  .voice-model-name {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+
+  .voice-model-facts {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-12);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .voice-model-action {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-4);
+    min-width: 96px;
+  }
+
+  /* Delete shows itself on hover and focus only. */
+  .voice-model-delete {
+    visibility: hidden;
+  }
+  .voice-model:hover .voice-model-delete,
+  .voice-model:focus-within .voice-model-delete {
+    visibility: visible;
+  }
+
+  /* Narrow: the size and language count give way first. */
+  @container voice-models (inline-size < 520px) {
+    .voice-model-optional {
+      display: none;
+    }
+  }
+
+  .voice-languages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-4);
+  }
+
+  .voice-mic {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+
+  .voice-mic .ui-meter {
+    width: 80px;
+  }
+}

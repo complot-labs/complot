@@ -12,6 +12,7 @@ import {
   GalleryTokens,
   GalleryType,
 } from './gallery/Gallery';
+import { VoicePage } from './voice/VoicePage';
 
 export interface DevPage {
   readonly title: string;
@@ -35,4 +36,5 @@ export const devPages = {
   browser: { title: 'Browser', Component: BrowserDev },
   motif: { title: 'Motif', Component: MotifPage },
   composer: { title: 'Composer', Component: ComposerPage },
+  voice: { title: 'Voice', Component: VoicePage },
 } satisfies Record<string, DevPage>;
