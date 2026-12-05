@@ -7,6 +7,7 @@ import {
   type AgentTool,
   type AppGrant,
   type AppTransportDraft,
+  type BriefingTime,
   MEMORY_KINDS,
   type MemoryKind,
   type RoutineDraft,
@@ -59,6 +60,16 @@ function bool(value: unknown, what: string): boolean {
 
 function boolOrNull(value: unknown, what: string): boolean | null {
   return value === null || value === undefined ? null : bool(value, what);
+}
+
+/** A time of day `HH:MM` and a time zone (null: the computer's). */
+function briefingTime(value: unknown): BriefingTime {
+  const p = obj(value);
+  const time = str(p.time, 'time', 5);
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) {
+    throw new RpcError('invalid_params', 'time must be a time of day like 08:30');
+  }
+  return { time, timeZone: strOrNull(p.timeZone, 'timeZone', 64) };
 }
 
 function int(value: unknown, what: string, min: number, max: number): number {
@@ -511,7 +522,17 @@ export default defineDomain('agents', {
             providerId: id(p.providerId, 'providerId'),
             controls: stringRecord(p.controls, 'controls'),
             name: strOrNull(p.name, 'name', 200),
+            briefing:
+              p.briefing === null || p.briefing === undefined ? null : briefingTime(p.briefing),
           }),
+        );
+      },
+      briefingPreset: (params) => guard(() => core.briefingPreset(briefingTime(params))),
+      briefNow: () => guard(() => core.briefNow()),
+      briefings: (params) => {
+        const limit = obj(params ?? {}).limit;
+        return core.listBriefings(
+          limit === null || limit === undefined ? null : int(limit, 'limit', 1, 200),
         );
       },
       delegations: (params) => {

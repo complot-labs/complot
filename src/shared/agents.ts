@@ -286,6 +286,8 @@ export interface Routine {
   /** Failures in a row; three pause the routine. */
   readonly failures: number;
   readonly running: boolean;
+  /** The chief of staff's daily briefing: each run reads the team's digest first. */
+  readonly briefing: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -326,6 +328,8 @@ export interface RoutineRun {
   /** `missed`: how many times passed. */
   readonly missedCount: number;
   readonly error: string | null;
+  /** A briefing run that found nothing new and nothing waiting: no turn was spent. */
+  readonly nothingNew: boolean;
 }
 
 /**
@@ -463,6 +467,48 @@ export interface CreatePrimary {
   /** Model and effort in the tool's own words; access stays at the tool's careful option. */
   readonly controls: Readonly<Record<string, string>>;
   readonly name: string | null;
+  /**
+   * Turns the daily briefing on with it, when the person chose to (a routine
+   * spends their plan on a timer, so it is never on by default).
+   */
+  readonly briefing?: BriefingTime | null;
+}
+
+/** When the daily briefing runs: a time of day (`HH:MM`) in a time zone (`null`: the computer's). */
+export interface BriefingTime {
+  readonly time: string;
+  readonly timeZone: string | null;
+}
+
+/** A waiting item as a briefing names it: `tag` (`w1`, `w2`…) is how the chief cites it in its text. */
+export interface BriefingItem extends AttentionItem {
+  readonly tag: string;
+}
+
+/**
+ * One briefing of the chief of staff. `nothingNew`: nothing happened and
+ * nothing waited, so no turn was spent (one quiet marker in its
+ * conversation); `writing`: its turn runs; `done`; `failed`.
+ */
+export interface Briefing {
+  readonly id: string;
+  readonly agentId: string;
+  /** The routine run that made it; `null` for one asked for with `briefNow`. */
+  readonly routineId: string | null;
+  readonly runId: string | null;
+  readonly threadId: string | null;
+  readonly turnId: string | null;
+  /** The notice in the chief's conversation that marks it (subject `{ kind: 'briefing', id }`). */
+  readonly itemId: string | null;
+  /** The period its facts cover. */
+  readonly since: number;
+  readonly until: number;
+  readonly state: 'nothingNew' | 'writing' | 'done' | 'failed';
+  /** What needed the person when it was made, each with where to jump to. */
+  readonly needsYou: readonly BriefingItem[];
+  readonly error: string | null;
+  readonly createdAt: number;
+  readonly endedAt: number | null;
 }
 
 /**
@@ -781,6 +827,19 @@ export interface AgentsDomain {
       result: Proposal;
     };
     dismissProposal: { params: { readonly id: string }; result: Proposal };
+    /**
+     * Turns the chief's daily briefing on at a time of day, or moves it
+     * (one per chief). The person's explicit act: never called for them.
+     */
+    briefingPreset: { params: BriefingTime; result: Routine };
+    /**
+     * Briefs now: the digest first; with nothing new and nothing waiting no
+     * turn is spent. Returns at once (a briefing already being written is
+     * returned instead of a second one).
+     */
+    briefNow: { params: undefined; result: Briefing };
+    /** The latest briefings, newest first. */
+    briefings: { params: { readonly limit: number | null }; result: readonly Briefing[] };
   };
   events: {
     changed: Agent;
@@ -800,6 +859,7 @@ export interface AgentsDomain {
     appsChanged: readonly ConnectedApp[];
     delegationChanged: Delegation;
     proposalChanged: Proposal;
+    briefingChanged: Briefing;
   };
 }
 

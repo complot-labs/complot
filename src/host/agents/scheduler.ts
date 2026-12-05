@@ -8,6 +8,8 @@ export interface RunResult {
   readonly threadId: string | null;
   readonly turnId: string | null;
   readonly error: string | null;
+  /** A briefing that found nothing new: no turn was spent. */
+  readonly nothingNew?: boolean;
 }
 
 /** Time as the scheduler sees it. Tests pass a fake one: nothing ever waits for real. */
@@ -257,6 +259,7 @@ export class Scheduler {
       catchUp,
       missedCount,
       error: null,
+      nothingNew: false,
     };
     this.#inflight.set(record.id, run);
     this.#host.addRun(run);
@@ -300,6 +303,7 @@ export class Scheduler {
       endedAt: now,
       outcome: result.outcome,
       error: result.error,
+      nothingNew: result.nothingNew === true,
     };
     this.#host.saveRun(ended);
     this.#host.onRun(ended);
@@ -353,6 +357,7 @@ export class Scheduler {
       catchUp: false,
       missedCount: missed,
       error: null,
+      nothingNew: false,
     };
     this.#host.addRun(run);
     this.#host.onRun(run);

@@ -164,6 +164,7 @@ export class AgentStore {
         .prepare('DELETE FROM agents_delegations WHERE from_agent_id = ? OR to_agent_id = ?')
         .run(id, id);
       this.#db.prepare('DELETE FROM agents_proposals WHERE agent_id = ?').run(id);
+      this.#db.prepare('DELETE FROM agents_briefings WHERE agent_id = ?').run(id);
       this.#db.prepare('DELETE FROM agents_agents WHERE id = ?').run(id);
     });
   }

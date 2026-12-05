@@ -205,4 +205,29 @@ export const agentsMigrations: readonly Migration[] = [
       CREATE INDEX agents_proposals_open ON agents_proposals(state, expires_at);
     `,
   },
+  {
+    // The chief's daily briefing: which routine it is, runs that found nothing, each briefing made.
+    name: 'briefings',
+    up: `
+      ALTER TABLE agents_routines ADD COLUMN briefing INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agents_runs ADD COLUMN nothing_new INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE agents_briefings (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        routine_id TEXT,
+        run_id TEXT,
+        thread_id TEXT,
+        turn_id TEXT,
+        item_id TEXT,
+        since INTEGER NOT NULL,
+        until INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        needs_you TEXT NOT NULL,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        ended_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_briefings_made ON agents_briefings(created_at);
+    `,
+  },
 ];

@@ -155,6 +155,8 @@ export function teamDigest(src: DigestSources, since: number, until: number): Te
     turns.sort((a, b) => a.at - b.at);
     const runs: RunFact[] = [];
     for (const routine of src.routines(agent.id)) {
+      // The briefing's own runs are not news.
+      if (routine.briefing) continue;
       for (const run of src.runs(routine.id)) {
         const at = run.startedAt ?? run.scheduledFor;
         if (at < since) continue;

@@ -52,6 +52,18 @@ export const agentStrings = defineStrings({
     waitTakeOver: (reason: string) => `Take over a page: ${reason}`,
     waitRoutine: (name: string) => `The routine “${name}” is paused after three failures`,
     waitSignedOut: (tool: string, names: string) => `${tool} is signed out; ${names} need it`,
+    // The daily briefing: the routine's words and the marker in the chief's conversation.
+    briefingName: 'Daily briefing',
+    briefingInstruction: 'Brief me: what my agents did, what needs me, and what comes next.',
+    briefingQuiet: (since: string) => `Nothing new since ${since}.`,
+    briefingWriting: (since: string) => `Briefing: what happened since ${since}`,
+    briefingDone: (count: number) =>
+      count === 0
+        ? 'Briefing: nothing needs you'
+        : count === 1
+          ? 'Briefing: 1 thing needs you'
+          : `Briefing: ${count} things need you`,
+    briefingFailed: (error: string) => `The briefing could not be written: ${error}`,
   },
   es: {
     remembered: (text: string) => `Recordado: ${text}`,
@@ -98,5 +110,17 @@ export const agentStrings = defineStrings({
     waitRoutine: (name: string) => `La rutina «${name}» está en pausa tras tres fallos`,
     waitSignedOut: (tool: string, names: string) =>
       `${tool} no tiene la sesión iniciada; la necesitan ${names}`,
+    briefingName: 'Resumen diario',
+    briefingInstruction:
+      'Hazme un resumen: qué hicieron mis agentes, qué me necesita y qué viene después.',
+    briefingQuiet: (since: string) => `Nada nuevo desde ${since}.`,
+    briefingWriting: (since: string) => `Resumen: lo ocurrido desde ${since}`,
+    briefingDone: (count: number) =>
+      count === 0
+        ? 'Resumen: nada te necesita'
+        : count === 1
+          ? 'Resumen: 1 cosa te necesita'
+          : `Resumen: ${count} cosas te necesitan`,
+    briefingFailed: (error: string) => `No se pudo escribir el resumen: ${error}`,
   },
 });

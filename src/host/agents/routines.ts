@@ -27,6 +27,7 @@ interface RoutineRow {
   last_run_at: number | null;
   last_outcome: string | null;
   failures: number;
+  briefing: number;
   created_at: number;
   updated_at: number;
 }
@@ -44,6 +45,7 @@ interface RunRow {
   catch_up: number;
   missed_count: number;
   error: string | null;
+  nothing_new: number;
 }
 
 function toRecord(row: RoutineRow): RoutineRecord {
@@ -64,6 +66,7 @@ function toRecord(row: RoutineRow): RoutineRecord {
     lastRunAt: row.last_run_at,
     lastOutcome: row.last_outcome as RunOutcome | null,
     failures: row.failures,
+    briefing: row.briefing === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -83,6 +86,7 @@ function toRun(row: RunRow): RoutineRun {
     catchUp: row.catch_up === 1,
     missedCount: row.missed_count,
     error: row.error,
+    nothingNew: row.nothing_new === 1,
   };
 }
 
@@ -103,6 +107,7 @@ const ROUTINE_COLUMNS = [
   'last_run_at',
   'last_outcome',
   'failures',
+  'briefing',
   'created_at',
   'updated_at',
 ] as const;
@@ -125,6 +130,7 @@ function routineValues(r: RoutineRecord): (string | number | null)[] {
     r.lastRunAt,
     r.lastOutcome,
     r.failures,
+    r.briefing ? 1 : 0,
     r.createdAt,
     r.updatedAt,
   ];
@@ -191,8 +197,8 @@ export class RoutineStore {
     this.#db
       .prepare(
         `INSERT INTO agents_runs (id, routine_id, agent_id, thread_id, turn_id, scheduled_for,
-           started_at, ended_at, outcome, catch_up, missed_count, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           started_at, ended_at, outcome, catch_up, missed_count, error, nothing_new)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         run.id,
@@ -207,6 +213,7 @@ export class RoutineStore {
         run.catchUp ? 1 : 0,
         run.missedCount,
         run.error,
+        run.nothingNew ? 1 : 0,
       );
     // Bounded history per routine.
     this.#db
@@ -221,9 +228,18 @@ export class RoutineStore {
     this.#db
       .prepare(
         `UPDATE agents_runs SET thread_id = ?, turn_id = ?, started_at = ?, ended_at = ?, outcome = ?,
-           error = ? WHERE id = ?`,
+           error = ?, nothing_new = ? WHERE id = ?`,
       )
-      .run(run.threadId, run.turnId, run.startedAt, run.endedAt, run.outcome, run.error, run.id);
+      .run(
+        run.threadId,
+        run.turnId,
+        run.startedAt,
+        run.endedAt,
+        run.outcome,
+        run.error,
+        run.nothingNew ? 1 : 0,
+        run.id,
+      );
   }
 
   runs(routineId: string, limit: number): RoutineRun[] {
