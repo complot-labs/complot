@@ -35,6 +35,7 @@ import type {
 import type { BrowserService } from '../browser/service';
 import type { Database } from '../kernel/database';
 import type {
+  SendRefusal,
   SessionContribution,
   SessionsEvent,
   SessionsService,
@@ -257,6 +258,8 @@ export class AgentsCore {
   async start(): Promise<void> {
     const sessions = this.#o.sessions;
     this.#offs.push(sessions.subscribe((event) => this.#onSessions(event)));
+    // A paused agent refuses every message, whichever way it comes in.
+    this.#offs.push(sessions.addSendGuard((thread) => this.#refusal(thread)));
     const browser = this.#browser();
     if (browser !== null) {
       this.#offs.push(
@@ -286,6 +289,14 @@ export class AgentsCore {
       this.routines.saveRun({ ...run, outcome: 'interrupted', endedAt: now });
     }
     this.scheduler.start();
+  }
+
+  /** Why an agent's thread takes no message now, in words that read as its state. */
+  #refusal(thread: Thread): SendRefusal | null {
+    if (thread.scope.kind !== 'agent') return null;
+    const agent = this.store.get(thread.scope.agentId);
+    if (agent === null || !agent.paused) return null;
+    return { code: 'agents.paused', message: this.#words().paused(agent.name) };
   }
 
   stop(): void {

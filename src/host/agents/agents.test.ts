@@ -286,6 +286,26 @@ describe('agents', () => {
     expect(core.routines.runs(routine.id, 10)).toHaveLength(3);
   });
 
+  it('refuses messages to a paused agent at every entry point, as its state', async () => {
+    const { core, sessions } = await setup();
+    const agent = await core.create(draft('Planner'));
+    const threadId = (await core.newConversation(agent.id, null, true)).thread.id;
+    await core.pause(agent.id);
+    const paused = { code: 'agents.paused', message: 'Planner is paused.' };
+    // The engine's own ways in, as the interface and other domains use them.
+    await expect(
+      sessions.send({ threadId, text: 'hi', attachments: [], whenBusy: 'auto' }),
+    ).rejects.toMatchObject(paused);
+    await expect(sessions.sendAndWait({ threadId, text: 'hi' })).rejects.toMatchObject(paused);
+    await expect(sessions.sendQueued({ threadId, queuedId: 'q1' })).rejects.toMatchObject(paused);
+    expect(sessions.items({ threadId, beforeSeq: null, limit: 50 }).items).toHaveLength(0);
+    // Once resumed, the thread takes messages again.
+    core.resume(agent.id);
+    await expect(
+      sessions.send({ threadId, text: 'hi', attachments: [], whenBusy: 'auto' }),
+    ).resolves.toMatchObject({ queuedId: null });
+  });
+
   it('pauses an agent: no new messages, no routines; resuming schedules from now', async () => {
     const clock = new FakeClock(Date.parse('2026-01-05T09:00:00Z'));
     const { core } = await setup({ clock });

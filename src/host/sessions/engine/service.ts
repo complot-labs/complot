@@ -1,3 +1,4 @@
+import type { ErrorCode } from '../../../shared/rpc/errors';
 import type {
   Attachment,
   GenerateRequest,
@@ -39,6 +40,19 @@ export interface SessionContribution {
 export type SessionContributor = (
   thread: Thread,
 ) => SessionContribution | null | Promise<SessionContribution | null>;
+
+/**
+ * Why a domain refuses a message to one of its threads right now, in words
+ * that read as the thread owner's state ("Planner is paused."), not as a
+ * failure. It reaches the sender as an RpcError with this code and message.
+ */
+export interface SendRefusal {
+  readonly code: ErrorCode;
+  readonly message: string;
+}
+
+/** Return `null` to let the message through (and for threads that are not yours). */
+export type SendGuard = (thread: Thread) => SendRefusal | null;
 
 export type CreateThreadInput = Params<'createThread'> & {
   /**
@@ -114,6 +128,13 @@ export interface SessionsService {
 
   /** Adds session parts to the threads a domain owns. Returns the remover. */
   addContributor(contributor: SessionContributor): () => void;
+  /**
+   * Lets a domain refuse messages to the threads it owns (a paused agent).
+   * Asked on every way a message reaches the tool: send, sendAndWait (also
+   * while busy, before queueing or steering), sendQueued, and the queue's own
+   * drain after a turn, which then leaves the message queued. Returns the remover.
+   */
+  addSendGuard(guard: SendGuard): () => void;
   /**
    * Asks the person inside the thread's running turn, as the tool's own
    * approvals are asked (a tool server's approval). Rejects with an AbortError
