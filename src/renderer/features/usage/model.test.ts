@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderLimits } from '../../../shared/sessions';
-import { mostConstrained, reported, toneOf, warningWindow, windowName } from './model';
+import { limitName, mostConstrained, reported, toneOf, warningWindow, windowName } from './model';
+import { usageStrings } from './strings';
 
 const limits = (
   providerId: string,
@@ -40,10 +41,29 @@ describe('plan usage', () => {
     expect(toneOf(100, 90)).toBe('bad');
   });
 
-  it("names a window in the tool's words, or by its id", () => {
+  it('names a window in words, never by its id', () => {
     const [first, second] = limits('a', [1, 2]).windows;
-    expect(first && windowName(first)).toBe('5-hour');
-    expect(second && windowName(second)).toBe('window 1');
+    expect(first && windowName(first, usageStrings.en)).toBe('5-hour');
+    expect(second && windowName(second, usageStrings.en)).toBe('Window 1');
+    const named = (id: string, label = '') => ({ id, label, usedPercent: 0, resetsAt: null });
+    expect(windowName(named('five_hour'), usageStrings.en)).toBe('5-hour');
+    expect(windowName(named('seven_day'), usageStrings.en)).toBe('Weekly');
+    expect(windowName(named('seven_day_deep'), usageStrings.en)).toBe('Weekly · Deep');
+    expect(windowName(named('primary', '5h'), usageStrings.en)).toBe('5-hour');
+    expect(windowName(named('five_hour'), usageStrings.es)).toBe('5 horas');
+    expect(windowName(named('seven_day_deep'), usageStrings.es)).toBe('Semanal · Deep');
+  });
+
+  it('names a limit inside a sentence, in each language', () => {
+    const named = (id: string) => ({ id, label: '', usedPercent: 0, resetsAt: null });
+    expect(limitName(named('five_hour'), usageStrings.en)).toBe('5-hour limit');
+    expect(limitName(named('seven_day_deep'), usageStrings.en)).toBe('Weekly limit for Deep');
+    expect(limitName(named('five_hour'), usageStrings.es)).toBe('Límite de 5 horas');
+    expect(limitName(named('seven_day'), usageStrings.es)).toBe('Límite semanal');
+    expect(limitName(named('seven_day_deep'), usageStrings.es)).toBe('Límite semanal de Deep');
+    expect(usageStrings.en.warning(limitName(named('five_hour'), usageStrings.en), '93 %')).toBe(
+      '5-hour limit: 93 % used',
+    );
   });
 
   it('warns the composer from the threshold on', () => {

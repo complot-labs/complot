@@ -1,5 +1,4 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { defineStrings } from '../../../../shared/i18n';
 import type { BindingOverrides } from '../../../../shared/shortcuts';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { getSetting, setSetting, useSetting } from '../../../lib/settings';
@@ -38,59 +37,7 @@ import {
   takenBy,
   withBinding,
 } from './shortcuts-model';
-
-const strings = defineStrings({
-  en: {
-    filter: 'Filter shortcuts',
-    findByKeys: 'Find by pressing keys',
-    pressKeys: 'Press keys…',
-    none: 'None',
-    record: (name: string) => `Change the keys for “${name}”`,
-    recordTip: 'Click, then press the keys. Backspace leaves it without keys.',
-    conflicts: (count: number) => (count === 1 ? '1 conflict' : `${count} conflicts`),
-    conflict: 'Conflict',
-    alsoUsedBy: (names: string) => `Also used by ${names}`,
-    usedBy: (keys: string, names: string) => `${keys} is used by ${names}.`,
-    replace: 'Replace',
-    keep: 'Cancel',
-    needsModifier: 'Add Ctrl or Alt: a plain key would stop you from typing it.',
-    altGrTypes: (character: string) =>
-      `On this keyboard AltGr with this key types ${character}. The shortcut takes that away.`,
-    altGrUnknown: 'Ctrl+Alt is the AltGr key on many keyboards: this may take a character away.',
-    resetAll: 'Reset all',
-    resetAllTitle: 'Reset every shortcut?',
-    resetAllBody: 'Every shortcut goes back to the keys it came with.',
-    everywhere: 'Everywhere',
-    inSection: (name: string) => `In ${name}`,
-    nothing: 'No shortcut matches.',
-    list: 'Shortcuts',
-  },
-  es: {
-    filter: 'Filtrar atajos',
-    findByKeys: 'Buscar pulsando teclas',
-    pressKeys: 'Pulsa las teclas…',
-    none: 'Ninguno',
-    record: (name: string) => `Cambiar las teclas de «${name}»`,
-    recordTip: 'Haz clic y pulsa las teclas. Retroceso lo deja sin teclas.',
-    conflicts: (count: number) => (count === 1 ? '1 conflicto' : `${count} conflictos`),
-    conflict: 'Conflicto',
-    alsoUsedBy: (names: string) => `También lo usa ${names}`,
-    usedBy: (keys: string, names: string) => `${keys} lo usa ${names}.`,
-    replace: 'Reemplazar',
-    keep: 'Cancelar',
-    needsModifier: 'Añade Ctrl o Alt: una tecla sola te impediría escribirla.',
-    altGrTypes: (character: string) =>
-      `En este teclado AltGr con esta tecla escribe ${character}. El atajo lo impide.`,
-    altGrUnknown: 'Ctrl+Alt es la tecla AltGr en muchos teclados: puede impedir un carácter.',
-    resetAll: 'Restablecer todo',
-    resetAllTitle: '¿Restablecer todos los atajos?',
-    resetAllBody: 'Cada atajo vuelve a las teclas con las que venía.',
-    everywhere: 'En todas partes',
-    inSection: (name: string) => `En ${name}`,
-    nothing: 'Ningún atajo coincide.',
-    list: 'Atajos',
-  },
-});
+import { shortcutsPageStrings as strings } from './strings';
 
 const registry: Readonly<Record<string, ShortcutDefinition>> = shortcuts;
 

@@ -158,14 +158,14 @@ describe('file references', () => {
 
 describe('durations', () => {
   it('stays compact and keeps its unit', () => {
-    expect(formatDuration(420)).toBe('0.4s');
-    expect(formatDuration(4120)).toBe('4.1s');
-    expect(formatDuration(9990)).toBe('10s');
-    expect(formatDuration(12_400)).toBe('12s');
-    expect(formatDuration(72_000)).toBe('1m 12s');
-    expect(formatDuration(3_840_000)).toBe('1h 04m');
-    expect(formatElapsed(900)).toBe('0s');
-    expect(formatElapsed(64_000)).toBe('1m 04s');
+    expect(formatDuration(420)).toBe('0.4 s');
+    expect(formatDuration(4120)).toBe('4.1 s');
+    expect(formatDuration(9990)).toBe('10 s');
+    expect(formatDuration(12_400)).toBe('12 s');
+    expect(formatDuration(72_000)).toBe('1 min 12 s');
+    expect(formatDuration(3_840_000)).toBe('1 h 04 min');
+    expect(formatElapsed(900)).toBe('0 s');
+    expect(formatElapsed(64_000)).toBe('1 min 04 s');
   });
 });
 

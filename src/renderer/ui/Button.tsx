@@ -3,7 +3,7 @@ import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
 import { Spinner } from './Spinner';
 
-export type ButtonVariant = 'quiet' | 'primary' | 'outline' | 'danger';
+export type ButtonVariant = 'quiet' | 'primary' | 'outline' | 'danger' | 'warn';
 export type ButtonSize = 24 | 28 | 32 | 36;
 
 export interface ButtonProps extends ComponentProps<'button'> {
@@ -11,12 +11,14 @@ export interface ButtonProps extends ComponentProps<'button'> {
    * `quiet` (default) has no fill at rest. `primary` is the accent fill: one
    * per view. `outline` is the secondary action in dialogs. `danger` is quiet
    * in the failure color and fills only with `fill`, inside a confirm dialog.
+   * `warn` is the same in the warning color: for a step that removes a limit
+   * and loses nothing.
    */
   readonly variant?: ButtonVariant;
   readonly size?: ButtonSize;
   readonly icon?: IconName;
   readonly iconEnd?: IconName;
-  /** Danger only: the filled form. */
+  /** Danger and warn only: the filled form. */
   readonly fill?: boolean;
   /** Fills the width of its container. */
   readonly block?: boolean;

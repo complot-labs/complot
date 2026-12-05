@@ -1,6 +1,5 @@
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import type { SiteRuleKind } from '../../../../shared/browser';
-import { defineStrings } from '../../../../shared/i18n';
 import type { KnownFolder } from '../../../../shared/machine';
 import { defaultSettings, type SettingKey, settingSpecs } from '../../../../shared/settings';
 import { host } from '../../../lib/host';
@@ -20,98 +19,7 @@ import {
 import { errorText, useResource } from '../data/resource';
 import { archivedThreads, machine, providers, siteRules, tabMemory } from '../data/stores';
 import { ErrorLine, Value } from './parts';
-
-const strings = defineStrings({
-  en: {
-    // Browser
-    memoryValue: (megabytes: number, tabs: number) =>
-      tabs === 1 ? `${megabytes} MB in 1 tab` : `${megabytes} MB in ${tabs} tabs`,
-    noTabs: 'No tabs open',
-    // Privacy
-    factApp: 'The app',
-    factAppLine: 'Sends nothing about you or how you use it. No analytics, no account.',
-    factTools: 'Coding tools',
-    factToolsLine: 'Run on this computer and talk to their own services, with your accounts.',
-    factGit: 'Git and GitHub',
-    factGitLine:
-      'Git fetches and pushes to your remotes. GitHub is asked about pull requests only while connected.',
-    factBrowser: 'Browser',
-    factBrowserLine: 'Loads the sites you or a thread open.',
-    noSites: 'No site has a rule yet. A site gets one when you answer its first request.',
-    allow: 'Allow',
-    deny: 'Block',
-    forget: (origin: string) => `Forget ${origin}`,
-    sitesFailed: 'The site rules could not be read.',
-    exportFile: 'Export…',
-    importFile: 'Import…',
-    imported: (count: number) =>
-      count === 1 ? '1 setting imported' : `${count} settings imported`,
-    importFailed: 'That file is not a settings file of this app.',
-    clear: 'Clear',
-    archivedCount: (count: number) => (count === 1 ? '1 thread' : `${count} threads`),
-    deleteAll: 'Delete all',
-    deleteArchivedTitle: (count: number) =>
-      count === 1 ? 'Delete 1 archived thread?' : `Delete ${count} archived threads?`,
-    deleteArchivedBody:
-      'Their conversations are removed from this computer. This cannot be undone.',
-    // Advanced
-    resetAll: 'Reset all settings',
-    resetAllTitle: 'Reset every setting?',
-    resetAllBody:
-      'Every setting goes back to what it was when the app was installed. Accounts, projects and threads stay.',
-    resetDone: 'Settings reset',
-    nothingToReset: 'Nothing has been changed',
-    // About
-    openFolder: 'Open the folder',
-    copyPath: 'Copy the path',
-    packages: (count: number) => `Built with ${count} open-source packages`,
-    copyDiagnostics: 'Copy diagnostics',
-    development: 'development build',
-  },
-  es: {
-    memoryValue: (megabytes: number, tabs: number) =>
-      tabs === 1 ? `${megabytes} MB en 1 pestaña` : `${megabytes} MB en ${tabs} pestañas`,
-    noTabs: 'No hay pestañas abiertas',
-    factApp: 'La app',
-    factAppLine: 'No envía nada sobre ti ni sobre cómo la usas. Sin analíticas, sin cuenta.',
-    factTools: 'Herramientas de código',
-    factToolsLine:
-      'Se ejecutan en este equipo y hablan con sus propios servicios, con tus cuentas.',
-    factGit: 'Git y GitHub',
-    factGitLine:
-      'Git trae y envía a tus remotos. A GitHub solo se le pregunta por pull requests mientras está conectado.',
-    factBrowser: 'Navegador',
-    factBrowserLine: 'Carga los sitios que abres tú o un hilo.',
-    noSites:
-      'Ningún sitio tiene una regla todavía. La recibe cuando respondes a su primera petición.',
-    allow: 'Permitir',
-    deny: 'Bloquear',
-    forget: (origin: string) => `Olvidar ${origin}`,
-    sitesFailed: 'No se pudieron leer las reglas de sitios.',
-    exportFile: 'Exportar…',
-    importFile: 'Importar…',
-    imported: (count: number) =>
-      count === 1 ? '1 ajuste importado' : `${count} ajustes importados`,
-    importFailed: 'Ese archivo no es un archivo de ajustes de esta app.',
-    clear: 'Borrar',
-    archivedCount: (count: number) => (count === 1 ? '1 hilo' : `${count} hilos`),
-    deleteAll: 'Eliminar todos',
-    deleteArchivedTitle: (count: number) =>
-      count === 1 ? '¿Eliminar 1 hilo archivado?' : `¿Eliminar ${count} hilos archivados?`,
-    deleteArchivedBody: 'Sus conversaciones se quitan de este equipo. No se puede deshacer.',
-    resetAll: 'Restablecer todos los ajustes',
-    resetAllTitle: '¿Restablecer todos los ajustes?',
-    resetAllBody:
-      'Cada ajuste vuelve a como estaba al instalar la app. Las cuentas, los proyectos y los hilos se quedan.',
-    resetDone: 'Ajustes restablecidos',
-    nothingToReset: 'No se ha cambiado nada',
-    openFolder: 'Abrir la carpeta',
-    copyPath: 'Copiar la ruta',
-    packages: (count: number) => `Hecha con ${count} paquetes de código abierto`,
-    copyDiagnostics: 'Copiar el diagnóstico',
-    development: 'compilación de desarrollo',
-  },
-});
+import { systemPageStrings as strings } from './strings';
 
 interface RowProps {
   readonly labelId: string;

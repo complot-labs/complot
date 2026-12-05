@@ -108,7 +108,7 @@
   .code-row-place {
     max-width: calc(var(--space-48) * 2);
     overflow: hidden;
-    color: var(--text-4);
+    color: var(--text-3);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -138,7 +138,7 @@
   .code-none {
     padding: var(--space-4) var(--space-8) var(--space-4)
       calc(var(--space-16) + var(--icon) + var(--space-8));
-    color: var(--text-4);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     user-select: none;
@@ -385,7 +385,7 @@
   }
   .code-changes-none {
     margin: 0;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
   }
@@ -393,6 +393,6 @@
     display: grid;
     place-items: center;
     height: var(--h-row);
-    color: var(--text-3);
+    color: var(--text-2);
   }
 }

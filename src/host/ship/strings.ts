@@ -25,7 +25,7 @@ export const shipStrings = defineStrings({
     merged: (number: number) => `Pull request #${number} was merged`,
     closed: (number: number) => `Pull request #${number} was closed without merging`,
     worktreeRemoved: (number: number) =>
-      `Pull request #${number} was merged. Its worktree was removed`,
+      `Pull request #${number} was merged. Its worktree was removed.`,
 
     wakeChecks: (number: number, url: string) =>
       `Checks failed on pull request #${number} (${url}). Fix what fails, commit and push to the same branch.`,
@@ -42,13 +42,13 @@ export const shipStrings = defineStrings({
   },
   es: {
     checksFailed: (number: number, names: string) =>
-      `Fallaron las comprobaciones del pull request #${number}: ${names}`,
+      `Fallaron las verificaciones del pull request #${number}: ${names}`,
     checksFailedHeld: (number: number, names: string, limit: number) =>
-      `Fallaron las comprobaciones del pull request #${number}: ${names}. No se volvió a despertar al agente: el límite es de ${limit} mensajes automáticos seguidos hasta que escribas.`,
+      `Fallaron las verificaciones del pull request #${number}: ${names}. No se volvió a despertar al agente: el límite es de ${limit} mensajes automáticos seguidos hasta que alguien escriba en el hilo.`,
     changesRequested: (number: number, reviewer: string) =>
       `${reviewer} pidió cambios en el pull request #${number}`,
     changesRequestedHeld: (number: number, reviewer: string, limit: number) =>
-      `${reviewer} pidió cambios en el pull request #${number}. No se volvió a despertar al agente: el límite es de ${limit} mensajes automáticos seguidos hasta que escribas.`,
+      `${reviewer} pidió cambios en el pull request #${number}. No se volvió a despertar al agente: el límite es de ${limit} mensajes automáticos seguidos hasta que alguien escriba en el hilo.`,
     someone: 'Un revisor',
     conflicts: (number: number, base: string) =>
       `El pull request #${number} tiene conflictos con ${base}`,
@@ -59,10 +59,10 @@ export const shipStrings = defineStrings({
     merged: (number: number) => `El pull request #${number} se fusionó`,
     closed: (number: number) => `El pull request #${number} se cerró sin fusionar`,
     worktreeRemoved: (number: number) =>
-      `El pull request #${number} se fusionó. Se quitó su worktree`,
+      `El pull request #${number} se fusionó. Se quitó su worktree.`,
 
     wakeChecks: (number: number, url: string) =>
-      `Fallaron las comprobaciones del pull request #${number} (${url}). Arregla lo que falla, haz commit y push a la misma rama.`,
+      `Fallaron las verificaciones del pull request #${number} (${url}). Arregla lo que falla, haz commit y push a la misma rama.`,
     wakeCheck: (name: string) => `Falló: ${name}`,
     wakeReview: (number: number, url: string, reviewer: string) =>
       `${reviewer} pidió cambios en el pull request #${number} (${url}). Haz los cambios, commit y push a la misma rama.`,

@@ -176,19 +176,22 @@ export function UsageList({
               const used = clampPercent(window.usedPercent);
               const reset =
                 window.resetsAt !== null && window.resetsAt > now
-                  ? `${s.resets(clockText(window.resetsAt, now, language))} · ${s.inTime(durationText(window.resetsAt - now, language))}`
+                  ? s.resetsIn(
+                      clockText(window.resetsAt, now, language),
+                      durationText(window.resetsAt - now, language),
+                    )
                   : null;
               return (
                 <div key={window.id} className="usage-row">
                   <div className="usage-row-head">
-                    <span className="usage-row-name">{windowName(window)}</span>
+                    <span className="usage-row-name">{windowName(window, s)}</span>
                     <span className="usage-row-percent" data-numeric="">
                       {percentText(window.usedPercent)}
                     </span>
                   </div>
                   <Meter
                     value={used}
-                    label={windowName(window)}
+                    label={windowName(window, s)}
                     tone={toneOf(window.usedPercent, warnAt)}
                     {...(reset === null ? {} : { valueText: `${percentText(used)}, ${reset}` })}
                   />

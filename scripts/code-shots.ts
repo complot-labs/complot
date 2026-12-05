@@ -40,6 +40,8 @@ const LANGUAGE = values.language;
 // The smaller surfaces are found by their English names.
 const CORE = values.core || LANGUAGE !== 'en';
 const ADD = LANGUAGE === 'es' ? 'Agregar proyecto' : 'Add project';
+// The demo tool's choice follows the language too.
+const ALLOW = LANGUAGE === 'es' ? 'Permitir' : 'Allow';
 mkdirSync(OUT, { recursive: true });
 if (!values['no-build']) buildApp();
 
@@ -184,7 +186,7 @@ async function run(theme: string): Promise<boolean> {
       await page.getByText('Queued 1').click();
       await shot('20-queued');
     }
-    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    await page.getByRole('button', { name: ALLOW, exact: true }).click();
     await ended(CORE ? 1 : 2);
     if (!CORE) {
       await page.locator('.th-footer button', { hasText: /file/ }).first().waitFor();

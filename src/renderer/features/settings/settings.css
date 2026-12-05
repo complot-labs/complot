@@ -94,11 +94,12 @@
     flex: none;
     align-items: center;
     gap: var(--space-8);
-    height: var(--h-row);
+    height: var(--h-control);
     padding-inline: var(--space-8);
     border-radius: var(--r-md);
-    color: var(--text-2);
+    color: var(--text);
     font-size: var(--type-ui);
+    font-weight: var(--weight-semibold);
     line-height: var(--type-ui-line);
     text-align: start;
     cursor: default;
@@ -108,7 +109,7 @@
 
     & > svg {
       flex: none;
-      color: var(--text-3);
+      color: var(--text-2);
     }
     &[aria-current] {
       background: var(--fill-2);
@@ -143,8 +144,9 @@
   }
   .settings-nav-group {
     padding: var(--space-12) var(--space-8) var(--space-4);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
     line-height: var(--type-meta-line);
   }
   .settings-nav-gap {
@@ -165,10 +167,10 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    min-height: var(--h-row);
+    min-height: var(--h-control);
     padding: var(--space-4) var(--space-8);
     border-radius: var(--r-md);
-    color: var(--text-2);
+    color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     cursor: default;
@@ -197,9 +199,7 @@
   }
   .settings-result-via {
     flex: 1 1 0;
-    color: var(--text-3);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+    color: var(--text-2);
   }
   .settings-mark {
     background: none;
@@ -208,7 +208,7 @@
   }
   .settings-results-empty {
     padding: var(--space-12) var(--space-16);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     overflow-wrap: anywhere;
@@ -230,8 +230,8 @@
     gap: var(--space-12);
     width: 100%;
     max-width: calc(var(--settings-column-w) + 2 * var(--space-24));
-    height: var(--h-header);
-    margin: var(--space-4) auto 0;
+    min-height: var(--h-header);
+    margin: var(--space-12) auto var(--space-4);
     padding-inline: var(--space-24);
   }
   .settings-page-title {
@@ -239,10 +239,10 @@
     min-width: 0;
     overflow: hidden;
     color: var(--text);
-    font-size: var(--type-title);
+    font-size: var(--type-hero);
     font-weight: var(--weight-semibold);
-    line-height: var(--type-title-line);
-    letter-spacing: var(--type-title-track);
+    line-height: var(--type-hero-line);
+    letter-spacing: var(--type-hero-track);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -264,7 +264,7 @@
   .settings-column {
     display: flex;
     flex-direction: column;
-    gap: var(--space-24);
+    gap: var(--space-32);
     width: 100%;
     max-width: calc(var(--settings-column-w) + 2 * var(--space-24));
     margin-inline: auto;
@@ -293,7 +293,7 @@
   .settings-value {
     min-width: 0;
     overflow: hidden;
-    color: var(--text-2);
+    color: var(--text);
     font-size: var(--type-ui);
     font-variant-numeric: tabular-nums;
     line-height: var(--type-ui-line);
@@ -301,9 +301,9 @@
     white-space: nowrap;
   }
   .settings-quiet {
-    color: var(--text-3);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
   }
   /* An error says itself in one line, with a way to try again. */
   .settings-error {

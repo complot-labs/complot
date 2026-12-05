@@ -51,11 +51,14 @@ export function valueLabel(control: SessionControl): string {
   return optionOf(control)?.label ?? control.value;
 }
 
-export type RiskTone = 'warn' | 'bad';
+export type RiskTone = 'warn';
 
-/** `elevated` reads in the warning color, `unrestricted` in the failure color. */
+/**
+ * The value that stops asking reads in the app's one warning tone, in the pill and in its menu.
+ * Every other value is plain ink: its name says what it does.
+ */
 export function riskTone(risk: ControlOption['risk'] | undefined): RiskTone | undefined {
-  return risk === 'unrestricted' ? 'bad' : risk === 'elevated' ? 'warn' : undefined;
+  return risk === 'unrestricted' ? 'warn' : undefined;
 }
 
 export function controlTone(control: SessionControl): RiskTone | undefined {

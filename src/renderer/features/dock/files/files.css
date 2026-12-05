@@ -71,10 +71,10 @@
     padding-inline: calc(var(--space-4) + var(--df-depth, 0) * var(--space-12)) var(--space-4);
 
     &[data-ignored] {
-      color: var(--text-4);
+      color: var(--text-3);
 
       & > .ui-row-lead {
-        color: var(--text-4);
+        color: var(--text-3);
       }
     }
     /* Its own menu is open: the row stays lit while the pointer is in the menu. */
@@ -182,14 +182,14 @@
         var(--space-6)
       )
       var(--space-4);
-    color: var(--text-4);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     white-space: nowrap;
     user-select: none;
 
     &[data-note="truncated"] {
-      color: var(--text-3);
+      color: var(--text-2);
     }
     &[data-note="error"] {
       color: var(--bad);

@@ -47,10 +47,10 @@ export const shipStrings = defineStrings({
     whyBusy: 'Another git action is running in this repository',
     whyConflicts: 'Resolve the conflicts to continue',
     whyOperation: 'Finish or abort it to continue',
-    whyDetached: 'Not on a branch. Create one to commit',
+    whyDetached: 'Not on a branch. Create one to commit.',
     whyUnborn: 'Change a file to make the first commit',
     whyDiverged: (ahead: number, behind: number, upstream: string) =>
-      `${ahead} ahead and ${behind} behind ${upstream}. It needs a merge or a rebase`,
+      `${ahead} ahead and ${behind} behind ${upstream}. It needs a merge or a rebase.`,
     whyMerged: (number: number) => `Pull request #${number} was merged`,
     whyClosed: (number: number) => `Pull request #${number} was closed without merging`,
 
@@ -74,7 +74,7 @@ export const shipStrings = defineStrings({
 
     toDefaultTitle: (branch: string) => `You are on ${branch}`,
     toDefaultBody: (branch: string) =>
-      `Work usually goes on its own branch, so it can be reviewed before it reaches ${branch}.`,
+      `Work usually goes on its own branch, so it can be reviewed before it reaches ${branch}`,
     newBranch: 'New branch',
     commitTo: (branch: string) => `Commit to ${branch}`,
     rememberChoice: 'Remember for this project',
@@ -83,7 +83,7 @@ export const shipStrings = defineStrings({
     mergeBody: (method: string, base: string, branch: string, deletes: boolean) =>
       deletes
         ? `${method} into ${base}. The branch ${branch} is deleted on GitHub.`
-        : `${method} into ${base}.`,
+        : `${method} into ${base}`,
     methodSquash: 'Squash and merge',
     methodMerge: 'Merge commit',
     methodRebase: 'Rebase and merge',
@@ -104,42 +104,42 @@ export const shipStrings = defineStrings({
     // Failures: what failed, and what to do.
     failed: 'It did not finish',
     failHook: 'A hook refused the commit',
-    failHookDo: 'Fix what it reports, then commit again.',
+    failHookDo: 'Fix what it reports, then commit again',
     failRejected: 'The push was rejected',
     failRejectedDo: 'The remote has commits this branch lacks. Pull, then push again.',
     failIdentity: 'Git does not know your name and email',
-    failIdentityDo: 'Set them in Settings, then commit again.',
+    failIdentityDo: 'Set them in Settings, then commit again',
     failAuth: 'The remote refused the sign-in',
-    failAuthDo: 'Connect GitHub, or sign in to Git for this remote.',
+    failAuthDo: 'Connect GitHub, or sign in to Git for this remote',
     failNetwork: 'The remote could not be reached',
-    failNetworkDo: 'Check the connection and try again.',
+    failNetworkDo: 'Check the connection and try again',
     failNotConnected: 'GitHub is not connected',
-    failNotConnectedDo: 'Connect it to open the pull request.',
+    failNotConnectedDo: 'Connect it to open the pull request',
     failForbidden: 'The GitHub sign-in lacks a permission',
     failForbiddenDo: (needed: string) =>
       needed === ''
-        ? 'Connect with a sign-in that can write to this repository.'
-        : `It needs: ${needed}.`,
+        ? 'Connect with a sign-in that can write to this repository'
+        : `It needs: ${needed}`,
     failRateLimited: 'GitHub is limiting requests',
-    failRateLimitedDo: 'Try again in a few minutes.',
+    failRateLimitedDo: 'Try again in a few minutes',
     failNotMergeable: 'GitHub refused the merge',
-    failNotMergeableDo: 'Open the pull request to see what blocks it.',
+    failNotMergeableDo: 'Open the pull request to see what blocks it',
     failRejectedByHost: 'GitHub refused the request',
     failBranchChanged: 'The branch changed meanwhile',
     failBranchChangedDo: 'Nothing was changed. Try again.',
     failBusy: 'Another git process is working here',
-    failBusyDo: 'Wait for it to finish, then try again.',
+    failBusyDo: 'Wait for it to finish, then try again',
     failDiverged: 'The branch and its remote have both moved',
-    failDivergedDo: 'It needs a merge or a rebase before it can be pulled.',
+    failDivergedDo: 'It needs a merge or a rebase before it can be pulled',
     failConflicts: 'There are conflicts',
-    failConflictsDo: 'Resolve them, then try again.',
+    failConflictsDo: 'Resolve them, then try again',
     failNothing: 'There is nothing to commit',
     failTimeout: 'Git took too long',
-    failTimeoutDo: 'Try again.',
+    failTimeoutDo: 'Try again',
     failNoRemote: 'This repository has no remote',
     failStale: 'The file changed since this diff was read',
-    keptCommit: (subject: string) => `The commit “${subject}” was made.`,
-    keptPush: 'The branch was pushed.',
+    keptCommit: (subject: string) => `The commit “${subject}” was made`,
+    keptPush: 'The branch was pushed',
     showOutput: 'Show output',
     hideOutput: 'Hide output',
     openSettings: 'Open Settings',
@@ -163,20 +163,20 @@ export const shipStrings = defineStrings({
     newBranchTitle: 'New branch',
     branchName: 'Name',
     branchNamePlaceholder: 'fix-login',
-    branchCarries: 'Your uncommitted changes come along.',
+    branchCarries: 'Your uncommitted changes come along',
     createBranch: 'Create branch',
     branchExists: 'A branch with that name exists',
     branchInvalid: 'That is not a valid branch name',
 
     // GitHub connection.
     connectTitle: 'Connect GitHub',
-    connectWhy: 'Needed to open, follow and merge pull requests.',
+    connectWhy: 'Needed to open, follow and merge pull requests',
     sourceGh: 'Sign in with the gh command line',
     sourceGit: 'Use the sign-in Git already has for github.com',
     sourceToken: 'Paste a token',
     tokenField: 'Access token',
     tokenScopes:
-      'A classic token with the scopes repo and workflow, or a fine-grained token with Contents and Pull requests set to read and write.',
+      'A classic token with the scopes repo and workflow, or a fine-grained token that can read and write contents and pull requests',
     createToken: 'Create a token',
     use: 'Use',
     connect: 'Connect',
@@ -256,7 +256,7 @@ export const shipStrings = defineStrings({
     discardFileTitle: (path: string) => `Discard the changes in ${path}?`,
     discardFileBody: (added: number, removed: number) =>
       `${added} added and ${removed} removed lines are lost. The file goes back to the last commit.`,
-    discardNewFileBody: 'The file is new: it is deleted (to the recycle bin when possible).',
+    discardNewFileBody: 'The file is new: it is deleted (to the recycle bin when possible)',
     discardHunkTitle: (path: string) => `Discard this hunk of ${path}?`,
     discardHunkBody: (added: number, removed: number) =>
       `${added} added and ${removed} removed lines of this hunk are lost. The rest of the file stays.`,
@@ -266,21 +266,22 @@ export const shipStrings = defineStrings({
     undoTurnShort: 'Undo this turn',
     undoTurnTitle: 'Undo the changes of this turn?',
     /** `changed` files existed before the turn; `created` ones did not. */
-    undoTurnBody: (changed: number, created: number) =>
-      [
+    undoTurnBody: (changed: number, created: number) => {
+      const back =
         changed === 0
           ? ''
           : changed === 1
             ? '1 file goes back to how it was before the turn. What changed in it since is lost.'
-            : `${changed} files go back to how they were before the turn. What changed in them since is lost.`,
+            : `${changed} files go back to how they were before the turn. What changed in them since is lost.`;
+      const gone =
         created === 0
           ? ''
           : created === 1
-            ? '1 file the turn created goes to the recycle bin.'
-            : `${created} files the turn created go to the recycle bin.`,
-      ]
-        .filter((part) => part !== '')
-        .join(' '),
+            ? '1 file the turn created goes to the recycle bin'
+            : `${created} files the turn created go to the recycle bin`;
+      // One sentence stands without its period; after others it takes one.
+      return back === '' ? gone : gone === '' ? back : `${back} ${gone}.`;
+    },
     undo: 'Undo',
     turnUndone: (restored: number, removed: number) =>
       [
@@ -347,16 +348,16 @@ export const shipStrings = defineStrings({
       `${author} reviewed the pull request:\n\n${body}\n\nAddress it, commit and push to the same branch.`,
     commentOnPr: (author: string, body: string) =>
       `${author} commented on the pull request:\n\n${body}\n\nAddress it, commit and push to the same branch.`,
-    mergeHeadChanged: 'New commits arrived since this was read. Nothing was merged; look again',
+    mergeHeadChanged: 'New commits arrived since this was read. Nothing was merged; look again.',
     mergeMethodRefused: 'The repository does not allow that way of merging',
     someone: 'Someone',
     conflictsTitle: 'This branch has conflicts',
-    conflictsLine: (base: string) => `It cannot be merged into ${base} until they are resolved.`,
+    conflictsLine: (base: string) => `It cannot be merged into ${base} until they are resolved`,
     resolveWithAgent: 'Resolve with the agent',
     resolveRequest: (number: number, base: string) =>
       `Pull request #${number} has conflicts with ${base}. Bring ${base} into this branch, resolve the conflicts keeping the intent of both sides, commit and push.`,
     behindTitle: (base: string) => `This branch is behind ${base}`,
-    behindLine: 'Update it to test the merge against the latest commits.',
+    behindLine: 'Update it to test the merge against the latest commits',
     updateBranch: 'Update branch',
     branchUpdated: 'Branch updated',
     readyForReview: 'Ready for review',
@@ -441,15 +442,15 @@ export const shipStrings = defineStrings({
     operationCherryPick: 'Cherry-pick en curso',
     operationRevert: 'Revert en curso',
     operationBisect: 'Bisect en curso',
-    whyUpToDate: 'Nada que confirmar ni enviar',
-    whyNoRemote: 'Nada que confirmar, y no hay remoto al que enviar',
+    whyUpToDate: 'Nada para hacer commit ni push',
+    whyNoRemote: 'Nada para hacer commit, y no hay remoto para hacer push',
     whyBusy: 'Otra acción de git está en marcha en este repositorio',
-    whyConflicts: 'Resuelve los conflictos para continuar',
-    whyOperation: 'Termínalo o abórtalo para continuar',
-    whyDetached: 'No estás en una rama. Crea una para hacer commit',
-    whyUnborn: 'Cambia un archivo para hacer el primer commit',
+    whyConflicts: 'Resolver los conflictos para continuar',
+    whyOperation: 'Terminarlo o abortarlo para continuar',
+    whyDetached: 'No hay rama activa. Crear una para hacer commit.',
+    whyUnborn: 'Cambiar un archivo para hacer el primer commit',
     whyDiverged: (ahead: number, behind: number, upstream: string) =>
-      `${ahead} por delante y ${behind} por detrás de ${upstream}. Hace falta un merge o un rebase`,
+      `${ahead} por delante y ${behind} por detrás de ${upstream}. Hace falta un merge o un rebase.`,
     whyMerged: (number: number) => `El pull request #${number} se fusionó`,
     whyClosed: (number: number) => `El pull request #${number} se cerró sin fusionar`,
 
@@ -471,9 +472,9 @@ export const shipStrings = defineStrings({
     archive: 'Archivar',
     archived: 'Hilo archivado',
 
-    toDefaultTitle: (branch: string) => `Estás en ${branch}`,
+    toDefaultTitle: (branch: string) => `La rama actual es ${branch}`,
     toDefaultBody: (branch: string) =>
-      `El trabajo suele ir en su propia rama, para revisarlo antes de que llegue a ${branch}.`,
+      `El trabajo suele ir en su propia rama, para revisarlo antes de que llegue a ${branch}`,
     newBranch: 'Rama nueva',
     commitTo: (branch: string) => `Commit en ${branch}`,
     rememberChoice: 'Recordar para este proyecto',
@@ -481,8 +482,8 @@ export const shipStrings = defineStrings({
     mergeTitle: (number: number) => `¿Fusionar el pull request #${number}?`,
     mergeBody: (method: string, base: string, branch: string, deletes: boolean) =>
       deletes
-        ? `${method} en ${base}. La rama ${branch} se borra en GitHub.`
-        : `${method} en ${base}.`,
+        ? `${method} en ${base}. La rama ${branch} se elimina en GitHub.`
+        : `${method} en ${base}`,
     methodSquash: 'Squash y merge',
     methodMerge: 'Commit de merge',
     methodRebase: 'Rebase y merge',
@@ -493,10 +494,10 @@ export const shipStrings = defineStrings({
         : `¿Descartar los cambios de ${count} archivos?`,
     discardAllBody: (added: number, removed: number, created: number) =>
       created === 0
-        ? `Se pierden ${added} líneas añadidas y ${removed} quitadas. Los archivos vuelven al último commit.`
+        ? `Se pierden ${added} líneas agregadas y ${removed} quitadas. Los archivos vuelven al último commit.`
         : created === 1
-          ? `Se pierden ${added} líneas añadidas y ${removed} quitadas, y se borra 1 archivo nuevo. El resto vuelve al último commit.`
-          : `Se pierden ${added} líneas añadidas y ${removed} quitadas, y se borran ${created} archivos nuevos. El resto vuelve al último commit.`,
+          ? `Se pierden ${added} líneas agregadas y ${removed} quitadas, y se elimina 1 archivo nuevo. El resto vuelve al último commit.`
+          : `Se pierden ${added} líneas agregadas y ${removed} quitadas, y se eliminan ${created} archivos nuevos. El resto vuelve al último commit.`,
     discard: 'Descartar',
     discarded: 'Cambios descartados',
     syncRequest: (branch: string, upstream: string) =>
@@ -504,46 +505,46 @@ export const shipStrings = defineStrings({
 
     failed: 'No terminó',
     failHook: 'Un hook rechazó el commit',
-    failHookDo: 'Arregla lo que informa y vuelve a hacer commit.',
+    failHookDo: 'Arreglar lo que informa y volver a hacer commit',
     failRejected: 'El push fue rechazado',
     failRejectedDo:
-      'El remoto tiene commits que esta rama no tiene. Haz pull y vuelve a hacer push.',
-    failIdentity: 'Git no conoce tu nombre y correo',
-    failIdentityDo: 'Ponlos en Ajustes y vuelve a hacer commit.',
+      'El remoto tiene commits que esta rama no tiene. Hacer pull y volver a hacer push.',
+    failIdentity: 'Git no conoce el nombre ni el correo',
+    failIdentityDo: 'Definirlos en Configuración y volver a hacer commit',
     failAuth: 'El remoto rechazó la sesión',
-    failAuthDo: 'Conecta GitHub, o inicia sesión en Git para este remoto.',
+    failAuthDo: 'Conectar GitHub, o iniciar sesión en Git para este remoto',
     failNetwork: 'No se pudo llegar al remoto',
-    failNetworkDo: 'Revisa la conexión y vuelve a intentarlo.',
+    failNetworkDo: 'Revisar la conexión y volver a intentarlo',
     failNotConnected: 'GitHub no está conectado',
-    failNotConnectedDo: 'Conéctalo para abrir el pull request.',
+    failNotConnectedDo: 'Conectarlo para abrir el pull request',
     failForbidden: 'A la sesión de GitHub le falta un permiso',
     failForbiddenDo: (needed: string) =>
       needed === ''
-        ? 'Conecta con una sesión que pueda escribir en este repositorio.'
-        : `Necesita: ${needed}.`,
+        ? 'Conectar con una sesión que pueda escribir en este repositorio'
+        : `Necesita: ${needed}`,
     failRateLimited: 'GitHub está limitando las solicitudes',
-    failRateLimitedDo: 'Vuelve a intentarlo en unos minutos.',
+    failRateLimitedDo: 'Volver a intentarlo en unos minutos',
     failNotMergeable: 'GitHub rechazó la fusión',
-    failNotMergeableDo: 'Abre el pull request para ver qué lo bloquea.',
+    failNotMergeableDo: 'Abrir el pull request para ver qué lo bloquea',
     failRejectedByHost: 'GitHub rechazó la solicitud',
     failBranchChanged: 'La rama cambió entretanto',
-    failBranchChangedDo: 'No se cambió nada. Vuelve a intentarlo.',
+    failBranchChangedDo: 'No se cambió nada. Se puede volver a intentar.',
     failBusy: 'Otro proceso de git está trabajando aquí',
-    failBusyDo: 'Espera a que termine y vuelve a intentarlo.',
+    failBusyDo: 'Esperar a que termine y volver a intentarlo',
     failDiverged: 'La rama y su remoto se movieron los dos',
-    failDivergedDo: 'Hace falta un merge o un rebase antes de hacer pull.',
+    failDivergedDo: 'Hace falta un merge o un rebase antes de hacer pull',
     failConflicts: 'Hay conflictos',
-    failConflictsDo: 'Resuélvelos y vuelve a intentarlo.',
-    failNothing: 'No hay nada que confirmar',
+    failConflictsDo: 'Resolverlos y volver a intentarlo',
+    failNothing: 'No hay nada para hacer commit',
     failTimeout: 'Git tardó demasiado',
-    failTimeoutDo: 'Vuelve a intentarlo.',
+    failTimeoutDo: 'Volver a intentarlo',
     failNoRemote: 'Este repositorio no tiene remoto',
     failStale: 'El archivo cambió desde que se leyó este diff',
-    keptCommit: (subject: string) => `El commit «${subject}» quedó hecho.`,
-    keptPush: 'La rama quedó enviada.',
+    keptCommit: (subject: string) => `El commit «${subject}» quedó hecho`,
+    keptPush: 'Se hizo push de la rama',
     showOutput: 'Ver la salida',
     hideOutput: 'Ocultar la salida',
-    openSettings: 'Abrir Ajustes',
+    openSettings: 'Abrir Configuración',
     connectGithub: 'Conectar GitHub',
     dismiss: 'Cerrar',
     whatFailed: 'Qué falló',
@@ -562,19 +563,19 @@ export const shipStrings = defineStrings({
     newBranchTitle: 'Rama nueva',
     branchName: 'Nombre',
     branchNamePlaceholder: 'arreglar-login',
-    branchCarries: 'Tus cambios sin confirmar vienen contigo.',
+    branchCarries: 'Los cambios sin commit pasan a la rama nueva',
     createBranch: 'Crear rama',
     branchExists: 'Ya existe una rama con ese nombre',
     branchInvalid: 'Ese no es un nombre de rama válido',
 
     connectTitle: 'Conectar GitHub',
-    connectWhy: 'Hace falta para abrir, seguir y fusionar pull requests.',
+    connectWhy: 'Hace falta para abrir, seguir y fusionar pull requests',
     sourceGh: 'Iniciar sesión con la línea de comandos gh',
     sourceGit: 'Usar la sesión que Git ya tiene para github.com',
     sourceToken: 'Pegar un token',
     tokenField: 'Token de acceso',
     tokenScopes:
-      'Un token clásico con los scopes repo y workflow, o un token detallado con Contents y Pull requests en lectura y escritura.',
+      'Un token clásico con los scopes repo y workflow, o un token detallado que pueda leer y escribir contenidos y pull requests',
     createToken: 'Crear un token',
     use: 'Usar',
     connect: 'Conectar',
@@ -584,8 +585,8 @@ export const shipStrings = defineStrings({
     viaToken: 'con un token',
     disconnect: 'Desconectar',
     missingScopes: (scopes: string) => `Faltan scopes: ${scopes}`,
-    reasonInvalid: 'La sesión dejó de funcionar. Conecta de nuevo.',
-    reasonSourceGone: 'La sesión que usaba ya no está. Conecta de nuevo.',
+    reasonInvalid: 'La sesión dejó de funcionar. Hay que conectar de nuevo.',
+    reasonSourceGone: 'La sesión que usaba ya no está. Hay que conectar de nuevo.',
     connectRefused: 'GitHub rechazó esa sesión',
     connectUnavailable: 'Esa sesión no está disponible en este equipo',
     connectNoStore:
@@ -596,13 +597,13 @@ export const shipStrings = defineStrings({
     changes: 'Cambios',
     scopeLabel: 'Qué comparar',
     scopeTurn: 'Este turno',
-    scopeUncommitted: 'Sin confirmar',
+    scopeUncommitted: 'Sin commit',
     scopeBranch: 'Rama',
     scopeCommits: 'Commits',
     filterFiles: 'Filtrar archivos',
     files: 'Archivos',
     noChangesTurn: 'Este turno no cambió archivos',
-    noChangesUncommitted: 'Todo está confirmado',
+    noChangesUncommitted: 'Todo tiene commit',
     noChangesBranch: 'Esta rama no tiene commits propios',
     noChangesCommit: 'Este commit no cambió archivos',
     noCommits: 'Aún sin commits',
@@ -622,9 +623,9 @@ export const shipStrings = defineStrings({
     showFiles: 'Archivos',
     viewed: 'Visto',
     viewedCount: (viewed: number, total: number) => `${viewed} de ${total} vistos`,
-    statusAdded: 'Añadido',
+    statusAdded: 'Agregado',
     statusModified: 'Modificado',
-    statusDeleted: 'Borrado',
+    statusDeleted: 'Eliminado',
     statusRenamed: 'Renombrado',
     statusCopied: 'Copiado',
     statusTypeChanged: 'Cambió de tipo',
@@ -654,31 +655,31 @@ export const shipStrings = defineStrings({
     staged: 'Preparado',
     discardFileTitle: (path: string) => `¿Descartar los cambios de ${path}?`,
     discardFileBody: (added: number, removed: number) =>
-      `Se pierden ${added} líneas añadidas y ${removed} quitadas. El archivo vuelve al último commit.`,
-    discardNewFileBody: 'El archivo es nuevo: se borra (a la papelera cuando es posible).',
+      `Se pierden ${added} líneas agregadas y ${removed} quitadas. El archivo vuelve al último commit.`,
+    discardNewFileBody: 'El archivo es nuevo: se elimina (a la papelera cuando es posible)',
     discardHunkTitle: (path: string) => `¿Descartar este bloque de ${path}?`,
     discardHunkBody: (added: number, removed: number) =>
-      `Se pierden ${added} líneas añadidas y ${removed} quitadas de este bloque. El resto del archivo se queda.`,
+      `Se pierden ${added} líneas agregadas y ${removed} quitadas de este bloque. El resto del archivo se queda.`,
     couldNot: 'No se pudo hacer',
     openFailed: 'No se pudo abrir el archivo',
     undoTurn: 'Deshacer los cambios de este turno',
     undoTurnShort: 'Deshacer este turno',
     undoTurnTitle: '¿Deshacer los cambios de este turno?',
-    undoTurnBody: (changed: number, created: number) =>
-      [
+    undoTurnBody: (changed: number, created: number) => {
+      const back =
         changed === 0
           ? ''
           : changed === 1
             ? '1 archivo vuelve a como estaba antes del turno. Lo que cambió en él desde entonces se pierde.'
-            : `${changed} archivos vuelven a como estaban antes del turno. Lo que cambió en ellos desde entonces se pierde.`,
+            : `${changed} archivos vuelven a como estaban antes del turno. Lo que cambió en ellos desde entonces se pierde.`;
+      const gone =
         created === 0
           ? ''
           : created === 1
-            ? '1 archivo que creó el turno va a la papelera de reciclaje.'
-            : `${created} archivos que creó el turno van a la papelera de reciclaje.`,
-      ]
-        .filter((part) => part !== '')
-        .join(' '),
+            ? '1 archivo que creó el turno va a la papelera de reciclaje'
+            : `${created} archivos que creó el turno van a la papelera de reciclaje`;
+      return back === '' ? gone : gone === '' ? back : `${back} ${gone}.`;
+    },
     undo: 'Deshacer',
     turnUndone: (restored: number, removed: number) =>
       [
@@ -694,12 +695,12 @@ export const shipStrings = defineStrings({
     turnUndoneTag: 'Deshecho',
     backToCommits: 'Todos los commits',
 
-    addNote: 'Añadir una nota',
+    addNote: 'Agregar una nota',
     noteOn: (path: string, start: number, end: number) =>
       start === end ? `${path}:${start}` : `${path}:${start}–${end}`,
     notePlaceholder: '¿Qué debería cambiar aquí?',
-    noteAdd: 'Añadir al mensaje',
-    noteAdded: 'Añadida al mensaje',
+    noteAdd: 'Agregar al mensaje',
+    noteAdded: 'Agregada al mensaje',
 
     pullRequest: 'Pull request',
     prOpen: 'Abierto',
@@ -707,8 +708,8 @@ export const shipStrings = defineStrings({
     prMerged: 'Fusionado',
     prClosed: 'Cerrado',
     openOnGithub: 'Abrir en GitHub',
-    checks: 'Comprobaciones',
-    noChecks: 'No corrió ninguna comprobación en este commit',
+    checks: 'Verificaciones',
+    noChecks: 'No corrió ninguna verificación en este commit',
     checksSummary: (passed: number, failed: number, pending: number) => {
       const parts: string[] = [];
       if (failed > 0) parts.push(`${failed} fallaron`);
@@ -725,10 +726,10 @@ export const shipStrings = defineStrings({
     checkNeutral: 'Neutral',
     fixWithAgent: 'Arreglar con el agente',
     fixRequest: (name: string, number: number, url: string) =>
-      `La comprobación «${name}» falla en el pull request #${number} (${url}). Averigua por qué, arréglala, haz commit y push a la misma rama.`,
+      `La verificación «${name}» falla en el pull request #${number} (${url}). Averigua por qué, arréglala, haz commit y push a la misma rama.`,
     fixLog: 'El final de su registro:',
     sentToAgent: 'Enviado al agente',
-    checkPage: 'Abrir la comprobación en GitHub',
+    checkPage: 'Abrir la verificación en GitHub',
     conversation: 'Conversación',
     reviewApproved: 'aprobó',
     reviewChanges: 'pidió cambios',
@@ -737,8 +738,8 @@ export const shipStrings = defineStrings({
     noConversation: 'Aún sin revisiones ni comentarios',
     outdated: 'Desactualizado',
     reply: 'Responder',
-    replyPlaceholder: 'Escribe una respuesta',
-    commentPlaceholder: 'Escribe un comentario',
+    replyPlaceholder: 'Escribir una respuesta',
+    commentPlaceholder: 'Escribir un comentario',
     comment: 'Comentar',
     sendToAgent: 'Enviar al agente',
     commentRequest: (author: string, where: string, body: string) =>
@@ -748,16 +749,16 @@ export const shipStrings = defineStrings({
     commentOnPr: (author: string, body: string) =>
       `${author} comentó en el pull request:\n\n${body}\n\nAtiéndelo, haz commit y push a la misma rama.`,
     mergeHeadChanged:
-      'Llegaron commits nuevos desde que se leyó. No se fusionó nada; vuelve a mirar',
+      'Llegaron commits nuevos desde que se leyó. No se fusionó nada; conviene mirar de nuevo.',
     mergeMethodRefused: 'El repositorio no permite esa forma de fusionar',
     someone: 'Alguien',
     conflictsTitle: 'Esta rama tiene conflictos',
-    conflictsLine: (base: string) => `No se puede fusionar en ${base} hasta resolverlos.`,
+    conflictsLine: (base: string) => `No se puede fusionar en ${base} hasta resolverlos`,
     resolveWithAgent: 'Resolver con el agente',
     resolveRequest: (number: number, base: string) =>
       `El pull request #${number} tiene conflictos con ${base}. Trae ${base} a esta rama, resuelve los conflictos conservando la intención de ambos lados, haz commit y push.`,
     behindTitle: (base: string) => `Esta rama está por detrás de ${base}`,
-    behindLine: 'Actualízala para probar la fusión contra los últimos commits.',
+    behindLine: 'Actualizarla para probar la fusión contra los últimos commits',
     updateBranch: 'Actualizar rama',
     branchUpdated: 'Rama actualizada',
     readyForReview: 'Listo para revisión',
@@ -766,8 +767,8 @@ export const shipStrings = defineStrings({
     closePrBody: 'Se cierra sin fusionar. La rama y sus commits se quedan.',
     blockedDraft: 'Es un borrador',
     blockedConflicts: 'Tiene conflictos',
-    blockedChecksFailed: 'Falló una comprobación',
-    blockedChecksPending: 'Las comprobaciones siguen en curso',
+    blockedChecksFailed: 'Falló una verificación',
+    blockedChecksPending: 'Las verificaciones siguen en curso',
     blockedChangesRequested: 'Un revisor pidió cambios',
     blockedReviewRequired: 'Necesita una revisión que apruebe',
     blockedBlocked: 'Una regla del repositorio lo bloquea',
@@ -779,22 +780,22 @@ export const shipStrings = defineStrings({
     archiveThread: 'Archivar hilo',
     watch: 'Cuando necesite atención',
     watchOff: 'No hacer nada',
-    watchNotify: 'Avisarme',
+    watchNotify: 'Avisar',
     watchWake: 'Despertar al agente',
-    watchFollow: 'Seguir el ajuste',
+    watchFollow: 'Seguir la configuración',
     watchLimit: (limit: number) =>
-      `Se despertó al agente ${limit} veces seguidas. Escribe en el hilo para que se le pueda despertar de nuevo.`,
-    prNotConnected: 'Conecta GitHub para ver este pull request',
+      `Se despertó al agente ${limit} veces seguidas. Al escribir en el hilo se le puede despertar de nuevo.`,
+    prNotConnected: 'Conectar GitHub para ver este pull request',
     prLoadFailed: 'No se pudo leer el pull request',
     refresh: 'Actualizar',
     commentFailed: 'El comentario no se envió',
 
     settingsCard: 'Envío',
     settingWatch: 'Cuando un pull request necesite atención',
-    settingWatchTip: 'Comprobaciones que fallan y cambios pedidos en el pull request de un hilo',
+    settingWatchTip: 'Verificaciones que fallan y cambios pedidos en el pull request de un hilo',
     settingMaxWakes: 'Mensajes automáticos seguidos',
     settingMaxWakesTip:
-      'Pasado este número no se vuelve a despertar al agente hasta que escribas en el hilo',
+      'Pasado este número no se despierta al agente hasta que alguien escriba en el hilo',
     settingArchive: 'Archivar el hilo cuando su pull request se fusione',
     settingTools: 'Dar a las herramientas de código las herramientas de pull request',
     settingToolsTip:

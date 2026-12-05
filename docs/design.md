@@ -60,21 +60,23 @@ Text (solid mixes of ink over the base they sit on; computed for surface, accept
 
 | Token | Value | Use |
 |---|---|---|
-| `--text` | ink | content: prose, titles, values, the active row |
-| `--text-2` | ink 66 % | labels, menu items, sidebar rows at rest |
-| `--text-3` | ink 42 % (light: 48 %) | **the quiet gray**: meta, times, tool rows, placeholders, idle icons, group labels |
-| `--text-4` | ink 26 % | disabled; ghost hints |
+| `--text` | ink | **names and values**: prose, titles, row and menu names, the value in a control |
+| `--text-2` | ink 78 % (never under 75 %; light 76 %) | **explanations**: the one grey line of a row, hints, group labels, empty states, notes, icons at rest. At least 7:1 on every surface |
+| `--text-3` | ink 60 % (light: 65 %; never under 58 % / 64 %) | **true metadata only**: a time, a count, a size, a shortcut, a placeholder. At least 4.5:1 on every surface. Never something a person must read to act |
+| `--text-4` | ink 40 % (light: 48 %) | what cannot be used right now (disabled), and separator dots. 3:1 on the layers |
 
-The contrast knob (Appearance → Contrast, −2 … +2, default 0) scales `--text-3`, `--text-2`, `--line` only: each step is ×1.12. Step +2 brings the quiet gray above 4.5:1.
+Two levels do the work. A name is `--text`, with weight where it names a thing or an action (semibold in Settings and in step rows); what explains it is `--text-2`, regular, at the same size. Size, color and weight are never all three used to tell two things apart.
+
+The contrast knob (Appearance → Contrast, −2 … +2, default 0) scales `--text-3`, `--text-2`, `--line` only: each step is ×1.12. A floor inside each mix keeps `--text-2` at 7:1 and `--text-3` at 4.5:1 at step −2 too. The ratios of every ink on every surface (the four layers, a hovered and a selected row on each), both modes, every accent and every step are held by `src/shared/token-contrast.test.ts`; `node scripts/contrast-table.ts` prints them. State colors and the accent as text read at 4.5:1 or better, on the layers and on their own soft chip.
 
 State colors. Each has a solid (text, icons, dots) and a soft (14 % over the base, for chips and row tints):
 
 | Token | Meaning | Dark | Light |
 |---|---|---|---|
-| `--ok` | added, passed, done | `#46b96e` | `#1a7f43` |
-| `--bad` | removed, failed, destructive | `#ee625c` | `#cb2f2a` |
-| `--warn` | needs you, limit close | `#e3a33e` | `#a8650a` |
-| `--busy` | working, connecting | `#62a8f2` | `#1f6fd1` |
+| `--ok` | added, passed, done | `#46b96e` | `#19713d` |
+| `--bad` | removed, failed, destructive | `#ee6d67` | `#b72c27` |
+| `--warn` | needs you, limit close | `#e3a33e` | `#8e560b` |
+| `--busy` | working, connecting | `#62a8f2` | `#1d62b6` |
 
 Accent. Default is monochrome: `--accent` = ink, `--on-accent` = surface. A primary button is therefore the inverse of the page. Appearance offers presets — Mono, Blue `#4c8dff`, Violet `#8f7cf7`, Green `#3fcf8e`, Amber `#f2a52b`, Coral `#f26d4f`, Rose `#ee5d8f`, Teal `#2fc4bd` — and a custom color. With a chromatic accent: `--on-accent` is black or white by contrast, links and focus use the accent, selection is accent 26 %. In Mono: links are underlined ink, focus is ink 60 %, selection is ink 18 %.
 
@@ -92,12 +94,12 @@ Fonts are bundled (variable, latin + latin-ext), self-hosted, `font-display: blo
 | Token | Size / line | Weight | Use |
 |---|---|---|---|
 | `--type-micro` | 11 / 14 | 500 | keycaps, badges, counters |
-| `--type-meta` | 12 / 16 | 400 | meta, tooltips, secondary lines, group labels |
-| `--type-ui` | 13 / 18 | 400 (500 for emphasis) | everything in chrome: rows, menus, buttons, inputs |
+| `--type-meta` | 12 / 16 | 400 (500 for group labels) | metadata, tooltips, group labels |
+| `--type-ui` | 14 / 20 | 400 (600 where it names a thing) | everything in chrome: rows, menus, buttons, inputs, and the line that explains a name |
 | `--type-prose` | 14 / 22 | 400 | the thread: prose and the composer |
 | `--type-code` | 12.5 / 19 | 400 | code in the thread, diff, terminal (terminal 13 / 18) |
-| `--type-title` | 16 / 22 | 600, −0.01em | dialog and page titles |
-| `--type-hero` | 22 / 28 | 600, −0.015em | empty-state greeting |
+| `--type-title` | 18 / 24 | 600, −0.01em | dialog titles |
+| `--type-hero` | 22 / 28 | 600, −0.015em | empty-state greeting, the title of a Settings page |
 | `--type-display` | 30 / 36 | 600, −0.02em | onboarding only |
 
 Rules: weights are 400, 500, 600 and nothing else. Tracking is 0 except titles. `font-variant-numeric: tabular-nums` on every number that changes or sits in a column. `font-synthesis: none`. `text-wrap: balance` on titles, `pretty` on prose. Sentence case everywhere; no trailing periods on labels; never all caps. Appearance → Text size scales the root (85 – 125 %).
@@ -144,6 +146,7 @@ Everything that floats over content is one material, **glass**, switched by one 
   | **Bar** | `.ui-glass[data-weight="bar"]` | a header flush with its card (the thread header of both sections) | `--bg-surface` at 64 % (dark) / 68 % (light), no rim, no shadow |
 
 - **Behind it:** `backdrop-filter: blur(22px) saturate(1.7)` (`--glass-blur`, `--glass-saturate`), the same for every weight.
+- **Ink on it.** Over the app's own layers every ink level keeps its floor on every weight, under the hover and the selected fill too (names 12:1, explanations 7:1, metadata 4.5:1). With a picture or a page behind, the body moves toward it, and the two extremes bound every case: white behind dark glass, black behind light. There the thick body keeps a name at 7.2:1 dark / 12.4:1 light (6.0 / 11.0 on a selected row) and an explanation at 4.5:1 / 6.2:1 (3.8 / 5.6); the regular body keeps a name at 3.7:1 / 7.1:1 and an explanation at 2.3:1 / 3.6:1; the bar a name at 5.0:1 / 8.5:1. So what has to be read goes on thick, regular carries names and glyphs, and `--text-3` is never the only carrier of a fact on glass. `src/shared/token-contrast.test.ts` holds the floors; `node scripts/contrast-table.ts` prints the table and the tint that would hold each one.
 - **The rim is what makes it read as glass.** Four one-device-pixel strokes, all `box-shadow`, no extra element: a lip along the top inside edge (`--glass-lip`: white 17 % dark, white 95 % light), a heel along the bottom inside edge (`--glass-heel`: black 22 % dark, black 3 % light), a ring all round inside (`--glass-ring`: white 6.5 % dark, white 55 % light) and a hairline outside (`--glass-outline`: black 42 % dark, black 10 % light — in light this is what keeps a white surface from dissolving into a white card). Over the top third a barely-there sheen (`--glass-sheen-top`: white 4.5 % dark, 50 % light, fading to nothing at 34 %).
 - **Off** (the setting, or the system asking for less transparency — `prefers-reduced-transparency: reduce`, which the stored setting survives): every token resolves to its solid value. The body is `--bg-raised` (the bar: `--bg-surface`), the rim is one hairline in `--line`, the sheen is `none`, and `--glass-filter` is `none`: no backdrop filter is declared anywhere, so off costs nothing. The layout is the same in both.
 - **Rules.** Never glass on glass: what sits inside a glass surface is flat and shows a fill only under the pointer. Glass is for the floating layer: cards in the reading column (code blocks, request cards, bubbles, the plan) stay solid. Nothing animates continuously beneath glass: over the empty thread's dot field the pill keeps the body and the rim but drops the blur, and the field keeps its clear zone under it. Blur and shadows never animate; a glass surface appears by opacity and transform only.
@@ -197,7 +200,7 @@ How the rules above are carried out:
 
 ## 3. Iconography and marks
 
-- One icon set: Lucide, through a single `<Icon name size />` component. Stroke 1.5 at every size. Icons take `--text-3` at rest and `--text` on hover or when active. Asymmetric glyphs (send, play, chevrons) are nudged to their optical center in the component's nudge table.
+- One icon set: Lucide, through a single `<Icon name size />` component. Stroke 1.5 at every size. Icons take `--text-2` at rest and `--text` on hover or when active. Asymmetric glyphs (send, play, chevrons) are nudged to their optical center in the component's nudge table.
   The line is one pixel: stroke 1.5 on the 24-unit grid at 16 px. Below 16 px the stroke is raised in proportion so the line does not thin into a blur (12 px draws stroke 2); above 16 px it stays 1.5.
 - Provider and model marks identify the tool a person picked. They are unmodified in shape, monochrome (`currentColor`) inside rows and menus, in their own color only where the provider is the subject (its account card, the model picker's header). They are never animated and never decorative. 14 px inside a 16 px slot.
   The marks are `<ProviderMark id size />` (claude, codex, grok, opencode, antigravity, github; any other id draws a generic terminal glyph). A mark takes the neutral text ink only, never the accent or a state color. Two source files carry their own clear space, so their view is fitted to the ink and every mark reads at the same size. Sources and terms: `docs/assets.md`.
@@ -227,8 +230,8 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 
 ### 5.1 Controls
 
-- **Button.** A capsule. Variants: `primary` (accent fill; the one solid thing in a group, one per view), `quiet` (no fill at rest, `--fill-1` on hover — the default for almost everything), `outline` (hairline; secondary action in dialogs), `danger` (quiet with `--bad` text; fills only in a confirm dialog). Sizes 24 / 28 / 32 / 36, side padding 8 / 12 / 16 / 20. Icon-only buttons are circles with a tooltip. A press squeezes it to 97 % (transform only). A button that floats by itself (the title bar's tools) takes the regular material; its hover fill goes over the glass.
-- **Chevron control.** A word (or a mark plus a word) followed by a 12 px chevron, no box, `--text-2`, opens a menu. This is the control for model, effort, mode, branch, workspace.
+- **Button.** A capsule. Variants: `primary` (accent fill; the one solid thing in a group, one per view), `quiet` (no fill at rest, `--fill-1` on hover — the default for almost everything), `outline` (hairline; secondary action in dialogs), `danger` (quiet with `--bad` text; fills only in a confirm dialog), `warn` (the same in `--warn`: the confirm of a step that removes a limit and loses nothing, such as a mode that stops asking). Sizes 24 / 28 / 32 / 36, side padding 8 / 12 / 16 / 20. A label is a name, so it reads in `--text`; icon-only buttons are circles with a tooltip and take `--text-2` at rest. A press squeezes it to 97 % (transform only). A button that floats by itself (the title bar's tools) takes the regular material; its hover fill goes over the glass.
+- **Chevron control.** A word (or a mark plus a word) followed by a 12 px chevron, no box, `--text` (a detail beside it, such as the effort, in `--text-2`), opens a menu. This is the control for model, effort, mode, branch, workspace.
 - **Split button.** A primary action with a divider and a chevron segment. Used for the git action only.
 - **Switch** 30 × 18, thumb 14. **Checkbox** 16, radius 4. **Radio** 16.
 - **Segmented control.** 2 – 4 options in a capsule, 28 px, sliding thumb. The section switch is one in the regular material.
@@ -251,19 +254,19 @@ Every floating surface is the thick material of §2.6 (`ui-glass` with `data-wei
 - **Toast.** A capsule, bottom-right of the content card, at most 320 px, one line plus an optional action word.
 - **Command palette.** Centered at 20 % from the top, 560 px, radius 22, `--drop-dialog`; one input row, grouped results in capsule rows, keycaps on the right.
   The palette has no scrim and opens at once: it is a tool, not an interruption. It matches the start of the title, then the start of a word, then inside a word, then the first letters of several words ("tsp" finds "Toggle side panel"); keywords count half. Features add commands with `commandPalette.register(…)`.
-- **Details decided while building the kit.** A menu is never narrower than its trigger. A filter row hides separators and group labels while it has text. A destructive confirm puts the focus on Cancel. Toasts: the newest is lowest; the clock stops under the pointer, while focus is inside, and while the window is in the background; a toast with an action word has only that button, an error carries a close glyph and stays, a plain one shows the glyph on hover.
+- **Details decided while building the kit.** A menu is never narrower than its trigger. A filter row hides separators and group labels while it has text. A destructive confirm puts the focus on Cancel, and so does the confirm of a lifted limit (`warn`): red is for what is lost, the warning tone for what stops asking. Toasts: the newest is lowest; the clock stops under the pointer, while focus is inside, and while the window is in the background; a toast with an action word has only that button, an error carries a close glyph and stays, a plain one shows the glyph on hover.
 - Menus and popovers grow from their trigger: scale .96 → 1 on the kit's spring (`--dur-grow`, `--spring-snap`) with the opacity, from the corner nearest the trigger; they leave by opacity alone, faster. Opened by the keyboard, they appear at once. Toasts slide in. Only transform and opacity move: the blur and the shadow are there from the first frame.
 - Raised surfaces blur what is behind them only while Glass is on (§2.6); nothing animates beneath them.
 
 ### 5.3 Lists and rows
 
-- A row is 28 px (sidebar) with 8 px side padding and radius 8. Rest: `--text-2`. Hover: `--fill-1`. Selected: `--fill-2` and `--text`. A row has a leading 16 px slot, a title that truncates with an ellipsis, and one trailing slot.
+- A row is 28 px (sidebar) with 8 px side padding and radius 8. Rest: `--text`. Hover: `--fill-1`. Selected: `--fill-2`. A row has a leading 16 px slot, a title that truncates with an ellipsis, and one trailing slot.
 - Long paths, branch names and model names truncate in the middle; the full value is in the tooltip.
 - Relative times ("2m") update live; the exact time is in the tooltip.
-  Units: now, m, h, d, w, mo, y. One shared clock ticks once a minute and stops while the window is hidden.
+  Units: Now, min, h, d, wk, mo, yr, a space after the number ("2 min"). One shared clock ticks once a minute and stops while the window is hidden.
 - Tabs: the active tab is cut out in `--fill-2`; nothing slides between tabs. Arrow keys move between rows of a list and between tabs.
 - Middle truncation keeps the last 12 characters (a file name, the end of a branch) and lets the head give way.
-- Group labels are meta type in `--text-3`, never uppercase.
+- Group labels are meta type, medium, in `--text-2`, never uppercase.
 - Scrollbars are 8 px, thumb `--fill-3`, visible on hover or while scrolling; regions never chain scroll.
 - Every list has an empty state: one quiet line that says what to do next, plus at most one action.
 
@@ -271,7 +274,7 @@ Every floating surface is the thick material of §2.6 (`ui-glass` with `data-wei
 
 - **User message.** Right-aligned, max 80 % of the column, `--fill-1`, radius 16, padding 8 × 12, prose type. Attachments are chips above the text. On hover a meta line appears beneath: time, copy, edit.
 - **Assistant text.** Plain prose across the full column. No container, no avatar, no name. Markdown: headings 600 at 1.25 / 1.12 / 1 em; lists with 4 px between items; links accent (or underlined in Mono); inline code radius 4 on `--fill-1`; code blocks radius 10 on `--fill-1` with a quiet language label and a copy glyph on hover; tables with hairlines only.
-- **Work.** Everything that is not the answer — thinking, reading, edits, commands, searches, sub-agents — is a one-line row in `--text-3`: a 14 px glyph, the tool's own verb, the target, and a compact result (`+12 −3`, `4.1 s`, exit code). Consecutive rows form a group. While a turn runs, the group is open and the last row carries the working indicator. When the turn ends, each group collapses to a single row ("6 steps · 1m 12s") that opens on click. A row opens to its detail (diff, output) in a `--bg-inset` well with a max height and its own scroll.
+- **Work.** Everything that is not the answer — thinking, reading, edits, commands, searches, sub-agents — is a one-line row: a 14 px glyph, the tool's own name for the action in `--text` (an id is drawn as words), the target in `--text-2`, and a compact result (`+12 −3`, `4.1 s`, exit code). Consecutive rows form a group. While a turn runs, the group is open and the last row carries the working indicator. When the turn ends, each group collapses to a single row ("6 steps · 1 min 12 s") that opens on click. A row opens to its detail (diff, output) in a `--bg-inset` well with a max height and its own scroll.
 - **Working indicator.** A dot-matrix glyph that cycles at 4 frames a second (the elapsed seconds change in the same picture), then the CLI's own activity text, then elapsed seconds in tabular figures. One per thread.
 - **Turn footer.** One meta line: duration · model · changed files with `+` / `−` counts (opens the changes of that turn). Copy and fork appear on hover.
 - **Request cards** (approval, question, plan). Inline at the point they occur, radius 12, hairline, no fill. A 16 px glyph in `--warn`, a title in the CLI's own verb, a mono preview in a well, and the CLI's own choices as buttons (the safe choice is primary). Enter takes the primary, Esc declines. The same request is mirrored in the status line above the composer and in the sidebar.
@@ -299,7 +302,7 @@ As built (`src/renderer/features/thread`, gallery at `#/dev/thread`):
 One pill, the same family in both sections: the regular material (§2.6), radius 26, `--drop-pill`, max width = the reading column. It floats over the end of the thread (§5.4, the dock) and does not move.
 
 - **The field row** is the same wherever a message is written: `+` (attach, mention, commands) · the text · the microphone · Send. Send is a 28 px accent circle with an up arrow; it becomes Stop (a square) while a turn runs and the editor is empty. The row is 46 px on one line — a capsule — and grows with the text to 40 % of the viewport, then scrolls; the controls stay at the last line and nothing changes place as it grows. Prose type, placeholder "Ask anything". While dictating, the recorder strip stands in for the microphone and Send.
-- **The foot** — only where the pill drives a coding tool (Code): one quiet row inside the same glass, under the field, no line between them. 28 px controls in meta type. Left: the **access mode** chevron control (its glyph, the tool's own word for the mode; a tool with two access controls shows both). Right: the **model** chevron control (the tool's mark · the model's exact name · the effort in `--text-3`) and the context ring (14 px, fills as the context window fills). Nothing else. The pill is where the model is chosen. The glyphs of the foot stand under the centers of `+` and Send.
+- **The foot** — only where the pill drives a coding tool (Code): one quiet row inside the same glass, under the field, no line between them. 28 px controls in meta type. Left: the **access mode** chevron control (the glyph of its current value — the same one its menu shows for that row, docs/words.md §2 — or the control's own shield, lock or box when the value has none; then the tool's own word for the mode; a tool with two access controls shows both). Right: the **model** chevron control (the tool's mark · the model's exact name · the effort in `--text-2`) and the context ring (14 px, fills as the context window fills). Nothing else. The pill is where the model is chosen. The glyphs of the foot stand under the centers of `+` and Send.
 - Container width ≥ 560: labels as above. 420 – 560: the model keeps its mark and name without the effort, the access mode becomes its glyph. < 420: marks and glyphs only; what still does not fit moves into the foot's overflow menu.
 - Below the pill, outside the glass, only in a thread that has not started: the **context strip** in meta type — project · workspace (the checkout, or a new worktree) · base branch — three chevron controls. It names what the first send will use.
 - Drafts persist per thread. Pasted or dropped files become chips. `@` mentions files, `/` opens commands, `Up` in an empty editor recalls the last message.
@@ -319,11 +322,11 @@ Top: **New thread** and **Search** rows. Then the attention groups, shown only w
 
 ### 5.9 Settings
 
-A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left navigation 224 px (a 56 px icon rail under 820 px) with the search field on top; the page on the right with a 640 px content column. Rows: label left, control right, min 44 px; cards of radius 10 group rows with hairlines between them; a subsection label in meta type above each card. A reset glyph appears beside a label only when the value differs from its default. Only rows that grant power or cannot be undone carry a helper line; everything else explains itself in a tooltip. Search replaces the navigation with grouped results; Enter jumps to the row, focuses its control and pulses it twice. Everything applies immediately.
+A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left navigation 248 px (a 56 px icon rail under 820 px) with the search field on top and, under it, 32 px items of an icon and a semibold name, the chosen one on `--fill-2`; the page on the right with a 640 px content column. The page opens with its title in hero type. Rows: a semibold name left, control right, min 44 px, and at most one line in `--text-2` under the name; cards of radius 10 group rows with hairlines between them; a subsection label in meta type, medium, `--text-2`, above each card, and 32 px of air between groups. A reset glyph appears beside a label only when the value differs from its default. Only rows that grant power or cannot be undone carry a helper line; everything else explains itself in a tooltip. Search replaces the navigation with grouped results; Enter jumps to the row, focuses its control and pulses it twice. Everything applies immediately.
 
 ### 5.10 Agents
 
-- **Roster row.** 52 px: a 32 px character, the name (ui type, 500) with the role in `--text-3`, a second line with the last message in meta type, and a trailing slot: the time, an unread dot, or — when the agent waits for the person — a verb chip in `--warn` soft: Answer, Review, Take over.
+- **Roster row.** 52 px: a 32 px character, the name (ui type, 500) with the role in `--text-2`, a second line with the last message in meta type, and a trailing slot: the time, an unread dot, or — when the agent waits for the person — a verb chip in `--warn` soft: Answer, Review, Take over.
 - **Characters.** Each agent is a character: one flat body in the agent's color (no outline, no gradient, no shadow, no disc behind it) and two eyes, short thick strokes with round ends in `--agent-eye`, small against the body, a little high, resting on a corner of their own and not straight ahead. There are twelve bodies (stone, tile, drop, comb, cloud, pill, fin, bean, kite, clover, star, arch), told apart by silhouette alone at 20 px. The stored recipe is `<body>:<variation>`: the variation moves the eyes' spacing, size and height and leans the body a few degrees, so two agents with the same body and color still differ; a seed from before the bodies maps to one by its hash. Under 20 px the eyes are two crisp 2 px dots that only blink; under 44 px every measure of the eyes is a whole pixel.
   The character is the status light, and the body takes part. _Idle_ stands still, blinks or looks elsewhere now and then, and turns its eyes to the pointer while it moves inside the window. _Listening_, the moment work arrives, widens the eyes and stands taller. _Thinking_ gives the body way to three dots lit in turn. _Working_ reads with upright eyes while one small dot goes round the silhouette, two when it is in its browser. _Waiting_ looks straight at the person with flat eyes inside a quiet ring in `--warn` and swells a little every few seconds. _Done_ hops once, a burst of dots flies off, and it rests with pleased arcs until read. _Failed_ gives way to an exclamation mark in `--bad`. _Asleep_ (paused) shuts its eyes and dims; _limited_ (out of quota) dims less and sags onto its base, its eyes two heavy dashes riding low. The ten expressions (soft, open, wide, keen, focus, flat, worry, drowsy, glad, shut) are turns, lengths and openings of the two strokes; the last two are arcs.
   Nothing moves between events, and what moves is counted in pictures. Each picture the window draws costs the same few milliseconds of one core (about 5 on the machine this is measured on), however little changed in it, and an animation or a transition asks for one at every refresh of the display, however coarse its steps. So the page animates nothing of a character: no transition, no keyframes. One scheduler steps every character on screen from one timer, a picture a step. A gesture at rest is one picture (the eyes find another place to rest) or two (a blink: shut for 110 ms, open again). A picture drawn after seconds of nothing costs two to three times one in a run of them, so a crowd at rest shares one budget: about one gesture every twenty-four seconds for all of it together. Work steps on one beat, every 320 ms: the dot moves a twelfth of the way round, the next thinking dot lights, and the eyes jump to the next word in the same picture. Characters that wait swell at the same moment, so three cost what one costs. A change of state is a moment of four to nine held pictures, twelve a second: a perk when work arrives, a hop and the dots flying off when it is done, a sag before the mark of a failure. The eyes turn to the pointer at most every 180 ms, and at roster size they have a handful of whole-pixel places, so most moves of the pointer draw nothing. A character that is not on screen, and every character while the window is hidden or in the background or motion is reduced, gets no events: its pose alone shows the state. Measured on the bench of the development page (`scripts/agents-measure.ts`, page and graphics processes over an empty page): five characters at rest under 0.1 % of a core, one at work 1.6 %, one waiting 0.3 %, thirty at work behind a hidden window nothing. Hovering a character shows one line: what the agent is doing, what it waits for, or its role. A past message carries a still portrait.
@@ -378,7 +381,8 @@ The window's material and **Glass** (§2.6, the row under it) are two settings t
 ## 8. Words
 
 - Short, plain, sentence case. A label names the thing; a button names the action with a verb.
-- The words a CLI uses for its models, effort levels and permission modes are shown exactly as the CLI reports them. They are never translated, renamed or merged.
-- Numbers carry their unit and are tabular: `+40 −12`, `1m 12s`, `62 %`, `resets 3:45 pm`.
+- The words a CLI uses for its models, effort levels and permission modes are its own: never translated, renamed across tools or merged. An id it reports (`xhigh`, `workspace-write`) is drawn as that tool's words by one module, `src/shared/wording.ts`.
+- Numbers carry their unit, a space apart, and are tabular: `+40 −12`, `1 min 12 s`, `62 %`, `resets 3:45 pm`.
 - Errors: what failed, why, what to do. No apologies, no exclamation marks.
-- Every string exists in English and Spanish. Spanish is neutral and direct.
+- Every string exists in English and Spanish. Spanish is neutral Latin American, with infinitives and impersonal forms in place of a pronoun.
+- The full rules, each tool's vocabulary and the Spanish glossary are in `docs/words.md`; a test (`src/shared/words-guard.test.ts`) keeps every strings table to them.

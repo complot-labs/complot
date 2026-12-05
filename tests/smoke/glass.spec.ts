@@ -97,12 +97,29 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
       // Before the first message the pill has nothing moving to blur: the field behind it is still.
       expect(await behind(page, PILL)).toBe('none');
     });
+    // The pill is in the middle of an empty thread: toasts keep the window's corner.
+    expect(
+      await page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--toast-lift').trim(),
+      ),
+    ).toBe('');
 
     await send(page, 'Write a short answer');
     await expect(page.locator('.code-main').getByText('That is all.')).toBeVisible({
       timeout: 60_000,
     });
     await expect(page.locator('.code-main .th-footer')).toHaveCount(1, { timeout: 30_000 });
+    // With the pill at the bottom, toasts stand clear of it.
+    await expect
+      .poll(async () =>
+        Number.parseInt(
+          await page.evaluate(() =>
+            getComputedStyle(document.documentElement).getPropertyValue('--toast-lift').trim(),
+          ),
+          10,
+        ),
+      )
+      .toBeGreaterThan(40);
 
     await test.step('on blurs what floats, off is solid and declares no filter, and nothing moves', async () => {
       expect(await behind(page, PILL)).toContain('blur(');

@@ -399,6 +399,19 @@ export function Floating() {
             >
               await confirm(…)
             </Button>
+            <Button
+              onClick={async () => {
+                const yes = await confirm({
+                  title: 'Sandbox: use “Full access”?',
+                  body: 'The tool acts without asking and can reach outside this folder',
+                  confirmLabel: 'Use “Full access”',
+                  warn: true,
+                });
+                setAnswer(yes ? 'Lifted' : 'Kept');
+              }}
+            >
+              await confirm(… warn)
+            </Button>
             {answer !== null && <span className="text-meta text-ink-3">{answer}</span>}
           </Specimen>
         </Grid>

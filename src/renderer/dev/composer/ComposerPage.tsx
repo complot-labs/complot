@@ -354,7 +354,7 @@ export function ComposerPage() {
 
             <Section
               title="Access"
-              note="Elevated values in the warning color, unrestricted ones in the failure color."
+              note="Only a value that stops asking reads in the warning tone."
             >
               <Case label="Elevated">
                 <Demo
@@ -381,7 +381,7 @@ export function ComposerPage() {
                     CONTROLS.claude,
                     'permissionMode',
                     'auto',
-                    'Auto mode is turned off in the settings of this tool.',
+                    'Auto mode is turned off in the settings of this tool',
                   )}
                 />
               </Case>
