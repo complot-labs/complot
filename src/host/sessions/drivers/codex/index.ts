@@ -9,7 +9,6 @@
  */
 
 import { mkdirSync } from 'node:fs';
-import type { Language } from '../../../../shared/i18n.ts';
 import type {
   Capability,
   GenerateRequest,
@@ -62,8 +61,6 @@ const CATALOG_TTL_MS = 5 * 60_000;
 
 /** The contract's context, plus what this driver can use when the engine offers it. */
 export interface CodexDriverContext extends DriverContext {
-  /** The interface language, for the driver's own words. English when absent. */
-  readonly language?: () => Language;
   /** The app's version, sent to the tool as the client version. */
   readonly clientVersion?: string;
   /** Every wire line, for recording fixtures (the harness only). */
@@ -123,7 +120,7 @@ export class CodexDriver implements ProviderDriver {
   }
 
   private get strings(): CodexStrings {
-    return stringsFor(this.context.language?.());
+    return stringsFor(this.context.language);
   }
 
   private get client(): ClientIdentity {
