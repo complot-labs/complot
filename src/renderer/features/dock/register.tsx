@@ -1,0 +1,136 @@
+import { type ComponentProps, lazy, Suspense } from 'react';
+import type { DockTab } from '../../../shared/dock';
+import { currentStrings } from '../../lib/i18n';
+import { commandPalette } from '../../ui/palette-store';
+import {
+  activeThread,
+  type PanelTabKind,
+  panel,
+  registerPanelHost,
+  type ThreadContext,
+} from '../code/workbench';
+import { answerRequest, canAnswer, followThreads, rememberTab, showKind } from './actions';
+import { browserKind } from './browser/kind';
+import { filesKind } from './files/kind';
+import { findKind, listKinds, registerDockKind } from './kinds';
+import { useLayout } from './store';
+import { dockStrings } from './strings';
+import { terminalKind } from './terminal/kind';
+import { followAgent } from './viewer/follow';
+import { fileKind } from './viewer/kind';
+
+const LazyHost = lazy(() => import('./DockHost'));
+
+function DockPanel({ context }: { readonly context: ThreadContext }) {
+  return (
+    <Suspense fallback={null}>
+      <LazyHost context={context} />
+    </Suspense>
+  );
+}
+
+/**
+ * What the seam gets as a kind's component: the kind's first tab, drawn the
+ * way the tab system draws it. The tab system itself never uses it.
+ */
+function Bridge({
+  kindId,
+  context,
+  active,
+  request,
+}: ComponentProps<PanelTabKind['Component']> & { readonly kindId: string }) {
+  const layout = useLayout(context.threadId);
+  const extra = findKind(listKinds(), kindId)?.extra;
+  if (!active || layout === undefined || extra == null) return null;
+  const tab: DockTab = layout.tabs.find((item) => item.kind === kindId) ?? {
+    id: kindId,
+    kind: kindId,
+    state: {},
+  };
+  const Body = extra.Component;
+  return (
+    <Suspense fallback={null}>
+      <Body
+        tab={tab}
+        context={context}
+        request={request}
+        remember={(patch) => rememberTab(context.threadId, tab.id, patch)}
+      />
+    </Suspense>
+  );
+}
+
+type SeamProps = ComponentProps<PanelTabKind['Component']>;
+const FilesBridge = (props: SeamProps) => <Bridge kindId="files" {...props} />;
+const FileBridge = (props: SeamProps) => <Bridge kindId="file" {...props} />;
+const TerminalBridge = (props: SeamProps) => <Bridge kindId="terminal" {...props} />;
+const BrowserBridge = (props: SeamProps) => <Bridge kindId="browser" {...props} />;
+
+const hasThread = (): boolean => activeThread.get() !== null;
+
+/**
+ * Everything the side panel of the Code section registers, in one call:
+ *
+ *  - the panel's body (`registerPanelHost`): the tab system;
+ *  - its own tab kinds through the seam: `files`, `file`, `terminal`, `browser`;
+ *  - the answer to `panel.open(request)`;
+ *  - the panel's open state and width per thread;
+ *  - "Follow the agent": while the setting is on, the file the agent edits shows in the viewer;
+ *  - its commands in the palette (its shortcuts are in the shortcut registry).
+ *
+ * Nothing heavy loads here: the tab system and each tab load the first time
+ * they are shown. Returns the undo.
+ */
+export function registerDock(): () => void {
+  const group = (language: 'en' | 'es'): string => dockStrings[language].group;
+  const undo = [
+    registerDockKind(filesKind.seam, filesKind.extra, FilesBridge),
+    registerDockKind(fileKind.seam, fileKind.extra, FileBridge),
+    registerDockKind(terminalKind.seam, terminalKind.extra, TerminalBridge),
+    registerDockKind(browserKind.seam, browserKind.extra, BrowserBridge),
+    registerPanelHost(DockPanel),
+    panel.onOpen((request, context) => {
+      // Nothing here shows this: the one who asked falls back to what it does without a panel.
+      if (!canAnswer(request, context)) return false;
+      void answerRequest(request, context);
+      return true;
+    }),
+    followThreads(),
+    followAgent(),
+    commandPalette.register(
+      {
+        id: 'dock.showFiles',
+        title: (language) => dockStrings[language].showFiles,
+        group,
+        icon: 'folder-tree',
+        shortcut: 'dock.showFiles',
+        when: hasThread,
+        run: () => showKind('files'),
+      },
+      {
+        id: 'dock.showTerminal',
+        title: (language) => dockStrings[language].showTerminal,
+        group,
+        icon: 'terminal',
+        shortcut: 'dock.showTerminal',
+        when: hasThread,
+        run: () => showKind('terminal'),
+      },
+      {
+        id: 'dock.showBrowser',
+        title: (language) => dockStrings[language].showBrowser,
+        group,
+        icon: 'globe',
+        shortcut: 'dock.showBrowser',
+        when: hasThread,
+        run: () => showKind('browser'),
+      },
+    ),
+  ];
+  return () => {
+    for (const off of undo.reverse()) off();
+  };
+}
+
+/** For callers outside React that need the words of the current language. */
+export const dockWords = () => currentStrings(dockStrings);

@@ -13,7 +13,7 @@ export interface SectionRegistration {
   readonly id: Section;
   /** The sidebar's content: everything above the foot. It owns its scrolling. */
   readonly sidebar?: ComponentType;
-  /** The left of the sidebar's foot (the usage ring with the account). Settings sits to its right. */
+  /** The end of the sidebar's foot (the usage ring). Settings keeps the row before it. */
   readonly sidebarFoot?: ComponentType;
   /** The content card. */
   readonly main?: ComponentType;

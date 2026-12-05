@@ -67,6 +67,10 @@ export default defineDomain('browser', {
         tabListeners.add(listener);
         return () => tabListeners.delete(listener);
       },
+      close: async (tabId) => {
+        if (!core.available) return;
+        await core.call('close', { tabId }).catch(() => undefined);
+      },
       closeProfile: async (profile, options) => {
         if (!core.available) return;
         if (options.clear) {

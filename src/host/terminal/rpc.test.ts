@@ -146,6 +146,11 @@ describe('terminal over RPC', () => {
     expect(screen.join('\n')).toContain('over-rpc');
     view.dispose();
 
+    // Cleared lines do not come back to a window that attaches later.
+    await client.call('terminal.clear', { id: created.id });
+    const cleared = await client.call('terminal.attach', { id: created.id });
+    expect(cleared.snapshot).not.toContain('over-rpc');
+
     // Project scripts run as tasks.
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { hello: 'echo hi' } }));
     const scripts = await client.call('terminal.scripts', { root: dir });

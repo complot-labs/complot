@@ -1,6 +1,7 @@
 import { agentsSection, appsSection } from '../features/agents/settings-section';
 import { appearanceSection } from '../features/appearance/settings-section';
 import { composerSection } from '../features/composer/settings-section';
+import { dockBrowserSection, dockSection } from '../features/dock/settings-section';
 import { generalSection } from '../features/general/settings-section';
 import { notifySection, notifySoundsSection } from '../features/notify/settings-section';
 import type { SettingsSection } from '../features/settings/section';
@@ -32,5 +33,7 @@ export const settingsSections = {
   notificationSounds: notifySoundsSection,
   usage: usageSection,
   aboutServices: aboutServicesSection,
+  dock: dockSection,
+  dockBrowser: dockBrowserSection,
   ship: shipSection,
 } satisfies Record<string, SettingsSection>;

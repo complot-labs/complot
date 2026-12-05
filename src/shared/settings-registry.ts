@@ -3,6 +3,7 @@ import { appearanceSettings } from './appearance';
 import { browserSettings } from './browser';
 import { codeSettings } from './code';
 import { composerSettings } from './composer';
+import { dockSettings } from './dock';
 import { filesSettings } from './files';
 import { generalSettings } from './general';
 import { gitSettings } from './git';
@@ -42,5 +43,6 @@ export const settingsRegistry = {
   onboarding: onboardingSettings,
   palette: paletteSettings,
   code: codeSettings,
+  dock: dockSettings,
   ship: shipSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;
