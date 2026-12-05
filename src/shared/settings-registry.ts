@@ -1,4 +1,5 @@
 import { appearanceSettings } from './appearance';
+import { browserSettings } from './browser';
 import { generalSettings } from './general';
 import { gitSettings } from './git';
 import { hostingSettings } from './hosting';
@@ -17,4 +18,5 @@ export const settingsRegistry = {
   sessions: sessionsSettings,
   git: gitSettings,
   hosting: hostingSettings,
+  browser: browserSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

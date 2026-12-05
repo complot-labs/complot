@@ -1,0 +1,153 @@
+import { useEffect, useState } from 'react';
+import { BROWSER_PORT_MESSAGE } from '../../../shared/bridge';
+import type { BrowserTab, MainToViews, ViewsToMain } from '../../../shared/browser';
+import { bridge } from '../../lib/bridge';
+import { host } from '../../lib/host';
+import { createStore, useStore } from '../../lib/store';
+
+type StillMessage = Extract<MainToViews, { type: 'still' }>;
+type PreviewMessage = Exclude<MainToViews, StillMessage>;
+
+/**
+ * The window's port to the browser views in main: where each view sits, the
+ * still image under overlays, and live previews. Opened on first use.
+ */
+class ViewsClient {
+  #port: MessagePort | null = null;
+  #requested = false;
+  readonly #queue: ViewsToMain[] = [];
+  readonly #stills = new Map<string, Set<(message: StillMessage) => void>>();
+  readonly #previews = new Map<string, (message: PreviewMessage) => void>();
+
+  send(message: ViewsToMain): void {
+    if (this.#port !== null) {
+      this.#port.postMessage(message);
+      return;
+    }
+    // Only the latest placement of a tab matters while the port is on its way.
+    if (message.type === 'place') {
+      const index = this.#queue.findIndex((m) => m.type === 'place' && m.tabId === message.tabId);
+      if (index >= 0) this.#queue.splice(index, 1);
+    }
+    this.#queue.push(message);
+    this.#connect();
+  }
+
+  onStill(tabId: string, listener: (message: StillMessage) => void): () => void {
+    let set = this.#stills.get(tabId);
+    if (set === undefined) {
+      set = new Set();
+      this.#stills.set(tabId, set);
+    }
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+      if (set.size === 0) this.#stills.delete(tabId);
+    };
+  }
+
+  onPreview(previewId: string, listener: (message: PreviewMessage) => void): () => void {
+    this.#previews.set(previewId, listener);
+    return () => {
+      if (this.#previews.get(previewId) === listener) this.#previews.delete(previewId);
+    };
+  }
+
+  #connect(): void {
+    if (this.#requested) return;
+    this.#requested = true;
+    window.addEventListener('message', (event: MessageEvent<unknown>) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const data = event.data as { type?: unknown } | null;
+      const port = event.ports[0];
+      if (data?.type !== BROWSER_PORT_MESSAGE || port === undefined) return;
+      this.#port?.close();
+      this.#port = port;
+      port.onmessage = (message: MessageEvent<unknown>) => this.#receive(message.data);
+      for (const queued of this.#queue.splice(0)) port.postMessage(queued);
+    });
+    bridge.browser.requestPort();
+  }
+
+  #receive(raw: unknown): void {
+    const message = raw as MainToViews;
+    if (message.type === 'still') {
+      for (const listener of [...(this.#stills.get(message.tabId) ?? [])]) listener(message);
+      return;
+    }
+    this.#previews.get(message.previewId)?.(message);
+  }
+}
+
+export const views = new ViewsClient();
+
+// ------------------------------------------------------------------ covers
+
+const covers = createStore(0);
+
+/**
+ * Something of the app's own (a menu, a dialog, a popover) is about to cover
+ * browser views: they swap to a still image so it can draw over them. Call
+ * the returned function when it closes.
+ */
+export function coverBrowserViews(): () => void {
+  covers.set((n) => n + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    covers.set((n) => Math.max(0, n - 1));
+  };
+}
+
+export function useViewsCovered(): boolean {
+  return useStore(covers) > 0;
+}
+
+// ------------------------------------------------------------------- tabs
+
+const tabs = createStore<ReadonlyMap<string, BrowserTab>>(new Map());
+let tabsWired = false;
+
+function wireTabs(): void {
+  if (tabsWired) return;
+  tabsWired = true;
+  host.on('browser.tabChanged', (tab) => {
+    tabs.set((previous) => new Map(previous).set(tab.id, tab));
+  });
+  host.on('browser.tabClosed', ({ tabId }) => {
+    tabs.set((previous) => {
+      if (!previous.has(tabId)) return previous;
+      const next = new Map(previous);
+      next.delete(tabId);
+      return next;
+    });
+  });
+}
+
+/** A tab as the host reports it, kept current; `undefined` while loading, `null` when gone. */
+export function useBrowserTab(tabId: string): BrowserTab | null | undefined {
+  wireTabs();
+  const all = useStore(tabs);
+  const [fetched, setFetched] = useState<'pending' | 'done'>('pending');
+  useEffect(() => {
+    let live = true;
+    setFetched('pending');
+    void host
+      .call('browser.tab', { tabId })
+      .then((tab) => {
+        if (!live) return;
+        if (tab !== null) tabs.set((previous) => new Map(previous).set(tab.id, tab));
+        setFetched('done');
+      })
+      .catch(() => {
+        if (live) setFetched('done');
+      });
+    return () => {
+      live = false;
+    };
+  }, [tabId]);
+  const tab = all.get(tabId);
+  if (tab !== undefined) return tab;
+  return fetched === 'pending' ? undefined : null;
+}

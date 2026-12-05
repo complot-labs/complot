@@ -1,0 +1,180 @@
+import type { MessagePortMain } from 'electron';
+import type { Logger } from '../../node/log';
+import { type MainToViews, parseProfile, type Rect, type ViewsToMain } from '../../shared/browser';
+import type { BrowserEngine } from './engine';
+import type { Previews } from './previews';
+
+const MAX_COORD = 100_000;
+const MAX_PREVIEW_PX = 4096;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** Quality of the still image shown while an overlay covers a view. */
+const STILL_QUALITY = 90;
+
+interface Cover {
+  covered: boolean;
+  token: number;
+}
+
+/**
+ * One window's port for its browser views: where each view sits, the still
+ * image swap under the app's own overlays, and live previews. Every message is
+ * checked: the renderer is untrusted here like everywhere.
+ */
+export class ViewsPort {
+  readonly #port: MessagePortMain;
+  readonly #engine: BrowserEngine;
+  readonly #previews: Previews;
+  readonly #log: Logger;
+  readonly #placed = new Set<string>();
+  readonly #covers = new Map<string, Cover>();
+  readonly #send = (message: MainToViews): void => this.#port.postMessage(message);
+  #closed = false;
+
+  constructor(port: MessagePortMain, engine: BrowserEngine, previews: Previews, log: Logger) {
+    this.#port = port;
+    this.#engine = engine;
+    this.#previews = previews;
+    this.#log = log;
+    port.on('message', (event) => this.#receive(event.data));
+    port.on('close', () => this.close());
+    port.start();
+  }
+
+  close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#previews.stopAll(this.#send);
+    for (const tabId of this.#placed) {
+      this.#engine.find(tabId)?.setLiveVisible(true);
+      this.#engine.place(tabId, null);
+    }
+    this.#placed.clear();
+    this.#port.close();
+  }
+
+  #receive(raw: unknown): void {
+    const message = parse(raw);
+    if (message === null) {
+      this.#log.warn('invalid views message');
+      return;
+    }
+    switch (message.type) {
+      case 'place':
+        this.#place(message.tabId, message.rect, message.covered);
+        return;
+      case 'stillShown': {
+        const cover = this.#covers.get(message.tabId);
+        if (cover?.covered && cover.token === message.token) {
+          this.#engine.find(message.tabId)?.setLiveVisible(false);
+        }
+        return;
+      }
+      case 'preview':
+        if (this.#engine.find(message.tabId ?? '') === undefined && message.tabId !== null) return;
+        this.#previews.start(
+          message.previewId,
+          this.#send,
+          message.profile,
+          message.tabId,
+          message.width,
+          message.height,
+        );
+        return;
+      case 'previewStop':
+        this.#previews.stop(message.previewId);
+        return;
+    }
+  }
+
+  #place(tabId: string, rect: Rect | null, covered: boolean): void {
+    const tab = this.#engine.find(tabId);
+    if (tab === undefined) return;
+    if (rect === null) this.#placed.delete(tabId);
+    else this.#placed.add(tabId);
+    this.#engine.place(tabId, rect);
+
+    const cover = this.#covers.get(tabId) ?? { covered: false, token: 0 };
+    this.#covers.set(tabId, cover);
+    const wantCover = rect !== null && covered;
+    if (wantCover === cover.covered) return;
+    cover.covered = wantCover;
+    const token = ++cover.token;
+    if (!wantCover) {
+      tab.setLiveVisible(true);
+      this.#send({ type: 'still', tabId, token, dataUrl: null });
+      return;
+    }
+    // The live view stays until the renderer has painted the still in its place.
+    void tab.capture().then((image) => {
+      if (this.#closed || cover.token !== token) return;
+      const dataUrl =
+        image === null
+          ? ''
+          : `data:image/jpeg;base64,${image.toJPEG(STILL_QUALITY).toString('base64')}`;
+      this.#send({ type: 'still', tabId, token, dataUrl });
+    });
+  }
+}
+
+function parse(raw: unknown): ViewsToMain | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const m = raw as Record<string, unknown>;
+  switch (m.type) {
+    case 'place': {
+      if (!isId(m.tabId) || typeof m.covered !== 'boolean') return null;
+      const rect = m.rect === null ? null : parseRect(m.rect);
+      if (rect === undefined) return null;
+      return { type: 'place', tabId: m.tabId, rect, covered: m.covered };
+    }
+    case 'stillShown':
+      return isId(m.tabId) && Number.isInteger(m.token)
+        ? { type: 'stillShown', tabId: m.tabId, token: m.token as number }
+        : null;
+    case 'preview': {
+      const profile = parseProfile(m.profile);
+      if (!isId(m.previewId) || profile === null) return null;
+      if (m.tabId !== null && !isId(m.tabId)) return null;
+      if (!isSize(m.width) || !isSize(m.height)) return null;
+      return {
+        type: 'preview',
+        previewId: m.previewId,
+        profile,
+        tabId: m.tabId as string | null,
+        width: Math.round(m.width as number),
+        height: Math.round(m.height as number),
+      };
+    }
+    case 'previewStop':
+      return isId(m.previewId) ? { type: 'previewStop', previewId: m.previewId } : null;
+    default:
+      return null;
+  }
+}
+
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && ID.test(value);
+}
+
+function isSize(value: unknown): boolean {
+  return (
+    typeof value === 'number' && Number.isFinite(value) && value >= 16 && value <= MAX_PREVIEW_PX
+  );
+}
+
+function parseRect(value: unknown): Rect | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const r = value as Record<string, unknown>;
+  const fields = [r.x, r.y, r.width, r.height];
+  if (
+    !fields.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= MAX_COORD)
+  ) {
+    return undefined;
+  }
+  if ((r.width as number) < 0 || (r.height as number) < 0) return undefined;
+  return {
+    x: r.x as number,
+    y: r.y as number,
+    width: r.width as number,
+    height: r.height as number,
+  };
+}

@@ -1,0 +1,75 @@
+/**
+ * The tool hub: one local server through which every coding tool the app
+ * drives can call tools the app provides (the browser, and later memory,
+ * routines, pull requests…). Domains register toolsets in the host; a caller
+ * (the sessions engine, the agents domain) asks for a grant per session and
+ * hands the resulting tool servers to the driver.
+ *
+ * This file holds what the interface can read: the activity log and the
+ * grants that are live. Payloads are plain JSON; times are epoch ms.
+ */
+
+/** How one tool call ended. `denied`: the policy or the person refused it. */
+export type ToolOutcome = 'ok' | 'error' | 'denied' | 'cancelled';
+
+/** One recorded tool call. Never holds page text, typed text or secrets. */
+export interface ToolActivity {
+  readonly id: number;
+  readonly at: number;
+  /** The session that called: `thread:<id>`, `agent:<id>`… */
+  readonly sessionKey: string;
+  /** Who called, for people: a thread title or an agent's name. */
+  readonly label: string;
+  readonly toolset: string;
+  readonly tool: string;
+  /** One short line naming what the call acted on: a site, an element, a tab. */
+  readonly target: string | null;
+  readonly outcome: ToolOutcome;
+  readonly durationMs: number;
+  /** Why it failed or was refused; `null` when it worked. */
+  readonly error: string | null;
+}
+
+export interface ToolInfo {
+  readonly name: string;
+  readonly description: string;
+}
+
+export interface ToolsetInfo {
+  readonly id: string;
+  readonly tools: readonly ToolInfo[];
+}
+
+/** A live grant, without its token. */
+export interface GrantInfo {
+  readonly id: string;
+  readonly sessionKey: string;
+  readonly label: string;
+  readonly toolsets: readonly string[];
+  readonly threadId: string | null;
+  readonly agentId: string | null;
+  readonly createdAt: number;
+  /** Calls made with this grant so far. */
+  readonly calls: number;
+}
+
+export interface ToolsDomain {
+  methods: {
+    /** Recorded calls, newest first. `beforeId` pages back. */
+    activity: {
+      params: {
+        readonly sessionKey: string | null;
+        readonly limit: number;
+        readonly beforeId: number | null;
+      };
+      result: readonly ToolActivity[];
+    };
+    toolsets: { params: undefined; result: readonly ToolsetInfo[] };
+    grants: { params: undefined; result: readonly GrantInfo[] };
+  };
+  events: {
+    /** A call ended. */
+    activity: ToolActivity;
+    grantsChanged: readonly GrantInfo[];
+  };
+}

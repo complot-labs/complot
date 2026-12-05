@@ -1,0 +1,196 @@
+import type { GrantInfo, ToolActivity, ToolsetInfo } from '../../shared/tools';
+import type { ToolServerRef } from '../sessions/driver';
+
+/**
+ * The tool hub as other host domains use it (`ctx.service('tools')`).
+ *
+ * A domain registers a toolset once at setup. A caller that opens a session
+ * (the sessions engine through a contributor, the agents domain) asks for a
+ * grant naming the toolsets and their options, hands `grant.servers` to the
+ * driver, and revokes the grant when the session ends. Nothing else is needed
+ * to add a toolset.
+ */
+export interface ToolsService {
+  /** Adds a toolset. Returns the remover. Ids are unique. */
+  register<O>(toolset: ToolsetDefinition<O>): () => void;
+  /**
+   * A token for one session, mapped to exactly one context and one list of
+   * toolsets. Granting the same `sessionKey` again revokes the previous grant.
+   * Starts the server on first use.
+   */
+  grant(request: GrantRequest): Promise<ToolGrant>;
+  /** Revokes the grant of a session, if any. In-flight calls are aborted. */
+  revoke(sessionKey: string): void;
+  /** The live grant of a session, if any. */
+  grantOf(sessionKey: string): GrantInfo | null;
+  /**
+   * The tools a session may call, with their schemas: for a caller that runs
+   * its own model loop and offers them as native function tools.
+   */
+  tools(sessionKey: string): readonly ToolDescriptor[];
+  /**
+   * Calls a tool in process, through the same checks and the same activity
+   * log as a call over the server. For the same callers as `tools`.
+   */
+  call(
+    sessionKey: string,
+    toolset: string,
+    tool: string,
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<ToolResult>;
+  toolsets(): readonly ToolsetInfo[];
+  grants(): readonly GrantInfo[];
+  activity(params: {
+    readonly sessionKey: string | null;
+    readonly limit: number;
+    readonly beforeId: number | null;
+  }): readonly ToolActivity[];
+}
+
+/** A JSON Schema for a tool's input: an object schema in the small subset the hub checks. */
+export interface ObjectSchema {
+  readonly type: 'object';
+  readonly properties: Readonly<Record<string, PropertySchema>>;
+  readonly required?: readonly string[];
+  readonly additionalProperties?: false;
+}
+
+export type PropertySchema =
+  | {
+      readonly type: 'string';
+      readonly description?: string;
+      readonly enum?: readonly string[];
+      readonly maxLength?: number;
+    }
+  | {
+      readonly type: 'integer' | 'number';
+      readonly description?: string;
+      readonly minimum?: number;
+      readonly maximum?: number;
+    }
+  | { readonly type: 'boolean'; readonly description?: string }
+  | {
+      readonly type: 'array';
+      readonly description?: string;
+      readonly items: PropertySchema;
+      readonly maxItems?: number;
+    }
+  | ObjectSchema;
+
+export type ToolContent =
+  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'image'; readonly data: string; readonly mimeType: string };
+
+export interface ToolResult {
+  readonly content: readonly ToolContent[];
+  readonly isError?: boolean;
+  /**
+   * One short line naming what the call acted on, for the activity log: a
+   * site, an element's role and name, a tab. Never page text or secrets.
+   */
+  readonly target?: string | null;
+  /** Set when the policy or the person refused the call. */
+  readonly denied?: boolean;
+}
+
+/** Thrown by a tool to fail with a message the model can act on. */
+export class ToolError extends Error {
+  override readonly name = 'ToolError';
+  readonly target: string | null;
+  readonly denied: boolean;
+
+  constructor(message: string, options?: { target?: string | null; denied?: boolean }) {
+    super(message);
+    this.target = options?.target ?? null;
+    this.denied = options?.denied ?? false;
+  }
+}
+
+export interface ApprovalRequest {
+  /** One line, in the app's words: "Open shop.example?" */
+  readonly title: string;
+  /** What exactly will happen, when it helps the person decide. */
+  readonly detail: string | null;
+  /** The site the action touches: `https://shop.example`. */
+  readonly origin: string | null;
+}
+
+export type ApprovalDecision = 'allow' | 'allowForSite' | 'deny';
+
+export type ApprovalHandler = (
+  request: ApprovalRequest,
+  signal: AbortSignal,
+) => Promise<ApprovalDecision>;
+
+export interface GrantRequest {
+  /** Stable per session: `thread:<id>`, `agent:<id>`. */
+  readonly sessionKey: string;
+  readonly toolsets: readonly string[];
+  /** Who calls, for the activity log: a thread title or an agent's name. */
+  readonly label: string;
+  readonly threadId?: string | null;
+  readonly agentId?: string | null;
+  /** Options per toolset id, checked by that toolset's `parseOptions`. */
+  readonly options?: Readonly<Record<string, unknown>>;
+  /**
+   * How a tool asks the person. Supplied by the caller so the request shows
+   * where the person is looking (a request in the thread). Without one, any
+   * call that needs the person is refused.
+   */
+  readonly requestApproval?: ApprovalHandler | null;
+}
+
+export interface ToolGrant {
+  readonly id: string;
+  readonly sessionKey: string;
+  /** One tool server per toolset, ready for `SessionOptions.toolServers`. */
+  readonly servers: readonly ToolServerRef[];
+  revoke(): void;
+}
+
+/** What a tool's handler knows about the call. */
+export interface ToolCallContext<O> {
+  readonly grant: GrantInfo;
+  readonly options: O;
+  readonly requestApproval: ApprovalHandler | null;
+  /** Aborted when the grant is revoked or the caller goes away. */
+  readonly signal: AbortSignal;
+}
+
+export interface ToolDefinition<O> {
+  /** `[a-z][a-z0-9_]*`, unique within the toolset. */
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: ObjectSchema;
+  readonly annotations?: {
+    readonly readOnlyHint?: boolean;
+    readonly destructiveHint?: boolean;
+    readonly openWorldHint?: boolean;
+  };
+  /** Offered only when this returns true for the grant's options. */
+  readonly available?: (options: O) => boolean;
+  readonly run: (
+    input: Readonly<Record<string, unknown>>,
+    context: ToolCallContext<O>,
+  ) => Promise<ToolResult | string>;
+}
+
+export interface ToolsetDefinition<O> {
+  /** `[a-z][a-z0-9-]*`: also the tool server's name the coding tool shows. */
+  readonly id: string;
+  /** Sent to the coding tool when it connects. */
+  readonly instructions?: string;
+  /** Checks this toolset's options in a grant. Throws when they are invalid. */
+  readonly parseOptions: (raw: unknown) => O;
+  readonly tools: readonly ToolDefinition<O>[];
+  /** A grant that included this toolset was revoked: drop per-session state. */
+  readonly onRevoke?: (grant: GrantInfo) => void;
+}
+
+export interface ToolDescriptor {
+  readonly toolset: string;
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: ObjectSchema;
+}

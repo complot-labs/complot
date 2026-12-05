@@ -1,0 +1,447 @@
+/**
+ * The browser: embedded web pages a person can use and an agent can drive
+ * through the tool hub ("the agent's computer").
+ *
+ * Three channels meet here:
+ *  - renderer ↔ host, the `browser` RPC domain ({@link BrowserDomain}): tabs,
+ *    take over and hand back, site rules, memory;
+ *  - host ↔ main, the engine ({@link BrowserEngineContract}): the views and
+ *    their sessions live in main; the host drives them through it;
+ *  - renderer ↔ main, the views port ({@link ViewsToMain}, {@link MainToViews}):
+ *    where a view sits on screen, still images, live preview frames.
+ *
+ * Payloads are plain JSON; optional values are `null`; times are epoch ms.
+ */
+
+import { choice, flag, integer } from './setting';
+
+// ------------------------------------------------------------------ profiles
+
+/**
+ * Whose browser: the person's own (the Code side panel), or one per agent so
+ * each agent keeps its own logins. Each profile is its own storage partition.
+ */
+export type ProfileId = 'person' | `agent:${string}`;
+
+export const PERSON_PROFILE: ProfileId = 'person';
+const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+export function agentProfile(agentId: string): ProfileId {
+  if (!AGENT_ID.test(agentId)) throw new Error('Invalid agent id');
+  return `agent:${agentId}`;
+}
+
+export function parseProfile(value: unknown): ProfileId | null {
+  if (value === 'person') return 'person';
+  if (typeof value !== 'string' || !value.startsWith('agent:')) return null;
+  return AGENT_ID.test(value.slice(6)) ? (value as ProfileId) : null;
+}
+
+/** The persistent storage partition of a profile. */
+export function partitionOf(profile: ProfileId): string {
+  return profile === 'person' ? 'persist:browser-person' : `persist:agent-${profile.slice(6)}`;
+}
+
+/** How much an agent may do without asking. `free` asks nothing and is marked unrestricted. */
+export const POLICY_MODES = ['ask', 'guided', 'free'] as const;
+export type PolicyMode = (typeof POLICY_MODES)[number];
+
+export type SiteRuleKind = 'allow' | 'deny';
+
+export interface SiteRule {
+  readonly profile: ProfileId;
+  /** `https://example.com` */
+  readonly origin: string;
+  readonly rule: SiteRuleKind;
+  readonly createdAt: number;
+}
+
+// ---------------------------------------------------------------------- tabs
+
+export interface LoadError {
+  /** Chromium's network error code, negative. */
+  readonly code: number;
+  /** Chromium's own name for it: `ERR_NAME_NOT_RESOLVED`. */
+  readonly description: string;
+  readonly url: string;
+}
+
+export interface FindResult {
+  readonly text: string;
+  readonly matches: number;
+  /** 1-based index of the highlighted match; 0 when there is none. */
+  readonly active: number;
+}
+
+/** A tab as the engine in main knows it. */
+export interface EngineTab {
+  readonly id: string;
+  readonly profile: ProfileId;
+  readonly url: string;
+  readonly title: string;
+  /** A small `data:` image, or `null`. */
+  readonly favicon: string | null;
+  readonly loading: boolean;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly zoom: number;
+  /** The page's process died; reloading brings it back. */
+  readonly crashed: boolean;
+  /** Unloaded to save memory; it comes back on demand with its history. */
+  readonly asleep: boolean;
+  readonly error: LoadError | null;
+  readonly find: FindResult | null;
+  /** The tab that opened this one (a link or `window.open`). */
+  readonly openerId: string | null;
+  readonly openedBy: 'person' | 'agent' | 'page';
+  readonly createdAt: number;
+}
+
+/** What an agent is doing with a tab right now. */
+export interface TabAgent {
+  readonly sessionKey: string;
+  /** The thread's title or the agent's name. */
+  readonly label: string;
+  /** The current action in a few words, while one runs. */
+  readonly action: string | null;
+  /** The grant asks nothing (`free` mode). */
+  readonly unrestricted: boolean;
+}
+
+/** A tab as the interface sees it. */
+export interface BrowserTab extends EngineTab {
+  /** The person holds the page: agent actions on it wait. */
+  readonly held: boolean;
+  /** An agent asked the person to take over, and why. */
+  readonly request: { readonly reason: string; readonly at: number } | null;
+  /** Set while an agent acts on the tab (and briefly after). */
+  readonly agent: TabAgent | null;
+}
+
+export interface TabMemory {
+  readonly tabId: string;
+  readonly profile: ProfileId;
+  /** `null` when the tab is asleep or its process is not known yet. */
+  readonly pid: number | null;
+  readonly workingSetMB: number | null;
+  readonly cpuPercent: number | null;
+  readonly asleep: boolean;
+}
+
+export interface DownloadEvent {
+  readonly profile: ProfileId;
+  readonly tabId: string | null;
+  /** File name only. */
+  readonly file: string;
+  readonly state: 'started' | 'completed' | 'cancelled' | 'interrupted';
+  readonly bytes: number;
+}
+
+export type HistoryAction = 'back' | 'forward' | 'reload' | 'reloadHard' | 'stop';
+
+// ----------------------------------------------------------- renderer ↔ host
+
+export interface BrowserDomain {
+  methods: {
+    tabs: { params: { readonly profile: ProfileId | null }; result: readonly BrowserTab[] };
+    tab: { params: { readonly tabId: string }; result: BrowserTab | null };
+    /** `url: null` opens an empty tab. A bare host (`example.com`, `localhost:3000`) is accepted. */
+    open: {
+      params: {
+        readonly profile: ProfileId;
+        readonly url: string | null;
+      };
+      result: BrowserTab;
+    };
+    close: { params: { readonly tabId: string }; result: void };
+    navigate: { params: { readonly tabId: string; readonly url: string }; result: void };
+    go: { params: { readonly tabId: string; readonly action: HistoryAction }; result: void };
+    zoom: {
+      params: { readonly tabId: string; readonly level: 'in' | 'out' | 'reset' };
+      result: number;
+    };
+    find: {
+      params: {
+        readonly tabId: string;
+        readonly text: string;
+        readonly forward: boolean;
+        /** Moves to the next match of the same text instead of starting over. */
+        readonly next: boolean;
+      };
+      result: void;
+    };
+    stopFind: { params: { readonly tabId: string }; result: void };
+    /** Opens the developer tools for the tab, in their own window. */
+    devtools: { params: { readonly tabId: string }; result: void };
+    /** The person takes the page: agent actions on it wait until they hand it back. */
+    takeOver: { params: { readonly tabId: string }; result: BrowserTab };
+    /** Gives the page back to the agent, with an optional note it will read. */
+    handBack: {
+      params: { readonly tabId: string; readonly note: string | null };
+      result: BrowserTab;
+    };
+    /** Declines an agent's request to take over. */
+    dismissRequest: { params: { readonly tabId: string }; result: BrowserTab };
+    siteRules: { params: { readonly profile: ProfileId }; result: readonly SiteRule[] };
+    setSiteRule: {
+      params: {
+        readonly profile: ProfileId;
+        readonly origin: string;
+        readonly rule: SiteRuleKind | null;
+      };
+      result: readonly SiteRule[];
+    };
+    /** Memory and CPU per tab, measured now. */
+    memory: { params: undefined; result: readonly TabMemory[] };
+  };
+  events: {
+    tabChanged: BrowserTab;
+    tabClosed: { readonly tabId: string; readonly profile: ProfileId };
+    download: DownloadEvent;
+  };
+}
+
+// --------------------------------------------------------------- host ↔ main
+
+/** Where an agent acted, for the live preview's cursor and highlight. */
+export interface PreviewAction {
+  readonly kind: 'move' | 'click' | 'type' | 'key' | 'scroll' | 'drag' | 'navigate' | 'read';
+  /** Viewport CSS pixels of the page; `null` when the action has no point. */
+  readonly x: number | null;
+  readonly y: number | null;
+  /** The element acted on, in viewport CSS pixels. */
+  readonly box: Rect | null;
+  /** The action in a few words: `Click “Sign in”`. */
+  readonly label: string;
+}
+
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The engine in main, as the host's browser domain drives it. Internal. */
+export type BrowserEngineContract = {
+  engine: {
+    methods: {
+      tabs: { params: undefined; result: readonly EngineTab[] };
+      open: {
+        params: {
+          readonly profile: ProfileId;
+          readonly url: string | null;
+          readonly openedBy: 'person' | 'agent';
+          readonly openerId: string | null;
+        };
+        result: EngineTab;
+      };
+      close: { params: { readonly tabId: string }; result: void };
+      /** Starts loading; does not wait for the page. */
+      navigate: { params: { readonly tabId: string; readonly url: string }; result: void };
+      go: { params: { readonly tabId: string; readonly action: HistoryAction }; result: void };
+      zoom: { params: { readonly tabId: string; readonly factor: number }; result: number };
+      find: {
+        params: {
+          readonly tabId: string;
+          readonly text: string;
+          readonly forward: boolean;
+          readonly next: boolean;
+        };
+        result: void;
+      };
+      stopFind: { params: { readonly tabId: string }; result: void };
+      devtools: { params: { readonly tabId: string }; result: void };
+      /** Brings an asleep tab back. */
+      wake: { params: { readonly tabId: string }; result: EngineTab };
+      /** One protocol command on the tab's in-process debugger. */
+      cdp: {
+        params: {
+          readonly tabId: string;
+          readonly method: string;
+          readonly params: Readonly<Record<string, unknown>> | null;
+          readonly sessionId: string | null;
+        };
+        result: unknown;
+      };
+      /**
+       * An agent starts or stops acting on the tab: while active, an unseen tab
+       * runs at full speed instead of being throttled.
+       */
+      drive: { params: { readonly tabId: string; readonly active: boolean }; result: void };
+      /** Shows an agent's action on the previews watching the tab. */
+      action: {
+        params: { readonly tabId: string; readonly action: PreviewAction };
+        result: void;
+      };
+      metrics: { params: undefined; result: readonly TabMemory[] };
+      /** Navigation rules main enforces for a profile's pages. */
+      rules: {
+        params: {
+          readonly profile: ProfileId;
+          /** Origins the person allowed: reachable even on a private network. */
+          readonly allowOrigins: readonly string[];
+          readonly denyOrigins: readonly string[];
+        };
+        result: void;
+      };
+    };
+    events: {
+      tab: EngineTab;
+      closed: { readonly tabId: string; readonly profile: ProfileId };
+      /** A protocol event of a tab whose debugger the host enabled. */
+      cdp: {
+        readonly tabId: string;
+        readonly method: string;
+        readonly params: unknown;
+        readonly sessionId: string | null;
+      };
+      /** The debugger let go (the developer tools opened, the page crashed). */
+      detached: { readonly tabId: string; readonly reason: string };
+      download: DownloadEvent;
+    };
+  };
+};
+
+// ----------------------------------------------------------- renderer ↔ main
+
+/** Messages the renderer sends main on the views port. */
+export type ViewsToMain =
+  /** Where a tab's view sits: window CSS pixels; `rect: null` takes it off screen. */
+  | {
+      readonly type: 'place';
+      readonly tabId: string;
+      readonly rect: Rect | null;
+      /** Something of the app's own (a menu, a dialog) is over it: show a still image. */
+      readonly covered: boolean;
+    }
+  /** The still image is painted: main may hide the live view. */
+  | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }
+  /** Starts or resizes a live preview of a tab, or of the tab an agent drives. */
+  | {
+      readonly type: 'preview';
+      readonly previewId: string;
+      readonly profile: ProfileId;
+      readonly tabId: string | null;
+      /** Device pixels the preview has room for. */
+      readonly width: number;
+      readonly height: number;
+    }
+  | { readonly type: 'previewStop'; readonly previewId: string };
+
+/** Messages main sends the renderer on the views port. */
+export type MainToViews =
+  /** A still image of a covered view (`dataUrl`), or `null` once the live view is back. */
+  | {
+      readonly type: 'still';
+      readonly tabId: string;
+      readonly token: number;
+      readonly dataUrl: string | null;
+    }
+  /** Which tab a preview shows now; `null` when the profile has none. */
+  | { readonly type: 'previewTab'; readonly previewId: string; readonly tabId: string | null }
+  /** One JPEG frame, base64, with the page viewport it shows (CSS pixels). */
+  | {
+      readonly type: 'frame';
+      readonly previewId: string;
+      readonly tabId: string;
+      readonly data: string;
+      readonly viewportWidth: number;
+      readonly viewportHeight: number;
+    }
+  | { readonly type: 'action'; readonly previewId: string; readonly action: PreviewAction };
+
+// ------------------------------------------------------------------ settings
+
+export const browserSettings = {
+  /** Minutes an unseen tab stays loaded before it sleeps; 0 keeps every tab loaded. */
+  sleepAfterMinutes: integer(15, { min: 0, max: 1440 }),
+  /** Code threads get the browser toolset, acting in the person's browser. */
+  codeTools: flag(true),
+  /** What a Code thread's agent may do in the browser without asking. */
+  codeMode: choice(POLICY_MODES, 'guided'),
+};
+
+// -------------------------------------------------------------------- helpers
+
+/** Where a host name points, judged without a lookup. */
+export type AddressKind = 'loopback' | 'private' | 'public' | 'name';
+
+/** Classifies a URL host (`example.com`, `10.0.0.2`, `[::1]`). */
+export function addressKind(host: string): AddressKind {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost')) return 'loopback';
+  const v4 = ipv4(h);
+  if (v4 !== null) return ipv4Kind(v4);
+  if (h.includes(':')) return ipv6Kind(h);
+  return 'name';
+}
+
+function ipv4(text: string): number[] | null {
+  const parts = text.split('.');
+  if (parts.length !== 4) return null;
+  const numbers = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : Number.NaN));
+  return numbers.every((n) => n >= 0 && n <= 255) ? numbers : null;
+}
+
+function ipv4Kind([a = 0, b = 0]: number[]): AddressKind {
+  if (a === 127) return 'loopback';
+  if (a === 10 || a === 0) return 'private';
+  if (a === 172 && b >= 16 && b <= 31) return 'private';
+  if (a === 192 && b === 168) return 'private';
+  if (a === 169 && b === 254) return 'private';
+  if (a === 100 && b >= 64 && b <= 127) return 'private';
+  return 'public';
+}
+
+function ipv6Kind(h: string): AddressKind {
+  if (h === '::1') return 'loopback';
+  if (h === '::') return 'private';
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(h)?.[1];
+  if (mapped !== undefined) {
+    const v4 = ipv4(mapped);
+    return v4 === null ? 'private' : ipv4Kind(v4);
+  }
+  if (/^f[cd]/.test(h) || /^fe[89ab]/.test(h)) return 'private';
+  return 'public';
+}
+
+/** `scheme://host[:port]` of an http(s) URL, or `null`. */
+export function webOrigin(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Turns what a person (or an agent) typed into a web address: `example.com` →
+ * `https://example.com/`, `localhost:3000` → `http://localhost:3000/`. Returns
+ * `null` for anything that is not a web address (other schemes included).
+ */
+export function normalizeAddress(input: string): string | null {
+  const text = input.trim();
+  if (text === '' || /\s/.test(text)) return text === 'about:blank' ? text : null;
+  if (text === 'about:blank') return text;
+  const hostPort = /^([a-z0-9.-]+|\[[0-9a-f:.]+\]):\d{1,5}(\/.*)?$/i;
+  if (/^https?:\/\//i.test(text)) return parseWeb(text);
+  if (hostPort.test(text)) return parseWeb(`http://${text}`);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return null;
+  const host = text.split(/[/?#]/, 1)[0] ?? '';
+  const kind = addressKind(host);
+  if (kind === 'loopback' || kind === 'private') return parseWeb(`http://${text}`);
+  if (host.includes('.')) return parseWeb(`https://${text}`);
+  return null;
+}
+
+function parseWeb(text: string): string | null {
+  try {
+    const url = new URL(text);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
