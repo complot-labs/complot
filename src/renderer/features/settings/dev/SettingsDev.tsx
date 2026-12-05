@@ -197,6 +197,7 @@ function freeze(): void {
   }
   freezeToolDefaults(defaults);
   setFact('projects', true);
+  setFact('repositories', true);
   setFact('window-material', true);
 }
 

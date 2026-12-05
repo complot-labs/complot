@@ -306,3 +306,60 @@ test('in a narrow window the navigation is a rail, and the search opens over it'
   await expect(results().first()).toContainText('Branch prefix');
   await close();
 });
+
+test('over fixtures: every state of an account, a project behind the scope switch, and its worktrees on Git', async () => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1280, 860));
+  await page.evaluate("window.location.hash = '#/dev/settings'");
+  const open = async (id: string): Promise<void> => {
+    await close();
+    await page.locator(`[data-open="${id}"]`).click();
+    await expect(dialog()).toBeVisible();
+  };
+
+  // Accounts: a card per installed tool; the ones not installed fold into one row.
+  await open('accounts');
+  const body = dialog().locator('.settings-page-scroll');
+  await expect(body).toContainText('62 % · resets');
+  await expect(body).toContainText('At this pace the limit is reached around');
+  await expect(body).toContainText('This tool reports usage only after its first turn.');
+  await expect(body).toContainText('Signed out');
+  await expect(body).toContainText('1 tool not installed');
+  // An address reads masked until the pointer is on it.
+  const address = body.locator('.settings-masked').first();
+  await expect(address.locator('[data-part="mask"]')).toHaveText('a…@example.com');
+  await expect(address.locator('[data-part="full"]')).toBeHidden();
+  await address.hover();
+  await expect(address.locator('[data-part="full"]')).toBeVisible();
+  await expect(address.locator('[data-part="mask"]')).toBeHidden();
+
+  // Models: each tool's own words, and its unrestricted values named, not offered.
+  await open('models');
+  await expect(body).toContainText('New Claude Code threads start with');
+  await expect(body).toContainText(
+    'bypassPermissions: chosen per thread, never kept as a default.',
+  );
+
+  // Code: the project's own settings, behind the scope switch of the title line.
+  await open('code');
+  await expect(title()).toHaveText('Code');
+  await expect(row('code', 'run-in')).toBeVisible();
+  await expect(body.locator('.settings-script-row')).toHaveCount(2);
+  const scope = dialog()
+    .locator('.settings-page-tools')
+    .getByRole('button', { name: /Project/ });
+  await expect(scope).toContainText('harbor');
+  await scope.click();
+  await page.getByRole('menuitemradio', { name: 'lantern' }).click();
+  await expect(scope).toContainText('lantern');
+  await expect(body.locator('.settings-script-row')).toHaveCount(0);
+
+  // Git: the same project's worktree settings, and the search finds them there.
+  await open('git');
+  await expect(body).toContainText('Worktrees of lantern');
+  await expect(row('git', 'base-branch')).toBeVisible();
+  await search().fill('setup script');
+  await expect(results().first()).toContainText('Setup script');
+  await page.keyboard.press('Enter');
+  await expect(row('git', 'setup-script').locator(':focus')).toHaveCount(1);
+  await close();
+});

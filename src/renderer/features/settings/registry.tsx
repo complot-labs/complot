@@ -11,7 +11,7 @@ import {
   TextSample,
   ThemeControl,
 } from './pages/appearance';
-import { CodeTools, ProjectSettingsBlock } from './pages/code';
+import { CodeTools, GitTools, ProjectSettingsBlock, ProjectWorktreesBlock } from './pages/code';
 import {
   GithubControl,
   IdentityEmailControl,
@@ -72,6 +72,7 @@ export const BLOCKS: Readonly<Record<string, BlockComponent>> = {
   'models.defaults': ModelDefaults,
   'models.executables': ExecutablePaths,
   'code.project': ProjectSettingsBlock,
+  'git.project': ProjectWorktreesBlock,
   'privacy.statement': PrivacyStatement,
   'privacy.sites': SiteRules,
 };
@@ -80,6 +81,7 @@ export const BLOCKS: Readonly<Record<string, BlockComponent>> = {
 pageTools.shortcuts = ShortcutsTools;
 pageTools.accounts = AccountsTools;
 pageTools.code = CodeTools;
+pageTools.git = GitTools;
 
 export const modelInput: ModelInput = {
   pages: PAGES,

@@ -68,6 +68,16 @@ function upsert(list: readonly Project[], project: Project): Project[] {
     : [...list, project];
 }
 
+/** Pages and cards about projects exist only while there is one to speak of. */
+function projectFacts(): void {
+  const list = projects.store.get().value ?? [];
+  setFact('projects', list.length > 0);
+  setFact(
+    'repositories',
+    list.some((project) => project.exists && project.git.isRepository),
+  );
+}
+
 onSettingsOpen(() => {
   providers.ensure();
   limits.ensure();
@@ -88,7 +98,7 @@ onSettingsOpen(() => {
       if (value !== undefined) recordLimits(value);
     }),
     projects.store.subscribe(() => {
-      setFact('projects', (projects.store.get().value?.length ?? 0) > 0);
+      projectFacts();
       liveChanged();
     }),
     archivedThreads.store.subscribe(() =>
@@ -108,7 +118,7 @@ onSettingsOpen(() => {
     host.on('machine.gitIdentityChanged', (next) => gitIdentity.set(next)),
   ];
   void loadReadyDefaults();
-  setFact('projects', (projects.store.get().value?.length ?? 0) > 0);
+  projectFacts();
   setFact('archived-threads', (archivedThreads.store.get().value?.length ?? 0) > 0);
   return () => {
     for (const stop of watch) stop();

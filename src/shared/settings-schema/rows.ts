@@ -333,6 +333,13 @@ const gitCards: readonly CardSpec[] = [
   { id: 'identity', page: 'git', label: t('cardIdentity') },
   { id: 'branches', page: 'git', label: t('cardBranches') },
   { id: 'worktrees', page: 'git', label: t('cardWorktrees') },
+  // A project's own worktree settings, behind the page's scope switch.
+  {
+    id: 'project',
+    page: 'git',
+    component: 'git.project',
+    visible: (context) => context.has('repositories'),
+  },
   { id: 'pull-requests', page: 'git', label: t('cardPullRequests') },
 ];
 

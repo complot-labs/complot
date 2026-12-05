@@ -132,12 +132,21 @@ for (const theme of values.themes.split(',')) {
     await resize(app, 800, 720);
     await go(page, '#/settings/appearance');
     await shot(page, `rail-${theme}`);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Control+f');
     await page.keyboard.type('font');
     await shot(page, `rail-search-${theme}`);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await resize(app, 1280, 860);
+
+    // The command palette finds settings in the same index.
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
+    await page.keyboard.press('Control+k');
+    await page.locator('.ui-palette input').fill('font');
+    await page.waitForSelector('.ui-palette-item');
+    await shot(page, `palette-${theme}`);
+    await page.keyboard.press('Escape');
 
     await go(page, '#/dev/settings');
     await page.waitForSelector('[data-open="accounts"]');

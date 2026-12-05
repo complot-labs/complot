@@ -24,6 +24,7 @@ const strings = defineStrings({
   en: {
     project: 'Project',
     threads: 'New threads',
+    worktreesOf: (name: string) => `Worktrees of ${name}`,
     runIn: 'New threads run in',
     runInTip: 'A worktree keeps each thread’s changes apart from the others.',
     worktree: 'Their own worktree',
@@ -49,6 +50,7 @@ const strings = defineStrings({
   es: {
     project: 'Proyecto',
     threads: 'Hilos nuevos',
+    worktreesOf: (name: string) => `Worktrees de ${name}`,
     runIn: 'Los hilos nuevos se ejecutan en',
     runInTip: 'Un worktree mantiene los cambios de cada hilo separados de los demás.',
     worktree: 'Su propio worktree',
@@ -81,22 +83,53 @@ function chosen(list: readonly Project[], id: string | null): Project | undefine
   return list.find((project) => project.id === id) ?? list[0];
 }
 
-// A project's rows can be found from the search of Settings by the project's name.
-addLiveEntries(() =>
-  (projects.store.get().value ?? []).map((project) => ({
-    key: `code/project/${project.id}`,
-    kind: 'live' as const,
-    page: 'code' as const,
-    row: 'run-in',
-    title: () => project.name,
-    terms: [project.path],
-  })),
-);
+const isRepository = (project: Project): boolean => project.exists && project.git.isRepository;
+
+// The rows these blocks draw, and the projects by name, for the search of Settings.
+const both = (pick: (s: (typeof strings)['en']) => string) => (language: 'en' | 'es') =>
+  pick(strings[language]);
+addLiveEntries(() => {
+  const list = projects.store.get().value ?? [];
+  if (list.length === 0) return [];
+  const rowsOf = (
+    page: 'code' | 'git',
+    rows: readonly (readonly [string, (s: (typeof strings)['en']) => string, readonly string[]])[],
+  ) =>
+    rows.map(([row, label, terms]) => ({
+      key: `${page}/${row}`,
+      kind: 'row' as const,
+      page,
+      row,
+      title: both(label),
+      terms,
+    }));
+  return [
+    ...rowsOf('code', [
+      ['run-in', (s) => s.runIn, ['worktree', 'folder', 'carpeta']],
+      ['run-scripts', (s) => s.scripts, ['dev', 'test', 'build', 'package.json']],
+    ]),
+    ...(list.some(isRepository)
+      ? rowsOf('git', [
+          ['base-branch', (s) => s.baseBranch, ['base branch', 'rama base']],
+          ['setup-script', (s) => s.setup, ['install', 'instalar']],
+          ['copy-files', (s) => s.copyFiles, ['.env', 'untracked', 'sin seguimiento']],
+        ])
+      : []),
+    ...list.map((project) => ({
+      key: `code/project/${project.id}`,
+      kind: 'live' as const,
+      page: 'code' as const,
+      row: 'run-in',
+      title: () => project.name,
+      terms: [project.path],
+    })),
+  ];
+});
 
 /** The scope switch: which project the page is about. At the end of the page's title line. */
-export function CodeTools() {
+function ScopeSwitch({ only }: { readonly only: (project: Project) => boolean }) {
   const s = useStrings(strings);
-  const list = useResource(projects).value ?? [];
+  const list = (useResource(projects).value ?? []).filter(only);
   const id = useStore(scope);
   const current = chosen(list, id);
   if (list.length < 2 || current === undefined) return null;
@@ -112,6 +145,40 @@ export function CodeTools() {
   );
 }
 
+const anyProject = (): boolean => true;
+
+export function CodeTools() {
+  return <ScopeSwitch only={anyProject} />;
+}
+
+/** On the Git page the switch lists repositories only: nothing there applies to a plain folder. */
+export function GitTools() {
+  return <ScopeSwitch only={isRepository} />;
+}
+
+function useUpdate(project: Project | undefined): {
+  readonly update: (patch: Partial<ProjectSettings>) => void;
+  readonly failure: string | null;
+  readonly dismiss: () => void;
+} {
+  const [failure, setFailure] = useState<string | null>(null);
+  const update = (patch: Partial<ProjectSettings>): void => {
+    if (project === undefined) return;
+    setFailure(null);
+    host
+      .call('projects.updateSettings', { id: project.id, settings: patch })
+      .then((fresh) =>
+        projects.set(
+          (projects.store.get().value ?? []).map((entry) =>
+            entry.id === fresh.id ? fresh : entry,
+          ),
+        ),
+      )
+      .catch((error: unknown) => setFailure(errorText(error)));
+  };
+  return { update, failure, dismiss: () => setFailure(null) };
+}
+
 /** A text that is written when the field is left or Enter is pressed. */
 function useDraft(value: string, commit: (next: string) => void) {
   const [draft, setDraft] = useState(value);
@@ -125,28 +192,13 @@ function useDraft(value: string, commit: (next: string) => void) {
   };
 }
 
-/** Code: what a project's new threads run in and with. The rows are the project's own settings. */
+/** Code: what a project's new threads run in, and the commands its Run button offers. */
 export function ProjectSettingsBlock() {
   const s = useStrings(strings);
   const list = useResource(projects).value ?? [];
   const project = chosen(list, useStore(scope));
-  const [failure, setFailure] = useState<string | null>(null);
+  const { update, failure, dismiss } = useUpdate(project);
   if (project === undefined) return null;
-  const { settings } = project;
-
-  const update = (patch: Partial<ProjectSettings>): void => {
-    setFailure(null);
-    host
-      .call('projects.updateSettings', { id: project.id, settings: patch })
-      .then((fresh) =>
-        projects.set(
-          (projects.store.get().value ?? []).map((entry) =>
-            entry.id === fresh.id ? fresh : entry,
-          ),
-        ),
-      )
-      .catch((error: unknown) => setFailure(errorText(error)));
-  };
 
   return (
     <>
@@ -154,7 +206,7 @@ export function ProjectSettingsBlock() {
         <SettingsRow id={rowDomId('code', 'run-in')} label={s.runIn} tip={s.runInTip}>
           <Segmented
             label={s.runIn}
-            value={settings.defaultWorkspace}
+            value={project.settings.defaultWorkspace}
             onValueChange={(next) => update({ defaultWorkspace: next })}
             options={[
               { value: 'worktree', label: s.worktree },
@@ -162,21 +214,35 @@ export function ProjectSettingsBlock() {
             ]}
           />
         </SettingsRow>
-        {settings.defaultWorkspace === 'worktree' && project.git.isRepository && (
-          <>
-            <BaseBranchRow key={`base-${project.id}`} project={project} update={update} />
-            <SetupRow key={`setup-${project.id}`} project={project} update={update} />
-            <CopyRow key={`copy-${project.id}`} project={project} update={update} />
-          </>
-        )}
         {failure !== null && (
           <div className="settings-block">
-            <ErrorLine text={s.saveFailed} reason={failure} onRetry={() => setFailure(null)} />
+            <ErrorLine text={s.saveFailed} reason={failure} onRetry={dismiss} />
           </div>
         )}
       </SettingsCard>
       <ScriptsCard key={`scripts-${project.id}`} project={project} update={update} />
     </>
+  );
+}
+
+/** Git: what a project's worktrees start from. They apply to every worktree of the project, however it was asked for. */
+export function ProjectWorktreesBlock() {
+  const s = useStrings(strings);
+  const list = (useResource(projects).value ?? []).filter(isRepository);
+  const project = chosen(list, useStore(scope));
+  const { update, failure, dismiss } = useUpdate(project);
+  if (project === undefined) return null;
+  return (
+    <SettingsCard label={s.worktreesOf(project.name)}>
+      <BaseBranchRow key={`base-${project.id}`} project={project} update={update} />
+      <SetupRow key={`setup-${project.id}`} project={project} update={update} />
+      <CopyRow key={`copy-${project.id}`} project={project} update={update} />
+      {failure !== null && (
+        <div className="settings-block">
+          <ErrorLine text={s.saveFailed} reason={failure} onRetry={dismiss} />
+        </div>
+      )}
+    </SettingsCard>
   );
 }
 
@@ -191,7 +257,7 @@ function BaseBranchRow({ project, update }: RowProps) {
   const draft = useDraft(stored, (next) => update({ baseBranch: next === '' ? null : next }));
   return (
     <SettingsRow
-      id={rowDomId('code', 'base-branch')}
+      id={rowDomId('git', 'base-branch')}
       label={s.baseBranch}
       {...(stored === ''
         ? {}
@@ -223,7 +289,7 @@ function SetupRow({ project, update }: RowProps) {
   const draft = useDraft(stored, (next) => update({ setupScript: next === '' ? null : next }));
   return (
     <SettingsRow
-      id={rowDomId('code', 'setup-script')}
+      id={rowDomId('git', 'setup-script')}
       label={s.setup}
       helper={s.setupHelper}
       layout="stack"
@@ -254,7 +320,7 @@ function CopyRow({ project, update }: RowProps) {
     }),
   );
   return (
-    <SettingsRow id={rowDomId('code', 'copy-files')} label={s.copyFiles} tip={s.copyTip}>
+    <SettingsRow id={rowDomId('git', 'copy-files')} label={s.copyFiles} tip={s.copyTip}>
       {(labelId) => (
         <Input
           size={28}
