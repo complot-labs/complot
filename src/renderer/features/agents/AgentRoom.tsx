@@ -703,7 +703,12 @@ export function AgentRoom({ agent }: { readonly agent: Agent }) {
   const busy = thread?.state === 'running' || thread?.state === 'waiting';
   const key = `${agent.id}:${shown === null || shown.main ? 'main' : shown.thread.id}`;
   return (
-    <div className="ag-room" style={{ '--ag-color': agentColor(agent.color) } as CSSProperties}>
+    <div
+      className="ag-room"
+      data-agent={agent.id}
+      data-busy={busy ? '' : undefined}
+      style={{ '--ag-color': agentColor(agent.color) } as CSSProperties}
+    >
       <RoomHeader agent={agent} status={status} shown={shown} busy={busy} />
       <AgentConversationView
         key={key}

@@ -30,6 +30,7 @@ import {
   wireAgents,
 } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
+import { plainLine } from './text';
 
 const VERB_WORDS = {
   answer: 'verbAnswer',
@@ -86,7 +87,7 @@ function previewOf(
     case 'failed':
       return { text: status.error ?? s.stateFailed, tone: 'bad' };
     default:
-      return { text: thread?.preview?.trim() || s.noMessages };
+      return { text: plainLine(thread?.preview ?? '') || s.noMessages };
   }
 }
 

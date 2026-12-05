@@ -536,7 +536,7 @@ function RoutineRow({
       <Menu
         side="bottom"
         align="end"
-        trigger={<IconButton label={routine.name} icon="ellipsis" size={24} />}
+        trigger={<IconButton label={s.routineMore(routine.name)} icon="ellipsis" size={24} />}
       >
         {!routine.running && !agent.paused && (
           <MenuItem

@@ -25,6 +25,7 @@ import { isSilent, placeRow, type RowPlace } from './model';
 import { useRoom } from './room-context';
 import { focusDetails, useAgents } from './store';
 import { agentsStrings } from './strings';
+import { isHello } from './text';
 
 type Row<K extends TimelineRow['kind']> = Extract<TimelineRow, { kind: K }>;
 
@@ -404,11 +405,29 @@ function TurnFiles({ turnId }: { readonly turnId: string }) {
   );
 }
 
+/**
+ * The message the app itself sends when an agent is created. It is not the
+ * person's, so it is no bubble: one quiet line says the agent starts here, and
+ * what it was told is in the line's tooltip.
+ */
+function HelloMarker({ row }: { readonly row: Row<'user'> }) {
+  const s = useStrings(agentsStrings);
+  const { agent } = useRoom();
+  return (
+    <div className="ab-row ab-marker">
+      <span className="ab-marker-note" title={row.item.text}>
+        {s.createdMarker(agent.name)}
+      </span>
+    </div>
+  );
+}
+
 function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode {
   switch (row.kind) {
     case 'user':
       if (place.author === 'routine') return <RoutineMarker row={row} />;
       if (place.author === 'peer') return <PeerMessage row={row} place={place} />;
+      if (isHello(row.item.text)) return <HelloMarker row={row} />;
       return <PersonMessage row={row} place={place} content={content} />;
     case 'text':
       return <AgentText row={row} place={place} content={content} />;

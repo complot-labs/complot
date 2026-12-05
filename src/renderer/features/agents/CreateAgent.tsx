@@ -137,7 +137,7 @@ function CreateForm({ preset }: FormProps) {
   };
 
   return (
-    <form className="ag-form" onSubmit={submit} noValidate>
+    <form className="ag-form" data-form="create-agent" onSubmit={submit} noValidate>
       <FaceChooser value={face} onChange={setFace} />
       <div className="ag-form-pair">
         <label className="ag-field" htmlFor={`${ids}name`}>

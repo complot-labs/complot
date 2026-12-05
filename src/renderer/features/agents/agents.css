@@ -506,11 +506,27 @@
 
   /* ── The room ─────────────────────────────────────────────────────────── */
   .ag-room {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
     height: 100%;
     min-height: 0;
+    isolation: isolate;
+  }
+  /* Whose room this is: a breath of the agent's color falls from the top. Light, not a surface. */
+  .ag-room::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto;
+    height: 240px;
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--ag-color, transparent) 9%, transparent),
+      transparent
+    );
+    pointer-events: none;
   }
   .ag-head {
     display: flex;
@@ -941,6 +957,12 @@
       outline: var(--focus-w) solid var(--focus);
       outline-offset: var(--focus-off);
     }
+  }
+  .ab-marker-note {
+    color: var(--text-3);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    user-select: none;
   }
   .ab-marker-text {
     max-width: var(--ab-max);
