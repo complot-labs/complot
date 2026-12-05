@@ -205,18 +205,18 @@ describe('closing a terminal', () => {
 
     const s = terminalTabStrings.en;
     expect(lostWords(s, ['npm run dev'])).toBe(
-      '“npm run dev” is still running and will be stopped.',
+      '“npm run dev” is still running and will be stopped',
     );
     expect(lostWords(s, ['npm run dev', 'pnpm test'])).toBe(
-      '“npm run dev” and “pnpm test” are still running and will be stopped.',
+      '“npm run dev” and “pnpm test” are still running and will be stopped',
     );
     expect(lostWords(terminalTabStrings.es, ['npm run dev'])).toContain('«npm run dev»');
     expect(lostWords(s, [])).toBe('');
     expect(lostWords(s, ['PowerShell'], false)).toBe(
-      'A command is still running in “PowerShell” and will be stopped.',
+      'A command is still running in “PowerShell” and will be stopped',
     );
     expect(lostWords(s, ['PowerShell', 'npm run dev'], false)).toBe(
-      'Two commands are still running and will be stopped.',
+      'Two commands are still running and will be stopped',
     );
   });
 

@@ -5,7 +5,11 @@
  * before and after "Continue at", the palette's mixed results, the
  * Notifications page of Settings and an update waiting, in both themes.
  *
- *   node scripts/services-shots.ts --out <folder> [--themes dark,light] [--no-build]
+ *   node scripts/services-shots.ts --out <folder> [--themes dark,light] [--language en|es] [--no-build]
+ *
+ * In another language the files take its code after the theme (`dark-es-welcome-1-tools`); the
+ * names the script looks for are listed below in both languages. The dev page keeps its English
+ * buttons: it is a page for the team.
  *
  * Desktop notifications are recorded, not shown; no sound is played; no
  * installed coding tool is started (the demo tool only).
@@ -22,6 +26,7 @@ const { values } = parseArgs({
   options: {
     out: { type: 'string' },
     themes: { type: 'string', default: 'dark,light' },
+    language: { type: 'string', default: 'en' },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -30,6 +35,31 @@ if (values.out === undefined) {
   process.exit(2);
 }
 const out = resolve(values.out);
+if (values.language !== 'en' && values.language !== 'es') {
+  process.stderr.write('--language is en or es\n');
+  process.exit(2);
+}
+const LANGUAGE = values.language;
+// What the script looks for by name, as the app writes it in each language.
+const NAMES = {
+  en: {
+    welcome: 'Welcome to Complot',
+    next: 'Continue',
+    skip: 'Skip',
+    settings: 'Settings',
+    palette: 'Command palette',
+  },
+  es: {
+    welcome: 'Primeros pasos en Complot',
+    next: 'Continuar',
+    skip: 'Saltar',
+    settings: 'Configuración',
+    palette: 'Paleta de comandos',
+  },
+} as const;
+const welcomeWords = { title: NAMES[LANGUAGE].welcome, ...NAMES[LANGUAGE] };
+const SETTINGS = NAMES[LANGUAGE].settings;
+const PALETTE = NAMES[LANGUAGE].palette;
 mkdirSync(out, { recursive: true });
 if (!values['no-build']) buildApp();
 
@@ -54,29 +84,35 @@ async function shot(page: Page, name: string, selector?: string): Promise<void> 
   process.stdout.write(`${name}\n`);
 }
 
-async function run(theme: string): Promise<void> {
+async function run(mode: string): Promise<void> {
   const dataDir = tempDataDir();
+  // The name of every file: the theme, then the language when it is not English.
+  const theme = LANGUAGE === 'en' ? mode : `${mode}-${LANGUAGE}`;
   try {
     const { app, page } = await launchApp({
       dataDir,
-      settings: { 'appearance.theme': theme, 'onboarding.done': false },
+      settings: {
+        'appearance.theme': mode,
+        'general.language': LANGUAGE,
+        'onboarding.done': false,
+      },
     });
     await size(app, 1180, 820);
     // ── The welcome screen, on a real first run ─────────────────────────────
-    const welcome = page.getByRole('dialog', { name: 'Welcome to Complot' });
+    const welcome = page.getByRole('dialog', { name: welcomeWords.title });
     await welcome.waitFor({ timeout: 15_000 });
     await page.waitForSelector('.welcome-tool');
     await shot(page, `${theme}-welcome-1-tools`);
-    await welcome.getByRole('button', { name: 'Continue' }).click();
+    await welcome.getByRole('button', { name: welcomeWords.next }).click();
     await shot(page, `${theme}-welcome-2-project`);
-    await welcome.getByRole('button', { name: 'Continue' }).click();
+    await welcome.getByRole('button', { name: welcomeWords.next }).click();
     await shot(page, `${theme}-welcome-3-looks`);
-    await welcome.getByRole('button', { name: 'Skip' }).click();
+    await welcome.getByRole('button', { name: welcomeWords.skip }).click();
     await welcome.waitFor({ state: 'detached' });
 
     // ── Notifications settings ─────────────────────────────────────────────
     await page.evaluate(`window.location.hash = '#/settings/notifications'`);
-    await page.getByRole('dialog', { name: 'Settings' }).waitFor();
+    await page.getByRole('dialog', { name: SETTINGS }).waitFor();
     await shot(page, `${theme}-settings-notifications`);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
@@ -101,7 +137,7 @@ async function run(theme: string): Promise<void> {
     await shot(page, `${theme}-limit-card-continuing-window`);
 
     await page.getByRole('button', { name: 'Open the palette' }).click();
-    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    const palette = page.getByRole('dialog', { name: PALETTE });
     await palette.waitFor();
     await page.waitForTimeout(400);
     await shot(page, `${theme}-palette-recent`);
@@ -115,7 +151,7 @@ async function run(theme: string): Promise<void> {
     await page.getByRole('button', { name: 'Pretend an update is ready' }).click();
     await shot(page, `${theme}-update-gear-dot`);
     await page.evaluate(`window.location.hash = '#/settings/about'`);
-    await page.getByRole('dialog', { name: 'Settings' }).waitFor();
+    await page.getByRole('dialog', { name: SETTINGS }).waitFor();
     await shot(page, `${theme}-settings-about-update`);
 
     await app.close();

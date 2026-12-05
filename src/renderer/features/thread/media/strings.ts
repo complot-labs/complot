@@ -30,14 +30,14 @@ export const mediaStrings = defineStrings({
     saveFailed: (reason: string) => `The copy was not saved: ${reason}`,
     openFailed: (reason: string) => `The file did not open: ${reason}`,
     revealFailed: (reason: string) => `The folder did not open: ${reason}`,
-    unreadable: 'This file cannot be shown here.',
+    unreadable: 'This file cannot be shown here',
   },
   es: {
     more: (count: number) => `+${count}`,
     moreLabel: (count: number) => (count === 1 ? '1 más' : `${count} más`),
     notKept: 'Ya no se guarda',
     notFound: 'Archivo no encontrado',
-    video: 'Vídeo',
+    video: 'Video',
     audio: 'Audio',
     open: (name: string) => `Abrir ${name}`,
 
@@ -60,7 +60,7 @@ export const mediaStrings = defineStrings({
     saveFailed: (reason: string) => `No se guardó la copia: ${reason}`,
     openFailed: (reason: string) => `No se abrió el archivo: ${reason}`,
     revealFailed: (reason: string) => `No se abrió la carpeta: ${reason}`,
-    unreadable: 'Este archivo no se puede mostrar aquí.',
+    unreadable: 'Este archivo no se puede mostrar aquí',
   },
 });
 

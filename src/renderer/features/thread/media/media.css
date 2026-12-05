@@ -69,7 +69,7 @@
   .md-thumb-note {
     max-width: 100%;
     overflow: hidden;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
     text-align: center;
@@ -280,7 +280,7 @@
     }
   }
   .md-viewer-note {
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
   }

@@ -1,9 +1,12 @@
 /**
- * A request after it was settled, said in one quiet line: "Allowed · Run
- * command". The verb is the app's for a plain allow or deny; any other choice
- * keeps the tool's own label.
+ * A request after it was settled, said in one quiet line that starts with a
+ * verb in the past tense: "Allowed · Run command", "Allowed for this
+ * session · Run command". A choice written with the app's verbs is turned to
+ * the past as it stands; a tool's own sentence is never reworded: the app's
+ * verb says how the request ended and the sentence follows it.
  */
-import type { PersonRequest } from '../../../shared/sessions';
+import type { PersonRequest, RequestChoice } from '../../../shared/sessions';
+import { settledChoice } from '../../../shared/wording';
 
 export interface SettledWords {
   readonly requestAllowed: string;
@@ -13,11 +16,21 @@ export interface SettledWords {
 }
 
 export interface SettledLine {
-  /** How it ended: "Allowed", "Denied", "Cancelled", or the tool's own label. */
+  /** How it ended, in the past tense: "Allowed", "Always allowed npm test", "Denied and stopped", "Cancelled". */
   readonly verdict: string;
   readonly outcome: 'allowed' | 'denied' | 'answered' | 'cancelled';
-  /** What the person answered, for questions. Never present for a secret. */
+  /**
+   * What was answered: the person's answer to a question (never a secret), or
+   * the tool's own words for the choice when the verdict could not say them.
+   */
   readonly answer: string | null;
+}
+
+function outcomeOf(choice: RequestChoice): SettledLine['outcome'] {
+  if (choice.role === 'allow' || choice.role === 'allowAlways') return 'allowed';
+  // The way out of a list without a plain deny ("Deny and stop") is a denial too.
+  if (choice.role === 'deny' || choice.dismisses === true) return 'denied';
+  return 'answered';
 }
 
 export function settledLine(request: PersonRequest, words: SettledWords): SettledLine {
@@ -26,17 +39,18 @@ export function settledLine(request: PersonRequest, words: SettledWords): Settle
   }
   const choice = request.choices.find((entry) => entry.id === request.answeredWith);
   if (choice !== undefined) {
-    if (choice.role === 'allow') {
-      return { verdict: words.requestAllowed, outcome: 'allowed', answer: null };
-    }
-    if (choice.role === 'deny') {
-      return { verdict: words.requestDenied, outcome: 'denied', answer: null };
-    }
-    return {
-      verdict: choice.label,
-      outcome: choice.role === 'allowAlways' ? 'allowed' : 'answered',
-      answer: null,
-    };
+    const outcome = outcomeOf(choice);
+    const past = settledChoice(choice.label);
+    if (past !== null) return { verdict: past, outcome, answer: null };
+    const verb =
+      outcome === 'allowed'
+        ? words.requestAllowed
+        : outcome === 'denied'
+          ? words.requestDenied
+          : words.requestAnswered;
+    // A plain allow or deny says nothing the verb does not; any other choice keeps its words.
+    const plain = choice.role === 'allow' || choice.role === 'deny';
+    return { verdict: verb, outcome, answer: plain ? null : choice.label };
   }
   const secret = request.questions.some((question) => question.secret === true);
   return {

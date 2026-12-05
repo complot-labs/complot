@@ -1,0 +1,712 @@
+/**
+ * Words for identifiers: the one place where something a tool or the host
+ * names by an id becomes something a person reads.
+ *
+ * A tool names its effort levels, permission modes and plan windows by ids
+ * (`xhigh`, `acceptEdits`, `seven_day_deep`, `workspace-write`). An id is never
+ * drawn. It passes through here first: what is known has an entry, checked
+ * against the tool's own help or interface text, and anything else is split
+ * into words and written in sentence case, so an unknown value still reads as
+ * words and never as code.
+ *
+ * Each tool keeps its own vocabulary. The entries are per tool; a noun is
+ * never swapped for another tool's, and a mode that stops asking never takes
+ * the name of one that asks first. These words are not translated: they are
+ * the tool's, written properly.
+ */
+
+import type { ControlOption, SessionControl } from './sessions';
+
+// ------------------------------------------------------------------ letters
+
+/** Written in capitals wherever they stand. */
+const ACRONYMS: Readonly<Record<string, string>> = {
+  ai: 'AI',
+  api: 'API',
+  cli: 'CLI',
+  cpu: 'CPU',
+  css: 'CSS',
+  glm: 'GLM',
+  gpt: 'GPT',
+  gpu: 'GPU',
+  html: 'HTML',
+  http: 'HTTP',
+  https: 'HTTPS',
+  id: 'ID',
+  json: 'JSON',
+  llm: 'LLM',
+  mcp: 'MCP',
+  os: 'OS',
+  oss: 'OSS',
+  pdf: 'PDF',
+  pr: 'PR',
+  sdk: 'SDK',
+  ssh: 'SSH',
+  ui: 'UI',
+  url: 'URL',
+};
+
+/**
+ * Names that keep their capital inside a sentence-case label: the tools and
+ * services the app works with, key names, languages and days. The words guard
+ * starts from the same list, so a label may hold these and no other
+ * capitalized word after its first.
+ */
+export const PROPER_NAMES: readonly string[] = [
+  // Tools, makers and services the app integrates with.
+  'Antigravity',
+  'ChatGPT',
+  'Claude',
+  'Codex',
+  'Complot',
+  'Gemini',
+  'Geist',
+  'Git',
+  'GitHub',
+  'Grok',
+  'Inter',
+  'Mica',
+  'OpenCode',
+  'PowerShell',
+  'WebP',
+  'Windows',
+  // Keys.
+  'Alt',
+  'Ctrl',
+  'Enter',
+  'Esc',
+  'Shift',
+  'Tab',
+  // Languages.
+  'English',
+  'Español',
+  'Spanish',
+  // Days and months.
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+const PROPER_BY_LOWER: ReadonlyMap<string, string> = new Map(
+  PROPER_NAMES.map((name) => [name.toLowerCase(), name]),
+);
+
+/** Names of two words: the second keeps its capital only after the first. */
+export const PROPER_PAIRS: readonly (readonly [string, string])[] = [['Claude', 'Code']];
+
+function capitalize(word: string): string {
+  return word === '' ? word : word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** `acceptEdits`, `seven_day_deep`, `workspace-write` → their words, as written. */
+export function splitIdentifier(id: string): string[] {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[\s_-]+/)
+    .filter((word) => word !== '');
+}
+
+const SNAKE_OR_KEBAB = /^[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)+$/;
+const CAMEL = /^[a-z]+[a-z0-9]*(?:[A-Z][a-z0-9]*)+$/;
+const LOWER_WORD = /^[a-z][a-z0-9]*$/;
+
+/**
+ * Whether a text is an identifier and not words: one token in snake_case,
+ * kebab-case or camelCase, or a single all-lowercase word. A hyphenated
+ * word that carries a capital or a digit (`Auto-review`, `GPT-5.3-Codex`,
+ * `5-hour`) is a name, not an identifier.
+ */
+export function isIdentifier(text: string): boolean {
+  if (/\s/.test(text)) return false;
+  if (LOWER_WORD.test(text) || CAMEL.test(text)) return true;
+  return SNAKE_OR_KEBAB.test(text) && (text.includes('_') || text === text.toLowerCase());
+}
+
+/** An identifier as words in sentence case: `seven_day_deep` → "Seven day deep". */
+export function humanize(id: string): string {
+  return splitIdentifier(id.trim())
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      const acronym = ACRONYMS[lower];
+      if (acronym !== undefined) return acronym;
+      const proper = PROPER_BY_LOWER.get(lower);
+      // A proper name is kept only where the id wrote it with its capital.
+      if (proper !== undefined && word !== lower) return proper;
+      return index === 0 ? capitalize(lower) : lower;
+    })
+    .join(' ');
+}
+
+/**
+ * Anything that may be an id, ready to draw. An identifier becomes words;
+ * words only get their first capital. Words stay as they are, so the function
+ * can be applied twice.
+ */
+export function asWords(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed === '') return '';
+  return isIdentifier(trimmed) ? humanize(trimmed) : capitalize(trimmed);
+}
+
+function keepsCapital(word: string): boolean {
+  const bare = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  if (bare === '' || bare === 'I') return true;
+  if (PROPER_BY_LOWER.has(bare.toLowerCase())) return true;
+  // An acronym, a word with a digit, or a name with a capital inside it.
+  if (/\d/.test(bare)) return true;
+  if (bare.length > 1 && bare === bare.toUpperCase()) return true;
+  return /^.+\p{Lu}/u.test(bare.replace(/-\p{Lu}/gu, '-'));
+}
+
+function lowerAfterHyphens(word: string): string {
+  return word.replace(/-(\p{Lu})(?=\p{Ll})/gu, (_, letter: string) => `-${letter.toLowerCase()}`);
+}
+
+/**
+ * A label a tool wrote With Every Word Capitalized, in sentence case:
+ * "Reasoning Effort" → "Reasoning effort", "Always-Approve" → "Always-approve".
+ * Acronyms, proper names and words with digits keep their capitals. Never
+ * applied to a model's name, which is a proper name from its first letter to
+ * its last.
+ */
+export function sentenceCase(text: string): string {
+  let first = true;
+  let afterStop = false;
+  let previous = '';
+  return text
+    .trim()
+    .split(/(\s+)/)
+    .map((part) => {
+      if (part === '' || /^\s+$/.test(part)) return part;
+      const lead = first || afterStop;
+      const paired = PROPER_PAIRS.some(([head, tail]) => head === previous && tail === part);
+      first = false;
+      afterStop = /[.!?]$/.test(part);
+      previous = part;
+      if (lead) return capitalize(lowerAfterHyphens(part));
+      if (paired || keepsCapital(part)) return part;
+      const lowered = lowerAfterHyphens(part);
+      return lowered.charAt(0).toLowerCase() + lowered.slice(1);
+    })
+    .join('');
+}
+
+// ------------------------------------------------------------------- effort
+
+/**
+ * Effort levels. Every tool that has them uses these ids (their help lists
+ * `low`, `medium`, `high`, `xhigh`, `max`); the noun above them stays each
+ * tool's own (Effort, Reasoning effort, Variant). `xhigh` is written out as
+ * the level it is: the tools describe it as "extra high", above high and
+ * below the maximum.
+ */
+const EFFORTS: Readonly<Record<string, string>> = {
+  none: 'None',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  extrahigh: 'Extra high',
+  max: 'Max',
+  default: 'Default',
+};
+
+const fold = (text: string): string => text.toLowerCase().replace(/[\s_-]+/g, '');
+
+/** An effort level by its id, with the tool's own label as a second source. */
+export function effortLabel(id: string, label?: string | null): string {
+  const known = EFFORTS[fold(id)] ?? (label == null ? undefined : EFFORTS[fold(label)]);
+  if (known !== undefined) return known;
+  const given = label?.trim() ?? '';
+  return given !== '' && given !== id ? sentenceCase(asWords(given)) : asWords(id);
+}
+
+// -------------------------------------------------------------------- modes
+
+/**
+ * What each tool calls the values of its access controls, by provider, by
+ * control id, by value id. Checked against the installed tool: the source of
+ * each entry is in docs/words.md. A value missing here still reads as words.
+ */
+const TOOL_WORDS: Readonly<
+  Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>
+> = {
+  claude: {
+    permissionMode: {
+      // Older versions list this mode as `default`; the tool's own title for it is the same.
+      default: 'Manual',
+      manual: 'Manual',
+      acceptEdits: 'Accept edits',
+      plan: 'Plan',
+      auto: 'Auto',
+      dontAsk: "Don't ask",
+      bypassPermissions: 'Bypass permissions',
+    },
+  },
+  codex: {
+    approvalPolicy: {
+      untrusted: 'Untrusted',
+      'on-request': 'On request',
+      'on-failure': 'On failure',
+      never: 'Never',
+    },
+    sandbox: {
+      'read-only': 'Read only',
+      'workspace-write': 'Workspace write',
+      'danger-full-access': 'Full access',
+    },
+  },
+  grok: {
+    permissionMode: {
+      default: 'Default',
+      ask: 'Ask',
+      auto: 'Auto-review',
+      'always-approve': 'Always approve',
+    },
+  },
+  antigravity: {
+    permissionMode: {
+      'request-review': 'Request review',
+      'accept-edits': 'Accept edits',
+      auto: 'Auto',
+      plan: 'Plan',
+      'dangerously-skip-permissions': 'Dangerously skip permissions',
+    },
+  },
+};
+
+/** The tables above, for the words guard and the documentation. */
+export function toolWords(): typeof TOOL_WORDS {
+  return TOOL_WORDS;
+}
+
+/**
+ * The value of an access control (a permission mode, an approval policy, a
+ * sandbox) in the tool's own words. `label` is what the tool or its driver
+ * gave: used when the value has no entry and the label is not just the id.
+ */
+export function modeLabel(
+  providerId: string,
+  controlId: string,
+  valueId: string,
+  label?: string | null,
+): string {
+  const known = TOOL_WORDS[providerId]?.[controlId]?.[valueId];
+  if (known !== undefined) return known;
+  const given = label?.trim() ?? '';
+  return sentenceCase(asWords(given !== '' ? given : valueId));
+}
+
+// ------------------------------------------------------------------- models
+
+const DATE_STAMP = /^\d{6,8}$/;
+const SMALL_NUMBER = /^\d{1,2}$/;
+
+/**
+ * A model's name from its id, for the rare case a tool gives no display
+ * name: the date stamp goes, version parts join with a dot, words take a
+ * capital. `claude-haiku-4-5-20251001` → "Claude Haiku 4.5",
+ * `gpt-5.3-codex` → "GPT-5.3-Codex" (its maker joins with hyphens).
+ */
+export function modelNameFromId(id: string): string {
+  const bracket = /\[[^\]]*\]$/.exec(id)?.[0] ?? '';
+  const bare = id.slice(0, id.length - bracket.length);
+  const tail = bare.slice(bare.lastIndexOf('/') + 1);
+  const parts: string[] = [];
+  for (const token of tail.split(/[-_]+/)) {
+    if (token === '' || DATE_STAMP.test(token)) continue;
+    const previous = parts[parts.length - 1];
+    if (SMALL_NUMBER.test(token) && previous !== undefined && /^\d{1,2}$/.test(previous)) {
+      parts[parts.length - 1] = `${previous}.${token}`;
+      continue;
+    }
+    const lower = token.toLowerCase();
+    parts.push(
+      ACRONYMS[lower] ?? (/^[a-z]/.test(token) && !/^o\d/.test(token) ? capitalize(token) : token),
+    );
+  }
+  const name = parts.join(parts[0] === 'GPT' ? '-' : ' ');
+  return bracket === '' ? name : `${name} ${bracket}`;
+}
+
+/**
+ * A model as a person reads it: the tool's display name, untouched, when it
+ * gave one; a name made from the id only when all it gave was the id.
+ */
+export function modelLabel(id: string, label?: string | null): string {
+  const given = label?.trim() ?? '';
+  if (given !== '' && given !== id && !isIdentifier(given)) return given;
+  return modelNameFromId(id !== '' ? id : given);
+}
+
+// ----------------------------------------------------------------- controls
+
+function optionLabel(providerId: string, control: SessionControl, option: ControlOption): string {
+  if (control.role === 'model') return modelLabel(option.id, option.label);
+  if (control.role === 'effort') return effortLabel(option.id, option.label);
+  if (control.role === 'access') {
+    return modeLabel(providerId, control.id, option.id, option.label);
+  }
+  // Any other control may hold proper names (an agent, a profile): only an id becomes words.
+  return asWords(option.label.trim() !== '' ? option.label : option.id);
+}
+
+/**
+ * A tool's controls, ready to draw: the noun in sentence case, every value in
+ * the tool's words written properly. Ids, values, hints and risks are left
+ * exactly as they were, and controls that are already presentable come back
+ * unchanged, so the function can be applied at every boundary.
+ */
+export function presentControls(
+  providerId: string,
+  controls: readonly SessionControl[],
+): SessionControl[] {
+  return controls.map((control) => ({
+    ...control,
+    label: sentenceCase(asWords(control.label)),
+    options: control.options.map((option) => ({
+      ...option,
+      label: optionLabel(providerId, control, option),
+    })),
+  }));
+}
+
+// ------------------------------------------------------------- plan windows
+
+/** How long a plan window lasts, and what it is for, read from its id or the tool's label. */
+export interface PlanWindowName {
+  readonly span:
+    | { readonly unit: 'minute' | 'hour' | 'day'; readonly count: number }
+    | { readonly unit: 'daily' | 'weekly' | 'monthly' | 'annual' }
+    | null;
+  /** What the window is limited to (a model family), in words; `null` for the whole plan. */
+  readonly scope: string | null;
+  /** When nothing about its length could be read: the whole name, in words. */
+  readonly plain: string;
+}
+
+const NUMBER_WORDS: Readonly<Record<string, number>> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  twelve: 12,
+  fourteen: 14,
+  fifteen: 15,
+  thirty: 30,
+};
+
+type Span = NonNullable<PlanWindowName['span']>;
+
+function spanOf(count: number, unit: string): Span | null {
+  const base = unit.replace(/s$/, '');
+  if (base === 'm' || base === 'min' || base === 'minute') return { unit: 'minute', count };
+  if (base === 'h' || base === 'hr' || base === 'hour') {
+    return count === 24 ? { unit: 'daily' } : { unit: 'hour', count };
+  }
+  if (base === 'd' || base === 'day') {
+    if (count === 1) return { unit: 'daily' };
+    if (count === 7) return { unit: 'weekly' };
+    if (count >= 28 && count <= 31) return { unit: 'monthly' };
+    return { unit: 'day', count };
+  }
+  if (base === 'w' || base === 'wk' || base === 'week') {
+    return count === 1 ? { unit: 'weekly' } : { unit: 'day', count: count * 7 };
+  }
+  if (base === 'month') return count === 1 ? { unit: 'monthly' } : null;
+  return null;
+}
+
+const NAMED_SPANS: Readonly<Record<string, Span>> = {
+  hourly: { unit: 'hour', count: 1 },
+  daily: { unit: 'daily' },
+  weekly: { unit: 'weekly' },
+  monthly: { unit: 'monthly' },
+  annual: { unit: 'annual' },
+  yearly: { unit: 'annual' },
+};
+
+function countOf(word: string): number | null {
+  if (/^\d+$/.test(word)) return Number(word);
+  return NUMBER_WORDS[word] ?? null;
+}
+
+/**
+ * Reads a plan window's name. Tools send an id (`five_hour`,
+ * `seven_day_opus`), a short label (`5h`, `Weekly`) or a label with what the
+ * window is for in front (`<model> 5h`). The length becomes a span; whatever
+ * else is there says what the window is limited to.
+ */
+export function planWindowName(window: {
+  readonly id: string;
+  readonly label: string;
+}): PlanWindowName {
+  const source = window.label.trim() !== '' ? window.label.trim() : window.id.trim();
+  const words = isIdentifier(source) ? splitIdentifier(source) : source.split(/\s+/);
+  let span: Span | null = null;
+  const rest: string[] = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? '';
+    const lower = word.toLowerCase();
+    if (span === null) {
+      const named = NAMED_SPANS[lower];
+      if (named !== undefined) {
+        span = named;
+        continue;
+      }
+      // "5h", "30m", "7d", "5-hour".
+      const joined = /^(\d+)-?([a-z]+)$/.exec(lower);
+      const fromJoined = joined ? spanOf(Number(joined[1]), joined[2] ?? '') : null;
+      if (fromJoined !== null) {
+        span = fromJoined;
+        continue;
+      }
+      // "five hour", "7 day".
+      const count = countOf(lower);
+      const next = words[index + 1]?.toLowerCase();
+      const fromPair = count !== null && next !== undefined ? spanOf(count, next) : null;
+      if (fromPair !== null) {
+        span = fromPair;
+        index += 1;
+        continue;
+      }
+    }
+    // "limit" and "window" say nothing the row does not already say.
+    if (lower !== 'limit' && lower !== 'window') rest.push(word);
+  }
+  const scope = rest.length === 0 ? null : asWords(rest.join(isIdentifier(source) ? '_' : ' '));
+  return { span, scope: span === null ? null : scope, plain: asWords(source) };
+}
+
+/**
+ * A line that something else follows on the same row ("… · Resets 4:10 pm"): one sentence loses
+ * its final period, two or more keep theirs. The text is a tool's own message, so nothing else
+ * in it changes.
+ */
+export function withoutFinalPeriod(text: string): string {
+  const line = text.trimEnd();
+  if (!line.endsWith('.') || line.endsWith('..')) return line;
+  const body = line.slice(0, -1);
+  const sentences = body.split(' ').filter((word) => {
+    const last = word.at(-1);
+    return last === '.' || last === '?' || last === '!';
+  });
+  return sentences.length > 0 ? line : body;
+}
+
+/** `server.action`, the way a tool server's action is named when it is not `mcp__server__action`. */
+const SERVER_ACTION = /^([A-Za-z][A-Za-z0-9_-]*)[.]([A-Za-z][A-Za-z0-9_-]*)$/;
+
+/** The server and the action of a tool server's action name, or null for any other name. */
+function serverAction(name: string): readonly [string, string] | null {
+  const parts = name.split('__');
+  if (parts.length >= 3 && parts[0] === 'mcp') return [parts[1] ?? '', parts.slice(2).join('_')];
+  const dotted = SERVER_ACTION.exec(name);
+  return dotted === null ? null : [dotted[1] ?? '', dotted[2] ?? ''];
+}
+
+/**
+ * Whether what a step row would draw after its name only repeats the action the name already
+ * says (`files.read_text` with the target "read_text"): such a target is not drawn.
+ */
+export function repeatsAction(name: string, target: string): boolean {
+  const key = (text: string): string =>
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const said = key(target);
+  if (said === '') return false;
+  const trimmed = name.trim();
+  return said === key(trimmed) || said === key(serverAction(trimmed)?.[1] ?? trimmed);
+}
+
+/**
+ * The name of an action as a step row draws it. A tool's own names stay as it writes them
+ * ("Read", "WebFetch"); an id becomes words (`browser_open` → "Browser open"), and an action of a
+ * tool server names the server first (`mcp__files__read_text` and `files.read_text` → "Files: read text").
+ */
+export function actionName(name: string): string {
+  const trimmed = name.trim();
+  const pair = serverAction(trimmed);
+  if (pair !== null) {
+    const server = humanize(pair[0]);
+    const action = humanize(pair[1]);
+    if (server !== '' && action !== '') {
+      return `${server}: ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+    }
+  }
+  return asWords(trimmed);
+}
+
+// ------------------------------------------------------------------- glyphs
+
+/**
+ * What a value of an access control does to asking. A menu row is a glyph and
+ * one short label: the label stays the tool's own word, and the glyph says
+ * which of these the value is. A value that is none of them has no glyph.
+ *
+ * `asks` before it acts · `edits` files without asking · `plans` and changes
+ * nothing · `decides` by itself when to ask · `never` asks.
+ */
+export type AskingKind = 'asks' | 'edits' | 'plans' | 'decides' | 'never';
+
+/**
+ * By provider, by control id, by value id: read from what each tool says the
+ * value does (its `--help` and its interface text, docs/words.md). Left out on
+ * purpose: Claude Code's `dontAsk` (it refuses what was not allowed beforehand:
+ * it neither asks nor acts), Codex's `on-failure` (it asks only after a
+ * sandboxed command fails) and the sandbox values that keep a limit (a sandbox
+ * says what can be reached, not when the tool asks).
+ */
+const ASKING: Readonly<
+  Record<string, Readonly<Record<string, Readonly<Record<string, AskingKind>>>>>
+> = {
+  claude: {
+    permissionMode: {
+      default: 'asks',
+      manual: 'asks',
+      acceptEdits: 'edits',
+      plan: 'plans',
+      auto: 'decides',
+      bypassPermissions: 'never',
+    },
+  },
+  codex: {
+    approvalPolicy: {
+      untrusted: 'asks',
+      'on-request': 'decides',
+      never: 'never',
+    },
+  },
+  grok: {
+    permissionMode: {
+      default: 'asks',
+      ask: 'asks',
+      auto: 'decides',
+      'always-approve': 'never',
+    },
+  },
+  antigravity: {
+    permissionMode: {
+      'request-review': 'asks',
+      'accept-edits': 'edits',
+      auto: 'decides',
+      plan: 'plans',
+      'dangerously-skip-permissions': 'never',
+    },
+  },
+  opencode: {
+    permissionMode: {
+      ask: 'asks',
+    },
+  },
+  demo: {
+    access: {
+      ask: 'asks',
+      edits: 'edits',
+      'never-ask': 'never',
+    },
+  },
+};
+
+/**
+ * What a value of an access control does to asking, or `null` when it is none
+ * of the five. A value the tool marks `unrestricted` never asks, whatever the
+ * tool calls it: that is what the mark means, and it wins over the table.
+ */
+export function askingOf(
+  providerId: string,
+  controlId: string,
+  valueId: string,
+  risk?: ControlOption['risk'],
+): AskingKind | null {
+  if (risk === 'unrestricted') return 'never';
+  const known = ASKING[providerId]?.[controlId]?.[valueId] ?? null;
+  // A value the tool does not mark as the one without limits is never drawn as it.
+  return known === 'never' && risk !== undefined ? null : known;
+}
+
+/** The glyphs a value can take: names of the app's one icon set. */
+export type ValueGlyph = 'hand' | 'pencil' | 'list-checks' | 'sparkles' | 'zap';
+
+const ASKING_GLYPH: Readonly<Record<AskingKind, ValueGlyph>> = {
+  asks: 'hand',
+  edits: 'pencil',
+  plans: 'list-checks',
+  decides: 'sparkles',
+  never: 'zap',
+};
+
+/**
+ * The glyph of each value of a control, by value id; a value that has none is
+ * not in the map. Only an access control has any: what each value does to
+ * asking. An effort level does nothing to asking, and a model is told apart by
+ * its name: their rows are words alone.
+ */
+export function valueGlyphs(
+  providerId: string,
+  control: SessionControl,
+): ReadonlyMap<string, ValueGlyph> {
+  const glyphs = new Map<string, ValueGlyph>();
+  if (control.role !== 'access') return glyphs;
+  for (const option of control.options) {
+    const kind = askingOf(providerId, control.id, option.id, option.risk);
+    if (kind !== null) glyphs.set(option.id, ASKING_GLYPH[kind]);
+  }
+  return glyphs;
+}
+
+// ------------------------------------------------------------------ requests
+
+/**
+ * The app's verbs for the choices of a request, each with its past tense, in
+ * both languages; a longer verb stands before the one it starts with.
+ */
+const CHOICE_VERBS: readonly (readonly [verb: string, past: string])[] = [
+  ['Always allow', 'Always allowed'],
+  ['Always block', 'Always blocked'],
+  ['Allow and switch to', 'Allowed and switched to'],
+  ['Allow', 'Allowed'],
+  ['Deny and stop', 'Denied and stopped'],
+  ['Deny', 'Denied'],
+  ['Cancel', 'Cancelled'],
+  ['Start', 'Started'],
+  ['Keep planning', 'Kept planning'],
+  ['Permitir siempre', 'Permitido siempre'],
+  ['Bloquear siempre', 'Bloqueado siempre'],
+  ['Permitir y cambiar a', 'Permitido y cambiado a'],
+  ['Permitir', 'Permitido'],
+  ['Denegar y detener', 'Denegado y detenido'],
+  ['Denegar', 'Denegado'],
+  ['Cancelar', 'Cancelado'],
+  ['Empezar', 'Empezado'],
+  ['Seguir planificando', 'Se siguió planificando'],
+];
+
+/**
+ * A choice once it was taken: its verb in the past tense, the rest as it was
+ * written ("Allow for this session" → "Allowed for this session"), in the
+ * language the choice was written in. `null` for a label that does not start
+ * with one of the app's verbs: a tool's own sentence, which is never reworded.
+ */
+export function settledChoice(label: string): string | null {
+  const text = label.trim();
+  for (const [verb, past] of CHOICE_VERBS) {
+    if (text === verb) return past;
+    if (text.startsWith(`${verb} `)) return `${past}${text.slice(verb.length)}`;
+  }
+  return null;
+}

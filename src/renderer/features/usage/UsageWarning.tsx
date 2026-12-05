@@ -8,7 +8,7 @@ import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Icon } from '../../ui';
 import { clockText, percentText } from '../settings/data/usage-model';
-import { warningWindow, windowName } from './model';
+import { limitName, warningWindow } from './model';
 import { useUsage } from './store';
 import { usageStrings } from './strings';
 
@@ -30,7 +30,7 @@ function useWarning(providerId: string | null): Warning | null {
   );
   if (window === null) return null;
   const now = Date.now();
-  const name = windowName(window);
+  const name = limitName(window, s);
   const percent = percentText(window.usedPercent);
   const text =
     window.resetsAt !== null && window.resetsAt > now

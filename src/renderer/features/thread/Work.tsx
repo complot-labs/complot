@@ -5,6 +5,7 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, type ReactNode } from 'react';
 import type { ToolCall, ToolCategory } from '../../../shared/sessions';
+import { actionName, repeatsAction } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
@@ -106,15 +107,12 @@ function describe(
         };
       }
       const path = tool.detail?.type === 'edit' || tool.detail?.type === 'read';
+      // A title that only repeats the action is not said a second time.
+      const title = repeatsAction(tool.name, tool.title) ? '' : tool.title;
       return {
         icon: GLYPH[tool.category],
-        name: tool.name,
-        target:
-          tool.title === '' ? null : path ? (
-            <MiddleTruncate text={tool.title} keep={18} />
-          ) : (
-            tool.title
-          ),
+        name: actionName(tool.name),
+        target: title === '' ? null : path ? <MiddleTruncate text={title} keep={18} /> : title,
         mono: tool.category === 'command' || tool.detail?.type === 'search',
         ...toolResult(tool, s, stopped),
       };
@@ -329,7 +327,7 @@ export interface WorkGroupProps {
 
 /**
  * The actions between two pieces of the answer. While the turn runs they are
- * listed; afterwards they fold into "6 steps · 1m 12s", which opens on a press.
+ * listed; afterwards they fold into "6 steps · 1 min 12 s", which opens on a press.
  */
 export const WorkGroup = memo(function WorkGroup({
   nodes,

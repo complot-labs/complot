@@ -17,6 +17,7 @@
     min-height: var(--h-control-xs);
     color: var(--text-2);
     font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
     line-height: var(--type-meta-line);
   }
 }

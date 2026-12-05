@@ -46,7 +46,7 @@ function tools(): ProviderStatus[] {
     list.push({
       ...third,
       state: 'signedOut',
-      reason: 'Sign in from a terminal with the tool’s own login command.',
+      reason: 'Sign in from a terminal with the tool’s own login command',
       account: null,
       version: '1.4.2',
     });
@@ -55,7 +55,7 @@ function tools(): ProviderStatus[] {
     list.push({
       ...fourth,
       state: 'error',
-      reason: 'The tool answered with an error: exit code 2.',
+      reason: 'The tool answered with an error: exit code 2',
       account: null,
       version: '0.9.1',
     });
@@ -64,7 +64,7 @@ function tools(): ProviderStatus[] {
     list.push({
       ...fifth,
       state: 'notInstalled',
-      reason: 'Not found in PATH or in the usual folders.',
+      reason: 'Not found in PATH or in the usual folders',
       account: null,
       version: null,
       path: null,
@@ -114,7 +114,7 @@ function usage(list: readonly ProviderStatus[], now: number): ProviderLimits[] {
       account: null,
       state: 'unknown',
       updatedAt: now - 2 * MINUTE,
-      unavailable: 'This tool reports usage only after its first turn.',
+      unavailable: 'This tool reports usage only after its first turn',
       windows: [],
     });
   }

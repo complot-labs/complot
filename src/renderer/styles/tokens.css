@@ -61,16 +61,16 @@
   --type-micro-line: 0.875rem; /* 14 */
   --type-meta: 0.75rem; /* 12 */
   --type-meta-line: 1rem; /* 16 */
-  --type-ui: 0.8125rem; /* 13 */
-  --type-ui-line: 1.125rem; /* 18 */
+  --type-ui: 0.875rem; /* 14: names, values, explanations */
+  --type-ui-line: 1.25rem; /* 20 */
   --type-prose: 0.875rem; /* 14 */
   --type-prose-line: 1.375rem; /* 22 */
   --type-code: 0.78125rem; /* 12.5 */
   --type-code-line: 1.1875rem; /* 19 */
   --type-term: 0.8125rem; /* 13 */
   --type-term-line: 1.125rem; /* 18 */
-  --type-title: 1rem; /* 16 */
-  --type-title-line: 1.375rem; /* 22 */
+  --type-title: 1.125rem; /* 18 */
+  --type-title-line: 1.5rem; /* 24 */
   --type-title-track: -0.01em;
   --type-hero: 1.375rem; /* 22 */
   --type-hero-line: 1.75rem; /* 28 */
@@ -159,7 +159,7 @@
   --dialog-w: min(960px, 100vw - 48px);
   --dialog-h: min(680px, 100vh - 48px);
   --dialog-sm-w: min(400px, 100vw - 48px);
-  --settings-nav-w: 224px;
+  --settings-nav-w: 248px;
   --settings-rail-w: 56px;
   --settings-column-w: 640px;
   --settings-row-h: var(--h-settings-row);
@@ -293,10 +293,15 @@
   --mix-fill-2: 7%;
   --mix-fill-3: 11%;
   --mix-line: 8%;
-  --mix-text-3: 42%;
-  --mix-link: 0%;
+  /* Ink levels: the share of ink at contrast step 0, and the floor no step goes under (7:1 and 4.5:1 on every surface). */
+  --mix-text-2: 78%;
+  --mix-text-2-min: 75%;
+  --mix-text-3: 60%;
+  --mix-text-3-min: 58%;
+  --mix-text-4: 40%;
+  --mix-link: 8%;
   --ok: #46b96e;
-  --bad: #ee625c;
+  --bad: #ee6d67;
   --warn: #e3a33e;
   --busy: #62a8f2;
   --cb-add: #5aa9f5;
@@ -322,6 +327,7 @@
   --dock-fade: 62%;
   --knob: var(--text-2);
   --on-bad: #000000;
+  --on-warn: #000000;
 }
 
 :root[data-theme="light"] {
@@ -335,12 +341,16 @@
   --mix-fill-2: 6%;
   --mix-fill-3: 9%;
   --mix-line: 9%;
-  --mix-text-3: 48%;
-  --mix-link: 35%;
-  --ok: #1a7f43;
-  --bad: #cb2f2a;
-  --warn: #a8650a;
-  --busy: #1f6fd1;
+  --mix-text-2: 78%;
+  --mix-text-2-min: 76%;
+  --mix-text-3: 65%;
+  --mix-text-3-min: 64%;
+  --mix-text-4: 48%;
+  --mix-link: 48%;
+  --ok: #19713d;
+  --bad: #b72c27;
+  --warn: #8e560b;
+  --busy: #1d62b6;
   --cb-add: #1f6fd1;
   --cb-del: #b85c00;
   --agent-ink: 5%;
@@ -362,6 +372,7 @@
   --dock-fade: 70%;
   --knob: #ffffff;
   --on-bad: #ffffff;
+  --on-warn: #ffffff;
 }
 
 /* ── Everything else is a mix of ink over a base ──────────────────────── */
@@ -385,14 +396,24 @@
   );
   --line-strong: color-mix(in srgb, var(--seed-ink) 14%, transparent);
 
+  /*
+   * Ink. Two levels do the work: --text names things, --text-2 explains them and reads at 7:1 or
+   * better on every surface. --text-3 is for true metadata only (a time, a count, a shortcut) and
+   * reads at 4.5:1 or better. --text-4 is what cannot be used right now. The contrast knob scales
+   * the two middle levels and never takes them under their floor (token-contrast.test.ts).
+   */
   --text: var(--seed-ink);
-  --text-2: color-mix(in srgb, var(--seed-ink) calc(66% * var(--contrast-k)), var(--seed-surface));
-  --text-3: color-mix(
+  --text-2: color-mix(
     in srgb,
-    var(--seed-ink) calc(var(--mix-text-3) * var(--contrast-k)),
+    var(--seed-ink) clamp(var(--mix-text-2-min), calc(var(--mix-text-2) * var(--contrast-k)), 100%),
     var(--seed-surface)
   );
-  --text-4: color-mix(in srgb, var(--seed-ink) 26%, var(--seed-surface));
+  --text-3: color-mix(
+    in srgb,
+    var(--seed-ink) clamp(var(--mix-text-3-min), calc(var(--mix-text-3) * var(--contrast-k)), 100%),
+    var(--seed-surface)
+  );
+  --text-4: color-mix(in srgb, var(--seed-ink) var(--mix-text-4), var(--seed-surface));
 
   --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
   --bad-soft: color-mix(in srgb, var(--bad) 14%, transparent);

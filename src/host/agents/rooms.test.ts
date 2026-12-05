@@ -180,7 +180,7 @@ describe('rooms', () => {
       kind: 'notice',
       code: 'paused',
       agentId: scout.id,
-      text: 'Scout is paused.',
+      text: 'Scout is paused',
     });
 
     await core.postToRoom(room.id, 'approve', [writer.id], null);

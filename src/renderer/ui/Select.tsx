@@ -59,6 +59,8 @@ export function Select<T extends string>({
     'aria-label': label === undefined ? undefined : `${label}: ${text}`,
     'aria-labelledby': labelledBy,
   };
+  // Among rows with a glyph, a row with none keeps its place empty: the words share one edge.
+  const glyphs = options.some((option) => option.icon !== undefined);
   const trigger =
     look === 'chevron' ? (
       <ChevronControl
@@ -100,7 +102,12 @@ export function Select<T extends string>({
             key={option.value}
             value={option.value}
             disabled={option.disabled}
-            leading={option.leading}
+            leading={
+              option.leading ??
+              (glyphs && option.icon === undefined ? (
+                <span className="ui-menu-no-glyph" aria-hidden="true" />
+              ) : undefined)
+            }
             {...(option.icon === undefined ? {} : { icon: option.icon })}
           >
             {option.label}

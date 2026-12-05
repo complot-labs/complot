@@ -17,7 +17,7 @@
     height: var(--h-row);
     padding-inline: var(--space-8);
     border-radius: var(--r-md);
-    color: var(--text-2);
+    color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     text-align: start;
@@ -87,7 +87,7 @@
     place-items: center;
     width: var(--icon);
     height: var(--icon);
-    color: var(--text-3);
+    color: var(--text-2);
     [aria-selected="true"] > &,
     [aria-current] > &,
     [data-selected] > .ui-row-hit > & {
@@ -120,8 +120,9 @@
     min-width: 0;
     height: var(--h-control-xs);
     padding-inline: var(--space-8);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
     line-height: var(--type-meta-line);
     user-select: none;
     & > span:first-child {
@@ -159,7 +160,7 @@
     gap: var(--space-6);
     min-width: 0;
     padding: var(--space-24);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     text-align: center;
@@ -195,8 +196,9 @@
   }
   .ui-settings-label {
     padding-inline: var(--space-2);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
     line-height: var(--type-meta-line);
   }
   .ui-settings-card {
@@ -244,12 +246,13 @@
     min-height: var(--h-control-xs);
     color: var(--text);
     font-size: var(--type-ui);
+    font-weight: var(--weight-semibold);
     line-height: var(--type-ui-line);
   }
   .ui-settings-helper {
-    color: var(--text-3);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
     text-wrap: pretty;
   }
   .ui-settings-control {
@@ -268,7 +271,7 @@
     gap: var(--space-8);
   }
   .ui-settings-detail {
-    color: var(--text-3);
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
   /* Stacked: the control sits under the label, across the card. */
@@ -319,7 +322,7 @@
     height: var(--h-control-sm);
     padding-inline: var(--space-12);
     border-radius: var(--r-full);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     white-space: nowrap;
@@ -362,7 +365,7 @@
     width: 100%;
     min-width: 0;
     min-height: var(--h-control-xs);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     text-align: start;
@@ -663,7 +666,7 @@
     align-items: center;
     gap: var(--space-6);
     min-width: 0;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     white-space: nowrap;
@@ -674,11 +677,11 @@
       text-overflow: ellipsis;
     }
     & > span:last-child {
-      color: var(--text-2);
+      color: var(--text);
     }
     & > i {
       flex: none;
-      color: var(--text-4);
+      color: var(--text-3);
       font-style: normal;
     }
   }

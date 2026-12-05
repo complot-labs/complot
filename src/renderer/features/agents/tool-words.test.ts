@@ -197,7 +197,7 @@ describe('words that reach the roster and the bubbles', () => {
     expect(faceLine(agent, status({ state: 'failed', error: 'The tool quit' }), s, 'en')).toBe(
       'The tool quit',
     );
-    expect(faceLine(agent, status({ state: 'failed' }), s, 'en')).toBe('Stopped on an error');
+    expect(faceLine(agent, status({ state: 'failed' }), s, 'en')).toBe('Failed');
     expect(faceLine(agent, status({ state: 'doneUnread' }), s, 'en')).toBe(
       'Finished · new messages',
     );

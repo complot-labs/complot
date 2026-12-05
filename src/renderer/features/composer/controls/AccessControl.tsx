@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { SessionControl } from '../../../../shared/sessions';
+import { valueGlyphs } from '../../../../shared/wording';
 import { useStrings } from '../../../lib/i18n';
 import { Menu } from '../../../ui/Menu';
 import { composerStrings } from '../strings';
@@ -15,7 +16,8 @@ export interface AccessControlProps {
 }
 
 /**
- * One access control of the tool: its current value in the tool's own words,
+ * One access control of the tool: its current value in the tool's own words
+ * and with that value's glyph (the control's own when the value has none),
  * in the warning color when the value widens what may happen and in the
  * failure color when it removes the limits. Two controls stay two controls.
  */
@@ -40,14 +42,21 @@ export function AccessControl({ control, index, level, scope }: AccessControlPro
           tipOff={open}
           aria-label={s.valueOf(control.label, value)}
           data-control={control.id}
-          icon={accessGlyph(control, index)}
+          icon={
+            valueGlyphs(scope.provider.id, control).get(control.value) ??
+            accessGlyph(control, index)
+          }
           {...(controlTone(control) === undefined ? {} : { tone: controlTone(control) })}
           {...(glyph ? { chevron: false } : { label: value })}
         />
       }
     >
       {note !== null && <div className="ui-menu-label">{noun}</div>}
-      <OptionRows control={control} onPick={(id) => pick(control, id)} />
+      <OptionRows
+        control={control}
+        providerId={scope.provider.id}
+        onPick={(id) => pick(control, id)}
+      />
     </Menu>
   );
 }

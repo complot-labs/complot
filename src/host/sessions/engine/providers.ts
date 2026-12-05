@@ -5,6 +5,7 @@ import type {
   ProviderStatus,
   SessionControl,
 } from '../../../shared/sessions';
+import { presentControls } from '../../../shared/wording';
 import type { DriverContext, DriverFactory, ProviderDriver } from '../driver';
 import type { SessionStrings } from '../strings';
 
@@ -180,7 +181,8 @@ export class ProviderRegistry {
   ): Promise<readonly SessionControl[]> {
     const driver = this.driver(id);
     if (driver === undefined) return [];
-    return driver.controls(values);
+    // Every list a tool gives leaves the host written for reading: no raw id as a label.
+    return presentControls(id, await driver.controls(values));
   }
 
   /** Disposes every driver (each stops what it started). Idempotent; nothing is probed after. */
