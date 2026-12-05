@@ -509,6 +509,30 @@ export function withoutFinalPeriod(text: string): string {
 /** `server.action`, the way a tool server's action is named when it is not `mcp__server__action`. */
 const SERVER_ACTION = /^([A-Za-z][A-Za-z0-9_-]*)[.]([A-Za-z][A-Za-z0-9_-]*)$/;
 
+/** The server and the action of a tool server's action name, or null for any other name. */
+function serverAction(name: string): readonly [string, string] | null {
+  const parts = name.split('__');
+  if (parts.length >= 3 && parts[0] === 'mcp') return [parts[1] ?? '', parts.slice(2).join('_')];
+  const dotted = SERVER_ACTION.exec(name);
+  return dotted === null ? null : [dotted[1] ?? '', dotted[2] ?? ''];
+}
+
+/**
+ * Whether what a step row would draw after its name only repeats the action the name already
+ * says (`files.read_text` with the target "read_text"): such a target is not drawn.
+ */
+export function repeatsAction(name: string, target: string): boolean {
+  const key = (text: string): string =>
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const said = key(target);
+  if (said === '') return false;
+  const trimmed = name.trim();
+  return said === key(trimmed) || said === key(serverAction(trimmed)?.[1] ?? trimmed);
+}
+
 /**
  * The name of an action as a step row draws it. A tool's own names stay as it writes them
  * ("Read", "WebFetch"); an id becomes words (`browser_open` → "Browser open"), and an action of a
@@ -516,14 +540,7 @@ const SERVER_ACTION = /^([A-Za-z][A-Za-z0-9_-]*)[.]([A-Za-z][A-Za-z0-9_-]*)$/;
  */
 export function actionName(name: string): string {
   const trimmed = name.trim();
-  const parts = trimmed.split('__');
-  const dotted = SERVER_ACTION.exec(trimmed);
-  const pair =
-    parts.length >= 3 && parts[0] === 'mcp'
-      ? ([parts[1] ?? '', parts.slice(2).join('_')] as const)
-      : dotted !== null
-        ? ([dotted[1] ?? '', dotted[2] ?? ''] as const)
-        : null;
+  const pair = serverAction(trimmed);
   if (pair !== null) {
     const server = humanize(pair[0]);
     const action = humanize(pair[1]);

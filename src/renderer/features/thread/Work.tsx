@@ -5,7 +5,7 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, type ReactNode } from 'react';
 import type { PlanStep, ToolCall, ToolCategory } from '../../../shared/sessions';
-import { actionName } from '../../../shared/wording';
+import { actionName, repeatsAction } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
@@ -96,15 +96,12 @@ function describe(item: WorkItem, s: Strings, active: boolean, stopped: boolean)
     case 'tool': {
       const { tool } = item;
       const path = tool.detail?.type === 'edit' || tool.detail?.type === 'read';
+      // A title that only repeats the action is not said a second time.
+      const title = repeatsAction(tool.name, tool.title) ? '' : tool.title;
       return {
         icon: GLYPH[tool.category],
         name: actionName(tool.name),
-        target:
-          tool.title === '' ? null : path ? (
-            <MiddleTruncate text={tool.title} keep={18} />
-          ) : (
-            tool.title
-          ),
+        target: title === '' ? null : path ? <MiddleTruncate text={title} keep={18} /> : title,
         mono: tool.category === 'command' || tool.detail?.type === 'search',
         ...toolResult(tool, s, stopped),
       };

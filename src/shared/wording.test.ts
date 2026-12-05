@@ -11,6 +11,7 @@ import {
   modelNameFromId,
   planWindowName,
   presentControls,
+  repeatsAction,
   sentenceCase,
   toolWords,
   withoutFinalPeriod,
@@ -333,5 +334,15 @@ describe('the name of an action in a step row', () => {
     expect(actionName('mcp__files__read_text')).toBe('Files: read text');
     expect(actionName('mcp__dev-browser__open')).toBe('Dev browser: open');
     expect(actionName('dev-browser.ask_person')).toBe('Dev browser: ask person');
+  });
+
+  it('knows a target that only repeats the action', () => {
+    expect(repeatsAction('dev-browser.ask_person', 'ask_person')).toBe(true);
+    expect(repeatsAction('mcp__files__read_text', 'Read text')).toBe(true);
+    expect(repeatsAction('browser_open', 'browser_open')).toBe(true);
+    expect(repeatsAction('Read', 'src/greet.ts')).toBe(false);
+    expect(repeatsAction('Bash', 'npm test')).toBe(false);
+    expect(repeatsAction('dev-browser.navigate', 'http://localhost:5173/')).toBe(false);
+    expect(repeatsAction('Read', '')).toBe(false);
   });
 });

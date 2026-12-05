@@ -27,8 +27,8 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
 9. **One word per concept.** Allow / Deny for a request; Stop / Stopped for a turn the person
    ended, Failed for one that broke; Check again for looking at the tools again; Delete for what
    cannot come back, Remove for taking something off a list.
-10. **Nothing is said twice.** A row is not named like its card or its page, and a reason that
-    only repeats the status is not drawn.
+10. **Nothing is said twice.** A row is not named like its card or its page; a reason that only
+    repeats the status, or a target that only repeats the action, is not drawn.
 
 A table of visible text is a `defineStrings({ en, es })` in a file named `strings.ts`; the guard
 walks every one of them and every row of the settings schema, and fails on a lowercase start, a
