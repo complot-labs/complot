@@ -456,26 +456,36 @@
       text-wrap: pretty;
     }
   }
-  .settings-licenses {
+  /* Third-party notices (features/about): one line per package, its texts one click away. */
+  .settings-notices {
     display: flex;
     flex-direction: column;
-    padding: var(--space-4) var(--space-8) var(--space-4) var(--space-20);
+    padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-notice-texts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    padding: var(--space-4) var(--space-8) var(--space-12) var(--space-20);
+    & h4 {
+      color: var(--text);
+      font-size: var(--type-meta);
+      line-height: var(--type-meta-line);
+    }
+    & pre {
+      color: var(--text-2);
+      font-size: var(--type-code);
+      line-height: var(--type-code-line);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+  .settings-notice-none {
+    padding: var(--space-4) var(--space-8) var(--space-12) var(--space-20);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    & > li {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 6rem 9rem;
-      gap: var(--space-12);
-      padding-block: var(--space-2);
-      font-variant-numeric: tabular-nums;
-    }
-    & > li > :first-child {
-      overflow: hidden;
-      color: var(--text-2);
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
   }
 
   /* ── Project scripts ──────────────────────────────────────────────────── */
