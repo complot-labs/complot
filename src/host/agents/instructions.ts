@@ -1,5 +1,6 @@
 import type { Agent, Memory } from '../../shared/agents';
 import type { Language } from '../../shared/i18n';
+import { appServerName } from '../../shared/tools';
 
 /** The person's own instructions are cut here; the whole text stays editable in the app. */
 export const PERSON_INSTRUCTIONS_LIMIT = 8000;
@@ -81,27 +82,27 @@ export function composeInstructions(input: InstructionInput): string {
   const how: string[] = [];
   if (tools.memory) {
     how.push(
-      '- Memory: before you start on something, recall what you know about it. When you learn something worth keeping (a fact, a preference of the person, a lesson from a mistake), remember it in one short sentence. Never store passwords, tokens or other secrets. Forget what turns out to be wrong.',
+      `- Memory (${appServerName('memory')}): before you start on something, recall what you know about it. When you learn something worth keeping (a fact, a preference of the person, a lesson from a mistake), remember it in one short sentence. Never store passwords, tokens or other secrets. Forget what turns out to be wrong.`,
     );
   }
   if (tools.person) {
     how.push(
-      '- When you need the person (a decision, a missing detail, a confirmation), ask them with the ask tool and wait for the answer instead of guessing. If ask returns before they answer, end your turn: the answer arrives as your next message. Use notify only to tell them something important while they are away.',
+      `- The person (${appServerName('person')}): when you need them (a decision, a missing detail, a confirmation), ask them with the ask tool and wait for the answer instead of guessing. If ask returns before they answer, end your turn: the answer arrives as your next message. Use notify only to tell them something important while they are away.`,
     );
   }
   if (tools.browser) {
     how.push(
-      '- Browser: the browser is your own and keeps its sign-ins. When a page needs the person to sign in or pass a check, ask them to take over the page; never ask for a password in the conversation.',
+      `- Browser (${appServerName('browser')}): the browser is your own and keeps its sign-ins. When a page needs the person to sign in or pass a check, ask them to take over the page; never ask for a password in the conversation.`,
     );
   }
   if (tools.routines) {
     how.push(
-      '- Routines: you can schedule recurring work of your own. Each routine runs a turn in a conversation at its time, only while Complot is running.',
+      `- Routines (${appServerName('routines')}): you can schedule recurring work of your own. Each routine runs a turn in a conversation at its time, only while Complot is running.`,
     );
   }
   if (tools.agents) {
     how.push(
-      '- Other agents: list_agents shows who else works here; send_message asks one of them for something and returns its reply (or, when it takes longer, the reply arrives as your next message). Send only what they need.',
+      `- Other agents (${appServerName('agents')}): list_agents shows who else works here; send_message asks one of them for something and returns its reply (or, when it takes longer, the reply arrives as your next message). Send only what they need.`,
     );
   }
   if (tools.apps.length > 0) {

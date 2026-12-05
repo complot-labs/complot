@@ -155,6 +155,31 @@ describe('instructions', () => {
     expect(compose({ language: 'es' })).toContain('in Spanish: answer in their language');
   });
 
+  it('names the app’s tool servers as the coding tool shows them', () => {
+    const text = compose();
+    for (const server of [
+      'complot-memory',
+      'complot-person',
+      'complot-browser',
+      'complot-routines',
+      'complot-agents',
+    ]) {
+      expect(text).toContain(`(${server})`);
+    }
+    const some = compose({
+      tools: {
+        memory: true,
+        browser: false,
+        routines: false,
+        agents: false,
+        person: true,
+        apps: [],
+      },
+    });
+    expect(some).toContain('(complot-memory)');
+    expect(some).not.toContain('complot-browser');
+  });
+
   it('mentions only the tools the session has, and why the rest are missing', () => {
     const none = compose({
       tools: {

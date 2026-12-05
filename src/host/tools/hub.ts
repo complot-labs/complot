@@ -1,6 +1,12 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Logger } from '../../node/log';
-import type { GrantInfo, ToolActivity, ToolOutcome, ToolsetInfo } from '../../shared/tools';
+import {
+  appServerName,
+  type GrantInfo,
+  type ToolActivity,
+  type ToolOutcome,
+  type ToolsetInfo,
+} from '../../shared/tools';
 import type { ToolServerRef } from '../sessions/driver';
 import type { ActivityLog } from './activity';
 import { checkInput } from './schema';
@@ -127,9 +133,10 @@ export class ToolHub implements ToolsService {
     this.#grantsChanged();
 
     const servers: ToolServerRef[] = toolsets.map((id) => ({
-      name: id,
+      name: appServerName(id),
       url: `${server.origin}/mcp/${id}`,
       headers: { Authorization: `Bearer ${token}` },
+      own: true,
     }));
     return {
       id: record.info.id,
@@ -277,7 +284,7 @@ export class ToolHub implements ToolsService {
           result: {
             protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: `complot-${toolset}`, version: '1.0.0' },
+            serverInfo: { name: appServerName(toolset), version: '1.0.0' },
             ...(definition?.instructions === undefined
               ? {}
               : { instructions: definition.instructions }),

@@ -72,6 +72,14 @@ export interface ToolServerRef {
   readonly name: string;
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
+  /**
+   * The app's own server (the tool hub's). It asks the person itself when a
+   * call deserves it, so a driver lets its calls through without the tool's
+   * own prompt, by the tool's own mechanism, and leaves everything else to the
+   * access mode. Absent for anyone else's server (a connected app): those
+   * follow the access mode like any other tool.
+   */
+  readonly own?: boolean;
 }
 
 export interface SessionOptions {

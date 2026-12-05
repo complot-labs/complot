@@ -56,9 +56,9 @@ describe('agents', () => {
   it('remembers in one conversation and knows it in the next', async () => {
     const { core, say, items } = await setup();
     const agent = await core.create(draft('Planner'));
-    await say(agent.id, 'call memory.remember {"text":"The deploy word is kiwi."}');
+    await say(agent.id, 'call complot-memory.remember {"text":"The deploy word is kiwi."}');
     const first = core.require(agent.id).mainThreadId as string;
-    expect(texts(items(first)).at(-1)).toMatch(/^memory\.remember: Remembered \[/);
+    expect(texts(items(first)).at(-1)).toMatch(/^complot-memory\.remember: Remembered \[/);
     const remembered = notices(items(first)).find((n) => n.code === 'agentRemembered');
     expect(remembered?.text).toBe('Remembered: The deploy word is kiwi.');
     const [fact] = core.memories.list(agent.id, null, 10, 0).memories;
@@ -73,7 +73,7 @@ describe('agents', () => {
     const told = texts(items(second)).join('\n');
     expect(told).toContain('You are Planner');
     expect(told).toContain('- (fact) The deploy word is kiwi.');
-    await say(agent.id, 'call memory.recall {"query":"deploy"}');
+    await say(agent.id, 'call complot-memory.recall {"query":"deploy"}');
     expect(texts(items(second)).at(-1)).toContain('(fact) The deploy word is kiwi.');
 
     // The person undoes it: the fact goes and its notice says so.
@@ -86,7 +86,7 @@ describe('agents', () => {
   it('never remembers what looks like a secret', async () => {
     const { core, say, items } = await setup();
     const agent = await core.create(draft('Planner'));
-    await say(agent.id, 'call memory.remember {"text":"password: hunter2"}');
+    await say(agent.id, 'call complot-memory.remember {"text":"password: hunter2"}');
     const thread = core.require(agent.id).mainThreadId as string;
     expect(texts(items(thread)).at(-1)).toContain('looks like a secret');
     expect(core.memories.count(agent.id)).toBe(0);
@@ -95,7 +95,10 @@ describe('agents', () => {
   it('keeps a question open past the asking call and delivers the answer as the next message', async () => {
     const { core, say, items, nextTurn } = await setup({ waitMs: 50 });
     const agent = await core.create(draft('Planner'));
-    await say(agent.id, 'call person.ask {"question":"Which color?","options":["Blue","Gray"]}');
+    await say(
+      agent.id,
+      'call complot-person.ask {"question":"Which color?","options":["Blue","Gray"]}',
+    );
     const thread = core.require(agent.id).mainThreadId as string;
     expect(texts(items(thread)).at(-1)).toContain('has not answered yet');
     await until(() => core.questions.list(agent.id)[0]?.state === 'open');
@@ -143,10 +146,13 @@ describe('agents', () => {
         );
       }
     });
-    await say(agent.id, 'call person.ask {"question":"Which color?","options":["Blue","Gray"]}');
+    await say(
+      agent.id,
+      'call complot-person.ask {"question":"Which color?","options":["Blue","Gray"]}',
+    );
     off();
     const thread = core.require(agent.id).mainThreadId as string;
-    expect(texts(items(thread)).at(-1)).toBe('person.ask: The person answered: Gray');
+    expect(texts(items(thread)).at(-1)).toBe('complot-person.ask: The person answered: Gray');
     expect(items(thread).filter((i) => i.kind === 'user')).toHaveLength(1);
   });
 
@@ -154,11 +160,13 @@ describe('agents', () => {
     const { core, say, items } = await setup();
     const planner = await core.create(draft('Planner'));
     const helper = await core.create(draft('Helper', { role: 'looks things up' }));
-    await say(planner.id, 'call agents.list_agents {}');
+    await say(planner.id, 'call complot-agents.list_agents {}');
     const thread = core.require(planner.id).mainThreadId as string;
     expect(texts(items(thread)).at(-1)).toContain('- Helper (looks things up): free');
-    await say(planner.id, 'call agents.send_message {"to":"helper","text":"Say hello."}');
-    expect(texts(items(thread)).at(-1)).toMatch(/^agents\.send_message: Reply from Helper:/);
+    await say(planner.id, 'call complot-agents.send_message {"to":"helper","text":"Say hello."}');
+    expect(texts(items(thread)).at(-1)).toMatch(
+      /^complot-agents\.send_message: Reply from Helper:/,
+    );
     const helperThread = core.require(helper.id).mainThreadId as string;
     const received = items(helperThread).find((i) => i.kind === 'user');
     expect(received).toMatchObject({
@@ -172,8 +180,8 @@ describe('agents', () => {
     const { core, say, items, settings } = await setup({ settings: { perHour: 1 } });
     const planner = await core.create(draft('Planner'));
     await core.create(draft('Helper'));
-    await say(planner.id, 'call agents.send_message {"to":"Helper","text":"One."}');
-    await say(planner.id, 'call agents.send_message {"to":"Helper","text":"Two."}');
+    await say(planner.id, 'call complot-agents.send_message {"to":"Helper","text":"One."}');
+    await say(planner.id, 'call complot-agents.send_message {"to":"Helper","text":"Two."}');
     const thread = core.require(planner.id).mainThreadId as string;
     expect(texts(items(thread)).at(-1)).toContain('1 messages to other agents in the last hour');
     expect(core.messages.list(planner.id, 10).map((m) => m.state)).toEqual(['refused', 'replied']);
@@ -328,7 +336,7 @@ describe('agents', () => {
     });
     await say(
       lead.id,
-      'call agents.create_agent {"name":"Scout","role":"reads pages","instructions":"Be brief."}',
+      'call complot-agents.create_agent {"name":"Scout","role":"reads pages","instructions":"Be brief."}',
     );
     off();
     const scout = core.list().find((a) => a.name === 'Scout');
