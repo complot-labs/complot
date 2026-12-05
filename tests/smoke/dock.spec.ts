@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
@@ -207,6 +207,116 @@ test('the side panel keeps its tabs per thread and shows files, a large file, ed
     });
   } finally {
     if (app !== undefined && page !== undefined) await quitDockApp(app, page, join(work, 'data'));
+    await removeWhenFree(work);
+  }
+});
+
+test('the panel in the real thread screen: the thread folder, a selection in its composer, a command typed for the person', async () => {
+  test.setTimeout(240_000);
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  const work = mkdtempSync(join(ROOT, '.tmp', 'dock-smoke-'));
+  const project = makeDockProject(join(work, 'project'), join(work, 'home'));
+  let app: ElectronApplication | undefined;
+  let page: Page | undefined;
+  try {
+    ({ app, page } = await launchApp({
+      dataDir: join(work, 'data'),
+      settings: { 'workspace.panelOpen': true, 'dock.followAgent': true },
+      env: { GIT_CONFIG_GLOBAL: join(work, 'home', 'gitconfig') },
+    }));
+    const p = page;
+    // The file the scripted tool says it edits.
+    writeFileSync(
+      join(project, 'src', 'greet.ts'),
+      ['export function greet(name: string): string {', '  return name;', '}', ''].join(
+        String.fromCharCode(10),
+      ),
+    );
+    // The dev page registers the dock for this window and adds the folder as a project.
+    await openDevPage(p, project);
+
+    // A command asked for through the panel is typed at the prompt and left for the person to run.
+    const made = join(project, 'typed-by-request.txt');
+    await p.getByLabel('Command request').fill('New-Item typed-by-request.txt');
+    await p.getByRole('button', { name: 'Open terminal' }).click();
+    await expect(front(p)).toHaveAttribute('data-kind', 'terminal');
+    await expect(body(p).locator('.xterm').first()).toBeVisible({ timeout: 30_000 });
+    await p.waitForTimeout(4000);
+    expect(existsSync(made)).toBe(false);
+    await body(p).locator('.xterm').first().click();
+    await p.keyboard.press('Enter');
+    await expect.poll(() => existsSync(made), { timeout: 30_000 }).toBe(true);
+
+    // The real thread screen: a thread in the project folder, started with the scripted tool.
+    await p.evaluate(() => {
+      window.location.hash = '#/';
+    });
+    await p.getByRole('button', { name: 'Workspace: New worktree' }).click();
+    await p.getByRole('menuitemradio', { name: 'Project folder' }).click();
+    await p.locator('.code-main [role="textbox"]').click();
+    await p.keyboard.type('Describe the project');
+    await p.keyboard.press('Enter');
+    await expect(p.getByText('That is all.')).toBeVisible({ timeout: 60_000 });
+    if (!(await p.locator('.shell-panel').isVisible())) {
+      await p.locator('.code-head').getByRole('button', { name: 'Toggle side panel' }).click();
+    }
+    // A new thread: its own three tabs, the tree of its folder.
+    await expect(p.locator('.dock-tab')).toHaveCount(3, { timeout: 20_000 });
+    await tab(p, 'files').click();
+    const tree = body(p).getByRole('tree');
+    await tree.getByRole('treeitem', { name: /^src/ }).first().click();
+    await tree
+      .getByRole('treeitem', { name: /^app[.]ts/ })
+      .first()
+      .dblclick();
+    await expect(body(p).getByText('export function greet').first()).toBeVisible();
+    const numbers = body(p).locator('.dv-num');
+    await numbers.filter({ hasText: /^9$/ }).first().click();
+    await numbers
+      .filter({ hasText: /^12$/ })
+      .first()
+      .click({ modifiers: ['Shift'] });
+    await p.getByRole('button', { name: 'Add to message' }).click();
+    await expect(p.locator('.code-main').getByText('app.ts:9–12')).toBeVisible();
+
+    // A second real thread has its own tabs; the first one gets its file tab back.
+    await p.keyboard.press('Control+n');
+    await expect(p.locator('.shell-panel')).toHaveCount(0);
+    // The project remembers the choice made for the first thread.
+    await expect(p.getByRole('button', { name: 'Workspace: Project folder' })).toBeVisible();
+    await p.locator('.code-main [role="textbox"]').click();
+    await p.keyboard.type('List the routes');
+    await p.keyboard.press('Enter');
+    await expect(p.getByText('That is all.')).toBeVisible({ timeout: 60_000 });
+    await expect(p.locator('.dock-tab')).toHaveCount(3, { timeout: 20_000 });
+    await expect(p.locator('.dock-tab[data-kind="file"]')).toHaveCount(0);
+
+    // "Follow the agent" is on: the file the tool edits comes to the front, the typing place keeps the focus.
+    await p.locator('.code-main [role="textbox"]').click();
+    await p.keyboard.type('Use the tools');
+    await p.keyboard.press('Enter');
+    await expect(p.locator('.dock-tab[data-kind="file"]')).toContainText('greet.ts', {
+      timeout: 60_000,
+    });
+    await expect(front(p)).toHaveAttribute('data-kind', 'file');
+    await expect(body(p).getByText('export function greet').first()).toBeVisible();
+    expect(await p.evaluate(() => document.activeElement?.closest('.shell-panel') === null)).toBe(
+      true,
+    );
+    await p.locator('[data-project] [data-thread]', { hasText: /Describe the project/ }).click();
+    await expect(p.locator('.code-title')).toHaveText(/Describe the project/);
+    await expect(p.locator('.dock-tab[data-kind="file"]')).toHaveCount(1, { timeout: 20_000 });
+    await expect(p.locator('.dock-tab[data-kind="file"]')).toContainText('app.ts');
+    await expect(front(p)).toHaveAttribute('data-kind', 'file');
+
+    await p.evaluate(() => {
+      window.location.hash = '#/dev/dock';
+    });
+    await p.getByRole('button', { name: 'End shells' }).waitFor();
+  } finally {
+    if (app !== undefined && page !== undefined) {
+      await quitDockApp(app, page, join(work, 'data'));
+    }
     await removeWhenFree(work);
   }
 });

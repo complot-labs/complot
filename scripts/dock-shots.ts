@@ -92,6 +92,22 @@ async function inShell(page: Page, command: string): Promise<void> {
     .waitFor({ timeout: 30_000 });
 }
 
+/** The real thread screen of the Code section, with the dock the dev page registered for this window. */
+async function realThread(page: Page): Promise<void> {
+  await page.evaluate("window.location.hash = '#/'");
+  // The folder is a project already (the dev page added it): a thread in the project folder itself.
+  await page.getByRole('button', { name: 'Workspace: New worktree' }).click();
+  await page.getByRole('menuitemradio', { name: 'Project folder' }).click();
+  await page.locator('.code-main [role="textbox"]').click();
+  await page.keyboard.type('Describe the project');
+  await page.keyboard.press('Enter');
+  await page.getByText('That is all.').waitFor({ timeout: 60_000 });
+  if (!(await page.locator('.shell-panel').isVisible())) {
+    await page.locator('.code-head').getByRole('button', { name: 'Toggle side panel' }).click();
+  }
+  await tab(page, 'files').waitFor({ timeout: 30_000 });
+}
+
 const steps: Record<string, (run: Run) => Promise<void>> = {
   strip: async ({ page, shot }) => {
     await shot('strip');
@@ -368,6 +384,42 @@ const steps: Record<string, (run: Run) => Promise<void>> = {
     await page.keyboard.press('Enter');
     await settle(page, 2500);
     await shot('browser-error');
+  },
+
+  // The same panel inside the real thread screen: the thread's own folder, and its composer.
+  real: async ({ page, shot }) => {
+    await realThread(page);
+    const tree = body(page).getByRole('tree');
+    await tab(page, 'files').click();
+    await tree.waitFor();
+    await settle(page, 900);
+    // With the sidebar open a narrow window has no room beside the thread: the panel lies over it.
+    await shot('real-with-sidebar');
+    await page.getByRole('button', { name: 'Toggle sidebar' }).first().click();
+    await settle(page, 900);
+    await shot('real-files');
+    await tree.getByRole('treeitem', { name: /^src/ }).first().click();
+    await tree
+      .getByRole('treeitem', { name: /^app[.]ts/ })
+      .first()
+      .dblclick();
+    await body(page).getByText('export function greet').first().waitFor();
+    const numbers = body(page).locator('.dv-num');
+    await numbers.filter({ hasText: /^9$/ }).first().click();
+    await numbers
+      .filter({ hasText: /^12$/ })
+      .first()
+      .click({ modifiers: ['Shift'] });
+    await page.getByRole('button', { name: 'Add to message' }).click();
+    await settle(page, 700);
+    await shot('real-selection-in-composer');
+    await tab(page, 'terminal').click();
+    await body(page).locator('.xterm').first().waitFor({ timeout: 30_000 });
+    await settle(page, 3000);
+    await shot('real-terminal');
+    // Back where the run ends its shells before it quits.
+    await page.evaluate("window.location.hash = '#/dev/dock'");
+    await page.getByRole('button', { name: 'End shells' }).waitFor();
   },
 };
 
