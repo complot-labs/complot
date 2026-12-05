@@ -52,9 +52,14 @@ class SpeechClient {
     });
   }
 
-  send(message: ToSpeech, transfer: Transferable[] = []): boolean {
+  /**
+   * Posts a message; audio is copied, never transferred: the speech process
+   * receives null for a message whose buffer was in the transfer list
+   * (only ports can be transferred to a utility process).
+   */
+  send(message: ToSpeech): boolean {
     if (this.#port === null) return false;
-    this.#port.postMessage(message, transfer);
+    this.#port.postMessage(message);
     return true;
   }
 

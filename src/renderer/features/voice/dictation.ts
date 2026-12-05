@@ -80,7 +80,9 @@ const PREROLL_FRAMES = 12;
 /** Below this loudness for 3 s is silence (about -48 dBFS). */
 const SILENCE_RMS = 0.004;
 const SILENCE_FRAMES = 60;
-const CLIP_PEAK = 0.995;
+/** Clipping in 3 of the last 20 frames (1 s) is too loud. */
+const CLIP_FRAMES = 3;
+const CLIP_WINDOW = 20;
 /** The engine gets this long, plus three times the audio, before it is called stopped. */
 const FINISH_GRACE_MS = 30_000;
 
@@ -106,9 +108,9 @@ class DictationController {
   #claimed: string | null = null;
   #mic: Microphone | null = null;
   #opening: Promise<Microphone> | null = null;
-  #preroll: Int16Array[] = [];
+  #preroll: Int16Array<ArrayBuffer>[] = [];
   /** Audio of the current take, for a retry. Memory only. */
-  #kept: Int16Array[] = [];
+  #kept: Int16Array<ArrayBuffer>[] = [];
   #take: string | null = null;
   /** The speech process has the start of the current take. */
   #sent = false;
@@ -291,10 +293,7 @@ class DictationController {
       languages: getSetting('voice.languages'),
       keepLoaded: getSetting('voice.keepLoaded'),
     });
-    for (const chunk of this.#kept) {
-      const copy = chunk.slice();
-      speech.send({ type: 'audio', take, pcm: copy.buffer }, [copy.buffer]);
-    }
+    for (const chunk of this.#kept) speech.send({ type: 'audio', take, pcm: chunk.buffer });
     this.#sent = true;
     if (this.state.phase === 'finishing') speech.send({ type: 'stop', take });
   }
@@ -395,14 +394,13 @@ class DictationController {
     }
     this.#kept.push(frame.pcm);
     if (this.#sent) {
-      const copy = frame.pcm.slice();
-      speech.send({ type: 'audio', take: this.#take, pcm: copy.buffer }, [copy.buffer]);
+      speech.send({ type: 'audio', take: this.#take, pcm: frame.pcm.buffer });
     }
     this.#quietFrames = frame.rms < SILENCE_RMS ? this.#quietFrames + 1 : 0;
-    if (frame.peak >= CLIP_PEAK) this.#clipFrames.push(this.#kept.length);
-    this.#clipFrames = this.#clipFrames.filter((at) => this.#kept.length - at < 20);
+    if (frame.clipped > 0) this.#clipFrames.push(this.#kept.length);
+    this.#clipFrames = this.#clipFrames.filter((at) => this.#kept.length - at < CLIP_WINDOW);
     let notice = this.state.notice;
-    if (this.#clipFrames.length >= 3) {
+    if (this.#clipFrames.length >= CLIP_FRAMES) {
       notice = 'too_loud';
       clearTimeout(this.#noticeTimer);
       this.#noticeTimer = setTimeout(() => {

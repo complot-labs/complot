@@ -7,10 +7,11 @@ import workletUrl from './capture-worklet.ts?worker&url';
  */
 
 export interface Frame {
-  readonly pcm: Int16Array;
+  readonly pcm: Int16Array<ArrayBuffer>;
   /** Root-mean-square loudness, 0 … 1. */
   readonly rms: number;
-  readonly peak: number;
+  /** Flat tops at full scale in this frame: the input clips. */
+  readonly clipped: number;
 }
 
 export type CaptureError = 'no_microphone' | 'mic_blocked';
@@ -78,11 +79,11 @@ export class Microphone {
       source.connect(node);
       const mic = new Microphone(stream, context, node);
       node.port.onmessage = (
-        event: MessageEvent<{ pcm: ArrayBuffer; rms: number; peak: number }>,
+        event: MessageEvent<{ pcm: ArrayBuffer; rms: number; clipped: number }>,
       ) => {
         if (mic.#closed) return;
-        const { pcm, rms, peak } = event.data;
-        options.onFrame({ pcm: new Int16Array(pcm), rms, peak });
+        const { pcm, rms, clipped } = event.data;
+        options.onFrame({ pcm: new Int16Array(pcm), rms, clipped });
       };
       for (const track of stream.getAudioTracks()) {
         track.addEventListener('ended', () => {

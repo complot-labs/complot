@@ -28,6 +28,7 @@ import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
+import { useStore } from '../../lib/store';
 import { useWindowVisibility } from '../../lib/visibility';
 import {
   Badge,
@@ -71,7 +72,7 @@ export function VoiceSettings() {
   const state = useVoiceState();
   return (
     <div className="flex flex-col gap-16">
-      <SettingsCard label={s.dictation}>
+      <SettingsCard>
         <SettingsRow label={s.dictation}>{(id) => <DictationSwitch labelId={id} />}</SettingsRow>
         <SettingsRow label={s.shortcut}>{(id) => <ShortcutControl labelId={id} />}</SettingsRow>
         <SettingsRow label={s.mouseButton}>
@@ -82,12 +83,12 @@ export function VoiceSettings() {
         </SettingsRow>
       </SettingsCard>
       <SettingsCard label={s.microphone}>
-        <SettingsRow label={s.microphone}>{(id) => <MicrophoneControl labelId={id} />}</SettingsRow>
+        <SettingsRow label={s.device}>{(id) => <MicrophoneControl labelId={id} />}</SettingsRow>
         <SettingsRow label={s.test}>{(id) => <MicTest labelId={id} />}</SettingsRow>
         <SettingsRow label={s.micReady}>{(id) => <MicReadyControl labelId={id} />}</SettingsRow>
         <SettingsRow label={s.echoCancellation}>{(id) => <EchoControl labelId={id} />}</SettingsRow>
       </SettingsCard>
-      <SettingsCard label={s.languages}>
+      <SettingsCard>
         <SettingsRow label={s.languages}>{() => <LanguagesControl state={state} />}</SettingsRow>
       </SettingsCard>
       <SettingsCard label={s.models}>
@@ -304,6 +305,7 @@ type TestState =
 /** Five seconds: recorded, played back, and what the model heard. Nothing is saved. */
 export function MicTest({ labelId }: RowProps) {
   const s = useStrings(voiceStrings);
+  const { phase } = useStore(dictation.store);
   const remembered = useSetting('voice.microphone');
   const echo = useSetting('voice.echoCancellation');
   const model = useSetting('voice.model');
@@ -383,7 +385,7 @@ export function MicTest({ labelId }: RowProps) {
     speech.send({ type: 'start', take, engine, languages, keepLoaded });
     for (let i = 0; i < samples.length; i += 16_000) {
       const piece = samples.slice(i, i + 16_000);
-      speech.send({ type: 'audio', take, pcm: piece.buffer }, [piece.buffer]);
+      speech.send({ type: 'audio', take, pcm: piece.buffer });
     }
     speech.send({ type: 'stop', take });
     return result;
@@ -412,7 +414,7 @@ export function MicTest({ labelId }: RowProps) {
           icon={test.kind === 'recording' ? 'mic' : 'play'}
           aria-labelledby={labelId}
           loading={busy}
-          disabled={dictation.state.phase !== 'idle'}
+          disabled={phase !== 'idle'}
           onClick={() => void run()}
         >
           {s.test}
@@ -542,8 +544,7 @@ export function ModelList({ state }: { readonly state: VoiceState | null }) {
   const id = useId();
   return (
     <div className="flex flex-col">
-      <div className="flex items-center justify-between gap-12 px-12 py-8">
-        <span className="text-ui text-ink">{s.models}</span>
+      <div className="flex items-center px-12 py-8">
         <Segmented
           label={s.models}
           semantics="tabs"
@@ -663,12 +664,24 @@ function SpeedLabel({
   );
 }
 
-function languagesText(languages: readonly string[] | null, ui: Language, s: Strings): string {
-  if (languages === null) return s.notMeasured;
+/** How many languages a model hears; nothing when its maker does not say. */
+function languagesText(
+  languages: readonly string[] | null,
+  ui: Language,
+  s: Strings,
+): string | null {
+  if (languages === null) return null;
   const [only] = languages;
   return languages.length === 1 && only !== undefined
     ? languageName(only, ui)
     : s.languageCount(languages.length);
+}
+
+function LanguagesFact({ languages }: { readonly languages: readonly string[] | null }) {
+  const s = useStrings(voiceStrings);
+  const ui = useLanguage();
+  const text = languagesText(languages, ui, s);
+  return text === null ? null : <span className="voice-model-optional">{text}</span>;
 }
 
 function LocalModelRow({
@@ -701,7 +714,7 @@ function LocalModelRow({
           fromLocal={false}
         />
         <SpeedLabel speed={view.speed} referenceCpu={state.benchmark.referenceCpu} />
-        <span className="voice-model-optional">{languagesText(view.languages, ui, s)}</span>
+        <LanguagesFact languages={view.languages} />
         <span className="voice-model-optional">{formatSize(view.bytes, ui)}</span>
       </div>
       <div className="voice-model-action">
@@ -813,11 +826,13 @@ function CloudModelRow({
   readonly state: VoiceState;
 }) {
   const s = useStrings(voiceStrings);
-  const ui = useLanguage();
   return (
     <div className="voice-model">
       <div className="voice-model-name">
         <span className="truncate text-ui text-ink">{view.name}</span>
+        <span className="text-meta text-ink-3">
+          {PROVIDER_NAMES[view.provider] ?? view.provider}
+        </span>
       </div>
       <div className="voice-model-facts">
         <AccuracyLabel
@@ -826,7 +841,7 @@ function CloudModelRow({
           testSet={state.benchmark.testSet}
           fromLocal={view.figuresFromLocalRun}
         />
-        <span className="voice-model-optional">{languagesText(view.languages, ui, s)}</span>
+        <LanguagesFact languages={view.languages} />
       </div>
       <div className="voice-model-action">
         <KeyButton view={view} />
