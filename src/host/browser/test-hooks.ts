@@ -156,20 +156,25 @@ export async function liveTurnHook(sessions: SessionsService, log: Logger): Prom
   }
 }
 
-/** The cheapest model and the lowest effort a tool offers. */
+/** Effort names from the lowest up, as the tools spell them. */
+const LOW_EFFORTS = ['none', 'minimal', 'low', 'medium'];
+
+/**
+ * The cheapest model and the lowest effort a tool offers. The effort is picked by
+ * name, never by position: some tools list their efforts highest first.
+ */
 export function cheapest(controls: readonly SessionControl[]): Record<string, string> {
   const values: Record<string, string> = {};
   for (const control of controls) {
+    const ids = control.options.map((option) => option.id);
     if (control.role === 'model') {
-      const ids = control.options.map((option) => option.id);
-      const pick =
+      values[control.id] =
         ids.find((id) => /haiku/i.test(id)) ??
-        ids.find((id) => /mini|flash|small|nano/i.test(id)) ??
+        ids.find((id) => /mini|flash|small|nano|fast/i.test(id)) ??
         control.defaultValue;
-      values[control.id] = pick;
     }
     if (control.role === 'effort') {
-      values[control.id] = control.options[0]?.id ?? control.defaultValue;
+      values[control.id] = LOW_EFFORTS.find((id) => ids.includes(id)) ?? control.defaultValue;
     }
   }
   return values;

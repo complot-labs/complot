@@ -86,14 +86,17 @@ describe('demo tool calls', () => {
     };
     const session = await driver.open(options);
     await session.send({
-      text: 'call echo.say {"text":"kiwi"}\ncall echo.hang {} within 100',
+      text: 'call complot-echo.say {"text":"kiwi"}\ncall complot-echo.hang {} within 100',
       attachments: [],
     });
     await done;
     const texts = events
       .filter((e): e is Extract<DriverEvent, { type: 'textDone' }> => e.type === 'textDone')
       .map((e) => e.text);
-    expect(texts).toEqual(['echo.say: heard kiwi', 'echo.hang: The call timed out after 100 ms.']);
+    expect(texts).toEqual([
+      'complot-echo.say: heard kiwi',
+      'complot-echo.hang: The call timed out after 100 ms.',
+    ]);
     await expect.poll(() => aborted).toBe(true);
   });
 });

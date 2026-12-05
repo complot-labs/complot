@@ -37,6 +37,8 @@ export const IPC = {
   voiceShortcut: 'voice:shortcut',
   /** renderer → main: open the models folder or the Windows microphone privacy page. */
   voiceOpen: 'voice:open',
+  /** renderer → main (invoke): show the system's folder dialog; answers with the path or null. */
+  dialogPickFolder: 'dialog:pick-folder',
 } as const;
 
 /** Type of the `window.postMessage` the preload uses to hand the speech process port over. */
@@ -99,5 +101,11 @@ export interface Bridge {
     queryShortcut(): void;
     onShortcut(listener: (status: VoiceShortcutStatus) => void): () => void;
     open(target: VoiceOpenTarget): void;
+  };
+  readonly files: {
+    /** The path on disk of a file the person dropped or picked; null when it has none. */
+    pathOf(file: File): string | null;
+    /** Shows the system's folder dialog. Null when the person cancelled. */
+    pickFolder(): Promise<string | null>;
   };
 }

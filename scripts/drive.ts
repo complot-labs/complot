@@ -115,6 +115,9 @@ if (values.record !== undefined) {
   });
 }
 
+// Only the tool asked for is loaded: the others are not even looked at.
+process.env.COMPLOT_PROVIDERS ??= values.provider;
+
 const started = Date.now();
 const kernel = await entry.startKernel({ dataDir, log });
 const client = new entry.RpcClient<import('../src/shared/contract.ts').Contract>({

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
+import { AppServices } from '../features/notify/AppServices';
 import { settingsDialog } from '../features/settings/dialog-store';
 import { SettingsDialog } from '../features/settings/SettingsDialog';
 import { ErrorBoundary } from '../features/shell/ErrorBoundary';
@@ -47,6 +48,7 @@ export function App() {
           <Shell />
         )}
         <SettingsDialog />
+        <AppServices welcome={devId === undefined} />
       </UiProvider>
     </ErrorBoundary>
   );

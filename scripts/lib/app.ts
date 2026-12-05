@@ -49,7 +49,11 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
   // Scripted runs use the scripted tool unless the caller asks for real ones.
   env.COMPLOT_PROVIDERS ??= 'demo';
   env.COMPLOT_DEMO_DRIVER ??= '1';
-  if (options.settings) env.COMPLOT_TEST_SETTINGS = JSON.stringify(options.settings);
+  // Desktop notifications, the badge and the flash are kept for the run to read, not shown;
+  // a run that means to raise one passes `COMPLOT_TEST_NOTIFY: 'show'`.
+  env.COMPLOT_TEST_NOTIFY ??= 'record';
+  // The first-run welcome would cover the app; a run about it passes `'onboarding.done': false`.
+  env.COMPLOT_TEST_SETTINGS = JSON.stringify({ 'onboarding.done': true, ...options.settings });
   Object.assign(env, options.env);
   const app = await _electron.launch({ args: [ROOT], cwd: ROOT, env, timeout: 60_000 });
   const page = await app.firstWindow();

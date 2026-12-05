@@ -298,6 +298,7 @@ A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left nav
 - **Header.** The face, name, role; the model chevron control; toggles for the agent's computer and its details.
 - **The agent's computer.** Three levels: a lit indicator on the face and header while the browser is in use; a live preview in the side panel with the agent's cursor and the current action; and **Take over**, which hands the real page to the person until they press **Hand back**.
 - **Composer.** A pill at rest: `+` · "Message {name}" · microphone · Send. It grows into the card of §5.5 when the text wraps.
+- **Tokens.** `--agent-<name>` are the ten colors an agent can wear (slate, red, orange, amber, green, teal, blue, indigo, violet, pink); the light theme mixes each toward the ink (`--agent-ink`) so it holds on a light surface. `--r-bubble` is the bubble radius, 18. An agent's room carries a breath of its color from the top (9 %, fading out over 240 px): light on the card, never a second surface.
 
 ### 5.11 Side panel (Code)
 

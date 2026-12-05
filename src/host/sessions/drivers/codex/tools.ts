@@ -4,6 +4,7 @@
  */
 
 import type { ToolCall, ToolCategory, ToolDetail } from '../../../../shared/sessions.ts';
+import { appServerName } from '../../../../shared/tools.ts';
 import type { CommandAction, FileUpdateChange, ThreadItem } from './protocol.ts';
 
 export const OUTPUT_LIMIT = 64 * 1024;
@@ -232,7 +233,7 @@ export function toolsFromItem(
               )
               .join('\n')
           : null;
-      const category: ToolCategory = item.server === 'browser' ? 'browser' : 'other';
+      const category: ToolCategory = item.server === appServerName('browser') ? 'browser' : 'other';
       return [
         {
           id: item.id,

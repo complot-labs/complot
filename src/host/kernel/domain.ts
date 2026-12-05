@@ -1,6 +1,6 @@
 import type { Logger } from '../../node/log';
 import type { Contract, DomainName } from '../../shared/contract';
-import type { DomainHandlers } from '../../shared/rpc/spec';
+import type { DomainHandlers, EventName, PayloadOf } from '../../shared/rpc/spec';
 import type { HostServices, ServiceName } from '../services';
 import type { SettingsStore } from '../settings/store';
 import type { BusyTracker } from './busy';
@@ -28,6 +28,15 @@ export interface HostContext<D extends DomainName> {
    * setup and used later; using it throws a clear error if nobody provided it.
    */
   service<K extends ServiceName>(name: K): HostServices[K];
+  /**
+   * Hears an event another domain publishes, in this process, as the peers
+   * hear it: `ctx.listen('agents.statusChanged', (status) => …)`. A listener
+   * that throws is logged and does not stop the others. Returns the remover.
+   */
+  listen<N extends EventName<Contract>>(
+    name: N,
+    listener: (payload: PayloadOf<Contract, N>) => void,
+  ): () => void;
 }
 
 /** A domain's host-side implementation. */

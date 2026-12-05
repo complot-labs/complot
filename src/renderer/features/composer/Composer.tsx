@@ -1,4 +1,5 @@
 import './composer.css';
+import './pill.css';
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -144,6 +145,13 @@ export interface ComposerProps {
   readonly placeholder?: string;
   /** Project, workspace and base branch of a thread that has not started. */
   readonly contextStrip?: ContextStripProps;
+  /**
+   * `pill` (an agent's conversation): one line at rest — add, the text, the
+   * microphone, Send — that grows into the card when the text wraps. The
+   * model and access controls are not drawn here: that screen has them in
+   * its header. Default `card`.
+   */
+  readonly presentation?: 'card' | 'pill';
   readonly autoFocus?: boolean;
   readonly className?: string;
 }
@@ -227,6 +235,9 @@ export function Composer(props: ComposerProps) {
   const menuId = useId();
 
   const [blank, setBlank] = useState(true);
+  /** The pill grew into the card: the text wrapped. It is a pill again once the text is gone. */
+  const [grown, setGrown] = useState(false);
+  const pill = props.presentation === 'pill';
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const triggerNow = useRef<Trigger | null>(null);
   const dismissed = useRef<Pick<Trigger, 'kind' | 'start'> | null>(null);
@@ -311,6 +322,7 @@ export function Composer(props: ComposerProps) {
       change(next) {
         docNow.current = next.doc;
         setBlank(isBlankDoc(next.doc));
+        if (next.doc.text === '') setGrown(false);
         setListing(false);
         if (recall.current.expect !== next.doc) recall.current = NOT_RECALLING;
         if (loading.current) return;
@@ -354,6 +366,22 @@ export function Composer(props: ComposerProps) {
     if (live.current.autoFocus === true) editor.focus();
     return () => flushDraft(threadId);
   }, [threadId, ready]);
+
+  // The pill: when the text no longer fits one line, it becomes the card.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the editor element is new when the tool becomes ready
+  useEffect(() => {
+    const root = core.current?.root;
+    if (!pill || root === undefined) return;
+    const check = (): void => {
+      const style = getComputedStyle(root);
+      const line = Number.parseFloat(style.lineHeight);
+      const pad = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+      if (Number.isFinite(line) && root.scrollHeight - pad > line * 1.5) setGrown(true);
+    };
+    const observer = new ResizeObserver(check);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [pill, ready]);
 
   // ------------------------------------------------------------- the @ menu
 
@@ -882,7 +910,12 @@ export function Composer(props: ComposerProps) {
   const isRecording = recording !== undefined && recording !== null && recording !== false;
 
   return (
-    <div className={cx('composer', className)} data-state={sending ? 'sending' : state}>
+    <div
+      className={cx('composer', className)}
+      data-state={sending ? 'sending' : state}
+      data-presentation={pill ? 'pill' : undefined}
+      data-grown={pill && grown ? '' : undefined}
+    >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the card takes drops; everything a drop does is also in the + menu */}
       <div
         ref={card}
@@ -920,6 +953,7 @@ export function Composer(props: ComposerProps) {
           onOpenProviderSettings={onOpenSettings}
           context={context}
           recording={isRecording}
+          bare={pill}
           plus={{
             editor: editorRoot,
             onAttachFiles: hasAttach ? () => openPicker(fileInput) : undefined,

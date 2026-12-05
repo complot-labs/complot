@@ -22,7 +22,12 @@ export { ImageViewer, type ImageViewerProps } from './ProseImage';
 export { RequestCard, type RequestCardProps } from './RequestCard';
 export { ThreadScope, type ThreadScopeProps } from './Scope';
 export { StatusLine, type StatusLineProps } from './StatusLine';
-export { forgetThreadScroll, Timeline, type TimelineProps } from './Timeline';
+export {
+  forgetThreadScroll,
+  Timeline,
+  type TimelineProps,
+  type TimelineRowInfo,
+} from './Timeline';
 export { TurnFooter, type TurnFooterProps } from './TurnFooter';
 export { UserMessage, type UserMessageProps } from './UserMessage';
 export {

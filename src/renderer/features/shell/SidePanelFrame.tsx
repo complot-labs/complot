@@ -54,6 +54,11 @@ export interface SidePanelFrameProps {
   readonly tools?: ReactNode;
   /** Names the panel: "Changes", "The agent's computer". */
   readonly label?: string;
+  /**
+   * There is no panel right now (nothing to show for what is on screen): only
+   * the content is drawn, and it stays mounted when the panel comes and goes.
+   */
+  readonly disabled?: boolean;
 }
 
 /**
@@ -68,9 +73,16 @@ export interface SidePanelFrameProps {
  * With tabs, put one `<Tabs className="contents">` around the frame: the tab
  * list goes in `tabs` (the panel head) and the tab panels in `panel`.
  */
-export function SidePanelFrame({ children, panel, tabs, tools, label }: SidePanelFrameProps) {
+export function SidePanelFrame({
+  children,
+  panel,
+  tabs,
+  tools,
+  label,
+  disabled = false,
+}: SidePanelFrameProps) {
   const s = useStrings(shellStrings);
-  const open = useSetting('workspace.panelOpen');
+  const open = useSetting('workspace.panelOpen') && !disabled;
   const stored = useSetting('workspace.panelWidth');
   const frame = useRef<HTMLDivElement>(null);
   const aside = useRef<HTMLElement>(null);
@@ -89,9 +101,10 @@ export function SidePanelFrame({ children, panel, tabs, tools, label }: SidePane
 
   // The shell counts mounted panels so its toggle knows there is something to toggle.
   useEffect(() => {
+    if (disabled) return;
     shellInternals.patch({ panels: shellState.get().panels + 1 });
     return () => shellInternals.patch({ panels: Math.max(0, shellState.get().panels - 1) });
-  }, []);
+  }, [disabled]);
 
   const sheet = space > 0 && space < PANEL.sheetUnder;
   const auto = Math.round(space * PANEL.share);

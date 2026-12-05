@@ -47,7 +47,7 @@ try {
   say(
     `   created ${planner.name}: access "${planner.controls.access}", browser "${planner.browserMode}"`,
   );
-  await test.say(planner.id, 'call memory.remember {"text":"The deploy word is kiwi."}');
+  await test.say(planner.id, 'call complot-memory.remember {"text":"The deploy word is kiwi."}');
   const first = core.require(planner.id).mainThreadId as string;
   say(`   conversation 1 -> ${lastText(first)}`);
   await core.newConversation(planner.id, null, true);
@@ -57,7 +57,7 @@ try {
     .split('\n')
     .find((line: string) => line.includes('kiwi'));
   say(`   conversation 2, its instructions say: ${remembered?.trim()}`);
-  await test.say(planner.id, 'call memory.recall {"query":"deploy"}');
+  await test.say(planner.id, 'call complot-memory.recall {"query":"deploy"}');
   say(`   conversation 2 -> ${lastText(second)}`);
 
   say('\n2. A routine every 10 minutes (test clock)');
@@ -90,7 +90,10 @@ try {
 
   say('\n3. One agent asks another');
   const helper = await core.create(draft('Helper', 'looks things up'));
-  await test.say(planner.id, 'call agents.send_message {"to":"Helper","text":"Say hello."}');
+  await test.say(
+    planner.id,
+    'call complot-agents.send_message {"to":"Helper","text":"Say hello."}',
+  );
   say(`   Planner <- ${lastText(second).replace(/\n+/g, ' / ')}`);
   const [message] = core.messages.list(planner.id, 1);
   say(
@@ -101,7 +104,7 @@ try {
   say('\n4. A question that outlives its call');
   await test.say(
     planner.id,
-    'call person.ask {"question":"Which color?","options":["Blue","Gray"]}',
+    'call complot-person.ask {"question":"Which color?","options":["Blue","Gray"]}',
   );
   say(`   ${lastText(second)}`);
   await until(() => core.questions.list(planner.id)[0]?.state === 'open');

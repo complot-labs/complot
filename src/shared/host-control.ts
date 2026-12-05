@@ -24,7 +24,20 @@ export type HostToMain =
 export interface OsRequest {
   readonly type: 'os';
   readonly id: number;
-  readonly op: 'encrypt' | 'decrypt' | 'trash' | 'reveal' | 'open';
+  /**
+   * `quiet`: whether Windows holds notifications back now (focus assist, full screen); answers `1` or `0`.
+   * `pickFolder`: the system's folder dialog; answers the path, or `null` when cancelled.
+   * `terminal`: opens a PowerShell window in the given folder (the person's own, to run a command they copied).
+   */
+  readonly op:
+    | 'encrypt'
+    | 'decrypt'
+    | 'trash'
+    | 'reveal'
+    | 'open'
+    | 'quiet'
+    | 'pickFolder'
+    | 'terminal';
   readonly value: string;
 }
 

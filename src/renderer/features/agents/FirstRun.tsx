@@ -1,0 +1,156 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { AgentColor } from '../../../shared/agents';
+import type { Project } from '../../../shared/projects';
+import { host } from '../../lib/host';
+import { useStrings } from '../../lib/i18n';
+import { Face } from '../motif/face/Face';
+import { agentColor } from './colors';
+import { BLANK_PRESET, type CreatePreset, openCreate } from './store';
+import { type AgentsStrings, agentsStrings } from './strings';
+
+interface Facts {
+  readonly projects: readonly Project[];
+  /** The hosted repositories can be read (pull requests). */
+  readonly hosted: boolean;
+}
+
+interface Start {
+  readonly id: string;
+  readonly title: string;
+  readonly line: string;
+  readonly preset: CreatePreset;
+}
+
+function face(seed: string, color: AgentColor): CreatePreset['face'] {
+  return { seed, color };
+}
+
+/** Three ways to begin, taken from what is on this machine: its projects and what is connected. */
+function startsFrom(facts: Facts, s: AgentsStrings): readonly Start[] {
+  const projects = facts.projects.filter((project) => project.exists);
+  const recent = [...projects].sort(
+    (a, b) => (b.lastOpenedAt ?? b.createdAt) - (a.lastOpenedAt ?? a.createdAt),
+  );
+  const hosted = facts.hosted ? recent.find((project) => project.git.repo !== null) : undefined;
+  const starts: Start[] = [];
+  if (hosted !== undefined && hosted.git.repo !== null) {
+    const repo = `${hosted.git.repo.owner}/${hosted.git.repo.name}`;
+    starts.push({
+      id: 'watcher',
+      title: s.startWatcher(repo),
+      line: s.startWatcherLine,
+      preset: {
+        ...BLANK_PRESET,
+        name: s.startWatcherName,
+        role: s.startWatcherRole(repo),
+        instructions: s.startWatcherDo(repo, hosted.path),
+        folders: [{ path: hosted.path, projectId: hosted.id }],
+        face: face('complot-start-watcher', 'green'),
+      },
+    });
+  } else if (recent[0] !== undefined) {
+    const project = recent[0];
+    starts.push({
+      id: 'project',
+      title: s.startProject(project.name),
+      line: s.startProjectLine,
+      preset: {
+        ...BLANK_PRESET,
+        name: s.startProjectName,
+        role: s.startProjectRole(project.name),
+        instructions: s.startProjectDo(project.name, project.path),
+        folders: [{ path: project.path, projectId: project.id }],
+        face: face('complot-start-project', 'green'),
+      },
+    });
+  } else {
+    starts.push({
+      id: 'notes',
+      title: s.startNotes,
+      line: s.startNotesLine,
+      preset: {
+        ...BLANK_PRESET,
+        name: s.startNotesName,
+        role: s.startNotesRole,
+        instructions: s.startNotesDo,
+        face: face('complot-start-notes', 'amber'),
+      },
+    });
+  }
+  starts.push({
+    id: 'research',
+    title: s.startResearch,
+    line: s.startResearchLine,
+    preset: {
+      ...BLANK_PRESET,
+      name: s.startResearchName,
+      role: s.startResearchRole,
+      instructions: s.startResearchDo,
+      face: face('complot-start-research', 'blue'),
+    },
+  });
+  starts.push({
+    id: 'blank',
+    title: s.startBlank,
+    line: s.startBlankLine,
+    preset: { ...BLANK_PRESET, face: face('complot-start-blank', 'violet') },
+  });
+  return starts;
+}
+
+/** Before the first agent: one sentence about what an agent is, and three real places to start. */
+export function FirstRun() {
+  const s = useStrings(agentsStrings);
+  const [facts, setFacts] = useState<Facts | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void Promise.all([
+      host.call('projects.list').catch(() => [] as readonly Project[]),
+      host
+        .call('hosting.connection')
+        .then((connection) => connection.state === 'connected')
+        .catch(() => false),
+    ]).then(([projects, hosted]) => {
+      if (live) setFacts({ projects, hosted });
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const starts = useMemo(() => (facts === null ? [] : startsFrom(facts, s)), [facts, s]);
+
+  return (
+    <div className="ag-first">
+      <div className="ag-first-inner">
+        <h1 className="ag-first-title">{s.firstTitle}</h1>
+        <p className="ag-first-line">{s.firstLine}</p>
+        <ul className="ag-starts" data-ready={facts === null ? undefined : ''}>
+          {starts.map((start) => (
+            <li key={start.id}>
+              <button
+                type="button"
+                className="ag-start"
+                data-start={start.id}
+                onClick={() => openCreate(start.preset)}
+              >
+                {start.preset.face !== null && (
+                  <Face
+                    seed={start.preset.face.seed}
+                    color={agentColor(start.preset.face.color)}
+                    size={56}
+                  />
+                )}
+                <span className="ag-start-text">
+                  <span className="ag-start-title">{start.title}</span>
+                  <span className="ag-start-line">{start.line}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}

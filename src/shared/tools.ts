@@ -9,6 +9,16 @@
  * grants that are live. Payloads are plain JSON; times are epoch ms.
  */
 
+/**
+ * The name a coding tool shows for one of the app's toolsets: `complot-memory`.
+ * The prefix keeps the app's servers apart from a person's own servers of the
+ * same name (`memory`, `browser`…) in the tool's own configuration. This is
+ * the one place the name is made.
+ */
+export function appServerName(toolset: string): string {
+  return `complot-${toolset}`;
+}
+
 /** How one tool call ended. `denied`: the policy or the person refused it. */
 export type ToolOutcome = 'ok' | 'error' | 'denied' | 'cancelled';
 

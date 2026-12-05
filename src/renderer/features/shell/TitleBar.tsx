@@ -47,6 +47,7 @@ export function TitleBar() {
         {mounted && TitleTools !== undefined && <TitleTools />}
         {!sidebarShown && (
           <IconButton
+            className="shell-gear"
             label={s.settings}
             icon="settings"
             shortcut="settings.open"

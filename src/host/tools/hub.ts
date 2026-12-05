@@ -1,8 +1,15 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Logger } from '../../node/log';
-import type { GrantInfo, ToolActivity, ToolOutcome, ToolsetInfo } from '../../shared/tools';
+import {
+  appServerName,
+  type GrantInfo,
+  type ToolActivity,
+  type ToolOutcome,
+  type ToolsetInfo,
+} from '../../shared/tools';
 import type { ToolServerRef } from '../sessions/driver';
 import type { ActivityLog } from './activity';
+import { type RelaySpec, StdioRelay } from './relay';
 import { checkInput } from './schema';
 import { HubServer } from './server';
 import {
@@ -38,7 +45,13 @@ interface GrantRecord {
   readonly options: ReadonlyMap<string, unknown>;
   readonly requestApproval: ApprovalHandler | null;
   readonly controller: AbortController;
+  /** Relayed command apps, by their path segment (`relay-0`). */
+  readonly relays: ReadonlyMap<string, StdioRelay>;
 }
+
+/** The path segment of a grant's n-th relayed app. Toolset ids never take this form. */
+const relayPath = (index: number): string => `relay-${index}`;
+const RELAY_PATH = /^relay-[0-9]+$/;
 
 export interface HubOptions {
   readonly log: Logger;
@@ -64,6 +77,7 @@ export class ToolHub implements ToolsService {
   readonly #byToken = new Map<string, GrantRecord>();
   readonly #bySession = new Map<string, GrantRecord>();
   readonly #inflight = new Map<string, AbortController>();
+  readonly #closing = new Set<Promise<void>>();
   #server: HubServer | null = null;
   #starting: Promise<HubServer> | null = null;
   #stopped = false;
@@ -73,7 +87,9 @@ export class ToolHub implements ToolsService {
   }
 
   register<O>(toolset: ToolsetDefinition<O>): () => void {
-    if (!TOOLSET_ID.test(toolset.id)) throw new Error(`Invalid toolset id "${toolset.id}"`);
+    if (!TOOLSET_ID.test(toolset.id) || RELAY_PATH.test(toolset.id)) {
+      throw new Error(`Invalid toolset id "${toolset.id}"`);
+    }
     if (this.#toolsets.has(toolset.id)) {
       throw new Error(`Toolset "${toolset.id}" is already registered`);
     }
@@ -94,7 +110,10 @@ export class ToolHub implements ToolsService {
     if (this.#stopped) throw new Error('The tool hub is stopped');
     if (!SESSION_KEY.test(request.sessionKey)) throw new Error('Invalid session key');
     const toolsets = [...new Set(request.toolsets)];
-    if (toolsets.length === 0) throw new Error('A grant needs at least one toolset');
+    const relaySpecs = request.relays ?? [];
+    if (toolsets.length === 0 && relaySpecs.length === 0) {
+      throw new Error('A grant needs at least one toolset or relayed app');
+    }
     const options = new Map<string, unknown>();
     for (const id of toolsets) {
       const toolset = this.#toolsets.get(id);
@@ -120,6 +139,12 @@ export class ToolHub implements ToolsService {
       options,
       requestApproval: request.requestApproval ?? null,
       controller: new AbortController(),
+      relays: new Map(
+        relaySpecs.map((spec, index) => [
+          relayPath(index),
+          new StdioRelay(spec, this.#o.log.child('relay')),
+        ]),
+      ),
     };
     this.#byToken.set(record.tokenHash, record);
     this.#bySession.set(request.sessionKey, record);
@@ -127,10 +152,19 @@ export class ToolHub implements ToolsService {
     this.#grantsChanged();
 
     const servers: ToolServerRef[] = toolsets.map((id) => ({
-      name: id,
+      name: appServerName(id),
       url: `${server.origin}/mcp/${id}`,
       headers: { Authorization: `Bearer ${token}` },
+      own: true,
     }));
+    // A connected app is someone else's server: it follows the access mode.
+    relaySpecs.forEach((spec: RelaySpec, index) => {
+      servers.push({
+        name: spec.name,
+        url: `${server.origin}/mcp/${relayPath(index)}`,
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    });
     return {
       id: record.info.id,
       sessionKey: request.sessionKey,
@@ -147,6 +181,13 @@ export class ToolHub implements ToolsService {
     this.#bySession.delete(sessionKey);
     this.#byToken.delete(record.tokenHash);
     record.controller.abort(new ToolError('The session ended'));
+    for (const relay of record.relays.values()) {
+      const closing = relay.close().catch((error: unknown) => {
+        this.#o.log.warn('relay did not stop', { error });
+      });
+      this.#closing.add(closing);
+      void closing.finally(() => this.#closing.delete(closing));
+    }
     for (const id of record.info.toolsets) {
       try {
         this.#toolsets.get(id)?.onRevoke?.(record.info);
@@ -223,6 +264,8 @@ export class ToolHub implements ToolsService {
     const server = this.#server ?? (await this.#starting?.catch(() => null)) ?? null;
     this.#server = null;
     await server?.close();
+    // Every relayed app is gone, by its PID, before the hub says it stopped.
+    await Promise.all([...this.#closing]);
   }
 
   // ------------------------------------------------------------- protocol
@@ -231,7 +274,9 @@ export class ToolHub implements ToolsService {
   authorize(token: string, toolset: string): GrantRecord | 'unknown' | 'forbidden' {
     const record = this.#byToken.get(hashToken(token));
     if (record === undefined) return 'unknown';
-    return record.info.toolsets.includes(toolset) ? record : 'forbidden';
+    return record.info.toolsets.includes(toolset) || record.relays.has(toolset)
+      ? record
+      : 'forbidden';
   }
 
   /** Answers one JSON-RPC message; `null` for notifications and responses. */
@@ -246,6 +291,9 @@ export class ToolHub implements ToolsService {
     }
     const m = message as Record<string, unknown>;
     if (m.jsonrpc !== '2.0') return rpcError(null, -32600, 'Invalid request');
+    const relay = record.relays.get(toolset);
+    if (relay !== undefined)
+      return relay.dispatch(m, AbortSignal.any([signal, record.controller.signal]));
     const id = m.id;
     const isRequest = typeof id === 'string' || typeof id === 'number';
     if (typeof m.method !== 'string') {
@@ -277,7 +325,7 @@ export class ToolHub implements ToolsService {
           result: {
             protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: `complot-${toolset}`, version: '1.0.0' },
+            serverInfo: { name: appServerName(toolset), version: '1.0.0' },
             ...(definition?.instructions === undefined
               ? {}
               : { instructions: definition.instructions }),

@@ -35,6 +35,8 @@ import type { LimitsBook } from './limits';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
 import type {
   CreateThreadInput,
+  SendGuard,
+  SendRefusal,
   SessionContribution,
   SessionContributor,
   SessionsEvent,
@@ -145,6 +147,7 @@ export class SessionEngine {
   readonly #runtimes = new Map<string, Runtime>();
   readonly #listeners = new Set<Listener>();
   readonly #contributors = new Set<SessionContributor>();
+  readonly #guards = new Set<SendGuard>();
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
   /** Who queued messages came from, when not the person (kept for this host run). */
   readonly #queuedOrigins = new Map<string, MessageOrigin>();
@@ -456,7 +459,11 @@ export class SessionEngine {
 
   items(params: Params<'items'>): Result<'items'> {
     this.#requireThread(params.threadId);
-    this.#runtimes.get(params.threadId)?.log.write();
+    const log = this.#runtimes.get(params.threadId)?.log;
+    // What the page holds is published first: a reader that follows the changes
+    // applies only those that arrive after its page, and none of them twice.
+    log?.emit();
+    log?.write();
     return this.#store.readItems(params.threadId, params.beforeSeq, params.limit);
   }
 
@@ -499,6 +506,7 @@ export class SessionEngine {
   async sendQueued(params: Params<'sendQueued'>): Promise<Result<'sendQueued'>> {
     this.#requireRunning();
     const record = this.#requireThread(params.threadId);
+    this.#checkGuards(record);
     const queued = this.#store.listQueue(record.id).find((q) => q.id === params.queuedId);
     if (queued === undefined) {
       throw new RpcError('sessions.not_found', this.#o.strings().queuedMissing);
@@ -637,6 +645,31 @@ export class SessionEngine {
     return () => this.#contributors.delete(contributor);
   }
 
+  addSendGuard(guard: SendGuard): () => void {
+    this.#guards.add(guard);
+    return () => this.#guards.delete(guard);
+  }
+
+  /** The first guard's refusal for this thread, or null. A failing guard refuses nothing. */
+  #refusal(record: ThreadRecord): SendRefusal | null {
+    if (this.#guards.size === 0) return null;
+    const thread = this.#toThread(record);
+    for (const guard of this.#guards) {
+      try {
+        const refusal = guard(thread);
+        if (refusal !== null) return refusal;
+      } catch (error) {
+        this.#o.log.warn('send guard failed', { thread: record.id, error: errorText(error) });
+      }
+    }
+    return null;
+  }
+
+  #checkGuards(record: ThreadRecord): void {
+    const refusal = this.#refusal(record);
+    if (refusal !== null) throw new RpcError(refusal.code, refusal.message);
+  }
+
   /** Asks the person inside a thread's running turn (a tool server's approval). */
   ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer> {
     const runtime = this.#runtimes.get(threadId);
@@ -695,6 +728,7 @@ export class SessionEngine {
   ): Promise<Result<'send'>> {
     this.#requireRunning();
     const record = this.#requireThread(params.threadId);
+    this.#checkGuards(record);
     const runtime = this.#runtime(record.id);
     const input: TurnInput = { text: params.text, attachments: params.attachments };
     if (runtime.turn !== null) {
@@ -1329,6 +1363,9 @@ export class SessionEngine {
   #drainQueue(runtime: Runtime): boolean {
     const next = this.#store.listQueue(runtime.threadId)[0];
     if (next === undefined) return false;
+    // A refused thread keeps its queue until the person sends it on.
+    const record = this.#store.getThread(runtime.threadId);
+    if (record === undefined || this.#refusal(record) !== null) return false;
     this.#store.removeQueued(runtime.threadId, next.id);
     const origin = this.#queuedOrigins.get(next.id) ?? null;
     this.#queuedOrigins.delete(next.id);

@@ -201,13 +201,19 @@ function SectionFrame({
         <div className="shell-sidebar-content">{Sidebar !== undefined && <Sidebar />}</div>
         <div className="shell-sidebar-foot">
           {Foot === undefined ? (
-            <Row icon="settings" title={settingsLabel} onClick={() => openSettings()} />
+            <Row
+              className="shell-gear"
+              icon="settings"
+              title={settingsLabel}
+              onClick={() => openSettings()}
+            />
           ) : (
             <>
               <div className="shell-sidebar-slot">
                 <Foot />
               </div>
               <IconButton
+                className="shell-gear"
                 label={settingsLabel}
                 icon="settings"
                 shortcut="settings.open"

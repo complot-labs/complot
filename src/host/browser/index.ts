@@ -264,6 +264,13 @@ export default defineDomain('browser', {
         return sites.list(profile);
       },
       memory: () => (core.available ? core.call('metrics', undefined) : Promise.resolve([])),
+      clearProfile: async (params) => {
+        const profile = profileOf(record(params).profile);
+        if (profile === 'person') {
+          throw new RpcError('invalid_params', "Only an agent's browsing data can be cleared");
+        }
+        if (core.available) await core.call('clearProfile', { profile });
+      },
     };
   },
 });
