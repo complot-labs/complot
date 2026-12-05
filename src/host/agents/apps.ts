@@ -1,5 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
-import { extname, isAbsolute } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, extname, isAbsolute, join } from 'node:path';
 import type {
   AppGrant,
   AppTest,
@@ -452,33 +454,64 @@ function testCommand(
   });
 }
 
-/** Removes what must never be shown: account emails and credentials in a tool's output. */
+/**
+ * Removes what must never be shown from a tool's own text, and nothing else:
+ * an email's name, a value after a secret-named key (`API_KEY=…`, `token: …`,
+ * `?api_key=…`), a credential after `Bearer`/`Basic`, and long runs that mix
+ * letters and digits. Values the tool masked itself (`*****`), column headers
+ * (`Bearer Token Env Var`) and prose ("the token is valid") stay as printed.
+ */
 export function redact(text: string): string {
   return text
     .replace(/([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, '$1…@$2')
-    .replace(/\b(Bearer|Basic|token|key|secret|password)([=:\s]+)\S+/gi, '$1$2[hidden]')
-    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[hidden]');
+    .replace(
+      /([A-Za-z0-9_-]*(?:token|key|secret|password|passwd|pwd)["']?\s*[=:]\s*["']?)(?!\*+(?:[\s,"']|$))[^\s,"'&]+/gi,
+      '$1[hidden]',
+    )
+    .replace(/\b(Bearer|Basic)(\s+)[A-Za-z0-9._~+/=-]{8,}/g, '$1$2[hidden]')
+    .replace(/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/g, '[hidden]');
 }
 
-function run(path: string, args: string[]): Promise<{ ok: boolean; output: string }> {
-  return new Promise((resolve) => {
+/** A tool's listing as the person reads it: no terminal colors or carriage returns, secrets hidden. */
+export function cleanListing(text: string): string {
+  const plain = text
+    // Terminal control: colors and cursor (CSI), titles and links (OSC).
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+    .replace(/\r/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\s+$/, '\n');
+  return redact(plain);
+}
+
+/** Runs a tool's own command in a folder and gives back what it printed. */
+export type ListingRunner = (
+  path: string,
+  args: readonly string[],
+  cwd: string,
+) => Promise<{ ok: boolean; output: string }>;
+
+const runListing: ListingRunner = (path, args, cwd) =>
+  new Promise((resolve) => {
     execFile(
       path,
-      args,
-      { windowsHide: true, timeout: 20_000, maxBuffer: 256 * 1024, shell: false },
+      [...args],
+      { cwd, windowsHide: true, timeout: 20_000, maxBuffer: 256 * 1024, shell: false },
       (error, stdout, stderr) => {
         resolve({ ok: error === null, output: `${String(stdout)}${String(stderr)}` });
       },
     );
   });
-}
 
 /**
  * What a coding tool has configured on its own, read through the tool's own
  * `mcp list` command, only when the installed version's help lists it. Runs
  * the tool's executable directly (never a shell launcher).
  */
-export async function toolAppsListing(provider: ProviderStatus | null): Promise<ToolAppsListing> {
+export async function toolAppsListing(
+  provider: ProviderStatus | null,
+  run: ListingRunner = runListing,
+): Promise<ToolAppsListing> {
   const id = provider?.id ?? 'demo';
   const none = (unavailable: string): ToolAppsListing => ({
     providerId: id,
@@ -491,16 +524,26 @@ export async function toolAppsListing(provider: ProviderStatus | null): Promise<
   if (extname(provider.path).toLowerCase() !== '.exe' && process.platform === 'win32') {
     return none('This tool starts through a launcher; run its own "mcp list" in a terminal');
   }
-  const help = await run(provider.path, ['mcp', '--help']);
-  if (!help.ok || !/\blist\b/.test(help.output)) {
-    return none('This version of the tool has no command that lists its apps');
+  const path = provider.path;
+  // An empty folder no tool trusts: a listing never reads or starts the servers
+  // of whatever project the host runs in (Claude starts no stdio server in an
+  // untrusted folder, as its `mcp list --help` says).
+  const cwd = mkdtempSync(join(tmpdir(), 'complot-listing-'));
+  try {
+    const help = await run(path, ['mcp', '--help'], cwd);
+    // A `list` command in the help's own command list (`  list  …`, `  opencode mcp list  …`).
+    if (!help.ok || !/^\s*(?:\S+\s+mcp\s+)?list\b/m.test(help.output)) {
+      return none('This version of the tool has no command that lists its apps');
+    }
+    const listed = await run(path, ['mcp', 'list'], cwd);
+    return {
+      providerId: id,
+      // The tool's own name, as the person would type it (`agy`, not the app's id).
+      command: `${basename(path, extname(path)).toLowerCase()} mcp list`,
+      output: cleanListing(listed.output).slice(0, OUTPUT_LIMIT),
+      unavailable: listed.ok ? null : 'The listing command failed',
+    };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
-  const listed = await run(provider.path, ['mcp', 'list']);
-  const output = redact(listed.output).slice(0, OUTPUT_LIMIT);
-  return {
-    providerId: id,
-    command: `${provider.id} mcp list`,
-    output,
-    unavailable: listed.ok ? null : 'The listing command failed',
-  };
 }
