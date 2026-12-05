@@ -24,6 +24,7 @@ import {
 import { SettingsMirror } from './settings-mirror';
 import { mainStrings } from './strings';
 import { createTray } from './tray';
+import { startUpdater } from './updates';
 import { prepareVoice, startVoice } from './voice';
 import { WindowStateFile } from './window-state';
 
@@ -154,7 +155,22 @@ async function start(): Promise<void> {
     icon: appIcon,
     settings,
     log: log.child('notify'),
-    record: !app.isPackaged && process.env.COMPLOT_TEST_NOTIFY !== undefined,
+    record: !app.isPackaged && process.env.COMPLOT_TEST_NOTIFY === 'record',
+  });
+
+  // Only when the build has an update feed: otherwise nothing runs and no update control exists.
+  const updater = startUpdater({
+    client: supervisor.client,
+    dataDir,
+    version: app.getVersion(),
+    packaged: app.isPackaged,
+    language: () => settings.get('general.language'),
+    window: () => mainWindow?.window,
+    log: log.child('updates'),
+    quit: () => quit.force(),
+  });
+  app.on('before-quit', () => {
+    if (quit.quitting) updater?.stop();
   });
 
   settings.onChange((key) => {

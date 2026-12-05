@@ -1,0 +1,36 @@
+/*
+ * The quiet dot on the Settings gear once an update is ready. Every value is
+ * a token.
+ */
+
+/*
+ * This sheet can be bundled into a chunk that the page links before the main
+ * stylesheet; naming the layer order here keeps preflight under the components.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  html[data-update="ready"] .ui-btn.shell-gear,
+  html[data-update="ready"] .ui-row.shell-gear .ui-row-lead {
+    position: relative;
+  }
+
+  html[data-update="ready"] .ui-btn.shell-gear::after,
+  html[data-update="ready"] .ui-row.shell-gear .ui-row-lead::after {
+    content: "";
+    position: absolute;
+    top: var(--space-4);
+    right: var(--space-4);
+    width: var(--space-6);
+    height: var(--space-6);
+    border-radius: var(--r-full);
+    background: var(--accent);
+    box-shadow: 0 0 0 var(--hair) var(--bg-surface);
+    pointer-events: none;
+  }
+
+  html[data-update="ready"] .ui-row.shell-gear .ui-row-lead::after {
+    top: calc(-1 * var(--space-2));
+    right: calc(-1 * var(--space-2));
+  }
+}
