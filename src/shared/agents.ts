@@ -194,6 +194,8 @@ export interface AgentConversation {
   readonly main: boolean;
   /** The routine that runs in it, when it is a routine's own conversation. */
   readonly routineId: string | null;
+  /** The room it answers in, when it is the agent's conversation for a room. */
+  readonly roomId: string | null;
 }
 
 // ------------------------------------------------------------------- memory
@@ -669,6 +671,69 @@ export interface CheckIn {
   readonly createdAt: number;
 }
 
+// -------------------------------------------------------------------- rooms
+
+/** A room has this many members, at least and at most. */
+export const ROOM_MEMBERS = { min: 2, max: 6 } as const;
+
+/** Several agents the person talks to at once. */
+export interface Room {
+  readonly id: string;
+  readonly name: string;
+  /** Agent ids, in the order the person gave them. */
+  readonly memberIds: readonly string[];
+  /**
+   * Who answers a message that mentions no one: the chief of staff when it
+   * is a member, otherwise the member the person picked (the first by default).
+   */
+  readonly hostId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface RoomDraft {
+  readonly name: string;
+  readonly memberIds: readonly string[];
+  readonly hostId: string | null;
+}
+
+export interface RoomPatch {
+  readonly name: string | null;
+  readonly memberIds: readonly string[] | null;
+  readonly hostId: string | null;
+}
+
+/**
+ * Why the engine wrote a notice in a room, about one member: `paused`
+ * (skipped), `limited` (at its plan limit), `request` (it waits for the
+ * person in its own conversation: the notice points there), `failed` (its
+ * turn failed).
+ */
+export type RoomNoticeCode = 'paused' | 'limited' | 'request' | 'failed';
+
+/** One message in a room: the person's, an agent's answer, or the engine's notice about a member. */
+export interface RoomMessage {
+  readonly id: string;
+  readonly roomId: string;
+  /** Order in the room, from 1. */
+  readonly seq: number;
+  readonly kind: 'message' | 'notice';
+  /** The agent who wrote it or whom the notice is about; `null`: the person. */
+  readonly agentId: string | null;
+  /** Its name when it was written. */
+  readonly name: string | null;
+  readonly text: string;
+  /** The agents it addressed (by mention, reply or host; an agent mentions with the `mention` tool); a paused or limited one is skipped with a notice. */
+  readonly mentions: readonly string[];
+  readonly replyTo: string | null;
+  /** The member's own conversation for this room, and the item there (a request) or its turn. */
+  readonly threadId: string | null;
+  readonly itemId: string | null;
+  readonly turnId: string | null;
+  readonly code: RoomNoticeCode | null;
+  readonly at: number;
+}
+
 // ----------------------------------------------------------------- contract
 
 export interface AgentsDomain {
@@ -886,6 +951,34 @@ export interface AgentsDomain {
     attention: { params: undefined; result: AttentionList };
     /** The latest check-ins, newest first. */
     checkIns: { params: { readonly limit: number | null }; result: readonly CheckIn[] };
+    rooms: { params: undefined; result: readonly Room[] };
+    createRoom: { params: RoomDraft; result: Room };
+    updateRoom: { params: { readonly id: string; readonly patch: RoomPatch }; result: Room };
+    /** Deletes the room and its messages; each member's conversation for it stays. */
+    removeRoom: { params: { readonly id: string }; result: void };
+    /** The latest messages, oldest first; `before`: a `seq`, for older pages. */
+    roomMessages: {
+      params: {
+        readonly roomId: string;
+        readonly limit: number | null;
+        readonly before?: number | null;
+      };
+      result: { readonly messages: readonly RoomMessage[]; readonly hasMore: boolean };
+    };
+    /**
+     * Posts the person's message. `mentions`: agent ids, or `everyone`; with
+     * none, a reply (`replyTo`) wakes the agent it answers, otherwise the host
+     * answers. Each woken member spends its own plan: `woken` says how many.
+     */
+    postToRoom: {
+      params: {
+        readonly roomId: string;
+        readonly text: string;
+        readonly mentions: readonly string[];
+        readonly replyTo?: string | null;
+      };
+      result: { readonly message: RoomMessage; readonly woken: number };
+    };
   };
   events: {
     changed: Agent;
@@ -909,6 +1002,9 @@ export interface AgentsDomain {
     /** The attention list changed (never on a timer: from the engine's own events). */
     attentionChanged: AttentionList;
     checkInAdded: CheckIn;
+    roomChanged: Room;
+    roomRemoved: { readonly id: string };
+    roomMessage: RoomMessage;
   };
 }
 

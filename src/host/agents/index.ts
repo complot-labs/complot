@@ -62,6 +62,14 @@ function boolOrNull(value: unknown, what: string): boolean | null {
   return value === null || value === undefined ? null : bool(value, what);
 }
 
+/** A short list of ids (agent ids, or `everyone` in mentions). */
+function idList(value: unknown, what: string): string[] {
+  if (!Array.isArray(value) || value.length > 10) {
+    throw new RpcError('invalid_params', `${what} must be a list of up to 10 ids`);
+  }
+  return value.map((item, index) => id(item, `${what}[${index}]`));
+}
+
 /** A time of day `HH:MM` and a time zone (null: the computer's). */
 function briefingTime(value: unknown): BriefingTime {
   const p = obj(value);
@@ -532,6 +540,58 @@ export default defineDomain('agents', {
       briefingPreset: (params) => guard(() => core.briefingPreset(briefingTime(params))),
       briefNow: () => guard(() => core.briefNow()),
       attention: () => core.attention(),
+      rooms: () => core.rooms(),
+      createRoom: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.createRoom({
+            name: str(p.name, 'name', 200),
+            memberIds: idList(p.memberIds, 'memberIds'),
+            hostId: p.hostId === null || p.hostId === undefined ? null : id(p.hostId, 'hostId'),
+          }),
+        );
+      },
+      updateRoom: (params) => {
+        const p = obj(params);
+        const patch = obj(p.patch);
+        return guard(() =>
+          core.updateRoom(id(p.id), {
+            name: strOrNull(patch.name, 'name', 200),
+            memberIds:
+              patch.memberIds === null || patch.memberIds === undefined
+                ? null
+                : idList(patch.memberIds, 'memberIds'),
+            hostId:
+              patch.hostId === null || patch.hostId === undefined
+                ? null
+                : id(patch.hostId, 'hostId'),
+          }),
+        );
+      },
+      removeRoom: (params) => core.removeRoom(id(obj(params).id)),
+      roomMessages: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.roomMessages(
+            id(p.roomId, 'roomId'),
+            p.limit === null || p.limit === undefined ? null : int(p.limit, 'limit', 1, 200),
+            p.before === null || p.before === undefined
+              ? null
+              : int(p.before, 'before', 1, Number.MAX_SAFE_INTEGER),
+          ),
+        );
+      },
+      postToRoom: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.postToRoom(
+            id(p.roomId, 'roomId'),
+            str(p.text, 'text', 8000),
+            idList(p.mentions, 'mentions'),
+            p.replyTo === null || p.replyTo === undefined ? null : id(p.replyTo, 'replyTo'),
+          ),
+        );
+      },
       checkIns: (params) => {
         const limit = obj(params ?? {}).limit;
         return core.listCheckIns(

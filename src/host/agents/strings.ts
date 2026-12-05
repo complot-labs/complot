@@ -71,6 +71,10 @@ export const agentStrings = defineStrings({
     checkInSkipped: (name: string, routine: string) =>
       `${name}: the routine “${routine}” was skipped because its previous run was still going`,
     checkInMany: (count: number) => `${count} things need a look:`,
+    // Rooms: the engine's notices about a member.
+    roomRequest: (name: string, title: string) =>
+      `${name} needs you in its conversation for this room: ${title}`,
+    roomFailed: (name: string, error: string) => `${name} could not answer: ${error}`,
   },
   es: {
     remembered: (text: string) => `Recordado: ${text}`,
@@ -135,5 +139,8 @@ export const agentStrings = defineStrings({
     checkInSkipped: (name: string, routine: string) =>
       `${name}: la rutina «${routine}» se saltó porque la ejecución anterior seguía en marcha`,
     checkInMany: (count: number) => `${count} cosas necesitan tu atención:`,
+    roomRequest: (name: string, title: string) =>
+      `${name} te necesita en su conversación de esta sala: ${title}`,
+    roomFailed: (name: string, error: string) => `${name} no pudo responder: ${error}`,
   },
 });

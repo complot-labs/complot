@@ -31,13 +31,19 @@ export function parseWaitOptions(raw: unknown): WaitOptions {
 export interface AgentsToolOptions extends WaitOptions {
   /** The session is the chief of staff's: the team tools are offered, `create_agent` is not. */
   readonly chief: boolean;
+  /** The session is a member's conversation for this room: `mention` is offered. */
+  readonly room: string | null;
 }
 
 export function parseAgentsOptions(raw: unknown): AgentsToolOptions {
   const wait = parseWaitOptions(raw);
   const chief = raw === null || raw === undefined ? false : (raw as { chief?: unknown }).chief;
   if (chief !== undefined && typeof chief !== 'boolean') throw new Error('chief must be a boolean');
-  return { ...wait, chief: chief === true };
+  const room = raw === null || raw === undefined ? null : (raw as { room?: unknown }).room;
+  if (room !== undefined && room !== null && typeof room !== 'string') {
+    throw new Error('room must be a room id');
+  }
+  return { ...wait, chief: chief === true, room: typeof room === 'string' ? room : null };
 }
 
 /** A new agent as an agent proposes it. */
@@ -133,6 +139,8 @@ export interface AgentToolHost {
     kind: 'agent' | 'team',
     members: readonly AgentProposalInput[],
   ): string;
+  /** Inside a room turn: brings another member in after this answer. */
+  mention(agentId: string, threadId: string | null, agent: string): string;
   /** Any agent: a routine for itself, offered to the person as a card. */
   suggestRoutine(
     agentId: string,
@@ -656,6 +664,24 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
         undefined,
         // The chief of staff proposes instead: the person decides.
         (options) => !options.chief,
+      ),
+      tool<AgentsToolOptions>(
+        'mention',
+        'Bring another member of this room in: it answers in the room after your message, with the room so far. Only when its part is needed; each mention spends that agent’s plan.',
+        {
+          type: 'object',
+          properties: {
+            agent: { type: 'string', description: 'The member’s name.', maxLength: 80 },
+          },
+          required: ['agent'],
+          additionalProperties: false,
+        },
+        (input, context) => {
+          const { agentId, threadId } = caller(context);
+          return host.mention(agentId, threadId, str(input.agent));
+        },
+        undefined,
+        (options) => options.room !== null,
       ),
       teamTool(
         'team_status',

@@ -250,4 +250,44 @@ export const agentsMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // Rooms: several agents at once, each answering in its own conversation for the room.
+    name: 'rooms',
+    up: `
+      CREATE TABLE agents_rooms (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        members TEXT NOT NULL,
+        host_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE agents_room_messages (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        agent_id TEXT,
+        name TEXT,
+        text TEXT NOT NULL,
+        mentions TEXT NOT NULL,
+        reply_to TEXT,
+        thread_id TEXT,
+        item_id TEXT,
+        turn_id TEXT,
+        code TEXT,
+        depth INTEGER NOT NULL,
+        at INTEGER NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX agents_room_messages_seq ON agents_room_messages(room_id, seq);
+      CREATE INDEX agents_room_messages_agent ON agents_room_messages(agent_id, at);
+      CREATE TABLE agents_room_threads (
+        room_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        PRIMARY KEY (room_id, agent_id)
+      ) STRICT;
+      CREATE INDEX agents_room_threads_thread ON agents_room_threads(thread_id);
+    `,
+  },
 ];
