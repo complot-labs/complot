@@ -19,6 +19,7 @@ import { ThreadNotices } from './thread/NoticesPage';
 import { ThreadRequests } from './thread/RequestsPage';
 import { ThreadStream } from './thread/StreamPage';
 import { ThreadWork } from './thread/WorkPage';
+import { VoicePage } from './voice/VoicePage';
 
 export interface DevPage {
   readonly title: string;
@@ -49,4 +50,5 @@ export const devPages = {
   'thread/requests': { title: 'Thread · Requests', Component: ThreadRequests },
   'thread/notices': { title: 'Thread · Notices and errors', Component: ThreadNotices },
   'thread/empty': { title: 'Thread · Empty', Component: ThreadEmpty },
+  voice: { title: 'Voice', Component: VoicePage },
 } satisfies Record<string, DevPage>;

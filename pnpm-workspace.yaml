@@ -4,6 +4,7 @@ allowBuilds:
   # Prebuilt N-API binaries ship in the package; its install scripts only
   # check for them or build from source, which is never wanted.
   node-pty: false
+  koffi: false
 # The agent SDK's bundled per-platform executables are never used: the app
 # drives the person's installed tool. Keep them out of the install.
 ignoredOptionalDependencies:

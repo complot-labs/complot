@@ -9,6 +9,7 @@ import { hostingSettings } from './hosting';
 import { sessionsSettings } from './sessions';
 import type { SettingSpec } from './setting';
 import { terminalSettings } from './terminal';
+import { voiceSettings } from './voice';
 import { workspaceSettings } from './workspace';
 
 /**
@@ -27,4 +28,5 @@ export const settingsRegistry = {
   terminal: terminalSettings,
   files: filesSettings,
   agents: agentsSettings,
+  voice: voiceSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

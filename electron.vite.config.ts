@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
+import { speechNative } from './src/voice/build-native';
 
 /**
  * `electron-vite build --mode package` is the release build (see the `package`
@@ -10,9 +11,18 @@ import { defineConfig } from 'electron-vite';
  */
 export default defineConfig(({ mode }) => ({
   main: {
+    plugins: [
+      speechNative({
+        root: import.meta.dirname,
+        out: resolve(import.meta.dirname, 'out'),
+        requireRuntime: mode === 'package',
+      }),
+    ],
     build: {
       rolldownOptions: {
         input: { index: resolve(import.meta.dirname, 'src/main/index.ts') },
+        // The speech engine loads native code: copied beside the build, not bundled.
+        external: ['transcribe-cpp', 'koffi'],
       },
     },
   },
