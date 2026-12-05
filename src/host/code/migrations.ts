@@ -31,7 +31,8 @@ export const codeMigrations: readonly Migration[] = [
         before_snapshot TEXT NOT NULL,
         after_snapshot TEXT,
         started_at INTEGER NOT NULL,
-        ended_at INTEGER
+        ended_at INTEGER,
+        changes TEXT
       ) STRICT;
       CREATE INDEX code_turns_thread ON code_turns (thread_id, started_at);
 

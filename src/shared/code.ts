@@ -85,6 +85,12 @@ export interface TurnRecord {
   /** Snapshot id taken when it ended; null while it runs. */
   readonly after: string | null;
   readonly startedAt: number;
+  /**
+   * What the turn changed in the folder, measured between its two snapshots:
+   * whatever wrote the files, a tool's edit or a command it ran. Null while
+   * the turn runs.
+   */
+  readonly changes: ChangeTotals | null;
 }
 
 export interface TurnChanges {

@@ -34,6 +34,7 @@ interface TurnRow {
   before_snapshot: string;
   after_snapshot: string | null;
   started_at: number;
+  changes: string | null;
 }
 
 const WORKSPACE_COLUMNS =
@@ -74,6 +75,7 @@ function toTurn(row: TurnRow): TurnRecord {
     before: row.before_snapshot,
     after: row.after_snapshot,
     startedAt: row.started_at,
+    changes: parse<ChangeTotals>(row.changes),
   };
 }
 
@@ -173,7 +175,7 @@ export class CodeStore {
   turns(threadId: string): TurnRecord[] {
     const rows = this.#db
       .prepare(
-        `SELECT turn_id, thread_id, root, before_snapshot, after_snapshot, started_at
+        `SELECT turn_id, thread_id, root, before_snapshot, after_snapshot, started_at, changes
          FROM code_turns WHERE thread_id = ? ORDER BY started_at ASC, rowid ASC`,
       )
       .all(threadId) as unknown as TurnRow[];
@@ -183,7 +185,7 @@ export class CodeStore {
   turn(turnId: string): (TurnRecord & { readonly root: string }) | null {
     const row = this.#db
       .prepare(
-        `SELECT turn_id, thread_id, root, before_snapshot, after_snapshot, started_at
+        `SELECT turn_id, thread_id, root, before_snapshot, after_snapshot, started_at, changes
          FROM code_turns WHERE turn_id = ?`,
       )
       .get(turnId) as unknown as TurnRow | undefined;
@@ -199,17 +201,19 @@ export class CodeStore {
       .run(record.turnId, record.threadId, root, record.before, record.after, record.startedAt);
   }
 
-  endTurn(turnId: string, after: string, at: number): void {
+  endTurn(turnId: string, after: string, at: number, changes: ChangeTotals | null): void {
     this.#db
-      .prepare('UPDATE code_turns SET after_snapshot = ?, ended_at = ? WHERE turn_id = ?')
-      .run(after, at, turnId);
+      .prepare(
+        'UPDATE code_turns SET after_snapshot = ?, ended_at = ?, changes = ? WHERE turn_id = ?',
+      )
+      .run(after, at, changes === null ? null : JSON.stringify(changes), turnId);
   }
 
   /** Turns a previous run left open: they will never get their second snapshot. */
   openTurns(): TurnRecord[] {
     const rows = this.#db
       .prepare(
-        `SELECT turn_id, thread_id, root, before_snapshot, after_snapshot, started_at
+        `SELECT turn_id, thread_id, root, before_snapshot, after_snapshot, started_at, changes
          FROM code_turns WHERE after_snapshot IS NULL`,
       )
       .all() as unknown as TurnRow[];

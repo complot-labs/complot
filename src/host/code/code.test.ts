@@ -206,6 +206,9 @@ describe('code over RPC', { timeout: 120_000 }, () => {
       ['notes.txt', 'added'],
     ]);
     expect(changes?.totals.files).toBe(2);
+    // The same totals stay on the turn, so a list of turns needs no diff of its own.
+    expect(turns[0]?.changes).toEqual(changes?.totals);
+    expect(turns[0]?.changes).toMatchObject({ files: 2, added: 2, removed: 1 });
 
     const undone = await client.call('code.undoTurn', { threadId, turnId });
     expect(undone.restored).toEqual(['README.md']);

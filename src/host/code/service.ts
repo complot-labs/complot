@@ -726,7 +726,7 @@ export class CodeService {
           : await this.#o.git().snapshot(folder, threadId);
       if (this.#stopped) return;
       this.#store.insertTurn(
-        { threadId, turnId, before: snapshot.id, after: null, startedAt },
+        { threadId, turnId, before: snapshot.id, after: null, startedAt, changes: null },
         snapshot.root,
       );
       this.#o.emit('turnsChanged', { threadId });
@@ -745,7 +745,16 @@ export class CodeService {
       const snapshot = await this.#o.git().snapshot(folder, threadId);
       if (this.#stopped) return;
       this.#lastSnapshot.set(threadId, { snapshot, at: this.#now() });
-      this.#store.endTurn(turnId, snapshot.id, this.#now());
+      // Measured once, when the turn ends: lists read the totals without another diff.
+      const totals = await this.#o
+        .git()
+        .diff(folder, { kind: 'snapshots', from: record.before, to: snapshot.id })
+        .then(
+          (summary) => summary.totals,
+          () => null,
+        );
+      if (this.#stopped) return;
+      this.#store.endTurn(turnId, snapshot.id, this.#now(), totals);
       this.#o.emit('turnsChanged', { threadId });
       await this.#readChanges(threadId);
     });
