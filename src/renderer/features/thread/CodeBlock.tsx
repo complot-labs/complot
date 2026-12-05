@@ -1,0 +1,140 @@
+import { memo, useEffect, useMemo, useState } from 'react';
+import { useStrings } from '../../lib/i18n';
+import { CopyButton } from '../../ui/CopyButton';
+import { IconButton } from '../../ui/IconButton';
+import { type HighlightLines, highlight, highlighted, languageOf } from './highlight';
+import { threadStrings } from './strings';
+
+export interface CodeBlockProps {
+  readonly code: string;
+  /** The fence's info string; its first word is the language. */
+  readonly info?: string;
+  /** The block is still being written: it stays plain, and is highlighted once when it closes. */
+  readonly open?: boolean;
+}
+
+/** A block longer than this is clipped… */
+const LONG = 30;
+/** …to this many lines, until the person asks for all of it. */
+const CLIP = 24;
+/** Lines per chunk of an open block: only the last chunk changes while code streams. */
+const CHUNK = 40;
+/** A block that flies past while scrolling never asks for highlighting. */
+const HIGHLIGHT_DELAY = 120;
+
+const PlainChunk = memo(function PlainChunk({ text }: { readonly text: string }) {
+  return text;
+});
+
+function plain(lines: readonly string[]) {
+  const chunks: string[] = [];
+  for (let at = 0; at < lines.length; at += CHUNK) {
+    const end = Math.min(lines.length, at + CHUNK);
+    chunks.push(lines.slice(at, end).join('\n') + (end < lines.length ? '\n' : ''));
+  }
+  // biome-ignore lint/suspicious/noArrayIndexKey: chunks only ever grow at the end
+  return chunks.map((text, index) => <PlainChunk key={index} text={text} />);
+}
+
+function colored(lines: HighlightLines, limit: number) {
+  const count = Math.min(lines.length, limit);
+  const out = [];
+  for (let at = 0; at < count; at++) {
+    const line = lines[at] ?? [];
+    out.push(
+      <span key={at}>
+        {line.map(([text, scope], index) =>
+          scope === '' ? (
+            text
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: tokens of a finished line do not move
+            <span key={index} className={`syn-${scope}`}>
+              {text}
+            </span>
+          ),
+        )}
+        {at < count - 1 ? '\n' : ''}
+      </span>,
+    );
+  }
+  return out;
+}
+
+/**
+ * Code in an answer: the first fill, a quiet language label, wrap and copy on
+ * hover. A long block shows its head and says how many lines it has.
+ */
+export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: CodeBlockProps) {
+  const s = useStrings(threadStrings);
+  const language = languageOf(info);
+  const [wrap, setWrap] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [lines, setLines] = useState<HighlightLines | null>(() =>
+    open ? null : (highlighted(language, code) ?? null),
+  );
+
+  useEffect(() => {
+    if (open) return;
+    const known = highlighted(language, code);
+    if (known !== undefined) {
+      setLines(known);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      void highlight(language, code).then((result) => {
+        if (live) setLines(result);
+      });
+    }, HIGHLIGHT_DELAY);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [open, language, code]);
+
+  const source = useMemo(() => code.split('\n'), [code]);
+  const long = source.length > LONG;
+  const clipped = long && !expanded;
+  const limit = clipped ? CLIP + 1 : source.length;
+  const tokens = open ? null : lines;
+
+  return (
+    <div className="th-code">
+      <div className="th-code-head">
+        <span>{language}</span>
+        <span className="th-code-tools">
+          <IconButton
+            label={s.wrapLines}
+            icon="wrap-text"
+            size={24}
+            pressed={wrap}
+            tooltipSide="top"
+            onClick={() => setWrap((value) => !value)}
+          />
+          <CopyButton text={code} label={s.copyCode} size={24} tooltipSide="top" />
+        </span>
+      </div>
+      <pre
+        className="th-code-body"
+        data-wrap={wrap ? '' : undefined}
+        data-clipped={clipped ? '' : undefined}
+      >
+        <code>
+          {tokens !== null && tokens.length === source.length
+            ? colored(tokens, limit)
+            : plain(clipped ? source.slice(0, limit) : source)}
+        </code>
+      </pre>
+      {long && (
+        <button
+          type="button"
+          className="th-code-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? s.showLess : s.showAllLines(source.length)}
+        </button>
+      )}
+    </div>
+  );
+});

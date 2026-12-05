@@ -1,0 +1,121 @@
+import { memo } from 'react';
+import type { TurnSummary } from '../../../shared/sessions';
+import { useStrings } from '../../lib/i18n';
+import { CopyButton } from '../../ui/CopyButton';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
+import { Tooltip } from '../../ui/Tooltip';
+import { useThread } from './context';
+import { formatDuration, MINUS } from './format';
+import { threadStrings } from './strings';
+
+export interface TurnFooterProps {
+  readonly summary: TurnSummary;
+  /** The turn the footer closes: what the callbacks are told. */
+  readonly turnId: string | null;
+  /** The text of the answer, for "copy answer". Without it there is no copy. */
+  readonly answer?: () => string;
+  /** Why the turn stopped, when something said so. */
+  readonly reason?: string | null;
+  /** The newest turn keeps its actions in view; older ones show them on hover. */
+  readonly latest?: boolean;
+}
+
+/**
+ * The line that closes a turn: how long it took, the model, what changed.
+ * A turn that failed or was interrupted says so, with the reason and a retry.
+ */
+export const TurnFooter = memo(function TurnFooter({
+  summary,
+  turnId,
+  answer,
+  reason = null,
+  latest = false,
+}: TurnFooterProps) {
+  const s = useStrings(threadStrings);
+  const { actions } = useThread();
+  const failed = summary.status === 'failed';
+  const stopped = summary.status !== 'completed';
+  const why = (reason ?? summary.error ?? '').trim();
+  const openChanges = actions.onOpenChanges;
+  const retry = actions.onRetry;
+  const fork = actions.onFork;
+  const files = summary.filesChanged > 0 && (
+    <>
+      {s.files(summary.filesChanged)}
+      {summary.added > 0 && <span className="th-add">+{summary.added}</span>}
+      {summary.removed > 0 && (
+        <span className="th-del">
+          {MINUS}
+          {summary.removed}
+        </span>
+      )}
+    </>
+  );
+  const parts = [
+    stopped && (
+      <span key="status" data-status="">
+        {failed ? s.turnFailed : s.turnInterrupted}
+      </span>
+    ),
+    stopped && why !== '' && (
+      <span key="reason" data-reason="">
+        {why}
+      </span>
+    ),
+    summary.durationMs >= 1000 && <span key="time">{formatDuration(summary.durationMs)}</span>,
+    summary.model !== null && summary.model !== '' && <span key="model">{summary.model}</span>,
+    files !== false &&
+      (openChanges !== undefined && turnId !== null ? (
+        <Tooltip key="files" label={s.openTurnChanges} side="top">
+          <button type="button" onClick={() => openChanges(turnId)}>
+            {files}
+          </button>
+        </Tooltip>
+      ) : (
+        <span key="files" data-files="">
+          {files}
+        </span>
+      )),
+  ].filter((part) => part !== false);
+
+  return (
+    <div
+      className="th-footer"
+      data-tone={failed ? 'bad' : undefined}
+      data-latest={latest ? '' : undefined}
+    >
+      <div className="th-footer-text">
+        {parts.map((part, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one footer are a fixed list
+          <span key={index} className="th-footer-part">
+            <i aria-hidden="true">·</i>
+            {part}
+          </span>
+        ))}
+        {stopped && retry !== undefined && turnId !== null && (
+          <button type="button" className="th-footer-retry" onClick={() => retry(turnId)}>
+            <Icon name="rotate-ccw" size={12} />
+            {s.retry}
+          </button>
+        )}
+      </div>
+      {(answer !== undefined || (fork !== undefined && turnId !== null)) && (
+        <div className="th-footer-tools">
+          {answer !== undefined && (
+            <CopyButton text={answer} label={s.copyAnswer} size={24} tooltipSide="top" />
+          )}
+          {fork !== undefined && turnId !== null && (
+            <IconButton
+              label={s.forkHere}
+              icon="git-fork"
+              size={24}
+              tooltipSide="top"
+              onClick={() => fork(turnId)}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+});

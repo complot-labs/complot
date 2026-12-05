@@ -1,0 +1,374 @@
+/**
+ * How the answer got there: one quiet gray line per action. A line opens to
+ * its detail; when the turn is over, the lines of a group fold into one.
+ */
+import { Collapsible } from '@base-ui/react/collapsible';
+import { memo, type ReactNode } from 'react';
+import type { PlanStep, ToolCall, ToolCategory } from '../../../shared/sessions';
+import { useStrings } from '../../lib/i18n';
+import { Icon, type IconName } from '../../ui/Icon';
+import { MiddleTruncate } from '../../ui/Row';
+import { useSeconds } from './clock';
+import { useThread } from './context';
+import { ToolDetailView } from './Detail';
+import { formatDuration, formatElapsed, MINUS } from './format';
+import { stepCount, type WorkItem, type WorkNode } from './model';
+import { WorkingIndicator } from './motif';
+import { useToggle } from './open-state';
+import { settledLine } from './request-line';
+import { type ThreadStrings, threadStrings } from './strings';
+
+const GLYPH: Readonly<Record<ToolCategory, IconName>> = {
+  command: 'terminal',
+  edit: 'pencil',
+  read: 'file-text',
+  search: 'search',
+  fetch: 'globe',
+  browser: 'app-window',
+  agent: 'bot',
+  todo: 'list-checks',
+  other: 'wrench',
+};
+
+const STEP_GLYPH: Readonly<Record<PlanStep['status'], IconName>> = {
+  done: 'check',
+  active: 'circle-dot',
+  pending: 'circle',
+};
+
+type Strings = ThreadStrings;
+
+/** Seconds since `since`, ticking once a second, in tabular numerals. */
+export function Elapsed({ since }: { readonly since: number }) {
+  const now = useSeconds(true);
+  return <span className="th-row-result">{formatElapsed(now - since)}</span>;
+}
+
+interface RowView {
+  readonly icon: IconName;
+  readonly name: string;
+  readonly target: ReactNode;
+  readonly mono: boolean;
+  readonly result: ReactNode;
+  readonly bad: boolean;
+  /** What the person answered, after the target. */
+  readonly said?: string | null;
+}
+
+function toolResult(
+  tool: ToolCall,
+  s: Strings,
+  stopped: boolean,
+): { result: ReactNode; bad: boolean } {
+  const { detail } = tool;
+  if (tool.status === 'denied') return { result: s.denied, bad: false };
+  // Stopped by the person: said, but not as a failure.
+  if (stopped) return { result: s.stopped, bad: false };
+  if (detail?.type === 'command' && detail.exitCode !== null && detail.exitCode !== 0) {
+    return { result: s.exitCode(detail.exitCode), bad: true };
+  }
+  if (tool.status === 'failed') return { result: s.failed, bad: true };
+  if (tool.status === 'running') return { result: null, bad: false };
+  if (detail?.type === 'edit' && (detail.added > 0 || detail.removed > 0)) {
+    return {
+      result: (
+        <>
+          <span className="th-add">+{detail.added}</span>{' '}
+          <span className="th-del">
+            {MINUS}
+            {detail.removed}
+          </span>
+        </>
+      ),
+      bad: false,
+    };
+  }
+  if (detail?.type === 'search' && detail.matches !== null) {
+    return { result: s.matches(detail.matches), bad: false };
+  }
+  const took = tool.endedAt === null ? 0 : tool.endedAt - tool.startedAt;
+  return { result: took >= 1000 ? formatDuration(took) : null, bad: false };
+}
+
+function describe(item: WorkItem, s: Strings, active: boolean, stopped: boolean): RowView {
+  switch (item.kind) {
+    case 'tool': {
+      const { tool } = item;
+      const path = tool.detail?.type === 'edit' || tool.detail?.type === 'read';
+      return {
+        icon: GLYPH[tool.category],
+        name: tool.name,
+        target:
+          tool.title === '' ? null : path ? (
+            <MiddleTruncate text={tool.title} keep={18} />
+          ) : (
+            tool.title
+          ),
+        mono: tool.category === 'command' || tool.detail?.type === 'search',
+        ...toolResult(tool, s, stopped),
+      };
+    }
+    case 'reasoning':
+      return {
+        icon: 'brain',
+        name:
+          item.streaming && active
+            ? s.thinking
+            : item.durationMs !== null && item.durationMs >= 1000
+              ? s.thoughtFor(formatDuration(item.durationMs))
+              : s.thought,
+        target: null,
+        mono: false,
+        result: null,
+        bad: false,
+      };
+    case 'plan': {
+      const done = item.steps.filter((step) => step.status === 'done').length;
+      const current = item.steps.find((step) => step.status === 'active');
+      return {
+        icon: 'list-checks',
+        name: s.plan,
+        target: current?.text ?? null,
+        mono: false,
+        result: item.steps.length === 0 ? null : s.planProgress(done, item.steps.length),
+        bad: false,
+      };
+    }
+    case 'request': {
+      const line = settledLine(item.request, s);
+      return {
+        icon: line.outcome === 'allowed' || line.outcome === 'answered' ? 'check' : 'x',
+        name: line.verdict,
+        target: item.request.title,
+        mono: false,
+        result: null,
+        bad: false,
+        said: line.answer,
+      };
+    }
+  }
+}
+
+function holds(node: WorkNode, id: string): boolean {
+  return node.children.some((child) => child.item.id === id || holds(child, id));
+}
+
+function PlanList({ steps }: { readonly steps: readonly PlanStep[] }) {
+  const s = useStrings(threadStrings);
+  const label = { done: s.stepDone, active: s.stepActive, pending: s.stepPending };
+  return (
+    <ul className="th-plan">
+      {steps.map((step, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a plan is replaced whole; its steps have no identity but their position
+        <li key={index} className="th-plan-step" data-status={step.status}>
+          <span role="img" aria-label={label[step.status]}>
+            <Icon name={STEP_GLYPH[step.status]} size={step.status === 'done' ? 14 : 12} />
+          </span>
+          <span>{step.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface WorkRowProps {
+  readonly node: WorkNode;
+  /** The item that carries the working indicator, if it is this row or under it. */
+  readonly activeId?: string | null;
+  /** What the tool says it is doing right now; shown on the active row. */
+  readonly activity?: string | null;
+}
+
+/** One action: glyph, the tool's own name, the target, a compact result. Opens to its detail. */
+export const WorkRow = memo(function WorkRow({
+  node,
+  activeId = null,
+  activity = null,
+}: WorkRowProps) {
+  const s = useStrings(threadStrings);
+  const { showReasoning } = useThread();
+  const { item } = node;
+  const active = item.id === activeId;
+  const inside = activeId !== null && !active && holds(node, activeId);
+  const [chosen, setChosen] = useToggle(item.id);
+  const view = describe(item, s, active, node.stopped === true);
+
+  let panel: ReactNode = null;
+  if (item.kind === 'tool') {
+    const { tool } = item;
+    const took = tool.endedAt === null ? null : tool.endedAt - tool.startedAt;
+    const nested = node.children.length > 0 && (
+      <div className="th-nested">
+        {node.children.map((child) => (
+          <WorkRow key={child.item.id} node={child} activeId={activeId} activity={activity} />
+        ))}
+      </div>
+    );
+    // A sub-agent's detail is often only its task again, which the row already says.
+    const repeats =
+      tool.detail?.type === 'generic' &&
+      node.children.length > 0 &&
+      tool.detail.output === null &&
+      tool.detail.input.trim() === tool.title.trim();
+    const detail = tool.detail !== null && !repeats && (
+      <div className="th-detail">
+        <ToolDetailView
+          detail={tool.detail}
+          itemId={item.id}
+          running={tool.status === 'running'}
+          durationMs={took}
+          asked={tool.status === 'denied'}
+        />
+      </div>
+    );
+    if (nested !== false || detail !== false) {
+      panel = (
+        <>
+          {nested}
+          {detail}
+        </>
+      );
+    }
+  } else if (item.kind === 'reasoning') {
+    if (showReasoning && item.text.trim() !== '') {
+      panel = (
+        <div className="th-detail">
+          <div className="th-reasoning">{item.text.trim()}</div>
+        </div>
+      );
+    }
+  } else if (item.kind === 'plan') {
+    if (item.steps.length > 0) panel = <PlanList steps={item.steps} />;
+  } else if (item.request.detail !== null) {
+    panel = (
+      <div className="th-detail">
+        <ToolDetailView detail={item.request.detail} asked />
+      </div>
+    );
+  }
+
+  const line = (
+    <>
+      <span className="th-row-lead">
+        {active ? (
+          <WorkingIndicator />
+        ) : (
+          <>
+            <Icon name={view.icon} size={14} className="th-glyph" />
+            {panel !== null && <Icon name="chevron-right" size={12} className="th-chevron" />}
+          </>
+        )}
+      </span>
+      <span className="th-row-name">{view.name}</span>
+      {view.target !== null && (
+        <span className="th-row-target" data-mono={view.mono ? '' : undefined}>
+          {view.target}
+        </span>
+      )}
+      {view.said !== undefined && view.said !== null && view.said !== '' && (
+        <span className="th-row-said">{view.said}</span>
+      )}
+      <span className="th-row-fill" />
+      {active && activity !== null && activity !== '' && (
+        <span className="th-row-text">{activity}</span>
+      )}
+      {active ? (
+        <Elapsed since={item.kind === 'tool' ? item.tool.startedAt : item.at} />
+      ) : (
+        view.result !== null && <span className="th-row-result">{view.result}</span>
+      )}
+    </>
+  );
+
+  if (panel === null) {
+    return (
+      <div className="th-row" data-tone={view.bad ? 'bad' : undefined}>
+        {line}
+      </div>
+    );
+  }
+  // A plan still under way is a checklist to watch; a finished one is one more line.
+  const underWay = item.kind === 'plan' && item.steps.some((step) => step.status !== 'done');
+  const open = chosen ?? (underWay || inside);
+  return (
+    <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work-item">
+      <Collapsible.Trigger className="th-row" data-tone={view.bad ? 'bad' : undefined}>
+        {line}
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="th-panel">{panel}</Collapsible.Panel>
+    </Collapsible.Root>
+  );
+});
+
+export interface WorkGroupProps {
+  readonly nodes: readonly WorkNode[];
+  /** The turn is still running: the group is open and cannot be folded. */
+  readonly live?: boolean;
+  readonly activeId?: string | null;
+  /** The time from the group's first action to its last. */
+  readonly durationMs?: number;
+  readonly activity?: string | null;
+  /** Remembers whether the person opened the group, across unmounts. */
+  readonly groupKey?: string;
+}
+
+/**
+ * The actions between two pieces of the answer. While the turn runs they are
+ * listed; afterwards they fold into "6 steps · 1m 12s", which opens on a press.
+ */
+export const WorkGroup = memo(function WorkGroup({
+  nodes,
+  live = false,
+  activeId = null,
+  durationMs = 0,
+  activity = null,
+  groupKey,
+}: WorkGroupProps) {
+  const s = useStrings(threadStrings);
+  const [chosen, setChosen] = useToggle(groupKey);
+  const rows = nodes.map((node) => (
+    <WorkRow key={node.item.id} node={node} activeId={activeId} activity={activity} />
+  ));
+  if (nodes.length < 2) return <div className="th-work">{rows}</div>;
+  return (
+    <Collapsible.Root open={live || (chosen ?? false)} onOpenChange={setChosen} className="th-work">
+      {!live && (
+        <Collapsible.Trigger className="th-row" data-group="">
+          <span className="th-row-lead">
+            <Icon name="chevron-right" size={12} className="th-chevron" />
+          </span>
+          <span className="th-row-name">{s.steps(stepCount(nodes))}</span>
+          {durationMs >= 1000 && (
+            <>
+              <i aria-hidden="true">·</i>
+              <span className="th-row-result">{formatDuration(durationMs)}</span>
+            </>
+          )}
+        </Collapsible.Trigger>
+      )}
+      <Collapsible.Panel className="th-panel">{rows}</Collapsible.Panel>
+    </Collapsible.Root>
+  );
+});
+
+export interface WorkingRowProps {
+  /** When the turn started waiting: the seconds count from here. */
+  readonly since: number;
+  readonly activity?: string | null;
+}
+
+/** The turn runs and nothing else shows it: the indicator, a word, the seconds. */
+export function WorkingRow({ since, activity = null }: WorkingRowProps) {
+  const s = useStrings(threadStrings);
+  return (
+    <div className="th-row" role="status">
+      <span className="th-row-lead">
+        <WorkingIndicator />
+      </span>
+      <span className="th-row-name">
+        {activity !== null && activity !== '' ? activity : s.working}
+      </span>
+      <Elapsed since={since} />
+    </div>
+  );
+}

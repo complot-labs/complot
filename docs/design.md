@@ -252,6 +252,17 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 - **Status line.** Sits just above the composer, meta type: state (Working / Waiting for you / Queued 2) · elapsed · and at the right a single action word (**Stop**). Hidden when idle.
 - **Scroll.** Pinned to the bottom while streaming unless the person scrolled up; then a "Jump to latest" pill appears. Text selection survives streaming.
 
+As built (`src/renderer/features/thread`, gallery at `#/dev/thread`):
+
+- The user message's time, copy and edit sit beside the bubble, level with its last line, not beneath it: nothing is reserved under the message, so it stays 16 px from its answer and nothing shifts on hover. Below 560 px the time is dropped.
+- A command's own line stays at the top of its well; only the output scrolls, from the bottom, and "N earlier lines · Show all output" is where those lines would be. A command that was only asked about, or was denied, shows no output and no duration.
+- A call cut short by Stop reads "stopped" in the quiet color. `--bad` is for what failed by itself.
+- Notices that arrive together fold into one line ("3 notices") that opens; one the person must act on never folds. Compaction is a centered rule, not a line.
+- A request offers a free-text note only when the tool has a "deny" to carry it. A choice that allows more than this once says what it allows, in mono, after its label. Once settled, a request is one work row: "Allowed · Run npm test?", and a question shows its answer.
+- "Jump to latest" is a solid surface with a hairline and the smallest shadow. No blur and no wide shadow may appear over the thread while it scrolls: on the target machine they cost the first 70–160 ms of a scroll.
+- Inside the thread, a wheel over a code block, a table or a well moves the thread once that box has nowhere left to go. The app-wide rule that regions keep their scroll does not apply here.
+- Hover rules in the thread name what they hide by class (`.ui-btn`), never a bare `:not(…)`: the bare form restyles the whole hovered row, and rows pass under a resting pointer all the time.
+
 ### 5.5 The composer
 
 - A card: `--fill-1` over the surface, hairline, radius 20, `--shadow-composer`, max width = the reading column.
