@@ -249,7 +249,11 @@ export function ServicesPage() {
               <UsageIndicator />
             </div>
             {!live && (
-              <div className="ui-popover usage-popover" data-static-popover="">
+              <div
+                className="ui-popover ui-glass usage-popover"
+                data-weight="thick"
+                data-static-popover=""
+              >
                 <UsageList limits={LIMITS} providers={PROVIDERS} now={Date.now()} single={false} />
                 <p className="usage-updated">Updated 2 min ago</p>
               </div>

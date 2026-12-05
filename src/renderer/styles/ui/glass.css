@@ -1,0 +1,33 @@
+/*
+ * Glass: the material of everything that floats (docs/design.md §2.6).
+ *
+ * One class, two weights and one flush form. A surface takes the class and
+ * says how far it floats with `--glass-drop`; it never paints a background, a
+ * filter or an edge of its own. With the material off (Appearance → Glass, or
+ * the system asking for less transparency) every value below is the solid one
+ * and there is no filter at all.
+ *
+ *   .ui-glass                        regular: floats over content and holds a few controls
+ *   .ui-glass[data-weight="thick"]   thick: it is read (menus, popovers, dialogs, toasts, tooltips)
+ *   .ui-glass[data-weight="bar"]     a bar flush with its card: the surface's own color, no rim
+ *
+ * Never glass on glass: what sits inside a glass surface is flat and shows a
+ * fill only under the pointer.
+ */
+
+@layer components {
+  .ui-glass {
+    --glass-paint: var(--glass-body);
+    --glass-drop: var(--drop-pop);
+    background: var(--glass-sheen), var(--glass-paint);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-rim), var(--glass-drop);
+  }
+  .ui-glass[data-weight="thick"] {
+    --glass-paint: var(--glass-body-thick);
+  }
+  .ui-glass[data-weight="bar"] {
+    background: var(--glass-body-bar);
+    box-shadow: none;
+  }
+}

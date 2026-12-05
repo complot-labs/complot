@@ -47,7 +47,8 @@ export function Anchored({
           collisionPadding={8}
         >
           <Base.Popup
-            className={cx('ui-menu', className)}
+            className={cx('ui-menu ui-glass', className)}
+            data-weight="thick"
             role="presentation"
             initialFocus={false}
             finalFocus={false}

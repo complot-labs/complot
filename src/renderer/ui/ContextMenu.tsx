@@ -20,7 +20,7 @@ export function ContextMenu({ children, menu, disabled, className }: ContextMenu
       <Base.Trigger render={children} />
       <Base.Portal>
         <Base.Positioner className="ui-positioner" collisionPadding={8}>
-          <Base.Popup className={cx('ui-menu', className)}>
+          <Base.Popup className={cx('ui-menu ui-glass', className)} data-weight="thick">
             <MenuBody filter={false} filterLabel={undefined}>
               {menu}
             </MenuBody>

@@ -48,7 +48,8 @@ export function Popover({
           collisionPadding={8}
         >
           <Base.Popup
-            className={cx('ui-popover', className)}
+            className={cx('ui-popover ui-glass', className)}
+            data-weight="thick"
             aria-label={hideTitle ? title : undefined}
             {...(initialFocus === undefined ? {} : { initialFocus })}
           >

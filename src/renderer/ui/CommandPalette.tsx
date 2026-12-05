@@ -92,7 +92,12 @@ export function CommandPalette() {
       <Base.Portal>
         <Base.Backdrop className="ui-backdrop" data-clear="" />
         <Base.Viewport className="ui-dialog-viewport" data-placement="top">
-          <Base.Popup className="ui-palette" aria-label={s.paletteLabel} initialFocus={input}>
+          <Base.Popup
+            className="ui-palette ui-glass"
+            data-weight="thick"
+            aria-label={s.paletteLabel}
+            initialFocus={input}
+          >
             <div className="ui-palette-input">
               <Icon name="search" />
               <input

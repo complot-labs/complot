@@ -51,7 +51,8 @@ export function ToastViewport() {
       {items.map((item) => (
         <div
           key={item.id}
-          className="ui-toast"
+          className="ui-toast ui-glass"
+          data-weight="thick"
           role={item.tone === 'error' ? 'alert' : 'status'}
           data-tone={item.tone}
           data-leaving={item.leaving ? '' : undefined}

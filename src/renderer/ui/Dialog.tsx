@@ -57,7 +57,8 @@ export function Dialog({
         <Base.Backdrop className="ui-backdrop" />
         <Base.Viewport className="ui-dialog-viewport">
           <Base.Popup
-            className={cx('ui-dialog', className)}
+            className={cx('ui-dialog ui-glass', className)}
+            data-weight="thick"
             data-size={size}
             data-bare={bare ? '' : undefined}
             {...(initialFocus === undefined ? {} : { initialFocus })}
