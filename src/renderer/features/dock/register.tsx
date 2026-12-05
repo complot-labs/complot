@@ -9,7 +9,7 @@ import {
   registerPanelHost,
   type ThreadContext,
 } from '../code/workbench';
-import { answerRequest, followThreads, rememberTab, showKind } from './actions';
+import { answerRequest, canAnswer, followThreads, rememberTab, showKind } from './actions';
 import { browserKind } from './browser/kind';
 import { filesKind } from './files/kind';
 import { findKind, listKinds, registerDockKind } from './kinds';
@@ -89,7 +89,12 @@ export function registerDock(): () => void {
     registerDockKind(terminalKind.seam, terminalKind.extra, TerminalBridge),
     registerDockKind(browserKind.seam, browserKind.extra, BrowserBridge),
     registerPanelHost(DockPanel),
-    panel.onOpen((request, context) => void answerRequest(request, context)),
+    panel.onOpen((request, context) => {
+      // Nothing here shows this: the one who asked falls back to what it does without a panel.
+      if (!canAnswer(request, context)) return false;
+      void answerRequest(request, context);
+      return true;
+    }),
     followThreads(),
     followAgent(),
     commandPalette.register(

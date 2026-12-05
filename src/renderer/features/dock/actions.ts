@@ -158,11 +158,30 @@ function routeOf(
   return front === undefined ? { state: {} } : { tabId: front.id };
 }
 
+/**
+ * The kind that answers a request for this thread. A kind nobody registered
+ * (its lane is not here) that names a file is answered by the file viewer, so
+ * asking for a file is never met with nothing.
+ */
+function kindFor(request: PanelRequest, context: ThreadContext): DockKind | undefined {
+  const kinds = listKinds();
+  const kind =
+    findKind(kinds, request.kind) ??
+    (typeof request.path === 'string' ? findKind(kinds, 'file') : undefined);
+  if (kind === undefined) return undefined;
+  if (kind.seam.when !== undefined && !kind.seam.when(context)) return undefined;
+  return kind;
+}
+
+/** Whether the panel has a tab for a request: when not, the one who asked does what it did without a panel. */
+export function canAnswer(request: PanelRequest, context: ThreadContext): boolean {
+  return kindFor(request, context) !== undefined;
+}
+
 /** Answers `panel.open`: opens the panel, brings the right tab to the front and hands it the request. */
 export async function answerRequest(request: PanelRequest, context: ThreadContext): Promise<void> {
-  const kind = findKind(listKinds(), request.kind);
+  const kind = kindFor(request, context);
   if (kind === undefined) return;
-  if (kind.seam.when !== undefined && !kind.seam.when(context)) return;
   openPanel();
   await loadLayout(context.threadId);
   const layout = currentLayout(context);
@@ -174,7 +193,7 @@ export async function answerRequest(request: PanelRequest, context: ThreadContex
     if (route.remember !== undefined) rememberTab(context.threadId, tabId, route.remember);
     showTab(context, tabId, 'ask');
   } else {
-    const tab = openTab(context, request.kind, route.state);
+    const tab = openTab(context, kind.seam.id, route.state);
     if (tab === null) return;
     tabId = tab.id;
   }
