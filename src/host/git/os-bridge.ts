@@ -9,6 +9,10 @@ export interface OsBridge {
   encrypt(text: string): Promise<string>;
   decrypt(cipher: string): Promise<string>;
   trash(path: string): Promise<void>;
+  /** Shows the path selected in Explorer. */
+  reveal(path: string): Promise<void>;
+  /** Opens a file with its default app. */
+  open(path: string): Promise<void>;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -66,6 +70,12 @@ export function createBridge(port: ParentPortLike): OsBridge {
     decrypt: async (cipher) => (await ask('decrypt', cipher)) ?? '',
     trash: async (path) => {
       await ask('trash', path);
+    },
+    reveal: async (path) => {
+      await ask('reveal', path);
+    },
+    open: async (path) => {
+      await ask('open', path);
     },
   };
 }

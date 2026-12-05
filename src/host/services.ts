@@ -10,6 +10,8 @@ export interface HostServices {
   git: import('./git/service').GitService;
   projects: import('./projects/service').ProjectsService;
   hosting: import('./hosting/service').HostingService;
+  files: import('./files/service').FilesService;
+  terminal: import('./terminal/service').TerminalService;
 }
 
 export type ServiceName = keyof HostServices;

@@ -10,6 +10,8 @@ export type Contract = {
   git: import('./git').GitDomain;
   projects: import('./projects').ProjectsDomain;
   hosting: import('./hosting').HostingDomain;
+  files: import('./files').FilesDomain;
+  terminal: import('./terminal').TerminalDomain;
 };
 
 export type DomainName = keyof Contract;

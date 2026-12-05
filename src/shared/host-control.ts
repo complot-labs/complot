@@ -16,13 +16,14 @@ export type HostToMain =
 /**
  * Operating-system services only main can reach, asked for by host domains:
  * encrypt / decrypt a string with the OS-protected store (base64 ciphertext),
- * and move a file to the recycle bin. Values are never logged. Answers travel
+ * move a file to the recycle bin, show a path in Explorer (`reveal`) and open a
+ * file with its default app (`open`). Values are never logged. Answers travel
  * on the same port as {@link OsResult}, outside the lifecycle messages.
  */
 export interface OsRequest {
   readonly type: 'os';
   readonly id: number;
-  readonly op: 'encrypt' | 'decrypt' | 'trash';
+  readonly op: 'encrypt' | 'decrypt' | 'trash' | 'reveal' | 'open';
   readonly value: string;
 }
 
