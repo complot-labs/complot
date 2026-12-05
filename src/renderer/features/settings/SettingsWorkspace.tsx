@@ -1,0 +1,306 @@
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  buildIndex,
+  groupHits,
+  type PageId,
+  type SearchHit,
+  search,
+} from '../../../shared/settings-schema';
+import { useLanguage, useStrings } from '../../lib/i18n';
+import { useSettings } from '../../lib/settings';
+import { useStore } from '../../lib/store';
+import { IconButton, ScrollArea } from '../../ui';
+import { ensureSettingsData } from './data/start';
+import { closeSettings, openSettings, settingsDialog, showSettingsPage } from './dialog-store';
+import { type ModelPage, modelEntries, rowContext, shownPages } from './model';
+import { Navigation } from './Navigation';
+import { PageView } from './PageView';
+import { pageTools } from './page-tools';
+import { rowDomId } from './RowView';
+import { settingsModel } from './registry';
+import { facts, liveEntries, liveVersion, pushEscapeLayer } from './runtime';
+import { SearchResults } from './SearchResults';
+import { settingsStrings } from './strings';
+import './settings.css';
+
+/** Below this width of the dialog the navigation is a rail of glyphs (docs/design.md §5.9). */
+const RAIL_BELOW = 820;
+
+const EDITABLE = 'input, textarea, select, [contenteditable="true"], [data-recording]';
+const FOCUSABLE =
+  'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [role="switch"], [role="slider"], [tabindex]:not([tabindex="-1"])';
+
+/** Scrolls to a row, gives its control the focus and pulses it twice. */
+function landOn(scope: HTMLElement, page: PageId, row: string): boolean {
+  const element = scope.ownerDocument.getElementById(rowDomId(page, row));
+  if (element === null || !scope.contains(element)) return false;
+  element.scrollIntoView({ block: 'center' });
+  const control =
+    element.querySelector<HTMLElement>(`.ui-settings-control :is(${FOCUSABLE})`) ??
+    element.querySelector<HTMLElement>(FOCUSABLE);
+  control?.focus({ preventScroll: true });
+  element.removeAttribute('data-pulse');
+  // Reading the box restarts the animation when the same row is asked for again.
+  void element.offsetWidth;
+  element.setAttribute('data-pulse', '');
+  element.addEventListener('animationend', () => element.removeAttribute('data-pulse'), {
+    once: true,
+  });
+  return true;
+}
+
+export interface SettingsWorkspaceProps {
+  readonly searchField: RefObject<HTMLInputElement | null>;
+}
+
+/** Everything inside the dialog: the navigation with its search, and the page. */
+export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProps) {
+  const s = useStrings(settingsStrings);
+  const language = useLanguage();
+  const settings = useSettings();
+  const factValues = useStore(facts);
+  const live = useStore(liveVersion);
+  const state = useStore(settingsDialog);
+  const root = useRef<HTMLDivElement>(null);
+  const pageBody = useRef<HTMLDivElement>(null);
+  const [rail, setRail] = useState(false);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  /** In the rail, the search opens over the page; this keeps it open while it is used. */
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  useEffect(() => ensureSettingsData(), []);
+
+  // The workspace arrives a moment after the dialog (it is loaded on first use):
+  // the search takes the focus then, unless a row is about to.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the workspace mounts
+  useEffect(() => {
+    if (settingsDialog.get().row !== null) return;
+    if (root.current?.contains(document.activeElement)) return;
+    (searchField.current ?? root.current?.querySelector<HTMLElement>('button'))?.focus();
+  }, []);
+
+  const context = useMemo(() => rowContext(settings, factValues), [settings, factValues]);
+  const pages = useMemo(() => shownPages(settingsModel, context), [context]);
+  const page: ModelPage | undefined =
+    pages.find((candidate) => candidate.spec.id === state.page) ?? pages[0];
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `live` is the version of the live entries
+  const index = useMemo(
+    () =>
+      buildIndex([
+        ...modelEntries(settingsModel, context),
+        ...settingsModel.sectionEntries.flatMap((entries) => [...entries()]),
+        ...liveEntries(),
+      ]),
+    [context, live],
+  );
+  const searching = query.trim() !== '';
+  const hits = useMemo(
+    () => (searching ? search(index, query, language) : []),
+    [index, query, language, searching],
+  );
+  const groups = useMemo(() => groupHits(hits), [hits]);
+  const ordered = useMemo(() => groups.flatMap((group) => group.hits), [groups]);
+  const current = Math.min(active, Math.max(0, ordered.length - 1));
+
+  // The navigation becomes a rail when the dialog is narrow.
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (element === null) return;
+    const measure = (): void => setRail(element.getBoundingClientRect().width < RAIL_BELOW);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // Search text is a layer: Escape clears it before the dialog closes.
+  useEffect(() => {
+    if (!searching) return;
+    return pushEscapeLayer(() => {
+      setQuery('');
+      setActive(0);
+    });
+  }, [searching]);
+  useEffect(() => {
+    if (!rail || !searchOpen || searching) return;
+    return pushEscapeLayer(() => setSearchOpen(false));
+  }, [rail, searchOpen, searching]);
+
+  // Landing on a row: the page may still be filling in (tools, accounts), so try for a moment.
+  const pageId = page?.spec.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `jump` asks again for the same row
+  useEffect(() => {
+    if (state.row === null || pageId === undefined || pageId !== state.page) return;
+    const scope = root.current;
+    if (scope === null) return;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = (): void => {
+      if (landOn(scope, pageId, state.row as string) || ++tries > 12) return;
+      timer = setTimeout(attempt, 80);
+    };
+    attempt();
+    return () => clearTimeout(timer);
+  }, [state.jump, state.row, state.page, pageId]);
+
+  // A new page starts at its top.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page changes
+  useLayoutEffect(() => {
+    if (state.row === null) pageBody.current?.scrollTo({ top: 0 });
+  }, [pageId]);
+
+  const focusSearch = (): void => {
+    setSearchOpen(true);
+    // In the rail the field appears with the panel: wait for it.
+    requestAnimationFrame(() => {
+      searchField.current?.focus();
+      searchField.current?.select();
+    });
+  };
+
+  const enterPage = (): void => {
+    pageBody.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+  };
+
+  const openHit = (hit: SearchHit | undefined): void => {
+    if (hit === undefined) return;
+    setQuery('');
+    setActive(0);
+    setSearchOpen(false);
+    if (hit.entry.row === null) {
+      openSettings(hit.entry.page);
+      requestAnimationFrame(enterPage);
+    } else {
+      openSettings(hit.entry.page, hit.entry.row);
+    }
+  };
+
+  const step = (offset: number): void => {
+    if (page === undefined || pages.length === 0) return;
+    const at = pages.findIndex((candidate) => candidate.spec.id === page.spec.id);
+    const next = pages[(at + offset + pages.length) % pages.length];
+    if (next !== undefined) showSettingsPage(next.spec.id);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    if (event.ctrlKey && !event.altKey && (event.key === 'PageDown' || event.key === 'PageUp')) {
+      event.preventDefault();
+      step(event.key === 'PageDown' ? 1 : -1);
+      return;
+    }
+    const find =
+      event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';
+    const slash = event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (find || (slash && !target.matches(EDITABLE))) {
+      event.preventDefault();
+      focusSearch();
+    }
+  };
+
+  const onSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!searching) {
+        // With nothing typed, Down leaves the field for the list of pages.
+        if (event.key === 'ArrowDown') {
+          root.current?.querySelector<HTMLElement>('.settings-nav-list button')?.focus();
+        }
+        return;
+      }
+      const last = ordered.length - 1;
+      setActive(
+        event.key === 'ArrowDown'
+          ? current >= last
+            ? 0
+            : current + 1
+          : current <= 0
+            ? last
+            : current - 1,
+      );
+    } else if (event.key === 'Enter' && searching) {
+      event.preventDefault();
+      openHit(ordered[current]);
+    }
+  };
+
+  const Tools = page === undefined ? undefined : pageTools[page.spec.id];
+  const expanded = !rail || searchOpen || searching;
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the workspace carries the keys that work anywhere inside it
+    <div
+      ref={root}
+      className="settings"
+      data-rail={rail ? '' : undefined}
+      data-expanded={rail && expanded ? '' : undefined}
+      onKeyDown={onKeyDown}
+    >
+      <Navigation
+        pages={pages}
+        current={page?.spec.id ?? null}
+        rail={rail && !expanded}
+        searchField={searchField}
+        query={query}
+        onQuery={(next) => {
+          setQuery(next);
+          setActive(0);
+        }}
+        onSearchKey={onSearchKey}
+        onSearchBlur={() => {
+          if (!searching) setSearchOpen(false);
+        }}
+        onOpenSearch={focusSearch}
+        onPick={(id) => {
+          showSettingsPage(id);
+          setSearchOpen(false);
+        }}
+        onEnter={enterPage}
+      >
+        {searching ? (
+          <SearchResults
+            query={query}
+            groups={groups}
+            active={ordered[current]}
+            onHover={(hit) => setActive(ordered.indexOf(hit))}
+            onOpen={openHit}
+          />
+        ) : null}
+      </Navigation>
+
+      <section className="settings-page" aria-labelledby="settings-page-title">
+        <header className="settings-page-head">
+          <h2 id="settings-page-title" className="settings-page-title">
+            {page?.spec.label(language) ?? s.title}
+          </h2>
+          {Tools !== undefined && (
+            <div className="settings-page-tools">
+              <Tools />
+            </div>
+          )}
+        </header>
+        <IconButton
+          className="settings-close"
+          label={s.close}
+          icon="x"
+          keys="Esc"
+          onClick={() => closeSettings()}
+        />
+        <ScrollArea className="settings-page-scroll" viewportRef={pageBody}>
+          {page !== undefined && <PageView key={page.spec.id} page={page} context={context} />}
+        </ScrollArea>
+      </section>
+    </div>
+  );
+}

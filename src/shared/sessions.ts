@@ -334,6 +334,11 @@ export interface LimitWindow {
   readonly label: string;
   readonly usedPercent: number;
   readonly resetsAt: number | null;
+  /**
+   * How long the window lasts, when the tool says so or its name does
+   * ("5-hour"). Without it nothing can say how far into the window now is.
+   */
+  readonly durationMs?: number | null;
 }
 
 // --------------------------------------------------------------- generation
@@ -374,6 +379,22 @@ export interface SessionsDomain {
         readonly values: Readonly<Record<string, string>>;
       };
       result: readonly SessionControl[];
+    };
+    /**
+     * What a new thread of a provider starts with: the values used last, by
+     * control id. An unrestricted value is never among them.
+     */
+    defaults: {
+      params: { readonly providerId: ProviderId };
+      result: Readonly<Record<string, string>>;
+    };
+    /** Sets what new threads start with (Settings → Models). Returns what was kept. */
+    setDefaults: {
+      params: {
+        readonly providerId: ProviderId;
+        readonly controls: Readonly<Record<string, string>>;
+      };
+      result: Readonly<Record<string, string>>;
     };
 
     threads: {

@@ -5,6 +5,10 @@
  * a line between themselves.
  */
 
+/* A chunk's sheet can be linked before the global one: the layer order is
+   stated here too, exactly as index.css states it. */
+@layer theme, base, components, utilities;
+
 @layer components {
   .settings {
     position: relative;

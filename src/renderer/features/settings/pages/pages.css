@@ -3,6 +3,10 @@
  * shortcut recorder, account cards, small lists. Every value is a token.
  */
 
+/* A chunk's sheet can be linked before the global one: the layer order is
+   stated here too, exactly as index.css states it. */
+@layer theme, base, components, utilities;
+
 @layer components {
   /* ── Shared small parts ───────────────────────────────────────────────── */
   .settings-stack {
