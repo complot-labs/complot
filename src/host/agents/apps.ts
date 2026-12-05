@@ -480,7 +480,9 @@ export function redact(text: string): string {
 export function cleanListing(text: string): string {
   const plain = text
     // Terminal control: colors and cursor (CSI), titles and links (OSC).
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control codes are what it removes
     .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control codes are what it removes
     .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
     .replace(/\r/g, '')
     .replace(/\n{3,}/g, '\n\n')
