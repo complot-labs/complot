@@ -1,0 +1,163 @@
+import type { ComponentType } from 'react';
+import type { Attachment } from '../../../shared/sessions';
+import { createStore, useStore } from '../../lib/store';
+import type { IconName } from '../../ui/Icon';
+
+/**
+ * The seam between the Code section's thread screen and what is mounted around
+ * it: the git action in the header, the tabs of the side panel, anything that
+ * adds to the message being written. The thread screen fills it; the rest only
+ * reads it. Nothing here knows how a thread or a panel is stored.
+ *
+ * Extend it by adding; names in use are never changed.
+ */
+
+/** The thread on screen and where it works. */
+export interface ThreadContext {
+  readonly threadId: string;
+  /** The folder the thread works in. Null while its workspace is being prepared. */
+  readonly cwd: string | null;
+  readonly projectId: string | null;
+  /** Whether `cwd` is inside a git repository. Git controls do not exist when it is not. */
+  readonly repository: boolean;
+}
+
+const active = createStore<ThreadContext | null>(null);
+
+/** Set by the thread screen; null when no thread is on screen. */
+export const activeThread = {
+  get: active.get,
+  set: (next: ThreadContext | null): void => active.set(next),
+  subscribe: active.subscribe,
+};
+
+export function useActiveThread(): ThreadContext | null {
+  return useStore(active);
+}
+
+// ------------------------------------------------------------ add to message
+
+/** The message being written in a thread: what "Add to message" reaches. */
+export interface MessageTarget {
+  /** Adds a chip: a file, a picture, or selected lines with an optional note. */
+  add(attachment: Attachment): void;
+  /** Inserts text at the caret, as if typed. */
+  insertText(text: string): void;
+  /** Sends a message as the person, at once (it queues while a turn runs). */
+  send(text: string): void;
+  focus(): void;
+}
+
+const targets = new Map<string, MessageTarget>();
+
+/** Called by the thread screen for the composer it mounts. Returns the undo. */
+export function registerMessageTarget(threadId: string, target: MessageTarget): () => void {
+  targets.set(threadId, target);
+  return () => {
+    if (targets.get(threadId) === target) targets.delete(threadId);
+  };
+}
+
+/** Null when that thread has no composer on screen. */
+export function messageTarget(threadId: string): MessageTarget | null {
+  return targets.get(threadId) ?? null;
+}
+
+// --------------------------------------------------------------- the header
+
+/** Something mounted in the thread header, right of the title. */
+export interface HeaderItem {
+  readonly id: string;
+  /** Lower comes first. */
+  readonly order: number;
+  /** Renders nothing when it does not apply to this thread. */
+  readonly Component: ComponentType<{ context: ThreadContext }>;
+}
+
+const headerItems = createStore<readonly HeaderItem[]>([]);
+
+export function registerHeaderItem(item: HeaderItem): () => void {
+  headerItems.set((items) =>
+    [...items.filter((other) => other.id !== item.id), item].sort((a, b) => a.order - b.order),
+  );
+  return () => headerItems.set((items) => items.filter((other) => other !== item));
+}
+
+export function useHeaderItems(): readonly HeaderItem[] {
+  return useStore(headerItems);
+}
+
+export function listHeaderItems(): readonly HeaderItem[] {
+  return headerItems.get();
+}
+
+// ----------------------------------------------------------- the side panel
+
+/**
+ * A request to show something in the side panel. Known kinds:
+ * `changes` ({ scope?: 'turn' | 'uncommitted' | 'branch', turnId?, path? }),
+ * `file` ({ path, line?, column? }), `browser` ({ url? }),
+ * `terminal` ({ sessionId? }), `pull-request`.
+ */
+export interface PanelRequest {
+  readonly kind: string;
+  readonly [detail: string]: unknown;
+}
+
+/** A kind of tab the side panel can show for a thread. */
+export interface PanelTabKind {
+  /** Also the `kind` of the requests it answers. */
+  readonly id: string;
+  /** Read while rendering, so it follows the language. */
+  readonly title: () => string;
+  readonly icon: IconName;
+  /** Lower comes first. */
+  readonly order: number;
+  /** Absent means always. A kind that does not apply to a thread is not offered. */
+  readonly when?: (context: ThreadContext) => boolean;
+  /**
+   * `active` is false while another tab is in front: render nothing costly then.
+   * `request` is the latest request addressed to this kind, or null.
+   */
+  readonly Component: ComponentType<{
+    context: ThreadContext;
+    active: boolean;
+    request: PanelRequest | null;
+  }>;
+}
+
+const panelTabs = createStore<readonly PanelTabKind[]>([]);
+
+export function registerPanelTab(kind: PanelTabKind): () => void {
+  panelTabs.set((kinds) =>
+    [...kinds.filter((other) => other.id !== kind.id), kind].sort((a, b) => a.order - b.order),
+  );
+  return () => panelTabs.set((kinds) => kinds.filter((other) => other !== kind));
+}
+
+export function usePanelTabs(): readonly PanelTabKind[] {
+  return useStore(panelTabs);
+}
+
+export function listPanelTabs(): readonly PanelTabKind[] {
+  return panelTabs.get();
+}
+
+type PanelListener = (request: PanelRequest, context: ThreadContext) => void;
+const panelListeners = new Set<PanelListener>();
+
+/** The side panel: anything may ask it to show something for the thread on screen. */
+export const panel = {
+  /** Returns false when there is no thread on screen or no panel to answer. */
+  open(request: PanelRequest): boolean {
+    const context = active.get();
+    if (context === null || panelListeners.size === 0) return false;
+    for (const listener of [...panelListeners]) listener(request, context);
+    return true;
+  },
+  /** Called by the side panel's tab system. Returns the undo. */
+  onOpen(listener: PanelListener): () => void {
+    panelListeners.add(listener);
+    return () => panelListeners.delete(listener);
+  },
+};
