@@ -1,0 +1,1581 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import type { Logger } from '../../node/log';
+import {
+  type EngineTab,
+  normalizeAddress,
+  POLICY_MODES,
+  type PolicyMode,
+  type PreviewAction,
+  type ProfileId,
+  parseProfile,
+  webOrigin,
+} from '../../shared/browser';
+import type { Translation } from '../../shared/i18n';
+import type {
+  ApprovalRequest,
+  ToolCallContext,
+  ToolDefinition,
+  ToolResult,
+  ToolsetDefinition,
+} from '../tools/types';
+import { ToolError } from '../tools/types';
+import type { BrowserCore } from './core';
+import { clean, describeNode, findNodes, paginate, renderOutline } from './outline';
+import { delay, errorText, Pilot, type Settled, type Target } from './pilot';
+import { type ControlFacts, classify, decide, type GateInput } from './policy';
+import type { SiteRules } from './sites';
+import type { browserStrings } from './strings';
+
+/** What a grant of the `browser` toolset says (`options.browser`). */
+export interface BrowserToolOptions {
+  /** Whose browser: the person's own, or an agent's. */
+  readonly profile: ProfileId;
+  readonly mode: PolicyMode;
+  /** Folders files may be uploaded from; empty turns `upload` off. */
+  readonly uploadRoots: readonly string[];
+  /** Offers `evaluate` (runs a script in the page). */
+  readonly evaluate: boolean;
+}
+
+export function parseBrowserOptions(raw: unknown): BrowserToolOptions {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error('The browser toolset needs options: { profile }');
+  }
+  const o = raw as Record<string, unknown>;
+  const profile = parseProfile(o.profile);
+  if (profile === null) throw new Error('browser.profile must be "person" or "agent:<id>"');
+  const mode = o.mode ?? 'guided';
+  if (typeof mode !== 'string' || !(POLICY_MODES as readonly string[]).includes(mode)) {
+    throw new Error(`browser.mode must be one of ${POLICY_MODES.join(', ')}`);
+  }
+  const roots = o.uploadRoots ?? [];
+  if (
+    !Array.isArray(roots) ||
+    roots.some((root) => typeof root !== 'string' || !path.isAbsolute(root))
+  ) {
+    throw new Error('browser.uploadRoots must be absolute folder paths');
+  }
+  const evaluate = o.evaluate ?? false;
+  if (typeof evaluate !== 'boolean') throw new Error('browser.evaluate must be a boolean');
+  return { profile, mode: mode as PolicyMode, uploadRoots: roots as string[], evaluate };
+}
+
+type Strings = Translation<(typeof browserStrings)['en']>;
+type Context = ToolCallContext<BrowserToolOptions>;
+type Input = Readonly<Record<string, unknown>>;
+
+interface GrantState {
+  tabId: string | null;
+  /** Sites the person approved during this grant. */
+  readonly approved: Set<string>;
+}
+
+export interface BrowserToolsOptions {
+  readonly core: BrowserCore;
+  readonly sites: SiteRules;
+  readonly log: Logger;
+  readonly strings: () => Strings;
+}
+
+/** How long an action waits for the person to hand a page back. */
+const HOLD_WAIT_MS = 20_000;
+/** Bytes of outline or text per page of a result. */
+const PAGE_BUDGET = 16_000;
+const WAIT_MAX_MS = 55_000;
+const LOAD_WAIT_MS = 15_000;
+const BLOCKED = -20;
+
+const HELD =
+  'The person is using this page right now. Try again in a moment, or call ask_person if you need them to hand it over.';
+
+// ---- functions run on an element, in the pilot's isolated world
+
+const CONTROL_FACTS = String.raw`function (enter) {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  if (!el) return { name: '', submits: false, fields: [] };
+  const text = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  const name = text(el.getAttribute('aria-label') || el.innerText || el.value || el.title || el.getAttribute('alt')).slice(0, 200);
+  let form = null;
+  const type = (el.getAttribute('type') || '').toLowerCase();
+  if (enter) {
+    if (el.tagName === 'INPUT' && el.form && !['button', 'checkbox', 'radio', 'file', 'reset'].includes(type)) form = el.form;
+  } else {
+    const button = el.closest('button, input[type=submit], input[type=image]');
+    if (button && button.form) {
+      const kind = (button.getAttribute('type') || 'submit').toLowerCase();
+      if (kind === 'submit' || kind === 'image') form = button.form;
+    }
+  }
+  const fields = form
+    ? Array.from(form.elements).slice(0, 100).map((f) =>
+        [f.getAttribute('autocomplete'), f.getAttribute('type'), f.getAttribute('name'), f.id]
+          .filter(Boolean).join(' ').toLowerCase())
+    : [];
+  return { name, submits: form !== null, fields };
+}`;
+
+const ELEMENT_KIND = `function () {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  if (!el) return { tag: '', type: '', editable: false, draggable: false, secret: false };
+  const type = (el.getAttribute('type') || '').toLowerCase();
+  return {
+    tag: el.tagName,
+    type,
+    editable: el.isContentEditable === true,
+    draggable: el.closest('[draggable=true]') !== null,
+    secret: type === 'password',
+  };
+}`;
+
+const SELECT_ALL = `function () {
+  if (typeof this.select === 'function' && 'value' in this) {
+    this.focus();
+    this.select();
+    return String(this.value || '') !== '';
+  }
+  if (this.isContentEditable) {
+    this.focus();
+    const range = document.createRange();
+    range.selectNodeContents(this);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return (this.textContent || '') !== '';
+  }
+  return false;
+}`;
+
+const SELECT_OPTIONS = String.raw`function (wanted) {
+  if (this.tagName !== 'SELECT') return { error: 'notSelect' };
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const options = Array.from(this.options);
+  const picked = [];
+  const missing = [];
+  for (const want of wanted) {
+    const n = norm(want);
+    const match = options.find((o) => norm(o.label) === n || norm(o.value) === n) ||
+      options.find((o) => norm(o.label).includes(n));
+    if (match) picked.push(match); else missing.push(want);
+  }
+  if (missing.length > 0) return { error: 'missing', missing, options: options.slice(0, 60).map((o) => o.label) };
+  if (picked.length > 1 && !this.multiple) return { error: 'single' };
+  if (picked.some((o) => o.disabled)) return { error: 'disabled' };
+  for (const o of options) o.selected = picked.includes(o);
+  this.dispatchEvent(new Event('input', { bubbles: true }));
+  this.dispatchEvent(new Event('change', { bubbles: true }));
+  return { selected: picked.map((o) => o.label) };
+}`;
+
+const TEXT_OF = `function () {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  return el ? (el.innerText || el.textContent || '') : '';
+}`;
+
+const PAGE_TEXT = `document.body ? document.body.innerText : ''`;
+
+const TEXT_INPUT_TYPES = new Set([
+  '',
+  'text',
+  'search',
+  'email',
+  'url',
+  'tel',
+  'password',
+  'number',
+  'date',
+  'datetime-local',
+  'month',
+  'week',
+  'time',
+]);
+
+/**
+ * The `browser` toolset: what a coding tool or an agent does with a page.
+ * Every call goes through the policy gate, waits while the person holds the
+ * page, and lights the agent indicator on the tab.
+ */
+export class BrowserTools {
+  readonly #o: BrowserToolsOptions;
+  readonly #pilots = new Map<string, Pilot>();
+  readonly #grants = new Map<string, GrantState>();
+  readonly #queues = new Map<string, Promise<unknown>>();
+
+  constructor(options: BrowserToolsOptions) {
+    this.#o = options;
+    options.core.onTab((tab, tabId) => {
+      if (tab !== null) return;
+      this.#pilots.get(tabId)?.dispose();
+      this.#pilots.delete(tabId);
+      for (const state of this.#grants.values()) if (state.tabId === tabId) state.tabId = null;
+    });
+  }
+
+  definition(): ToolsetDefinition<BrowserToolOptions> {
+    return {
+      id: 'browser',
+      instructions: [
+        'A web browser inside the app. Call read to see the page as an outline: each element you can use has a reference such as [e7].',
+        'Act with click, type, press, select, scroll, hover and drag using those references; after a page changes, read again (old references stop working).',
+        'Use find to locate one element by description and text for the readable text of a page. Results come in pages: ask for the next page when told there is more.',
+        'Some actions ask the person first; a "no" is final for that action. When a page needs the person (a sign-in, a captcha, a choice only they can make), call ask_person.',
+      ].join(' '),
+      parseOptions: parseBrowserOptions,
+      onRevoke: (grant) => this.#grants.delete(grant.id),
+      tools: this.#tools(),
+    };
+  }
+
+  /** The pilot of a tab, created on first use. */
+  pilot(tabId: string): Pilot {
+    let pilot = this.#pilots.get(tabId);
+    if (pilot === undefined) {
+      pilot = new Pilot(this.#o.core, tabId, this.#o.log.child('pilot'));
+      this.#pilots.set(tabId, pilot);
+    }
+    return pilot;
+  }
+
+  // -------------------------------------------------------------- tools
+
+  #tools(): ToolDefinition<BrowserToolOptions>[] {
+    const tabIdProp = {
+      type: 'string',
+      description: 'A tab id from tabs. Default: the current tab.',
+      maxLength: 64,
+    } as const;
+    const refProp = (what: string) =>
+      ({
+        type: 'string',
+        description: `${what}: a reference from read or find, like e7.`,
+        maxLength: 16,
+      }) as const;
+    return [
+      {
+        name: 'tabs',
+        description:
+          'Lists the open tabs, opens a new one, switches the current tab, or closes a tab you opened.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['list', 'new', 'switch', 'close'],
+              description: 'Default list.',
+            },
+            tabId: tabIdProp,
+            url: { type: 'string', description: 'For new: the address to open.', maxLength: 4096 },
+          },
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#tabsTool(input, context),
+      },
+      {
+        name: 'navigate',
+        description:
+          'Opens an address in the current tab (a new tab when none is open), or goes back, forward, or reloads. Waits for the page to load.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            url: {
+              type: 'string',
+              description: 'http or https address; host:port means http.',
+              maxLength: 4096,
+            },
+            action: { type: 'string', enum: ['back', 'forward', 'reload'] },
+            tabId: tabIdProp,
+          },
+          additionalProperties: false,
+        },
+        annotations: { openWorldHint: true },
+        run: (input, context) => this.#navigate(input, context),
+      },
+      {
+        name: 'read',
+        description:
+          'The page as a compact outline of what a person sees: roles, names, values and references like [e7]. By default only what is in view; scope "page" reads it all. Filter "interactive" lists only what can be used.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            filter: { type: 'string', enum: ['all', 'interactive'], description: 'Default all.' },
+            scope: { type: 'string', enum: ['viewport', 'page'], description: 'Default viewport.' },
+            within: refProp('Only inside this element'),
+            page: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 100,
+              description: 'Result page, from 1.',
+            },
+            tabId: tabIdProp,
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        run: (input, context) => this.#read(input, context),
+      },
+      {
+        name: 'find',
+        description:
+          'Finds elements by a short description ("search box", "Save button") anywhere on the page.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', maxLength: 200 },
+            limit: { type: 'integer', minimum: 1, maximum: 30, description: 'Default 8.' },
+            tabId: tabIdProp,
+          },
+          required: ['query'],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        run: (input, context) => this.#find(input, context),
+      },
+      {
+        name: 'text',
+        description: 'The readable text of the page or of one element, in pages.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            within: refProp('Only this element'),
+            page: { type: 'integer', minimum: 1, maximum: 200 },
+            tabId: tabIdProp,
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        run: (input, context) => this.#text(input, context),
+      },
+      {
+        name: 'click',
+        description: 'Clicks an element the way a person would (scrolls it into view first).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            ref: refProp('The element'),
+            button: { type: 'string', enum: ['left', 'right', 'middle'] },
+            double: { type: 'boolean', description: 'Double click.' },
+            modifiers: {
+              type: 'array',
+              items: { type: 'string', enum: ['Control', 'Shift', 'Alt', 'Meta'] },
+              maxItems: 4,
+            },
+            tabId: tabIdProp,
+          },
+          required: ['ref'],
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#click(input, context),
+      },
+      {
+        name: 'hover',
+        description: 'Moves the pointer over an element (menus, tooltips).',
+        inputSchema: {
+          type: 'object',
+          properties: { ref: refProp('The element'), tabId: tabIdProp },
+          required: ['ref'],
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#hover(input, context),
+      },
+      {
+        name: 'type',
+        description:
+          'Types text into a field. Replaces what is there unless clear is false. submit presses Enter afterwards.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            ref: refProp('The field'),
+            text: { type: 'string', maxLength: 20_000 },
+            clear: { type: 'boolean', description: 'Default true.' },
+            submit: { type: 'boolean' },
+            tabId: tabIdProp,
+          },
+          required: ['ref', 'text'],
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#type(input, context),
+      },
+      {
+        name: 'press',
+        description:
+          'Presses a key or a chord: Enter, Escape, Tab, ArrowDown, Control+A. With ref, focuses that element first.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            key: { type: 'string', maxLength: 40 },
+            ref: refProp('Element to focus first'),
+            tabId: tabIdProp,
+          },
+          required: ['key'],
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#press(input, context),
+      },
+      {
+        name: 'select',
+        description:
+          'Chooses options in a list box (select element) by their visible text or value.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            ref: refProp('The list box'),
+            values: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 50 },
+            tabId: tabIdProp,
+          },
+          required: ['ref', 'values'],
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#select(input, context),
+      },
+      {
+        name: 'scroll',
+        description:
+          'Scrolls the page, or inside an element when ref is given with a direction. With only ref, scrolls that element into view.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
+            amount: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 20_000,
+              description: 'Pixels. Default most of a screen.',
+            },
+            ref: refProp('The element'),
+            tabId: tabIdProp,
+          },
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#scroll(input, context),
+      },
+      {
+        name: 'drag',
+        description: 'Drags one element onto another.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            from: refProp('What to drag'),
+            to: refProp('Where to drop it'),
+            tabId: tabIdProp,
+          },
+          required: ['from', 'to'],
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#drag(input, context),
+      },
+      {
+        name: 'wait',
+        description:
+          'Waits until a text appears (or, with gone, disappears) on the page, or for a number of milliseconds. Gives up after timeout.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            text: { type: 'string', maxLength: 500 },
+            gone: { type: 'boolean' },
+            ms: { type: 'integer', minimum: 1, maximum: WAIT_MAX_MS },
+            timeout: {
+              type: 'integer',
+              minimum: 100,
+              maximum: WAIT_MAX_MS,
+              description: 'Default 10000.',
+            },
+            tabId: tabIdProp,
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        run: (input, context) => this.#wait(input, context),
+      },
+      {
+        name: 'screenshot',
+        description: 'A picture of what is in view, of one element, or of the whole page.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            ref: refProp('Only this element'),
+            full: { type: 'boolean', description: 'The whole page, up to 4000 pixels tall.' },
+            tabId: tabIdProp,
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        run: (input, context) => this.#screenshot(input, context),
+      },
+      {
+        name: 'upload',
+        description:
+          'Puts files into a file field. Only files inside the folders this session may upload from.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            ref: refProp('The file field'),
+            paths: { type: 'array', items: { type: 'string', maxLength: 1024 }, maxItems: 10 },
+            tabId: tabIdProp,
+          },
+          required: ['ref', 'paths'],
+          additionalProperties: false,
+        },
+        available: (options) => options.uploadRoots.length > 0,
+        run: (input, context) => this.#upload(input, context),
+      },
+      {
+        name: 'evaluate',
+        description:
+          'Runs a JavaScript expression in the page and returns its value as JSON (awaits promises).',
+        inputSchema: {
+          type: 'object',
+          properties: { expression: { type: 'string', maxLength: 20_000 }, tabId: tabIdProp },
+          required: ['expression'],
+          additionalProperties: false,
+        },
+        available: (options) => options.evaluate,
+        run: (input, context) => this.#evaluate(input, context),
+      },
+      {
+        name: 'ask_person',
+        description:
+          'Asks the person to take over the page (to sign in, solve a check, or decide something) and waits until they hand it back. Returns their note.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            reason: {
+              type: 'string',
+              maxLength: 300,
+              description: 'One sentence the person sees.',
+            },
+            tabId: tabIdProp,
+          },
+          required: ['reason'],
+          additionalProperties: false,
+        },
+        run: (input, context) => this.#askPerson(input, context),
+      },
+    ];
+  }
+
+  // ---------------------------------------------------------- handlers
+
+  async #tabsTool(input: Input, context: Context): Promise<ToolResult | string> {
+    const { core } = this.#o;
+    const state = this.#state(context);
+    const profile = context.options.profile;
+    const action = str(input.action) ?? 'list';
+    if (action === 'new') {
+      const url = input.url === undefined ? null : this.#address(str(input.url) ?? '');
+      if (url !== null) await this.#gateNavigation(url, context);
+      const tab = await core.open(profile, url, 'agent');
+      state.tabId = tab.id;
+      const loaded = url === null ? tab : await this.#waitLoad(tab.id, context.signal);
+      return result(`Opened tab ${tab.id}.${pageLine(loaded)}`, loaded);
+    }
+    if (action === 'switch' || action === 'close') {
+      const tabId = str(input.tabId);
+      if (tabId === null) throw new ToolError(`${action} needs a tabId.`);
+      const tab = this.#ownTab(tabId, profile);
+      if (action === 'switch') {
+        state.tabId = tab.id;
+        return result(`Tab ${tab.id} is now the current tab.${pageLine(tab)}`, tab);
+      }
+      if (tab.openedBy === 'person') {
+        throw new ToolError(
+          'That tab is one the person opened; only tabs opened by agents or pages can be closed.',
+        );
+      }
+      await core.call('close', { tabId: tab.id });
+      if (state.tabId === tab.id) state.tabId = null;
+      return result(`Closed tab ${tab.id}.`, tab);
+    }
+    const tabs = core.listSync().filter((tab) => tab.profile === profile);
+    if (tabs.length === 0) return 'No tabs are open. Call navigate with a url to open one.';
+    const current = state.tabId ?? this.#fallbackTab(profile)?.id ?? null;
+    const lines = tabs
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((tab) => {
+        const marks = [
+          tab.id === current ? 'current' : null,
+          tab.loading ? 'loading' : null,
+          core.held(tab.id) ? 'the person is using it' : null,
+          tab.asleep ? 'asleep' : null,
+          tab.crashed ? 'crashed' : null,
+        ].filter((mark): mark is string => mark !== null);
+        const title = clean(tab.title, 80) || '(untitled)';
+        return `- ${tab.id} "${title}" ${tab.url}${marks.length > 0 ? ` (${marks.join(', ')})` : ''}`;
+      });
+    return lines.join('\n');
+  }
+
+  async #navigate(input: Input, context: Context): Promise<ToolResult> {
+    const { core } = this.#o;
+    const state = this.#state(context);
+    const action = str(input.action);
+    const rawUrl = str(input.url);
+    if ((action === null) === (rawUrl === null)) {
+      throw new ToolError('Give either url or action.');
+    }
+    const requested = str(input.tabId);
+    if (rawUrl !== null) {
+      const url = this.#address(rawUrl);
+      await this.#gateNavigation(url, context);
+      const existing = requested ?? state.tabId;
+      if (existing === null) {
+        const tab = await core.open(context.options.profile, url, 'agent');
+        state.tabId = tab.id;
+        core.agentActing(tab.id, agentOf(context), `Opening ${hostOf(url)}`);
+        try {
+          return this.#loaded(await this.#waitLoad(tab.id, context.signal));
+        } finally {
+          core.agentDone(tab.id);
+        }
+      }
+      return this.#onTab(input, context, `Opening ${hostOf(url)}`, true, async (pilot, tab) => {
+        pilot.show({
+          kind: 'navigate',
+          x: null,
+          y: null,
+          box: null,
+          label: `Opening ${hostOf(url)}`,
+        });
+        await core.call('navigate', { tabId: tab.id, url });
+        return this.#loaded(await this.#waitLoad(tab.id, context.signal, true));
+      });
+    }
+    const go = action as 'back' | 'forward' | 'reload';
+    return this.#onTab(
+      input,
+      context,
+      go === 'reload' ? 'Reloading' : `Going ${go}`,
+      true,
+      async (_pilot, tab) => {
+        if (go === 'back' && !tab.canGoBack)
+          throw new ToolError('There is no earlier page in this tab.');
+        if (go === 'forward' && !tab.canGoForward)
+          throw new ToolError('There is no later page in this tab.');
+        await core.call('go', { tabId: tab.id, action: go });
+        return this.#loaded(await this.#waitLoad(tab.id, context.signal, true));
+      },
+    );
+  }
+
+  async #read(input: Input, context: Context): Promise<ToolResult> {
+    return this.#onTab(input, context, 'Reading the page', false, async (pilot, tab) => {
+      pilot.show({ kind: 'read', x: null, y: null, box: null, label: 'Reading the page' });
+      const model = await pilot.model();
+      const filter = input.filter === 'interactive' ? 'interactive' : 'all';
+      const scope = input.scope === 'page' ? 'page' : 'viewport';
+      const within = str(input.within);
+      const outline = renderOutline(model.root, model.viewport, {
+        filter,
+        scope,
+        within,
+        refOf: (key) => pilot.refOf(key),
+        existingRef: (key) => pilot.existingRef(key),
+      });
+      if (outline.missing) {
+        throw new ToolError(
+          `There is no element ${within} on this page now. Read without within first.`,
+        );
+      }
+      const v = model.viewport;
+      const header = [
+        `Page: "${clean(tab.title, 120) || '(untitled)'}" ${tab.url}`,
+        scope === 'viewport'
+          ? `In view: ${v.width}×${v.height} at scroll ${v.scrollX},${v.scrollY} of ${v.pageWidth}×${v.pageHeight}.${
+              outline.above + outline.below > 0
+                ? ` ${outline.above} more above, ${outline.below} more below (scroll, or read with scope "page").`
+                : ''
+            }`
+          : `Whole page: ${v.pageWidth}×${v.pageHeight}.`,
+      ];
+      const notes = pilot.takeNotes();
+      const body = outline.lines.length > 0 ? outline.lines : ['(nothing readable here)'];
+      return result(paged([...header, ...notes, ''], body, num(input.page) ?? 1, 'read'), tab);
+    });
+  }
+
+  async #find(input: Input, context: Context): Promise<ToolResult> {
+    return this.#onTab(input, context, 'Looking for an element', false, async (pilot, tab) => {
+      const model = await pilot.model();
+      const query = str(input.query) ?? '';
+      const found = findNodes(model.root, query, num(input.limit) ?? 8);
+      if (found.length === 0) {
+        return result(
+          `Nothing on the page matches "${clean(query, 80)}". Try other words, or read the page.`,
+          tab,
+        );
+      }
+      const v = model.viewport;
+      const lines = found.map(({ node }) => {
+        const box = node.box;
+        const inView =
+          box !== null &&
+          box.y + box.height > 0 &&
+          box.y < v.height &&
+          box.x + box.width > 0 &&
+          box.x < v.width;
+        return `${describeNode(node, (key) => pilot.refOf(key))}${inView ? '' : ' (out of view)'}`;
+      });
+      return result(lines.join('\n'), tab);
+    });
+  }
+
+  async #text(input: Input, context: Context): Promise<ToolResult> {
+    return this.#onTab(input, context, 'Reading the text', false, async (pilot, tab) => {
+      const within = str(input.within);
+      const raw =
+        within === null
+          ? await pilot.evaluate<string>(PAGE_TEXT)
+          : await pilot.call<string>(await pilot.target(within), TEXT_OF);
+      const lines = tidyText(String(raw ?? ''));
+      const header = [`Text of "${clean(tab.title, 120) || '(untitled)'}" ${tab.url}`, ''];
+      return result(
+        paged(header, lines.length > 0 ? lines : ['(no text)'], num(input.page) ?? 1, 'text'),
+        tab,
+      );
+    });
+  }
+
+  async #click(input: Input, context: Context): Promise<ToolResult> {
+    const ref = str(input.ref) ?? '';
+    return this.#onTab(input, context, 'Clicking', true, async (pilot, tab) => {
+      const target = await pilot.target(ref);
+      const facts = await pilot.call<ControlFacts>(target, CONTROL_FACTS, [false]);
+      await this.#gateAct(tab, facts, this.#o.strings().verbClick, context);
+      const point = await pilot.point(target);
+      await pilot.checkHit(target, point);
+      const label = facts.name === '' ? 'Clicking' : `Clicking “${clean(facts.name, 40)}”`;
+      this.#show(
+        pilot,
+        tab,
+        { kind: 'click', x: point.x, y: point.y, box: point.box, label },
+        context,
+      );
+      const before = this.#before(pilot, tab);
+      const button = (str(input.button) ?? 'left') as 'left' | 'right' | 'middle';
+      await pilot.click(
+        point.x,
+        point.y,
+        button,
+        input.double === true ? 2 : 1,
+        modifierBits(input.modifiers),
+      );
+      const settled = await pilot.settle(before, context.signal);
+      return this.#acted(
+        `Clicked ${ref}${facts.name === '' ? '' : ` “${clean(facts.name, 60)}”`}.`,
+        settled,
+        tab,
+        context,
+      );
+    });
+  }
+
+  async #hover(input: Input, context: Context): Promise<ToolResult> {
+    const ref = str(input.ref) ?? '';
+    return this.#onTab(input, context, 'Pointing', true, async (pilot, tab) => {
+      const target = await pilot.target(ref);
+      const point = await pilot.point(target);
+      this.#show(
+        pilot,
+        tab,
+        { kind: 'move', x: point.x, y: point.y, box: point.box, label: 'Pointing' },
+        context,
+      );
+      const before = this.#before(pilot, tab);
+      await pilot.mouse('mouseMoved', point.x, point.y);
+      return this.#acted(
+        `The pointer is over ${ref}.`,
+        await pilot.settle(before, context.signal),
+        tab,
+        context,
+      );
+    });
+  }
+
+  async #type(input: Input, context: Context): Promise<ToolResult> {
+    const ref = str(input.ref) ?? '';
+    const text = typeof input.text === 'string' ? input.text : '';
+    const submit = input.submit === true;
+    return this.#onTab(input, context, 'Typing', true, async (pilot, tab) => {
+      const target = await pilot.target(ref);
+      const kind = await pilot.call<ElementKind>(target, ELEMENT_KIND);
+      if (kind.tag === 'SELECT') throw new ToolError(`${ref} is a list box: use select.`);
+      if (kind.tag === 'INPUT' && kind.type === 'file')
+        throw new ToolError(`${ref} is a file field: use upload.`);
+      const typable =
+        kind.editable ||
+        kind.tag === 'TEXTAREA' ||
+        (kind.tag === 'INPUT' && TEXT_INPUT_TYPES.has(kind.type));
+      if (!typable) throw new ToolError(`${ref} is not a field you can type into.`);
+      if (submit) {
+        const facts = await pilot.call<ControlFacts>(target, CONTROL_FACTS, [true]);
+        await this.#gateAct(tab, facts, this.#o.strings().verbType, context);
+      }
+      const point = await pilot.point(target);
+      const label = kind.secret ? 'Typing (hidden)' : `Typing “${clean(text, 30)}”`;
+      this.#show(
+        pilot,
+        tab,
+        { kind: 'type', x: point.x, y: point.y, box: point.box, label },
+        context,
+      );
+      await pilot.focus(target).catch(async () => pilot.click(point.x, point.y, 'left', 1, 0));
+      const hadText = input.clear === false ? false : await pilot.call<boolean>(target, SELECT_ALL);
+      if (input.clear === false) {
+        await pilot.call(
+          target,
+          'function () { if (typeof this.setSelectionRange === "function" && "value" in this) { try { this.setSelectionRange(this.value.length, this.value.length); } catch {} } }',
+        );
+      }
+      if (text !== '') await pilot.insertText(text);
+      else if (hadText) await pilot.press('Delete');
+      const before = this.#before(pilot, tab);
+      if (submit) await pilot.press('Enter');
+      const settled = await pilot.settle(before, context.signal);
+      const what = kind.secret
+        ? `${[...text].length} hidden characters`
+        : `${[...text].length} characters`;
+      return this.#acted(
+        `Typed ${what} into ${ref}${submit ? ' and pressed Enter' : ''}.`,
+        settled,
+        tab,
+        context,
+      );
+    });
+  }
+
+  async #press(input: Input, context: Context): Promise<ToolResult> {
+    const key = str(input.key) ?? '';
+    const ref = str(input.ref);
+    return this.#onTab(input, context, `Pressing ${key}`, true, async (pilot, tab) => {
+      if (ref !== null) await pilot.focus(await pilot.target(ref));
+      if (/(^|\+)\s*(enter|return)\s*$/i.test(key)) {
+        const facts = await pilot
+          .evaluate<ControlFacts>(
+            `(${CONTROL_FACTS}).call(document.activeElement || document.body, true)`,
+          )
+          .catch(() => null);
+        if (facts !== null) await this.#gateAct(tab, facts, this.#o.strings().verbPress, context);
+      }
+      this.#show(
+        pilot,
+        tab,
+        { kind: 'key', x: null, y: null, box: null, label: `Pressing ${key}` },
+        context,
+      );
+      const before = this.#before(pilot, tab);
+      await pilot.press(key);
+      return this.#acted(
+        `Pressed ${key}.`,
+        await pilot.settle(before, context.signal),
+        tab,
+        context,
+      );
+    });
+  }
+
+  async #select(input: Input, context: Context): Promise<ToolResult> {
+    const ref = str(input.ref) ?? '';
+    const values = Array.isArray(input.values) ? input.values.map(String) : [];
+    return this.#onTab(input, context, 'Choosing', true, async (pilot, tab) => {
+      const target = await pilot.target(ref);
+      const point = await pilot.point(target);
+      this.#show(
+        pilot,
+        tab,
+        { kind: 'click', x: point.x, y: point.y, box: point.box, label: 'Choosing' },
+        context,
+      );
+      const before = this.#before(pilot, tab);
+      const outcome = await pilot.call<SelectOutcome>(target, SELECT_OPTIONS, [values]);
+      if ('error' in outcome) {
+        switch (outcome.error) {
+          case 'notSelect':
+            throw new ToolError(
+              `${ref} is not a list box. If it opens a menu, click it, then click the option.`,
+            );
+          case 'single':
+            throw new ToolError(`${ref} takes one choice only.`);
+          case 'disabled':
+            throw new ToolError('That option is disabled.');
+          case 'missing':
+            throw new ToolError(
+              `No option matches ${outcome.missing.map((v) => `"${clean(v, 40)}"`).join(', ')}. Options: ${outcome.options
+                .map((o) => `"${clean(o, 40)}"`)
+                .join(', ')}`,
+            );
+        }
+      }
+      const settled = await pilot.settle(before, context.signal);
+      return this.#acted(
+        `Chose ${outcome.selected.map((o) => `“${clean(o, 60)}”`).join(', ')} in ${ref}.`,
+        settled,
+        tab,
+        context,
+      );
+    });
+  }
+
+  async #scroll(input: Input, context: Context): Promise<ToolResult> {
+    const ref = str(input.ref);
+    const direction = str(input.direction);
+    if (ref === null && direction === null)
+      throw new ToolError('Give a direction, a ref, or both.');
+    return this.#onTab(input, context, 'Scrolling', true, async (pilot, tab) => {
+      const metrics = await pilot.send<LayoutMetricsLite>('Page.getLayoutMetrics');
+      const vw = metrics.cssVisualViewport.clientWidth;
+      const vh = metrics.cssVisualViewport.clientHeight;
+      let x = vw / 2;
+      let y = vh / 2;
+      if (ref !== null) {
+        const point = await pilot.point(await pilot.target(ref));
+        x = point.x;
+        y = point.y;
+        if (direction === null) {
+          this.#show(
+            pilot,
+            tab,
+            { kind: 'scroll', x, y, box: point.box, label: 'Scrolling' },
+            context,
+          );
+          return result(`${ref} is in view.${await scrollLine(pilot)}`, tab);
+        }
+      }
+      const amount =
+        num(input.amount) ??
+        Math.round((direction === 'left' || direction === 'right' ? vw : vh) * 0.8);
+      const deltaX = direction === 'left' ? -amount : direction === 'right' ? amount : 0;
+      const deltaY = direction === 'up' ? -amount : direction === 'down' ? amount : 0;
+      this.#show(
+        pilot,
+        tab,
+        { kind: 'scroll', x, y, box: null, label: `Scrolling ${direction}` },
+        context,
+      );
+      await pilot.mouse('mouseMoved', x, y);
+      await pilot.mouse('mouseWheel', x, y, { deltaX, deltaY });
+      await delay(250, context.signal);
+      return result(`Scrolled ${direction} ${amount} pixels.${await scrollLine(pilot)}`, tab);
+    });
+  }
+
+  async #drag(input: Input, context: Context): Promise<ToolResult> {
+    const from = str(input.from) ?? '';
+    const to = str(input.to) ?? '';
+    return this.#onTab(input, context, 'Dragging', true, async (pilot, tab) => {
+      const source = await pilot.target(from);
+      const destination = await pilot.target(to);
+      const kind = await pilot.call<ElementKind>(source, ELEMENT_KIND);
+      const a = await pilot.point(source);
+      const b = await pilot.point(destination);
+      this.#show(
+        pilot,
+        tab,
+        { kind: 'drag', x: b.x, y: b.y, box: b.box, label: 'Dragging' },
+        context,
+      );
+      const before = this.#before(pilot, tab);
+      if (kind.draggable) await this.#dragHtml(pilot, a, b);
+      else await this.#dragPointer(pilot, a, b);
+      return this.#acted(
+        `Dragged ${from} onto ${to}.`,
+        await pilot.settle(before, context.signal),
+        tab,
+        context,
+      );
+    });
+  }
+
+  async #dragPointer(
+    pilot: Pilot,
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+  ): Promise<void> {
+    await pilot.mouse('mouseMoved', a.x, a.y);
+    await pilot.mouse('mousePressed', a.x, a.y, { button: 'left', buttons: 1, clickCount: 1 });
+    for (let step = 1; step <= 8; step++) {
+      const t = step / 8;
+      await pilot.mouse('mouseMoved', a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, {
+        button: 'left',
+        buttons: 1,
+      });
+    }
+    await pilot.mouse('mouseReleased', b.x, b.y, { button: 'left', buttons: 0, clickCount: 1 });
+  }
+
+  /** Drag and drop of `draggable` elements: the browser's drag is intercepted and replayed. */
+  async #dragHtml(
+    pilot: Pilot,
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+  ): Promise<void> {
+    await pilot.send('Input.setInterceptDrags', { enabled: true });
+    try {
+      const intercepted = pilot.nextEvent<{ data: unknown }>('Input.dragIntercepted', 1500);
+      await pilot.mouse('mouseMoved', a.x, a.y);
+      await pilot.mouse('mousePressed', a.x, a.y, { button: 'left', buttons: 1, clickCount: 1 });
+      await pilot.mouse('mouseMoved', a.x + 8, a.y + 8, { button: 'left', buttons: 1 });
+      await pilot.mouse('mouseMoved', b.x, b.y, { button: 'left', buttons: 1 });
+      const drag = await intercepted;
+      if (drag === null) {
+        await pilot.mouse('mouseReleased', b.x, b.y, { button: 'left', buttons: 0, clickCount: 1 });
+        throw new ToolError('The page did not start a drag from that element.');
+      }
+      for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+        await pilot.send('Input.dispatchDragEvent', { type, x: b.x, y: b.y, data: drag.data });
+      }
+      await pilot.mouse('mouseReleased', b.x, b.y, { button: 'left', buttons: 0, clickCount: 1 });
+    } finally {
+      await pilot.send('Input.setInterceptDrags', { enabled: false }).catch(() => undefined);
+    }
+  }
+
+  async #wait(input: Input, context: Context): Promise<ToolResult> {
+    const ms = num(input.ms);
+    const text = str(input.text);
+    if (ms === null && text === null) throw new ToolError('Give text to wait for, or ms.');
+    return this.#onTab(input, context, 'Waiting', false, async (pilot, tab) => {
+      if (text === null) {
+        await delay(Math.min(ms ?? 0, WAIT_MAX_MS), context.signal);
+        return result(`Waited ${ms} ms.${pageLine(this.#o.core.engineTab(tab.id))}`, tab);
+      }
+      const gone = input.gone === true;
+      const timeout = Math.min(num(input.timeout) ?? 10_000, WAIT_MAX_MS);
+      const started = Date.now();
+      const expression = `(${PAGE_TEXT}).includes(${JSON.stringify(text)})`;
+      while (Date.now() - started < timeout) {
+        const present = await pilot.evaluate<boolean>(expression).catch(() => null);
+        if (present !== null && present !== gone) {
+          const seconds = ((Date.now() - started) / 1000).toFixed(1);
+          return result(
+            `“${clean(text, 60)}” ${gone ? 'is gone' : 'is on the page'} (after ${seconds} s).${pageLine(this.#o.core.engineTab(tab.id))}`,
+            tab,
+          );
+        }
+        await delay(250, context.signal);
+      }
+      throw new ToolError(
+        `After ${(timeout / 1000).toFixed(0)} s, “${clean(text, 60)}” ${gone ? 'is still on the page' : 'has not appeared'}.`,
+      );
+    });
+  }
+
+  async #screenshot(input: Input, context: Context): Promise<ToolResult> {
+    return this.#onTab(input, context, 'Taking a picture', false, async (pilot, tab) => {
+      const ref = str(input.ref);
+      const metrics = await pilot.send<LayoutMetricsLite>('Page.getLayoutMetrics');
+      const v = metrics.cssVisualViewport;
+      const params: Record<string, unknown> = { format: 'jpeg', quality: 70, fromSurface: true };
+      let what = 'what is in view';
+      if (ref !== null) {
+        const point = await pilot.point(await pilot.target(ref));
+        params.clip = {
+          x: point.box.x + v.pageX,
+          y: point.box.y + v.pageY,
+          width: Math.max(1, point.box.width),
+          height: Math.max(1, point.box.height),
+          scale: 1,
+        };
+        what = ref;
+      } else if (input.full === true) {
+        const height = Math.min(metrics.cssContentSize.height, 4000);
+        params.clip = { x: 0, y: 0, width: metrics.cssContentSize.width, height, scale: 1 };
+        params.captureBeyondViewport = true;
+        what =
+          height < metrics.cssContentSize.height
+            ? 'the first 4000 pixels of the page'
+            : 'the whole page';
+      }
+      const shot = await pilot.send<{ data: string }>('Page.captureScreenshot', params);
+      return {
+        content: [
+          { type: 'text', text: `A picture of ${what} on "${clean(tab.title, 80)}".` },
+          { type: 'image', data: shot.data, mimeType: 'image/jpeg' },
+        ],
+        target: targetOf(tab),
+      };
+    });
+  }
+
+  async #upload(input: Input, context: Context): Promise<ToolResult> {
+    const ref = str(input.ref) ?? '';
+    const paths = Array.isArray(input.paths) ? input.paths.map(String) : [];
+    if (paths.length === 0) throw new ToolError('Give at least one file.');
+    const files = await this.#uploadable(paths, context.options.uploadRoots);
+    return this.#onTab(input, context, 'Uploading', true, async (pilot, tab) => {
+      const target = await pilot.target(ref);
+      const kind = await pilot.call<ElementKind>(target, ELEMENT_KIND);
+      if (kind.tag !== 'INPUT' || kind.type !== 'file')
+        throw new ToolError(`${ref} is not a file field.`);
+      const origin = webOrigin(tab.url);
+      const s = this.#o.strings();
+      await this.#gate(
+        { kind: 'upload', origin, consequence: null },
+        {
+          title: s.upload(files.length, hostOf(tab.url)),
+          detail: s.uploadDetail(files.map((file) => path.basename(file)).join(', ')),
+          origin,
+        },
+        context,
+      );
+      await pilot.send(
+        'DOM.setFileInputFiles',
+        { files, backendNodeId: target.backendNodeId },
+        target.sessionId,
+      );
+      return result(`Put ${files.length} file${files.length === 1 ? '' : 's'} into ${ref}.`, tab);
+    });
+  }
+
+  async #uploadable(paths: readonly string[], roots: readonly string[]): Promise<string[]> {
+    const realRoots = await Promise.all(roots.map((root) => fs.realpath(root).catch(() => null)));
+    const files: string[] = [];
+    for (const file of paths) {
+      if (!path.isAbsolute(file)) throw new ToolError(`${file} is not a full path.`);
+      const real = await fs.realpath(file).catch(() => null);
+      if (real === null) throw new ToolError(`${file} does not exist.`);
+      const inside = realRoots.some((root) => {
+        if (root === null) return false;
+        const relative = path.relative(root, real);
+        return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+      });
+      if (!inside)
+        throw new ToolError(`${file} is outside the folders this session may upload from.`);
+      const stat = await fs.stat(real);
+      if (!stat.isFile()) throw new ToolError(`${file} is not a file.`);
+      files.push(real);
+    }
+    return files;
+  }
+
+  async #evaluate(input: Input, context: Context): Promise<ToolResult> {
+    const expression = str(input.expression) ?? '';
+    return this.#onTab(input, context, 'Running a script', true, async (pilot, tab) => {
+      const origin = webOrigin(tab.url);
+      const s = this.#o.strings();
+      await this.#gate(
+        { kind: 'evaluate', origin, consequence: null },
+        {
+          title: s.evaluate(hostOf(tab.url)),
+          detail: s.evaluateDetail(clean(expression, 600)),
+          origin,
+        },
+        context,
+      );
+      const outcome = await pilot.send<{
+        result?: { value?: unknown; type?: string; description?: string };
+        exceptionDetails?: { text?: string; exception?: { description?: string } };
+      }>('Runtime.evaluate', {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+        userGesture: false,
+        timeout: 10_000,
+      });
+      if (outcome.exceptionDetails !== undefined) {
+        throw new ToolError(
+          clean(
+            outcome.exceptionDetails.exception?.description ??
+              outcome.exceptionDetails.text ??
+              'The script failed',
+            2000,
+          ),
+        );
+      }
+      const value = outcome.result?.value;
+      const text =
+        value === undefined
+          ? (outcome.result?.description ?? outcome.result?.type ?? 'undefined')
+          : JSON.stringify(value, null, 1);
+      return result(text, tab);
+    });
+  }
+
+  async #askPerson(input: Input, context: Context): Promise<ToolResult> {
+    const reason = clean(str(input.reason) ?? '', 300);
+    const tab = this.#tabFor(context, str(input.tabId));
+    const outcome = await this.#o.core.askPerson(tab.id, reason, context.signal);
+    switch (outcome.kind) {
+      case 'handedBack':
+        return result(
+          `The person handed the page back.${outcome.note === null || outcome.note === '' ? '' : ` Their note: ${clean(outcome.note, 1000)}`}${pageLine(this.#o.core.engineTab(tab.id))} Read the page again before acting.`,
+          tab,
+        );
+      case 'dismissed':
+        throw new ToolError('The person declined to take over the page.', { denied: true });
+      case 'closed':
+        throw new ToolError('The tab was closed.');
+    }
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  #state(context: Context): GrantState {
+    let state = this.#grants.get(context.grant.id);
+    if (state === undefined) {
+      state = { tabId: null, approved: new Set() };
+      this.#grants.set(context.grant.id, state);
+    }
+    return state;
+  }
+
+  #ownTab(tabId: string, profile: ProfileId): EngineTab {
+    const tab = this.#o.core.engineTab(tabId);
+    if (tab === null || tab.profile !== profile) {
+      throw new ToolError(`There is no tab ${tabId} in this browser. Call tabs to list them.`);
+    }
+    return tab;
+  }
+
+  #fallbackTab(profile: ProfileId): EngineTab | null {
+    const tabs = this.#o.core
+      .listSync()
+      .filter((tab) => tab.profile === profile)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return tabs[0] ?? null;
+  }
+
+  #tabFor(context: Context, requested: string | null): EngineTab {
+    const state = this.#state(context);
+    const id = requested ?? state.tabId;
+    if (id !== null) {
+      const tab = this.#ownTab(id, context.options.profile);
+      state.tabId = tab.id;
+      return tab;
+    }
+    const fallback = this.#fallbackTab(context.options.profile);
+    if (fallback === null)
+      throw new ToolError('No tab is open. Call navigate with a url to open one.');
+    state.tabId = fallback.id;
+    return fallback;
+  }
+
+  /** Runs one call on a tab: in order with other calls on it, with the indicator lit. */
+  #onTab(
+    input: Input,
+    context: Context,
+    label: string,
+    acts: boolean,
+    run: (pilot: Pilot, tab: EngineTab) => Promise<ToolResult | string>,
+  ): Promise<ToolResult> {
+    const { core } = this.#o;
+    const tab = this.#tabFor(context, str(input.tabId));
+    return this.#serial(tab.id, async () => {
+      if (acts && !(await core.whenFree(tab.id, HOLD_WAIT_MS, context.signal))) {
+        throw new ToolError(HELD, { target: targetOf(tab) });
+      }
+      let current = core.engineTab(tab.id) ?? tab;
+      if (current.asleep) current = await core.call('wake', { tabId: tab.id });
+      if (current.crashed) {
+        throw new ToolError('The page crashed. Call navigate with action "reload".', {
+          target: targetOf(current),
+        });
+      }
+      core.agentActing(tab.id, agentOf(context), label);
+      try {
+        const outcome = await run(this.pilot(tab.id), current);
+        return typeof outcome === 'string' ? result(outcome, current) : outcome;
+      } catch (error) {
+        if (error instanceof ToolError) throw error;
+        throw new ToolError(errorText(error), { target: targetOf(current) });
+      } finally {
+        core.agentDone(tab.id);
+      }
+    });
+  }
+
+  #serial<T>(tabId: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.#queues.get(tabId) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(run);
+    this.#queues.set(tabId, next);
+    void next
+      .finally(() => {
+        if (this.#queues.get(tabId) === next) this.#queues.delete(tabId);
+      })
+      .catch(() => undefined);
+    return next;
+  }
+
+  #address(raw: string): string {
+    const url = normalizeAddress(raw);
+    if (url === null) {
+      throw new ToolError(
+        `"${clean(raw, 100)}" is not a web address. Only http and https pages open here.`,
+      );
+    }
+    return url;
+  }
+
+  async #gateNavigation(url: string, context: Context): Promise<void> {
+    const origin = webOrigin(url);
+    const s = this.#o.strings();
+    await this.#gate(
+      { kind: 'navigate', origin, consequence: null },
+      {
+        title: s.openSite(hostOf(url)),
+        detail: s.openSiteDetail(context.grant.label, clean(url, 300)),
+        origin,
+      },
+      context,
+    );
+  }
+
+  async #gateAct(
+    tab: EngineTab,
+    facts: ControlFacts,
+    verb: string,
+    context: Context,
+  ): Promise<void> {
+    const consequence = classify(facts);
+    const origin = webOrigin(tab.url);
+    const s = this.#o.strings();
+    await this.#gate(
+      { kind: 'act', origin, consequence },
+      {
+        title: s.act(verb, clean(facts.name, 60), hostOf(tab.url)),
+        detail: consequence === null ? null : s[consequence],
+        origin,
+      },
+      context,
+    );
+  }
+
+  async #gate(
+    call: Pick<GateInput, 'kind' | 'origin' | 'consequence'>,
+    request: ApprovalRequest,
+    context: Context,
+  ): Promise<void> {
+    const state = this.#state(context);
+    const profile = context.options.profile;
+    const rule = call.origin === null ? null : this.#o.sites.rule(profile, call.origin);
+    const decision = decide({
+      ...call,
+      mode: context.options.mode,
+      rule,
+      approved: state.approved,
+    });
+    if (decision === 'allow') return;
+    const target = call.origin ?? undefined;
+    if (decision === 'deny') {
+      throw new ToolError(`The person blocked ${hostOf(call.origin ?? '')} for this browser.`, {
+        denied: true,
+        target,
+      });
+    }
+    const ask = context.requestApproval;
+    if (ask === null) {
+      throw new ToolError(
+        'This needs the person’s approval, and there is no way to ask them here.',
+        {
+          denied: true,
+          target,
+        },
+      );
+    }
+    const answer = await ask(request, context.signal);
+    if (answer === 'deny') {
+      throw new ToolError(
+        'The person said no. Do not try this again another way; ask them what to do instead.',
+        {
+          denied: true,
+          target,
+        },
+      );
+    }
+    if (call.origin === null) return;
+    if (answer === 'allowForSite') {
+      this.#o.sites.set(profile, call.origin, 'allow');
+      await this.#o.core.pushRules(profile).catch(() => undefined);
+    }
+    if (call.kind === 'navigate') state.approved.add(call.origin);
+  }
+
+  #before(pilot: Pilot, tab: EngineTab): { url: string; generation: number; at: number } {
+    return {
+      url: this.#o.core.engineTab(tab.id)?.url ?? tab.url,
+      generation: pilot.generation,
+      at: Date.now(),
+    };
+  }
+
+  #show(pilot: Pilot, tab: EngineTab, action: PreviewAction, context: Context): void {
+    this.#o.core.agentActing(tab.id, agentOf(context), action.label);
+    pilot.show(action);
+  }
+
+  /** Reports what an action did; a page the action opened becomes the current tab. */
+  #acted(line: string, settled: Settled, tab: EngineTab, context: Context): ToolResult {
+    const parts = [line];
+    if (settled.navigated && settled.tab !== null) {
+      parts.push(
+        `The page is now "${clean(settled.tab.title, 100) || '(untitled)'}" ${settled.tab.url}. Read again for current references.`,
+      );
+    }
+    const opened = settled.opened.at(-1);
+    if (opened !== undefined) {
+      this.#state(context).tabId = opened.id;
+      parts.push(
+        `It opened a new tab ${opened.id} (${opened.url || 'loading'}), now the current tab.`,
+      );
+    }
+    if (settled.tab?.error !== null && settled.tab?.error !== undefined)
+      parts.push(loadErrorLine(settled.tab.error.code, settled.tab.error.description));
+    parts.push(...settled.notes);
+    return result(parts.join(' '), settled.tab ?? tab);
+  }
+
+  #loaded(tab: EngineTab): ToolResult {
+    if (tab.error !== null) {
+      throw new ToolError(loadErrorLine(tab.error.code, tab.error.description), {
+        target: targetOf(tab),
+      });
+    }
+    const notes = this.#pilots.get(tab.id)?.takeNotes() ?? [];
+    return result([`Loaded.${pageLine(tab)}`, ...notes].join(' '), tab);
+  }
+
+  /** Waits for a tab to finish loading (bounded). `started`: the load was just asked for. */
+  async #waitLoad(tabId: string, signal: AbortSignal, started = false): Promise<EngineTab> {
+    const { core } = this.#o;
+    const deadline = Date.now() + LOAD_WAIT_MS;
+    // A navigation just requested may not have reported `loading` yet.
+    if (started) await delay(120, signal);
+    while (Date.now() < deadline) {
+      const tab = core.engineTab(tabId);
+      if (tab === null) throw new ToolError('The tab was closed.');
+      if (!tab.loading) return tab;
+      await delay(100, signal);
+    }
+    const tab = core.engineTab(tabId);
+    if (tab === null) throw new ToolError('The tab was closed.');
+    return tab;
+  }
+}
+
+// -------------------------------------------------------------- helpers
+
+interface ElementKind {
+  readonly tag: string;
+  readonly type: string;
+  readonly editable: boolean;
+  readonly draggable: boolean;
+  readonly secret: boolean;
+}
+
+type SelectOutcome =
+  | { readonly selected: readonly string[] }
+  | { readonly error: 'notSelect' | 'single' | 'disabled' }
+  | {
+      readonly error: 'missing';
+      readonly missing: readonly string[];
+      readonly options: readonly string[];
+    };
+
+interface LayoutMetricsLite {
+  readonly cssVisualViewport: {
+    readonly pageX: number;
+    readonly pageY: number;
+    readonly clientWidth: number;
+    readonly clientHeight: number;
+  };
+  readonly cssContentSize: { readonly width: number; readonly height: number };
+}
+
+function agentOf(context: Context): { sessionKey: string; label: string; unrestricted: boolean } {
+  return {
+    sessionKey: context.grant.sessionKey,
+    label: context.grant.label,
+    unrestricted: context.options.mode === 'free',
+  };
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function modifierBits(value: unknown): number {
+  if (!Array.isArray(value)) return 0;
+  const bits: Record<string, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
+  return value.reduce<number>((sum, name) => sum | (bits[String(name)] ?? 0), 0);
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+/** What the activity log keeps of a page: origin and path, never the query. */
+export function targetOf(tab: EngineTab | null): string | null {
+  if (tab === null) return null;
+  try {
+    const url = new URL(tab.url);
+    return `${url.origin}${url.pathname}`.slice(0, 200);
+  } catch {
+    return tab.url.slice(0, 200);
+  }
+}
+
+function result(text: string, tab: EngineTab | null): ToolResult {
+  return { content: [{ type: 'text', text }], target: targetOf(tab) };
+}
+
+function pageLine(tab: EngineTab | null): string {
+  if (tab === null) return '';
+  return ` The page is "${clean(tab.title, 100) || '(untitled)'}" ${tab.url}.`;
+}
+
+function loadErrorLine(code: number, description: string): string {
+  if (code === BLOCKED) {
+    return 'That address is blocked here: a site the person blocked, or a private network address (only this computer’s own servers can be opened).';
+  }
+  return `The page failed to load (${description}).`;
+}
+
+async function scrollLine(pilot: Pilot): Promise<string> {
+  const m = await pilot.send<LayoutMetricsLite>('Page.getLayoutMetrics').catch(() => null);
+  if (m === null) return '';
+  const v = m.cssVisualViewport;
+  return ` Now at ${Math.round(v.pageX)},${Math.round(v.pageY)} of ${Math.round(m.cssContentSize.width)}×${Math.round(m.cssContentSize.height)}.`;
+}
+
+/** Readable text as lines: no runs of blank lines, no trailing spaces. */
+export function tidyText(raw: string): string[] {
+  const lines = raw
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t ]+/g, ' ').trimEnd());
+  const out: string[] = [];
+  for (const line of lines) {
+    if (line.trim() === '' && (out.length === 0 || out.at(-1) === '')) continue;
+    out.push(line.length > 2000 ? `${line.slice(0, 2000)}…` : line);
+  }
+  while (out.at(-1) === '') out.pop();
+  return out;
+}
+
+/** One page of a long result, with a line saying how to get the next one. */
+function paged(
+  header: readonly string[],
+  body: readonly string[],
+  page: number,
+  tool: string,
+): string {
+  const pages = paginate(body, PAGE_BUDGET);
+  const index = Math.min(Math.max(1, page), pages.length);
+  const part = pages[index - 1] ?? [];
+  const footer =
+    pages.length > 1
+      ? index < pages.length
+        ? [``, `Part ${index} of ${pages.length}. Call ${tool} with page ${index + 1} for more.`]
+        : [``, `Part ${index} of ${pages.length} (the last).`]
+      : [];
+  if (page > pages.length) footer.unshift(`(There are only ${pages.length} parts.)`);
+  return [...header, ...part, ...footer].join('\n');
+}
+
+export type { Target };

@@ -11,6 +11,7 @@ export type Contract = {
   projects: import('./projects').ProjectsDomain;
   hosting: import('./hosting').HostingDomain;
   tools: import('./tools').ToolsDomain;
+  browser: import('./browser').BrowserDomain;
 };
 
 export type DomainName = keyof Contract;

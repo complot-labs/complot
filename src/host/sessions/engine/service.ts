@@ -3,9 +3,11 @@ import type {
   GenerateRequest,
   GenerateResult,
   ItemOp,
+  PersonRequest,
   ProviderId,
   ProviderLimits,
   ProviderStatus,
+  RequestAnswer,
   SessionControl,
   SessionsDomain,
   Thread,
@@ -103,6 +105,12 @@ export interface SessionsService {
 
   /** Adds session parts to the threads a domain owns. Returns the remover. */
   addContributor(contributor: SessionContributor): () => void;
+  /**
+   * Asks the person inside the thread's running turn, as the tool's own
+   * approvals are asked (a tool server's approval). Rejects with an AbortError
+   * when there is no running turn or it ends first.
+   */
+  ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer>;
   /** Every engine event; pass `threadId` to hear one thread only. Returns the remover. */
   subscribe(listener: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void;
   /** Whether a provider is registered and ready. */
