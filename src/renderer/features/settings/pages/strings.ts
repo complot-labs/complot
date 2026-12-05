@@ -298,7 +298,6 @@ export const systemPageStrings = defineStrings({
     // About
     openFolder: 'Open the folder',
     copyPath: 'Copy the path',
-    packages: (count: number) => `Built with ${count} open-source packages`,
     copyDiagnostics: 'Copy diagnostics',
     development: 'development build',
   },
@@ -340,7 +339,6 @@ export const systemPageStrings = defineStrings({
     nothingToReset: 'No se ha cambiado nada',
     openFolder: 'Abrir la carpeta',
     copyPath: 'Copiar la ruta',
-    packages: (count: number) => `Hecha con ${count} paquetes de código abierto`,
     copyDiagnostics: 'Copiar el diagnóstico',
     development: 'compilación de desarrollo',
   },
