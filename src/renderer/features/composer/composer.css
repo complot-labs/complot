@@ -4,7 +4,7 @@
  * container, never to the window.
  */
 
-/* Linked before the main stylesheet in some chunks: the first layer named fixes the order of all. */
+/* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
 @layer properties, theme, base, components, utilities;
 
 @layer components {
