@@ -47,9 +47,15 @@ interface Launch {
   readonly shownMs: number;
   readonly connectedMs: number;
   readonly usableMs: number;
-  /** What the logs say: the host's own start, ms. */
+  /** What the logs say, ms: the main process's bundle loaded and Electron ready (since it began). */
+  readonly mainLoadedMs: number | null;
+  readonly electronReadyMs: number | null;
+  /** The host's own process up to its first line (since it began), and from its start to ready. */
+  readonly hostStartMs: number | null;
   readonly hostReadyMs: number | null;
   readonly kernelMs: number | null;
+  /** The kernel's parts: database and domains loaded, migrations, and each domain that took 50 ms or more to set up. */
+  readonly kernelParts: string;
   readonly machine: number;
 }
 
@@ -66,6 +72,24 @@ function logged(dataDir: string, file: string, message: string, field: string): 
     // no log
   }
   return null;
+}
+
+/** "load 300, migrations 120, sessions 210, …" from the host's log. */
+function kernelParts(dataDir: string): string {
+  const parts: string[] = [];
+  try {
+    for (const line of readFileSync(join(dataDir, 'logs', 'host.log'), 'utf8').split('\n')) {
+      if (line.trim() === '') continue;
+      const entry = JSON.parse(line) as { msg?: string; fields?: Record<string, unknown> };
+      if (entry.msg === 'kernel ready') {
+        parts.unshift(`load ${entry.fields?.loadMs}, migrations ${entry.fields?.migrateMs}`);
+      }
+      if (entry.msg === 'domain setup') parts.push(`${entry.fields?.domain} ${entry.fields?.ms}`);
+    }
+  } catch {
+    // no log
+  }
+  return parts.join(', ');
 }
 
 async function launchOnce(): Promise<Launch> {
@@ -101,8 +125,12 @@ async function launchOnce(): Promise<Launch> {
       shownMs: Math.round(shownMs),
       connectedMs: Math.round(connectedMs),
       usableMs: Math.round(usableMs),
+      mainLoadedMs: logged(dataDir, 'main.log', '"starting"', 'ms'),
+      electronReadyMs: logged(dataDir, 'main.log', 'electron ready', 'ms'),
+      hostStartMs: logged(dataDir, 'host.log', 'host starting', 'ms'),
       hostReadyMs: logged(dataDir, 'main.log', 'host ready', 'ms'),
       kernelMs: logged(dataDir, 'host.log', 'kernel ready', 'ms'),
+      kernelParts: kernelParts(dataDir),
       machine,
     };
   } finally {
@@ -118,7 +146,7 @@ for (let index = 0; index < ROUNDS; index++) {
   const one = await launchOnce();
   launches.push(one);
   say(
-    `launch ${index + 1}: window ${one.windowMs} ms, shown ${one.shownMs} ms, connected ${one.connectedMs} ms, usable ${one.usableMs} ms (host ready after ${one.hostReadyMs ?? '?'} ms, its kernel ${one.kernelMs ?? '?'} ms) · machine ${one.machine} %`,
+    `launch ${index + 1}: window ${one.windowMs} ms, shown ${one.shownMs} ms, connected ${one.connectedMs} ms, usable ${one.usableMs} ms (main loaded ${one.mainLoadedMs ?? '?'} ms, Electron ready ${one.electronReadyMs ?? '?'} ms; host process up ${one.hostStartMs ?? '?'} ms, ready after ${one.hostReadyMs ?? '?'} ms, its kernel ${one.kernelMs ?? '?'} ms${one.kernelParts === '' ? '' : `: ${one.kernelParts}`}) · machine ${one.machine} %`,
   );
 }
 const median = (pick: (launch: Launch) => number): number => {

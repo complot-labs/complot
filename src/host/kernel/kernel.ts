@@ -53,12 +53,14 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
     }),
   );
 
+  const loaded = performance.now();
   runMigrations(
     db,
     modules.map(([domain, module]) => ({ domain, migrations: module.migrations ?? [] })),
     log.child('migrations'),
   );
 
+  const migrated = performance.now();
   const settings = new SettingsStore(db, log.child('settings'));
   const busy = new BusyTracker();
   const services = new ServiceRegistry();
@@ -109,10 +111,14 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
         };
       },
     };
+    const setupStarted = performance.now();
     const domainHandlers = await module.setup(ctx);
     for (const [method, handler] of Object.entries(domainHandlers)) {
       handlers.set(`${domain}.${method}`, handler);
     }
+    // What starting the app waited on, so a slow start names its step.
+    const setupMs = Math.round(performance.now() - setupStarted);
+    if (setupMs >= 50) log.info('domain setup', { domain, ms: setupMs });
   }
 
   services.sealSetup();
@@ -122,6 +128,9 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
     domains: names,
     methods: handlers.size,
     ms: Math.round(performance.now() - started),
+    // Of which: opening the database and loading the domains, then their migrations.
+    loadMs: Math.round(loaded - started),
+    migrateMs: Math.round(migrated - loaded),
   });
 
   return {

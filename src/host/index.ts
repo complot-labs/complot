@@ -23,6 +23,9 @@ const log = createFileLogger({
   minLevel: process.env.COMPLOT_LOG_LEVEL === 'debug' ? 'debug' : 'info',
 });
 
+// Since the process began: what starting it and loading this bundle took.
+log.info('host starting', { ms: Math.round(performance.now()) });
+
 process.on('uncaughtException', (error) => {
   log.error('uncaught exception', { error });
   process.exit(1);
