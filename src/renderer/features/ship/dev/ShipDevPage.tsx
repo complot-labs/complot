@@ -6,18 +6,22 @@ import { setSetting } from '../../../lib/settings';
 import { Button, Input, Tab, TabList, TabPanel, Tabs } from '../../../ui';
 import {
   activeThread,
+  getPanelHost,
   type PanelRequest,
   panel,
   registerMessageTarget,
+  registerPanelHost,
   registerTurnSnapshots,
   type ThreadContext,
   type TurnSnapshots,
+  turnSnapshots,
   useHeaderItems,
   usePanelTabs,
 } from '../../code/workbench';
 import { PanelToggle, SidePanelFrame } from '../../shell';
 import { registerShip } from '../index';
 import { onThreadPullRequests } from '../store';
+import { StandInPanel } from './PanelStandIn';
 
 /**
  * `#/dev/ship`: the shipping lane on its own. It stands in for the thread
@@ -69,7 +73,11 @@ export function ShipDevPage() {
   const [turnOpen, setTurnOpen] = useState(false);
 
   useEffect(() => {
-    const off = registerShip();
+    // Stays registered when the page is left, as the app has it from its start.
+    registerShip();
+    // The page is its own thread screen: it has a side panel and records its turns itself.
+    const offHost = getPanelHost() === null ? registerPanelHost(StandInPanel) : null;
+    const appTurns = turnSnapshots();
     const offTurns = registerTurnSnapshots({
       list: async () => [...turns.current],
       subscribe: (listener) => {
@@ -79,7 +87,9 @@ export function ShipDevPage() {
     });
     return () => {
       offTurns();
-      off();
+      // The app's own record of turns comes back when the page is left.
+      if (appTurns !== null) registerTurnSnapshots(appTurns);
+      offHost?.();
       activeThread.set(null);
     };
   }, []);
