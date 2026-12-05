@@ -60,7 +60,11 @@ export interface DockKindExtra {
   /** The tab's look in the strip; a hook, called for every tab of the kind whether in front or not. */
   readonly useLook?: (tab: DockTab, context: ThreadContext) => TabLook;
   /** Picks the tab for a request. Without it, a kind with one tab uses that tab. */
-  readonly route?: (request: PanelRequest, tabs: readonly DockTab[]) => Route | null;
+  readonly route?: (
+    request: PanelRequest,
+    tabs: readonly DockTab[],
+    context: ThreadContext,
+  ) => Route | null;
   /** Asked before a tab closes. False keeps it open. It must say what would be lost. */
   readonly beforeClose?: (tab: DockTab, context: ThreadContext) => Promise<boolean> | boolean;
   /** After a tab closed: let go of what it held (a shell, a page). */

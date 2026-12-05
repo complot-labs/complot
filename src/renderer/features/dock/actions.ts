@@ -145,9 +145,14 @@ export function frontTab(context: ThreadContext): DockTab | null {
 
 // ------------------------------------------------------------------ requests
 
-function routeOf(kind: DockKind, request: PanelRequest, layout: DockLayout): Route {
+function routeOf(
+  kind: DockKind,
+  request: PanelRequest,
+  layout: DockLayout,
+  context: ThreadContext,
+): Route {
   const tabs = layout.tabs.filter((tab) => tab.kind === kind.seam.id);
-  const chosen = kind.extra?.route?.(request, tabs);
+  const chosen = kind.extra?.route?.(request, tabs, context);
   if (chosen != null) return chosen;
   const front = tabs.find((tab) => tab.id === layout.activeId) ?? tabs[0];
   return front === undefined ? { state: {} } : { tabId: front.id };
@@ -162,7 +167,7 @@ export async function answerRequest(request: PanelRequest, context: ThreadContex
   await loadLayout(context.threadId);
   const layout = currentLayout(context);
   if (layout === undefined) return;
-  const route = routeOf(kind, request, layout);
+  const route = routeOf(kind, request, layout, context);
   let tabId: string;
   if ('tabId' in route) {
     tabId = route.tabId;
