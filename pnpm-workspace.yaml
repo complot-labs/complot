@@ -1,6 +1,7 @@
 allowBuilds:
   electron: true
   electron-winstaller: false
+  koffi: false
 # The agent SDK's bundled per-platform executables are never used: the app
 # drives the person's installed tool. Keep them out of the install.
 ignoredOptionalDependencies:

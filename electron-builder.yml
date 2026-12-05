@@ -11,6 +11,9 @@ files:
   - "!**/*.map"
 asarUnpack:
   - resources/**
+  # The speech engine's DLLs and FFI must be real files (see src/voice/build-native.ts).
+  - out/node_modules/@transcribe-cpp/**
+  - out/node_modules/@koromix/**
 npmRebuild: false
 electronFuses:
   runAsNode: false
