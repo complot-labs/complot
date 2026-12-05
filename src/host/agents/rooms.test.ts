@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentDraft, RoomMessage } from '../../shared/agents';
+import type { BrowserTab } from '../../shared/browser';
+import type { BrowserService, BrowserTabEvent } from '../browser/service';
 import type { Item } from '../../shared/sessions';
 import { makeCore, until } from './testing';
 
@@ -189,5 +191,41 @@ describe('rooms', () => {
     expect(notice.itemId).toBe(request?.id);
     expect(notice.threadId).not.toBe(core.require(writer.id).mainThreadId);
     expect(chief.primary).toBe(true);
+  }, 30_000);
+
+  it('points the room to a take-over the member asked for while answering there', async () => {
+    let tabs: BrowserTab[] = [];
+    const listeners: ((event: BrowserTabEvent) => void)[] = [];
+    const browser = {
+      available: false,
+      tabs: () => tabs,
+      subscribe: (listener: (event: BrowserTabEvent) => void) => {
+        listeners.push(listener);
+        return () => undefined;
+      },
+    } as unknown as BrowserService;
+    const { core, chief, messages, settled } = await team({ browser });
+    const surfer = await core.create({
+      ...draft('Surfer'),
+      tools: { browser: true, memory: false, routines: false, agents: false, apps: false },
+    });
+    const room = core.createRoom({ name: 'Web', memberIds: [chief.id, surfer.id], hostId: null });
+    await core.postToRoom(room.id, 'slow look it up', [surfer.id], null);
+    await until(() => core.roomBusy(room.id) && core.status.get(surfer.id)?.state === 'working');
+    tabs = [
+      { id: 'tab-1', request: { reason: 'Sign in to the site', at: Date.now() } } as BrowserTab,
+    ];
+    for (const listener of listeners) {
+      listener({ profile: `agent:${surfer.id}` } as unknown as BrowserTabEvent);
+    }
+    await until(() => messages(room.id).some((m) => m.code === 'request'));
+    const notice = messages(room.id).find((m) => m.code === 'request');
+    expect(notice).toMatchObject({ kind: 'notice', agentId: surfer.id });
+    expect(notice?.text).toBe(
+      'Surfer needs you in its conversation for this room: Take over a page: Sign in to the site',
+    );
+    expect(notice?.threadId).not.toBe(core.require(surfer.id).mainThreadId);
+    tabs = [];
+    await settled(room.id, 3);
   }, 30_000);
 });

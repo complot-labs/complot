@@ -2246,6 +2246,42 @@ export class AgentsCore {
     }
   }
 
+  /**
+   * A take-over asked while a member answers in a room: it lives in the
+   * agent's browser and its own conversation; the room gets a notice
+   * pointing to that conversation.
+   */
+  #roomTakeOver(status: AgentStatus): void {
+    if (status.waitingFor !== 'takeOver' || status.tabId === null) return;
+    const tab = this.#browser()
+      ?.tabs(`agent:${status.agentId}`)
+      .find((t) => t.id === status.tabId);
+    if (tab === undefined || tab.request === null) return;
+    const key = `takeOver:${tab.id}:${tab.request.at}`;
+    if (this.#roomRequests.has(key)) return;
+    // The room turn it came from: the member's room conversation that is answering now.
+    const active = [...this.#roomWakes.entries()].find(([threadId, wakes]) => {
+      const thread = this.#o.sessions.thread({ id: threadId });
+      return (
+        wakes[0]?.agentId === status.agentId &&
+        (thread?.state === 'running' || thread?.state === 'waiting')
+      );
+    });
+    const room = active === undefined ? null : this.roomStore.get(active[1][0]?.roomId ?? '');
+    const agent = this.store.get(status.agentId);
+    if (active === undefined || room === null || agent === null) return;
+    this.#roomRequests.add(key);
+    const words = this.#words();
+    this.#roomNotice(
+      room,
+      agent,
+      'request',
+      words.roomRequest(agent.name, words.waitTakeOver(tab.request.reason)),
+      { threadId: active[0], itemId: null, turnId: null },
+      0,
+    );
+  }
+
   /** An agent deleted leaves its rooms; a room left with one member goes. */
   #leaveRooms(agentId: string): void {
     for (const room of this.roomStore.list()) {
@@ -2287,6 +2323,7 @@ export class AgentsCore {
     switch (event) {
       case 'statusChanged': {
         const status = payload as AgentStatus;
+        this.#roomTakeOver(status);
         const cause = statusCause(status);
         const agent = this.store.get(status.agentId);
         if (cause !== null && agent !== null) {

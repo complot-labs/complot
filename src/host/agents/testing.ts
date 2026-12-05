@@ -73,6 +73,7 @@ export class FakeClock implements SchedulerClock {
 // ------------------------------------------------------------ a core to test
 
 import type { AgentsDomain } from '../../shared/agents';
+import type { BrowserService } from '../browser/service';
 import { runMigrations } from '../kernel/migrations';
 import { createDemoDriver } from '../sessions/drivers/demo/index';
 import type { SessionEngine } from '../sessions/engine/engine';
@@ -116,6 +117,7 @@ export async function makeCore(
     settings?: Partial<TestSettings>;
     waitMs?: number;
     notify?: NotifyService | null;
+    browser?: BrowserService | null;
     dir?: string;
   } = {},
 ) {
@@ -156,7 +158,7 @@ export async function makeCore(
     log: silent,
     sessions,
     tools: tools.hub,
-    browser: () => null,
+    browser: () => options.browser ?? null,
     notify: () => options.notify ?? null,
     settings: coreSettings,
     emit: (event, payload) => events.push({ event, payload }),
