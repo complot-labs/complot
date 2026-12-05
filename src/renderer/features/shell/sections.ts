@@ -1,7 +1,5 @@
 import type { Section } from '../../../shared/workspace';
-import { useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
-import { useWindowVisibility } from '../../lib/visibility';
 import { workspaces } from '../../registries/workspaces';
 import { type SectionRegistration, shellState } from './state';
 
@@ -21,15 +19,4 @@ export function useSectionSlots(section: Section): SectionRegistration {
 
 function pick<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
   return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
-}
-
-/**
- * True while a section is the one on screen and the window is visible. A
- * hidden section stays mounted: use this to stop its timers, polling and
- * drawing until it is shown again.
- */
-export function useSectionVisible(section: Section): boolean {
-  const active = useSetting('workspace.section');
-  const windowVisible = useWindowVisibility() === 'visible';
-  return windowVisible && active === section;
 }

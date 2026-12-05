@@ -26,7 +26,18 @@ export function useAgentOnScreen(agentId: string): void {
   }, [visible, agentId]);
 }
 
-registerOpener('agent', ({ agentId, threadId }) => {
-  selectAgent(agentId);
-  if (threadId !== null) chooseThread(agentId, threadId);
-});
+/**
+ * How a notification or a palette entry opens an agent, for as long as the section
+ * is mounted. Registered from the section and not when this file loads: the
+ * notifications feature and this one import each other.
+ */
+export function useAgentOpener(): void {
+  useEffect(
+    () =>
+      registerOpener('agent', ({ agentId, threadId }) => {
+        selectAgent(agentId);
+        if (threadId !== null) chooseThread(agentId, threadId);
+      }),
+    [],
+  );
+}

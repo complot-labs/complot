@@ -16,6 +16,7 @@ import { AgentDialogs } from './dialogs';
 import { FirstRun } from './FirstRun';
 import { ComputerTab, ComputerTools } from './panel/ComputerTab';
 import { DetailsTab } from './panel/DetailsTab';
+import { useAgentOpener } from './services';
 import {
   type AgentsState,
   agentOf,
@@ -107,6 +108,7 @@ export function AgentsMain() {
   const s = useStrings(agentsStrings);
   const state = useAgents();
   useEffect(wireAgents, []);
+  useAgentOpener();
   const agent = shownAgent(state);
   const selectedId = state.selectedId;
 
