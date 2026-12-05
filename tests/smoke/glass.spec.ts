@@ -1,4 +1,4 @@
-import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
 
 /**
@@ -47,16 +47,19 @@ async function send(page: Page, text: string): Promise<void> {
   await page.keyboard.press('Enter');
 }
 
-/** Presses the Glass switch of Settings and comes back. */
-async function pressGlass(page: Page): Promise<void> {
+/** Opens Settings on the Glass row, hands its switch to `use`, and comes back. */
+async function withGlassSwitch(page: Page, use: (toggle: Locator) => Promise<void>): Promise<void> {
   await page.keyboard.press('Control+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await dialog.getByRole('combobox', { name: 'Search settings' }).fill('glass');
   await dialog.getByRole('option').filter({ hasText: 'Glass' }).first().click();
-  await dialog.locator('[id="settings-row-appearance-glass"]').getByRole('switch').click();
+  await use(dialog.locator('[id="settings-row-appearance-glass"]').getByRole('switch'));
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 }
+
+/** Presses the Glass switch of Settings and comes back. */
+const pressGlass = (page: Page): Promise<void> => withGlassSwitch(page, (toggle) => toggle.click());
 
 test('glass is one switch, the thread runs under the pill, and a plan under way is a chip above it', async () => {
   const dataDir = tempDataDir();
@@ -128,6 +131,23 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
       expect(await behind(page, '.ui-menu')).toContain('blur(');
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
+    });
+
+    await test.step('the system asking for less transparency turns it off, and the setting stays as it was', async () => {
+      // What Windows reports when "Transparency effects" is off, said to the page directly.
+      const session = await page.context().newCDPSession(page);
+      await session.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+      });
+      await expect(root).toHaveAttribute('data-glass', 'off');
+      expect(await behind(page, PILL)).toBe('none');
+      await withGlassSwitch(page, async (toggle) => {
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
+      });
+      await session.send('Emulation.setEmulatedMedia', { features: [] });
+      await expect(root).toHaveAttribute('data-glass', 'on');
+      expect(await behind(page, PILL)).toContain('blur(');
+      await session.detach();
     });
 
     await test.step('the thread reaches the edges of its card, and its last message clears the pill', async () => {
