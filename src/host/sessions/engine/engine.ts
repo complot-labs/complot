@@ -278,6 +278,23 @@ export class SessionEngine {
     return this.#o.providers.controls(params.providerId, params.values);
   }
 
+  /** What new threads of a provider start with: the values used last. */
+  defaults(params: Params<'defaults'>): Readonly<Record<string, string>> {
+    this.#requireProvider(params.providerId);
+    return this.#store.providerDefaults(params.providerId);
+  }
+
+  /** Sets them from Settings. Values the tool does not offer are refused; unrestricted ones are not kept. */
+  async setDefaults(params: Params<'setDefaults'>): Promise<Readonly<Record<string, string>>> {
+    this.#requireProvider(params.providerId);
+    const { values, list } = await this.#resolveControls(params.providerId, params.controls, {
+      remembered: this.#store.providerDefaults(params.providerId),
+      strict: true,
+    });
+    if (list.length > 0) this.#remember(params.providerId, values, list);
+    return this.#store.providerDefaults(params.providerId);
+  }
+
   isReady(providerId: ProviderId): boolean {
     return this.#o.providers.status(providerId)?.state === 'ready';
   }

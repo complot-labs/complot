@@ -21,4 +21,6 @@ export const hostDomains: {
   files: () => import('./files'),
   terminal: () => import('./terminal'),
   agents: () => import('./agents'),
+  voice: () => import('./voice'),
+  machine: () => import('./machine'),
 };

@@ -15,6 +15,8 @@ export type Contract = {
   files: import('./files').FilesDomain;
   terminal: import('./terminal').TerminalDomain;
   agents: import('./agents').AgentsDomain;
+  voice: import('./voice').VoiceDomain;
+  machine: import('./machine').MachineDomain;
 };
 
 export type DomainName = keyof Contract;

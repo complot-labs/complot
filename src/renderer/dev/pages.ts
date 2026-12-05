@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { BrowserDev } from '../features/browser/BrowserDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
+import { SettingsDev } from '../features/settings/dev/SettingsDev';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
 import { ComposerPage } from './composer/ComposerPage';
 import { Gallery } from './Gallery';
@@ -19,6 +20,7 @@ import { ThreadNotices } from './thread/NoticesPage';
 import { ThreadRequests } from './thread/RequestsPage';
 import { ThreadStream } from './thread/StreamPage';
 import { ThreadWork } from './thread/WorkPage';
+import { VoicePage } from './voice/VoicePage';
 
 export interface DevPage {
   readonly title: string;
@@ -49,4 +51,6 @@ export const devPages = {
   'thread/requests': { title: 'Thread · Requests', Component: ThreadRequests },
   'thread/notices': { title: 'Thread · Notices and errors', Component: ThreadNotices },
   'thread/empty': { title: 'Thread · Empty', Component: ThreadEmpty },
+  voice: { title: 'Voice', Component: VoicePage },
+  settings: { title: 'Settings', Component: SettingsDev },
 } satisfies Record<string, DevPage>;

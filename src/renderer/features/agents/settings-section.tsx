@@ -1,88 +1,19 @@
-/** The Agents page of the settings dialog: how routines and messages behave, and the connected apps. */
-import { type FormEvent, type ReactNode, useState } from 'react';
+/** Settings: the Agents page (how routines and messages behave) and the Apps page (the connected apps). */
+import { type FormEvent, useState } from 'react';
 import type { AppTransportDraft, ConnectedApp } from '../../../shared/agents';
-import type { SettingKey } from '../../../shared/settings';
+import type { Language } from '../../../shared/i18n';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
-import { setSetting, useSetting } from '../../lib/settings';
 import { Button } from '../../ui/Button';
 import { confirm } from '../../ui/ConfirmDialog';
-import { Dialog } from '../../ui/Dialog';
 import { Input } from '../../ui/Input';
 import { Segmented } from '../../ui/Segmented';
-import { Stepper } from '../../ui/Stepper';
-import { Switch } from '../../ui/Switch';
 import { Textarea } from '../../ui/Textarea';
-import type { SettingsRow, SettingsSection } from '../settings/section';
+import { settingRow } from '../settings/controls';
+import type { SettingsSection } from '../settings/section';
 import { fail, messageOf } from './actions';
-import { useApps } from './apps';
-import { type AgentsStrings, agentsStrings } from './strings';
-
-type NumberKey = Extract<
-  SettingKey,
-  'agents.messageDepth' | 'agents.messagesPerHour' | 'agents.replyMinutes' | 'agents.memoryBudget'
->;
-
-interface Range {
-  readonly setting: NumberKey;
-  readonly min: number;
-  readonly max: number;
-  readonly step?: number;
-}
-
-function NumberSetting({
-  labelId,
-  setting,
-  min,
-  max,
-  step = 1,
-}: Range & { readonly labelId: string }) {
-  const value = useSetting(setting);
-  return (
-    <Stepper
-      labelledBy={labelId}
-      value={value}
-      min={min}
-      max={max}
-      step={step}
-      onValueChange={(next) => void setSetting(setting, next)}
-    />
-  );
-}
-
-type RowControl = (props: { readonly labelId: string }) => ReactNode;
-
-const Depth: RowControl = ({ labelId }) => (
-  <NumberSetting labelId={labelId} setting="agents.messageDepth" min={1} max={8} />
-);
-const PerHour: RowControl = ({ labelId }) => (
-  <NumberSetting labelId={labelId} setting="agents.messagesPerHour" min={1} max={500} />
-);
-const Reply: RowControl = ({ labelId }) => (
-  <NumberSetting labelId={labelId} setting="agents.replyMinutes" min={1} max={240} />
-);
-const Budget: RowControl = ({ labelId }) => (
-  <NumberSetting labelId={labelId} setting="agents.memoryBudget" min={0} max={20_000} step={500} />
-);
-
-function numberRow(id: string, label: keyof AgentsStrings, Component: RowControl): SettingsRow {
-  return {
-    id,
-    label: (language) => agentsStrings[language][label] as string,
-    control: { kind: 'custom', Component },
-  };
-}
-
-function CatchUp({ labelId }: { readonly labelId: string }) {
-  const value = useSetting('agents.catchUpMissed');
-  return (
-    <Switch
-      labelledBy={labelId}
-      checked={value}
-      onCheckedChange={(next) => void setSetting('agents.catchUpMissed', next)}
-    />
-  );
-}
+import { appsNow, useApps } from './apps';
+import { agentsStrings } from './strings';
 
 /** `NAME=value` or `Name: value` lines as a record; lines without a name are left out. */
 function pairs(text: string, separator: '=' | ':'): Record<string, string> {
@@ -238,53 +169,97 @@ function AddApp() {
   );
 }
 
-function Apps({ labelId }: { readonly labelId: string }) {
+/** The Apps page: what is connected, each one tested and removed here, and the form that adds one. */
+function AppsBlock() {
   const s = useStrings(agentsStrings);
   const apps = useApps();
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <Button size={28} variant="outline" aria-describedby={labelId} onClick={() => setOpen(true)}>
-        {s.appsManage(apps.apps.length)}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen} title={s.settingsApps} size="md">
-        <div className="ag-apps">
-          {apps.phase === 'error' && <p className="ag-detail-note">{apps.error}</p>}
-          {apps.phase === 'ready' && apps.apps.length === 0 && (
-            <p className="ag-detail-note">{s.appNone}</p>
-          )}
-          {apps.apps.length > 0 && (
-            <ul className="ag-apps-list">
-              {apps.apps.map((app) => (
-                <AppRow key={app.id} app={app} />
-              ))}
-            </ul>
-          )}
-          <AddApp />
-        </div>
-      </Dialog>
-    </>
+    <div className="ag-apps">
+      <div className="ui-settings-card">
+        {apps.phase === 'error' && (
+          <p className="ag-apps-note" role="alert">
+            {apps.error}
+          </p>
+        )}
+        {apps.phase === 'ready' && apps.apps.length === 0 && (
+          <p className="ag-apps-note">{s.appNone}</p>
+        )}
+        {apps.apps.length > 0 && (
+          <ul className="ag-apps-list">
+            {apps.apps.map((app) => (
+              <AppRow key={app.id} app={app} />
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="ui-settings-card">
+        <AddApp />
+      </div>
+    </div>
   );
 }
 
+const wordsOf =
+  (
+    key:
+      | 'settingsCatchUp'
+      | 'settingsDepth'
+      | 'settingsPerHour'
+      | 'settingsReply'
+      | 'settingsBudget',
+  ) =>
+  (language: Language): string =>
+    agentsStrings[language][key];
+
 export const agentsSection: SettingsSection = {
   id: 'agents',
-  label: (language) => agentsStrings[language].agents,
+  label: (language) => agentsStrings[language].settingsCard,
   rows: [
-    {
-      id: 'catchUpMissed',
-      label: (language) => agentsStrings[language].settingsCatchUp,
-      control: { kind: 'custom', Component: CatchUp },
-    },
-    numberRow('messageDepth', 'settingsDepth', Depth),
-    numberRow('messagesPerHour', 'settingsPerHour', PerHour),
-    numberRow('replyMinutes', 'settingsReply', Reply),
-    numberRow('memoryBudget', 'settingsBudget', Budget),
-    {
-      id: 'apps',
-      label: (language) => agentsStrings[language].settingsApps,
-      keywords: (language) => [agentsStrings[language].appAdd],
-      control: { kind: 'custom', Component: Apps },
-    },
+    settingRow({
+      id: 'catch-up-missed',
+      setting: 'agents.catchUpMissed',
+      label: wordsOf('settingsCatchUp'),
+      control: { kind: 'toggle' },
+    }),
+    settingRow({
+      id: 'message-depth',
+      setting: 'agents.messageDepth',
+      label: wordsOf('settingsDepth'),
+      control: { kind: 'stepper', min: 1, max: 8 },
+    }),
+    settingRow({
+      id: 'messages-per-hour',
+      setting: 'agents.messagesPerHour',
+      label: wordsOf('settingsPerHour'),
+      control: { kind: 'stepper', min: 1, max: 500 },
+    }),
+    settingRow({
+      id: 'reply-minutes',
+      setting: 'agents.replyMinutes',
+      label: wordsOf('settingsReply'),
+      control: { kind: 'stepper', min: 1, max: 240 },
+    }),
+    settingRow({
+      id: 'memory-budget',
+      setting: 'agents.memoryBudget',
+      label: wordsOf('settingsBudget'),
+      control: { kind: 'stepper', min: 0, max: 20_000, step: 500 },
+    }),
   ],
+};
+
+export const appsSection: SettingsSection = {
+  id: 'apps',
+  label: (language) => agentsStrings[language].settingsApps,
+  rows: [],
+  Component: AppsBlock,
+  entries: () =>
+    appsNow().map((app) => ({
+      key: `apps/${app.id}`,
+      kind: 'live',
+      page: 'apps',
+      row: null,
+      title: () => app.name,
+      terms: [summary(app)],
+    })),
 };

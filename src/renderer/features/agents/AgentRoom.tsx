@@ -37,6 +37,9 @@ import {
 import { Face } from '../motif/face/Face';
 import { shell, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion, Timeline } from '../thread';
+import { MicButton } from '../voice/MicButton';
+import { RecorderStrip } from '../voice/RecorderStrip';
+import { useDictation } from '../voice/useDictation';
 import { AgentFace } from './AgentFace';
 import { fail, markRead, sendToAgent, setPaused, updateAgent } from './actions';
 import { activityWords } from './activity';
@@ -46,7 +49,6 @@ import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
 import { type Suggestion, suggestionsFor } from './model';
 import { type Room, RoomContext } from './room-context';
-import { useDictation } from './seams';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
@@ -430,8 +432,8 @@ function AgentConversationView({
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
   const tabs = useAgentTabs(agent.id);
-  const dictation = useDictation();
   const composer = useRef<ComposerHandle>(null);
+  const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
   const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
   const threadId = thread?.id ?? null;
@@ -662,12 +664,8 @@ function AgentConversationView({
               }}
               onSend={send}
               onStop={stop}
-              microphone={
-                dictation?.({
-                  agentId: agent.id,
-                  insertText: (text) => composer.current?.insertText(text),
-                }) ?? undefined
-              }
+              microphone={<MicButton dictation={dictation} />}
+              recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
               placeholder={s.messageTo(agent.name)}
               autoFocus
             />

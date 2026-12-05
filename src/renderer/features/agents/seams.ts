@@ -7,12 +7,8 @@
  *   - notifications: `agentSeams.onNeedsPerson` says when an agent starts
  *     waiting for the person while the window is not focused, for the
  *     notifications feature to show; a clicked notification calls
- *     `agentSeams.openAgent`;
- *   - dictation: `agentSeams.registerDictation` fills the microphone slot of
- *     the conversation's composer.
+ *     `agentSeams.openAgent`.
  */
-import type { ReactNode } from 'react';
-import { createStore, useStore } from '../../lib/store';
 import { shell } from '../shell';
 import type { Verb } from './model';
 import { verbOf } from './model';
@@ -27,16 +23,6 @@ export interface NeedsPerson {
   readonly threadId: string | null;
 }
 
-export interface DictationTarget {
-  readonly agentId: string;
-  /** Writes into the composer at the caret, as if typed. */
-  readonly insertText: (text: string) => void;
-}
-
-/** Draws the microphone in the composer; while it records it may return the lane that replaces Send. */
-export type DictationSeam = (target: DictationTarget) => ReactNode;
-
-const dictation = createStore<DictationSeam | null>(null);
 const needsPerson = new Set<(event: NeedsPerson) => void>();
 
 let watching = false;
@@ -89,16 +75,4 @@ export const agentSeams = {
     selectAgent(agentId);
     if (threadId !== null) chooseThread(agentId, threadId);
   },
-
-  /** Dictation: fills the microphone slot of the composer. Returns the undo. */
-  registerDictation(seam: DictationSeam): () => void {
-    dictation.set(() => seam);
-    return () => {
-      if (dictation.get() === seam) dictation.set(null);
-    };
-  },
 };
-
-export function useDictation(): DictationSeam | null {
-  return useStore(dictation);
-}

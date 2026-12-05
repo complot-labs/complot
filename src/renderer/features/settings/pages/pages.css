@@ -1,0 +1,493 @@
+/*
+ * What the pages of Settings draw beyond rows: pickers with previews, the
+ * shortcut recorder, account cards, small lists. Every value is a token.
+ */
+
+/* A chunk's sheet can be linked before the global one: the layer order is
+   stated here too, exactly as index.css states it. */
+@layer theme, base, components, utilities;
+
+@layer components {
+  /* ── Shared small parts ───────────────────────────────────────────────── */
+  .settings-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .settings-stack-end {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .settings-inline {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .settings-note {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+    &[data-tone="warn"] {
+      color: var(--warn);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+  .settings-mono {
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+  }
+
+  /* ── Picker: a choice made by picture ─────────────────────────────────── */
+  .settings-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    min-width: 0;
+    &[data-look="swatch"] {
+      flex-wrap: nowrap;
+      gap: var(--space-2);
+    }
+  }
+  .settings-picker[data-fill] {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    width: 100%;
+  }
+  .settings-pick {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+    border-radius: var(--r-md);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: start;
+    cursor: default;
+    outline-offset: var(--space-2);
+  }
+  .settings-pick-frame {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    color: var(--text);
+    transition: box-shadow var(--dur-2) var(--ease-out);
+    & > canvas {
+      display: block;
+    }
+  }
+  .settings-pick:is([aria-checked="true"], [data-checked]) {
+    color: var(--text);
+    & > .settings-pick-frame {
+      box-shadow:
+        0 0 0 var(--focus-off) var(--bg-raised),
+        0 0 0 calc(var(--focus-off) + var(--hair) * 1.5) var(--text);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .settings-pick:hover:not([aria-checked="true"], [data-checked]) > .settings-pick-frame {
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    }
+  }
+  .settings-pick-name {
+    padding-inline: var(--space-2);
+  }
+  .settings-pick-add,
+  .settings-thumb-none {
+    width: 104px;
+    height: 64px;
+    color: var(--text-3);
+  }
+  /* Swatches: 20 px dots in a 24 px target. */
+  [data-look="swatch"] > .settings-pick {
+    display: grid;
+    place-items: center;
+    width: var(--hit-min);
+    height: var(--hit-min);
+    border-radius: var(--r-full);
+    & > .settings-pick-frame {
+      width: var(--icon);
+      height: var(--icon);
+      border-radius: var(--r-full);
+      box-shadow: none;
+    }
+    &:is([aria-checked="true"], [data-checked]) > .settings-pick-frame {
+      box-shadow:
+        0 0 0 var(--space-2) var(--bg-raised),
+        0 0 0 calc(var(--space-2) + var(--hair) * 1.5) var(--text);
+    }
+  }
+  .settings-swatch {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: currentColor;
+    &[data-accent="mono"] {
+      color: var(--text);
+    }
+    &[data-accent="blue"] {
+      color: var(--accent-blue);
+    }
+    &[data-accent="violet"] {
+      color: var(--accent-violet);
+    }
+    &[data-accent="green"] {
+      color: var(--accent-green);
+    }
+    &[data-accent="amber"] {
+      color: var(--accent-amber);
+    }
+    &[data-accent="coral"] {
+      color: var(--accent-coral);
+    }
+    &[data-accent="rose"] {
+      color: var(--accent-rose);
+    }
+    &[data-accent="teal"] {
+      color: var(--accent-teal);
+    }
+    /* The glyph on a custom color: whichever of black or white reads on it. */
+    & > svg {
+      color: white;
+      mix-blend-mode: difference;
+    }
+  }
+  .settings-pick-custom {
+    position: relative;
+    & > input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: default;
+    }
+    &:has(> input:focus-visible) {
+      outline: var(--focus-w) solid var(--focus);
+    }
+  }
+
+  /* ── Theme previews: a window in miniature, in one mode's own colors ──── */
+  .settings-theme {
+    /* The two modes' seeds, as tokens.css sets them; a test keeps them in step. */
+    --p-surface: #141414; /* design-guard: allow the dark mode's seed, to preview it from any mode */
+    --p-ink: #f3f3f3; /* design-guard: allow the dark mode's seed, to preview it from any mode */
+    --p-window: color-mix(in srgb, var(--p-surface), black 30%);
+    display: flex;
+    gap: var(--space-4);
+    width: 184px;
+    height: 104px;
+    padding: var(--space-6);
+    background: var(--p-window);
+    &[data-mode="light"] {
+      --p-surface: #ffffff; /* design-guard: allow the light mode's seed, to preview it from any mode */
+      --p-ink: #111111; /* design-guard: allow the light mode's seed, to preview it from any mode */
+      --p-window: color-mix(in srgb, var(--p-surface), var(--p-ink) 4.5%);
+    }
+    & i {
+      display: block;
+      height: var(--space-4);
+      border-radius: var(--r-full);
+      background: color-mix(in srgb, var(--p-ink) 16%, transparent);
+    }
+    & i:nth-child(2) {
+      width: 70%;
+    }
+    & i:nth-child(3) {
+      width: 45%;
+    }
+  }
+  .settings-theme-side {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-6);
+    width: 26%;
+    padding: var(--space-6) var(--space-2);
+  }
+  .settings-theme-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: var(--space-8);
+    border-radius: var(--r-sm);
+    background: var(--p-surface);
+    box-shadow: inset 0 0 0 var(--hair) color-mix(in srgb, var(--p-ink) 9%, transparent);
+  }
+  .settings-theme-box {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: var(--space-16);
+    margin-top: auto;
+    padding-inline: var(--space-4);
+    border-radius: var(--r-xs);
+    background: color-mix(in srgb, var(--p-ink) 5%, transparent);
+    box-shadow: inset 0 0 0 var(--hair) color-mix(in srgb, var(--p-ink) 9%, transparent);
+    & > b {
+      width: var(--space-8);
+      height: var(--space-8);
+      border-radius: var(--r-full);
+      background: var(--p-ink);
+    }
+  }
+  [data-fill] :is(.settings-theme, .settings-theme-split) {
+    place-self: stretch;
+  }
+  [data-fill] .settings-theme {
+    width: auto;
+    height: auto;
+    aspect-ratio: 184 / 104;
+  }
+  .settings-theme-split {
+    position: relative;
+    display: block;
+    & > .settings-theme:last-child {
+      position: absolute;
+      inset: 0;
+      clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    }
+  }
+
+  /* ── Text sample ──────────────────────────────────────────────────────── */
+  .settings-sample {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    color: var(--text-2);
+  }
+  .settings-sample-prose {
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+  }
+  .settings-sample-code {
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@layer components {
+  /* ── Shortcuts ────────────────────────────────────────────────────────── */
+  .settings-shortcut-filter {
+    width: 12.5rem;
+  }
+  .settings-recorder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 5.5rem;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    cursor: default;
+    transition: box-shadow var(--dur-2) var(--ease-out);
+
+    &[data-recording] {
+      background: var(--fill-1);
+      box-shadow: inset 0 0 0 var(--hair) var(--text-3);
+      color: var(--text);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .settings-recorder:hover {
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    }
+  }
+  .settings-recorder-text {
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    [data-recording] > & {
+      color: var(--text);
+    }
+  }
+  .settings-shortcut-ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+    color: var(--warn);
+  }
+
+  /* ── Accounts ─────────────────────────────────────────────────────────── */
+  .settings-masked {
+    cursor: default;
+    & > [data-part="full"] {
+      display: none;
+    }
+    &:is(:hover, :focus-visible) {
+      & > [data-part="mask"] {
+        display: none;
+      }
+      & > [data-part="full"] {
+        display: inline;
+      }
+    }
+  }
+  .settings-usages {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+  .settings-usage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .settings-usage-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-12);
+    min-width: 0;
+  }
+  .settings-usage-name {
+    flex: none;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .settings-usage-line {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-marks {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    color: var(--text-3);
+  }
+  .settings-collapsible {
+    padding: var(--space-6) var(--space-8);
+    .ui-settings-row + & {
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+  .settings-refresh[data-busy] > svg {
+    animation: settings-turn var(--dur-shimmer) linear infinite;
+    animation-play-state: var(--loop-state);
+  }
+  @keyframes settings-turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+
+  /* ── Paths, lists, facts ──────────────────────────────────────────────── */
+  .settings-path {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-12);
+  }
+  .settings-path-text {
+    grid-column: 1;
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+  }
+  .settings-path > .settings-quiet {
+    grid-column: 1;
+    font-variant-numeric: tabular-nums;
+    &:empty {
+      display: none;
+    }
+  }
+  .settings-path > .settings-inline {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+  .settings-path-inline {
+    max-width: 26rem;
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+  }
+  .settings-facts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+  .settings-fact {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: var(--space-12);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    & > dt {
+      color: var(--text);
+    }
+    & > dd {
+      color: var(--text-2);
+      text-wrap: pretty;
+    }
+  }
+  .settings-licenses {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-4) var(--space-8) var(--space-4) var(--space-20);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 6rem 9rem;
+      gap: var(--space-12);
+      padding-block: var(--space-2);
+      font-variant-numeric: tabular-nums;
+    }
+    & > li > :first-child {
+      overflow: hidden;
+      color: var(--text-2);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  /* ── Project scripts ──────────────────────────────────────────────────── */
+  .settings-script {
+    width: 100%;
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+  }
+  .settings-scripts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-6);
+  }
+  .settings-script-row {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr) auto;
+    gap: var(--space-6);
+    width: 100%;
+  }
+}

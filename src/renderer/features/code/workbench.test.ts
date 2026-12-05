@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   activeThread,
+  getPanelHost,
   listHeaderItems,
   listPanelTabs,
   type MessageTarget,
@@ -8,8 +9,11 @@ import {
   panel,
   registerHeaderItem,
   registerMessageTarget,
+  registerPanelHost,
   registerPanelTab,
+  registerTurnSnapshots,
   type ThreadContext,
+  turnSnapshots,
 } from './workbench';
 
 const context: ThreadContext = {
@@ -26,6 +30,10 @@ const target = (): MessageTarget => ({
 });
 
 function Component(): null {
+  return null;
+}
+
+function OtherComponent(): null {
   return null;
 }
 
@@ -76,5 +84,30 @@ describe('workbench seam', () => {
     offAgain();
     offOther();
     expect(listPanelTabs()).toEqual([]);
+  });
+
+  it('answers for the changes of a turn only while someone records them', async () => {
+    expect(turnSnapshots()).toBeNull();
+    const source = {
+      list: async () => [{ turnId: 'turn-1', before: 'refs/a', after: null }],
+      subscribe: () => () => undefined,
+    };
+    const off = registerTurnSnapshots(source);
+    expect(await turnSnapshots()?.list('t1')).toEqual([
+      { turnId: 'turn-1', before: 'refs/a', after: null },
+    ]);
+    off();
+    expect(turnSnapshots()).toBeNull();
+  });
+
+  it('holds one panel body, and a stale undo leaves the newer one in place', () => {
+    expect(getPanelHost()).toBeNull();
+    const offFirst = registerPanelHost(Component);
+    expect(getPanelHost()).toBe(Component);
+    const offSecond = registerPanelHost(OtherComponent);
+    offFirst();
+    expect(getPanelHost()).toBe(OtherComponent);
+    offSecond();
+    expect(getPanelHost()).toBeNull();
   });
 });

@@ -25,13 +25,21 @@ function read(): void {
   );
 }
 
+function wire(): void {
+  if (wired) return;
+  wired = true;
+  host.on('agents.appsChanged', (apps) => store.set({ phase: 'ready', error: null, apps }));
+  read();
+}
+
 export function useApps(): AppsState {
   const state = useStore(store);
-  useEffect(() => {
-    if (wired) return;
-    wired = true;
-    host.on('agents.appsChanged', (apps) => store.set({ phase: 'ready', error: null, apps }));
-    read();
-  }, []);
+  useEffect(wire, []);
   return state;
+}
+
+/** The apps known right now, for what cannot wait (the settings search); starts the reading. */
+export function appsNow(): readonly ConnectedApp[] {
+  wire();
+  return store.get().apps;
 }

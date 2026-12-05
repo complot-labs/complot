@@ -1,3 +1,4 @@
+import { useSetting } from '../lib/settings';
 import type { ShortcutId } from '../registries/shortcuts';
 import { cx } from './cx';
 import { bindingOf, splitBinding } from './keys';
@@ -12,6 +13,8 @@ export interface KeycapProps {
 
 /** Shortcuts are shown as keycaps, in tooltips and menus. Renders nothing when there is no binding. */
 export function Keycap({ shortcut, keys, className }: KeycapProps) {
+  // Subscribed, so a keycap follows a binding the moment it is changed.
+  useSetting('shortcuts.bindings');
   const binding = shortcut === undefined ? (keys ?? '') : bindingOf(shortcut);
   const caps = splitBinding(binding);
   if (caps.length === 0) return null;

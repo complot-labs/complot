@@ -161,3 +161,62 @@ export const panel = {
     return () => panelListeners.delete(listener);
   },
 };
+
+// ------------------------------------------------------- changes of a turn
+
+/** The file changes of one turn, as the two git snapshots around it. */
+export interface TurnSnapshots {
+  readonly turnId: string;
+  /** Taken before the turn started. */
+  readonly before: string;
+  /** Taken when it ended. Null while it runs: compare with the working tree as it is now. */
+  readonly after: string | null;
+}
+
+/** Whoever records snapshots per turn (the thread screen's host side) answers through this. */
+export interface TurnSnapshotsSource {
+  /** Oldest first. Empty when the thread's folder is not a repository. */
+  list(threadId: string): Promise<readonly TurnSnapshots[]>;
+  /** Tells when a thread's list changed. Returns the undo. */
+  subscribe(listener: (threadId: string) => void): () => void;
+}
+
+let snapshotsSource: TurnSnapshotsSource | null = null;
+
+export function registerTurnSnapshots(source: TurnSnapshotsSource): () => void {
+  snapshotsSource = source;
+  return () => {
+    if (snapshotsSource === source) snapshotsSource = null;
+  };
+}
+
+/** Null when nothing records them: "changes of this turn" then does not exist. */
+export function turnSnapshots(): TurnSnapshotsSource | null {
+  return snapshotsSource;
+}
+
+// ------------------------------------------------- the side panel's body
+
+/**
+ * The body of the side panel: the tab system that shows the registered kinds
+ * and answers `panel.open`. The thread screen mounts it inside the shell's
+ * side-panel frame and builds no tab strip of its own. With none registered
+ * the panel and its toggle do not exist.
+ */
+export type PanelHost = ComponentType<{ context: ThreadContext }>;
+
+const panelHost = createStore<PanelHost | null>(null);
+
+export function registerPanelHost(host: PanelHost): () => void {
+  // Wrapped: a store would call a bare function as an updater.
+  panelHost.set(() => host);
+  return () => panelHost.set((current: PanelHost | null) => (current === host ? null : current));
+}
+
+export function usePanelHost(): PanelHost | null {
+  return useStore(panelHost);
+}
+
+export function getPanelHost(): PanelHost | null {
+  return panelHost.get();
+}

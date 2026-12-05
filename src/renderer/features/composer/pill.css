@@ -5,6 +5,9 @@
  * parts, their sizes and their colors are the card's.
  */
 
+/* The layer order, for a chunk whose sheet is linked before the main one. */
+@layer properties, theme, base, components, utilities;
+
 @layer components {
   .composer[data-presentation="pill"]:not([data-grown]) {
     & > .composer-card {

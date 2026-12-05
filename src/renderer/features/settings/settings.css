@@ -1,0 +1,330 @@
+/*
+ * The Settings dialog: docs/design.md §5.9. A navigation column with the
+ * search on top, and a page with one 640 px column of cards. Every value is a
+ * token. The dialog paints the surface; the navigation and the page only draw
+ * a line between themselves.
+ */
+
+/* A chunk's sheet can be linked before the global one: the layer order is
+   stated here too, exactly as index.css states it. */
+@layer theme, base, components, utilities;
+
+@layer components {
+  .settings {
+    position: relative;
+    display: flex;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* ── Navigation ───────────────────────────────────────────────────────── */
+  .settings-nav {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: var(--settings-nav-w);
+    min-height: 0;
+    border-inline-end: var(--hair) solid var(--line);
+
+    &[data-rail] {
+      width: var(--settings-rail-w);
+    }
+  }
+  /* Narrow, and the search is in use: the navigation opens over the page. */
+  .settings[data-rail] {
+    padding-inline-start: var(--settings-rail-w);
+    & > .settings-nav {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      z-index: 1;
+    }
+    &[data-expanded] > .settings-nav {
+      background: var(--bg-raised);
+      box-shadow: var(--shadow-pop);
+    }
+  }
+  .settings-nav-search {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: var(--h-header);
+    margin-block-start: var(--space-4);
+    padding-inline: var(--space-12);
+    [data-rail] > & {
+      justify-content: center;
+      padding-inline: 0;
+    }
+  }
+  /* The rail's search is the field folded down to its glyph; typing in it opens the navigation. */
+  [data-rail] > .settings-nav-search > .settings-search {
+    justify-content: center;
+    width: var(--h-control-lg);
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text-2);
+    cursor: default;
+    & > input {
+      position: absolute;
+      width: var(--hair);
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    [data-rail] > .settings-nav-search > .settings-search:hover {
+      background: var(--fill-1);
+    }
+  }
+  .settings-nav-scroll {
+    flex: 1;
+  }
+  .settings-nav-list,
+  .settings-results {
+    display: flex;
+    flex-direction: column;
+    gap: var(--hair);
+    padding: var(--space-4) var(--space-8) var(--space-12);
+  }
+  .settings-nav-item {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--h-row);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    cursor: default;
+    transition:
+      background-color var(--dur-2) var(--ease-out),
+      color var(--dur-2) var(--ease-out);
+
+    & > svg {
+      flex: none;
+      color: var(--text-3);
+    }
+    &[aria-current] {
+      background: var(--fill-2);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+      & > svg {
+        color: var(--text);
+      }
+    }
+    &:active {
+      background: var(--fill-2);
+    }
+    [data-rail] & {
+      align-self: center;
+      justify-content: center;
+      width: var(--h-control-lg);
+      height: var(--h-control);
+      padding: 0;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .settings-nav-item:hover:not([aria-current]),
+    .settings-result:hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .settings-nav-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-nav-group {
+    padding: var(--space-12) var(--space-8) var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .settings-nav-gap {
+    flex: none;
+    height: var(--space-12);
+    [data-rail] & {
+      height: var(--hair);
+      margin: var(--space-6) var(--space-12);
+      background: var(--line);
+    }
+  }
+
+  /* ── Search results: they take the place of the list of pages ─────────── */
+  .settings-results-group:first-child > .settings-nav-group {
+    padding-block-start: var(--space-4);
+  }
+  .settings-result {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: var(--h-row);
+    padding: var(--space-4) var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    cursor: default;
+
+    &[aria-selected="true"] {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+  }
+  /* One line per result: the name, then what matched when the name did not. */
+  .settings-result-text {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .settings-result-title,
+  .settings-result-via {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-result-title {
+    flex: 0 1 auto;
+  }
+  .settings-result-via {
+    flex: 1 1 0;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .settings-mark {
+    background: none;
+    color: var(--text);
+    font-weight: var(--weight-semibold);
+  }
+  .settings-results-empty {
+    padding: var(--space-12) var(--space-16);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+  }
+
+  /* ── The page ─────────────────────────────────────────────────────────── */
+  .settings-page {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .settings-page-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-12);
+    width: 100%;
+    max-width: calc(var(--settings-column-w) + 2 * var(--space-24));
+    height: var(--h-header);
+    margin: var(--space-4) auto 0;
+    padding-inline: var(--space-24);
+  }
+  .settings-page-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-title);
+    font-weight: var(--weight-semibold);
+    line-height: var(--type-title-line);
+    letter-spacing: var(--type-title-track);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-page-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  /* The close button sits in the dialog's corner whatever the column does. */
+  .settings-close {
+    position: absolute;
+    inset-block-start: var(--space-12);
+    inset-inline-end: var(--space-12);
+  }
+  .settings-page-scroll {
+    flex: 1;
+  }
+  .settings-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-24);
+    width: 100%;
+    max-width: calc(var(--settings-column-w) + 2 * var(--space-24));
+    margin-inline: auto;
+    padding: var(--space-8) var(--space-24) var(--space-40);
+  }
+  /* Narrow dialog: the close button would sit over the tools. */
+  .settings[data-rail] .settings-page-head {
+    padding-inline-end: var(--space-48);
+  }
+
+  /* ── Controls the rows share ──────────────────────────────────────────── */
+  .settings-slider {
+    display: flex;
+    width: 13.5rem;
+    max-width: 100%;
+  }
+  .settings-field {
+    width: 15rem;
+    max-width: 100%;
+  }
+  .settings-field-wide {
+    width: 20rem;
+    max-width: 100%;
+  }
+  /* A value that is only shown: a version, a path, a size. */
+  .settings-value {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-quiet {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  /* An error says itself in one line, with a way to try again. */
+  .settings-error {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    color: var(--bad);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  /* A block inside a card that is not a row: a sample, a list. */
+  .settings-block {
+    padding: var(--space-12) var(--space-16);
+    .ui-settings-row + & {
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+}
