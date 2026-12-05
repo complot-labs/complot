@@ -372,7 +372,7 @@ export function scriptFor(prompt: string): Step[] {
   }
   if (has('tools')) return [...toolSteps(), { type: 'text', text: 'Done.' }];
   if (has('pictures')) {
-    const salt = [...prompt].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 997;
+    const salt = ([...prompt].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 997) * 7;
     return pictureSteps(has('hold'), salt);
   }
   if (has('approve')) {
