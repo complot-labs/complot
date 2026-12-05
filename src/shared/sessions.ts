@@ -115,7 +115,20 @@ export interface QueuedMessage {
   readonly id: string;
   readonly text: string;
   readonly attachments: readonly Attachment[];
+  /** Set when the message was not typed by the person in this thread. */
+  readonly origin?: MessageOrigin | null;
 }
+
+/**
+ * Where a message came from when the person did not type it in this thread:
+ * another agent, a routine on its schedule, or the person's answer to a
+ * question asked earlier (delivered as a message because the call that asked
+ * had already ended).
+ */
+export type MessageOrigin =
+  | { readonly kind: 'agent'; readonly agentId: string; readonly name: string }
+  | { readonly kind: 'routine'; readonly routineId: string; readonly name: string }
+  | { readonly kind: 'answer'; readonly questionId: string };
 
 export interface ContextUsage {
   readonly usedTokens: number;
@@ -144,6 +157,8 @@ export type Item =
       readonly kind: 'user';
       readonly text: string;
       readonly attachments: readonly Attachment[];
+      /** Set when the message was not typed by the person in this thread. */
+      readonly origin?: MessageOrigin | null;
     })
   | (ItemBase & { readonly kind: 'text'; readonly text: string; readonly streaming: boolean })
   | (ItemBase & {
@@ -303,6 +318,18 @@ export interface Notice {
   readonly resetsAt: number | null;
   /** A fix the tool names (a one-time setup, say). */
   readonly action?: NoticeAction | null;
+  /**
+   * What the notice is about, for the interface to act on: `memory` (a fact an
+   * agent remembered: offer to undo it), `question` (a question that outlived
+   * the call that asked it: offer to answer it), `routine`. The domain that
+   * wrote the notice owns the id.
+   */
+  readonly subject?: NoticeSubject | null;
+}
+
+export interface NoticeSubject {
+  readonly kind: string;
+  readonly id: string;
 }
 
 export interface TurnSummary {

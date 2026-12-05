@@ -1,0 +1,228 @@
+import type {
+  ActivityKind,
+  Agent,
+  AgentAbility,
+  AgentQuestion,
+  AgentStatus,
+  AgentTool,
+} from '../../shared/agents';
+import type { BrowserTab } from '../../shared/browser';
+import type { ItemOp, ProviderLimits, ProviderStatus, Thread } from '../../shared/sessions';
+
+/** What an agent can really use on its current tool, with the reason for what it cannot. */
+export function abilitiesOf(
+  agent: Agent,
+  provider: ProviderStatus | null,
+  browserAvailable: boolean,
+): AgentAbility[] {
+  const has = (capability: 'tools' | 'instructions') =>
+    provider?.capabilities.includes(capability) === true;
+  const missing = (capability: 'tools' | 'instructions'): string =>
+    provider === null
+      ? 'The tool is not available'
+      : (provider.missing[capability] ??
+        provider.reason ??
+        `${provider.name} cannot take the app's ${capability === 'tools' ? 'tools' : 'instructions'}`);
+  const tool = (id: AgentTool, extra: string | null = null): AgentAbility => {
+    if (!agent.tools[id]) {
+      return { id, available: false, reason: 'Turned off for this agent' };
+    }
+    if (!has('tools')) return { id, available: false, reason: missing('tools') };
+    if (extra !== null) return { id, available: false, reason: extra };
+    return { id, available: true, reason: null };
+  };
+  return [
+    {
+      id: 'instructions',
+      available: has('instructions'),
+      reason: has('instructions') ? null : missing('instructions'),
+    },
+    has('tools')
+      ? { id: 'person', available: true, reason: null }
+      : { id: 'person', available: false, reason: missing('tools') },
+    tool('memory'),
+    tool('browser', browserAvailable ? null : 'The browser opens only inside the app'),
+    tool('routines'),
+    tool('agents'),
+    tool('apps'),
+  ];
+}
+
+export interface StatusSources {
+  agent(id: string): Agent | null;
+  /** The agent's conversations that are not archived. */
+  threads(agentId: string): readonly Thread[];
+  provider(id: string): ProviderStatus | null;
+  limits(providerId: string): ProviderLimits | null;
+  /** Questions waiting for the person, oldest first. */
+  questions(agentId: string): readonly AgentQuestion[];
+  /** Tabs of the agent's browser; empty without a browser. */
+  tabs(agentId: string): readonly BrowserTab[];
+  browserAvailable(): boolean;
+}
+
+interface Activity {
+  readonly kind: ActivityKind;
+  readonly text: string | null;
+  readonly itemId: string;
+}
+
+/**
+ * Each agent's one state, by priority: paused, waiting, working, limited,
+ * failed, done-unread, idle. Recomputed for one agent when something about
+ * it changes; published only when it differs.
+ */
+export class StatusTracker {
+  readonly #sources: StatusSources;
+  readonly #emit: (status: AgentStatus) => void;
+  readonly #last = new Map<string, string>();
+  readonly #activity = new Map<string, Activity>();
+  readonly #errors = new Map<string, string>();
+
+  constructor(sources: StatusSources, emit: (status: AgentStatus) => void) {
+    this.#sources = sources;
+    this.#emit = emit;
+  }
+
+  /** Follows what a conversation is doing from its item changes. */
+  items(threadId: string, ops: readonly ItemOp[]): boolean {
+    let changed = false;
+    for (const op of ops) {
+      if (op.op === 'append') continue;
+      const item = op.item;
+      const current = this.#activity.get(threadId);
+      if (item.kind === 'tool') {
+        if (item.tool.status === 'running') {
+          this.#activity.set(threadId, {
+            kind: item.tool.category,
+            text: item.tool.title === '' ? item.tool.name : item.tool.title,
+            itemId: item.id,
+          });
+          changed = true;
+        } else if (current?.itemId === item.id) {
+          this.#activity.delete(threadId);
+          changed = true;
+        }
+      } else if (item.kind === 'text' || item.kind === 'reasoning') {
+        const kind: ActivityKind = item.kind === 'text' ? 'writing' : 'thinking';
+        if (item.streaming && current?.kind !== kind) {
+          this.#activity.set(threadId, { kind, text: null, itemId: item.id });
+          changed = true;
+        } else if (!item.streaming && current?.itemId === item.id) {
+          this.#activity.delete(threadId);
+          changed = true;
+        }
+      } else if (item.kind === 'turnEnd') {
+        this.#activity.delete(threadId);
+        if (item.summary.status === 'failed' && item.summary.error !== null) {
+          this.#errors.set(threadId, item.summary.error);
+        } else {
+          this.#errors.delete(threadId);
+        }
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  forgetThread(threadId: string): void {
+    this.#activity.delete(threadId);
+    this.#errors.delete(threadId);
+  }
+
+  forget(agentId: string): void {
+    this.#last.delete(agentId);
+  }
+
+  get(agentId: string): AgentStatus | null {
+    return this.compute(agentId);
+  }
+
+  /** Recomputes and publishes when it changed. */
+  update(agentId: string): void {
+    const status = this.compute(agentId);
+    if (status === null) return;
+    const key = JSON.stringify(status);
+    if (this.#last.get(agentId) === key) return;
+    this.#last.set(agentId, key);
+    this.#emit(status);
+  }
+
+  compute(agentId: string): AgentStatus | null {
+    const s = this.#sources;
+    const agent = s.agent(agentId);
+    if (agent === null) return null;
+    const threads = s.threads(agentId);
+    const busy = threads.filter((t) => t.state === 'running' || t.state === 'waiting');
+    const tabs = agent.tools.browser ? s.tabs(agentId) : [];
+    const takeOver = tabs.find((tab) => tab.request !== null) ?? null;
+    const question = s.questions(agentId)[0] ?? null;
+    const waitingThread = threads.find((t) => t.state === 'waiting') ?? null;
+    const limits = s.limits(agent.providerId);
+    const failedThread = threads.find((t) => t.state === 'failed') ?? null;
+    const unread = threads.find((t) => t.unread) ?? null;
+    const base: AgentStatus = {
+      agentId,
+      state: 'idle',
+      activity: null,
+      activityKind: null,
+      waitingFor: null,
+      threadId: null,
+      questionId: null,
+      tabId: null,
+      error: null,
+      resetsAt: null,
+      browserInUse: tabs.length > 0,
+      running: busy.length,
+      abilities: abilitiesOf(agent, s.provider(agent.providerId), s.browserAvailable()),
+    };
+    if (agent.paused) return { ...base, state: 'paused' };
+    if (question !== null) {
+      return {
+        ...base,
+        state: 'waiting',
+        waitingFor: 'answer',
+        threadId: question.threadId,
+        questionId: question.id,
+      };
+    }
+    if (takeOver !== null) {
+      return { ...base, state: 'waiting', waitingFor: 'takeOver', tabId: takeOver.id };
+    }
+    if (waitingThread !== null) {
+      return { ...base, state: 'waiting', waitingFor: 'review', threadId: waitingThread.id };
+    }
+    const working = busy[0] ?? null;
+    if (working !== null) {
+      const activity = this.#activity.get(working.id) ?? null;
+      const browsing = tabs.find((tab) => tab.agent?.action != null) ?? null;
+      return {
+        ...base,
+        state: 'working',
+        threadId: working.id,
+        activity: activity?.text ?? browsing?.agent?.action ?? null,
+        activityKind: activity?.kind ?? (browsing === null ? null : 'browser'),
+      };
+    }
+    if (limits?.state === 'reached') {
+      const resets = limits.windows
+        .filter((w) => w.usedPercent >= 100 && w.resetsAt !== null)
+        .map((w) => w.resetsAt as number);
+      return {
+        ...base,
+        state: 'limited',
+        resetsAt: resets.length === 0 ? null : Math.max(...resets),
+      };
+    }
+    if (failedThread !== null) {
+      return {
+        ...base,
+        state: 'failed',
+        threadId: failedThread.id,
+        error: this.#errors.get(failedThread.id) ?? null,
+      };
+    }
+    if (unread !== null) return { ...base, state: 'doneUnread', threadId: unread.id };
+    return base;
+  }
+}

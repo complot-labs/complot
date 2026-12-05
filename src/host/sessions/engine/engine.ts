@@ -7,6 +7,8 @@ import type {
   GenerateRequest,
   GenerateResult,
   Item,
+  MessageOrigin,
+  Notice,
   PersonRequest,
   ProviderId,
   ProviderLimits,
@@ -144,6 +146,8 @@ export class SessionEngine {
   readonly #listeners = new Set<Listener>();
   readonly #contributors = new Set<SessionContributor>();
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
+  /** Who queued messages came from, when not the person (kept for this host run). */
+  readonly #queuedOrigins = new Map<string, MessageOrigin>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
   /** Set when `stop` begins: nothing new starts afterwards. */
@@ -380,7 +384,10 @@ export class SessionEngine {
       this.#runtimes.delete(params.id);
       if (session !== null) void this.#closeSession(session);
     }
-    for (const queued of this.#store.listQueue(params.id)) this.#resolveQueued(queued.id, null);
+    for (const queued of this.#store.listQueue(params.id)) {
+      this.#queuedOrigins.delete(queued.id);
+      this.#resolveQueued(queued.id, null);
+    }
     this.#extras.delete(params.id);
     this.#store.deleteThread(params.id);
     ItemLog.removeOutputs(join(this.#o.outputsDir, params.id));
@@ -446,14 +453,17 @@ export class SessionEngine {
 
   // ---------------------------------------------------------------- turns
 
-  async send(params: Params<'send'>): Promise<Result<'send'>> {
-    return this.#send(params, null);
+  async send(
+    params: Params<'send'> & { readonly origin?: MessageOrigin | null },
+  ): Promise<Result<'send'>> {
+    return this.#send(params, null, params.origin ?? null);
   }
 
   sendAndWait(params: {
     readonly threadId: string;
     readonly text: string;
     readonly attachments?: readonly Attachment[];
+    readonly origin?: MessageOrigin | null;
   }): Promise<TurnOutcome> {
     return new Promise<TurnOutcome>((resolve, reject) => {
       this.#send(
@@ -464,6 +474,7 @@ export class SessionEngine {
           whenBusy: 'queue',
         },
         resolve,
+        params.origin ?? null,
       ).catch(reject);
     });
   }
@@ -476,14 +487,17 @@ export class SessionEngine {
       throw new RpcError('sessions.not_found', this.#o.strings().queuedMissing);
     }
     const runtime = this.#runtime(record.id);
+    const origin = this.#queuedOrigins.get(queued.id) ?? null;
     if (runtime.turn === null) {
       this.#store.removeQueued(record.id, queued.id);
+      this.#queuedOrigins.delete(queued.id);
       const waiters = this.#takeQueuedWaiters(queued.id);
-      const turnId = this.#startTurn(runtime, record.id, queued, waiters);
+      const turnId = this.#startTurn(runtime, record.id, queued, waiters, origin);
       return { turnId, queuedId: null };
     }
-    if (await this.#steer(runtime, record, queued)) {
+    if (await this.#steer(runtime, record, queued, origin)) {
       this.#store.removeQueued(record.id, queued.id);
+      this.#queuedOrigins.delete(queued.id);
       this.#resolveQueuedIntoTurn(queued.id, runtime.turn);
       this.#emitThread(record.id);
       return { turnId: runtime.turn?.id ?? null, queuedId: null };
@@ -583,7 +597,10 @@ export class SessionEngine {
         ? this.#store.removeQueued(params.threadId, params.queuedId)
         : this.#store.updateQueued(params.threadId, params.queuedId, params.text);
     if (!done) throw new RpcError('sessions.not_found', this.#o.strings().queuedMissing);
-    if (params.text === null) this.#resolveQueued(params.queuedId, params.threadId);
+    if (params.text === null) {
+      this.#queuedOrigins.delete(params.queuedId);
+      this.#resolveQueued(params.queuedId, params.threadId);
+    }
     this.#emitThread(params.threadId);
   }
 
@@ -616,6 +633,37 @@ export class SessionEngine {
     return () => this.#listeners.delete(listener);
   }
 
+  /**
+   * Adds a notice to a thread (inside its running turn when there is one), or
+   * rewrites the notice `replace` names. Returns the item id.
+   */
+  note(threadId: string, notice: Notice, replace: string | null = null): string {
+    this.#requireThread(threadId);
+    const runtime = this.#runtimes.get(threadId);
+    // An idle thread gets a short-lived log: nothing stays in memory for it.
+    const log = runtime?.log ?? this.#makeLog(threadId);
+    try {
+      if (replace !== null) {
+        const item = log.get(replace);
+        if (item?.kind === 'notice') {
+          log.replace({ ...item, notice });
+          return item.id;
+        }
+      }
+      const turn = runtime?.turn !== null && runtime?.turn?.ended === false ? runtime.turn : null;
+      return log.add({ kind: 'notice', turnId: turn?.id ?? null, notice }).id;
+    } finally {
+      if (runtime === undefined) log.close();
+      else if (runtime.turn === null) log.settle();
+      else log.emit();
+    }
+  }
+
+  /** Closes the tool's process now, or after the running turn; the next send resumes. */
+  restartSession(threadId: string): void {
+    this.#restartSession(threadId);
+  }
+
   /** Publishes provider and limit changes that come from outside the engine. */
   notify(event: SessionsEvent): void {
     this.#emit(event);
@@ -626,6 +674,7 @@ export class SessionEngine {
   async #send(
     params: Params<'send'>,
     waiter: ((outcome: TurnOutcome) => void) | null,
+    origin: MessageOrigin | null = null,
   ): Promise<Result<'send'>> {
     this.#requireRunning();
     const record = this.#requireThread(params.threadId);
@@ -634,7 +683,7 @@ export class SessionEngine {
     if (runtime.turn !== null) {
       const mode =
         params.whenBusy === 'auto' ? this.#o.setting('sessions.whenBusy') : params.whenBusy;
-      if (mode === 'steer' && (await this.#steer(runtime, record, input))) {
+      if (mode === 'steer' && (await this.#steer(runtime, record, input, origin))) {
         const turn = runtime.turn;
         if (turn !== null && waiter !== null) turn.waiters.push(waiter);
         return { turnId: turn?.id ?? null, queuedId: null };
@@ -645,16 +694,28 @@ export class SessionEngine {
         attachments: params.attachments,
       };
       this.#store.enqueue(record.id, queued, this.#now());
+      if (origin !== null) this.#queuedOrigins.set(queued.id, origin);
       if (waiter !== null) this.#queuedWaiters.set(queued.id, [waiter]);
       this.#emitThread(record.id);
       return { turnId: null, queuedId: queued.id };
     }
-    const turnId = this.#startTurn(runtime, record.id, input, waiter === null ? [] : [waiter]);
+    const turnId = this.#startTurn(
+      runtime,
+      record.id,
+      input,
+      waiter === null ? [] : [waiter],
+      origin,
+    );
     return { turnId, queuedId: null };
   }
 
   /** Adds a message to the running turn when the tool can. */
-  async #steer(runtime: Runtime, record: ThreadRecord, input: TurnInput): Promise<boolean> {
+  async #steer(
+    runtime: Runtime,
+    record: ThreadRecord,
+    input: TurnInput,
+    origin: MessageOrigin | null = null,
+  ): Promise<boolean> {
     const turn = runtime.turn;
     const session = runtime.session;
     if (turn === null || turn.ended || turn.interrupting || session === null) return false;
@@ -676,6 +737,7 @@ export class SessionEngine {
       turnId: turn.id,
       text: input.text,
       attachments: input.attachments,
+      ...(origin === null ? {} : { origin }),
     });
     return true;
   }
@@ -685,6 +747,7 @@ export class SessionEngine {
     threadId: string,
     input: TurnInput,
     waiters: ((outcome: TurnOutcome) => void)[],
+    origin: MessageOrigin | null = null,
   ): string {
     this.#clearIdle(runtime);
     const now = this.#now();
@@ -719,6 +782,7 @@ export class SessionEngine {
       turnId: turn.id,
       text: input.text,
       attachments: input.attachments,
+      ...(origin === null ? {} : { origin }),
     });
     runtime.log.emit();
     turn.release = this.#o.busy.hold(`session:${threadId}`);
@@ -1249,7 +1313,9 @@ export class SessionEngine {
     const next = this.#store.listQueue(runtime.threadId)[0];
     if (next === undefined) return false;
     this.#store.removeQueued(runtime.threadId, next.id);
-    this.#startTurn(runtime, runtime.threadId, next, this.#takeQueuedWaiters(next.id));
+    const origin = this.#queuedOrigins.get(next.id) ?? null;
+    this.#queuedOrigins.delete(next.id);
+    this.#startTurn(runtime, runtime.threadId, next, this.#takeQueuedWaiters(next.id), origin);
     return true;
   }
 
@@ -1490,7 +1556,10 @@ export class SessionEngine {
       pendingRequestId: record.pendingRequestId,
       unread: record.unread,
       preview: record.preview,
-      queued: this.#store.listQueue(record.id),
+      queued: this.#store.listQueue(record.id).map((queued) => {
+        const origin = this.#queuedOrigins.get(queued.id);
+        return origin === undefined ? queued : { ...queued, origin };
+      }),
       context: record.context,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,

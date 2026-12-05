@@ -13,6 +13,9 @@ export interface HostServices {
   tools: import('./tools/types').ToolsService;
   files: import('./files/service').FilesService;
   terminal: import('./terminal/service').TerminalService;
+  browser: import('./browser/service').BrowserService;
+  agents: import('./agents/services').AgentsService;
+  notify: import('./agents/services').NotifyService;
 }
 
 export type ServiceName = keyof HostServices;

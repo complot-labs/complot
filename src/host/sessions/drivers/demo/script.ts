@@ -14,7 +14,14 @@ import type { PlanStep, ToolCall } from '../../../../shared/sessions';
  *   fail      a turn that fails
  *   slow      a long answer, streamed slowly (for interrupt and steer)
  *   all       everything above that does not fail, in one turn
+ *   whoami    an answer that quotes the instructions the session was given
  *   anything  reasoning and an answer with markdown and code
+ *
+ * Lines of the form `call <server>.<tool> {json arguments} [within <ms>]`
+ * call that tool on the tool servers the session was given, in order, the
+ * way a coding tool does (over HTTP, with the server's headers); `within`
+ * gives up on the call after that long, like a tool's own call timeout.
+ * A prompt with such lines plays only those calls.
  */
 
 export type Step =
@@ -40,7 +47,47 @@ export type Step =
   | { readonly type: 'setup' }
   | { readonly type: 'limit' }
   | { readonly type: 'fail'; readonly error: string }
-  | { readonly type: 'pause'; readonly ms: number };
+  | { readonly type: 'pause'; readonly ms: number }
+  | { readonly type: 'whoami' }
+  | {
+      readonly type: 'call';
+      readonly id: string;
+      readonly server: string;
+      readonly tool: string;
+      readonly args: Readonly<Record<string, unknown>>;
+      readonly withinMs: number | null;
+    };
+
+const CALL =
+  /^\s*call\s+([a-z][a-z0-9-]*)\.([a-z][a-z0-9_]*)\s*(\{.*\})?\s*(?:within\s+(\d+))?\s*$/;
+
+/** The `call` lines of a prompt, as steps. */
+export function callSteps(prompt: string): Step[] {
+  const steps: Step[] = [];
+  for (const line of prompt.split(/\r?\n/)) {
+    const match = CALL.exec(line);
+    if (match === null) continue;
+    let args: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(match[3] ?? '{}');
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        args = parsed as Record<string, unknown>;
+      }
+    } catch {
+      steps.push({ type: 'text', text: `Not valid arguments: ${match[3]}` });
+      continue;
+    }
+    steps.push({
+      type: 'call',
+      id: `call-${steps.length + 1}`,
+      server: match[1] ?? '',
+      tool: match[2] ?? '',
+      args,
+      withinMs: match[4] === undefined ? null : Number(match[4]),
+    });
+  }
+  return steps;
+}
 
 const ANSWER = `Here is a short answer with **bold** text, a list and some code.
 
@@ -211,8 +258,11 @@ function toolSteps(): Step[] {
 }
 
 export function scriptFor(prompt: string): Step[] {
+  const calls = callSteps(prompt);
+  if (calls.length > 0) return calls;
   const words = new Set(prompt.toLowerCase().split(/[^a-z]+/));
   const has = (word: string): boolean => words.has(word);
+  if (has('whoami')) return [{ type: 'whoami' }];
   if (has('fail')) {
     return [
       { type: 'text', text: 'Starting…' },

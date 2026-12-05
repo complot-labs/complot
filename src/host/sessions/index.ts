@@ -155,6 +155,8 @@ function serviceOf(engine: SessionEngine): SessionsService {
     ask: (threadId, request, signal) => engine.ask(threadId, request, signal),
     subscribe: (listener, filter) => engine.subscribe(listener, filter),
     isReady: (providerId) => engine.isReady(providerId),
+    note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
+    restartSession: (threadId) => engine.restartSession(threadId),
   };
 }
 

@@ -1,3 +1,4 @@
+import { agentsSettings } from './agents';
 import { appearanceSettings } from './appearance';
 import { browserSettings } from './browser';
 import { composerSettings } from './composer';
@@ -25,4 +26,5 @@ export const settingsRegistry = {
   composer: composerSettings,
   terminal: terminalSettings,
   files: filesSettings,
+  agents: agentsSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

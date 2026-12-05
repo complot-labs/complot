@@ -136,6 +136,16 @@ function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
     drive: (params) => engine.drive(tabId(params), p(params).active === true),
     action: (params) => engine.action(tabId(params), p(params).action as PreviewAction),
     metrics: () => engine.metrics(),
+    clearProfile: async (params) => {
+      const profile = parseProfile(p(params).profile);
+      if (profile === null || profile === 'person') {
+        throw new Error('Only an agent profile can be cleared');
+      }
+      for (const tab of engine.tabs()) if (tab.profile === profile) engine.close(tab.id);
+      const ses = engine.profiles.session(profile);
+      await ses.clearStorageData();
+      await ses.clearCache();
+    },
     rules: (params) => {
       const q = p(params);
       const profile = parseProfile(q.profile);

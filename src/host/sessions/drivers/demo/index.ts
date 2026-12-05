@@ -114,6 +114,59 @@ function demoControls(values: Readonly<Record<string, string>>): SessionControl[
 
 class Aborted extends Error {}
 
+/**
+ * Calls one tool on the session's tool servers the way a coding tool does:
+ * a JSON-RPC `tools/call` over HTTP with the server's own headers. `withinMs`
+ * drops the call after that long, like a tool's own call timeout.
+ */
+async function callToolServer(
+  servers: SessionOptions['toolServers'],
+  step: Extract<Step, { type: 'call' }>,
+  signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
+  const server = servers.find((s) => s.name === step.server);
+  if (server === undefined) {
+    return { ok: false, text: `This session has no tool server named ${step.server}.` };
+  }
+  const signals = [signal];
+  if (step.withinMs !== null) signals.push(AbortSignal.timeout(step.withinMs));
+  try {
+    const response = await fetch(server.url, {
+      method: 'POST',
+      headers: {
+        ...server.headers,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: step.tool, arguments: step.args },
+      }),
+      signal: AbortSignal.any(signals),
+    });
+    if (!response.ok) return { ok: false, text: `HTTP ${response.status}` };
+    const answer = (await response.json()) as {
+      result?: { content?: { type: string; text?: string }[]; isError?: boolean };
+      error?: { message?: string };
+    };
+    if (answer.error !== undefined) return { ok: false, text: answer.error.message ?? 'error' };
+    const text = (answer.result?.content ?? [])
+      .filter((part) => part.type === 'text')
+      .map((part) => part.text ?? '')
+      .join('\n');
+    return { ok: answer.result?.isError !== true, text };
+  } catch (error) {
+    if (signal.aborted) return { ok: false, text: 'Interrupted.' };
+    const timedOut = error instanceof Error && error.name === 'TimeoutError';
+    return {
+      ok: false,
+      text: timedOut ? `The call timed out after ${step.withinMs} ms.` : 'The call failed.',
+    };
+  }
+}
+
 class DemoSession implements DriverSession {
   readonly #options: SessionOptions;
   readonly #driver: DemoDriver;
@@ -429,6 +482,48 @@ class DemoSession implements DriverSession {
       case 'pause':
         await this.#wait(signal, step.ms);
         return;
+      case 'whoami': {
+        const given = this.#options.instructions;
+        const text =
+          given === null || given.trim() === ''
+            ? 'I was given no instructions.'
+            : `My instructions:\n\n${given}`;
+        await this.#step({ type: 'text', text }, block, signal);
+        return;
+      }
+      case 'call': {
+        const startedAt = Date.now();
+        const input = JSON.stringify(step.args);
+        const running: ToolCall = {
+          name: `${step.server}.${step.tool}`,
+          category: step.server === 'browser' ? 'browser' : 'other',
+          title: step.tool,
+          status: 'running',
+          detail: { type: 'generic', input, output: null },
+          startedAt,
+          endedAt: null,
+          parentItemId: null,
+        };
+        this.#emit({ type: 'tool', id: step.id, tool: running });
+        const result = await callToolServer(this.#options.toolServers, step, signal);
+        if (signal.aborted) throw new Aborted();
+        this.#emit({
+          type: 'tool',
+          id: step.id,
+          tool: {
+            ...running,
+            status: result.ok ? 'done' : 'failed',
+            detail: { type: 'generic', input, output: result.text },
+            endedAt: Date.now(),
+          },
+        });
+        await this.#step(
+          { type: 'text', text: `${step.server}.${step.tool}: ${result.text}` },
+          `${block}-after`,
+          signal,
+        );
+        return;
+      }
       default:
         return;
     }

@@ -20,4 +20,5 @@ export const hostDomains: {
   browser: () => import('./browser'),
   files: () => import('./files'),
   terminal: () => import('./terminal'),
+  agents: () => import('./agents'),
 };

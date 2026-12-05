@@ -1,0 +1,655 @@
+/**
+ * Agents: persistent, named agents the person talks to. Each keeps its own
+ * workspace folder and memory across conversations, uses a browser profile of
+ * its own, runs on the coding tool and model the person chose, talks to other
+ * agents, asks the person when it needs them, and works on routines while the
+ * app runs (the tray included).
+ *
+ * An agent's conversations are session threads with scope `agent` (see
+ * `./sessions`): read them, their items and their requests through the
+ * sessions domain. Send to an agent through `agents.send`, which refuses a
+ * paused agent; everything else about a conversation is the sessions domain's.
+ *
+ * Control values (model, effort, access) are stored exactly as the tool names
+ * them, never as a normalized "permission level". Payloads are plain JSON;
+ * optional values are `null`; times are epoch milliseconds.
+ */
+
+import type { PolicyMode } from './browser';
+import type { ProviderId, Thread } from './sessions';
+import { flag, integer } from './setting';
+
+// ------------------------------------------------------------------- agents
+
+/** Accent names; the interface maps each to a token. */
+export const AGENT_COLORS = [
+  'slate',
+  'red',
+  'orange',
+  'amber',
+  'green',
+  'teal',
+  'blue',
+  'indigo',
+  'violet',
+  'pink',
+] as const;
+export type AgentColor = (typeof AGENT_COLORS)[number];
+
+/**
+ * The app's tools an agent may be given. `browser`: its own browser profile;
+ * `memory`: remember / recall / forget; `routines`: schedule its own work;
+ * `agents`: list and message other agents; `apps`: connected apps the person
+ * granted it. Asking and notifying the person is always on.
+ */
+export const AGENT_TOOLS = ['browser', 'memory', 'routines', 'agents', 'apps'] as const;
+export type AgentTool = (typeof AGENT_TOOLS)[number];
+
+/** A folder the person granted besides the workspace, passed to sessions as an additional directory. */
+export interface AgentFolder {
+  readonly path: string;
+  /** The project it came from, when it did. */
+  readonly projectId: string | null;
+}
+
+export interface Agent {
+  /** Lowercase; also names the agent's browser profile (`agent:<id>`). */
+  readonly id: string;
+  readonly name: string;
+  /** One short line: what the agent is for. */
+  readonly role: string;
+  readonly color: AgentColor;
+  /** Seed of the agent's face. */
+  readonly faceSeed: string;
+  /** The person's instructions, free text. */
+  readonly instructions: string;
+  readonly providerId: ProviderId;
+  /** Value per control id (model, effort, access…), in the tool's own words. */
+  readonly controls: Readonly<Record<string, string>>;
+  /** What the agent may do in its browser without asking. */
+  readonly browserMode: PolicyMode;
+  readonly tools: Readonly<Record<AgentTool, boolean>>;
+  /** Its own folder (`<data>/agents/<id>/workspace`); its sessions run here. */
+  readonly workspace: string;
+  readonly folders: readonly AgentFolder[];
+  /** The main conversation; `null` until the first one is created. */
+  readonly mainThreadId: string | null;
+  /** The agent that created this one, when one did: it never has more access than its creator. */
+  readonly createdBy: string | null;
+  /** A paused agent runs no routines and takes no new messages. */
+  readonly paused: boolean;
+  readonly pinned: boolean;
+  readonly order: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** A new agent. `null` picks the safe default: the tool's careful controls, `guided`, every tool on. */
+export interface AgentDraft {
+  readonly name: string;
+  readonly role: string;
+  readonly color: AgentColor | null;
+  readonly faceSeed: string | null;
+  readonly instructions: string;
+  readonly providerId: ProviderId;
+  /** Only the controls to set; the rest take the tool's careful default. */
+  readonly controls: Readonly<Record<string, string>>;
+  readonly browserMode: PolicyMode | null;
+  readonly tools: Readonly<Partial<Record<AgentTool, boolean>>> | null;
+  readonly folders: readonly AgentFolder[];
+}
+
+/** A change to an agent: `null` keeps a field as it is. */
+export interface AgentPatch {
+  readonly name: string | null;
+  readonly role: string | null;
+  readonly color: AgentColor | null;
+  readonly faceSeed: string | null;
+  readonly instructions: string | null;
+  /**
+   * Another tool starts a new main conversation on it (conversations stay on
+   * the tool they began with); memory and files are kept.
+   */
+  readonly providerId: ProviderId | null;
+  readonly controls: Readonly<Record<string, string>> | null;
+  readonly browserMode: PolicyMode | null;
+  readonly tools: Readonly<Partial<Record<AgentTool, boolean>>> | null;
+  readonly folders: readonly AgentFolder[] | null;
+  readonly pinned: boolean | null;
+}
+
+// -------------------------------------------------------------------- state
+
+export type AgentState =
+  | 'idle'
+  | 'working'
+  | 'waiting'
+  | 'doneUnread'
+  | 'failed'
+  | 'paused'
+  | 'limited';
+
+/** What a working agent is doing: a tool call's category, or writing / thinking. */
+export type ActivityKind =
+  | 'command'
+  | 'edit'
+  | 'read'
+  | 'search'
+  | 'fetch'
+  | 'browser'
+  | 'agent'
+  | 'todo'
+  | 'other'
+  | 'writing'
+  | 'thinking';
+
+/** One of an agent's abilities on its current tool, with the reason when it is missing. */
+export interface AgentAbility {
+  /** An app tool, or `instructions` (its identity and memory reach the tool) or `person` (ask, notify). */
+  readonly id: AgentTool | 'instructions' | 'person';
+  readonly available: boolean;
+  /** Why it is missing, for the person (the tool's own reason when it gave one). */
+  readonly reason: string | null;
+}
+
+/**
+ * What the interface shows about an agent, published as `agents.statusChanged`.
+ * One state at a time, by priority: paused, waiting, working, limited,
+ * failed, doneUnread, idle.
+ */
+export interface AgentStatus {
+  readonly agentId: string;
+  readonly state: AgentState;
+  /** `working`: the target of the current action in a few words (a path, a site, a command). */
+  readonly activity: string | null;
+  readonly activityKind: ActivityKind | null;
+  /** `waiting`: what the person is asked for. */
+  readonly waitingFor: 'answer' | 'review' | 'takeOver' | null;
+  /** The conversation the state is about. */
+  readonly threadId: string | null;
+  /** `waiting` on an open question (answer it with `agents.answerQuestion`). */
+  readonly questionId: string | null;
+  /** `waiting` for a take-over: the tab the agent asked the person to take. */
+  readonly tabId: string | null;
+  /** `failed`: what went wrong, in the tool's or the app's words. */
+  readonly error: string | null;
+  /** `limited`: when the tool's plan limit resets, when known. */
+  readonly resetsAt: number | null;
+  /** A page of the agent's browser is open. */
+  readonly browserInUse: boolean;
+  /** How many of its conversations are running a turn. */
+  readonly running: number;
+  readonly abilities: readonly AgentAbility[];
+}
+
+/** A conversation of an agent: a session thread, marked when it is the main one. */
+export interface AgentConversation {
+  readonly thread: Thread;
+  readonly main: boolean;
+  /** The routine that runs in it, when it is a routine's own conversation. */
+  readonly routineId: string | null;
+}
+
+// ------------------------------------------------------------------- memory
+
+export const MEMORY_KINDS = ['fact', 'preference', 'lesson'] as const;
+export type MemoryKind = (typeof MEMORY_KINDS)[number];
+
+export interface Memory {
+  readonly id: string;
+  readonly agentId: string;
+  readonly text: string;
+  readonly kind: MemoryKind;
+  /** Who wrote it: the agent (with `remember`) or the person. */
+  readonly origin: 'agent' | 'person';
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  /** Last time `recall` returned it. */
+  readonly lastUsedAt: number | null;
+  /** The conversation it was remembered in. */
+  readonly threadId: string | null;
+}
+
+// ----------------------------------------------------------------- routines
+
+/** 0 is Sunday. */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+/**
+ * When a routine runs, in its time zone. Times are local `HH:mm`, dates local
+ * `YYYY-MM-DDTHH:mm`. A local time that a daylight-saving change skips runs as
+ * much later as the change; one that happens twice runs the first time.
+ */
+export type RoutineSchedule =
+  | { readonly kind: 'once'; readonly at: string }
+  | {
+      /**
+       * Every N minutes or hours. Without allowed hours (`from`/`to` null) it
+       * counts from when the routine was set; with them it starts at `from`
+       * each allowed day and stops at `to` (inclusive; `to` before `from` runs
+       * past midnight). `days: null` allows every day.
+       */
+      readonly kind: 'interval';
+      readonly every: number;
+      readonly unit: 'minutes' | 'hours';
+      readonly from: string | null;
+      readonly to: string | null;
+      readonly days: readonly Weekday[] | null;
+    }
+  | { readonly kind: 'daily'; readonly time: string }
+  | { readonly kind: 'weekly'; readonly days: readonly Weekday[]; readonly time: string }
+  /** `day` 1–31; in a shorter month it runs on the month's last day. */
+  | { readonly kind: 'monthly'; readonly day: number; readonly time: string }
+  /** Five fields (minute hour day month weekday), names allowed, or `@daily` and friends. */
+  | { readonly kind: 'cron'; readonly expression: string };
+
+export type RunOutcome =
+  | 'completed'
+  | 'failed'
+  | 'interrupted'
+  | 'cancelled'
+  /** Its time passed while the app was not running or the computer slept. */
+  | 'missed'
+  /** Its time came while the previous run still ran. */
+  | 'skipped';
+
+export interface Routine {
+  readonly id: string;
+  readonly agentId: string;
+  readonly name: string;
+  /** What the agent is told each time. */
+  readonly instruction: string;
+  readonly schedule: RoutineSchedule;
+  /** IANA time zone, e.g. `Europe/Madrid`. */
+  readonly timeZone: string;
+  /** Where it runs: the agent's main conversation, or a conversation of its own. */
+  readonly target: 'main' | 'own';
+  /** Its own conversation, once created (`target: 'own'`). */
+  readonly threadId: string | null;
+  readonly active: boolean;
+  /**
+   * Why it is not active: the person paused it, three failures in a row,
+   * the agent paused it, or a one-time routine that already ran.
+   */
+  readonly pausedReason: 'person' | 'failures' | 'agent' | 'finished' | null;
+  readonly createdBy: 'person' | 'agent';
+  /** `null` when nothing is scheduled (inactive, finished, or the agent is paused). */
+  readonly nextRunAt: number | null;
+  readonly lastRunAt: number | null;
+  readonly lastOutcome: RunOutcome | null;
+  /** Failures in a row; three pause the routine. */
+  readonly failures: number;
+  readonly running: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface RoutineDraft {
+  readonly agentId: string;
+  readonly name: string;
+  readonly instruction: string;
+  readonly schedule: RoutineSchedule;
+  /** `null`: this computer's time zone. */
+  readonly timeZone: string | null;
+  readonly target: 'main' | 'own';
+}
+
+/** A change to a routine: `null` keeps a field as it is. */
+export interface RoutinePatch {
+  readonly name: string | null;
+  readonly instruction: string | null;
+  readonly schedule: RoutineSchedule | null;
+  readonly timeZone: string | null;
+  readonly target: 'main' | 'own' | null;
+}
+
+export interface RoutineRun {
+  readonly id: string;
+  readonly routineId: string;
+  readonly agentId: string;
+  /** Where it ran; with `turnId`, the link to the turn. */
+  readonly threadId: string | null;
+  readonly turnId: string | null;
+  /** The time it was due. */
+  readonly scheduledFor: number;
+  readonly startedAt: number | null;
+  readonly endedAt: number | null;
+  readonly outcome: RunOutcome | 'running';
+  /** Ran late, once, for times missed while the app was closed or asleep. */
+  readonly catchUp: boolean;
+  /** `missed`: how many times passed. */
+  readonly missedCount: number;
+  readonly error: string | null;
+}
+
+/**
+ * Routines run only while the app runs (the tray counts): say so plainly with
+ * this. Answered by the running host, so `runningSince` is always set.
+ */
+export interface SchedulerStatus {
+  readonly runningSince: number;
+  readonly nextRun: {
+    readonly routineId: string;
+    readonly agentId: string;
+    readonly at: number;
+  } | null;
+  readonly activeRoutines: number;
+  /** The `agents.catchUpMissed` setting: one late run for times missed while closed or asleep. */
+  readonly catchUp: boolean;
+  /** The person accepted that routines use their plan on a timer. */
+  readonly consented: boolean;
+}
+
+// ------------------------------------------------------ questions, messages
+
+/**
+ * A question an agent asked with `ask`. While the asking call waits it is a
+ * request in the conversation (answer it with `sessions.answer`). If the call
+ * ends first (a tool's own call timeout), the question stays open as a notice
+ * whose subject is `{ kind: 'question', id }`; answer it with
+ * `agents.answerQuestion` and the answer goes to the agent as its next message.
+ */
+export interface AgentQuestion {
+  readonly id: string;
+  readonly agentId: string;
+  readonly threadId: string;
+  readonly text: string;
+  /** Choices the agent offered, in its order; empty for a free answer. */
+  readonly options: readonly string[];
+  readonly allowText: boolean;
+  readonly state: 'waiting' | 'open' | 'answered' | 'cancelled';
+  readonly answer: string | null;
+  readonly askedAt: number;
+  readonly answeredAt: number | null;
+}
+
+/** A message one agent sent another with `send_message`. */
+export interface AgentMessage {
+  readonly id: string;
+  readonly fromAgentId: string;
+  readonly toAgentId: string;
+  readonly text: string;
+  /** 1 for a message an agent sent on its own; one more for each agent in the chain before it. */
+  readonly depth: number;
+  /** The receiver's conversation it was delivered to. */
+  readonly threadId: string | null;
+  readonly state: 'delivering' | 'replied' | 'noReply' | 'refused' | 'failed';
+  readonly reply: string | null;
+  /** Why it was refused or failed. */
+  readonly error: string | null;
+  readonly sentAt: number;
+  readonly repliedAt: number | null;
+}
+
+// ------------------------------------------------------------ connected apps
+
+/** How the app reaches a connected app's tool server. Secret values never travel back. */
+export type AppTransport =
+  | {
+      readonly kind: 'http';
+      readonly url: string;
+      /** Names of the headers sent; their values are kept in the OS-protected store. */
+      readonly headerNames: readonly string[];
+    }
+  | {
+      readonly kind: 'command';
+      readonly command: string;
+      readonly args: readonly string[];
+      readonly cwd: string | null;
+      /** Names of the environment values set; their values are kept in the OS-protected store. */
+      readonly envNames: readonly string[];
+    };
+
+export type AppGrant =
+  | { readonly kind: 'agent'; readonly agentId: string }
+  | { readonly kind: 'thread'; readonly threadId: string };
+
+export interface AppTest {
+  readonly ok: boolean;
+  /** Tool names the server offered. */
+  readonly tools: readonly string[];
+  readonly error: string | null;
+  readonly at: number;
+  readonly ms: number;
+}
+
+export interface ConnectedApp {
+  readonly id: string;
+  readonly name: string;
+  readonly transport: AppTransport;
+  readonly grants: readonly AppGrant[];
+  readonly lastTest: AppTest | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** A new connected app, with its secret values (stored encrypted, never returned). */
+export type AppTransportDraft =
+  | {
+      readonly kind: 'http';
+      readonly url: string;
+      readonly headers: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly kind: 'command';
+      readonly command: string;
+      readonly args: readonly string[];
+      readonly cwd: string | null;
+      readonly env: Readonly<Record<string, string>>;
+    };
+
+/** What a coding tool has configured on its own, read through its own listing command. */
+export interface ToolAppsListing {
+  readonly providerId: ProviderId;
+  /** The command that was run, for the person to recognize. */
+  readonly command: string | null;
+  /** The tool's own output, bounded. */
+  readonly output: string | null;
+  /** Why there is no listing: the tool has no such command, it is not installed, it failed. */
+  readonly unavailable: string | null;
+}
+
+// ----------------------------------------------------------------- contract
+
+export interface AgentsDomain {
+  methods: {
+    list: { params: undefined; result: readonly Agent[] };
+    get: { params: { readonly id: string }; result: Agent | null };
+    create: { params: AgentDraft; result: Agent };
+    update: { params: { readonly id: string; readonly patch: AgentPatch }; result: Agent };
+    /** The new order of every agent, by id. */
+    reorder: { params: { readonly ids: readonly string[] }; result: readonly Agent[] };
+    /** Copies an agent's settings and instructions (no memories, no files, no routines). */
+    duplicate: { params: { readonly id: string }; result: Agent };
+    /**
+     * Deletes an agent and its conversations, memories and routines. Its
+     * workspace folder is kept or moved to the recycle bin; its browser
+     * profile is closed, and with `clearBrowser` its logins and site data are
+     * erased.
+     */
+    remove: {
+      params: {
+        readonly id: string;
+        readonly workspace: 'keep' | 'trash';
+        readonly clearBrowser: boolean;
+      };
+      result: void;
+    };
+    /** Stops its routines and refuses new messages; running turns are stopped. */
+    pause: { params: { readonly id: string }; result: Agent };
+    resume: { params: { readonly id: string }; result: Agent };
+    /** A file's content (JSON). Memories, routines and workspace files only when asked. */
+    exportAgent: {
+      params: {
+        readonly id: string;
+        readonly memories: boolean;
+        readonly routines: boolean;
+        readonly files: boolean;
+      };
+      result: { readonly fileName: string; readonly content: string };
+    };
+    /** A new agent from an exported file, always with careful access and at most `guided` browsing. */
+    importAgent: { params: { readonly content: string }; result: Agent };
+
+    statuses: { params: undefined; result: readonly AgentStatus[] };
+
+    conversations: {
+      params: { readonly agentId: string; readonly archived: boolean };
+      result: readonly AgentConversation[];
+    };
+    /**
+     * A side conversation, or with `main` a new main conversation (the old one
+     * is archived; memory and files stay).
+     */
+    newConversation: {
+      params: { readonly agentId: string; readonly title: string | null; readonly main: boolean };
+      result: AgentConversation;
+    };
+    archiveConversation: {
+      params: { readonly threadId: string; readonly archived: boolean };
+      result: AgentConversation;
+    };
+    /** Sends the person's message to an agent; `threadId: null` is its main conversation. */
+    send: {
+      params: {
+        readonly agentId: string;
+        readonly threadId: string | null;
+        readonly text: string;
+        readonly whenBusy: 'auto' | 'queue' | 'steer';
+      };
+      result: {
+        readonly threadId: string;
+        readonly turnId: string | null;
+        readonly queuedId: string | null;
+      };
+    };
+    /** The composed instructions its next session would get, for the person to read. */
+    instructions: { params: { readonly agentId: string }; result: { readonly text: string } };
+
+    /** Newest first; with `query`, the best matches first. */
+    memories: {
+      params: {
+        readonly agentId: string;
+        readonly query: string | null;
+        readonly limit: number;
+        readonly offset: number;
+      };
+      result: { readonly memories: readonly Memory[]; readonly total: number };
+    };
+    addMemory: {
+      params: { readonly agentId: string; readonly text: string; readonly kind: MemoryKind };
+      result: Memory;
+    };
+    updateMemory: {
+      params: {
+        readonly id: string;
+        readonly text: string | null;
+        readonly kind: MemoryKind | null;
+      };
+      result: Memory;
+    };
+    removeMemory: { params: { readonly id: string }; result: void };
+    /** Undoes a `remember`: the fact is removed and its notice says so. */
+    undoRemember: { params: { readonly id: string }; result: void };
+
+    questions: {
+      params: { readonly agentId: string | null };
+      result: readonly AgentQuestion[];
+    };
+    question: { params: { readonly id: string }; result: AgentQuestion | null };
+    /** Answers an open question: a picked option's label, or typed text. */
+    answerQuestion: {
+      params: { readonly id: string; readonly answer: string };
+      result: AgentQuestion;
+    };
+    dismissQuestion: { params: { readonly id: string }; result: AgentQuestion };
+    messages: {
+      params: { readonly agentId: string; readonly limit: number };
+      result: readonly AgentMessage[];
+    };
+
+    routines: { params: { readonly agentId: string | null }; result: readonly Routine[] };
+    createRoutine: { params: RoutineDraft; result: Routine };
+    updateRoutine: {
+      params: { readonly id: string; readonly patch: RoutinePatch };
+      result: Routine;
+    };
+    removeRoutine: { params: { readonly id: string }; result: void };
+    setRoutineActive: {
+      params: { readonly id: string; readonly active: boolean };
+      result: Routine;
+    };
+    /** Runs a routine now, outside its schedule (refused while it runs). */
+    runRoutine: { params: { readonly id: string }; result: RoutineRun };
+    runs: {
+      params: { readonly routineId: string; readonly limit: number };
+      result: readonly RoutineRun[];
+    };
+    /** The next run times of a schedule, for a form to show while it is edited. */
+    previewSchedule: {
+      params: {
+        readonly schedule: RoutineSchedule;
+        readonly timeZone: string | null;
+        readonly count: number;
+      };
+      result: { readonly times: readonly number[]; readonly timeZone: string };
+    };
+    scheduler: { params: undefined; result: SchedulerStatus };
+
+    apps: { params: undefined; result: readonly ConnectedApp[] };
+    addApp: {
+      params: { readonly name: string; readonly transport: AppTransportDraft };
+      result: ConnectedApp;
+    };
+    /** `transport: null` keeps the connection; a new one replaces every secret value. */
+    updateApp: {
+      params: {
+        readonly id: string;
+        readonly name: string | null;
+        readonly transport: AppTransportDraft | null;
+      };
+      result: ConnectedApp;
+    };
+    removeApp: { params: { readonly id: string }; result: void };
+    /** Connects, lists the server's tools, disconnects. */
+    testApp: { params: { readonly id: string }; result: AppTest };
+    grantApp: {
+      params: { readonly id: string; readonly grant: AppGrant; readonly granted: boolean };
+      result: ConnectedApp;
+    };
+    /** What a coding tool already has configured on its own (read-only). */
+    toolApps: { params: { readonly providerId: ProviderId }; result: ToolAppsListing };
+  };
+  events: {
+    changed: Agent;
+    removed: { readonly id: string };
+    statusChanged: AgentStatus;
+    memoryChanged: {
+      readonly agentId: string;
+      readonly id: string;
+      readonly memory: Memory | null;
+    };
+    questionChanged: AgentQuestion;
+    messageChanged: AgentMessage;
+    routineChanged: Routine;
+    routineRemoved: { readonly id: string; readonly agentId: string };
+    runChanged: RoutineRun;
+    schedulerChanged: SchedulerStatus;
+    appsChanged: readonly ConnectedApp[];
+  };
+}
+
+// ----------------------------------------------------------------- settings
+
+export const agentsSettings = {
+  /** After the app was closed or the computer slept: run each missed routine once, late. */
+  catchUpMissed: flag(false),
+  /** How long a chain of agents messaging agents may get. */
+  messageDepth: integer(3, { min: 1, max: 8 }),
+  /** Messages one agent may send other agents in an hour. */
+  messagesPerHour: integer(20, { min: 1, max: 500 }),
+  /** How long a sender waits for another agent's reply, in minutes. */
+  replyMinutes: integer(10, { min: 1, max: 240 }),
+  /** Characters of remembered facts placed in a session's instructions. */
+  memoryBudget: integer(4000, { min: 0, max: 20_000 }),
+};

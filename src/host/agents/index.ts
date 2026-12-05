@@ -1,0 +1,496 @@
+import {
+  AGENT_COLORS,
+  AGENT_TOOLS,
+  type AgentDraft,
+  type AgentFolder,
+  type AgentPatch,
+  type AgentTool,
+  type AppGrant,
+  type AppTransportDraft,
+  MEMORY_KINDS,
+  type MemoryKind,
+  type RoutineDraft,
+  type RoutinePatch,
+} from '../../shared/agents';
+import { POLICY_MODES, type PolicyMode } from '../../shared/browser';
+import { RpcError } from '../../shared/rpc/errors';
+import { parentPortBridge } from '../git/os-bridge';
+import { defineDomain } from '../kernel/domain';
+import { AppError, grantTarget, toolAppsListing } from './apps';
+import { AgentsCore, AgentsError } from './core';
+import { agentsMigrations } from './migrations';
+import { upcoming } from './schedule';
+import { agentsTestHooks } from './test-hooks';
+import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
+import { exportAgent, importAgent } from './transfer';
+
+type Obj = Record<string, unknown>;
+
+function obj(value: unknown, what = 'params'): Obj {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RpcError('invalid_params', `${what} must be an object`);
+  }
+  return value as Obj;
+}
+
+function str(value: unknown, what: string, limit = 100_000): string {
+  if (typeof value !== 'string' || value.length > limit) {
+    throw new RpcError('invalid_params', `${what} must be text up to ${limit} characters`);
+  }
+  return value;
+}
+
+function strOrNull(value: unknown, what: string, limit = 100_000): string | null {
+  return value === null || value === undefined ? null : str(value, what, limit);
+}
+
+function id(value: unknown, what = 'id'): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(value)) {
+    throw new RpcError('invalid_params', `${what} must be an id`);
+  }
+  return value;
+}
+
+function bool(value: unknown, what: string): boolean {
+  if (typeof value !== 'boolean')
+    throw new RpcError('invalid_params', `${what} must be true or false`);
+  return value;
+}
+
+function boolOrNull(value: unknown, what: string): boolean | null {
+  return value === null || value === undefined ? null : bool(value, what);
+}
+
+function int(value: unknown, what: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new RpcError('invalid_params', `${what} must be a whole number ${min}–${max}`);
+  }
+  return value;
+}
+
+function oneOf<T extends string>(value: unknown, options: readonly T[], what: string): T {
+  if (typeof value !== 'string' || !(options as readonly string[]).includes(value)) {
+    throw new RpcError('invalid_params', `${what} must be one of ${options.join(', ')}`);
+  }
+  return value as T;
+}
+
+function oneOfOrNull<T extends string>(
+  value: unknown,
+  options: readonly T[],
+  what: string,
+): T | null {
+  return value === null || value === undefined ? null : oneOf(value, options, what);
+}
+
+function stringRecord(value: unknown, what: string): Record<string, string> {
+  const record = obj(value ?? {}, what);
+  const out: Record<string, string> = {};
+  for (const [key, item] of Object.entries(record)) out[key] = str(item, `${what}.${key}`, 4000);
+  return out;
+}
+
+function toolsOf(value: unknown): Partial<Record<AgentTool, boolean>> | null {
+  if (value === null || value === undefined) return null;
+  const record = obj(value, 'tools');
+  const out: Partial<Record<AgentTool, boolean>> = {};
+  for (const [key, item] of Object.entries(record)) {
+    out[oneOf(key, AGENT_TOOLS, 'tool')] = bool(item, `tools.${key}`);
+  }
+  return out;
+}
+
+function foldersOf(value: unknown): AgentFolder[] {
+  if (!Array.isArray(value) || value.length > 50) {
+    throw new RpcError('invalid_params', 'folders must be a list of up to 50 folders');
+  }
+  return value.map((item) => {
+    const folder = obj(item, 'folder');
+    return {
+      path: str(folder.path, 'folder.path', 1000),
+      projectId: strOrNull(folder.projectId, 'folder.projectId', 128),
+    };
+  });
+}
+
+function draftOf(value: unknown): AgentDraft {
+  const p = obj(value);
+  return {
+    name: str(p.name, 'name', 200),
+    role: str(p.role ?? '', 'role', 1000),
+    color: oneOfOrNull(p.color, AGENT_COLORS, 'color'),
+    faceSeed: strOrNull(p.faceSeed, 'faceSeed', 64),
+    instructions: str(p.instructions ?? '', 'instructions', 100_000),
+    providerId: id(p.providerId, 'providerId'),
+    controls: stringRecord(p.controls, 'controls'),
+    browserMode: oneOfOrNull<PolicyMode>(p.browserMode, POLICY_MODES, 'browserMode'),
+    tools: toolsOf(p.tools),
+    folders: p.folders === undefined || p.folders === null ? [] : foldersOf(p.folders),
+  };
+}
+
+function patchOf(value: unknown): AgentPatch {
+  const p = obj(value, 'patch');
+  return {
+    name: strOrNull(p.name, 'name', 200),
+    role: strOrNull(p.role, 'role', 1000),
+    color: oneOfOrNull(p.color, AGENT_COLORS, 'color'),
+    faceSeed: strOrNull(p.faceSeed, 'faceSeed', 64),
+    instructions: strOrNull(p.instructions, 'instructions', 100_000),
+    providerId:
+      p.providerId === null || p.providerId === undefined ? null : id(p.providerId, 'providerId'),
+    controls:
+      p.controls === null || p.controls === undefined ? null : stringRecord(p.controls, 'controls'),
+    browserMode: oneOfOrNull<PolicyMode>(p.browserMode, POLICY_MODES, 'browserMode'),
+    tools: toolsOf(p.tools),
+    folders: p.folders === null || p.folders === undefined ? null : foldersOf(p.folders),
+    pinned: boolOrNull(p.pinned, 'pinned'),
+  };
+}
+
+function routineDraftOf(value: unknown): RoutineDraft {
+  const p = obj(value);
+  return {
+    agentId: id(p.agentId, 'agentId'),
+    name: str(p.name, 'name', 200),
+    instruction: str(p.instruction, 'instruction', 10_000),
+    schedule: obj(p.schedule, 'schedule') as unknown as RoutineDraft['schedule'],
+    timeZone: strOrNull(p.timeZone, 'timeZone', 64),
+    target: oneOf(p.target ?? 'main', ['main', 'own'] as const, 'target'),
+  };
+}
+
+function routinePatchOf(value: unknown): RoutinePatch {
+  const p = obj(value, 'patch');
+  return {
+    name: strOrNull(p.name, 'name', 200),
+    instruction: strOrNull(p.instruction, 'instruction', 10_000),
+    schedule:
+      p.schedule === null || p.schedule === undefined
+        ? null
+        : (obj(p.schedule, 'schedule') as unknown as RoutinePatch['schedule']),
+    timeZone: strOrNull(p.timeZone, 'timeZone', 64),
+    target: oneOfOrNull(p.target, ['main', 'own'] as const, 'target'),
+  };
+}
+
+function transportOf(value: unknown): AppTransportDraft {
+  const p = obj(value, 'transport');
+  if (p.kind === 'http') {
+    return {
+      kind: 'http',
+      url: str(p.url, 'url', 2000),
+      headers: stringRecord(p.headers, 'headers'),
+    };
+  }
+  if (p.kind === 'command') {
+    if (!Array.isArray(p.args) || p.args.length > 100) {
+      throw new RpcError('invalid_params', 'args must be a list');
+    }
+    return {
+      kind: 'command',
+      command: str(p.command, 'command', 1000),
+      args: p.args.map((arg, index) => str(arg, `args[${index}]`, 4000)),
+      cwd: strOrNull(p.cwd, 'cwd', 1000),
+      env: stringRecord(p.env, 'env'),
+    };
+  }
+  throw new RpcError('invalid_params', 'transport.kind must be http or command');
+}
+
+function grantOf(value: unknown): AppGrant {
+  const p = obj(value, 'grant');
+  if (p.kind === 'agent') return { kind: 'agent', agentId: id(p.agentId, 'agentId') };
+  if (p.kind === 'thread') return { kind: 'thread', threadId: id(p.threadId, 'threadId') };
+  throw new RpcError('invalid_params', 'grant.kind must be agent or thread');
+}
+
+/** Domain refusals become RPC errors with their code; anything else stays internal. */
+async function guard<T>(work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof AgentsError) throw new RpcError(error.code as never, error.message);
+    if (error instanceof AppError) throw new RpcError('agents.app' as never, error.message);
+    throw error;
+  }
+}
+
+/**
+ * The agents domain: persistent named agents with their own workspace,
+ * memory, browser profile, routines and connected apps. Conversations are
+ * session threads with scope `agent`; this domain contributes each one's
+ * instructions and tools when its session starts.
+ */
+export default defineDomain('agents', {
+  migrations: agentsMigrations,
+  async setup(ctx) {
+    const os = parentPortBridge();
+    const settings = ctx.settings;
+    const core = new AgentsCore({
+      db: ctx.db,
+      dataDir: ctx.dataDir,
+      log: ctx.log,
+      sessions: ctx.service('sessions'),
+      tools: ctx.service('tools'),
+      browser: () => ctx.service('browser'),
+      notify: () => ctx.service('notify'),
+      settings: {
+        catchUp: () => settings.get('agents.catchUpMissed'),
+        depth: () => settings.get('agents.messageDepth'),
+        perHour: () => settings.get('agents.messagesPerHour'),
+        replyMinutes: () => settings.get('agents.replyMinutes'),
+        memoryBudget: () => settings.get('agents.memoryBudget'),
+        language: () => settings.get('general.language'),
+      },
+      emit: (event, payload) => ctx.emit(event, payload),
+      box: os,
+      trash: os === null ? null : (path) => os.trash(path),
+    });
+    const tools = ctx.service('tools');
+    const sessions = ctx.service('sessions');
+    const host = core.toolHost();
+    const offToolsets = [
+      tools.register(memoryToolset(host)),
+      tools.register(personToolset(host)),
+      tools.register(routinesToolset(host)),
+      tools.register(agentsToolset(host)),
+    ];
+    const offContributor = sessions.addContributor((thread) => core.contribute(thread));
+    ctx.provide('agents', {
+      list: () => core.list(),
+      get: (agentId) => core.get(agentId),
+      workspaces: () => new Map(core.list().map((agent) => [agent.id, agent.workspace])),
+      status: (agentId) => core.status.get(agentId),
+      subscribe: (listener) => core.subscribe(listener),
+    });
+    await core.start();
+    void agentsTestHooks(core, sessions, ctx.log);
+    ctx.onShutdown(() => {
+      offContributor();
+      for (const off of offToolsets) off();
+      core.stop();
+    });
+
+    const appsChanged = () => ctx.emit('appsChanged', core.apps.list());
+
+    return {
+      list: () => core.list(),
+      get: (params) => core.get(id(obj(params).id)),
+      create: (params) => guard(() => core.create(draftOf(params))),
+      update: (params) => {
+        const p = obj(params);
+        return guard(() => core.update(id(p.id), patchOf(p.patch)));
+      },
+      reorder: (params) => {
+        const ids = obj(params).ids;
+        if (!Array.isArray(ids) || ids.length > 1000) {
+          throw new RpcError('invalid_params', 'ids must be a list of agent ids');
+        }
+        return core.reorder(ids.map((value) => id(value)));
+      },
+      duplicate: (params) => guard(() => core.duplicate(id(obj(params).id))),
+      remove: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.remove(
+            id(p.id),
+            oneOf(p.workspace, ['keep', 'trash'] as const, 'workspace'),
+            bool(p.clearBrowser, 'clearBrowser'),
+          ),
+        );
+      },
+      pause: (params) => guard(() => core.pause(id(obj(params).id))),
+      resume: (params) => guard(() => core.resume(id(obj(params).id))),
+      exportAgent: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          exportAgent(core, core.require(id(p.id)), {
+            memories: bool(p.memories, 'memories'),
+            routines: bool(p.routines, 'routines'),
+            files: bool(p.files, 'files'),
+          }),
+        );
+      },
+      importAgent: (params) =>
+        guard(() => importAgent(core, str(obj(params).content, 'content', 64 * 1024 * 1024))),
+      statuses: () => core.statuses(),
+
+      conversations: (params) => {
+        const p = obj(params);
+        return guard(() => core.conversations(id(p.agentId), bool(p.archived, 'archived')));
+      },
+      newConversation: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.newConversation(
+            id(p.agentId),
+            strOrNull(p.title, 'title', 200),
+            bool(p.main, 'main'),
+          ),
+        );
+      },
+      archiveConversation: (params) => {
+        const p = obj(params);
+        return guard(() => core.archiveConversation(id(p.threadId), bool(p.archived, 'archived')));
+      },
+      send: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.send(
+            id(p.agentId),
+            p.threadId === null || p.threadId === undefined ? null : id(p.threadId),
+            str(p.text, 'text', 200_000),
+            oneOf(p.whenBusy ?? 'auto', ['auto', 'queue', 'steer'] as const, 'whenBusy'),
+          ),
+        );
+      },
+      instructions: (params) =>
+        guard(() => ({ text: core.instructionsOf(core.require(id(obj(params).agentId)), null) })),
+
+      memories: (params) => {
+        const p = obj(params);
+        const agentId = id(p.agentId);
+        return core.memories.list(
+          agentId,
+          strOrNull(p.query, 'query', 500),
+          int(p.limit ?? 50, 'limit', 1, 500),
+          int(p.offset ?? 0, 'offset', 0, 1_000_000),
+        );
+      },
+      addMemory: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.addMemory(
+            id(p.agentId),
+            str(p.text, 'text', 2000),
+            oneOf<MemoryKind>(p.kind ?? 'fact', MEMORY_KINDS, 'kind'),
+          ),
+        );
+      },
+      updateMemory: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.updateMemory(
+            id(p.id),
+            strOrNull(p.text, 'text', 2000),
+            oneOfOrNull<MemoryKind>(p.kind, MEMORY_KINDS, 'kind'),
+          ),
+        );
+      },
+      removeMemory: (params) => core.removeMemory(id(obj(params).id)),
+      undoRemember: (params) => core.undoRemember(id(obj(params).id)),
+
+      questions: (params) => {
+        const agentId = obj(params).agentId;
+        return core.questions.list(agentId === null || agentId === undefined ? null : id(agentId));
+      },
+      question: (params) => core.questions.get(id(obj(params).id)),
+      answerQuestion: (params) => {
+        const p = obj(params);
+        return guard(() => core.questions.answer(id(p.id), str(p.answer, 'answer', 20_000)));
+      },
+      dismissQuestion: (params) => guard(() => core.questions.dismiss(id(obj(params).id))),
+      messages: (params) => {
+        const p = obj(params);
+        return core.messages.list(id(p.agentId), int(p.limit ?? 50, 'limit', 1, 500));
+      },
+
+      routines: (params) => {
+        const agentId = obj(params ?? {}).agentId;
+        return core.routineList(agentId === null || agentId === undefined ? null : id(agentId));
+      },
+      createRoutine: (params) => guard(() => core.createRoutine(routineDraftOf(params))),
+      updateRoutine: (params) => {
+        const p = obj(params);
+        return guard(() => core.updateRoutine(id(p.id), routinePatchOf(p.patch)));
+      },
+      removeRoutine: (params) => core.removeRoutine(id(obj(params).id)),
+      setRoutineActive: (params) => {
+        const p = obj(params);
+        return guard(() => core.setRoutineActive(id(p.id), bool(p.active, 'active')));
+      },
+      runRoutine: (params) => guard(() => core.runRoutine(id(obj(params).id))),
+      runs: (params) => {
+        const p = obj(params);
+        return core.routines.runs(id(p.routineId), int(p.limit ?? 50, 'limit', 1, 200));
+      },
+      previewSchedule: (params) => {
+        const p = obj(params);
+        return guard(() => {
+          const zone = strOrNull(p.timeZone, 'timeZone', 64);
+          const probe = core.previewProbe(obj(p.schedule, 'schedule'), zone);
+          const now = Date.now();
+          return {
+            times: upcoming(
+              probe.schedule,
+              probe.timeZone,
+              now,
+              now,
+              int(p.count ?? 5, 'count', 1, 50),
+            ),
+            timeZone: probe.timeZone,
+          };
+        });
+      },
+      scheduler: () => core.schedulerStatus(),
+
+      apps: () => core.apps.list(),
+      addApp: (params) => {
+        const p = obj(params);
+        return guard(async () => {
+          const app = await core.apps.add(
+            str(p.name, 'name', 200),
+            transportOf(p.transport),
+            Date.now(),
+          );
+          appsChanged();
+          return app;
+        });
+      },
+      updateApp: (params) => {
+        const p = obj(params);
+        return guard(async () => {
+          const app = await core.apps.update(
+            id(p.id),
+            strOrNull(p.name, 'name', 200),
+            p.transport === null || p.transport === undefined ? null : transportOf(p.transport),
+            Date.now(),
+          );
+          for (const grant of app.grants) core.appGrantChanged(grantTarget(grant));
+          appsChanged();
+          return app;
+        });
+      },
+      removeApp: (params) =>
+        guard(() => {
+          const appId = id(obj(params).id);
+          const app = core.apps.get(appId);
+          core.apps.remove(appId);
+          for (const grant of app?.grants ?? []) core.appGrantChanged(grantTarget(grant));
+          appsChanged();
+        }),
+      testApp: (params) =>
+        guard(async () => {
+          const result = await core.apps.test(id(obj(params).id), Date.now);
+          appsChanged();
+          return result;
+        }),
+      grantApp: (params) => {
+        const p = obj(params);
+        return guard(() => {
+          const grant = grantOf(p.grant);
+          if (grant.kind === 'agent') core.require(grant.agentId);
+          const app = core.apps.grant(id(p.id), grant, bool(p.granted, 'granted'), Date.now());
+          core.appGrantChanged(grantTarget(grant));
+          appsChanged();
+          return app;
+        });
+      },
+      toolApps: (params) =>
+        guard(async () =>
+          toolAppsListing(await core.provider(id(obj(params).providerId, 'providerId'))),
+        ),
+    };
+  },
+});

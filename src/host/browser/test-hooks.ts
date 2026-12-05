@@ -157,7 +157,7 @@ export async function liveTurnHook(sessions: SessionsService, log: Logger): Prom
 }
 
 /** The cheapest model and the lowest effort a tool offers. */
-function cheapest(controls: readonly SessionControl[]): Record<string, string> {
+export function cheapest(controls: readonly SessionControl[]): Record<string, string> {
   const values: Record<string, string> = {};
   for (const control of controls) {
     if (control.role === 'model') {
