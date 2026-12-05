@@ -11,24 +11,12 @@ import {
 import { RpcError } from '../../shared/rpc/errors';
 import type { GitRunner } from '../git/runner';
 import { defineDomain } from '../kernel/domain';
-
-const MAX_IDENTITY = 200;
+import { identityText, readIdentity, writeIdentity } from './identity';
 
 /** The program that shows a folder, per platform. Only the app's own folders are ever passed to it. */
 function fileManager(): string {
   if (process.platform === 'win32') return 'explorer.exe';
   return process.platform === 'darwin' ? 'open' : 'xdg-open';
-}
-
-function identityText(value: unknown, name: string): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value.length > MAX_IDENTITY || /[\0\r\n]/.test(value)) {
-    throw new RpcError(
-      'invalid_params',
-      `${name} must be one line of at most ${MAX_IDENTITY} characters`,
-    );
-  }
-  return value.trim();
 }
 
 export default defineDomain('machine', {
@@ -62,33 +50,11 @@ export default defineDomain('machine', {
       }
     };
     // Global config has no repository: git runs in the data folder, which always exists.
-    const read = async (git: GitRunner, key: string): Promise<string | null> => {
-      const text = await git.text(ctx.dataDir, ['config', '--global', '--get', key], {
-        okCodes: [0, 1],
-      });
-      const value = text.trim();
-      return value === '' ? null : value;
-    };
     const identity = async (): Promise<GlobalGitIdentity> => {
       const git = await runner();
-      if (git === null) return { available: false, name: null, email: null };
-      return {
-        available: true,
-        name: await read(git, 'user.name'),
-        email: await read(git, 'user.email'),
-      };
-    };
-    const write = async (git: GitRunner, key: string, value: string): Promise<void> => {
-      if (value === '') {
-        // 5: the entry was not there to remove.
-        await git.run({
-          cwd: ctx.dataDir,
-          args: ['config', '--global', '--unset', key],
-          okCodes: [0, 5],
-        });
-      } else {
-        await git.run({ cwd: ctx.dataDir, args: ['config', '--global', key, value] });
-      }
+      return git === null
+        ? { available: false, name: null, email: null }
+        : readIdentity(git, ctx.dataDir);
     };
 
     return {
@@ -114,8 +80,7 @@ export default defineDomain('machine', {
         const email = identityText(params.email, 'email');
         const git = await runner();
         if (git === null) throw new RpcError('git.not_found', 'Git is not installed');
-        if (name !== undefined) await write(git, 'user.name', name);
-        if (email !== undefined) await write(git, 'user.email', email);
+        await writeIdentity(git, ctx.dataDir, { name, email });
         const next = await identity();
         ctx.emit('gitIdentityChanged', next);
         return next;

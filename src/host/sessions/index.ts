@@ -173,7 +173,8 @@ function handlers(engine: SessionEngine): Handlers {
         values: v.stringMap(p.values, 'values'),
       });
     },
-    defaults: (raw) => engine.defaults({ providerId: v.id(v.record(raw).providerId, 'providerId') }),
+    defaults: (raw) =>
+      engine.defaults({ providerId: v.id(v.record(raw).providerId, 'providerId') }),
     setDefaults: (raw) => {
       const p = v.record(raw);
       return engine.setDefaults({
