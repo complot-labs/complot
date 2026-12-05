@@ -237,11 +237,40 @@ function record(turn: Turn, outcome: Record<string, unknown>): void {
   );
 }
 
-/** The context line under the composer, as the tool reported it. */
+/**
+ * What the tool reported after the turn: the context ring by the composer (its tooltip
+ * holds the counts) and the plan ring at the foot of the sidebar (its popover).
+ */
 async function usage(): Promise<string> {
-  const strip = page.locator('.code-main .composer-context, .code-main [data-context]').first();
-  if ((await strip.count()) === 0) return '';
-  return ((await strip.getAttribute('aria-label')) ?? (await strip.textContent()) ?? '').trim();
+  const parts: string[] = [];
+  const context = page.locator('.code-main [data-control="context"] [role="meter"]');
+  if ((await context.count()) > 0) {
+    let said = `context ${(await context.getAttribute('aria-valuetext')) ?? ''}`;
+    try {
+      await context.hover();
+      const tip = page.getByRole('tooltip');
+      await tip.waitFor({ timeout: 3000 });
+      said = `context ${((await tip.textContent()) ?? '').replace(/\s+/g, ' ').trim()}`;
+    } catch {
+      // The percent is enough.
+    }
+    parts.push(said);
+  }
+  const plan = page.locator('.usage-indicator').first();
+  if ((await plan.count()) > 0) {
+    let said = (await plan.getAttribute('aria-label')) ?? '';
+    try {
+      await plan.click();
+      const popover = page.locator('.usage-popover');
+      await popover.waitFor({ timeout: 5000 });
+      said = ((await popover.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+      await page.keyboard.press('Escape');
+    } catch {
+      // The label is enough.
+    }
+    parts.push(`plan ${said}`);
+  }
+  return parts.join(' · ');
 }
 
 /** Picks the model and the level by the tool's own words, before the first message. */
@@ -252,11 +281,25 @@ async function choose(): Promise<void> {
   await model.click();
   const picker = page.locator('.composer-picker');
   await picker.getByRole('option', { name: values.model, exact: true }).click();
-  if ((await picker.count()) === 0) await model.click();
-  if (values.level !== undefined) {
-    await picker.getByRole('radio', { name: values.level, exact: true }).click();
-  }
+  // The model's own levels arrive after it is chosen: the picker is opened again for them.
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(1500);
+  if (values.level !== undefined) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if ((await picker.count()) === 0) await model.click();
+        await picker
+          .getByRole('radio', { name: values.level, exact: true })
+          .click({ timeout: 5000 });
+        break;
+      } catch (error) {
+        if (attempt >= 3) throw error;
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(1000);
+      }
+    }
+    await page.keyboard.press('Escape');
+  }
   say(`chosen: ${(await model.getAttribute('aria-label')) ?? ''}`);
   if (values.mode !== undefined) {
     // A mode other than the careful one, for a tool that cannot ask (its menu says so).
@@ -896,7 +939,11 @@ try {
     else if (step === '3') await stepThree();
     else if (step === '4') await stepFour();
     else if (step === 'extras') await extras();
-    else if (step === 'tray') await tray();
+    else if (step === 'usage') {
+      // No turn: what the rings say now.
+      await openThread();
+      say(`usage: ${await usage()}`);
+    } else if (step === 'tray') await tray();
     else if (step === 'spanish') await spanish();
     else throw new Error(`unknown step ${step}`);
   }
