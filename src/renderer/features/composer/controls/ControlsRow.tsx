@@ -44,6 +44,8 @@ export interface ControlsRowProps {
   readonly end: ReactNode;
   /** While recording, the microphone lane owns the whole right group: the ring leaves too. */
   readonly recording: boolean;
+  /** Only add and the right group: the pill of a screen that has the model and access elsewhere. */
+  readonly bare?: boolean;
 }
 
 const count = new Intl.NumberFormat();
@@ -67,6 +69,7 @@ export function ControlsRow({
   plus,
   end,
   recording,
+  bare = false,
 }: ControlsRowProps) {
   const s = useStrings(composerStrings);
   const sets = splitControls(controls);
@@ -110,6 +113,17 @@ export function ControlsRow({
   const inRow = level < 4 ? sets.access : [];
   const shed = level < 4 ? [] : sets.access;
   const hasModel = sets.model !== null || canSwitchProvider;
+
+  if (bare) {
+    return (
+      <div ref={row} className="composer-row" data-bare="">
+        <div ref={left} className="composer-left">
+          <PlusMenu {...plus} />
+        </div>
+        <div className="composer-right">{end}</div>
+      </div>
+    );
+  }
 
   return (
     <div ref={row} className="composer-row" data-level={level}>

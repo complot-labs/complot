@@ -5,6 +5,10 @@
  *   import { Composer, type ComposerHandle } from '../composer';
  */
 
+export { AccessControl, type AccessControlProps } from './controls/AccessControl';
+export { ModelControl, type ModelControlProps } from './controls/ModelControl';
+export { type ControlSets, type RowLevel, splitControls } from './controls/model';
+export type { ControlScope } from './controls/parts';
 export { Composer, type ComposerProps } from './Composer';
 export { ContextStrip } from './ContextStrip';
 export { unrestrictedGrants } from './controls/model';
