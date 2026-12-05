@@ -37,6 +37,7 @@ import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
+import { useMediaActions } from '../thread/media/actions';
 import { UsageWarning } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
@@ -624,10 +625,12 @@ function Screen() {
     toast(s.filesPutBack(count));
   };
 
+  const media = useMediaActions(thread?.id ?? null);
   const timeline =
     thread === undefined
       ? null
       : {
+          ...media,
           onOpenLink: (url: string) => {
             if (!panel.open({ kind: 'browser', url })) window.open(url, '_blank', 'noopener');
           },
