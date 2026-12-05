@@ -94,9 +94,12 @@ export function TriggerMenu({
             row(
               index,
               <>
-                <Icon name={hit.folder ? 'folder' : 'file'} />
+                {hit.lead ?? <Icon name={hit.folder ? 'folder' : 'file'} />}
                 <span className="composer-trigger-name">{hit.name}</span>
-                <MiddleTruncate text={folderOf(hit.path)} className="composer-trigger-folder" />
+                <MiddleTruncate
+                  text={hit.note ?? folderOf(hit.path)}
+                  className="composer-trigger-folder"
+                />
               </>,
               hit.path,
             ),

@@ -46,6 +46,9 @@ import { AgentFace } from './AgentFace';
 import { fail, markRead, sendToAgent, setPaused, updateAgent } from './actions';
 import { activityWords } from './activity';
 import { renderBubbleRow } from './Bubbles';
+import { useJump } from './chief/jump';
+import { LeadMark } from './chief/mark';
+import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
@@ -56,6 +59,7 @@ import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs } from './tabs';
+import { useTeam } from './team';
 import { callWords, withoutCallName } from './tool-words';
 
 /** The items as the conversation shows them: an agent's words lose a tool identifier in front. */
@@ -88,7 +92,14 @@ function ConversationSwitcher({
   readonly shown: AgentConversation | null;
 }) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(chiefStrings);
   const state = useAgents();
+  const { rooms } = useTeam();
+  /** A conversation the agent holds for a room is named after the room. */
+  const nameOf = (entry: AgentConversation): string => {
+    const room = entry.roomId == null ? undefined : rooms.find((one) => one.id === entry.roomId);
+    return room === undefined ? conversationName(entry, s) : c.inRoom(room.name);
+  };
   const list = state.conversations[agent.id] ?? [];
   const ordered = [...list].sort(
     (a, b) => Number(b.main) - Number(a.main) || b.thread.updatedAt - a.thread.updatedAt,
@@ -126,7 +137,7 @@ function ConversationSwitcher({
           icon="messages-square"
           aria-label={s.conversations}
           data-control="conversations"
-          {...(shown === null || shown.main ? {} : { label: conversationName(shown, s) })}
+          {...(shown === null || shown.main ? {} : { label: nameOf(shown) })}
         />
       }
     >
@@ -136,14 +147,16 @@ function ConversationSwitcher({
           icon={
             entry.main
               ? 'message-square'
-              : entry.routineId === null
-                ? 'messages-square'
-                : 'alarm-clock'
+              : entry.roomId != null
+                ? 'users'
+                : entry.routineId === null
+                  ? 'messages-square'
+                  : 'alarm-clock'
           }
           current={shown?.thread.id === entry.thread.id}
           onSelect={() => chooseThread(agent.id, entry.main ? null : entry.thread.id)}
         >
-          {conversationName(entry, s)}
+          {nameOf(entry)}
         </MenuItem>
       ))}
       {ordered.length > 0 && <MenuSeparator />}
@@ -184,7 +197,18 @@ function RoomHeader({
   readonly busy: boolean;
 }) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(chiefStrings);
   const { providers, panelTab } = useAgents();
+  const { briefings } = useTeam();
+  const writing = Object.values(briefings).some((briefing) => briefing.state === 'writing');
+  const [asking, setAsking] = useState(false);
+  const briefNow = (): void => {
+    setAsking(true);
+    host
+      .call('agents.briefNow')
+      .catch(fail)
+      .finally(() => setAsking(false));
+  };
   const panelOpen = useSetting('workspace.panelOpen');
   const head = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
@@ -231,7 +255,10 @@ function RoomHeader({
     <header ref={head} className="ag-head ui-glass" data-weight="bar">
       <AgentFace agent={agent} status={status} size={24} />
       <div className="ag-head-who">
-        <span className="ag-head-name">{agent.name}</span>
+        <span className="ag-head-name">
+          {agent.name}
+          {agent.primary && <LeadMark label={c.chiefOfStaff} />}
+        </span>
         {agent.role !== '' && width >= 460 && <span className="ag-head-role">{agent.role}</span>}
       </div>
       {status?.browserInUse === true && width >= 600 && (
@@ -248,6 +275,27 @@ function RoomHeader({
         </button>
       )}
       <span className="ag-head-gap" />
+      {agent.primary &&
+        !agent.paused &&
+        (width >= 720 ? (
+          <Button
+            size={28}
+            icon="calendar-clock"
+            loading={asking || writing}
+            data-action="brief-now"
+            onClick={briefNow}
+          >
+            {c.briefNow}
+          </Button>
+        ) : (
+          <IconButton
+            label={c.briefNow}
+            icon="calendar-clock"
+            disabled={asking || writing}
+            data-action="brief-now"
+            onClick={briefNow}
+          />
+        ))}
       {provider !== null && reading.controls !== null && (
         <span className="ag-head-model" data-control="model">
           <ToolControls
@@ -445,6 +493,7 @@ function AgentConversationView({
   readonly draftKey: string;
 }) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(chiefStrings);
   const state = useAgents();
   const conversation = useConversation(thread?.id ?? null);
   const visible = useSectionVisible('agents');
@@ -474,6 +523,7 @@ function AgentConversationView({
   const items = useMemo(() => plainItems(conversation.items), [conversation.items]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  useJump(agent.id, threadId, items);
   // A step done with one of the app's own tools reads in plain words; its identifier stays in its detail.
   const toolWords = useCallback((tool: ToolCall) => callWords(tool, s), [s]);
   const agentsRef = useRef(state.agents);
@@ -688,7 +738,7 @@ function AgentConversationView({
               onStop={stop}
               microphone={<MicButton dictation={dictation} />}
               recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
-              placeholder={s.messageTo(agent.name)}
+              placeholder={agent.primary ? c.handTo(agent.name) : s.messageTo(agent.name)}
               autoFocus
             />
           )

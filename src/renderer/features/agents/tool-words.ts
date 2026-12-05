@@ -9,6 +9,7 @@
  * its tool gave it.
  */
 import { appServerName } from '../../../shared/tools';
+import { actionName } from '../../../shared/wording';
 import type { AgentsStrings } from './strings';
 
 export interface OwnCall {
@@ -47,8 +48,18 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'update_routine',
     'pause_routine',
     'delete_routine',
+    'suggest_routine',
   ],
-  agents: ['list_agents', 'send_message', 'create_agent'],
+  agents: [
+    'list_agents',
+    'send_message',
+    'create_agent',
+    'assign',
+    'mention',
+    'delegations',
+    'propose_agent',
+    'propose_team',
+  ],
 };
 
 /** Names that say which toolset they belong to without the server in front. */
@@ -56,7 +67,20 @@ const BARE: ReadonlyMap<string, string> = new Map(
   Object.entries(TOOLSETS).flatMap(([toolset, tools]) =>
     tools
       // Words any tool might use for something of its own stay out.
-      .filter((tool) => !['read', 'find', 'text', 'type', 'wait', 'select'].includes(tool))
+      .filter(
+        (tool) =>
+          ![
+            'read',
+            'find',
+            'text',
+            'type',
+            'wait',
+            'select',
+            'assign',
+            'mention',
+            'delegations',
+          ].includes(tool),
+      )
       .map((tool) => [tool, toolset] as const),
   ),
 );
@@ -136,8 +160,10 @@ export function doingWords(call: OwnCall, s: AgentsStrings): string {
     case 'memory':
       return call.tool === 'remember' ? s.doingRemember : s.doingMemory;
     case 'routines':
-      return s.doingRoutines;
+      return call.tool === 'suggest_routine' ? s.doingPropose : s.doingRoutines;
     case 'agents':
+      if (call.tool === 'assign') return s.doingAssign;
+      if (call.tool === 'propose_agent' || call.tool === 'propose_team') return s.doingPropose;
       return s.doingAgents;
     default:
       return s.actWorking;
@@ -214,6 +240,18 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
       return on(s.didMessage, input.to);
     case 'agents.create_agent':
       return on(s.didAgentCreate, input.name);
+    case 'agents.assign':
+      return on(s.didAssign, input.agent);
+    case 'agents.mention':
+      return on(s.didMention, input.agent);
+    case 'agents.delegations':
+      return only(s.didDelegations);
+    case 'agents.propose_agent':
+      return on(s.didProposeAgent, input.name);
+    case 'agents.propose_team':
+      return only(s.didProposeTeam);
+    case 'routines.suggest_routine':
+      return on(s.didSuggestRoutine, input.name);
     default:
       return only(doingWords(call, s));
   }
@@ -236,6 +274,18 @@ export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
   const did = didWords(own, inputOf(call.detail?.type === 'generic' ? call.detail.input : null), s);
   // While it runs it has not happened yet: the row says what is being done, and to what.
   return call.status === 'running' ? { name: doingWords(own, s), target: did.target } : did;
+}
+
+/**
+ * A tool as a list of what was done names it: its words without the mark that
+ * leads to a target, since a list keeps the target in a column of its own. A
+ * tool that is not the app's is named as a step row names it: never as an identifier.
+ */
+export function actionWords(tool: string, s: AgentsStrings): string {
+  const own = ownCall(tool) ?? bareCall(tool);
+  if (own === null) return actionName(tool);
+  const name = didWords(own, {}, s).name.trim();
+  return name.endsWith('·') || name.endsWith(':') ? name.slice(0, -1).trimEnd() : name;
 }
 
 /** An agent's words without the identifier some tools put in front of a result they repeat. */
