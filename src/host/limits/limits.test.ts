@@ -191,6 +191,31 @@ describe('continue at the reset', () => {
     expect(rig.sent).toEqual([`send t1 ${limitsStrings.en.continueText}`]);
   });
 
+  it('sends what the person queued after scheduling, and nothing when they came back first', async () => {
+    const time = clock();
+    const { db } = database();
+    const later = thread();
+    const rig = sessions(later);
+    const { unit, ran } = continuations(db, rig.api, time);
+    unit.start();
+    unit.schedule('t1', NOW + 1000);
+    // Queued once the continuation was already scheduled.
+    (later as { queued: Thread['queued'] }).queued = [
+      { id: 'q2', text: 'Then the docs', attachments: [] },
+    ];
+    await time.advance(1000);
+    expect(rig.sent).toEqual(['queued t1 q2']);
+
+    const busy = sessions(thread({ state: 'running' }));
+    const second = continuations(database().db, busy.api, time);
+    second.unit.start();
+    second.unit.schedule('t1', time.now() + 1000);
+    await time.advance(1000);
+    expect(busy.sent).toEqual([]);
+    expect(second.ran).toEqual([{ threadId: 't1', ok: true, error: null }]);
+    expect(ran).toHaveLength(1);
+  });
+
   it('survives a restart, and a time that passed while closed sends on the next start', async () => {
     const first = clock();
     const { db, dir } = database();

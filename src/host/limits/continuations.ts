@@ -151,9 +151,18 @@ export class Continuations {
     await this.#ready(thread.providerId);
     if (this.#stopped) return;
     try {
-      const queued = entry.queuedId !== null && thread.queued.some((q) => q.id === entry.queuedId);
-      if (queued && entry.queuedId !== null) {
-        await sessions.sendQueued({ threadId: entry.threadId, queuedId: entry.queuedId });
+      // The person came back first: the thread already runs or asks, and its queue follows by itself.
+      if (thread.state === 'running' || thread.state === 'waiting') {
+        this.#finish(entry, { threadId: entry.threadId, ok: true, error: null });
+        return;
+      }
+      // The message the person queued (the one seen when scheduling, or the first one now) goes first.
+      const queuedId =
+        entry.queuedId !== null && thread.queued.some((q) => q.id === entry.queuedId)
+          ? entry.queuedId
+          : (thread.queued[0]?.id ?? null);
+      if (queuedId !== null) {
+        await sessions.sendQueued({ threadId: entry.threadId, queuedId });
       } else {
         await sessions.send({
           threadId: entry.threadId,
