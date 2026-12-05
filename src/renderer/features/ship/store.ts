@@ -40,6 +40,7 @@ const states = new Map<string, FolderState>();
 const listeners = new Map<string, Set<() => void>>();
 const refresher = new Map<string, ReturnType<typeof setTimeout>>();
 const inFlight = new Map<string, Promise<void>>();
+const queued = new Map<string, Promise<void>>();
 
 export function folderKey(folder: string): string {
   return folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -83,11 +84,24 @@ function errorCode(error: unknown): string {
   return typeof code === 'string' ? code : 'unknown';
 }
 
-/** Reads the status and the next step again. Calls made while one is running share it. */
+/** Reads the status and the next step again, one read at a time for a folder. */
 export function refresh(folder: string): Promise<void> {
   const key = folderKey(folder);
   const running = inFlight.get(key);
-  if (running !== undefined) return running;
+  if (running !== undefined) {
+    // The read under way may predate the reason for this call (a fetch that just
+    // ended, a file just saved): one more read follows it, shared by everyone who asks meanwhile.
+    let next = queued.get(key);
+    if (next === undefined) {
+      const follow = (): Promise<void> => {
+        queued.delete(key);
+        return refresh(folder);
+      };
+      next = running.then(follow, follow);
+      queued.set(key, next);
+    }
+    return next;
+  }
   const work = (async () => {
     const [plan, status] = await Promise.allSettled([
       host.call('git.nextStep', { folder }),
@@ -242,6 +256,14 @@ function finish(folder: string, result: ShipResult): void {
     planError: null,
     outcome: { result, at: Date.now() },
   });
+  // A rejected push means the remote moved: fetching tells the plan how, so the
+  // next step on the button is the one that fixes it (pull, or the choice when diverged).
+  if (!result.ok && result.error?.code === 'git.push_rejected') {
+    void host
+      .call('git.fetch', { folder }, { timeoutMs: 60_000 })
+      .then(() => refresh(folder))
+      .catch(() => undefined);
+  }
   void refresh(folder);
 }
 
