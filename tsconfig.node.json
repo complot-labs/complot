@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["node", "electron-vite/node"],
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "src/main/**/*",
+    "src/host/**/*",
+    "src/node/**/*",
+    "src/shared/**/*",
+    "tests/**/*",
+    "scripts/**/*",
+    "electron.vite.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ]
+}
