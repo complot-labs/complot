@@ -1,7 +1,8 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from '../../node/log';
-import type { Item, ProviderId, SessionControl } from '../../shared/sessions';
+import type { Item, ProviderId } from '../../shared/sessions';
+import { cheapest } from '../browser/test-hooks';
 import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import type { ToolsService } from '../tools/types';
 import type { AgentsCore } from './core';
@@ -19,25 +20,6 @@ interface LiveCheck {
   readonly turns?: readonly LiveTurn[];
   /** Where the whole exchange is written. */
   readonly out: string;
-}
-
-/** The tool's own cheapest choice: a small model, the lowest effort it offers. */
-function liveControls(controls: readonly SessionControl[]): Record<string, string> {
-  const values: Record<string, string> = {};
-  for (const control of controls) {
-    const ids = control.options.map((option) => option.id);
-    if (control.role === 'model') {
-      values[control.id] =
-        ids.find((id) => /haiku/i.test(id)) ??
-        ids.find((id) => /mini|flash|small|nano|fast/i.test(id)) ??
-        control.defaultValue;
-    }
-    if (control.role === 'effort') {
-      values[control.id] =
-        ['none', 'minimal', 'low', 'medium'].find((id) => ids.includes(id)) ?? control.defaultValue;
-    }
-  }
-  return values;
 }
 
 /**
@@ -79,7 +61,7 @@ export async function agentsTestHooks(
       faceSeed: null,
       instructions: 'Answer in one short line.',
       providerId: spec.providerId,
-      controls: liveControls(controls),
+      controls: cheapest(controls),
       browserMode: 'guided',
       tools: { browser: false, memory: true, routines: false, agents: false, apps: false },
       folders: [],
