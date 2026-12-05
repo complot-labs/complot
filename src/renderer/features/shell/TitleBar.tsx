@@ -2,6 +2,7 @@ import { useHostStatus } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
+import { titlePresence } from '../../registries/workspaces';
 import { IconButton } from '../../ui/IconButton';
 import { openSettings } from '../settings/dialog-store';
 import { SectionSwitch } from './SectionSwitch';
@@ -16,7 +17,8 @@ import { shellStrings } from './strings';
  * `caption-safe` keeps clear.
  *
  * Left to right: sidebar toggle · Code | Agents · the section's breadcrumb,
- * centered in what is left · the section's tools · the caption buttons.
+ * centered in what is left · what is present in every section · the
+ * section's tools · the caption buttons.
  */
 export function TitleBar() {
   const s = useStrings(shellStrings);
@@ -45,6 +47,7 @@ export function TitleBar() {
             {s.reconnecting}
           </span>
         )}
+        {mounted && titlePresence.map((Presence) => <Presence key={Presence.name} />)}
         {mounted && TitleTools !== undefined && <TitleTools />}
         {!sidebarShown && (
           <IconButton

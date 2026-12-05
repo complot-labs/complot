@@ -17,9 +17,11 @@ import { shell } from '../shell';
 import { AgentFace } from './AgentFace';
 import { duplicateAgent, reorderAgents, setPaused, updateAgent } from './actions';
 import { activityWords } from './activity';
+import { ChiefTile } from './chief/ChiefTile';
 import { openAgentDialog } from './dialogs';
 import { clock } from './format';
 import { lastActivity, reorderPinned, rosterGroups, type Verb, verbOf } from './model';
+import { RoomRows } from './rooms/RoomRows';
 import {
   type AgentsState,
   mainConversation,
@@ -31,6 +33,7 @@ import {
 } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { useHolding } from './tabs';
+import { chiefOf, useTeam, wireTeam } from './team';
 import { plainLine } from './text';
 import { withoutCallName } from './tool-words';
 
@@ -124,7 +127,7 @@ function RosterRow({ agent, state, group, before, after, drag, onDrag, onDropped
     ? { text: s.youAreInControl, tone: 'busy' }
     : previewOf(status, thread, state.questions, language, s);
   const unread = status?.state === 'doneUnread' || thread?.unread === true;
-  const selected = state.selectedId === agent.id;
+  const selected = state.roomId === null && state.selectedId === agent.id;
   const at = lastActivity(agent, state.conversations[agent.id]);
   const hasMessages = thread !== null && thread.preview !== null;
   const dropSide =
@@ -280,19 +283,26 @@ export function AgentsSidebar() {
   const [query, setQuery] = useState('');
   const [drag, setDrag] = useState<Drag | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const team = useTeam();
   useEffect(wireAgents, []);
+  useEffect(wireTeam, []);
+  // The chief of staff has its own place on top; the groups hold everyone else.
+  const chief = chiefOf(state);
+  const others = useMemo(() => state.agents.filter((agent) => !agent.primary), [state.agents]);
 
   const groups = useMemo(
     () =>
       rosterGroups(
-        state.agents,
+        others,
         state.statuses,
         (agent) => lastActivity(agent, state.conversations[agent.id]),
         query,
       ),
-    [state.agents, state.statuses, state.conversations, query],
+    [others, state.statuses, state.conversations, query],
   );
   const shown = groups.needsYou.length + groups.pinned.length + groups.rest.length;
+  const searching = query.trim() !== '';
+  const roomsShown = !searching && (team.rooms.length > 0 || state.agents.length >= 2);
   const dragged =
     drag === null ? null : (state.agents.find((agent) => agent.id === drag.id) ?? null);
 
@@ -361,6 +371,7 @@ export function AgentsSidebar() {
 
   return (
     <nav aria-label={s.agents} className="ag-roster">
+      {state.phase === 'ready' && <ChiefTile state={state} team={team} chief={chief} />}
       <div className="ag-roster-top">
         <Button icon="plus" size={28} block data-action="new-agent" onClick={() => openCreate()}>
           {s.newAgent}
@@ -405,10 +416,10 @@ export function AgentsSidebar() {
       {state.phase === 'ready' && state.agents.length === 0 && (
         <EmptyState size="sm" line={s.noAgents} />
       )}
-      {state.phase === 'ready' && state.agents.length > 0 && shown === 0 && (
+      {state.phase === 'ready' && searching && shown === 0 && (
         <EmptyState size="sm" line={s.noMatches(query.trim())} />
       )}
-      {state.phase === 'ready' && shown > 0 && (
+      {state.phase === 'ready' && (shown > 0 || roomsShown) && (
         <ScrollArea className="ag-roster-scroll" viewportClassName="ag-roster-view">
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the rows, which are buttons */}
           <div ref={list} className="ag-roster-list" onKeyDown={onKeyDown}>
@@ -445,6 +456,7 @@ export function AgentsSidebar() {
                 {rows(groups.rest, 'rest')}
               </section>
             )}
+            {roomsShown && <RoomRows state={state} team={team} />}
           </div>
         </ScrollArea>
       )}

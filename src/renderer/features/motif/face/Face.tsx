@@ -227,6 +227,12 @@ export function Face({
         </span>
       )}
       {state === 'waiting' && !tiny && <span className="chr-ring" />}
+      {state === 'asleep' && (
+        <span className="chr-doze">
+          <i />
+          <i />
+        </span>
+      )}
       {state === 'done' && !tiny && (
         <span className="chr-burst">
           {BURST.map((index) => (

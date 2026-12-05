@@ -5,6 +5,7 @@
  */
 import type { Shown } from '../../../shared/notify';
 import { targetKey } from '../../../shared/notify';
+import { plainLine } from '../../../shared/plain';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { toast } from '../../ui/Toast';
@@ -12,10 +13,10 @@ import { openTarget } from './seams';
 import { playSound, soundOf, soundProbe } from './sounds';
 import { notifyStrings } from './strings';
 
-/** One line: what it is about, then what happened. */
+/** One line: what it is about, then what happened, in plain words (a message arrives with its markup). */
 export function lineOf(shown: Pick<Shown, 'title' | 'body'>): string {
   const title = shown.title.trim();
-  const body = shown.body.trim();
+  const body = plainLine(shown.body);
   if (title === '') return body;
   if (body === '') return title;
   return `${title} · ${body}`;
