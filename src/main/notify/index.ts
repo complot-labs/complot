@@ -5,7 +5,7 @@
  * shows. A click focuses the window and tells the host, which tells the
  * window what to open.
  *
- * With `COMPLOT_TEST_NOTIFY` set (never in a packaged build) nothing reaches
+ * With `COMPLOT_TEST_NOTIFY=record` (never in a packaged build) nothing reaches
  * the screen: what would be shown is kept on `globalThis.__complotNotify`, for
  * tests to read with `app.evaluate`.
  */

@@ -53,6 +53,7 @@ export default defineDomain('notify', {
   setup(ctx) {
     const os = parentPortBridge();
     const recording = process.env.COMPLOT_TEST_NOTIFY !== undefined;
+    const muted = process.env.COMPLOT_TEST_NOTIFY === 'record';
     const decisions: Decision[] = [];
     const pace = new Pace();
     let presence: Presence = {
@@ -125,6 +126,7 @@ export default defineDomain('notify', {
           delivery: outcome.delivery,
           sound: outcome.sound,
           flash: outcome.flash,
+          muted,
           at: now,
         };
         ctx.emit('shown', shown);

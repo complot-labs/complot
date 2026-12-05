@@ -85,6 +85,11 @@ export interface Shown {
   readonly sound: boolean;
   /** Main flashes the taskbar button once. */
   readonly flash: boolean;
+  /**
+   * Scripted runs only (`COMPLOT_TEST_NOTIFY=record`): the sound runs through
+   * the audio graph without reaching the speakers.
+   */
+  readonly muted: boolean;
   readonly at: number;
 }
 

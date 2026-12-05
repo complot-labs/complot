@@ -1,0 +1,98 @@
+/**
+ * Tells the host what the person is looking at, so a notification is never
+ * raised about it: the window's focus and visibility, the Code thread or the
+ * agent on screen (only in the section that is shown), and when the person
+ * last typed. Sent only when something changed; nothing is polled.
+ */
+import type { Presence } from '../../../shared/notify';
+import { host } from '../../lib/host';
+import { getSetting } from '../../lib/settings';
+import { onWindowVisibility } from '../../lib/visibility';
+import { activeThread } from '../code/workbench';
+import { visibleAgent } from './seams';
+
+/** A keystroke reports the time again only after this long. */
+const TYPING_REPORT_MS = 2000;
+
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === 'TEXTAREA' || (tag === 'INPUT' && (target as HTMLInputElement).type === 'text');
+}
+
+let started = false;
+
+export function startPresence(): () => void {
+  if (started) return () => undefined;
+  started = true;
+  let visible = document.documentElement.dataset.window !== 'hidden';
+  let typedAt: number | null = null;
+  let last = '';
+  let queued = false;
+
+  const now = (): Presence => {
+    const section = getSetting('workspace.section');
+    return {
+      focused: document.hasFocus(),
+      visible,
+      threadId: section === 'code' ? (activeThread.get()?.threadId ?? null) : null,
+      agentId: section === 'agents' ? visibleAgent.get() : null,
+      typedAt,
+    };
+  };
+
+  const send = (force = false): void => {
+    const presence = now();
+    const signature = JSON.stringify(presence);
+    if (!force && signature === last) return;
+    last = signature;
+    host.call('notify.report', presence).catch(() => {
+      // Sent again on the next change, or when the host is back.
+      last = '';
+    });
+  };
+  const soon = (): void => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      send();
+    });
+  };
+
+  const onKey = (event: KeyboardEvent): void => {
+    if (!isEditable(event.target)) return;
+    const at = Date.now();
+    if (typedAt !== null && at - typedAt < TYPING_REPORT_MS) return;
+    typedAt = at;
+    soon();
+  };
+
+  window.addEventListener('focus', soon);
+  window.addEventListener('blur', soon);
+  document.addEventListener('keydown', onKey, { capture: true, passive: true });
+  const offs = [
+    onWindowVisibility((next) => {
+      visible = next === 'visible';
+      soon();
+    }),
+    activeThread.subscribe(soon),
+    visibleAgent.subscribe(soon),
+    host.on('settings.changed', (change) => {
+      if (change.key === 'workspace.section') soon();
+    }),
+    // A host that restarted knows nothing yet.
+    host.onStatus((status) => {
+      if (status === 'connected') send(true);
+    }),
+  ];
+  soon();
+  return () => {
+    started = false;
+    window.removeEventListener('focus', soon);
+    window.removeEventListener('blur', soon);
+    document.removeEventListener('keydown', onKey, { capture: true });
+    for (const off of offs) off();
+  };
+}
