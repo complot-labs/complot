@@ -19,6 +19,20 @@ export function setDriverLoadersForTests(loaders: Readonly<Record<string, Driver
   loadersOverride = loaders;
 }
 
+/**
+ * `COMPLOT_PROVIDERS` narrows the tools the engine may load to a comma-separated
+ * list of ids (empty: none). Tests and scripted runs set it so that booting a
+ * host never starts, probes or spends the quota of an installed tool by accident.
+ */
+function allowedLoaders(
+  loaders: Readonly<Record<string, DriverLoader>>,
+): Readonly<Record<string, DriverLoader>> {
+  const only = process.env.COMPLOT_PROVIDERS;
+  if (only === undefined) return loaders;
+  const ids = new Set(only.split(',').map((id) => id.trim()));
+  return Object.fromEntries(Object.entries(loaders).filter(([id]) => ids.has(id)));
+}
+
 export default defineDomain('sessions', {
   migrations: sessionsMigrations,
   async setup(ctx) {
@@ -37,7 +51,7 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
   let engine: SessionEngine | null = null;
 
   const providers = new ProviderRegistry({
-    loaders: loadersOverride ?? driverLoaders,
+    loaders: loadersOverride ?? allowedLoaders(driverLoaders),
     context: (id): DriverContext => ({
       cacheDir: join(root, 'cache', id),
       log: ctx.log.child(`driver.${id}`),

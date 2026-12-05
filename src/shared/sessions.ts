@@ -353,6 +353,12 @@ export interface GenerateResult {
   readonly title: string;
   /** `commitMessage` and `pullRequest` body; empty otherwise. */
   readonly body: string;
+  /**
+   * Set by the engine: `model` when a tool wrote the text, `plain` when no tool
+   * could and the engine answered without one. A caller that knows more about
+   * the subject than the request says may prefer its own words to a plain answer.
+   */
+  readonly source?: 'model' | 'plain';
 }
 
 // ----------------------------------------------------------------- contract

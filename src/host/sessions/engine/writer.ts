@@ -63,7 +63,7 @@ export class Writer {
             provider: id,
             ms: Date.now() - started,
           });
-          return tidy;
+          return { ...tidy, source: 'model' };
         }
         this.#log.warn('generated text was empty; using the plain answer', {
           purpose: request.purpose,
@@ -77,7 +77,7 @@ export class Writer {
         });
       }
     }
-    return plainResult(request, this.#strings());
+    return { ...plainResult(request, this.#strings()), source: 'plain' };
   }
 }
 

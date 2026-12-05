@@ -7,6 +7,9 @@ export type Contract = {
   system: import('./system').SystemDomain;
   settings: import('./settings').SettingsDomain;
   sessions: import('./sessions').SessionsDomain;
+  git: import('./git').GitDomain;
+  projects: import('./projects').ProjectsDomain;
+  hosting: import('./hosting').HostingDomain;
 };
 
 export type DomainName = keyof Contract;

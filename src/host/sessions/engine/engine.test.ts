@@ -710,14 +710,14 @@ describe('session engine: threads, controls and lifecycle', () => {
     const { engine } = await setup();
     await expect(
       engine.generate({ purpose: 'branchName', input: 'Fix the Login Page!\nmore', cwd: null }),
-    ).resolves.toEqual({ title: 'fix-the-login-page', body: '' });
+    ).resolves.toEqual({ title: 'fix-the-login-page', body: '', source: 'plain' });
     await expect(
       engine.generate({
         purpose: 'commitMessage',
         input: 'diff --git a/x b/x\n+1\ndiff --git a/y b/y\n',
         cwd: null,
       }),
-    ).resolves.toEqual({ title: 'Update 2 files', body: '' });
+    ).resolves.toEqual({ title: 'Update 2 files', body: '', source: 'plain' });
   });
 });
 

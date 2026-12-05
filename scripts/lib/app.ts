@@ -46,6 +46,9 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
     }
   }
   env.COMPLOT_DATA_DIR = options.dataDir;
+  // Scripted runs use the scripted tool unless the caller asks for real ones.
+  env.COMPLOT_PROVIDERS ??= 'demo';
+  env.COMPLOT_DEMO_DRIVER ??= '1';
   if (options.settings) env.COMPLOT_TEST_SETTINGS = JSON.stringify(options.settings);
   Object.assign(env, options.env);
   const app = await _electron.launch({ args: [ROOT], cwd: ROOT, env, timeout: 60_000 });

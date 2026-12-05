@@ -4,5 +4,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // No test may start an installed tool by booting a host. A live test opts in itself.
+    env: { COMPLOT_PROVIDERS: '' },
   },
 });

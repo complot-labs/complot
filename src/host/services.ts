@@ -7,6 +7,9 @@
 export interface HostServices {
   settings: import('./settings/store').SettingsStore;
   sessions: import('./sessions/engine/service').SessionsService;
+  git: import('./git/service').GitService;
+  projects: import('./projects/service').ProjectsService;
+  hosting: import('./hosting/service').HostingService;
 }
 
 export type ServiceName = keyof HostServices;

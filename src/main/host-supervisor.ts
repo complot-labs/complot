@@ -12,6 +12,7 @@ import type { Contract } from '../shared/contract';
 import type { HostToMain, MainToHost } from '../shared/host-control';
 import { RpcClient } from '../shared/rpc/client';
 import type { PeerInfo } from '../shared/rpc/spec';
+import { answerOsRequest, isOsRequest } from './os-requests';
 
 /** Process name of the host, as it appears in `app.getAppMetrics()`. */
 export const HOST_SERVICE_NAME = 'Complot Host';
@@ -82,6 +83,10 @@ export class HostSupervisor {
       const control = message as Partial<HostToMain> | null;
       if (control?.type === 'ready') {
         this.#log.info('host ready', { ms: Date.now() - this.#startedAt });
+      } else if (isOsRequest(message)) {
+        void answerOsRequest(message).then((result) => {
+          if (this.#child === child) child.postMessage(result);
+        });
       }
     });
     child.on('exit', (code) => this.#onExit(child, code));

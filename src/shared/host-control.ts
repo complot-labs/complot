@@ -10,4 +10,26 @@ export type MainToHost =
 
 export type HostToMain =
   | { readonly type: 'ready'; readonly pid: number }
-  | { readonly type: 'stopped' };
+  | { readonly type: 'stopped' }
+  | OsRequest;
+
+/**
+ * Operating-system services only main can reach, asked for by host domains:
+ * encrypt / decrypt a string with the OS-protected store (base64 ciphertext),
+ * and move a file to the recycle bin. Values are never logged. Answers travel
+ * on the same port as {@link OsResult}, outside the lifecycle messages.
+ */
+export interface OsRequest {
+  readonly type: 'os';
+  readonly id: number;
+  readonly op: 'encrypt' | 'decrypt' | 'trash';
+  readonly value: string;
+}
+
+export interface OsResult {
+  readonly type: 'osResult';
+  readonly id: number;
+  readonly ok: boolean;
+  readonly value: string | null;
+  readonly error: string | null;
+}
