@@ -3,6 +3,7 @@
  * fails says why in a toast, in the host's own words.
  */
 import type { Agent, AgentPatch } from '../../../shared/agents';
+import { RpcError } from '../../../shared/rpc/errors';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { toast } from '../../ui/Toast';
@@ -12,8 +13,17 @@ import { agentsStrings } from './strings';
 export const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/**
+ * A refusal that is the agent's state and no failure: it is paused. The roster
+ * and the room already say so, with Resume, so nothing more is shown.
+ */
+export function isPausedRefusal(error: unknown): boolean {
+  return error instanceof RpcError && error.code === 'agents.paused';
+}
+
 /** Shows why a call failed; returns `undefined` so it can end a `catch`. */
 export function fail(error: unknown): undefined {
+  if (isPausedRefusal(error)) return undefined;
   toast({ text: messageOf(error), tone: 'error' });
   return undefined;
 }

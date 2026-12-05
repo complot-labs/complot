@@ -89,6 +89,25 @@ function AgentText({
   );
 }
 
+/** Something of the agent's that is no bubble (a notice, a request): in line with its words, under its face. */
+function AgentAside({
+  place,
+  children,
+}: {
+  readonly place: RowPlace;
+  readonly children: ReactNode;
+}) {
+  const { agent } = useRoom();
+  return (
+    <div className="ab-row ab-agent ab-aside" {...runMarks(place)}>
+      <span className="ab-gutter">
+        {place.startsRun && <AgentFace agent={agent} size={24} light={false} />}
+      </span>
+      <div className="ab-aside-body">{children}</div>
+    </div>
+  );
+}
+
 function AgentWork({ place, content }: { readonly place: RowPlace; readonly content: ReactNode }) {
   const { agent } = useRoom();
   return (
@@ -167,7 +186,7 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
 }
 
 /** "Remembered: …", with the way back while the fact is still remembered. */
-function MemoryNotice({ row }: { readonly row: Row<'notice'> }) {
+function MemoryNotice({ row, place }: { readonly row: Row<'notice'>; readonly place: RowPlace }) {
   const s = useStrings(agentsStrings);
   const { agent } = useRoom();
   const memories = useMemories(agent.id);
@@ -182,7 +201,7 @@ function MemoryNotice({ row }: { readonly row: Row<'notice'> }) {
       .finally(() => setUndoing(false));
   };
   return (
-    <div className="ab-row ab-inset">
+    <AgentAside place={place}>
       <div className="th-notice ab-note" role="note" data-memory={id}>
         <span className="th-row-lead">
           <Icon name="bookmark" size={14} />
@@ -196,16 +215,18 @@ function MemoryNotice({ row }: { readonly row: Row<'notice'> }) {
           </span>
         )}
       </div>
-    </div>
+    </AgentAside>
   );
 }
 
 /** A question that outlived the call that asked it: answered here, it reaches the agent as a message. */
 function QuestionNotice({
   row,
+  place,
   content,
 }: {
   readonly row: Row<'notice'>;
+  readonly place: RowPlace;
   readonly content: ReactNode;
 }) {
   const s = useStrings(agentsStrings);
@@ -215,7 +236,7 @@ function QuestionNotice({
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   if (question === undefined || question.state !== 'open') {
-    return <div className="ab-row ab-inset">{content}</div>;
+    return <AgentAside place={place}>{content}</AgentAside>;
   }
   const answer = (value: string): void => {
     const given = value.trim();
@@ -228,7 +249,7 @@ function QuestionNotice({
   };
   const free = question.allowText || question.options.length === 0;
   return (
-    <div className="ab-row ab-inset">
+    <AgentAside place={place}>
       <div className="ab-question" data-question={id}>
         <p className="ab-question-text">{question.text}</p>
         {question.options.length > 0 && (
@@ -269,27 +290,31 @@ function QuestionNotice({
           </Button>
         </form>
       </div>
-    </div>
+    </AgentAside>
   );
 }
 
 /** A notice about a routine: the line as the engine wrote it, and the way to the routine. */
 function RoutineNotice({
   row,
+  place,
   content,
 }: {
   readonly row: Row<'notice'>;
+  readonly place: RowPlace;
   readonly content: ReactNode;
 }) {
   const s = useStrings(agentsStrings);
   const id = row.item.notice.subject?.id ?? null;
   return (
-    <div className="ab-row ab-inset ab-with-action">
-      {content}
-      <Button size={24} onClick={() => focusDetails('routines', id)}>
-        {s.openRoutine}
-      </Button>
-    </div>
+    <AgentAside place={place}>
+      <div className="ab-with-action">
+        {content}
+        <Button size={24} onClick={() => focusDetails('routines', id)}>
+          {s.openRoutine}
+        </Button>
+      </div>
+    </AgentAside>
   );
 }
 
@@ -435,11 +460,14 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
       return <AgentWork place={place} content={content} />;
     case 'notice': {
       const kind = row.item.notice.subject?.kind;
-      if (kind === 'memory') return <MemoryNotice row={row} />;
-      if (kind === 'question') return <QuestionNotice row={row} content={content} />;
-      if (kind === 'routine') return <RoutineNotice row={row} content={content} />;
+      if (kind === 'memory') return <MemoryNotice row={row} place={place} />;
+      if (kind === 'question') return <QuestionNotice row={row} place={place} content={content} />;
+      if (kind === 'routine') return <RoutineNotice row={row} place={place} content={content} />;
+      if (place.author === 'agent') return <AgentAside place={place}>{content}</AgentAside>;
       return <div className="ab-row ab-inset">{content}</div>;
     }
+    case 'request':
+      return <AgentAside place={place}>{content}</AgentAside>;
     case 'footer':
       if (isSilent(row)) {
         return row.item.turnId === null ? null : <TurnFiles turnId={row.item.turnId} />;

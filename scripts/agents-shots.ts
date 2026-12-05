@@ -10,7 +10,7 @@
  *
  *   node scripts/agents-shots.ts --out <folder> [--no-build] [--theme dark|light] [--until <step>]
  */
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -147,12 +147,17 @@ for (const theme of ['dark', 'light'] as const) {
     await idle(page);
     await shot('03-hello');
 
-    // Work in steps.
+    // Work in steps. The demo tool says it edited src/greet.ts: the file is put in
+    // the agent's workspace, so the turn has a real file to show a card for.
+    const agentId = (await page.locator(room).getAttribute('data-agent')) ?? '';
+    const source = join(work, 'data', 'agents', agentId, 'workspace', 'src');
+    mkdirSync(source, { recursive: true });
+    writeFileSync(join(source, 'greet.ts'), 'export const greet = (name: string) => name;');
     await sendAndWait(page, 'Use your tools on this.');
     await shot('04-steps');
-    await page.locator('.ab-work button').first().click();
+    await page.locator('.ab-work button', { hasText: 'steps' }).click();
     await shot('04-steps-open');
-    await page.locator('.ab-work button').first().click();
+    await page.locator('.ab-work button', { hasText: 'steps' }).click();
 
     // A question from the tool, and an approval.
     await send(page, 'I have a question for you.');
@@ -169,24 +174,38 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('06-approved');
 
     // It remembers a fact; the person undoes it; it remembers another.
-    await sendAndWait(page, 'call memory.remember {"text":"The deploy word is kiwi."}');
+    await sendAndWait(page, 'call complot-memory.remember {"text":"The deploy word is kiwi."}');
     await page.waitForSelector('[data-action="undo-remember"]');
     await shot('07-remembered');
     await page.locator('[data-action="undo-remember"]').click();
     await page.waitForSelector('[data-action="undo-remember"]', { state: 'detached' });
     await shot('07-remember-undone');
-    await sendAndWait(page, 'call memory.remember {"text":"Standup is at 9:30 on weekdays."}');
+    await sendAndWait(
+      page,
+      'call complot-memory.remember {"text":"Standup is at 9:30 on weekdays."}',
+    );
 
     // The agent asks the person something of its own.
     await send(
       page,
-      'call person.ask {"question":"Which color should the report use?","options":["Blue","Gray"]}',
+      'call complot-person.ask {"question":"Which color should the report use?","options":["Blue","Gray"]}',
+    );
+    await page.waitForSelector('.th-request');
+    await shot('08-agent-asks');
+    await page.locator('.th-request').getByText('Blue', { exact: true }).click();
+    await page.locator('.th-request-actions button').first().click();
+    await idle(page);
+    // A question that outlives the call that asked it stays open in the conversation.
+    await sendAndWait(
+      page,
+      'call complot-person.ask {"question":"Should I also email the report?","options":["Yes","No"]} within 300',
     );
     await page.waitForSelector('.ab-question');
-    await shot('08-agent-asks');
-    await page.locator('.ab-question button', { hasText: 'Blue' }).click();
+    await shot('08-question-open');
+    await page.locator('.ab-question button', { hasText: 'No' }).click();
+    await page.waitForSelector('.ab-question', { state: 'detached' });
     await idle(page);
-    await shot('08-agent-answered');
+    await shot('08-question-answered');
 
     // Details.
     await page.locator('[data-control="details"]').click();
@@ -224,10 +243,13 @@ for (const theme of ['dark', 'light'] as const) {
     await page.getByRole('alertdialog').getByRole('button').last().click();
     await page.locator('[data-control="computer"]').click();
     await shot('14-computer-nothing');
-    await sendAndWait(page, `call browser.navigate {"url":"${site.origin}/forms.html"}`);
+    await sendAndWait(page, `call complot-browser.navigate {"url":"${site.origin}/forms.html"}`);
     await page.waitForSelector('.ag-screen');
     await shot('14-computer-page');
-    await send(page, 'call browser.ask_person {"reason":"Please sign in to this page for me."}');
+    await send(
+      page,
+      'call complot-browser.ask_person {"reason":"Please sign in to this page for me."}',
+    );
     await page.waitForSelector('.ag-takeover');
     await shot('15-asks-take-over');
     await page.locator('.ag-takeover [data-action="take-over"]').click();

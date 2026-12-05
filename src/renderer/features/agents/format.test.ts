@@ -109,7 +109,7 @@ describe('a schedule as a sentence', () => {
 
 describe('sizes', () => {
   it('writes a size short', () => {
-    expect(plain(sizeWords(512, 'en'))).toBe('512 byte');
+    expect(plain(sizeWords(512, 'en'))).toBe('512 bytes');
     expect(plain(sizeWords(2048, 'en'))).toBe('2 kB');
     expect(plain(sizeWords(5.5 * 1024 * 1024, 'en'))).toBe('5.5 MB');
   });

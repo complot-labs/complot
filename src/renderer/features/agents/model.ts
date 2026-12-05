@@ -119,7 +119,11 @@ export function authorOf(row: TimelineRow): Author {
     }
     case 'text':
     case 'work':
+    case 'request':
       return 'agent';
+    case 'notice':
+      // What the agent did (it remembered, asked, scheduled) belongs to its run; a warning does not.
+      return row.item.notice.subject == null ? 'none' : 'agent';
     default:
       return 'none';
   }

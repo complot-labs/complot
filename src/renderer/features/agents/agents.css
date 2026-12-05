@@ -880,6 +880,21 @@
     min-width: 0;
     padding-inline: var(--space-4);
   }
+  /* What the agent did that is no bubble (it remembered, it asks): under its face, in its run. */
+  .ab-aside {
+    grid-template-columns: var(--ab-gutter) minmax(0, 1fr);
+    max-width: none;
+    padding-top: var(--space-6);
+    &[data-start] {
+      padding-top: var(--space-12);
+    }
+  }
+  .ab-aside-body {
+    min-width: 0;
+    & > .th-request {
+      max-width: var(--ab-max);
+    }
+  }
   /* Notices, requests, footers: the timeline's own rows, in line with the bubbles. */
   .ab-inset {
     padding-inline-start: var(--ab-gutter);
