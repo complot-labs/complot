@@ -143,17 +143,21 @@ export function listPanelTabs(): readonly PanelTabKind[] {
   return panelTabs.get();
 }
 
-type PanelListener = (request: PanelRequest, context: ThreadContext) => void;
+/** Answers `false` when it has nothing to show for the request; anything else counts as answered. */
+type PanelListener = (request: PanelRequest, context: ThreadContext) => boolean | void;
 const panelListeners = new Set<PanelListener>();
 
 /** The side panel: anything may ask it to show something for the thread on screen. */
 export const panel = {
-  /** Returns false when there is no thread on screen or no panel to answer. */
+  /** Returns false when there is no thread on screen, no panel to answer, or none that shows this. */
   open(request: PanelRequest): boolean {
     const context = active.get();
     if (context === null || panelListeners.size === 0) return false;
-    for (const listener of [...panelListeners]) listener(request, context);
-    return true;
+    let answered = false;
+    for (const listener of [...panelListeners]) {
+      if (listener(request, context) !== false) answered = true;
+    }
+    return answered;
   },
   /** Called by the side panel's tab system. Returns the undo. */
   onOpen(listener: PanelListener): () => void {

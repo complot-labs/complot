@@ -279,6 +279,14 @@ export class TerminalSession {
     this.#queueChanged();
   }
 
+  /**
+   * Forgets the kept lines above the line the cursor is on. It waits for the
+   * output already received, so what a window cleared is what is forgotten.
+   */
+  clear(): void {
+    this.#term.write('', () => this.#term.clear());
+  }
+
   setScrollback(lines: number): void {
     this.#scrollback = lines;
     this.#term.options.scrollback = lines;

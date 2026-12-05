@@ -19,6 +19,8 @@ export interface BrowserService {
   tabs(profile: ProfileId): readonly BrowserTab[];
   /** Every tab change and close. Returns the remover. */
   subscribe(listener: (event: BrowserTabEvent) => void): () => void;
+  /** Closes one tab; a tab that is gone already is not an error. */
+  close(tabId: string): Promise<void>;
   /** Closes every tab of an agent's profile; with `clear`, erases its logins and site data too. */
   closeProfile(profile: ProfileId, options: { readonly clear: boolean }): Promise<void>;
 }

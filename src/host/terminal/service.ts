@@ -310,6 +310,10 @@ export class TerminalService {
     return session.info;
   }
 
+  clear(id: string): void {
+    this.#get(id).clear();
+  }
+
   async kill(id: string): Promise<void> {
     await this.#get(id).kill();
   }

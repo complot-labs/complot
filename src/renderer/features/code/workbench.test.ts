@@ -62,6 +62,12 @@ describe('workbench seam', () => {
     expect(heard).toHaveBeenCalledWith({ kind: 'file', path: 'src/a.ts', line: 3 }, context);
     off();
     expect(panel.open({ kind: 'changes' })).toBe(false);
+    // A panel that has nothing for the request says so, and the one who asked falls back.
+    const offDeclining = panel.onOpen((request) => request.kind !== 'changes');
+    expect(panel.open({ kind: 'changes' })).toBe(false);
+    expect(panel.open({ kind: 'file', path: 'src/a.ts' })).toBe(true);
+    offDeclining();
+    expect(panel.open({ kind: 'changes' })).toBe(false);
     activeThread.set(null);
   });
 
