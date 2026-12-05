@@ -1,0 +1,476 @@
+import type {
+  GenerateRequest,
+  GenerateResult,
+  PersonRequest,
+  ProviderLimits,
+  SessionControl,
+  ToolCall,
+} from '../../../../shared/sessions';
+import type {
+  DriverContext,
+  DriverSession,
+  ProviderDriver,
+  ProviderProbe,
+  SessionOptions,
+  TurnInput,
+} from '../../driver';
+import { chunks, type Step, scriptFor } from './script';
+
+/**
+ * A scripted tool for tests and interface work: deterministic turns that use
+ * every item kind, without spending anyone's quota. Registered only when
+ * `COMPLOT_DEMO_DRIVER=1`, and never in a packaged build.
+ */
+
+export function enabled(): boolean {
+  return process.env.COMPLOT_DEMO_DRIVER === '1' && !isPackaged();
+}
+
+/** A packaged app runs from inside an asar archive. */
+function isPackaged(): boolean {
+  return /\.asar[\\/]/i.test(import.meta.url) || /\.asar[\\/]/i.test(process.argv[1] ?? '');
+}
+
+export interface DemoOptions {
+  /** Pause between stream deltas. 0 plays a turn as fast as possible. */
+  readonly delayMs?: number;
+}
+
+const MODELS = [
+  { id: 'demo-swift', label: 'Demo Swift', efforts: ['low', 'medium'] },
+  { id: 'demo-deep', label: 'Demo Deep', efforts: ['low', 'medium', 'high'] },
+] as const;
+
+const ACCESS = [
+  { id: 'ask', label: 'Ask first', risk: 'none' },
+  { id: 'edits', label: 'Accept edits', risk: 'elevated' },
+  { id: 'never-ask', label: 'Never ask', risk: 'unrestricted' },
+] as const;
+
+function demoControls(values: Readonly<Record<string, string>>): SessionControl[] {
+  const model = MODELS.find((m) => m.id === values.model) ?? MODELS[0];
+  const efforts: readonly string[] = model.efforts;
+  const effort =
+    values.effort !== undefined && efforts.includes(values.effort) ? values.effort : 'low';
+  const access = ACCESS.find((a) => a.id === values.access) ?? ACCESS[0];
+  return [
+    {
+      id: 'model',
+      role: 'model',
+      label: 'Model',
+      options: MODELS.map((m) => ({
+        id: m.id,
+        label: m.label,
+        hint: null,
+        risk: 'none',
+        group: null,
+        unavailable: null,
+      })),
+      value: model.id,
+      defaultValue: MODELS[0].id,
+      applies: 'now',
+    },
+    {
+      id: 'effort',
+      role: 'effort',
+      label: 'Effort',
+      options: efforts.map((level) => ({
+        id: level,
+        label: level,
+        hint: null,
+        risk: 'none',
+        group: null,
+        unavailable: null,
+      })),
+      value: effort,
+      defaultValue: 'low',
+      applies: 'nextTurn',
+    },
+    {
+      id: 'access',
+      role: 'access',
+      label: 'Mode',
+      options: ACCESS.map((a) => ({
+        id: a.id,
+        label: a.label,
+        hint: null,
+        risk: a.risk,
+        group: null,
+        unavailable: null,
+      })),
+      value: access.id,
+      defaultValue: 'ask',
+      applies: 'now',
+    },
+  ];
+}
+
+class Aborted extends Error {}
+
+class DemoSession implements DriverSession {
+  readonly #options: SessionOptions;
+  readonly #driver: DemoDriver;
+  readonly #sessionId: string;
+  readonly #controls: Record<string, string>;
+  #abort: AbortController | null = null;
+  #steered: string[] = [];
+  #closed = false;
+
+  constructor(driver: DemoDriver, options: SessionOptions, sessionId: string) {
+    this.#driver = driver;
+    this.#options = options;
+    this.#sessionId = sessionId;
+    this.#controls = { ...options.controls };
+  }
+
+  async send(input: TurnInput): Promise<void> {
+    if (this.#closed) throw new Error('The demo session is closed');
+    if (this.#abort !== null) throw new Error('A turn is already running');
+    const abort = new AbortController();
+    this.#abort = abort;
+    void this.#play(input, abort.signal);
+  }
+
+  async steer(input: TurnInput): Promise<void> {
+    if (this.#abort === null) throw new Error('No turn is running');
+    this.#steered.push(input.text);
+  }
+
+  async interrupt(): Promise<void> {
+    this.#abort?.abort();
+  }
+
+  async setControl(id: string, value: string): Promise<'applied' | 'nextTurn' | 'restartNeeded'> {
+    this.#controls[id] = value;
+    return id === 'effort' ? 'nextTurn' : 'applied';
+  }
+
+  async close(): Promise<void> {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#abort?.abort();
+    this.#driver.sessions.delete(this);
+    this.#emit({ type: 'closed', error: null });
+  }
+
+  #emit(event: Parameters<SessionOptions['onEvent']>[0]): void {
+    this.#options.onEvent(event);
+  }
+
+  async #wait(signal: AbortSignal, ms = this.#driver.delayMs): Promise<void> {
+    if (signal.aborted) throw new Aborted();
+    if (ms <= 0) {
+      await Promise.resolve();
+    } else {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    if (signal.aborted) throw new Aborted();
+  }
+
+  async #play(input: TurnInput, signal: AbortSignal): Promise<void> {
+    const model = MODELS.find((m) => m.id === this.#controls.model) ?? MODELS[0];
+    const memory = this.#driver.conversations.get(this.#sessionId) ?? 0;
+    this.#driver.conversations.set(this.#sessionId, memory + 1);
+    this.#emit({ type: 'turnStarted', model: model.label });
+    let block = 0;
+    try {
+      for (const step of scriptFor(input.text)) {
+        block++;
+        await this.#step(step, `${block}`, signal);
+        while (this.#steered.length > 0) {
+          const text = this.#steered.shift() ?? '';
+          block++;
+          await this.#step({ type: 'text', text: `Noted: ${text}` }, `${block}`, signal);
+        }
+      }
+      this.#emit({
+        type: 'context',
+        usedTokens: 1200 * (memory + 1),
+        windowTokens: 200_000,
+      });
+      this.#emit({ type: 'turnEnded', status: 'completed', model: model.label, error: null });
+    } catch (error) {
+      if (error instanceof Aborted || signal.aborted) {
+        this.#emit({ type: 'turnEnded', status: 'interrupted', model: model.label, error: null });
+      } else {
+        const message = error instanceof Error ? error.message : 'failed';
+        this.#emit({
+          type: 'notice',
+          level: 'error',
+          code: 'failed',
+          text: message,
+          resetsAt: null,
+        });
+        this.#emit({ type: 'turnEnded', status: 'failed', model: model.label, error: message });
+      }
+    } finally {
+      this.#abort = null;
+      this.#steered = [];
+    }
+  }
+
+  async #step(step: Step, block: string, signal: AbortSignal): Promise<void> {
+    switch (step.type) {
+      case 'reasoning':
+      case 'text': {
+        const id = `${step.type}-${block}`;
+        for (const delta of chunks(step.text)) {
+          await this.#wait(signal);
+          this.#emit({ type: step.type, id, delta });
+        }
+        if (step.type === 'text') this.#emit({ type: 'textDone', id, text: step.text });
+        else this.#emit({ type: 'reasoningDone', id, text: step.text });
+        return;
+      }
+      case 'tool': {
+        if (step.call.category === 'todo') return;
+        const startedAt = Date.now();
+        const running: ToolCall = { ...step.call, status: 'running', startedAt, endedAt: null };
+        this.#emit({ type: 'tool', id: step.id, tool: running });
+        await this.#wait(signal);
+        const detail =
+          step.call.detail?.type === 'command'
+            ? { ...step.call.detail, output: step.output ?? '', exitCode: 0 }
+            : step.call.detail;
+        this.#emit({
+          type: 'tool',
+          id: step.id,
+          tool: { ...running, detail, status: step.result, endedAt: Date.now() },
+        });
+        return;
+      }
+      case 'plan':
+        await this.#wait(signal);
+        this.#emit({ type: 'plan', steps: step.steps });
+        return;
+      case 'approval': {
+        const startedAt = Date.now();
+        const call: ToolCall = {
+          name: 'Bash',
+          category: 'command',
+          title: step.command,
+          status: 'running',
+          detail: {
+            type: 'command',
+            command: step.command,
+            cwd: this.#options.cwd,
+            output: '',
+            truncated: false,
+            exitCode: null,
+          },
+          startedAt,
+          endedAt: null,
+          parentItemId: null,
+        };
+        this.#emit({ type: 'tool', id: step.id, tool: call });
+        const request: PersonRequest = {
+          id: step.id,
+          type: 'approval',
+          title: `Run ${step.command}?`,
+          detail: call.detail,
+          questions: [],
+          choices: [
+            { id: 'allow', label: 'Allow', role: 'allow' },
+            { id: 'always', label: 'Always allow', role: 'allowAlways' },
+            { id: 'deny', label: 'Deny', role: 'deny' },
+          ],
+          state: 'pending',
+          answeredWith: null,
+        };
+        const answer = await this.#ask(request, signal);
+        const allowed = answer.choiceId === 'allow' || answer.choiceId === 'always';
+        this.#emit({
+          type: 'tool',
+          id: step.id,
+          tool: {
+            ...call,
+            status: allowed ? 'done' : 'denied',
+            detail:
+              call.detail?.type === 'command'
+                ? {
+                    ...call.detail,
+                    output: allowed ? 'nothing to commit\n' : '',
+                    exitCode: allowed ? 0 : null,
+                  }
+                : call.detail,
+            endedAt: Date.now(),
+          },
+        });
+        await this.#step(
+          { type: 'text', text: allowed ? 'The command ran.' : 'I will not run it.' },
+          `${block}-after`,
+          signal,
+        );
+        return;
+      }
+      case 'question': {
+        const answer = await this.#ask(
+          {
+            id: 'question',
+            type: 'question',
+            title: 'A question',
+            detail: null,
+            questions: [
+              {
+                id: 'color',
+                prompt: 'Which color should the button be?',
+                options: [
+                  { id: 'blue', label: 'Blue', hint: 'Matches the accent' },
+                  { id: 'gray', label: 'Gray', hint: null },
+                ],
+                multiple: false,
+                allowText: true,
+              },
+            ],
+            choices: [],
+            state: 'pending',
+            answeredWith: null,
+          },
+          signal,
+        );
+        const picked = answer.picks.color?.[0] ?? answer.text ?? 'nothing';
+        await this.#step({ type: 'text', text: `You picked ${picked}.` }, `${block}-after`, signal);
+        return;
+      }
+      case 'limit': {
+        await this.#wait(signal);
+        const limits = this.#driver.snapshot('warning');
+        this.#emit({ type: 'limits', limits });
+        this.#emit({
+          type: 'notice',
+          level: 'warn',
+          code: 'limitWarning',
+          text: 'You have used 85% of the 5-hour limit.',
+          resetsAt: limits.windows[0]?.resetsAt ?? null,
+        });
+        return;
+      }
+      case 'fail':
+        await this.#wait(signal);
+        throw new Error(step.error);
+      case 'pause':
+        await this.#wait(signal, step.ms);
+        return;
+      default:
+        return;
+    }
+  }
+
+  async #ask(request: PersonRequest, signal: AbortSignal) {
+    try {
+      return await this.#options.onRequest(request, signal);
+    } catch (error) {
+      if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+        throw new Aborted();
+      }
+      throw error;
+    }
+  }
+}
+
+export class DemoDriver implements ProviderDriver {
+  readonly id = 'demo';
+  readonly name = 'Demo';
+  readonly delayMs: number;
+  /** Turn count per conversation id: what "resume" brings back. */
+  readonly conversations = new Map<string, number>();
+  readonly sessions = new Set<DemoSession>();
+
+  constructor(_context: DriverContext, options: DemoOptions = {}) {
+    this.delayMs = options.delayMs ?? 20;
+  }
+
+  async probe(): Promise<ProviderProbe> {
+    return {
+      state: 'ready',
+      reason: null,
+      version: '1.0.0',
+      path: null,
+      account: { label: 'demo@example.com', plan: 'Demo' },
+      capabilities: [
+        'approvals',
+        'questions',
+        'interrupt',
+        'steer',
+        'images',
+        'resume',
+        'fork',
+        'limits',
+        'tools',
+        'instructions',
+      ],
+      missing: {},
+    };
+  }
+
+  async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    return demoControls(values);
+  }
+
+  async open(options: SessionOptions): Promise<DriverSession> {
+    let sessionId = options.resume ?? crypto.randomUUID();
+    if (options.forkSession === true && options.resume !== null) {
+      sessionId = crypto.randomUUID();
+      this.conversations.set(sessionId, this.conversations.get(options.resume) ?? 0);
+    }
+    const session = new DemoSession(this, options, sessionId);
+    this.sessions.add(session);
+    options.onEvent({ type: 'session', providerSessionId: sessionId });
+    return session;
+  }
+
+  async limits(): Promise<ProviderLimits | null> {
+    return this.snapshot('ok');
+  }
+
+  snapshot(state: ProviderLimits['state']): ProviderLimits {
+    const hour = 3_600_000;
+    const base = Math.floor(Date.now() / hour) * hour;
+    return {
+      providerId: this.id,
+      account: null,
+      state,
+      windows: [
+        {
+          id: 'five_hour',
+          label: '5-hour',
+          usedPercent: state === 'ok' ? 12 : 85,
+          resetsAt: base + 5 * hour,
+        },
+        { id: 'weekly', label: 'Weekly', usedPercent: 40, resetsAt: base + 72 * hour },
+      ],
+      updatedAt: Date.now(),
+      unavailable: null,
+    };
+  }
+
+  async generate(request: GenerateRequest): Promise<GenerateResult> {
+    const words = request.input.split(/\s+/).filter(Boolean).slice(0, 5).join(' ');
+    switch (request.purpose) {
+      case 'threadTitle':
+        return { title: `Demo: ${words}`, body: '' };
+      case 'branchName':
+        return { title: `demo-${words}`, body: '' };
+      default:
+        return { title: `Demo change: ${words}`, body: 'Written by the demo tool.' };
+    }
+  }
+
+  async dispose(): Promise<void> {
+    await Promise.all([...this.sessions].map((session) => session.close()));
+  }
+}
+
+export function createDemoDriver(context: DriverContext, options?: DemoOptions): DemoDriver {
+  return new DemoDriver(context, options);
+}
+
+export default function demoDriver(context: DriverContext): ProviderDriver {
+  return new DemoDriver(context);
+}

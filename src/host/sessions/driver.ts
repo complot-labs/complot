@@ -18,8 +18,11 @@
  *    version lacks is reported as a missing capability with its reason.
  *  - Never read or write the tool's credential stores. Never log message text,
  *    tokens or environment values.
+ *  - A sub-agent's tool call sets `parentItemId` to the driver's own `id` of
+ *    the call that started the sub-agent; the engine turns it into the item id.
  */
 
+import type { Language } from '../../shared/i18n';
 import type {
   Attachment,
   Capability,
@@ -43,8 +46,10 @@ export interface DriverContext {
     warn(message: string, fields?: Record<string, unknown>): void;
     error(message: string, fields?: Record<string, unknown>): void;
   };
-  /** A path the person set for this tool's executable, if any. */
+  /** A path the person set for this tool's executable, if any. Always current. */
   readonly executableOverride: string | null;
+  /** The interface language, for the few words a driver writes itself (reasons). */
+  readonly language?: () => Language;
 }
 
 export interface ProviderProbe {
@@ -72,6 +77,11 @@ export interface SessionOptions {
   readonly controls: Readonly<Record<string, string>>;
   /** Resume this conversation of the tool instead of starting a new one. */
   readonly resume: string | null;
+  /**
+   * With `resume`: continue in a new conversation that branches from it. The
+   * new id arrives as a `session` event. Only asked of drivers with `fork`.
+   */
+  readonly forkSession?: boolean;
   /** Extra instructions appended to the tool's own, when the tool supports it. */
   readonly instructions: string | null;
   readonly toolServers: readonly ToolServerRef[];

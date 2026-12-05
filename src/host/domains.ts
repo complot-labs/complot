@@ -12,4 +12,5 @@ export const hostDomains: {
 } = {
   system: () => import('./system'),
   settings: () => import('./settings'),
+  sessions: () => import('./sessions'),
 };

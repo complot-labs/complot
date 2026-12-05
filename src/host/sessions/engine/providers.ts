@@ -1,0 +1,225 @@
+import type { Logger } from '../../../node/log';
+import type {
+  Capability,
+  ProviderId,
+  ProviderStatus,
+  SessionControl,
+} from '../../../shared/sessions';
+import type { DriverContext, DriverFactory, ProviderDriver } from '../driver';
+import type { SessionStrings } from '../strings';
+
+/** What a driver folder's `index.ts` exports. */
+export interface DriverModule {
+  readonly default: DriverFactory;
+  /** Present when the driver only exists in some builds (the demo driver). */
+  readonly enabled?: () => boolean;
+}
+
+export type DriverLoader = () => Promise<DriverModule>;
+
+export interface ProviderRegistryOptions {
+  readonly loaders: Readonly<Record<string, DriverLoader>>;
+  readonly context: (id: ProviderId) => DriverContext;
+  readonly log: Logger;
+  readonly strings: () => SessionStrings;
+  readonly onChange: (statuses: readonly ProviderStatus[]) => void;
+  readonly probeTimeoutMs?: number;
+  readonly now?: () => number;
+}
+
+interface Entry {
+  readonly id: ProviderId;
+  readonly driver: ProviderDriver | null;
+  status: ProviderStatus;
+}
+
+const PROBE_TIMEOUT_MS = 20_000;
+/** Focus refreshes at most this often. */
+export const FOCUS_REFRESH_MS = 60_000;
+
+class TimeoutError extends Error {}
+
+/** Resolves with `work`, or rejects when it takes longer than `ms`. */
+export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new TimeoutError(`timed out after ${ms} ms`)), ms);
+    timer.unref?.();
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+export function isTimeout(error: unknown): boolean {
+  return error instanceof TimeoutError;
+}
+
+export function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return typeof error === 'string' ? error : 'unknown error';
+}
+
+/**
+ * The registered drivers and what their tools can do right now. Probes run in
+ * parallel with a timeout; a driver that throws never takes the others down.
+ */
+export class ProviderRegistry {
+  readonly #options: ProviderRegistryOptions;
+  readonly #entries = new Map<ProviderId, Entry>();
+  readonly #now: () => number;
+  #probing: Promise<readonly ProviderStatus[]> | null = null;
+  #firstProbe: Promise<readonly ProviderStatus[]> | null = null;
+  #probedAt = 0;
+
+  constructor(options: ProviderRegistryOptions) {
+    this.#options = options;
+    this.#now = options.now ?? Date.now;
+  }
+
+  /** Imports and builds every enabled driver. Failures become an `error` status. */
+  async load(): Promise<void> {
+    const ids = Object.keys(this.#options.loaders);
+    const loaded = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const loader = this.#options.loaders[id];
+          if (loader === undefined) return null;
+          const module = await loader();
+          if (module.enabled !== undefined && !module.enabled()) return null;
+          const driver = module.default(this.#options.context(id));
+          return { id, driver, status: placeholder(id, driver.name) } satisfies Entry;
+        } catch (error) {
+          this.#options.log.error('driver failed to load', { provider: id, error });
+          const status: ProviderStatus = {
+            ...placeholder(id, id),
+            state: 'error',
+            reason: this.#options.strings().driverFailed(errorText(error)),
+          };
+          return { id, driver: null, status } satisfies Entry;
+        }
+      }),
+    );
+    for (const entry of loaded) if (entry !== null) this.#entries.set(entry.id, entry);
+  }
+
+  /** Probes now (joins a probe already running). */
+  probe(): Promise<readonly ProviderStatus[]> {
+    if (this.#probing !== null) return this.#probing;
+    const started = this.#now();
+    this.#probing = Promise.all([...this.#entries.values()].map((entry) => this.#probeOne(entry)))
+      .then(() => {
+        this.#probedAt = this.#now();
+        const statuses = this.statuses();
+        this.#options.log.info('providers probed', {
+          ms: this.#now() - started,
+          states: Object.fromEntries(statuses.map((s) => [s.id, s.state])),
+        });
+        this.#options.onChange(statuses);
+        return statuses;
+      })
+      .finally(() => {
+        this.#probing = null;
+      });
+    this.#firstProbe ??= this.#probing;
+    return this.#probing;
+  }
+
+  /** Statuses once the first probe has finished. */
+  async ready(): Promise<readonly ProviderStatus[]> {
+    if (this.#firstProbe === null) return this.probe();
+    await this.#firstProbe;
+    return this.statuses();
+  }
+
+  /** Probes again when the last probe is older than `maxAgeMs`. */
+  refreshIfOlder(maxAgeMs: number): void {
+    if (this.#probing !== null || this.#now() - this.#probedAt < maxAgeMs) return;
+    void this.probe();
+  }
+
+  statuses(): readonly ProviderStatus[] {
+    return [...this.#entries.values()].map((entry) => entry.status);
+  }
+
+  status(id: ProviderId): ProviderStatus | undefined {
+    return this.#entries.get(id)?.status;
+  }
+
+  driver(id: ProviderId): ProviderDriver | undefined {
+    return this.#entries.get(id)?.driver ?? undefined;
+  }
+
+  has(id: ProviderId): boolean {
+    return this.#entries.has(id);
+  }
+
+  can(id: ProviderId, capability: Capability): boolean {
+    return this.#entries.get(id)?.status.capabilities.includes(capability) ?? false;
+  }
+
+  ids(): ProviderId[] {
+    return [...this.#entries.keys()];
+  }
+
+  async controls(
+    id: ProviderId,
+    values: Readonly<Record<string, string>>,
+  ): Promise<readonly SessionControl[]> {
+    const driver = this.driver(id);
+    if (driver === undefined) return [];
+    return driver.controls(values);
+  }
+
+  async dispose(): Promise<void> {
+    await Promise.all(
+      [...this.#entries.values()].map(async (entry) => {
+        try {
+          await entry.driver?.dispose();
+        } catch (error) {
+          this.#options.log.warn('driver dispose failed', { provider: entry.id, error });
+        }
+      }),
+    );
+  }
+
+  async #probeOne(entry: Entry): Promise<void> {
+    const driver = entry.driver;
+    if (driver === null) return;
+    const strings = this.#options.strings();
+    try {
+      const probe = await withTimeout(
+        driver.probe(),
+        this.#options.probeTimeoutMs ?? PROBE_TIMEOUT_MS,
+      );
+      entry.status = { id: entry.id, name: driver.name, ...probe };
+    } catch (error) {
+      this.#options.log.warn('probe failed', { provider: entry.id, error });
+      entry.status = {
+        ...placeholder(entry.id, driver.name),
+        state: 'error',
+        reason: isTimeout(error) ? strings.probeTimedOut : strings.probeFailed(errorText(error)),
+      };
+    }
+  }
+}
+
+function placeholder(id: ProviderId, name: string): ProviderStatus {
+  return {
+    id,
+    name,
+    state: 'error',
+    reason: null,
+    version: null,
+    path: null,
+    account: null,
+    capabilities: [],
+    missing: {},
+  };
+}

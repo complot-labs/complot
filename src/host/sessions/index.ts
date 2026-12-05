@@ -1,0 +1,243 @@
+import { join } from 'node:path';
+import type { SessionsDomain } from '../../shared/sessions';
+import { defineDomain, type HostContext } from '../kernel/domain';
+import type { DriverContext } from './driver';
+import { driverLoaders } from './drivers';
+import { SessionEngine } from './engine/engine';
+import { LimitsBook } from './engine/limits';
+import { type DriverLoader, ProviderRegistry } from './engine/providers';
+import type { SessionsEvent, SessionsService } from './engine/service';
+import { SessionStore } from './engine/store';
+import * as v from './engine/validate';
+import { Writer } from './engine/writer';
+import { sessionsMigrations } from './migrations';
+import { sessionStrings } from './strings';
+
+/** Test hook: replaces the driver registry (kernel tests). Never set in the app. */
+let loadersOverride: Readonly<Record<string, DriverLoader>> | null = null;
+export function setDriverLoadersForTests(loaders: Readonly<Record<string, DriverLoader>> | null) {
+  loadersOverride = loaders;
+}
+
+export default defineDomain('sessions', {
+  migrations: sessionsMigrations,
+  async setup(ctx) {
+    const engine = await createEngine(ctx);
+    ctx.provide('sessions', serviceOf(engine));
+    ctx.onShutdown(() => engine.stop());
+    return handlers(engine);
+  },
+});
+
+async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine> {
+  const store = new SessionStore(ctx.db);
+  const language = () => ctx.settings.get('general.language');
+  const strings = () => sessionStrings[language()];
+  const root = join(ctx.dataDir, 'sessions');
+  let engine: SessionEngine | null = null;
+
+  const providers = new ProviderRegistry({
+    loaders: loadersOverride ?? driverLoaders,
+    context: (id): DriverContext => ({
+      cacheDir: join(root, 'cache', id),
+      log: ctx.log.child(`driver.${id}`),
+      get executableOverride() {
+        return ctx.settings.get('sessions.executablePaths')[id] ?? null;
+      },
+      language,
+    }),
+    log: ctx.log,
+    strings,
+    onChange: (statuses) => engine?.notify({ type: 'providersChanged', providers: statuses }),
+  });
+  await providers.load();
+
+  const limits = new LimitsBook({
+    store,
+    providers,
+    strings,
+    log: ctx.log,
+    onChange: (snapshot) => engine?.notify({ type: 'limitsChanged', limits: snapshot }),
+  });
+  const writer = new Writer({
+    providers,
+    choice: () => ctx.settings.get('sessions.writerProvider'),
+    strings,
+    log: ctx.log.child('writer'),
+  });
+
+  engine = new SessionEngine({
+    store,
+    providers,
+    limits,
+    writer,
+    setting: (key) => ctx.settings.get(key),
+    busy: ctx.busy,
+    log: ctx.log,
+    outputsDir: join(root, 'outputs'),
+    strings,
+    publish: (event) => publish(ctx, event),
+  });
+  engine.recover();
+
+  // The first probe runs in the background: startup never waits on a tool.
+  void providers.probe().then(() => limits.refresh());
+  const off = ctx.settings.subscribe((change) => {
+    if (change.key === 'sessions.executablePaths') void providers.probe();
+  });
+  ctx.onShutdown(off);
+  return engine;
+}
+
+function publish(ctx: HostContext<'sessions'>, event: SessionsEvent): void {
+  switch (event.type) {
+    case 'threadChanged':
+      ctx.emit('threadChanged', event.thread);
+      return;
+    case 'threadRemoved':
+      ctx.emit('threadRemoved', { id: event.threadId });
+      return;
+    case 'itemsChanged':
+      ctx.emit('itemsChanged', { threadId: event.threadId, ops: event.ops });
+      return;
+    case 'providersChanged':
+      ctx.emit('providersChanged', event.providers);
+      return;
+    case 'limitsChanged':
+      ctx.emit('limitsChanged', event.limits);
+      return;
+    default:
+      return;
+  }
+}
+
+/** The in-process API other domains get from `ctx.service('sessions')`. */
+function serviceOf(engine: SessionEngine): SessionsService {
+  return {
+    providers: () => engine.providers(),
+    refreshProviders: () => engine.refreshProviders(),
+    controls: (params) => engine.controls(params),
+    threads: (params) => engine.threads(params),
+    thread: (params) => engine.thread(params),
+    createThread: (params) => engine.createThread(params),
+    updateThread: (params) => engine.updateThread(params),
+    removeThread: (params) => engine.removeThread(params),
+    forkThread: (params) => engine.forkThread(params),
+    items: (params) => engine.items(params),
+    send: (params) => engine.send(params),
+    sendAndWait: (params) => engine.sendAndWait(params),
+    sendQueued: (params) => engine.sendQueued(params),
+    interrupt: (params) => engine.interrupt(params),
+    answer: (params) => engine.answer(params),
+    editQueued: (params) => engine.editQueued(params),
+    limits: () => engine.limits(),
+    generate: (request) => engine.generate(request),
+    addContributor: (contributor) => engine.addContributor(contributor),
+    subscribe: (listener, filter) => engine.subscribe(listener, filter),
+    isReady: (providerId) => engine.isReady(providerId),
+  };
+}
+
+type Handlers = {
+  readonly [M in keyof SessionsDomain['methods']]: (
+    params: unknown,
+  ) => SessionsDomain['methods'][M]['result'] | Promise<SessionsDomain['methods'][M]['result']>;
+};
+
+/** RPC handlers: every parameter is checked before it reaches the engine. */
+function handlers(engine: SessionEngine): Handlers {
+  return {
+    providers: () => engine.providers(),
+    refreshProviders: () => engine.refreshProviders(),
+    controls: (raw) => {
+      const p = v.record(raw);
+      return engine.controls({
+        providerId: v.id(p.providerId, 'providerId'),
+        values: v.stringMap(p.values, 'values'),
+      });
+    },
+    threads: (raw) => {
+      const p = v.record(raw);
+      return engine.threads({
+        scope: v.optScope(p.scope),
+        archived: v.bool(p.archived, 'archived'),
+      });
+    },
+    thread: (raw) => engine.thread({ id: v.id(v.record(raw).id, 'id') }),
+    createThread: (raw) => {
+      const p = v.record(raw);
+      return engine.createThread({
+        scope: v.scope(p.scope),
+        cwd: v.path(p.cwd, 'cwd'),
+        providerId: v.id(p.providerId, 'providerId'),
+        controls: v.stringMap(p.controls, 'controls'),
+        title: v.optStr(p.title, 'title', 500),
+        instructions: v.optStr(p.instructions, 'instructions', v.MAX_TEXT),
+      });
+    },
+    updateThread: (raw) => {
+      const p = v.record(raw);
+      return engine.updateThread({
+        id: v.id(p.id, 'id'),
+        title: v.optStr(p.title, 'title', 500),
+        controls: v.optStringMap(p.controls, 'controls'),
+        cwd: p.cwd === null || p.cwd === undefined ? null : v.path(p.cwd, 'cwd'),
+        archived: v.optBool(p.archived, 'archived'),
+        unread: v.optBool(p.unread, 'unread'),
+      });
+    },
+    removeThread: (raw) => engine.removeThread({ id: v.id(v.record(raw).id, 'id') }),
+    forkThread: (raw) => engine.forkThread({ id: v.id(v.record(raw).id, 'id') }),
+    items: (raw) => {
+      const p = v.record(raw);
+      return engine.items({
+        threadId: v.id(p.threadId, 'threadId'),
+        beforeSeq: v.optInt(p.beforeSeq, 'beforeSeq', 1, Number.MAX_SAFE_INTEGER),
+        limit: v.int(p.limit, 'limit', 1, 500),
+      });
+    },
+    send: (raw) => {
+      const p = v.record(raw);
+      return engine.send({
+        threadId: v.id(p.threadId, 'threadId'),
+        text: v.str(p.text, 'text', v.MAX_TEXT),
+        attachments: v.attachments(p.attachments ?? []),
+        whenBusy: v.oneOf(p.whenBusy ?? 'auto', 'whenBusy', ['auto', 'queue', 'steer'] as const),
+      });
+    },
+    interrupt: (raw) => engine.interrupt({ threadId: v.id(v.record(raw).threadId, 'threadId') }),
+    answer: (raw) => {
+      const p = v.record(raw);
+      engine.answer({
+        threadId: v.id(p.threadId, 'threadId'),
+        requestId: v.id(p.requestId, 'requestId'),
+        answer: v.answer(p.answer),
+      });
+    },
+    editQueued: (raw) => {
+      const p = v.record(raw);
+      engine.editQueued({
+        threadId: v.id(p.threadId, 'threadId'),
+        queuedId: v.id(p.queuedId, 'queuedId'),
+        text: p.text === null || p.text === undefined ? null : v.str(p.text, 'text', v.MAX_TEXT),
+      });
+    },
+    limits: () => engine.limits(),
+    generate: (raw) => engine.generate(v.generateRequest(raw)),
+    windowFocused: () => engine.windowFocused(),
+    sendQueued: (raw) => {
+      const p = v.record(raw);
+      return engine.sendQueued({
+        threadId: v.id(p.threadId, 'threadId'),
+        queuedId: v.id(p.queuedId, 'queuedId'),
+      });
+    },
+    toolOutput: (raw) => {
+      const p = v.record(raw);
+      return engine.toolOutput({
+        threadId: v.id(p.threadId, 'threadId'),
+        itemId: v.id(p.itemId, 'itemId'),
+      });
+    },
+  };
+}

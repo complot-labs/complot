@@ -6,6 +6,7 @@
  */
 export interface HostServices {
   settings: import('./settings/store').SettingsStore;
+  sessions: import('./sessions/engine/service').SessionsService;
 }
 
 export type ServiceName = keyof HostServices;

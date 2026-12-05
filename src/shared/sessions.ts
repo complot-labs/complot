@@ -11,6 +11,8 @@
  * never `undefined`. Times are epoch milliseconds.
  */
 
+import { choice, flag, integer, type SettingSpec, text } from './setting';
+
 /** `claude`, `codex`, `grok`, `opencode`, `antigravity`, or another registered driver. */
 export type ProviderId = string;
 
@@ -410,6 +412,25 @@ export interface SessionsDomain {
 
     limits: { params: void; result: readonly ProviderLimits[] };
     generate: { params: GenerateRequest; result: GenerateResult };
+
+    /**
+     * The window regained focus: probes and limits refresh when their last
+     * reading is older than a minute. Cheap to call on every focus.
+     */
+    windowFocused: { params: void; result: void };
+    /** Runs a queued message now: starts it when idle, steers it when the tool can, else moves it first. */
+    sendQueued: {
+      params: { readonly threadId: string; readonly queuedId: string };
+      result: { readonly turnId: string | null; readonly queuedId: string | null };
+    };
+    /**
+     * The full output of a tool call whose stored output was bounded
+     * (`truncated: true`). `null` when the item has no saved output.
+     */
+    toolOutput: {
+      params: { readonly threadId: string; readonly itemId: string };
+      result: { readonly text: string } | null;
+    };
   };
   events: {
     providersChanged: readonly ProviderStatus[];
@@ -419,3 +440,35 @@ export interface SessionsDomain {
     limitsChanged: readonly ProviderLimits[];
   };
 }
+
+// ----------------------------------------------------------------- settings
+
+/** Executable path per provider id. Empty means "find it". */
+const executablePaths: SettingSpec<Readonly<Record<string, string>>> = {
+  default: {},
+  parse: (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+    const entries = Object.entries(value);
+    if (entries.length > 32) return undefined;
+    const out: Record<string, string> = {};
+    for (const [id, path] of entries) {
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) return undefined;
+      if (typeof path !== 'string' || path.length > 1024) return undefined;
+      if (path !== '') out[id] = path;
+    }
+    return out;
+  },
+};
+
+export const WHEN_BUSY = ['queue', 'steer'] as const;
+
+export const sessionsSettings = {
+  /** What `send` does with `whenBusy: 'auto'` while a turn runs. */
+  whenBusy: choice(WHEN_BUSY, 'queue'),
+  /** Minutes an idle session stays open before its process is closed; 0 keeps it open. */
+  idleCloseMinutes: integer(10, { min: 0, max: 1440 }),
+  /** Provider used for titles, branch names and messages. Empty: the first ready one that can. */
+  writerProvider: text('', 64),
+  executablePaths,
+  showReasoning: flag(true),
+};
