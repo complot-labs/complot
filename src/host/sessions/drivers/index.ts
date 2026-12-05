@@ -8,9 +8,9 @@ import type { DriverLoader } from '../engine/providers';
  *
  * The demo driver is first so that, when it is switched on for tests and
  * interface work, it is also the one that writes titles: nobody's quota is
- * spent by accident. It is never present in a packaged build.
+ * spent by accident. The release build (`--mode package`) compiles it out.
  */
 export const driverLoaders: Readonly<Record<string, DriverLoader>> = {
-  demo: () => import('./demo'),
+  ...(import.meta.env.MODE === 'package' ? {} : { demo: () => import('./demo') }),
   claude: () => import('./claude'),
 };
