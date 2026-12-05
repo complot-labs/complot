@@ -3,7 +3,10 @@ import type { AgentColor } from '../../../shared/agents';
 import type { Project } from '../../../shared/projects';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
+import { Button } from '../../ui/Button';
 import { Face } from '../motif/face/Face';
+import { chiefPreset } from './chief/preset';
+import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { BLANK_PRESET, type CreatePreset, openCreate } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
@@ -98,9 +101,15 @@ function startsFrom(facts: Facts, s: AgentsStrings): readonly Start[] {
   return starts;
 }
 
-/** Before the first agent: one sentence about what an agent is, and three real places to start. */
+/**
+ * Before the first agent: the chief of staff greets, one sentence says what it
+ * is for and one button makes it; under it, three real places to start with a
+ * specialist instead.
+ */
 export function FirstRun() {
   const s = useStrings(agentsStrings);
+  const c = useStrings(chiefStrings);
+  const lead = useMemo(() => chiefPreset(c), [c]);
   const [facts, setFacts] = useState<Facts | null>(null);
 
   useEffect(() => {
@@ -124,8 +133,22 @@ export function FirstRun() {
   return (
     <div className="ag-first">
       <div className="ag-first-inner">
-        <h1 className="ag-first-title">{s.firstTitle}</h1>
-        <p className="ag-first-line">{s.firstLine}</p>
+        <div className="ch-meet" data-meet="">
+          {lead.face !== null && (
+            <Face seed={lead.face.seed} color={agentColor(lead.face.color)} size={96} />
+          )}
+          <h1 className="ag-first-title">{c.meetTitle}</h1>
+          <p className="ag-first-line">{c.meetLine}</p>
+          <Button
+            variant="primary"
+            size={36}
+            data-action="create-chief"
+            onClick={() => openCreate(lead)}
+          >
+            {c.meetCreate}
+          </Button>
+        </div>
+        <p className="ch-meet-or">{c.meetOr}</p>
         <ul className="ag-starts" data-ready={facts === null ? undefined : ''}>
           {starts.map((start) => (
             <li key={start.id}>

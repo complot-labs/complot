@@ -7,6 +7,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { Tab, TabList, TabPanel, Tabs } from '../../ui/Tabs';
 import { SidePanelFrame, shell } from '../shell';
 import './agents.css';
+import './chief/chief.css';
 import { AgentFace } from './AgentFace';
 import { activityWords } from './activity';
 import { CreateAgentDialog } from './CreateAgent';
@@ -17,21 +18,26 @@ import { AgentDialogs } from './dialogs';
 import { FirstRun } from './FirstRun';
 import { ComputerTab, ComputerTools } from './panel/ComputerTab';
 import { DetailsTab } from './panel/DetailsTab';
+import { RoomDialog } from './rooms/RoomDialog';
+import { MemberStack, membersOf } from './rooms/RoomRows';
+import { RoomView } from './rooms/RoomView';
 import { useAgentOpener } from './services';
 import {
   type AgentsState,
   agentOf,
   reloadAgents,
   selectAgent,
+  selectRoom,
   showPanelTab,
   useAgents,
   wireAgents,
 } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
+import { chiefOf, shownRoom, useTeam, wireTeam } from './team';
 
-/** The agent on screen: the selected one, else the first of the roster. */
+/** The agent on screen: the selected one, else the chief of staff, else the first of the roster. */
 function shownAgent(state: AgentsState): Agent | null {
-  return agentOf(state, state.selectedId) ?? state.agents[0] ?? null;
+  return agentOf(state, state.selectedId) ?? chiefOf(state) ?? state.agents[0] ?? null;
 }
 
 /** An agent's state in a word or two; nothing while it rests. */
@@ -60,8 +66,23 @@ function stateWords(status: AgentStatus | undefined, s: AgentsStrings): string |
 function AgentsBreadcrumb() {
   const s = useStrings(agentsStrings);
   const state = useAgents();
+  const team = useTeam();
   const agent = shownAgent(state);
   const holding = useHolding(agent?.id ?? '');
+  const room = shownRoom(state, team);
+  if (room !== null) {
+    const members = membersOf(room, state.agents);
+    return (
+      <Breadcrumb
+        items={[
+          <span key="room" className="ag-crumb">
+            <MemberStack members={members} state={state} size={16} />
+            <span>{room.name}</span>
+          </span>,
+        ]}
+      />
+    );
+  }
   if (agent === null) return null;
   const status = state.statuses[agent.id];
   const words = holding ? s.youAreInControl : stateWords(status, s);
@@ -116,10 +137,18 @@ function Room({ agent }: { readonly agent: Agent }) {
 export function AgentsMain() {
   const s = useStrings(agentsStrings);
   const state = useAgents();
+  const team = useTeam();
   useEffect(wireAgents, []);
+  useEffect(wireTeam, []);
   useAgentOpener();
   const agent = shownAgent(state);
   const selectedId = state.selectedId;
+  const room = shownRoom(state, team);
+  // A room that was deleted while it was remembered gives the screen back to the agent.
+  const lostRoom = team.roomsRead && state.roomId !== null && room === null;
+  useEffect(() => {
+    if (lostRoom) selectRoom(null);
+  }, [lostRoom]);
 
   // The roster marks what the room shows.
   useEffect(() => {
@@ -141,8 +170,12 @@ export function AgentsMain() {
         />
       )}
       {state.phase === 'ready' && agent === null && <FirstRun />}
-      {state.phase === 'ready' && agent !== null && <Room agent={agent} />}
+      {state.phase === 'ready' && agent !== null && room === null && <Room agent={agent} />}
+      {state.phase === 'ready' && agent !== null && room !== null && (
+        <RoomView key={room.id} room={room} />
+      )}
       <CreateAgentDialog />
+      <RoomDialog />
       <AgentDialogs />
     </>
   );

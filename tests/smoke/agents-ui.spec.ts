@@ -153,7 +153,9 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await expect(page.locator('.ag-computer[data-held]')).toHaveCount(0);
       await idle(page);
       await page.locator('.ag-acts .ui-collapse-trigger').click();
-      await expect(page.locator('.ag-act').first()).toContainText('ask_person');
+      // The list says what was done, never the tool's identifier.
+      await expect(page.locator('.ag-act').first()).toContainText('Asked you to take over');
+      await expect(page.locator('.ag-acts-list')).not.toContainText('ask_person');
     });
 
     await test.step('a paused agent says so, with Resume, and takes messages again after', async () => {

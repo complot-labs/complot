@@ -27,6 +27,8 @@ export interface CreatePreset {
   readonly browserMode: PolicyMode | null;
   /** The face shown where the preset was offered; `null` draws a new one. */
   readonly face: { readonly seed: string; readonly color: AgentColor } | null;
+  /** The dialog makes the chief of staff, from the app's own template. */
+  readonly chief?: boolean;
 }
 
 export const BLANK_PRESET: CreatePreset = {
@@ -62,6 +64,8 @@ export interface AgentsState {
   /** Questions that outlived the call that asked them, by id. */
   readonly questions: Readonly<Record<string, AgentQuestion>>;
   readonly selectedId: string | null;
+  /** The room on screen in place of an agent's conversation; `null`: the selected agent's. */
+  readonly roomId: string | null;
   /** The conversation shown for an agent, when it is not the main one. */
   readonly chosenThread: Readonly<Record<string, string>>;
   /** The create dialog, open with this to start from. */
@@ -78,12 +82,18 @@ const STORAGE_KEY = 'complot.agents.view';
 
 interface Remembered {
   readonly selectedId: string | null;
+  readonly roomId: string | null;
   readonly chosenThread: Readonly<Record<string, string>>;
   readonly panelTab: PanelTab;
 }
 
 function remembered(): Remembered {
-  const nothing: Remembered = { selectedId: null, chosenThread: {}, panelTab: 'computer' };
+  const nothing: Remembered = {
+    selectedId: null,
+    roomId: null,
+    chosenThread: {},
+    panelTab: 'computer',
+  };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw === null) return nothing;
@@ -97,6 +107,7 @@ function remembered(): Remembered {
     }
     return {
       selectedId: typeof value.selectedId === 'string' ? value.selectedId : null,
+      roomId: typeof value.roomId === 'string' ? value.roomId : null,
       chosenThread: chosen,
       panelTab: value.panelTab === 'details' ? 'details' : 'computer',
     };
@@ -116,6 +127,7 @@ export const agentsStore = createStore<AgentsState>({
   providers: [],
   questions: {},
   selectedId: start.selectedId,
+  roomId: start.roomId,
   chosenThread: start.chosenThread,
   creating: null,
   panelTab: start.panelTab,
@@ -124,15 +136,22 @@ export const agentsStore = createStore<AgentsState>({
 
 function patch(change: Partial<AgentsState>): void {
   agentsStore.set((previous) => ({ ...previous, ...change }));
-  if ('selectedId' in change || 'chosenThread' in change || 'panelTab' in change) remember();
+  if (
+    'selectedId' in change ||
+    'roomId' in change ||
+    'chosenThread' in change ||
+    'panelTab' in change
+  ) {
+    remember();
+  }
 }
 
 function remember(): void {
-  const { selectedId, chosenThread, panelTab } = agentsStore.get();
+  const { selectedId, roomId, chosenThread, panelTab } = agentsStore.get();
   try {
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ selectedId, chosenThread, panelTab } satisfies Remembered),
+      JSON.stringify({ selectedId, roomId, chosenThread, panelTab } satisfies Remembered),
     );
   } catch {
     // Without storage the selection lasts as long as the window.
@@ -303,7 +322,13 @@ export function wireAgents(): void {
 // ---------------------------------------------------------------- selection
 
 export function selectAgent(id: string): void {
-  if (agentsStore.get().selectedId !== id) patch({ selectedId: id });
+  const { selectedId, roomId } = agentsStore.get();
+  if (selectedId !== id || roomId !== null) patch({ selectedId: id, roomId: null });
+}
+
+/** Shows a room in place of an agent's conversation; `null` goes back to the selected agent. */
+export function selectRoom(id: string | null): void {
+  if (agentsStore.get().roomId !== id) patch({ roomId: id });
 }
 
 /** Shows a conversation of an agent; `null` goes back to its main one. */
