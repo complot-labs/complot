@@ -13,6 +13,11 @@ import { makeDockProject } from '../../scripts/lib/dock-project.ts';
  */
 
 const tab = (page: Page, kind: string) => page.locator(`.dock-tab[data-kind="${kind}"]`);
+/** The tabs of the panel's own kinds. Other features add theirs: a thread's changes, its pull request. */
+const own = (page: Page) =>
+  page.locator(
+    '.dock-tab:is([data-kind="files"], [data-kind="file"], [data-kind="terminal"], [data-kind="browser"])',
+  );
 const front = (page: Page) => page.locator('.dock-tab[aria-selected="true"]');
 const body = (page: Page) => page.locator('#dock-body');
 const dialog = (page: Page) => page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
@@ -69,7 +74,9 @@ test('the side panel keeps its tabs per thread and shows files, a large file, ed
 
     await test.step('a thread starts with its three tabs and nothing running', async () => {
       const p = page as Page;
-      await expect(p.locator('.dock-tab')).toHaveCount(3);
+      await expect(own(p)).toHaveCount(3);
+      // Another feature's tab can come before these and be the one in front: the files are asked for.
+      await tab(p, 'files').click();
       await expect(front(p)).toHaveAttribute('data-kind', 'files');
       await expect(body(p).getByRole('tree')).toBeVisible();
       await expect(body(p).getByRole('treeitem', { name: /^src/ }).first()).toBeVisible();
@@ -96,8 +103,8 @@ test('the side panel keeps its tabs per thread and shows files, a large file, ed
       await p.mouse.down();
       await p.mouse.move(to.x + to.width - 2, y, { steps: 10 });
       await p.mouse.up();
-      await expect(p.locator('.dock-tab').last()).toHaveAttribute('data-kind', 'files');
-      await expect(p.locator('.dock-tab').first()).toHaveAttribute('data-kind', 'terminal');
+      await expect(own(p).last()).toHaveAttribute('data-kind', 'files');
+      await expect(own(p).first()).toHaveAttribute('data-kind', 'terminal');
       // The press that ended the drag did not start anything, and the tab in front is the same.
       await expect(front(p)).toHaveAttribute('data-kind', 'files');
       await expect(body(p).getByRole('tree')).toBeVisible();
@@ -126,7 +133,7 @@ test('the side panel keeps its tabs per thread and shows files, a large file, ed
     await test.step('each thread has its own tabs and its own open panel', async () => {
       const p = page as Page;
       await p.getByText('Thread B', { exact: true }).click();
-      await expect(p.locator('.dock-tab')).toHaveCount(3);
+      await expect(own(p)).toHaveCount(3);
       await expect(tab(p, 'file')).toHaveCount(0);
       // Closed with the pointer here: the panel slides away and stays away for this thread only.
       await p.locator('.shell-panel').getByRole('button', { name: 'Close' }).last().click();
@@ -262,7 +269,7 @@ test('the panel in the real thread screen: the thread folder, a selection in its
       await p.locator('.code-head').getByRole('button', { name: 'Toggle side panel' }).click();
     }
     // A new thread: its own three tabs, the tree of its folder.
-    await expect(p.locator('.dock-tab')).toHaveCount(3, { timeout: 20_000 });
+    await expect(own(p)).toHaveCount(3, { timeout: 20_000 });
     await tab(p, 'files').click();
     const tree = body(p).getByRole('tree');
     await tree.getByRole('treeitem', { name: /^src/ }).first().click();
@@ -289,7 +296,7 @@ test('the panel in the real thread screen: the thread folder, a selection in its
     await p.keyboard.type('List the routes');
     await p.keyboard.press('Enter');
     await expect(p.getByText('That is all.')).toBeVisible({ timeout: 60_000 });
-    await expect(p.locator('.dock-tab')).toHaveCount(3, { timeout: 20_000 });
+    await expect(own(p)).toHaveCount(3, { timeout: 20_000 });
     await expect(p.locator('.dock-tab[data-kind="file"]')).toHaveCount(0);
 
     // "Follow the agent" is on: the file the tool edits comes to the front, the typing place keeps the focus.

@@ -1,0 +1,604 @@
+import { Counts } from './Counts';
+import './ship.css';
+import { useEffect, useRef, useState } from 'react';
+import type { CommitMessage, ShipPlan } from '../../../shared/git';
+import type { DefaultBranchChoice } from '../../../shared/ship';
+import { host } from '../../lib/host';
+import { useStrings } from '../../lib/i18n';
+import { getSetting, setSetting, useSetting } from '../../lib/settings';
+import {
+  Button,
+  confirm,
+  Icon,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Popover,
+  Spinner,
+  SplitButton,
+  Tooltip,
+  toast,
+} from '../../ui';
+import { messageTarget, panel, type ThreadContext, usePanelHost } from '../code/workbench';
+import { openSettings } from '../settings/dialog-store';
+import { Archive } from './Archive';
+import { CommitDialog } from './CommitDialog';
+import { ConnectDialog } from './ConnectDialog';
+import { DefaultBranchDialog, NewBranchDialog } from './dialogs';
+import {
+  type Choice,
+  describePlan,
+  type FailureView,
+  failureOf,
+  menuOf,
+  outcomeText,
+  phaseLabel,
+  projectKey,
+  type RunnableAction,
+  withAction,
+} from './labels';
+import { setPrimary } from './primary';
+import {
+  cancelRun,
+  clearOutcome,
+  ensureSummary,
+  linkThread,
+  refresh,
+  runShip,
+  useFolder,
+  useThreadPullRequest,
+} from './store';
+import { shipStrings } from './strings';
+
+/** How long the result of a run stays beside the button. */
+const OUTCOME_MS = 5000;
+
+type DialogKind = 'commit' | 'branch' | 'defaultBranch' | 'connect' | null;
+
+function needsHosting(action: RunnableAction): boolean {
+  return (
+    action === 'commitPushOpen' || action === 'pushOpen' || action === 'open' || action === 'merge'
+  );
+}
+
+/**
+ * The git action of a thread, for its header: the changes chip and one split
+ * button whose label is the next real step. One press runs it; the button
+ * becomes the progress, then the result, then the step after. Renders nothing
+ * for a thread that does not work in a git repository.
+ */
+export function GitAction({ context }: { readonly context: ThreadContext }) {
+  if (context.repository && context.cwd !== null) {
+    return (
+      <Action threadId={context.threadId} folder={context.cwd} projectId={context.projectId} />
+    );
+  }
+  // The folder may be gone because its work is done: a merged pull request still says so.
+  return <Finished threadId={context.threadId} />;
+}
+
+function Finished({ threadId }: { readonly threadId: string }) {
+  const s = useStrings(shipStrings);
+  const pr = useThreadPullRequest(threadId);
+  useEffect(() => {
+    if (pr.link !== null && pr.summary === null) ensureSummary(threadId);
+  }, [pr.link, pr.summary, threadId]);
+  if (pr.summary?.state !== 'merged') return null;
+  return (
+    <div className="ship-head" data-ship="head">
+      <Tooltip label={s.whyMerged(pr.summary.number)}>
+        <button
+          type="button"
+          className="ship-quiet"
+          data-tone="ok"
+          data-ship="quiet"
+          onClick={() => showPullRequest(pr.summary?.url)}
+        >
+          <Icon name="git-merge" size={14} />
+          {s.merged}
+        </button>
+      </Tooltip>
+      <Archive threadId={threadId} />
+    </div>
+  );
+}
+
+/** Shows the thread's pull request: in the side panel, or on its own page when no panel answers. */
+function showPullRequest(url: string | null | undefined): void {
+  if (panel.open({ kind: 'pull-request' })) return;
+  if (url != null) window.open(url, '_blank', 'noopener');
+}
+
+interface ActionProps {
+  readonly threadId: string;
+  readonly folder: string;
+  readonly projectId: string | null;
+}
+
+function Action({ threadId, folder, projectId }: ActionProps) {
+  const s = useStrings(shipStrings);
+  const state = useFolder(folder);
+  const choices = useSetting('ship.defaultBranch');
+  const pr = useThreadPullRequest(threadId);
+  // Without a side panel the counts are only counts: there is nowhere to open them.
+  const hasPanel = usePanelHost() !== null;
+  const [dialog, setDialog] = useState<DialogKind>(null);
+  const [failOpen, setFailOpen] = useState(false);
+  const [showOutput, setShowOutput] = useState(false);
+  const [, tick] = useState(0);
+  const afterConnect = useRef<(() => void) | null>(null);
+
+  const plan = state?.plan ?? null;
+  const status = state?.status ?? null;
+  const run = state?.run ?? null;
+  const outcome = state?.outcome ?? null;
+  const key = projectId ?? projectKey(plan?.facts.root ?? folder);
+  const choice: Choice = choices[key] ?? null;
+  const view = plan === null ? null : describePlan(plan, choice, s);
+  const menu = plan === null ? null : menuOf(plan);
+  const target = messageTarget(threadId);
+
+  // The branch's own pull request belongs to the thread that works on it.
+  const found = plan?.facts.pullRequest ?? null;
+  useEffect(() => {
+    if (found !== null && found.state === 'open' && pr.known) linkThread(threadId, found);
+  }, [found, pr.known, threadId]);
+
+  // A failure opens what failed, once; the result leaves by itself.
+  const outcomeId = outcome?.result.operationId ?? null;
+  const failed = outcome !== null && !outcome.result.ok;
+  useEffect(() => {
+    if (outcomeId === null) return;
+    setShowOutput(false);
+    setFailOpen(failed);
+    if (failed) return;
+    const timer = setTimeout(() => tick((n) => n + 1), OUTCOME_MS + 50);
+    return () => clearTimeout(timer);
+  }, [outcomeId, failed]);
+
+  const start = (
+    next: ShipPlan,
+    options: {
+      newBranch?: boolean | null;
+      commitMessage?: CommitMessage | null;
+      paths?: readonly string[] | null;
+    } = {},
+  ): void => {
+    void runShip(folder, next, { threadId, ...options });
+  };
+
+  /** Runs `then` once GitHub is connected: now, or after the person connects. */
+  const connected = (then: () => void): void => {
+    if (plan !== null && plan.facts.repo !== null && !plan.facts.connected) {
+      afterConnect.current = then;
+      setDialog('connect');
+    } else then();
+  };
+
+  const merge = (target: ShipPlan): void => {
+    const pull = target.facts.pullRequest;
+    if (pull === null) return;
+    const method = getSetting('hosting.mergeMethod');
+    const word =
+      method === 'merge' ? s.methodMerge : method === 'rebase' ? s.methodRebase : s.methodSquash;
+    void confirm({
+      title: s.mergeTitle(pull.number),
+      body: s.mergeBody(
+        word,
+        pull.baseBranch,
+        pull.headBranch,
+        getSetting('hosting.deleteBranchOnMerge'),
+      ),
+      confirmLabel: s.merge,
+    }).then((yes) => {
+      if (yes) start(withAction(target, 'merge'));
+    });
+  };
+
+  const press = (): void => {
+    if (plan === null || view === null || view.action === null || run !== null) return;
+    const action = view.action;
+    if (action === 'view') {
+      showPullRequest(pr.summary?.url);
+      return;
+    }
+    if (needsHosting(action) && plan.needsConnection) {
+      // Once connected the plan is read again and the same press carries on.
+      afterConnect.current = () => void refresh(folder).then(() => pressRef.current());
+      setDialog('connect');
+      return;
+    }
+    if (view.asksBranch) {
+      setDialog('defaultBranch');
+      return;
+    }
+    if (action === 'merge') {
+      merge(plan);
+      return;
+    }
+    start(withAction(plan, action, view.newBranch), {
+      newBranch: plan.newBranch ? view.newBranch : null,
+    });
+  };
+  const pressRef = useRef(press);
+  pressRef.current = press;
+  const labelRef = useRef<string | null>(null);
+  labelRef.current = view?.label ?? null;
+  const readyRef = useRef(false);
+  readyRef.current = view !== null && view.action !== null && run === null && dialog === null;
+
+  useEffect(
+    () =>
+      setPrimary({
+        run: () => pressRef.current(),
+        ready: () => readyRef.current,
+        label: () => labelRef.current,
+      }),
+    [],
+  );
+
+  const choose = (answer: DefaultBranchChoice, remember: boolean): void => {
+    if (plan === null) return;
+    if (remember) {
+      void setSetting('ship.defaultBranch', { ...getSetting('ship.defaultBranch'), [key]: answer });
+    }
+    const branch = answer === 'branch';
+    const action = !branch && plan.action === 'commitPushOpen' ? 'commitPush' : plan.action;
+    if (action === 'nothing' || action === 'sync') return;
+    start(withAction(plan, action, branch), { newBranch: branch });
+  };
+
+  const discardAll = (): void => {
+    if (status === null) return;
+    const created = status.files.filter(
+      (file) => file.unstaged === 'untracked' || file.staged === 'added',
+    ).length;
+    void confirm({
+      title: s.discardAllTitle(status.totals.files),
+      body: s.discardAllBody(status.totals.added, status.totals.removed, created),
+      confirmLabel: s.discard,
+      danger: true,
+    }).then((yes) => {
+      if (!yes) return;
+      host
+        .call('git.discard', { folder, paths: status.files.map((file) => file.path), hunk: null })
+        .then(() => toast({ text: s.discarded }))
+        .catch(() => toast({ text: s.couldNot, tone: 'error' }));
+    });
+  };
+
+  const askSync = (): void => {
+    if (plan === null) return;
+    target?.send(s.syncRequest(plan.facts.branch ?? '', plan.facts.upstream ?? ''));
+    toast({ text: s.sentToAgent });
+  };
+
+  if (state === null || plan === null || view === null || menu === null) {
+    // The folder cannot be read (removed after a merge): say what is known of its pull request.
+    return state?.planError != null ? <Finished threadId={threadId} /> : null;
+  }
+
+  const totals = status?.totals ?? plan.facts.changes;
+  const failure: FailureView | null =
+    failed && outcome !== null ? failureOf(outcome.result, s) : null;
+  const recent = outcome !== null && Date.now() - outcome.at < OUTCOME_MS;
+  // "Merged" is both the result and the state that follows it: it is said once.
+  const said =
+    outcome === null || !recent || (outcome.result.ok && plan.reason === 'merged')
+      ? null
+      : outcome.result.ok
+        ? outcomeText(outcome.result, s)
+        : outcome.result.error?.code === 'git.cancelled'
+          ? s.cancelled
+          : null;
+
+  const items = (
+    <>
+      {menu.commit && (
+        <MenuItem icon="git-commit" onSelect={() => setDialog('commit')}>
+          {s.menuCommit}
+        </MenuItem>
+      )}
+      {menu.push && (
+        <MenuItem icon="arrow-up" onSelect={() => start(withAction(plan, 'push'))}>
+          {s.push}
+        </MenuItem>
+      )}
+      {menu.pull && (
+        <MenuItem icon="arrow-down" onSelect={() => start(withAction(plan, 'pull'))}>
+          {s.pull}
+        </MenuItem>
+      )}
+      {menu.open !== null && (
+        <MenuItem
+          icon="git-pull-request-arrow"
+          onSelect={() => {
+            const action = menu.open;
+            if (action !== null) connected(() => start(withAction(plan, action)));
+          }}
+        >
+          {s.open}
+        </MenuItem>
+      )}
+      {menu.view && (
+        <MenuItem icon="git-pull-request" onSelect={() => showPullRequest(pr.summary?.url)}>
+          {s.view}
+        </MenuItem>
+      )}
+      {menu.askSync && target !== null && (
+        <MenuItem icon="send" onSelect={askSync}>
+          {s.menuAskSync}
+        </MenuItem>
+      )}
+      {menu.newBranch && (
+        <MenuItem icon="git-branch-plus" onSelect={() => setDialog('branch')}>
+          {s.menuNewBranch}
+        </MenuItem>
+      )}
+      {menu.discardAll && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon="trash" tone="danger" onSelect={discardAll}>
+            {s.menuDiscardAll}
+          </MenuItem>
+        </>
+      )}
+    </>
+  );
+  const hasItems =
+    menu.commit ||
+    menu.push ||
+    menu.pull ||
+    menu.open !== null ||
+    menu.view ||
+    (menu.askSync && target !== null) ||
+    menu.newBranch ||
+    menu.discardAll;
+
+  const fix = failure?.fix ?? null;
+
+  const chipText =
+    totals.added + totals.removed === 0 ? (
+      <span>{s.filesChip(totals.files)}</span>
+    ) : (
+      <Counts added={totals.added} removed={totals.removed} bare />
+    );
+
+  return (
+    <div className="ship-head" data-ship="head">
+      {totals.files > 0 && hasPanel && (
+        <Tooltip label={s.viewChanges}>
+          <button
+            type="button"
+            className="ship-chip"
+            data-ship="chip"
+            onClick={() => panel.open({ kind: 'changes', scope: 'uncommitted' })}
+          >
+            {chipText}
+          </button>
+        </Tooltip>
+      )}
+      {totals.files > 0 && !hasPanel && (
+        <span className="ship-chip" data-static="" data-ship="chip">
+          {chipText}
+        </span>
+      )}
+
+      {said !== null && run === null && (
+        <span className="ship-said" role="status" data-ship="outcome">
+          <Icon name={outcome?.result.ok ? 'check' : 'x'} size={14} />
+          {said}
+        </span>
+      )}
+
+      {failure !== null && run === null && (
+        <Popover
+          open={failOpen}
+          onOpenChange={setFailOpen}
+          title={s.whatFailed}
+          hideTitle
+          align="end"
+          trigger={
+            <IconButton
+              label={s.whatFailed}
+              icon="circle-alert"
+              size={28}
+              className="ship-failed"
+              data-ship="failure"
+            />
+          }
+        >
+          <div className="ship-failure" data-ship="failure-body">
+            <p className="ship-failure-title">{failure.title}</p>
+            {failure.todo !== null && <p className="ship-failure-todo">{failure.todo}</p>}
+            {failure.kept.map((line) => (
+              <p key={line} className="ship-failure-kept">
+                {line}
+              </p>
+            ))}
+            {failure.output !== null && showOutput && (
+              <pre className="ship-output" data-ship="output">
+                {failure.output}
+              </pre>
+            )}
+            <div className="ship-failure-actions">
+              {failure.output !== null && (
+                <Button
+                  variant="quiet"
+                  size={28}
+                  data-ship="show-output"
+                  onClick={() => setShowOutput((shown) => !shown)}
+                >
+                  {showOutput ? s.hideOutput : s.showOutput}
+                </Button>
+              )}
+              <span className="ship-grow" />
+              {fix === 'pull' && menu.pull && (
+                <Button
+                  variant="outline"
+                  size={28}
+                  icon="arrow-down"
+                  onClick={() => {
+                    setFailOpen(false);
+                    start(withAction(plan, 'pull'));
+                  }}
+                >
+                  {s.pull}
+                </Button>
+              )}
+              {fix === 'pull' && !menu.pull && menu.askSync && target !== null && (
+                <Button
+                  variant="outline"
+                  size={28}
+                  onClick={() => {
+                    setFailOpen(false);
+                    askSync();
+                  }}
+                >
+                  {s.menuAskSync}
+                </Button>
+              )}
+              {fix === 'connect' && plan.facts.repo !== null && (
+                <Button
+                  variant="outline"
+                  size={28}
+                  onClick={() => {
+                    setFailOpen(false);
+                    afterConnect.current = () => void refresh(folder);
+                    setDialog('connect');
+                  }}
+                >
+                  {s.connectGithub}
+                </Button>
+              )}
+              {fix === 'settings' && (
+                <Button
+                  variant="outline"
+                  size={28}
+                  onClick={() => {
+                    setFailOpen(false);
+                    openSettings('git');
+                  }}
+                >
+                  {s.openSettings}
+                </Button>
+              )}
+              {fix === 'viewPullRequest' && (
+                <Button
+                  variant="outline"
+                  size={28}
+                  onClick={() => {
+                    setFailOpen(false);
+                    showPullRequest(pr.summary?.url);
+                  }}
+                >
+                  {s.view}
+                </Button>
+              )}
+              <Button
+                variant="quiet"
+                size={28}
+                onClick={() => {
+                  setFailOpen(false);
+                  clearOutcome(folder);
+                }}
+              >
+                {s.dismiss}
+              </Button>
+            </div>
+          </div>
+        </Popover>
+      )}
+
+      {run !== null ? (
+        <span className="ui-split ship-run" role="status" data-ship="run">
+          <span className="ui-btn ship-run-label" data-variant="outline" data-size="28">
+            <span className="ship-run-in">
+              <Spinner size={14} />
+              <span data-ship="phase">
+                {run.cancelling ? s.cancelling : phaseLabel(run.phase, s)}
+              </span>
+            </span>
+          </span>
+          <Tooltip label={s.cancel}>
+            <Button
+              variant="outline"
+              size={28}
+              aria-label={s.cancel}
+              disabled={run.cancelling}
+              data-ship="cancel"
+              onClick={() => cancelRun(folder)}
+            >
+              <Icon name="x" size={12} />
+            </Button>
+          </Tooltip>
+        </span>
+      ) : view.action !== null ? (
+        <SplitButton
+          variant={view.action === 'view' ? 'outline' : 'primary'}
+          size={28}
+          icon={view.icon ?? undefined}
+          menuLabel={s.moreActions}
+          menu={items}
+          data-ship="action"
+          data-action={view.action}
+          onClick={press}
+        >
+          {view.label}
+        </SplitButton>
+      ) : view.quiet !== null ? (
+        <>
+          <Tooltip label={view.quiet.why}>
+            <span className="ship-quiet" data-tone={view.quiet.tone} data-ship="quiet">
+              {view.quiet.icon !== null && <Icon name={view.quiet.icon} size={14} />}
+              {view.quiet.text}
+            </span>
+          </Tooltip>
+          {plan.reason === 'merged' && <Archive threadId={threadId} />}
+          {hasItems && (
+            <Menu
+              align="end"
+              trigger={
+                <IconButton label={s.moreActions} icon="chevron-down" size={28} data-ship="more" />
+              }
+            >
+              {items}
+            </Menu>
+          )}
+        </>
+      ) : null}
+
+      <CommitDialog
+        open={dialog === 'commit'}
+        onOpenChange={(open) => setDialog(open ? 'commit' : null)}
+        folder={folder}
+        plan={plan}
+        files={status?.files ?? []}
+        onCommit={(next, options) => start(next, options)}
+      />
+      <NewBranchDialog
+        open={dialog === 'branch'}
+        onOpenChange={(open) => setDialog(open ? 'branch' : null)}
+        folder={folder}
+        carries={totals.files > 0}
+        onCreated={() => void refresh(folder)}
+      />
+      <DefaultBranchDialog
+        open={dialog === 'defaultBranch'}
+        onOpenChange={(open) => setDialog(open ? 'defaultBranch' : null)}
+        branch={plan.facts.branch ?? plan.facts.defaultBranch ?? ''}
+        onChoose={choose}
+      />
+      <ConnectDialog
+        open={dialog === 'connect'}
+        onOpenChange={(open) => setDialog(open ? 'connect' : null)}
+        onConnected={() => {
+          const then = afterConnect.current;
+          afterConnect.current = null;
+          then?.();
+        }}
+      />
+    </div>
+  );
+}

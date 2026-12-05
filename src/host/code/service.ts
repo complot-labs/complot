@@ -782,6 +782,13 @@ export class CodeService {
     this.#save({ ...current, changes: next });
   }
 
+  /** One thread's count, now: its folder changed outside a turn. A running thread waits for its turn's end. */
+  async recountChanges(threadId: string): Promise<void> {
+    const thread = this.#o.sessions().thread({ id: threadId });
+    if (thread === null || thread.archivedAt !== null || thread.state === 'running') return;
+    await this.#readChanges(threadId).catch(() => undefined);
+  }
+
   async refreshChanges(): Promise<void> {
     const now = this.#now();
     if (now - this.#refreshedAt < REFRESH_EVERY_MS) return;

@@ -42,6 +42,11 @@ import { PullRequestWatcher } from './watch';
 
 type Events = HostingDomain['events'];
 
+/** Every event of the domain, as other host domains hear it (`subscribe`). */
+export type HostingEvent = {
+  [E in keyof Events & string]: { readonly type: E; readonly payload: Events[E] };
+}[keyof Events & string];
+
 export interface SecretBox {
   encrypt(text: string): Promise<string>;
   decrypt(cipher: string): Promise<string>;
@@ -129,6 +134,7 @@ export class HostingService {
   #token: { value: string; at: number } | null = null;
   readonly #memo = new Map<string, { at: number; value: Promise<PullRequestSummary | null> }>();
   readonly #repos = new Map<string, { at: number; value: GhRepo }>();
+  readonly #listeners = new Set<(event: HostingEvent) => void>();
 
   constructor(options: HostingServiceOptions) {
     this.#options = options;
@@ -144,13 +150,38 @@ export class HostingService {
       read: (repo, number) => this.pullRequest(repo, number),
       self: () => this.#accountRow()?.login ?? null,
       connected: () => this.isConnected(),
-      emit: options.emit,
+      emit: (event, payload) => this.#emit(event, payload),
       timing: options.watchTiming,
     });
   }
 
   get client(): GitHubClient {
     return this.#client;
+  }
+
+  /** Publishes to the interface, then to the host domains that listen. */
+  #emit<E extends keyof Events & string>(event: E, payload: Events[E]): void {
+    if (event === 'pullRequestChanged') {
+      // What was remembered about the repository's branches is older than this change.
+      this.#forget((payload as Events['pullRequestChanged']).pullRequest.repo);
+    }
+    this.#options.emit(event, payload);
+    for (const listener of [...this.#listeners]) {
+      try {
+        listener({ type: event, payload } as HostingEvent);
+      } catch (error) {
+        this.#options.log.warn('a hosting listener failed', {
+          event,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  /** Every event the domain publishes, for other host domains. Returns the remover. */
+  subscribe(listener: (event: HostingEvent) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
   }
 
   start(): void {
@@ -211,7 +242,7 @@ export class HostingService {
       .prepare('UPDATE hosting_accounts SET state = ? WHERE host = ?')
       .run(state, 'github');
     this.#options.log.info('connection changed', { state });
-    this.#options.emit('connectionChanged', this.connection());
+    this.#emit('connectionChanged', this.connection());
     if (state !== 'connected') this.#watcher.pause();
   }
 
@@ -331,7 +362,7 @@ export class HostingService {
     this.#client.clearCache();
     this.#memo.clear();
     const connection = this.connection();
-    this.#options.emit('connectionChanged', connection);
+    this.#emit('connectionChanged', connection);
     this.#watcher.resume();
     if (connection.state !== 'connected')
       throw new RpcError('hosting.not_connected', 'GitHub is not connected');
@@ -344,7 +375,7 @@ export class HostingService {
     this.#client.clearCache();
     this.#memo.clear();
     this.#watcher.pause();
-    this.#options.emit('connectionChanged', this.connection());
+    this.#emit('connectionChanged', this.connection());
   }
 
   // ------------------------------------------------------- repositories
@@ -468,6 +499,9 @@ export class HostingService {
       summarizeChecks(checkRuns),
       reviewDecision(reviews, requested),
     );
+    // What was just read is newer than any summary remembered for this repository:
+    // the next question about one of its branches reads again.
+    this.#forget(repo);
     return {
       ...summary,
       body: pull.body ?? '',
@@ -635,6 +669,17 @@ export class HostingService {
     this.#forget(repo);
     this.#client.clearCache();
     return this.summary(repo, number);
+  }
+
+  /** Merges the base branch into the pull request's branch on the service; it refuses when they conflict. */
+  async updateBranch(repo: RepoRef, number: number, expectedHead: string | null): Promise<void> {
+    await this.#client.request(
+      'PUT',
+      `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls/${number}/update-branch`,
+      expectedHead === null ? {} : { expected_head_sha: expectedHead },
+    );
+    this.#forget(repo);
+    this.#client.clearCache();
   }
 
   async comment(repo: RepoRef, number: number, body: string): Promise<ReviewComment> {
