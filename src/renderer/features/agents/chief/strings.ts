@@ -12,9 +12,7 @@ export const chiefStrings = defineStrings({
     replaceChief: 'Replace with another agent…',
     replaceTitle: 'Choose who leads',
     replaceLine: 'The role, the team tools and the daily briefing move to the agent you choose',
-    replaceAction: 'Make it lead',
     noChief: 'No one leads',
-    makeChief: 'Make chief of staff',
     inviteTitle: 'Add a chief of staff',
     inviteLine: 'One agent on top that hands out the work',
     inviteCreate: 'Create one',
@@ -35,8 +33,6 @@ export const chiefStrings = defineStrings({
     meetTitle: 'Meet your chief of staff',
     meetLine:
       'One agent to talk to: it knows your team, hands each task to the right agent and briefs you',
-    meetName: 'A chief of staff',
-    meetCardLine: 'Leads your other agents and proposes the ones you are missing',
     meetCreate: 'Create your chief of staff',
     meetOr: 'Or start with a specialist',
     chiefDefaultName: 'Vera',
@@ -56,6 +52,7 @@ export const chiefStrings = defineStrings({
     delegationRefused: 'Not taken',
     taskFrom: (name: string) => `Task from ${name}`,
     answerFrom: (name: string) => `Answer from ${name}`,
+    problemFrom: (name: string) => `${name} could not finish`,
     openConversationOf: (name: string) => `Open the conversation with ${name}`,
     someone: 'An agent',
 
@@ -120,6 +117,7 @@ export const chiefStrings = defineStrings({
     roomUnread: 'The room could not be read',
     retry: 'Try again',
     inRoom: (name: string) => `In ${name}`,
+    mentionIn: (name: string, room: string) => `${name} in ${room}`,
     memberCount: (count: number) => `${count} agents`,
     olderMessages: 'Earlier messages',
 
@@ -139,9 +137,7 @@ export const chiefStrings = defineStrings({
     replaceTitle: 'Elige quién dirige',
     replaceLine:
       'El puesto, las herramientas del equipo y el informe diario pasan al agente que elijas',
-    replaceAction: 'Ponerlo al frente',
     noChief: 'Nadie dirige',
-    makeChief: 'Nombrar jefe de gabinete',
     inviteTitle: 'Añade un jefe de gabinete',
     inviteLine: 'Un agente al frente que reparte el trabajo',
     inviteCreate: 'Crear uno',
@@ -160,8 +156,6 @@ export const chiefStrings = defineStrings({
     meetTitle: 'Conoce a tu jefe de gabinete',
     meetLine:
       'Un agente con quien hablar: conoce a tu equipo, da cada tarea al agente adecuado y te informa',
-    meetName: 'Un jefe de gabinete',
-    meetCardLine: 'Dirige a tus otros agentes y propone los que te faltan',
     meetCreate: 'Crear tu jefe de gabinete',
     meetOr: 'O empieza con un especialista',
     chiefDefaultName: 'Vera',
@@ -181,6 +175,7 @@ export const chiefStrings = defineStrings({
     delegationRefused: 'No aceptado',
     taskFrom: (name: string) => `Encargo de ${name}`,
     answerFrom: (name: string) => `Respuesta de ${name}`,
+    problemFrom: (name: string) => `${name} no pudo terminar`,
     openConversationOf: (name: string) => `Abrir la conversación con ${name}`,
     someone: 'Un agente',
 
@@ -242,6 +237,7 @@ export const chiefStrings = defineStrings({
     roomUnread: 'No se pudo leer la sala',
     retry: 'Reintentar',
     inRoom: (name: string) => `En ${name}`,
+    mentionIn: (name: string, room: string) => `${name} en ${room}`,
     memberCount: (count: number) => `${count} agentes`,
     olderMessages: 'Mensajes anteriores',
 

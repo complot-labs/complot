@@ -502,6 +502,9 @@
   .ch-card[data-state="expired"] :is(.ch-card-name, .ch-card-line, .ch-card-text) {
     color: var(--text-3);
   }
+  .ch-team-member[data-left] :is(.ch-card-name, .ch-card-line) {
+    color: var(--text-3);
+  }
   .ch-card-actions {
     display: flex;
     flex-wrap: wrap;
@@ -522,8 +525,7 @@
     display: flex;
     min-width: 0;
     padding: var(--space-4);
-    & > .ui-check {
-      align-items: flex-start;
+    & > .ui-choice {
       min-width: 0;
     }
   }
@@ -598,7 +600,20 @@
       padding: var(--space-4);
     }
   }
+  /* The box, then the member on one line: its character, its name, what it does. */
+  .rm-member {
+    flex: 1;
+    min-width: 0;
+    & > span {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: var(--space-8);
+      min-width: 0;
+    }
+  }
   .rm-member-name {
+    flex: none;
     color: var(--text);
     font-weight: var(--weight-medium);
   }

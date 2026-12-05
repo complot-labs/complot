@@ -35,6 +35,7 @@ import { agentColor } from '../colors';
 import { clock } from '../format';
 import { type AgentsState, agentOf, useAgents } from '../store';
 import { addToTalk, loadOlderTalk, openAt, openTalk, type RoomTalk, useTeam } from '../team';
+import { plainLine } from '../text';
 import { EVERYONE_WORDS, mentionsIn, partsOf } from './mentions';
 import { openRoomDialog } from './RoomDialog';
 import { MemberStack, membersOf } from './RoomRows';
@@ -87,7 +88,7 @@ function Quote({
     <span className="rm-quote">
       <Icon name="reply" size={12} />
       <span className="rm-quote-name">{name}</span>
-      <span className="rm-quote-text">{message.text.replace(/\s+/g, ' ').slice(0, 160)}</span>
+      <span className="rm-quote-text">{plainLine(message.text).slice(0, 160)}</span>
     </span>
   );
 }
@@ -99,6 +100,8 @@ interface RowProps {
   readonly members: readonly Agent[];
   readonly state: AgentsState;
   readonly quoted: RoomMessage | undefined;
+  /** The next message shows a quote of its own, which ends this run. */
+  readonly afterQuotes: boolean;
   readonly onReply: (message: RoomMessage) => void;
 }
 
@@ -110,7 +113,16 @@ const sameRun = (a: RoomMessage | undefined, b: RoomMessage): boolean =>
   a.agentId === b.agentId &&
   Math.abs(b.at - a.at) < 5 * 60_000;
 
-function MessageRow({ message, before, after, members, state, quoted, onReply }: RowProps) {
+function MessageRow({
+  message,
+  before,
+  after,
+  members,
+  state,
+  quoted,
+  afterQuotes,
+  onReply,
+}: RowProps) {
   const s = useStrings(chiefStrings);
   const agent = agentOf(state, message.agentId);
   const name = agent?.name ?? message.name ?? s.someone;
@@ -136,14 +148,14 @@ function MessageRow({ message, before, after, members, state, quoted, onReply }:
     );
   }
 
-  const starts = !sameRun(before, message) || message.replyTo !== null;
-  const ends = after === undefined || !sameRun(message, after) || after.replyTo !== null;
+  const starts = !sameRun(before, message) || quoted !== undefined;
+  const ends = after === undefined || !sameRun(message, after) || afterQuotes;
   const marks = { 'data-start': starts ? '' : undefined, 'data-end': ends ? '' : undefined };
 
   if (message.agentId === null) {
     return (
       <div className="ab-row ab-person" data-message={message.id} {...marks}>
-        {message.replyTo !== null && <Quote message={quoted} state={state} />}
+        {quoted !== undefined && <Quote message={quoted} state={state} />}
         <div className="th-user">
           <div className="th-user-line">
             <div className="th-user-bubble">
@@ -182,7 +194,7 @@ function MessageRow({ message, before, after, members, state, quoted, onReply }:
       </span>
       <div className="rm-said-body">
         {starts && <span className="rm-author">{name}</span>}
-        {message.replyTo !== null && <Quote message={quoted} state={state} />}
+        {quoted !== undefined && <Quote message={quoted} state={state} />}
         <div className="ab-bubble">
           <Prose text={message.text} onOpenLink={openExternal} />
         </div>
@@ -221,15 +233,47 @@ function Talk({
   const follows = useRef(true);
   const count = talk.messages.length;
   const last = talk.messages[count - 1]?.id;
+  const mine =
+    talk.messages[count - 1]?.agentId === null && talk.messages[count - 1]?.kind === 'message';
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new last message is what moves the view
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (element !== null && follows.current) element.scrollTop = element.scrollHeight;
+    if (element === null) return;
+    // What the person just said is always brought into view.
+    if (mine) follows.current = true;
+    if (follows.current) element.scrollTop = element.scrollHeight;
   }, [last]);
+  // A message keeps growing after it lands (code is colored, pictures load): stay at the end.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    const column = element?.firstElementChild;
+    if (element === null || column === null || column === undefined) return;
+    const watch = new ResizeObserver(() => {
+      if (follows.current) element.scrollTop = element.scrollHeight;
+    });
+    watch.observe(column);
+    return () => watch.disconnect();
+  }, []);
   const byId = useMemo(
     () => new Map(talk.messages.map((message) => [message.id, message])),
     [talk.messages],
   );
+  /**
+   * The message a reply quotes. An answer that stands right under what it
+   * answers (alone, or among the other answers to it) quotes nothing: its
+   * place already says it.
+   */
+  const quotedAt = (index: number): RoomMessage | undefined => {
+    const message = talk.messages[index];
+    if (message === undefined || message.replyTo === null) return undefined;
+    for (let at = index - 1; at >= 0; at -= 1) {
+      const above = talk.messages[at];
+      if (above === undefined) break;
+      if (above.id === message.replyTo) return undefined;
+      if (above.replyTo !== message.replyTo) break;
+    }
+    return byId.get(message.replyTo);
+  };
   return (
     <div
       ref={scroller}
@@ -255,7 +299,8 @@ function Talk({
             after={talk.messages[index + 1]}
             members={members}
             state={state}
-            quoted={message.replyTo === null ? undefined : byId.get(message.replyTo)}
+            quoted={quotedAt(index)}
+            afterQuotes={quotedAt(index + 1) !== undefined}
             onReply={onReply}
           />
         ))}

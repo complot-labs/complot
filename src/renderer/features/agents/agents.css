@@ -1264,19 +1264,21 @@
   .ag-rest {
     --glass-drop: var(--drop-chip);
     position: absolute;
+    right: var(--space-16);
     bottom: var(--space-16);
-    left: 50%;
-    display: inline-flex;
+    left: var(--space-16);
+    display: flex;
     align-items: center;
     gap: var(--space-8);
+    width: fit-content;
     max-width: calc(100% - var(--space-32));
+    margin-inline: auto;
     min-height: var(--h-control);
     padding: var(--space-6) var(--space-12);
     border-radius: var(--r-xl);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    translate: -50% 0;
     & > .ui-icon {
       flex: none;
     }

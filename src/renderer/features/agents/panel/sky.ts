@@ -57,7 +57,9 @@ export function skyAt(hour: number): Sky {
     body: {
       kind: up ? 'sun' : 'moon',
       across: 0.14 + 0.72 * along,
-      up: Math.sin(Math.PI * along) * (up ? 1 : 0.9),
+      // The sun meets the land at both ends of the day. The moon stays clear of it: a crescent
+      // cut by a ridge is a few stray dots.
+      up: up ? Math.sin(Math.PI * along) : 0.2 + 0.7 * Math.sin(Math.PI * along),
     },
   };
 }

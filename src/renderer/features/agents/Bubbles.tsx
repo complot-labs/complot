@@ -28,6 +28,7 @@ import {
   BriefingMark,
   CheckInCard,
   DelegationLine,
+  fitsTheEvent,
   isTeamNotice,
   ProposalCard,
   useDelegationIn,
@@ -38,6 +39,7 @@ import { clock, dayLabel } from './format';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace } from './model';
 import { useRoom } from './room-context';
+import { wokeIn } from './rooms/woke';
 import { focusDetails, useAgents } from './store';
 import { agentsStrings } from './strings';
 import { isHello } from './text';
@@ -123,12 +125,19 @@ function PersonMessage({
   const s = useStrings(agentsStrings);
   const { questions } = useAgents();
   const origin = row.item.origin;
+  const c = useStrings(chiefStrings);
   const answer = origin?.kind === 'answer';
+  // What the person wrote to a room reaches a member with the room so far in front of it.
+  const woke = origin === null || origin === undefined ? wokeIn(row.item.text) : null;
   // An answer to an earlier question reaches the agent wrapped in a sentence; the person said only the answer.
-  const said = origin?.kind === 'answer' ? (questions[origin.questionId]?.answer ?? null) : null;
+  const said =
+    origin?.kind === 'answer'
+      ? (questions[origin.questionId]?.answer ?? null)
+      : (woke?.text ?? null);
   return (
     <div className="ab-row ab-person" {...runMarks(place)}>
       {answer && <span className="ab-caption">{s.answerMarker}</span>}
+      {woke !== null && <span className="ab-caption">{c.inRoom(woke.room)}</span>}
       {said === null ? (
         content
       ) : (
@@ -175,8 +184,16 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
   const delegation = useDelegationIn(row.item.text);
   if (origin?.kind !== 'agent') return null;
   const sender = peer(origin.agentId);
+  // A member's mention in a room arrives with the room so far in front of it.
+  const woke = delegation === null ? wokeIn(row.item.text) : null;
   const task = delegation !== null && delegation.toAgentId === agent.id;
   const answer = delegation !== null && !task && delegation.state === 'replied';
+  const problem =
+    delegation !== null &&
+    !task &&
+    (delegation.state === 'failed' || delegation.state === 'refused');
+  // The event above already says a short task whole: the bubble would only repeat it.
+  if (task && fitsTheEvent(delegation.task)) return null;
   return (
     <div className="ab-row ab-agent ab-peer" {...runMarks(place)}>
       <span className="ab-gutter">
@@ -191,7 +208,11 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
               ? c.taskFrom(origin.name)
               : answer
                 ? c.answerFrom(origin.name)
-                : s.fromAgent(origin.name)}
+                : problem
+                  ? c.problemFrom(origin.name)
+                  : woke !== null
+                    ? c.mentionIn(origin.name, woke.room)
+                    : s.fromAgent(origin.name)}
           </span>
         )}
         {answer ? (
@@ -199,8 +220,15 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
             <Prose text={delegation.reply ?? ''} />
           </div>
         ) : (
-          <div className="ab-bubble ab-plain" title={task ? row.item.text : undefined}>
-            {task ? delegation.task : row.item.text}
+          <div
+            className="ab-bubble ab-plain"
+            title={task || problem || woke !== null ? row.item.text : undefined}
+          >
+            {task
+              ? delegation.task
+              : problem
+                ? (delegation.error ?? row.item.text)
+                : (woke?.text ?? row.item.text)}
           </div>
         )}
       </div>

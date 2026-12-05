@@ -43,6 +43,12 @@ export function delegationIdIn(text: string): string | null {
   return found?.[1] ?? null;
 }
 
+/** A task short enough for the event's one line to say it whole. */
+export function fitsTheEvent(task: string): boolean {
+  const text = task.trim();
+  return text.length <= 64 && !text.includes(String.fromCharCode(10));
+}
+
 /** The delegation a message between agents belongs to, once it is known. */
 export function useDelegationIn(text: string): Delegation | null {
   const id = delegationIdIn(text);
@@ -203,6 +209,7 @@ export function ProposalCard({
   const a = useStrings(agentsStrings);
   const language = useLanguage();
   const team = useTeam();
+  const roster = useAgents();
   const proposal = team.proposals[subjectOf(item)];
   const [left, setLeft] = useState<readonly number[]>([]);
   const [busy, setBusy] = useState<'accept' | 'dismiss' | null>(null);
@@ -210,6 +217,15 @@ export function ProposalCard({
 
   const open = proposal.state === 'open';
   const picks = proposal.agents.map((_, index) => index).filter((index) => !left.includes(index));
+  // After accepting a part of a team, the members that were left out read as left out.
+  const madeNames = roster.agents
+    .filter((agent) => proposal.created.includes(agent.id))
+    .map((agent) => agent.name);
+  const partly =
+    proposal.state === 'accepted' &&
+    proposal.kind === 'team' &&
+    madeNames.length > 0 &&
+    proposal.created.length < proposal.agents.length;
   const answer = (accept: boolean): void => {
     if (busy !== null) return;
     setBusy(accept ? 'accept' : 'dismiss');
@@ -265,8 +281,13 @@ export function ProposalCard({
               </span>
             );
             return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a proposal's members never reorder, and a pick is its place
-              <li key={index} className="ch-team-member" data-member={index}>
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: a proposal's members never reorder, and a pick is its place
+                key={index}
+                className="ch-team-member"
+                data-member={index}
+                data-left={partly && !madeNames.includes(offered.name) ? '' : undefined}
+              >
                 {open ? (
                   <Checkbox
                     checked={!left.includes(index)}
@@ -334,7 +355,9 @@ export function BriefingMark({
   if (briefing.state === 'nothingNew') {
     return (
       <div className="ab-row ab-marker" data-briefing={briefing.id} data-state="nothingNew">
-        <span className="ab-marker-note">{item.notice.text}</span>
+        <span className="ab-marker-note" title={item.notice.text}>
+          {s.briefNothingNew}
+        </span>
       </div>
     );
   }
