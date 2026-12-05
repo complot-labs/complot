@@ -209,6 +209,33 @@ export interface ToolCall {
    * Absent when nobody refused it, or when it cannot be told.
    */
   readonly deniedBy?: 'person' | 'tool';
+  /**
+   * Pictures, clips, sounds and files of the call: what it saw (a picture it
+   * read, a screenshot it returned) and what it made (a file it wrote that is
+   * not text). Paths only; bytes that arrived inline are kept on disk by the
+   * host. Absent when there are none.
+   */
+  readonly media?: readonly MediaRef[];
+}
+
+/** What a picture, clip, sound or other file is to the thread. */
+export type MediaKind = 'image' | 'video' | 'audio' | 'file';
+
+/** One file of a conversation the window can show or offer. */
+export interface MediaRef {
+  readonly kind: MediaKind;
+  /** Absolute. */
+  readonly path: string;
+  /** The file's name, as shown. */
+  readonly name: string;
+  readonly bytes: number;
+  /** Pixels, for pictures whose header says so. */
+  readonly width?: number | null;
+  readonly height?: number | null;
+  /** `seen`: a step looked at it. `made`: a step wrote it. */
+  readonly origin: 'seen' | 'made';
+  /** It arrived as bytes and lives in the app's store, which may let it go. */
+  readonly stored?: boolean;
 }
 
 export type ToolDetail =
@@ -341,6 +368,8 @@ export interface TurnSummary {
   readonly added: number;
   readonly removed: number;
   readonly error: string | null;
+  /** Files the turn made that are not text: pictures under the answer, the rest as cards. Absent when none. */
+  readonly media?: readonly MediaRef[];
 }
 
 /** Changes to a thread's items, batched (at most ~30 batches a second). */

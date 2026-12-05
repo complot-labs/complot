@@ -5,6 +5,8 @@
 
 import type { ToolCall, ToolCategory, ToolDetail } from '../../../../shared/sessions.ts';
 import { appServerName } from '../../../../shared/tools.ts';
+import type { DriverMedia } from '../../driver.ts';
+import { contentMedia, partMedia } from '../../media/wire.ts';
 import type { CommandAction, FileUpdateChange, ThreadItem } from './protocol.ts';
 
 export const OUTPUT_LIMIT = 64 * 1024;
@@ -126,6 +128,8 @@ export interface ItemTimes {
 export interface ToolEvent {
   readonly id: string;
   readonly tool: ToolCall;
+  /** Pictures the call returned (a tool server's screenshot). */
+  readonly media?: readonly DriverMedia[];
 }
 
 function status(wire: string, done: boolean): ToolCall['status'] {
@@ -222,10 +226,12 @@ export function toolsFromItem(
         };
       });
     case 'mcpToolCall': {
+      const media = contentMedia(item.result?.content);
       const output = item.error
         ? item.error.message
         : item.result
           ? item.result.content
+              .filter((part) => partMedia(part) === null)
               .map((part) =>
                 typeof part === 'object' && part !== null && 'text' in part
                   ? String((part as { text: unknown }).text)
@@ -249,6 +255,7 @@ export function toolsFromItem(
             },
             times,
           ),
+          ...(media.length > 0 ? { media } : {}),
         },
       ];
     }

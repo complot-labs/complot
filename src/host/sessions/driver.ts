@@ -139,6 +139,17 @@ export interface DriverSession {
   close(): Promise<void>;
 }
 
+/**
+ * A picture, clip, sound or file a tool call reported. `inline`: bytes in its
+ * result (a screenshot); the engine keeps them on disk and never in the
+ * database. `path`: a file it named (a picture it looked at, a file it
+ * wrote). The engine also finds the file a call read or wrote by itself, so a
+ * driver reports only what its tool says beyond that.
+ */
+export type DriverMedia =
+  | { readonly type: 'inline'; readonly mime: string; readonly data: string }
+  | { readonly type: 'path'; readonly path: string; readonly origin: 'seen' | 'made' };
+
 export type DriverEvent =
   /** The tool's own id for this conversation; needed to resume. May arrive late. */
   | { readonly type: 'session'; readonly providerSessionId: string }
@@ -148,8 +159,16 @@ export type DriverEvent =
   | { readonly type: 'textDone'; readonly id: string; readonly text: string }
   | { readonly type: 'reasoning'; readonly id: string; readonly delta: string }
   | { readonly type: 'reasoningDone'; readonly id: string; readonly text: string | null }
-  /** A tool call began or changed. Same `id` updates the same call. */
-  | { readonly type: 'tool'; readonly id: string; readonly tool: ToolCall }
+  /**
+   * A tool call began or changed. Same `id` updates the same call. `media`:
+   * what this update brought; what earlier updates brought stays.
+   */
+  | {
+      readonly type: 'tool';
+      readonly id: string;
+      readonly tool: ToolCall;
+      readonly media?: readonly DriverMedia[];
+    }
   | { readonly type: 'plan'; readonly steps: readonly PlanStep[] }
   | {
       readonly type: 'context';

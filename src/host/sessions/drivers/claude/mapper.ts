@@ -1,5 +1,6 @@
 import type { ToolCall } from '../../../../shared/sessions';
 import type { DriverEvent } from '../../driver';
+import { contentMedia } from '../../media/wire';
 import { type ClaudeLimits, epochMs, type RateLimitInfo } from './limits';
 import type { ClaudeStrings } from './strings';
 import {
@@ -352,7 +353,8 @@ export class ClaudeMapper {
         endedAt: this.#now(),
       };
       this.#tools.set(id, finished);
-      events.push({ type: 'tool', id, tool: finished });
+      const media = contentMedia(block.content);
+      events.push({ type: 'tool', id, tool: finished, ...(media.length > 0 ? { media } : {}) });
     }
   }
 

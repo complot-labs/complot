@@ -157,4 +157,11 @@ export interface SessionsService {
    * the contributors (an agent's changed instructions or tools).
    */
   restartSession(threadId: string): void;
+  /**
+   * Adds files a turn made to its end (pictures under the answer, the rest as
+   * cards): the Code section finds them in the turn's changes. Paths are
+   * absolute or relative to the thread's folder; text files, missing files and
+   * files already listed are left out. Optional: test doubles of the service leave it out.
+   */
+  addTurnMedia?(threadId: string, turnId: string, paths: readonly string[]): void;
 }
