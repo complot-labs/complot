@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const renderer = resolve(here, '../..');
+const renderer = resolve(here, '../renderer');
 
 function resolveImport(from: string, spec: string): string | null {
   if (!spec.startsWith('.')) return null;
