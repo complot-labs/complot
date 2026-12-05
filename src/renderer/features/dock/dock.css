@@ -1,0 +1,227 @@
+/*
+ * The side panel of the Code section: the tab strip in the panel's head and
+ * what every tab shares (the tool row, the find row, the waiting state).
+ * Each tab keeps its own rules beside it. Every value is a token.
+ */
+
+/*
+ * This sheet can land in a chunk the page links before the main stylesheet;
+ * the first layer named anywhere fixes the order of all of them.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* ── The strip: tabs that scroll, then the add glyph ──────────────────── */
+  .dock-strip {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .dock-tabs {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    /* Room for the focus ring, which a scroller would clip. */
+    margin: calc(-1 * var(--space-4));
+    padding: var(--space-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dock-tab {
+    position: relative;
+    max-width: 168px;
+    padding-inline: var(--space-8) var(--space-4);
+    outline-offset: calc(-1 * var(--focus-w));
+
+    & > .ui-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & > img {
+      flex: none;
+      width: var(--icon);
+      height: var(--icon);
+      border-radius: var(--r-xs);
+    }
+    &[data-dragging] {
+      background: var(--fill-3);
+      color: var(--text);
+    }
+  }
+  /* The end of a tab: its state sign, which gives way to the close glyph under the pointer. */
+  .dock-tab-end {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-20);
+    height: var(--space-20);
+  }
+  .dock-tab-close {
+    display: grid;
+    place-items: center;
+    width: var(--space-20);
+    height: var(--space-20);
+    border-radius: var(--r-xs);
+    color: var(--text-3);
+    opacity: 0;
+    cursor: default;
+
+    &:focus-visible {
+      opacity: 1;
+    }
+  }
+  .dock-tab[aria-selected="true"] .dock-tab-close {
+    opacity: 1;
+  }
+  .dock-tab-mark {
+    position: absolute;
+    width: var(--space-6);
+    height: var(--space-6);
+    border-radius: var(--r-full);
+    background: var(--text-3);
+    pointer-events: none;
+
+    [data-mark="busy"] > .dock-tab-end > & {
+      background: var(--busy);
+    }
+    [data-mark="bad"] > .dock-tab-end > & {
+      background: var(--bad);
+    }
+    [data-mark="ok"] > .dock-tab-end > & {
+      background: var(--ok);
+    }
+    [data-mark="dirty"] > .dock-tab-end > & {
+      background: var(--text);
+    }
+  }
+  /* A tab with a state sign shows the sign until the pointer asks for the close glyph. */
+  .dock-tab[data-mark] .dock-tab-close {
+    opacity: 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .dock-tab:hover .dock-tab-close {
+      opacity: 1;
+    }
+    .dock-tab:hover .dock-tab-mark {
+      opacity: 0;
+    }
+    .dock-tab-close:hover {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+  }
+  .dock-tab[data-mark] .dock-tab-close:focus-visible {
+    opacity: 1;
+  }
+
+  /* Narrow: only the tab in front keeps its words; the others are their glyph. */
+  @container panel (width < 560px) {
+    .dock-tab:not([aria-selected="true"]) {
+      padding-inline: var(--space-6);
+
+      & > .ui-label,
+      & > .dock-tab-end:not(:has(.dock-tab-mark)) {
+        display: none;
+      }
+      & > .dock-tab-end {
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: var(--space-12);
+        height: var(--space-12);
+      }
+      & .dock-tab-close {
+        display: none;
+      }
+      &:hover .dock-tab-mark {
+        opacity: 1;
+      }
+    }
+    .dock-tab[aria-selected="true"] {
+      max-width: 132px;
+    }
+  }
+
+  /* ── The body: one tab at a time ──────────────────────────────────────── */
+  .dock-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-top: var(--hair) solid var(--line);
+    container: dock / inline-size;
+  }
+
+  /* A tab's tool row: 28 px glyphs on one line, a hairline under it. */
+  .dock-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: var(--h-control-lg);
+    padding-inline: var(--space-8);
+    border-bottom: var(--hair) solid var(--line);
+  }
+  .dock-bar-title {
+    flex: 1;
+    min-width: 0;
+    padding-inline: var(--space-4);
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dock-bar-gap {
+    flex: 1;
+  }
+
+  /* The find row, under a tab's tool row. */
+  .dock-find {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-4) var(--space-8);
+    border-bottom: var(--hair) solid var(--line);
+
+    & > .ui-input {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .dock-find-count {
+    flex: none;
+    padding-inline: var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Something is on its way (a workspace, a listing): one quiet line in the middle. */
+  .dock-wait {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-8);
+    min-height: 0;
+    padding: var(--space-24);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: center;
+  }
+}

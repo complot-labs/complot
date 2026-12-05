@@ -2,6 +2,7 @@ import { agentsSettings } from './agents';
 import { appearanceSettings } from './appearance';
 import { browserSettings } from './browser';
 import { composerSettings } from './composer';
+import { dockSettings } from './dock';
 import { filesSettings } from './files';
 import { generalSettings } from './general';
 import { gitSettings } from './git';
@@ -31,4 +32,5 @@ export const settingsRegistry = {
   agents: agentsSettings,
   voice: voiceSettings,
   shortcuts: shortcutsSettings,
+  dock: dockSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

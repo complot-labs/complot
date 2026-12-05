@@ -21,6 +21,11 @@ export const shell = {
   togglePanel,
 };
 
-export { PanelToggle, SidePanelFrame, type SidePanelFrameProps } from './SidePanelFrame';
+export {
+  PanelHead,
+  PanelToggle,
+  SidePanelFrame,
+  type SidePanelFrameProps,
+} from './SidePanelFrame';
 export { useSectionVisible } from './sections';
 export type { SectionRegistration } from './state';

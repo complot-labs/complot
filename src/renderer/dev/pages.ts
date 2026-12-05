@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { BrowserDev } from '../features/browser/BrowserDev';
+import { DockDev } from '../features/dock/dev/DockDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
 import { SettingsDev } from '../features/settings/dev/SettingsDev';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
@@ -53,4 +54,5 @@ export const devPages = {
   'thread/empty': { title: 'Thread · Empty', Component: ThreadEmpty },
   voice: { title: 'Voice', Component: VoicePage },
   settings: { title: 'Settings', Component: SettingsDev },
+  dock: { title: 'Side panel (Code)', Component: DockDev },
 } satisfies Record<string, DevPage>;

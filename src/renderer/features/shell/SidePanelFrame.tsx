@@ -1,11 +1,14 @@
 import {
   type CSSProperties,
+  createContext,
   type ReactNode,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { IconButton } from '../../ui/IconButton';
@@ -26,6 +29,19 @@ const PANEL = {
   /** A sheet's share of the card. */
   sheetShare: 0.6,
 } as const;
+
+/** The left of the head of the panel a component is inside of. */
+const HeadSlot = createContext<HTMLElement | null>(null);
+
+/**
+ * Draws its children in the head of the side panel it is mounted in, where
+ * `tabs` would go: for a panel body that owns its own tab strip. Outside a
+ * panel it draws nothing.
+ */
+export function PanelHead({ children }: { readonly children: ReactNode }) {
+  const slot = useContext(HeadSlot);
+  return slot === null ? null : createPortal(children, slot);
+}
 
 export interface SidePanelFrameProps {
   /** The content the panel sits beside (a thread, a conversation). */
@@ -60,6 +76,7 @@ export function SidePanelFrame({ children, panel, tabs, tools, label }: SidePane
   const aside = useRef<HTMLElement>(null);
   const [space, setSpace] = useState(0);
   const [dragged, setDragged] = useState<number | null>(null);
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const element = frame.current;
@@ -112,7 +129,9 @@ export function SidePanelFrame({ children, panel, tabs, tools, label }: SidePane
       {present && (
         <aside ref={aside} className="shell-panel" aria-label={label ?? s.sidePanel}>
           <header className="shell-panel-head">
-            <div className="shell-panel-tabs">{tabs}</div>
+            <div ref={setHeadSlot} className="shell-panel-tabs">
+              {tabs}
+            </div>
             {tools}
             <IconButton
               label={s.closePanel}
@@ -121,7 +140,9 @@ export function SidePanelFrame({ children, panel, tabs, tools, label }: SidePane
               onClick={togglePanel}
             />
           </header>
-          <div className="shell-panel-body">{panel}</div>
+          <div className="shell-panel-body">
+            <HeadSlot value={headSlot}>{panel}</HeadSlot>
+          </div>
           {!sheet && presence === 'open' && (
             <Splitter
               className="shell-panel-grip"
