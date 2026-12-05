@@ -1,3 +1,4 @@
+import { Counts } from '../Counts';
 import '../ship.css';
 import '../../thread/thread.css';
 import {
@@ -62,6 +63,9 @@ export interface ChangesPanelProps {
 }
 
 type ScopeId = 'turn' | 'uncommitted' | 'branch' | 'commits';
+
+/** The turns undone from here while the app runs: what is undone is not offered again. */
+const undoneTurns = new Set<string>();
 
 interface LogEntry {
   readonly sha: string;
@@ -185,6 +189,15 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     if (typeof request.path === 'string') setWanted(request.path);
   }, [request]);
 
+  // A commit empties the uncommitted scope: the panel goes back to the scope
+  // that now holds the work (the branch), instead of staying on an empty list.
+  const dirty = (status?.files.length ?? 0) > 0;
+  const wasDirty = useRef(dirty);
+  useEffect(() => {
+    if (wasDirty.current && !dirty) setPicked((scope) => (scope === 'uncommitted' ? null : scope));
+    wasDirty.current = dirty;
+  }, [dirty]);
+
   const hasTurn = turns.length > 0;
   const hasBranch =
     facts !== null &&
@@ -197,12 +210,16 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   const available: ScopeId[] = [];
   if (hasTurn) available.push('turn');
   available.push('uncommitted');
-  if (hasBranch) available.push('branch');
+  // A branch with no commit of its own has nothing to compare: the scope does not exist.
+  if (branchHasCommits) available.push('branch');
   if (hasCommits) available.push('commits');
   const fallback: ScopeId = branchHasCommits ? 'branch' : 'uncommitted';
   const scopeId: ScopeId = picked !== null && available.includes(picked) ? picked : fallback;
   const turn = turns.find((item) => item.turnId === turnId) ?? turns.at(-1) ?? null;
   const ready = plan !== null || state?.planError != null;
+  const turnKey = turn === null ? '' : `${threadId}:${turn.turnId}`;
+  const [, undoneChanged] = useState(0);
+  const turnUndone = undoneTurns.has(turnKey);
 
   const diffScope = useMemo<DiffScope | null>(() => {
     if (!ready) return null;
@@ -324,7 +341,22 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     () => ({ line: cell.line, file: 36, hunk: 28, note: 40, space: 12 }),
     [cell.line],
   );
-  const model = useMemo(() => buildRows(models, layout, metrics), [models, layout, metrics]);
+  // A new file is one hunk and the file's own actions are the ones that apply: its hunk
+  // gets no row. Kept as text so the rows are not rebuilt each time the status is read again.
+  const untrackedKey = useMemo(
+    () =>
+      (status?.files ?? [])
+        .filter((file) => file.unstaged === 'untracked')
+        .map((file) => file.path)
+        .join('\n'),
+    [status],
+  );
+  const model = useMemo(() => {
+    const untracked = new Set(untrackedKey === '' ? [] : untrackedKey.split('\n'));
+    return buildRows(models, layout, metrics, {
+      hunkActions: (path) => scopeId === 'uncommitted' && !untracked.has(path),
+    });
+  }, [models, layout, metrics, scopeId, untrackedKey]);
 
   // A file asked for by name: opened if it was folded, then brought to the top.
   useEffect(() => {
@@ -560,15 +592,21 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       danger: true,
     }).then((yes) => {
       if (!yes) return;
+      const paths = allFiles.map((file) => file.path);
+      // What was staged of these files is the turn's work too: left staged, the next commit
+      // would bring back what was just undone. Unstaging loses nothing: the files are as
+      // they were before the turn either way.
+      const stagedNow = paths.filter((path) => changes.get(path)?.staged != null);
       host
-        .call('git.restoreSnapshot', {
-          folder,
-          snapshot: turn.before,
-          paths: allFiles.map((file) => file.path),
+        .call('git.restoreSnapshot', { folder, snapshot: turn.before, paths })
+        .then(async (result) => {
+          if (stagedNow.length > 0) {
+            await host.call('git.unstage', { folder, paths: stagedNow, hunk: null });
+          }
+          undoneTurns.add(turnKey);
+          undoneChanged((count) => count + 1);
+          toast({ text: s.turnUndone(result.restored.length + result.removed.length) });
         })
-        .then((result) =>
-          toast({ text: s.turnUndone(result.restored.length + result.removed.length) }),
-        )
         .catch(fail);
     });
   };
@@ -745,25 +783,38 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
             </Button>
           )}
           {wide && <span className="ship-totals">{s.filesChip(allFiles.length)}</span>}
-          {totals !== null && (
-            <span className="ship-counts">
-              <span className="ship-plus">+{totals.added}</span>
-              <span className="ship-minus">−{totals.removed}</span>
-            </span>
-          )}
+          {totals !== null && <Counts added={totals.added} removed={totals.removed} />}
           {viewed.size > 0 && (
             <span className="ship-totals">{s.viewedCount(viewed.size, allFiles.length)}</span>
           )}
           <span className="ship-grow" />
-          {scopeId === 'turn' && (
-            <IconButton
-              label={s.undoTurn}
-              icon="undo"
-              size={28}
-              data-ship="undo-turn"
-              onClick={undoTurn}
-            />
+          {scopeId === 'turn' && turnUndone && (
+            <span className="ship-totals" data-ship="turn-undone">
+              {s.turnUndoneTag}
+            </span>
           )}
+          {scopeId === 'turn' &&
+            !turnUndone &&
+            (wide ? (
+              // With room, the one action of this scope says what it does.
+              <Button
+                variant="quiet"
+                size={28}
+                icon="undo"
+                data-ship="undo-turn"
+                onClick={undoTurn}
+              >
+                {s.undoTurnShort}
+              </Button>
+            ) : (
+              <IconButton
+                label={s.undoTurn}
+                icon="undo"
+                size={28}
+                data-ship="undo-turn"
+                onClick={undoTurn}
+              />
+            ))}
           <IconButton
             label={s.findInDiff}
             icon="search"

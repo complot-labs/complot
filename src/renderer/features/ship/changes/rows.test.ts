@@ -161,6 +161,32 @@ describe('rows of the diff', () => {
     expect(note({ ...large, diff: { ...(large.diff as FileDiff), tooLarge: true } })).toBe('large');
   });
 
+  it('gives a hunk a row only when it has something to say or to do', () => {
+    const top = hunk(1, 1, [ctx(1, 1, 'a'), add(2, 'b')]);
+    const hunks = (rows: readonly Row[]): number =>
+      rows.filter((row) => row.kind === 'hunk').length;
+    // Nothing hidden above it, no section, no actions: only its lines.
+    const bare = buildRows([model('a.ts', [top])], 'unified', METRICS, {
+      hunkActions: () => false,
+    });
+    expect(hunks(bare.rows)).toBe(0);
+    expect(bare.rows.filter((row) => row.kind === 'line')).toHaveLength(2);
+    // With actions of its own it has a row to hold them.
+    expect(hunks(buildRows([model('a.ts', [top])], 'unified', METRICS).rows)).toBe(1);
+    // Lines hidden above it are offered from its row, actions or not.
+    const below = buildRows([model('a.ts', [EDIT])], 'unified', METRICS, {
+      hunkActions: () => false,
+    });
+    expect(hunks(below.rows)).toBe(1);
+    // The choice is made per file.
+    const mixed = buildRows([model('a.ts', [top]), model('b.ts', [top])], 'unified', METRICS, {
+      hunkActions: (path) => path === 'b.ts',
+    });
+    expect(mixed.rows.filter((row) => row.kind === 'hunk').map((row) => row.path)).toEqual([
+      'b.ts',
+    ]);
+  });
+
   it('counts the unchanged lines hidden above a hunk', () => {
     expect(hiddenAbove(EDIT, null)).toBe(9);
     const next = hunk(30, 31, [ctx(31, 30, 'x')]);

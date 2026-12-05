@@ -141,7 +141,21 @@ export function marksOf(hunk: DiffHunk): ReadonlyMap<DiffLine, Marks> {
   return marks;
 }
 
-export function buildRows(files: readonly FileModel[], layout: Layout, metrics: Metrics): RowModel {
+export interface RowOptions {
+  /**
+   * Whether the hunks of a file have actions of their own (stage, discard).
+   * Without them a hunk with nothing hidden above it and no section has
+   * nothing to say, so it gets no row.
+   */
+  readonly hunkActions: (path: string) => boolean;
+}
+
+export function buildRows(
+  files: readonly FileModel[],
+  layout: Layout,
+  metrics: Metrics,
+  options: RowOptions = { hunkActions: () => true },
+): RowModel {
   const rows: Row[] = [];
   const heights: number[] = [];
   const fileRows = new Map<string, number>();
@@ -190,10 +204,13 @@ export function buildRows(files: readonly FileModel[], layout: Layout, metrics: 
     diff.hunks.forEach((hunk, hunkIndex) => {
       const shown = model.expanded.get(hunkIndex);
       const hidden = shown !== undefined ? 0 : hiddenAbove(hunk, diff.hunks[hunkIndex - 1] ?? null);
-      push(
-        { ...base, kind: 'hunk', key: `h:${path}:${hunkIndex}`, hunkIndex, hunk, hidden },
-        metrics.hunk,
-      );
+      const says = hidden > 0 || (hunk.section !== null && hunk.section !== '');
+      if (says || options.hunkActions(path)) {
+        push(
+          { ...base, kind: 'hunk', key: `h:${path}:${hunkIndex}`, hunkIndex, hunk, hidden },
+          metrics.hunk,
+        );
+      }
       const marks = marksOf(hunk);
       const lines = shown === undefined ? hunk.lines : [...shown, ...hunk.lines];
       if (layout === 'unified') {

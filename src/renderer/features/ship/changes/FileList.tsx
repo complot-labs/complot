@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { DiffFile } from '../../../../shared/git';
 import { Checkbox, Icon, Input } from '../../../ui';
+import { Counts } from '../Counts';
 import type { ShipWords } from '../strings';
 import { statusGlyph, statusWord } from './glyphs';
 import { type TreeRow, treeRows } from './tree';
@@ -174,12 +175,7 @@ export function FileList({
                     </span>
                   )}
                   <span className="ship-tree-name">{row.name}</span>
-                  {file !== null && (file.added !== null || file.removed !== null) && (
-                    <span className="ship-counts">
-                      <span className="ship-plus">+{file.added ?? 0}</span>
-                      <span className="ship-minus">−{file.removed ?? 0}</span>
-                    </span>
-                  )}
+                  {file !== null && <Counts added={file.added} removed={file.removed} />}
                   {row.kind === 'folder' && !row.open && (
                     <span className="ship-count">{row.count}</span>
                   )}

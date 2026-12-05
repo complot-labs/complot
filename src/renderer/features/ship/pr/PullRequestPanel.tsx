@@ -383,7 +383,9 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
                 <Icon name="git-merge" size={14} />
                 {s.mergedLine(pull.baseBranch)}
               </p>
-              <Archive threadId={threadId} primary />
+              <div className="ship-pr-actions">
+                <Archive threadId={threadId} primary />
+              </div>
             </>
           ) : pull.state === 'closed' ? (
             <p className="ship-pr-state">
@@ -473,21 +475,21 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
                     {s.readyForReview}
                   </Button>
                 ) : (
-                  <Button
-                    variant="primary"
-                    size={28}
-                    icon="git-merge"
-                    loading={busy === 'merge'}
-                    disabled={
-                      busy !== null ||
-                      detail.allowedMergeMethods.length === 0 ||
-                      (detail.blockedReason !== null && detail.blockedReason !== 'unknown')
-                    }
-                    data-ship="merge"
-                    onClick={merge}
-                  >
-                    {s.merge}
-                  </Button>
+                  // What cannot be merged has no Merge button: the line above says why.
+                  detail.allowedMergeMethods.length > 0 &&
+                  (detail.blockedReason === null || detail.blockedReason === 'unknown') && (
+                    <Button
+                      variant="primary"
+                      size={28}
+                      icon="git-merge"
+                      loading={busy === 'merge'}
+                      disabled={busy !== null}
+                      data-ship="merge"
+                      onClick={merge}
+                    >
+                      {s.merge}
+                    </Button>
+                  )
                 )}
                 <span className="ship-grow" />
                 <Button

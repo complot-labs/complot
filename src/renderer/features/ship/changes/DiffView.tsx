@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { DiffLine } from '../../../../shared/git';
+import type { DiffHunk, DiffLine } from '../../../../shared/git';
 import {
   Badge,
   Button,
@@ -26,6 +26,7 @@ import {
   Textarea,
 } from '../../../ui';
 import { type HighlightToken, highlight } from '../../thread/highlight';
+import { Counts } from '../Counts';
 import type { ShipWords } from '../strings';
 import { statusGlyph } from './glyphs';
 import {
@@ -430,12 +431,7 @@ const FileHead = memo(function FileHead({
         )}
       </button>
       {staged && <Badge>{s.staged}</Badge>}
-      {(file.added !== null || file.removed !== null) && (
-        <span className="ship-counts">
-          <span className="ship-plus">+{file.added ?? 0}</span>
-          <span className="ship-minus">−{file.removed ?? 0}</span>
-        </span>
-      )}
+      <Counts added={file.added} removed={file.removed} />
       <Checkbox
         checked={viewed}
         onCheckedChange={(checked) => onViewed(file.path, checked)}
@@ -450,23 +446,42 @@ const FileHead = memo(function FileHead({
   );
 });
 
+/** The air above and under the note box (its margin, twice). */
+const NOTE_AIR = 8;
+
 interface NoteBoxProps {
   readonly top: number;
+  /** Its height, as it grows with the text: the rows under it move down by it. */
+  readonly onSize: (height: number) => void;
   readonly label: string;
   readonly words: ShipWords;
   readonly onAdd: (note: string) => void;
   readonly onCancel: () => void;
 }
 
-function NoteBox({ top, label, words: s, onAdd, onCancel }: NoteBoxProps) {
+function NoteBox({ top, label, words: s, onAdd, onCancel, onSize }: NoteBoxProps) {
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const sized = useRef(onSize);
+  sized.current = onSize;
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null) return;
+    sized.current(element.offsetHeight + NOTE_AIR);
+    const observer = new ResizeObserver(() => sized.current(element.offsetHeight + NOTE_AIR));
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      sized.current(0);
+    };
+  }, []);
   const add = (): void => {
     if (text.trim() !== '') onAdd(text.trim());
   };
   return (
-    <div className="ship-note" style={{ top }} data-ship="note">
+    <div ref={box} className="ship-note" style={{ top }} data-ship="note">
       <span className="ship-note-on">{label}</span>
       <Textarea
         ref={field}
@@ -540,6 +555,8 @@ export function DiffView({
   const [view, setView] = useState({ top: 0, height: 0, width: 0 });
   const [selection, setSelection] = useState<LineSelection | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
+  // The height of the note being written: the rows under it stand that much lower.
+  const [noteGap, setNoteGap] = useState(0);
   const [tint, setTint] = useState(0);
   const frame = useRef(0);
   const { rows, offsets } = model;
@@ -840,11 +857,12 @@ export function DiffView({
 
   // ------------------------------------------------------------------ render
 
+  const gap = selection?.writing ? noteGap : 0;
   const shown: ReactNode[] = [];
   for (let index = first; index <= last; index++) {
     const row = rows[index];
     if (row === undefined) continue;
-    const top = offsets[index] as number;
+    const top = (offsets[index] as number) + (index > high ? gap : 0);
     const inSelection = index >= low && index <= high;
     switch (row.kind) {
       case 'line': {
@@ -927,7 +945,7 @@ export function DiffView({
                 {s.unchangedLines(row.hidden)}
               </button>
             ) : (
-              <span className="ship-hunk-rule" />
+              <span className="ship-hunk-lines">{hunkLines(row.hunk, s)}</span>
             )}
             {row.hunk.section !== null && row.hunk.section !== '' && (
               <span className="ship-hunk-section">{row.hunk.section}</span>
@@ -981,7 +999,7 @@ export function DiffView({
   }
 
   const style = {
-    height: total,
+    height: total + gap,
     '--ship-line-h': `${metrics.line}px`,
     '--ship-num-w': `${model.digits * charWidth + 16}px`,
   } as CSSProperties;
@@ -1036,6 +1054,7 @@ export function DiffView({
             <NoteBox
               key={`${low}:${high}`}
               top={offsets[high + 1] as number}
+              onSize={setNoteGap}
               label={noteLabel()}
               words={s}
               onCancel={() => {
@@ -1058,6 +1077,14 @@ export function DiffView({
       )}
     </div>
   );
+}
+
+/** The lines a hunk covers in the file as it is now (as it was, for a hunk that only removes). */
+function hunkLines(hunk: DiffHunk, s: ShipWords): string {
+  const now = hunk.newLines > 0;
+  const start = now ? hunk.newStart : hunk.oldStart;
+  const count = now ? hunk.newLines : hunk.oldLines;
+  return s.hunkLines(start, start + Math.max(1, count) - 1);
 }
 
 function sizeText(bytes: number | null, model: FileModel | null, s: ShipWords): string {

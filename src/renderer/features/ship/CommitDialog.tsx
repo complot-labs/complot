@@ -57,6 +57,7 @@ export function CommitDialog({
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [text, setText] = useState('');
   const [writing, setWriting] = useState(false);
+  const [revealing, setRevealing] = useState(false);
   const touched = useRef(false);
   const request = useRef(0);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -91,11 +92,16 @@ export function CommitDialog({
       return;
     }
     const started = performance.now();
+    setRevealing(true);
     const step = (): void => {
-      if (id !== request.current || touched.current) return;
+      if (id !== request.current || touched.current) {
+        setRevealing(false);
+        return;
+      }
       const share = Math.min(1, (performance.now() - started) / REVEAL_MS);
       setText(full.slice(0, Math.max(1, Math.round(full.length * share))));
       if (share < 1) requestAnimationFrame(step);
+      else setRevealing(false);
     };
     step();
   };
@@ -185,7 +191,7 @@ export function CommitDialog({
           </p>
         )}
 
-        <div className="ship-commit-message">
+        <div className="ship-commit-message" data-writing={writing || revealing ? '' : undefined}>
           <div className="ship-commit-label">
             <label htmlFor="ship-commit-text">{s.message}</label>
             {writing && <span className="ship-writing">{s.writingMessage}</span>}

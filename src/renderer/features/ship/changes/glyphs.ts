@@ -9,10 +9,10 @@ export interface StatusGlyph {
 
 export function statusGlyph(status: FileStatus | ChangeKind): StatusGlyph {
   switch (status) {
+    // A new file reads the same wherever it is listed, tracked yet or not.
     case 'added':
-      return { letter: 'A', kind: 'add' };
     case 'untracked':
-      return { letter: 'U', kind: 'add' };
+      return { letter: 'A', kind: 'add' };
     case 'deleted':
       return { letter: 'D', kind: 'del' };
     case 'renamed':

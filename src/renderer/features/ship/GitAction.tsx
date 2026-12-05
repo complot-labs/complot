@@ -1,3 +1,4 @@
+import { Counts } from './Counts';
 import './ship.css';
 import { useEffect, useRef, useState } from 'react';
 import type { CommitMessage, ShipPlan } from '../../../shared/git';
@@ -274,8 +275,9 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const failure: FailureView | null =
     failed && outcome !== null ? failureOf(outcome.result, s) : null;
   const recent = outcome !== null && Date.now() - outcome.at < OUTCOME_MS;
+  // "Merged" is both the result and the state that follows it: it is said once.
   const said =
-    outcome === null || !recent
+    outcome === null || !recent || (outcome.result.ok && plan.reason === 'merged')
       ? null
       : outcome.result.ok
         ? outcomeText(outcome.result, s)
@@ -361,10 +363,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
             {totals.added + totals.removed === 0 ? (
               <span>{s.filesChip(totals.files)}</span>
             ) : (
-              <>
-                <span className="ship-plus">+{totals.added}</span>
-                <span className="ship-minus">−{totals.removed}</span>
-              </>
+              <Counts added={totals.added} removed={totals.removed} bare />
             )}
           </button>
         </Tooltip>

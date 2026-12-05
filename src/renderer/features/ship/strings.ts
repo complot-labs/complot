@@ -241,6 +241,7 @@ export const shipStrings = defineStrings({
       count === 1 ? '1 unchanged line' : `${count} unchanged lines`,
     expand: 'Show them',
     fileActions: 'File actions',
+    hunkLines: (from: number, to: number) => (from === to ? `Line ${from}` : `Lines ${from}–${to}`),
     hunkActions: 'Actions for this hunk',
     stage: 'Stage',
     unstage: 'Unstage',
@@ -262,6 +263,7 @@ export const shipStrings = defineStrings({
     couldNot: 'That could not be done',
     openFailed: 'The file could not be opened',
     undoTurn: 'Undo this turn’s changes',
+    undoTurnShort: 'Undo this turn',
     undoTurnTitle: 'Undo the changes of this turn?',
     undoTurnBody: (count: number) =>
       count === 1
@@ -269,6 +271,7 @@ export const shipStrings = defineStrings({
         : `${count} files go back to how they were before the turn. What changed in them since is lost.`,
     undo: 'Undo',
     turnUndone: (count: number) => (count === 1 ? '1 file restored' : `${count} files restored`),
+    turnUndoneTag: 'Undone',
     backToCommits: 'All commits',
 
     // Review notes.
@@ -618,6 +621,8 @@ export const shipStrings = defineStrings({
       count === 1 ? '1 línea sin cambios' : `${count} líneas sin cambios`,
     expand: 'Mostrarlas',
     fileActions: 'Acciones del archivo',
+    hunkLines: (from: number, to: number) =>
+      from === to ? `Línea ${from}` : `Líneas ${from}–${to}`,
     hunkActions: 'Acciones de este bloque',
     stage: 'Preparar',
     unstage: 'Quitar de preparados',
@@ -639,6 +644,7 @@ export const shipStrings = defineStrings({
     couldNot: 'No se pudo hacer',
     openFailed: 'No se pudo abrir el archivo',
     undoTurn: 'Deshacer los cambios de este turno',
+    undoTurnShort: 'Deshacer este turno',
     undoTurnTitle: '¿Deshacer los cambios de este turno?',
     undoTurnBody: (count: number) =>
       count === 1
@@ -647,6 +653,7 @@ export const shipStrings = defineStrings({
     undo: 'Deshacer',
     turnUndone: (count: number) =>
       count === 1 ? '1 archivo restaurado' : `${count} archivos restaurados`,
+    turnUndoneTag: 'Deshecho',
     backToCommits: 'Todos los commits',
 
     addNote: 'Añadir una nota',

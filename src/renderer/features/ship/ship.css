@@ -91,6 +91,9 @@
   .ship-badline {
     color: var(--bad);
   }
+  .ui-dialog-body > .ship-badline {
+    margin-top: var(--space-12);
+  }
   .ship-loading {
     display: flex;
     flex: 1;
@@ -617,7 +620,11 @@
     min-width: 0;
     height: 100%;
     & + & {
-      box-shadow: inset var(--hair) 0 0 var(--line);
+      box-shadow: inset var(--hair) 0 0 var(--line-strong);
+    }
+    /* The left text stops short of the divider: it is not read as part of the right number. */
+    &:first-child .ship-code {
+      margin-inline-end: var(--space-8);
     }
     &[data-kind="none"] {
       background: var(--fill-1);
@@ -793,7 +800,7 @@
       color: var(--text);
     }
   }
-  .ship-hunk-rule {
+  .ship-hunk-lines {
     flex: none;
   }
   .ship-hunk-section {
@@ -975,6 +982,10 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
+    /* Its one action can stop existing (a thread already archived). */
+    &:empty {
+      display: none;
+    }
   }
   .ship-pr-callout {
     display: flex;
@@ -1166,10 +1177,10 @@
   /* ── The dev page ─────────────────────────────────────────────────────── */
   .ship-dev {
     display: flex;
-    flex: 1;
     flex-direction: column;
     min-width: 0;
-    min-height: 0;
+    /* The dev route hosts a page in a plain block: the page takes its height. */
+    height: 100%;
   }
   .ship-dev-head {
     display: flex;
