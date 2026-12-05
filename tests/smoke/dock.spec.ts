@@ -185,7 +185,8 @@ test('the side panel keeps its tabs per thread and shows files, a large file, ed
       await expect(front(p)).toHaveAttribute('data-kind', 'terminal');
       await expect(front(p)).toHaveAttribute('data-mark', 'busy');
       await front(p).click({ button: 'middle' });
-      await expect(dialog(p)).toContainText('still running and will be stopped');
+      // Named when the shell told which command runs; either way it says what stops.
+      await expect(dialog(p)).toContainText(/still running.*will be stopped/);
       await p.keyboard.press('Escape');
       await expect(tab(p, 'terminal')).toHaveCount(1);
     });

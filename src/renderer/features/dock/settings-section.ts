@@ -1,7 +1,11 @@
 import { SEARCH_ENGINES, searchEngine } from '../../../shared/dock';
+import type { RowContext } from '../../../shared/settings-schema';
 import { choiceRow, settingRow } from '../settings/controls';
 import type { SettingsSection } from '../settings/section';
 import { dockStrings } from './strings';
+
+/** The Code page is about projects: without one it does not exist, and these rows do not bring it. */
+const withProjects = (context: RowContext): boolean => context.has('projects');
 
 /** Settings → Code: how the side panel's file viewer behaves. */
 export const dockSection: SettingsSection = {
@@ -15,12 +19,14 @@ export const dockSection: SettingsSection = {
       label: (language) => dockStrings[language].followAgent,
       tooltip: (language) => dockStrings[language].followAgentHint,
       control: { kind: 'toggle' },
+      visible: withProjects,
     }),
     settingRow({
       id: 'wrap-lines',
       setting: 'dock.wrapLines',
       label: (language) => dockStrings[language].wrapLines,
       control: { kind: 'toggle' },
+      visible: withProjects,
     }),
   ],
 };
