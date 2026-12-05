@@ -12,6 +12,7 @@ import { host } from '../../lib/host';
 import { getSetting, setSetting } from '../../lib/settings';
 import { createStore, useStore } from '../../lib/store';
 import type { WorkspaceChoice } from '../composer';
+import { orderedProjects } from './derive';
 
 /** The state glyph a thread's pull request gets in the sidebar. */
 export type PullRequestGlyph = 'open' | 'draft' | 'merged' | 'closed';
@@ -125,13 +126,6 @@ export interface Resolved {
   /** The branch a new worktree starts from; null: the remote's default branch. */
   readonly baseRef: string | null;
   readonly provider: ProviderStatus | null;
-}
-
-/** Pinned first, then the order the person gave them. */
-export function orderedProjects(projects: readonly Project[]): Project[] {
-  return [...projects].sort(
-    (a, b) => Number(b.pinned) - Number(a.pinned) || a.order - b.order || a.createdAt - b.createdAt,
-  );
 }
 
 export function resolveChoices(

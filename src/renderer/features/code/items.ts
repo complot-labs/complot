@@ -8,6 +8,7 @@ import type { Item, ItemOp } from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { createStore, type Store, useStore } from '../../lib/store';
+import { applyItemOps as apply } from './item-ops';
 
 export interface ThreadItems {
   readonly items: readonly Item[];
@@ -35,37 +36,6 @@ interface Entry {
 }
 
 const entries = new Map<string, Entry>();
-
-function apply(items: readonly Item[], ops: readonly ItemOp[]): readonly Item[] {
-  if (ops.length === 0) return items;
-  const next = [...items];
-  const index = new Map<string, number>();
-  next.forEach((item, at) => {
-    index.set(item.id, at);
-  });
-  for (const op of ops) {
-    if (op.op === 'append') {
-      const at = index.get(op.id);
-      const item = at === undefined ? undefined : next[at];
-      if (at === undefined || item === undefined) continue;
-      if (item.kind === 'text' || item.kind === 'reasoning') {
-        next[at] = { ...item, text: item.text + op.text };
-      }
-      continue;
-    }
-    const at = index.get(op.item.id);
-    if (at !== undefined) {
-      next[at] = op.item;
-      continue;
-    }
-    // A replacement of an item older than what is loaded is not ours to show.
-    const first = next[0];
-    if (op.op === 'replace' && first !== undefined && op.item.seq < first.seq) continue;
-    index.set(op.item.id, next.length);
-    next.push(op.item);
-  }
-  return next;
-}
 
 function flush(threadId: string): void {
   const entry = entries.get(threadId);
@@ -198,6 +168,3 @@ export function loadOlder(threadId: string): void {
     },
   );
 }
-
-/** For tests. */
-export const itemsInternals = { apply };

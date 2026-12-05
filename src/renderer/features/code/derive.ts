@@ -5,7 +5,14 @@
 import type { ThreadWorkspace } from '../../../shared/code';
 import type { Project } from '../../../shared/projects';
 import type { Thread } from '../../../shared/sessions';
-import { type CodeData, orderedProjects } from './state';
+import type { CodeData } from './state';
+
+/** Pinned first, then the order the person gave them. */
+export function orderedProjects(projects: readonly Project[]): Project[] {
+  return [...projects].sort(
+    (a, b) => Number(b.pinned) - Number(a.pinned) || a.order - b.order || a.createdAt - b.createdAt,
+  );
+}
 
 /** `needs`: the person has to do something. `working`: a turn runs, or the worktree is being made. */
 export type Attention = 'needs' | 'working' | null;

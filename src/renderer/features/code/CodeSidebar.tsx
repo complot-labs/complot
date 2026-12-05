@@ -26,6 +26,7 @@ import { addProject, addProjectAt, openNew, openThread, reorderProjects } from '
 import {
   groupThreads,
   listedThreads,
+  orderedProjects,
   projectIdOf,
   rangeBetween,
   type SearchHit,
@@ -37,7 +38,6 @@ import { ThreadGlyph, ThreadRow } from './sidebar/ThreadRow';
 import {
   clearSelection,
   followHost,
-  orderedProjects,
   selection,
   sidebarUi,
   startSearch,
@@ -339,12 +339,15 @@ export function CodeSidebar() {
                           onClick={() => void setSetting('code.showArchived', !showArchived)}
                         />
                       )}
-                      <IconButton
-                        size={24}
-                        icon="folder-plus"
-                        label={s.addProject}
-                        onClick={() => void addProject()}
-                      />
+                      {/* With no project yet the list itself says how to add one. */}
+                      {data.projects.length > 0 && (
+                        <IconButton
+                          size={24}
+                          icon="folder-plus"
+                          label={s.addProject}
+                          onClick={() => void addProject()}
+                        />
+                      )}
                     </>
                   }
                 >
