@@ -180,6 +180,7 @@ export class GitService {
   readonly #tracked = new Map<string, Tracked>();
   readonly #peerWatches = new Map<string, Map<string, () => void>>();
   readonly #setups = new Map<string, ChildProcess>();
+  readonly #setupEnds = new Map<string, Promise<number | null>>();
   #fetchTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: GitServiceOptions) {
@@ -926,16 +927,35 @@ export class GitService {
 
   #runSetup(script: string, path: string, projectRoot: string): 'running' {
     const release = this.#options.busy('git: setup script');
+    const ended = Promise.withResolvers<number | null>();
     const child = startSetupScript(script, path, projectRoot, {
       output: (text) => this.#options.emit('setupOutput', { path, text }),
       finished: (exitCode) => {
         this.#setups.delete(path.toLowerCase());
+        this.#setupEnds.delete(path.toLowerCase());
         release();
         this.#options.emit('setupFinished', { path, exitCode });
+        ended.resolve(exitCode);
       },
     });
     this.#setups.set(path.toLowerCase(), child);
+    this.#setupEnds.set(path.toLowerCase(), ended.promise);
     return 'running';
+  }
+
+  /**
+   * For other host domains: resolves with the exit code when the setup script
+   * running in a worktree ends (`null` when it could not run or was stopped),
+   * and at once with `undefined` when none is running there.
+   */
+  setupEnd(path: string): Promise<number | null | undefined> {
+    return this.#setupEnds.get(path.toLowerCase()) ?? Promise.resolve(undefined);
+  }
+
+  /** Stops the setup script running in a worktree, when there is one. */
+  stopSetup(path: string): void {
+    const setup = this.#setups.get(path.toLowerCase());
+    if (setup) stopSetup(setup);
   }
 
   async removeWorktree(
