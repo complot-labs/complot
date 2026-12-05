@@ -1,5 +1,9 @@
 appId: ai.complot.app
 productName: Complot
+# The window, the tray and Settings say "Complot"; the file names do not, so
+# this app never shares an executable, a folder or a shortcut with another
+# program called Complot (scripts/package-check.ts proves it on every build).
+executableName: ComplotDesktop
 copyright: Copyright © 2026 Complot
 directories:
   output: dist
@@ -9,6 +13,9 @@ files:
   - resources/**
   - package.json
   - "!**/*.map"
+  # Only the icons the app loads at run time ship (the installer embeds its own).
+  - "!resources/icon.{png,svg}"
+  - "!resources/icons/**"
   # node-pty: only what runs on Windows x64 with the ConPTY it ships.
   - "!node_modules/node-pty/{src,deps,third_party,scripts,typings}/**"
   - "!node_modules/node-pty/binding.gyp"
@@ -16,6 +23,8 @@ files:
   - "!node_modules/node-pty/prebuilds/win32-x64/{*.pdb,winpty*,pty.node}"
   - "!node_modules/node-pty/lib/**/*.test.js"
   - "!node_modules/node-addon-api/**"
+  # The speech engine's FFI ships its build files; nothing reads them.
+  - "!out/node_modules/koffi/src/koffi/CMakeLists.txt"
 asarUnpack:
   - resources/**
   # Native modules, the console host they start and the output worker script
@@ -25,6 +34,14 @@ asarUnpack:
   - out/node_modules/@transcribe-cpp/**
   - out/node_modules/@koromix/**
 npmRebuild: false
+# Chromium's own texts (its menus, dialogs, form messages) in the app's two languages.
+electronLanguages:
+  - en-US
+  - es
+  - es-419
+# Updates come only from a feed set at build time (src/main/updates); the
+# builder writes no update config and publishes nothing.
+publish: null
 electronFuses:
   runAsNode: false
   enableCookieEncryption: true
@@ -42,5 +59,14 @@ win:
 nsis:
   oneClick: true
   perMachine: false
+  # Installs per person, so the helper that asks for administrator rights is not needed.
+  packElevateHelper: false
   deleteAppDataOnUninstall: false
-  artifactName: ${productName}-Setup-${version}.${ext}
+  # Start menu: Complot › Complot. No desktop shortcut.
+  shortcutName: Complot
+  menuCategory: Complot
+  createDesktopShortcut: false
+  installerLanguages:
+    - en_US
+    - es_ES
+  artifactName: ComplotDesktop-Setup-${version}.${ext}
