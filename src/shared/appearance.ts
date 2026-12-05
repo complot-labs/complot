@@ -10,6 +10,8 @@ export type ThemePreference = (typeof THEMES)[number];
  */
 export const MATERIALS = ['none', 'mica', 'acrylic'] as const;
 export type WindowMaterial = (typeof MATERIALS)[number];
+/** What Appearance → Window offers: Solid and Translucent. */
+export const OFFERED_MATERIALS = ['none', 'mica'] as const satisfies readonly WindowMaterial[];
 
 /** `mono` is the ink itself; `custom` reads `appearance.accentColor`. */
 export const ACCENTS = [
