@@ -585,9 +585,13 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
 
   const undoTurn = (): void => {
     if (turn === null || allFiles.length === 0) return;
+    // A file the turn created did not exist before it: undoing takes it away.
+    const created = allFiles.filter(
+      (file) => file.status === 'added' || file.status === 'copied',
+    ).length;
     void confirm({
       title: s.undoTurnTitle,
-      body: s.undoTurnBody(allFiles.length),
+      body: s.undoTurnBody(allFiles.length - created, created),
       confirmLabel: s.undo,
       danger: true,
     }).then((yes) => {
@@ -605,7 +609,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           }
           undoneTurns.add(turnKey);
           undoneChanged((count) => count + 1);
-          toast({ text: s.turnUndone(result.restored.length + result.removed.length) });
+          toast({ text: s.turnUndone(result.restored.length, result.removed.length) });
         })
         .catch(fail);
     });

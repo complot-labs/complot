@@ -265,12 +265,30 @@ export const shipStrings = defineStrings({
     undoTurn: 'Undo this turn’s changes',
     undoTurnShort: 'Undo this turn',
     undoTurnTitle: 'Undo the changes of this turn?',
-    undoTurnBody: (count: number) =>
-      count === 1
-        ? '1 file goes back to how it was before the turn. What changed in it since is lost.'
-        : `${count} files go back to how they were before the turn. What changed in them since is lost.`,
+    /** `changed` files existed before the turn; `created` ones did not. */
+    undoTurnBody: (changed: number, created: number) =>
+      [
+        changed === 0
+          ? ''
+          : changed === 1
+            ? '1 file goes back to how it was before the turn. What changed in it since is lost.'
+            : `${changed} files go back to how they were before the turn. What changed in them since is lost.`,
+        created === 0
+          ? ''
+          : created === 1
+            ? '1 file the turn created goes to the recycle bin.'
+            : `${created} files the turn created go to the recycle bin.`,
+      ]
+        .filter((part) => part !== '')
+        .join(' '),
     undo: 'Undo',
-    turnUndone: (count: number) => (count === 1 ? '1 file restored' : `${count} files restored`),
+    turnUndone: (restored: number, removed: number) =>
+      [
+        restored === 0 ? '' : restored === 1 ? '1 file restored' : `${restored} files restored`,
+        removed === 0 ? '' : removed === 1 ? '1 file removed' : `${removed} files removed`,
+      ]
+        .filter((part) => part !== '')
+        .join(', '),
     turnUndoneTag: 'Undone',
     backToCommits: 'All commits',
 
@@ -646,13 +664,33 @@ export const shipStrings = defineStrings({
     undoTurn: 'Deshacer los cambios de este turno',
     undoTurnShort: 'Deshacer este turno',
     undoTurnTitle: '¿Deshacer los cambios de este turno?',
-    undoTurnBody: (count: number) =>
-      count === 1
-        ? '1 archivo vuelve a como estaba antes del turno. Lo que cambió en él desde entonces se pierde.'
-        : `${count} archivos vuelven a como estaban antes del turno. Lo que cambió en ellos desde entonces se pierde.`,
+    undoTurnBody: (changed: number, created: number) =>
+      [
+        changed === 0
+          ? ''
+          : changed === 1
+            ? '1 archivo vuelve a como estaba antes del turno. Lo que cambió en él desde entonces se pierde.'
+            : `${changed} archivos vuelven a como estaban antes del turno. Lo que cambió en ellos desde entonces se pierde.`,
+        created === 0
+          ? ''
+          : created === 1
+            ? '1 archivo que creó el turno va a la papelera de reciclaje.'
+            : `${created} archivos que creó el turno van a la papelera de reciclaje.`,
+      ]
+        .filter((part) => part !== '')
+        .join(' '),
     undo: 'Deshacer',
-    turnUndone: (count: number) =>
-      count === 1 ? '1 archivo restaurado' : `${count} archivos restaurados`,
+    turnUndone: (restored: number, removed: number) =>
+      [
+        restored === 0
+          ? ''
+          : restored === 1
+            ? '1 archivo restaurado'
+            : `${restored} archivos restaurados`,
+        removed === 0 ? '' : removed === 1 ? '1 archivo quitado' : `${removed} archivos quitados`,
+      ]
+        .filter((part) => part !== '')
+        .join(', '),
     turnUndoneTag: 'Deshecho',
     backToCommits: 'Todos los commits',
 
