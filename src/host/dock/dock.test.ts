@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Contract } from '../../shared/contract';
-import { type DockLayout, parseLayout, searchEngine, searchUrl } from '../../shared/dock';
+import {
+  DEFAULT_SEARCH_ENGINE,
+  type DockLayout,
+  parseLayout,
+  SEARCH_ENGINES,
+  searchEngine,
+  searchUrl,
+} from '../../shared/dock';
 import { RpcClient } from '../../shared/rpc/client';
 import { RpcError } from '../../shared/rpc/errors';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
@@ -167,6 +174,7 @@ describe('browsing history', () => {
 
   it('reads addresses the way a person types them', () => {
     expect(bareAddress('https://www.example.test/a')).toBe('example.test/a');
+    expect(SEARCH_ENGINES[0]?.id).toBe(DEFAULT_SEARCH_ENGINE);
     expect(searchUrl(searchEngine('nope'), 'two words & more')).toBe(
       'https://duckduckgo.com/?q=two%20words%20%26%20more',
     );

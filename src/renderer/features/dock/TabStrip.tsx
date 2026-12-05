@@ -12,7 +12,7 @@ import { ContextMenu } from '../../ui/ContextMenu';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Menu, MenuItem } from '../../ui/Menu';
-import { Tooltip } from '../../ui/Tooltip';
+import { type Side, Tooltip } from '../../ui/Tooltip';
 import type { ThreadContext } from '../code/workbench';
 import { closeOtherTabs, closeTab, moveTabTo, openTab, showTab } from './actions';
 import { type DockKind, type DockKindExtra, findKind, type TabLook } from './kinds';
@@ -138,6 +138,13 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
     }
   };
 
+  // Over a native view a tooltip would be drawn under the page: it goes above the strip instead.
+  const front = tabs.find((tab) => tab.id === activeId);
+  const tipSide: Side =
+    front !== undefined && findKind(kinds, front.kind)?.extra?.nativeView === true
+      ? 'top'
+      : 'bottom';
+
   const addable = kinds.filter(({ seam, extra }) => {
     const info = infos.find((item) => item.id === seam.id);
     if (info === undefined || !info.applies || extra?.addable === false) return false;
@@ -165,6 +172,7 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
             tab,
             kind,
             context,
+            tipSide,
             active: tab.id === activeId,
             dragging: dragging === tab.id,
             alone: tabs.length === 1,
@@ -184,7 +192,7 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
       {addable.length > 0 && (
         <Menu
           align="end"
-          trigger={<IconButton label={s.addTab} icon="plus" tooltipSide="bottom" />}
+          trigger={<IconButton label={s.addTab} icon="plus" tooltipSide={tipSide} />}
         >
           {addable.map(({ seam, extra }) => (
             <MenuItem
@@ -211,6 +219,7 @@ interface StripTabProps {
   readonly kind: DockKind;
   readonly look: TabLook;
   readonly context: ThreadContext;
+  readonly tipSide: Side;
   readonly active: boolean;
   readonly dragging: boolean;
   readonly alone: boolean;
@@ -231,6 +240,7 @@ function StripTab({
   tab,
   look,
   context,
+  tipSide,
   active,
   dragging,
   alone,
@@ -257,6 +267,7 @@ function StripTab({
     >
       <TabElement
         tip={look.tip ?? look.title}
+        tipSide={tipSide}
         role="tab"
         id={tabDomId(tab.id)}
         aria-selected={active}
@@ -300,9 +311,14 @@ function StripTab({
 }
 
 /** The tab itself, with its tooltip: whatever wraps it (the context menu) reaches the element through the props. */
-function TabElement({ tip, children, ...rest }: ComponentProps<'div'> & { readonly tip: string }) {
+function TabElement({
+  tip,
+  tipSide,
+  children,
+  ...rest
+}: ComponentProps<'div'> & { readonly tip: string; readonly tipSide: Side }) {
   return (
-    <Tooltip label={tip}>
+    <Tooltip label={tip} side={tipSide}>
       <div {...rest}>{children}</div>
     </Tooltip>
   );

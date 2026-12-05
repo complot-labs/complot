@@ -71,6 +71,11 @@ export interface DockKindExtra {
   readonly afterClose?: (tab: DockTab, context: ThreadContext) => void;
   /** The shortcut that shows this kind; listed beside it in menus and tooltips. */
   readonly shortcut?: ShortcutId;
+  /**
+   * Its body shows a native view (a web page): nothing the app draws can go
+   * over it, so the strip's tooltips go above the strip while it is in front.
+   */
+  readonly nativeView?: boolean;
 }
 
 export interface DockKind {

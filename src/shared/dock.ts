@@ -6,11 +6,14 @@ import { flag, text } from './setting';
  * the address bar), and pictures captured for a message.
  */
 
+/** The engine the address bar searches with until the person picks another: the first of `SEARCH_ENGINES`. */
+export const DEFAULT_SEARCH_ENGINE = 'duckduckgo';
+
 export const dockSettings = {
   /** The file viewer follows the file the agent is editing. */
   followAgent: flag(false),
-  /** Search engine id from `SEARCH_ENGINES`; empty = the default one. */
-  searchEngine: text('', 100),
+  /** Search engine id from `SEARCH_ENGINES`; an id that is not there means the default one. */
+  searchEngine: text(DEFAULT_SEARCH_ENGINE, 100),
   /** Long lines wrap in the file viewer. */
   wrapLines: flag(false),
 };

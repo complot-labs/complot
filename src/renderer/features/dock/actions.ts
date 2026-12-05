@@ -83,7 +83,7 @@ export async function closeTabs(context: ThreadContext, tabIds: readonly string[
     const kind = findKind(kinds, tab.kind);
     try {
       if (kind?.extra?.beforeClose !== undefined) {
-        // The tab comes to the front first, so the question is about what the person sees.
+        // The kind asks by itself and names what would be lost (a command, unsaved edits).
         if (!(await kind.extra.beforeClose(tab, context))) return;
       }
     } catch (error) {
