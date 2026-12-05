@@ -13,6 +13,7 @@ import type { PlanStep, ToolCall } from '../../../../shared/sessions';
  *   limit     a plan usage notice and a limits report
  *   fail      a turn that fails
  *   slow      a long answer, streamed slowly (for interrupt and steer)
+ *   plan      a plan one step in, the slow answer under it, then the plan done
  *   all       everything above that does not fail, in one turn
  *   whoami    an answer that quotes the instructions the session was given
  *   anything  reasoning and an answer with markdown and code
@@ -298,6 +299,15 @@ export function scriptFor(prompt: string): Step[] {
     return [{ type: 'setup' }, { type: 'text', text: 'I could not run the command.' }];
   }
   if (has('limit')) return [{ type: 'limit' }, { type: 'text', text: 'Noted.' }];
+  // After every other keyword: a prompt that names one of those plays as it always did.
+  if (has('plan')) {
+    return [
+      { type: 'plan', steps: PLAN },
+      { type: 'text', text: SLOW },
+      { type: 'pause', ms: 50 },
+      { type: 'plan', steps: PLAN.map((step) => ({ ...step, status: 'done' })) },
+    ];
+  }
   return [
     { type: 'reasoning', text: 'The person wants a short answer.' },
     { type: 'text', text: ANSWER },

@@ -4,7 +4,7 @@
  */
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, type ReactNode } from 'react';
-import type { PlanStep, ToolCall, ToolCategory } from '../../../shared/sessions';
+import type { ToolCall, ToolCategory } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
@@ -15,6 +15,7 @@ import { formatDuration, formatElapsed, MINUS } from './format';
 import { stepCount, type WorkItem, type WorkNode } from './model';
 import { WorkingIndicator } from './motif';
 import { useToggle } from './open-state';
+import { PlanList } from './Plan';
 import { settledLine } from './request-line';
 import { type ThreadStrings, threadStrings } from './strings';
 
@@ -28,12 +29,6 @@ const GLYPH: Readonly<Record<ToolCategory, IconName>> = {
   agent: 'bot',
   todo: 'list-checks',
   other: 'wrench',
-};
-
-const STEP_GLYPH: Readonly<Record<PlanStep['status'], IconName>> = {
-  done: 'check',
-  active: 'circle-dot',
-  pending: 'circle',
 };
 
 type Strings = ThreadStrings;
@@ -153,26 +148,10 @@ function holds(node: WorkNode, id: string): boolean {
   return node.children.some((child) => child.item.id === id || holds(child, id));
 }
 
-function PlanList({ steps }: { readonly steps: readonly PlanStep[] }) {
-  const s = useStrings(threadStrings);
-  const label = { done: s.stepDone, active: s.stepActive, pending: s.stepPending };
-  return (
-    <ul className="th-plan">
-      {steps.map((step, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a plan is replaced whole; its steps have no identity but their position
-        <li key={index} className="th-plan-step" data-status={step.status}>
-          <span role="img" aria-label={label[step.status]}>
-            <Icon name={STEP_GLYPH[step.status]} size={step.status === 'done' ? 14 : 12} />
-          </span>
-          <span>{step.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export interface WorkRowProps {
   readonly node: WorkNode;
+  /** The turn this row belongs to is running. */
+  readonly live?: boolean;
   /** The item that carries the working indicator, if it is this row or under it. */
   readonly activeId?: string | null;
   /** What the tool says it is doing right now; shown on the active row. */
@@ -182,6 +161,7 @@ export interface WorkRowProps {
 /** One action: glyph, the tool's own name, the target, a compact result. Opens to its detail. */
 export const WorkRow = memo(function WorkRow({
   node,
+  live = false,
   activeId = null,
   activity = null,
 }: WorkRowProps) {
@@ -200,7 +180,13 @@ export const WorkRow = memo(function WorkRow({
     const nested = node.children.length > 0 && (
       <div className="th-nested">
         {node.children.map((child) => (
-          <WorkRow key={child.item.id} node={child} activeId={activeId} activity={activity} />
+          <WorkRow
+            key={child.item.id}
+            node={child}
+            live={live}
+            activeId={activeId}
+            activity={activity}
+          />
         ))}
       </div>
     );
@@ -238,7 +224,7 @@ export const WorkRow = memo(function WorkRow({
       );
     }
   } else if (item.kind === 'plan') {
-    if (item.steps.length > 0) panel = <PlanList steps={item.steps} />;
+    if (item.steps.length > 0) panel = <PlanList steps={item.steps} live={live} />;
   } else if (item.request.detail !== null) {
     panel = (
       <div className="th-detail">
@@ -292,7 +278,11 @@ export const WorkRow = memo(function WorkRow({
   const open = chosen ?? (underWay || inside);
   return (
     <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work-item">
-      <Collapsible.Trigger className="th-row" data-tone={view.bad ? 'bad' : undefined}>
+      <Collapsible.Trigger
+        className="th-row"
+        data-tone={view.bad ? 'bad' : undefined}
+        data-kind={item.kind === 'plan' ? 'plan' : undefined}
+      >
         {line}
       </Collapsible.Trigger>
       <Collapsible.Panel className="th-panel">{panel}</Collapsible.Panel>
@@ -327,7 +317,7 @@ export const WorkGroup = memo(function WorkGroup({
   const s = useStrings(threadStrings);
   const [chosen, setChosen] = useToggle(groupKey);
   const rows = nodes.map((node) => (
-    <WorkRow key={node.item.id} node={node} activeId={activeId} activity={activity} />
+    <WorkRow key={node.item.id} node={node} live={live} activeId={activeId} activity={activity} />
   ));
   if (nodes.length < 2) return <div className="th-work">{rows}</div>;
   return (

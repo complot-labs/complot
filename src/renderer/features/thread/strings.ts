@@ -18,6 +18,11 @@ export const threadStrings = defineStrings({
     steps: (count: number) => (count === 1 ? '1 step' : `${count} steps`),
     plan: 'Plan',
     planProgress: (done: number, total: number) => `${done} of ${total}`,
+    tasks: 'Tasks',
+    tasksOf: (done: number, total: number) =>
+      `${done} of ${total} ${total === 1 ? 'task' : 'tasks'}`,
+    tasksShort: (done: number, total: number) =>
+      `${done}/${total} ${total === 1 ? 'task' : 'tasks'}`,
     stepDone: 'Done',
     stepActive: 'In progress',
     stepPending: 'Not started',
@@ -106,6 +111,11 @@ export const threadStrings = defineStrings({
     steps: (count: number) => (count === 1 ? '1 paso' : `${count} pasos`),
     plan: 'Plan',
     planProgress: (done: number, total: number) => `${done} de ${total}`,
+    tasks: 'Tareas',
+    tasksOf: (done: number, total: number) =>
+      `${done} de ${total} ${total === 1 ? 'tarea' : 'tareas'}`,
+    tasksShort: (done: number, total: number) =>
+      `${done}/${total} ${total === 1 ? 'tarea' : 'tareas'}`,
     stepDone: 'Hecho',
     stepActive: 'En curso',
     stepPending: 'Sin empezar',
