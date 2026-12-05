@@ -112,6 +112,14 @@ export function nameOf(path: string): string {
 }
 
 /** What a file is by its extension; `null` for text (and anything else read as a diff). */
+/** Files of the file kind that are plain text: a code view can show them. */
+const PLAIN = new Set(['.csv', '.tsv']);
+
+/** A file card's file that reads as text (a table as CSV), not one only its own app opens. */
+export function isPlainFile(path: string): boolean {
+  return PLAIN.has(extensionOf(path));
+}
+
 export function mediaKindOf(path: string): MediaKind | null {
   const ext = extensionOf(path);
   if (ext in IMAGE) return 'image';

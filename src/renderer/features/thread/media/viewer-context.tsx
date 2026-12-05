@@ -1,4 +1,13 @@
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { mediaKindOf, nameOf } from '../../../../shared/media';
 import type { Item } from '../../../../shared/sessions';
 import { sameKey, threadMedia, type Viewable } from './derive';
 import { MediaViewer } from './Viewer';
@@ -18,13 +27,35 @@ export function useOpenInViewer(): OpenInViewer | null {
   return useContext(ViewerContext);
 }
 
+/** The viewer of each thread on screen, for parts outside its timeline (the side panel's files). */
+const mounted = new Map<string, OpenInViewer>();
+
+/**
+ * Opens a picture, clip or sound in the viewer of a thread on screen. False
+ * when the file is none of those or that thread has no viewer mounted: the
+ * caller then shows it its own way.
+ */
+export function showInViewer(threadId: string, path: string): boolean {
+  const open = mounted.get(threadId);
+  const kind = mediaKindOf(path);
+  if (open === undefined || kind === null || kind === 'file') return false;
+  open({ path, name: nameOf(path), kind, stored: false });
+  return true;
+}
+
 export interface MediaViewerProviderProps {
+  /** The thread: parts outside the timeline reach its viewer through it. */
+  readonly threadId?: string | null;
   /** The loaded items of the thread, in order: what the viewer walks through. */
   readonly items: readonly Item[];
   readonly children: ReactNode;
 }
 
-export function MediaViewerProvider({ items, children }: MediaViewerProviderProps) {
+export function MediaViewerProvider({
+  threadId = null,
+  items,
+  children,
+}: MediaViewerProviderProps) {
   const [opened, setOpened] = useState<Viewable | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const open = useCallback<OpenInViewer>((entry) => {
@@ -43,6 +74,13 @@ export function MediaViewerProvider({ items, children }: MediaViewerProviderProp
     setOpened(null);
     setCurrent(null);
   }, []);
+  useEffect(() => {
+    if (threadId === null) return;
+    mounted.set(threadId, open);
+    return () => {
+      if (mounted.get(threadId) === open) mounted.delete(threadId);
+    };
+  }, [threadId, open]);
   return (
     <ViewerContext.Provider value={open}>
       {children}

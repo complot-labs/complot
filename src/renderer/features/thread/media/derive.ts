@@ -95,6 +95,26 @@ function targets(text: string, pattern: RegExp): string[] {
   return out;
 }
 
+/** The local pictures an answer draws itself, as markdown images. */
+export function imagesIn(texts: readonly string[]): string[] {
+  return texts.flatMap((text) => targets(text, IMAGE_TARGET));
+}
+
+/**
+ * What a turn made, less the pictures its answer already draws: a chart the
+ * answer shows is not shown again under it. A relative target matches the
+ * end of a full path.
+ */
+export function unshownMedia(media: readonly MediaRef[], texts: readonly string[]): MediaRef[] {
+  const drawn = imagesIn(texts).map((target) => sameKey(target).replace(/^\.[\\]/, ''));
+  if (drawn.length === 0) return [...media];
+  return media.filter((ref) => {
+    if (ref.kind !== 'image') return true;
+    const key = sameKey(ref.path);
+    return !drawn.some((target) => key === target || key.endsWith(`\\${target}`));
+  });
+}
+
 /** Everything a thread can show in the viewer, in the order it appears. */
 export function threadMedia(items: readonly Item[]): Viewable[] {
   const out = new Map<string, Viewable>();

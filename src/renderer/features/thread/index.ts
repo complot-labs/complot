@@ -20,7 +20,7 @@ export { FileCard, type FileCardProps, fileGlyph, sizeWords } from './media/File
 export { CallMedia, GroupMedia, TurnMedia } from './media/Parts';
 export { MediaThumb, type MediaThumbProps } from './media/Thumb';
 export { MediaViewer, type MediaViewerProps, type ViewerEntry } from './media/Viewer';
-export { MediaViewerProvider, useOpenInViewer } from './media/viewer-context';
+export { MediaViewerProvider, showInViewer, useOpenInViewer } from './media/viewer-context';
 export { buildRows, type TimelineRow, type WorkNode } from './model';
 export { NoticeGroup, type NoticeGroupProps, NoticeLine, type NoticeLineProps } from './Notice';
 export { Prose, type ProseProps } from './Prose';

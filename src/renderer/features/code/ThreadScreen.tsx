@@ -88,6 +88,8 @@ const NO_ITEMS: readonly Item[] = [];
 const NO_ATTACHMENTS: readonly Attachment[] = [];
 /** One U+FFFC stands for each chip in a draft's text. */
 const CHIP = String.fromCharCode(0xfffc);
+/** A file a card opens, in the side panel's file tab. */
+const showInPanel = (path: string): boolean => panel.open({ kind: 'file', path });
 
 const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
@@ -625,7 +627,7 @@ function Screen() {
     toast(s.filesPutBack(count));
   };
 
-  const media = useMediaActions(thread?.id ?? null);
+  const media = useMediaActions(thread?.id ?? null, showInPanel);
   const timeline =
     thread === undefined
       ? null

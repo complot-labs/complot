@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { mediaUrl, nameOf } from '../../../../shared/media';
+import { isPlainFile, mediaUrl, nameOf } from '../../../../shared/media';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { toast } from '../../../ui/Toast';
@@ -21,7 +21,15 @@ function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function useMediaActions(threadId: string | null): MediaActions {
+/**
+ * `showFile` shows a file inside the app (Code's side panel) and answers
+ * false when nothing there can; a table in plain text goes there first, every
+ * other file opens in its own app.
+ */
+export function useMediaActions(
+  threadId: string | null,
+  showFile?: (path: string) => boolean,
+): MediaActions {
   const s = useStrings(mediaStrings);
   return useMemo(() => {
     if (threadId === null) return {};
@@ -33,6 +41,7 @@ export function useMediaActions(threadId: string | null): MediaActions {
     return {
       mediaSrc: (path, width) => mediaUrl(threadId, path, width),
       onOpenMedia: (path) => {
+        if (isPlainFile(path) && showFile?.(path) === true) return;
         host.call('media.open', { threadId, path }).catch(failed(s.openFailed));
       },
       onRevealMedia: (path) => {
@@ -47,5 +56,5 @@ export function useMediaActions(threadId: string | null): MediaActions {
           .catch(failed(s.saveFailed));
       },
     };
-  }, [threadId, s]);
+  }, [threadId, s, showFile]);
 }

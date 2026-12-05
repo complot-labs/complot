@@ -30,6 +30,7 @@ import {
   type ThreadContextValue,
   useStableActions,
 } from './context';
+import { unshownMedia } from './media/derive';
 import { TurnMedia } from './media/Parts';
 import { MediaViewerProvider } from './media/viewer-context';
 import { buildRows, gapBefore, shareRows, type TimelineRow } from './model';
@@ -233,7 +234,10 @@ const RowView = memo(function RowView({
       return <NoticeGroup items={row.items} groupKey={row.key} />;
     case 'footer': {
       const { texts } = row;
-      const made = row.item.summary.media;
+      const made = unshownMedia(
+        row.item.summary.media ?? [],
+        texts.map((text) => text.text),
+      );
       const footer = (
         <TurnFooter
           summary={row.item.summary}
@@ -245,7 +249,7 @@ const RowView = memo(function RowView({
             : { answer: () => texts.map((text) => text.text.trim()).join('\n\n') })}
         />
       );
-      if (made === undefined || made.length === 0) return footer;
+      if (made.length === 0) return footer;
       return (
         <>
           <TurnMedia media={made} />
@@ -823,7 +827,9 @@ function TimelineView({
           )}
           <div ref={origin} className="th-origin" />
           <ThreadContext.Provider value={context}>
-            <MediaViewerProvider items={items}>{list}</MediaViewerProvider>
+            <MediaViewerProvider threadId={threadId} items={items}>
+              {list}
+            </MediaViewerProvider>
           </ThreadContext.Provider>
         </div>
       </div>

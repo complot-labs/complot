@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, MediaRef } from '../../../../shared/sessions';
 import type { WorkNode } from '../model';
-import { localTarget, splitMade, stepMedia, stripOf, threadMedia } from './derive';
+import { localTarget, splitMade, stepMedia, stripOf, threadMedia, unshownMedia } from './derive';
 
 const ref = (path: string, fields: Partial<MediaRef> = {}): MediaRef => ({
   kind: 'image',
@@ -56,6 +56,23 @@ describe('files under an answer', () => {
     const { pictures, files } = splitMade(made);
     expect(pictures.map((entry) => entry.name)).toEqual(['chart.png']);
     expect(files.map((entry) => entry.name)).toEqual(['report.pdf', 'clip.mp4']);
+  });
+});
+
+describe('what a turn made, less what its answer draws', () => {
+  it('leaves out a picture the answer shows, by full or relative path, and keeps files', () => {
+    const made = [
+      ref('C:\\work\\out\\chart.png', { origin: 'made' }),
+      ref('C:\\work\\out\\other.png', { origin: 'made' }),
+      ref('C:\\work\\out\\report.pdf', { kind: 'file', origin: 'made' }),
+    ];
+    const names = (texts: string[]) => unshownMedia(made, texts).map((entry) => entry.name);
+    expect(names(['![Chart](out/chart.png) and [report](out/report.pdf)'])).toEqual([
+      'other.png',
+      'report.pdf',
+    ]);
+    expect(names(['![Chart](<C:\\work\\out\\chart.png>)'])).toEqual(['other.png', 'report.pdf']);
+    expect(names(['No pictures here.'])).toEqual(['chart.png', 'other.png', 'report.pdf']);
   });
 });
 
