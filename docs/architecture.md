@@ -1,0 +1,103 @@
+# Architecture
+
+## Processes
+
+| Process | Entry | Owns |
+|---|---|---|
+| **main** | `src/main/index.ts` | Windows, tray, lifecycle, native dialogs, OS integration. Thin: no business logic. |
+| **host** | `src/host/index.ts` (an Electron `utilityProcess`, service name `Complot Host`) | Everything that must outlive the window: storage (SQLite), and later sessions, terminals, git, schedules. |
+| **renderer** | `src/renderer/main.tsx` (sandboxed, `app://complot/`) | Interface only. |
+| preload | `src/preload/index.ts` | The minimal bridge (`window.complot`, typed in `src/shared/bridge.ts`). |
+
+- Main starts the host with the app and restarts it with backoff (250 ms … 30 s; reset after 60 s alive). The quit flow asks the host for its **busy count** (`system.busy`) and confirms when it is above zero.
+- Main brokers one `MessagePort` per peer: one for itself and one per window (`host:request-port` → `host:port`). RPC traffic then flows renderer ↔ host directly, never through main. Main ↔ renderer IPC is only for window concerns (`src/shared/bridge.ts`).
+- When the host dies, main tells each window (`host:down`) and sends a new port once it is back; the renderer's client re-subscribes and flushes queued calls without a reload. `<html data-host>` reflects the state.
+- Close (X) hides to the tray; only Quit (tray) ends the app. `<html data-window="hidden|visible">` and `onWindowVisibility()` tell features to pause.
+- Data folder: `%APPDATA%\ComplotDesktop` (packaged), `%APPDATA%\ComplotDesktop-dev` (unpackaged), or `COMPLOT_DATA_DIR`. Inside: `complot.db` (WAL), `logs/{main,host}.log` (JSON lines, rotated, redacted), `window-state.json`, `session/` (Chromium).
+- `src/node/` is code shared by main and host only; `src/shared/` must run anywhere (no Node or DOM APIs).
+
+## The RPC contract
+
+`src/shared/contract.ts` maps domain names to contracts. Each domain declares methods (`params`/`result`) and events in `src/shared/<domain>.ts`:
+
+```ts
+export interface NotesDomain {
+  methods: {
+    list: { params: undefined; result: Note[] };
+    add: { params: { text: string }; result: Note };
+  };
+  events: { changed: { id: string } };
+}
+```
+
+- Renderer (`src/renderer/lib/host.ts`): `await host.call('notes.add', { text })` and `const off = host.on('notes.changed', (e) => …)`. Fully typed; no `any`.
+- Calls time out (15 s default, `{ timeoutMs }` per call) with `RpcError` code `timeout`; a dropped connection gives `disconnected`; handler failures arrive as `{ code, message, data? }`. Throw `new RpcError('notes.not_found', '…')` from a handler for a domain error. Core codes: `timeout`, `disconnected`, `unknown_method`, `invalid_params`, `internal`.
+- Payloads must be JSON-safe (no `Date`, `Map`, class instances). The machinery in `src/shared/rpc/` only sees a `Transport`, so the same contract can run over a WebSocket later.
+- Handlers receive untrusted input: validate params at the boundary (the types are compile-time only).
+
+## Host domains and services
+
+A domain is `src/host/<domain>/index.ts`:
+
+```ts
+export default defineDomain('notes', {
+  migrations: notesMigrations,
+  setup(ctx) {
+    ctx.provide('notes', notesApi);            // optional: offer an in-process API
+    const sessions = ctx.service('sessions');  // lazy handle; use it in handlers
+    return {
+      list: () => …,
+      add: ({ text }) => { …; ctx.emit('changed', { id }); return note; },
+    };
+  },
+});
+```
+
+`ctx` gives `db`, `log`, `settings` (the store), `busy.hold(label)` (returns release; feeds the quit prompt), `emit`, `onShutdown`, `provide`, `service`, `dataDir`. Services are typed in `src/host/services.ts` (`HostServices`); `ctx.service(name)` may be taken during setup and used later; using it throws a clear error if no domain provided it. Domains own their tables, named `<domain>_<thing>`.
+
+## Shared registries (append-only: add your line, never reorder or reformat others)
+
+| Registry | File |
+|---|---|
+| RPC contract | `src/shared/contract.ts` |
+| Host domains | `src/host/domains.ts` (compiler checks it against the contract) |
+| Host services | `src/host/services.ts` |
+| Settings | `src/shared/settings-registry.ts` |
+| Settings dialog pages | `src/renderer/registries/settings-sections.ts` |
+| Shortcuts | `src/renderer/registries/shortcuts.ts` |
+| Dev pages | `src/renderer/dev/pages.ts` |
+
+## How to
+
+**Add an RPC method.** Add it to the domain's interface in `src/shared/<domain>.ts`, implement it in the object `setup()` returns in `src/host/<domain>/index.ts` (the compiler insists), call it with `host.call('<domain>.<method>', params)`. A new domain also adds one line to `src/shared/contract.ts` and one to `src/host/domains.ts`.
+
+**Add a setting.** Declare it in your domain's settings object (`src/shared/<domain>.ts`, e.g. `export const notesSettings = { sort: choice(['new', 'old'], 'new') }` with `choice`, `flag`, `integer`, `text` from `src/shared/setting.ts`); a new domain adds one line to `src/shared/settings-registry.ts`. Read it with `useSetting('notes.sort')` / `getSetting()` and write it with `setSetting()` in the renderer, `ctx.settings.get()` in the host. Changes are validated by the host, persisted, and broadcast as `settings.changed`. To show it in the dialog, export a `SettingsSection` (rows via `choiceRow()` or a `custom` control) from your feature and add one line to `settings-sections.ts`.
+
+**Add a migration.** Append `{ name, up }` (SQL string or `(db) => void`) to your domain's list (e.g. `src/host/notes/migrations.ts`). Position N is version N+1 per domain; each runs in its own transaction; never edit, reorder or rename a released one (the runner refuses).
+
+**Add a feature with strings and shortcuts.** Put the interface in `src/renderer/features/<feature>/`. Strings: `strings.ts` with `defineStrings({ en: {…}, es: {…} })` (Spanish must match English keys and function signatures), read with `const s = useStrings(featureStrings)`. Every user-facing string goes through it; main's own strings live in `src/main/strings.ts`. Shortcuts: `shortcuts.ts` exporting `{ 'feature.action': { binding: 'Ctrl+K', scope: 'global' | 'code' | 'agents', label, run } }`, plus one line in `registries/shortcuts.ts`. Visual values come only from `src/renderer/styles/tokens.css` (see `docs/design.md`).
+
+## Development
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Dev server with hot reload (data in `ComplotDesktop-dev`; F12 opens devtools) |
+| `pnpm typecheck` / `pnpm lint` / `pnpm test` | TypeScript (node, preload, web projects), Biome, Vitest |
+| `pnpm smoke` | Builds, then drives the real app with Playwright on a temp data folder; prints idle memory per process (also `test-results/memory.json`) |
+| `pnpm shot -- --out x.png [--route "/#/dev/gallery"] [--theme dark\|light] [--material none\|mica\|acrylic] [--language en\|es] [--width 1280 --height 800] [--frame] [--no-build] [--keep]` | Builds and screenshots the real app on a temp data folder. `--frame` captures the window from the screen, with native caption buttons and material. |
+| `pnpm package` | Release build (`--mode package`: dev pages compiled out) and NSIS installer in `dist/` (unsigned) |
+
+- Dev pages: `#/dev/<id>`, registered in `src/renderer/dev/pages.ts`, present in every build except the release package.
+- Test hooks (ignored by packaged builds): `COMPLOT_TEST_SETTINGS='{"appearance.theme":"light"}'` seeds settings through validation; `COMPLOT_TEST_BUSY=2` starts the host with two busy holds. `COMPLOT_LOG_LEVEL=debug` adds debug lines.
+- Secrets never go to the repo, the database or logs. When they arrive, use Electron's async `safeStorage` API (`encryptStringAsync` / `decryptStringAsync`) in main; the sync one is deprecated.
+
+## Security baseline
+
+`contextIsolation`, `sandbox` (also `app.enableSandbox()`), no `nodeIntegration`; renderer served from `app://complot` with a strict CSP header (dev server gets a relaxed one); navigation and new windows blocked (http/https open in the system browser); webviews refused; permissions default-deny in `src/main/security.ts` (`PERMISSIONS`, with the line to add for the microphone); IPC accepted only from the app's top frame; packaged builds flip the Electron fuses (no run-as-node, no `NODE_OPTIONS`, no inspector, asar-only with integrity check).
+
+## Window quirks (Windows 11, verified on this machine)
+
+- Caption buttons are native through the window-controls overlay; the renderer sends their colors and the 40 px height from tokens (`--native-caption-*`, `--titlebar-h`) before the window is first shown.
+- A translucent overlay color is painted opaque. With a material on, the overlay color is fully transparent so the title bar paint shows through.
+- Mica and acrylic switch at runtime (`setBackgroundMaterial`); the native background is set to transparent while a material is on. They also hold when maximized.
+- The modal scrim cannot dim the native caption buttons. Elements that overlap the title bar must be `app-no-drag`, or the drag region swallows their clicks.
