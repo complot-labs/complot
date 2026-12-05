@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { BrowserDev } from '../features/browser/BrowserDev';
 import { Gallery } from './Gallery';
 
 export interface DevPage {
@@ -13,4 +14,5 @@ export interface DevPage {
  */
 export const devPages = {
   gallery: { title: 'Gallery', Component: Gallery },
+  browser: { title: 'Browser', Component: BrowserDev },
 } satisfies Record<string, DevPage>;
