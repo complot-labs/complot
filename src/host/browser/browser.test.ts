@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addressKind, normalizeAddress } from '../../shared/browser';
 import { parseChord } from './keys';
 import { findNodes, type PageNode, paginate, renderOutline, type Viewport } from './outline';
 import { buildTree, type CdpAxNode, type CdpSnapshot, snapshotFacts } from './page-model';
@@ -309,5 +310,31 @@ describe('outline after scrolling', () => {
     );
     expect(outline.lines).toEqual(['- button "Bottom button" [e1]']);
     expect(outline.above).toBe(1);
+  });
+});
+
+describe('addresses', () => {
+  it('tells this computer, private networks and public hosts apart', () => {
+    expect(addressKind('127.0.0.1')).toBe('loopback');
+    expect(addressKind('localhost')).toBe('loopback');
+    expect(addressKind('[::1]')).toBe('loopback');
+    expect(addressKind('10.1.2.3')).toBe('private');
+    expect(addressKind('172.20.0.1')).toBe('private');
+    expect(addressKind('192.168.1.1')).toBe('private');
+    expect(addressKind('169.254.169.254')).toBe('private');
+    expect(addressKind('[fd00::1]')).toBe('private');
+    expect(addressKind('[::ffff:192.168.0.1]')).toBe('private');
+    expect(addressKind('8.8.8.8')).toBe('public');
+    expect(addressKind('example.com')).toBe('name');
+  });
+
+  it('accepts only web addresses', () => {
+    expect(normalizeAddress('localhost:5173')).toBe('http://localhost:5173/');
+    expect(normalizeAddress('example.com')).toBe('https://example.com/');
+    expect(normalizeAddress('http://127.0.0.1:8080/x?y=1')).toBe('http://127.0.0.1:8080/x?y=1');
+    expect(normalizeAddress('file:///C:/secret.txt')).toBeNull();
+    expect(normalizeAddress('javascript:alert(1)')).toBeNull();
+    expect(normalizeAddress('chrome://settings')).toBeNull();
+    expect(normalizeAddress('two words')).toBeNull();
   });
 });
