@@ -241,7 +241,15 @@ async function run(theme: string, glass: boolean): Promise<boolean> {
     await row(/retry policy/).waitFor();
     await send('Please approve the status check', 'Control+Enter');
     await row(/approve the status check/).waitFor();
-    await page.waitForTimeout(2500);
+    // The first of them finishes while another thread is on screen: a toast says so.
+    await page
+      .locator('.ui-toast')
+      .first()
+      .waitFor({ timeout: 20_000 })
+      .catch(() => log('no toast came'));
+    await page.mouse.move(700, 300);
+    await shot('05b-toast');
+    await page.waitForTimeout(1500);
 
     // Back in the first thread: work, then a turn that runs through a plan.
     await row(/short answer/i).click();
@@ -252,10 +260,20 @@ async function run(theme: string, glass: boolean): Promise<boolean> {
     await page.getByText('Line 6 of a long answer').waitFor({ timeout: 30_000 });
     await page.mouse.move(700, 300);
     await shot('06-code-running');
+    // The sidebar alone: one thread working, one waiting for the person, one finished and unread.
+    if (wanted('06b-sidebar-states')) {
+      await page
+        .locator('.code-side')
+        .screenshot({ path: join(OUT, `06b-sidebar-states-${suffix}.png`) });
+      log(`shot 06b-sidebar-states-${suffix}`);
+    }
     await page.locator('.code-main [data-control="tasks"]').click();
     await page.locator('.th-tasks-list').waitFor();
     await shot('07-tasks-popover');
     await page.keyboard.press('Escape');
+    // The focus comes back to the chip once the list has gone: its ring is not what the next ones show.
+    await page.waitForTimeout(400);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await crop('08-pill-rim-thread', page.locator('.code-main .th-dock'));
 
     // Scrolled up: the thread passes under the header and the pill.

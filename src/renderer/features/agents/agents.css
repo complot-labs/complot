@@ -541,6 +541,19 @@
     padding-inline: var(--space-16) var(--space-8);
     border-bottom: var(--hair) solid var(--line);
   }
+  /* The bar covers the top of the room's light, so it carries the same light: the color falls from the top with Glass off too. */
+  .ag-head::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--ag-color, transparent) 9%, transparent),
+      color-mix(in srgb, var(--ag-color, transparent) 7.35%, transparent)
+    );
+    pointer-events: none;
+  }
   .ag-head-who {
     display: flex;
     flex: 0 1 auto;
