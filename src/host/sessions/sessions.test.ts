@@ -212,7 +212,7 @@ describe('sessions domain at quit', () => {
     const started = performance.now();
     await kernel.stop();
     stopped = true;
-    // The app process gives the host 3 s before it ends it.
+    // Demo sessions end their processes at once: no grace to wait out.
     expect(performance.now() - started).toBeLessThan(2_500);
     const said = published.mock.calls.length;
     const logged = lines.length;

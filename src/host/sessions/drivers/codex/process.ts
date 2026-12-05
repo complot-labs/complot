@@ -6,6 +6,7 @@
  */
 
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
+import { killProcessTree } from '../lifecycle.ts';
 import type { Executable } from './executable.ts';
 import { type LineTransport, lineSplitter } from './jsonrpc.ts';
 import { maskSecrets } from './sanitize.ts';
@@ -145,12 +146,12 @@ export function startServer(executable: Executable, options: StartOptions): Serv
   let stopped: Promise<void> | null = null;
   let killed: Promise<void> | null = null;
 
+  // Resolves once the process has exited: its tree by PID, then itself by its handle.
   const kill = () => {
     stopping = true;
     killed ??= (async () => {
       if (exited) return;
-      if (child.pid !== undefined) await killTree(child.pid);
-      await waitExit(GRACE_MS);
+      await killProcessTree(child);
     })();
     return killed;
   };

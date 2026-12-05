@@ -10,7 +10,7 @@ import type {
   ProviderDriver,
   SessionOptions,
 } from '../driver';
-import { DISPOSE_GRACE_MS, KILL_WAIT_MS } from './lifecycle';
+import { DISPOSE_LIMIT_MS } from './lifecycle';
 
 /**
  * What every driver must do, run against each of them: the demo driver
@@ -42,8 +42,12 @@ export interface ContractTarget {
   processes(driver: ProviderDriver): ProcessCount;
 }
 
-/** The longest `dispose` may take: the children's grace, then a confirmed forced stop. */
-export const DISPOSE_BOUND_MS = DISPOSE_GRACE_MS + KILL_WAIT_MS + 500;
+/**
+ * The longest `dispose` may take: past it the engine logs the driver as not
+ * stopped (its error path). A dispose that resolves sooner has seen its
+ * processes exit: the tests check that by PID.
+ */
+export const DISPOSE_BOUND_MS = DISPOSE_LIMIT_MS;
 
 /** Whether a process with this PID is still running. */
 export function isRunning(pid: number): boolean {
