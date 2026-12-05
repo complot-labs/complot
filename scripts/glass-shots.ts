@@ -123,17 +123,19 @@ async function run(theme: string, glass: boolean): Promise<boolean> {
     await page.waitForTimeout(500);
     const rect = await target.boundingBox();
     if (rect === null) throw new Error(`nothing to crop for ${name}`);
-    await page.screenshot({
-      path: join(OUT, `${name}-${suffix}.png`),
-      scale: 'device',
+    const picture = await session.send('Page.captureScreenshot', {
+      format: 'png',
       clip: {
         x: Math.max(0, rect.x - pad),
         y: Math.max(0, rect.y - pad),
         width: rect.width + 2 * pad,
         height: rect.height + 2 * pad,
+        scale: 1,
       },
     });
-    log(`crop ${name}-${suffix}`);
+    writeFileSync(join(OUT, `${name}-${suffix}.png`), Buffer.from(picture.data, 'base64'));
+    const ratio = await page.evaluate(() => devicePixelRatio);
+    log(`crop ${name}-${suffix} (device pixel ratio ${ratio})`);
     await session.send('Emulation.clearDeviceMetricsOverride');
     await session.detach();
     await page.waitForTimeout(300);

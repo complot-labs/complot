@@ -105,10 +105,13 @@ Rules: weights are 400, 500, 600 and nothing else. Tracking is 0 except titles. 
 ### 2.3 Space, size, shape
 
 - **Space:** 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48. Nothing else.
-- **Radius:** `--r-xs` 4 (keycaps, inline code) · `--r-sm` 6 (chips, small controls) · `--r-md` 8 (rows, buttons, inputs, menu items) · `--r-lg` 10 (cards, code blocks) · `--r-xl` 12 (menus, popovers, the content card) · `--r-2xl` 16 (dialogs, user messages) · `--r-3xl` 20 (the composer) · `--r-full` (pills, avatars).
-- **Nesting:** inner radius = outer radius − padding (a menu of radius 12 with padding 4 has items of radius 8).
-- **Corner smoothing:** surfaces of radius ≥ 12 and avatars use `corner-shape: squircle`.
+- **Radius — the accentuated round.** `--r-xs` 5 (keycaps, inline code) · `--r-sm` 8 (small wells) · `--r-md` 10 (rows, inputs, menu items) · `--r-lg` 12 (cards, code blocks, request cards) · `--r-xl` 14 (menus, popovers, the content card, a chip of the dock) · `--r-2xl` 22 (dialogs, the palette) · `--r-3xl` 26 (the message pill and its grown card) · `--r-bubble` 20 (the person's bubble) · `--r-full` (capsules, avatars).
+- **Capsules.** Buttons, icon buttons, chips, badges, tabs, segmented controls, selects, chevron controls, toasts and search fields are capsules (`--r-full`); a glyph alone is a circle. Other inputs keep `--r-md`. The roundness is permanent: it does not depend on the material.
+- **Nesting:** inner radius = outer radius − padding (a menu of radius 14 with padding 4 has items of radius 10; the palette, 22 with padding 6, has rows of 16, which on a 32 px row is a capsule; a tray of the dock, 14 with padding 4, has rows of 10).
+- **The pill's corner** is a plain arc, not a smoothed one: at one line (46 px) radius 26 is more than half its height, so it is a capsule; taller, the same 26 is its corner, and nothing changes shape as the text wraps. The 28 px round controls inside it are inset by `--pill-inset` (9 px) so they sit concentric with the capsule's ends.
+- **Corner smoothing:** other surfaces of radius ≥ 12 and avatars use `corner-shape: squircle`.
   A smoothed corner reads tighter than an arc of the same radius, so smoothed surfaces use `--r-xl-smooth`, `--r-2xl-smooth` and `--r-3xl-smooth` (the radius × 1.6 where the engine supports the shape, × 1 where it does not): the corner then matches the arc it replaces. Utilities: `smooth-xl`, `smooth-2xl`, `smooth-3xl`.
+- **Fewer lines.** Where the bigger radius and the material already separate a thing, it has no hairline of its own: the pill, the chips of the dock and "Jump to latest" carry only the material's rim.
 - **Control heights:** 24 (dense chips), 28 (toolbars, composer controls), 32 (default buttons and inputs), 36 (primary action in dialogs).
 - **Rows:** 28 (sidebar thread), 30 (menu item), 44 min (settings row), 52 (agent in the roster).
 - **Icons:** 16 px slot, stroke 1.5, 14 px in dense chips, 20 px only in empty states. Hit targets never below 24 × 24.
@@ -117,15 +120,35 @@ Rules: weights are 400, 500, 600 and nothing else. Tracking is 0 except titles. 
 
 ### 2.4 Elevation
 
-There are three layers and no more: window, surface, raised. A layer paints once; children separate with a hairline, never with another fill.
+There are three layers and no more: window, surface, raised. A layer paints once; children separate with a hairline, never with another fill. Everything on the raised layer is the material of §2.6; what it adds here is one soft shadow under each floating thing, by how far it floats:
 
-| Token | Dark | Light |
-|---|---|---|
-| `--shadow-pop` (menus, popovers, toasts) | `0 0 0 var(--hair) var(--line), 0 10px 28px -10px rgb(0 0 0 / .55), 0 3px 8px -3px rgb(0 0 0 / .4)` | `0 0 0 var(--hair) var(--line), 0 10px 28px -10px rgb(0 0 0 / .16), 0 3px 8px -3px rgb(0 0 0 / .08)` |
-| `--shadow-dialog` | `0 0 0 var(--hair) var(--line), 0 28px 72px -20px rgb(0 0 0 / .65)` | `0 0 0 var(--hair) var(--line), 0 28px 72px -20px rgb(0 0 0 / .22)` |
-| `--shadow-composer` | `0 8px 24px -12px rgb(0 0 0 / .35)` | `0 6px 20px -10px rgb(0 0 0 / .10)` |
+| Token | For | Dark | Light |
+|---|---|---|---|
+| `--drop-chip` | chips of the dock, "Jump to latest", tooltips | `0 4px 12px -6px rgb(0 0 0 / .5)` | `0 4px 12px -6px rgb(0 0 0 / .14)` |
+| `--drop-pill` | the message pill | `0 10px 28px -14px rgb(0 0 0 / .5)` | `0 10px 28px -14px rgb(0 0 0 / .16)` |
+| `--drop-pop` | menus, popovers, toasts | `0 14px 36px -12px rgb(0 0 0 / .6)` | `0 14px 36px -12px rgb(0 0 0 / .2)` |
+| `--drop-dialog` | dialogs, the palette | `0 28px 72px -20px rgb(0 0 0 / .65)` | `0 28px 72px -20px rgb(0 0 0 / .24)` |
 
-Buttons are flat. Shadows never animate.
+`--shadow-pop` and `--shadow-dialog` remain for the few solid raised things that are not the material (a sheet that slides, the settings rail): a hairline plus the same drop. One shadow per surface, no glow, no colored light. Buttons are flat. Shadows never animate.
+
+### 2.6 The material: glass
+
+Everything that floats over content is one material, **glass**, switched by one setting: Appearance → Window → **Glass** (`appearance.glass`, on by default). The runtime writes `:root[data-glass="on" | "off"]`.
+
+- **One class.** A floating surface takes `ui-glass` (`src/renderer/styles/ui/glass.css`) and sets only its shape and `--glass-drop`. It never paints a background, a filter or an edge of its own. Two weights and one flush form:
+
+  | | Class | For | Body |
+  |---|---|---|---|
+  | **Regular** | `.ui-glass` | floats over content and holds a few controls: the pill, the chips of the dock, "Jump to latest", the section switch, the title bar's tools | `--bg-raised` at 58 % (dark) / 62 % (light) |
+  | **Thick** | `.ui-glass[data-weight="thick"]` | it is read: menus, popovers, the palette, dialogs, toasts, tooltips | `--bg-raised` at 78 % (dark) / 82 % (light) |
+  | **Bar** | `.ui-glass[data-weight="bar"]` | a header flush with its card (the thread header of both sections) | `--bg-surface` at 64 % (dark) / 68 % (light), no rim, no shadow |
+
+- **Behind it:** `backdrop-filter: blur(22px) saturate(1.7)` (`--glass-blur`, `--glass-saturate`), the same for every weight.
+- **The rim is what makes it read as glass.** Four one-device-pixel strokes, all `box-shadow`, no extra element: a lip along the top inside edge (`--glass-lip`: white 17 % dark, white 95 % light), a heel along the bottom inside edge (`--glass-heel`: black 22 % dark, black 3 % light), a ring all round inside (`--glass-ring`: white 6.5 % dark, white 55 % light) and a hairline outside (`--glass-outline`: black 42 % dark, black 10 % light — in light this is what keeps a white surface from dissolving into a white card). Over the top third a barely-there sheen (`--glass-sheen-top`: white 4.5 % dark, 50 % light, fading to nothing at 34 %).
+- **Off** (the setting, or the system asking for less transparency — `prefers-reduced-transparency: reduce`, which the stored setting survives): every token resolves to its solid value. The body is `--bg-raised` (the bar: `--bg-surface`), the rim is one hairline in `--line`, the sheen is `none`, and `--glass-filter` is `none`: no backdrop filter is declared anywhere, so off costs nothing. The layout is the same in both.
+- **Rules.** Never glass on glass: what sits inside a glass surface is flat and shows a fill only under the pointer. Glass is for the floating layer: cards in the reading column (code blocks, request cards, bubbles, the plan) stay solid. Nothing animates continuously beneath glass: over the empty thread's dot field the pill keeps the body and the rim but drops the blur, and the field keeps its clear zone under it. Blur and shadows never animate; a glass surface appears by opacity and transform only.
+- **A lens at the rim** (the backdrop bending in the last pixels of the edge) was tried and is not in the app: see the lane report of 2026-12-05.
+- The gallery page `#/dev/gallery/material` shows both weights and the bar over a busy backdrop, with the switch.
 
 ### 2.5 Motion
 
@@ -203,30 +226,33 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 
 ### 5.1 Controls
 
-- **Button.** Variants: `primary` (accent fill; one per view), `quiet` (no fill at rest, `--fill-1` on hover — the default for almost everything), `outline` (hairline; secondary action in dialogs), `danger` (quiet with `--bad` text; fills only in a confirm dialog). Sizes 24 / 28 / 32 / 36. Icon-only buttons are square with a tooltip.
+- **Button.** A capsule. Variants: `primary` (accent fill; the one solid thing in a group, one per view), `quiet` (no fill at rest, `--fill-1` on hover — the default for almost everything), `outline` (hairline; secondary action in dialogs), `danger` (quiet with `--bad` text; fills only in a confirm dialog). Sizes 24 / 28 / 32 / 36, side padding 8 / 12 / 16 / 20. Icon-only buttons are circles with a tooltip. A press squeezes it to 97 % (transform only). A button that floats by itself (the title bar's tools) takes the regular material; its hover fill goes over the glass.
 - **Chevron control.** A word (or a mark plus a word) followed by a 12 px chevron, no box, `--text-2`, opens a menu. This is the control for model, effort, mode, branch, workspace.
 - **Split button.** A primary action with a divider and a chevron segment. Used for the git action only.
 - **Switch** 30 × 18, thumb 14. **Checkbox** 16, radius 4. **Radio** 16.
-- **Segmented control.** 2 – 4 options, 28 px, sliding thumb.
-- **Input / textarea.** 32 px, `--bg-inset`, hairline; focus = `--line-strong` border plus the focus ring. Placeholder `--text-3`.
+- **Segmented control.** 2 – 4 options in a capsule, 28 px, sliding thumb. The section switch is one in the regular material.
+- **Input / textarea.** 32 px, `--bg-inset`, hairline, radius 10; a search field is a capsule; focus = `--line-strong` border plus the focus ring. Placeholder `--text-3`.
 - **Slider** with a value readout. **Stepper** for small integers.
 - **Keycap.** 18 px high, radius 4, `--fill-2`, micro type. Shortcuts are shown in tooltips and menus as keycaps.
-- **Badge / chip.** 20 px, radius 6, micro type. Neutral, or a state color in its soft form.
+- **Badge / chip.** 20 px, a capsule, micro type. Neutral, or a state color in its soft form.
 - **Focus ring.** 2 px, offset 2 px, `--focus`; `:focus-visible` only; never clipped.
 - **Details decided while building the kit.** A quiet button shows a fill only while its menu is open or it is pressed-on (`aria-pressed`), never merely because something it controls is expanded. A loading button keeps its look and width and swaps its label for the spinner. An unchecked checkbox or radio is outlined in `--text-3` so it reads as a control on every layer. Segments of a segmented control are equal in width and the thumb only translates. Dialog actions are 36 px. A select is a menu: a word in an inset well (or a chevron control) that opens the list at the width of its trigger, with a filter row above ten options; a combobox selects its text on focus so typing replaces the choice. A chip is 24 px when it can be removed or toggled.
 - **Spinner.** Twelve steps, ten a second, for generic loading only. **Progress ring** 14 px with the percent in its tooltip. **Meter**: a 4 px bar with a tick at the even pace.
 
 ### 5.2 Floating surfaces
 
-- **Menu.** `--bg-raised`, radius 12, padding 4, `--shadow-pop`, min width 180. Items 30 px, radius 8: a 16 px icon, one short label, an optional trailing slot only when it changes the click (a check for the current value, a keycap, a chevron for a submenu). Separators are hairlines with 4 px margin. Group labels are allowed only when a menu has more than seven items. No descriptions, no second lines, no footers. Type-to-filter appears as a search row when a menu has more than ten items.
+Every floating surface is the thick material of §2.6 (`ui-glass` with `data-weight="thick"`): it sets its shape and its shadow, nothing else.
+
+- **Menu.** Radius 14, padding 4, `--drop-pop`, min width 180. Items 30 px, radius 10: a 16 px icon, one short label, an optional trailing slot only when it changes the click (a check for the current value, a keycap, a chevron for a submenu). Separators are hairlines with 4 px margin. Group labels are allowed only when a menu has more than seven items. No descriptions, no second lines, no footers. Type-to-filter appears as a search row when a menu has more than ten items.
 - **Popover.** Same surface. For pickers and small forms. Max 360 px wide.
-- **Tooltip.** `--bg-raised`, radius 6, meta type, max 280 px, the shortcut as a keycap at the end. This is where explanations live.
-- **Dialog.** `--bg-raised`, radius 16, `--shadow-dialog`, overlay black 50 % (light: 28 %). Title, optional one-line body, actions bottom-right: quiet Cancel, then the primary. Destructive dialogs name exactly what will be lost.
-- **Toast.** Bottom-right of the content card, 320 px, one line plus an optional action word.
-- **Command palette.** Centered at 20 % from the top, 560 px, radius 16; one input row, grouped results, keycaps on the right.
+- **Tooltip.** Radius 10, `--drop-chip`, meta type, max 280 px, the shortcut as a keycap at the end. This is where explanations live.
+- **Dialog.** Radius 22, `--drop-dialog`, overlay black 50 % (light: 28 %). Title, optional one-line body, actions bottom-right: quiet Cancel, then the primary. Destructive dialogs name exactly what will be lost.
+- **Toast.** A capsule, bottom-right of the content card, at most 320 px, one line plus an optional action word.
+- **Command palette.** Centered at 20 % from the top, 560 px, radius 22, `--drop-dialog`; one input row, grouped results in capsule rows, keycaps on the right.
   The palette has no scrim and opens at once: it is a tool, not an interruption. It matches the start of the title, then the start of a word, then inside a word, then the first letters of several words ("tsp" finds "Toggle side panel"); keywords count half. Features add commands with `commandPalette.register(…)`.
 - **Details decided while building the kit.** A menu is never narrower than its trigger. A filter row hides separators and group labels while it has text. A destructive confirm puts the focus on Cancel. Toasts: the newest is lowest; the clock stops under the pointer, while focus is inside, and while the window is in the background; a toast with an action word has only that button, an error carries a close glyph and stays, a plain one shows the glyph on hover.
-- Raised surfaces use `backdrop-filter` blur only when "Translucent menus" is on (default on, blur 16 px, tint 82 %); nothing animates beneath them.
+- Menus and popovers grow from their trigger: scale .96 → 1 on the kit's spring (`--dur-grow`, `--spring-snap`) with the opacity, from the corner nearest the trigger; they leave by opacity alone, faster. Opened by the keyboard, they appear at once. Toasts slide in. Only transform and opacity move: the blur and the shadow are there from the first frame.
+- Raised surfaces blur what is behind them only while Glass is on (§2.6); nothing animates beneath them.
 
 ### 5.3 Lists and rows
 
@@ -249,8 +275,12 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 - **Turn footer.** One meta line: duration · model · changed files with `+` / `−` counts (opens the changes of that turn). Copy and fork appear on hover.
 - **Request cards** (approval, question, plan). Inline at the point they occur, radius 12, hairline, no fill. A 16 px glyph in `--warn`, a title in the CLI's own verb, a mono preview in a well, and the CLI's own choices as buttons (the safe choice is primary). Enter takes the primary, Esc declines. The same request is mirrored in the status line above the composer and in the sidebar.
 - **Errors.** Inline, one line in `--bad`: what failed, why, and the one action that fixes it.
-- **Status line.** Sits just above the composer, meta type: state (Working / Waiting for you / Queued 2) · elapsed · and at the right a single action word (**Stop**). Hidden when idle.
-- **Scroll.** Pinned to the bottom while streaming unless the person scrolled up; then a "Jump to latest" pill appears. Text selection survives streaming.
+- **The plan.** One numbered list in a quiet card (radius 12, a hairline, no fill) under its work row, with a quiet "1 of 3 tasks" line on top. Done: a check in a circle, the text struck through and quiet. Current: the working indicator and full-strength text — the only line at full strength. Pending: a dotted circle, quiet. Open, the row above it says only "Plan": the card already says how far it is.
+- **The dock.** What floats over the end of the thread: the message pill (§5.5) and, above it, a row of chips from the left, each a capsule of the regular material (28 px; radius 14, which is also its corner when a list opens in it). The thread kit's stage lays the row out and wraps every piece a screen hands it in a chip, so a screen's own status needs no surface.
+  - **Tasks chip.** While a turn runs and its plan still has a step to do: the working indicator and `1/3 tasks`. A press opens the plan in a popover. It leaves when the plan is complete or the turn ends. It is derived from the thread's items alone (`features/thread/tasks.ts`), so every screen with a stage has it.
+  - **Status line.** Meta type: state (Working / Waiting for you / Queued 2) · elapsed · and a single action word (**Stop**). Hidden when idle. With its queue open it becomes a tray that takes the row.
+- **Scroll.** The thread runs to the edges of its card and scrolls under the header bar and under the dock. The column pads itself by the header's height and by the dock's measured height (`--th-head-h`, `--th-dock-h`), so the first and the last message always clear them; when the dock grows (the text of a message wraps, a chip appears) the view follows. Pinned to the bottom while streaming unless the person scrolled up; then "Jump to latest" appears just above the dock. Text selection survives streaming.
+- **Where the thread meets the dock** it dissolves into the surface through a gradient over the scroller (never a mask on it). Glass on: it thins out under the pill, which blurs what is left, and is gone by the pill's lower edge. Glass off: it is gone before it reaches the dock.
 
 As built (`src/renderer/features/thread`, gallery at `#/dev/thread`):
 
@@ -259,17 +289,18 @@ As built (`src/renderer/features/thread`, gallery at `#/dev/thread`):
 - A call cut short by Stop reads "stopped" in the quiet color. `--bad` is for what failed by itself.
 - Notices that arrive together fold into one line ("3 notices") that opens; one the person must act on never folds. Compaction is a centered rule, not a line.
 - A request offers a free-text note only when the tool has a "deny" to carry it. A choice that allows more than this once says what it allows, in mono, after its label. Once settled, a request is one work row: "Allowed · Run npm test?", and a question shows its answer.
-- "Jump to latest" is a solid surface with a hairline and the smallest shadow. No blur and no wide shadow may appear over the thread while it scrolls: on the target machine they cost the first 70–160 ms of a scroll.
+- "Jump to latest" is a chip of the regular material under the smallest shadow (`--drop-chip`), its own layer from the start, shown and hidden by opacity alone. No wide shadow may appear over the thread while it scrolls.
 - Inside the thread, a wheel over a code block, a table or a well moves the thread once that box has nowhere left to go. The app-wide rule that regions keep their scroll does not apply here.
 - Hover rules in the thread name what they hide by class (`.ui-btn`), never a bare `:not(…)`: the bare form restyles the whole hovered row, and rows pass under a resting pointer all the time.
 
 ### 5.5 The composer
 
-- A card: `--fill-1` over the surface, hairline, radius 20, `--shadow-composer`, max width = the reading column.
-- Row one: the editor. Prose type, placeholder "Ask anything", grows to 40 % of the viewport, then scrolls.
-- Row two (28 px controls): left — `+` (attach, mention, commands), the **model** chevron control (provider mark · the model's exact name · the effort in `--text-3`), the **mode** chevron control (the CLI's own name for the permission mode). Right — the context ring (14 px, fills as the context window fills), the microphone, and Send: a 28 px accent circle with an up arrow, which becomes Stop (a square) while a turn runs and the editor is empty.
-- Container width ≥ 560: labels as above. 420 – 560: the model control keeps its mark and name without the effort, the mode becomes its glyph. < 420: marks and glyphs only.
-- Below the card, only in a thread that has not started: the **context strip** in meta type — project · workspace (the checkout, or a new worktree) · base branch — three chevron controls. It names what the first send will use.
+One pill, the same family in both sections: the regular material (§2.6), radius 26, `--drop-pill`, max width = the reading column. It floats over the end of the thread (§5.4, the dock) and does not move.
+
+- **The field row** is the same wherever a message is written: `+` (attach, mention, commands) · the text · the microphone · Send. Send is a 28 px accent circle with an up arrow; it becomes Stop (a square) while a turn runs and the editor is empty. The row is 46 px on one line — a capsule — and grows with the text to 40 % of the viewport, then scrolls; the controls stay at the last line and nothing changes place as it grows. Prose type, placeholder "Ask anything". While dictating, the recorder strip stands in for the microphone and Send.
+- **The foot** — only where the pill drives a coding tool (Code): one quiet row inside the same glass, under the field, no line between them. 28 px controls in meta type. Left: the **access mode** chevron control (its glyph, the tool's own word for the mode; a tool with two access controls shows both). Right: the **model** chevron control (the tool's mark · the model's exact name · the effort in `--text-3`) and the context ring (14 px, fills as the context window fills). Nothing else. The pill is where the model is chosen. The glyphs of the foot stand under the centers of `+` and Send.
+- Container width ≥ 560: labels as above. 420 – 560: the model keeps its mark and name without the effort, the access mode becomes its glyph. < 420: marks and glyphs only; what still does not fit moves into the foot's overflow menu.
+- Below the pill, outside the glass, only in a thread that has not started: the **context strip** in meta type — project · workspace (the checkout, or a new worktree) · base branch — three chevron controls. It names what the first send will use.
 - Drafts persist per thread. Pasted or dropped files become chips. `@` mentions files, `/` opens commands, `Up` in an empty editor recalls the last message.
 - While a turn runs, sending queues the message; the queue is visible in the status line and each queued message can be edited or removed.
 
@@ -279,7 +310,7 @@ The greeting ("What are we building?") in hero type, the composer centered at 38
 
 ### 5.7 Thread header
 
-44 px inside the content card, no line until the thread scrolls. Left: the title (double-click to rename) and, quiet, the branch. Right: the changes chip (`+40 −12`, opens the Changes panel), the **git action** split button, the side-panel toggle. Narrow: the git action keeps its label, the rest collapses into one overflow menu.
+44 px at the top of the content card: a **bar** of the material (§2.6) over the thread, which scrolls under it; no line until the thread scrolls. The side panel starts below it. Left: the title (double-click to rename) and, quiet, the branch. Right: the changes chip (`+40 −12`, opens the Changes panel), the **git action** split button, the side-panel toggle. Narrow: the git action keeps its label, the rest collapses into one overflow menu.
 
 ### 5.8 Sidebar (Code)
 
@@ -293,11 +324,11 @@ A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left nav
 
 - **Roster row.** 52 px: a 32 px face, the name (ui type, 500) with the role in `--text-3`, a second line with the last message in meta type, and a trailing slot: the time, an unread dot, or — when the agent waits for the person — a verb chip in `--warn` soft: Answer, Review, Take over.
 - **Faces.** Each agent has a generated dot-matrix face: a symmetric pattern of round dots on a 7 × 7 grid (5 × 5 under 24 px, 9 × 9 above 72 px) in the agent's color on a tinted disc. The face is the status light. Idle: a slow breath every few seconds. Working: a wave travels through the dots. Waiting for you: the dots gather and blink. Done: a brief bloom, then rest. Failed: the pattern dims and drops one dot. Asleep: one row of dots, dim. Poses change with `--spring-soft`; loops are sampled at 12 fps and stop when not visible.
-- **Conversation.** Bubbles on both sides, radius 18, padding 8 × 12, max `min(78 %, 640px)`. The agent's bubbles use `--fill-1`; the person's bubbles are tinted with the agent's color (22 % over the surface). Runs of messages from the same author within five minutes share one face and one time. Work collapses into a "3 steps" row above the answer exactly as in Code.
-- **Header.** The face, name, role; the model chevron control; toggles for the agent's computer and its details.
+- **Conversation.** Bubbles on both sides, radius 20, padding 8 × 12, max `min(78 %, 640px)`. The agent's bubbles use `--fill-1`; the person's bubbles are tinted with the agent's color (22 % over the surface). Runs of messages from the same author within five minutes share one face and one time. Work collapses into a "3 steps" row above the answer exactly as in Code. The conversation scrolls under the header and under the dock, as in Code (§5.4); what the agent is doing, the plan under way and a page it asks the person to take are chips of the dock.
+- **Header.** A bar of the material over the conversation. The face, name, role; the model chevron control; toggles for the agent's computer and its details.
 - **The agent's computer.** Three levels: a lit indicator on the face and header while the browser is in use; a live preview in the side panel with the agent's cursor and the current action; and **Take over**, which hands the real page to the person until they press **Hand back**.
-- **Composer.** A pill at rest: `+` · "Message {name}" · microphone · Send. It grows into the card of §5.5 when the text wraps.
-- **Tokens.** `--agent-<name>` are the ten colors an agent can wear (slate, red, orange, amber, green, teal, blue, indigo, violet, pink); the light theme mixes each toward the ink (`--agent-ink`) so it holds on a light surface. `--r-bubble` is the bubble radius, 18. An agent's room carries a breath of its color from the top (9 %, fading out over 240 px): light on the card, never a second surface.
+- **Composer.** The pill of §5.5 without the foot (the model is in the header): `+` · "Message {name}" · microphone · Send. A paused agent shows a line and Resume in the same pill.
+- **Tokens.** `--agent-<name>` are the ten colors an agent can wear (slate, red, orange, amber, green, teal, blue, indigo, violet, pink); the light theme mixes each toward the ink (`--agent-ink`) so it holds on a light surface. `--r-bubble` is the bubble radius, 20. An agent's room carries a breath of its color from the top (9 %, fading out over 240 px): light on the card, never a second surface.
 
 ## 6. Responsive rules
 
@@ -327,6 +358,8 @@ Controls in Appearance: variant, intensity (10 – 100), dot size (3 / 4 / 5 px)
 ### 7.2 Window material
 
 Appearance → Window: **Solid** (default) or **Translucent** (the system's Mica material). In Translucent only the window layer (`--bg-window`: title bar, sidebar, the gap) lets the material through, tinted at 72 % (dark) / 65 % (light). The content card and every text-heavy surface stay at 96 % or more. When the system turns transparency off, or the window is inactive, the same tokens resolve to their solid values and the app still looks intended.
+
+The window's material and **Glass** (§2.6, the row under it) are two settings that combine: one is what the window is made of, the other what floats inside it. Glass replaced the earlier "Translucent menus" switch.
 
 ## 8. Words
 
