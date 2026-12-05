@@ -9,6 +9,9 @@
 
 /* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
 
+/* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
+@layer properties, theme, base, components, utilities;
+
 @layer components {
   .th-root,
   .th-stage,
