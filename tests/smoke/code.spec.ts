@@ -118,9 +118,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     ({ app, page } = await launchApp({ dataDir, env: box.env }));
 
     // With no project the sidebar says what to do, and the empty thread is ready to type in.
-    await expect(
-      sidebar(page).getByText('Add a project folder to work on its code.'),
-    ).toBeVisible();
+    await expect(sidebar(page).getByText('Add a project folder to work on its code')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
 
     // A project is a folder: one press, one dialog.
@@ -176,7 +174,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     const undo = page.getByRole('alertdialog');
     await expect(undo).toContainText('Undo the file changes of this turn?');
     await undo.getByRole('button', { name: 'Undo changes' }).click();
-    await expect(page.getByText('1 file put back.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('1 file put back')).toBeVisible({ timeout: 15_000 });
     expect(existsSync(join(tree, 'notes.md'))).toBe(false);
     await expect(threadRow(page, /approve the status check/).locator('.code-add')).toHaveCount(0);
 
@@ -308,7 +306,7 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await expect(page.locator('.code-title')).toHaveText('Retries');
     await page.keyboard.press('Control+Shift+f');
     await search.fill('zzz');
-    await expect(sidebar(page).getByText('Nothing matches.')).toBeVisible();
+    await expect(sidebar(page).getByText('Nothing matches')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(search).toHaveCount(0);
 
@@ -371,7 +369,7 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await page.getByRole('menuitem', { name: 'Remove project' }).click();
     const removal = page.getByRole('alertdialog');
     await expect(removal).toContainText('Remove the project “notes”?');
-    await expect(removal).toContainText('The folder and its files stay where they are.');
+    await expect(removal).toContainText('The folder and its files stay where they are');
     await removal.getByRole('button', { name: 'Remove' }).click();
     await expect(projectBlock(page, 'notes')).toHaveCount(0);
     expect(existsSync(join(plain, 'notes.txt'))).toBe(true);
@@ -525,12 +523,12 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
 
     // A turn that fails says why, the thread asks for the person, and Retry sends the message again.
     await send(page, 'Now fail on purpose');
-    await expect(main.getByText('The demo tool failed on purpose.')).toBeVisible({
+    await expect(main.getByText('The demo tool failed on purpose')).toBeVisible({
       timeout: 30_000,
     });
     await expect(sidebar(page).locator('section', { hasText: 'Needs you' })).toBeVisible();
     await main.getByRole('button', { name: 'Retry' }).click();
-    await expect(main.getByText('The demo tool failed on purpose.')).toHaveCount(2, {
+    await expect(main.getByText('The demo tool failed on purpose')).toHaveCount(2, {
       timeout: 30_000,
     });
     await expect(main.getByText('Now fail on purpose', { exact: true })).toHaveCount(2);
@@ -544,7 +542,7 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     await expect(restore).toContainText('Put the files back too?');
     await expect(restore).toContainText('Since this message 1 file changed.');
     await restore.getByRole('button', { name: 'Put files back' }).click();
-    await expect(page.getByText('1 file put back.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('1 file put back')).toBeVisible({ timeout: 15_000 });
     expect(existsSync(join(repo, 'ledger.md'))).toBe(false);
     await editor(page).click();
     await page.keyboard.press('Control+a');
@@ -560,7 +558,7 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
     // The other thread did not get the message.
     await threads.nth(1).click();
-    await expect(main.getByText('The demo tool failed on purpose.')).toHaveCount(2);
+    await expect(main.getByText('The demo tool failed on purpose')).toHaveCount(2);
     await expect(main.getByText('Carry on in the fork')).toHaveCount(0);
 
     // With changes that are not committed the empty thread offers to review them, and
