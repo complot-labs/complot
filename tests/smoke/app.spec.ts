@@ -16,6 +16,9 @@ import {
  * throwaway data folder.
  */
 
+/** Working set of every process of the app at rest, in MB: the budget in docs/architecture.md. */
+const MEMORY_AT_REST_MB = 650;
+
 const section = (page: Page, name: 'code' | 'agents') => page.locator(`[data-section="${name}"]`);
 
 async function isAlive(pid: number): Promise<boolean> {
@@ -144,6 +147,8 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
       join(ROOT, 'test-results', 'memory.json'),
       JSON.stringify({ rows, total }, null, 2),
     );
+    // The budget of docs/architecture.md (Budget): every process of the app at rest.
+    expect(total).toBeLessThan(MEMORY_AT_REST_MB);
     await app.close();
 
     // Quit asks first while the host reports work, and states the count.
