@@ -244,6 +244,8 @@ export function MediaViewer({ entries, current, onCurrent, onClose }: MediaViewe
   const save = actions.onSaveMedia;
   const reveal = actions.onRevealMedia;
   const openWith = actions.onOpenMedia;
+  // Focus starts on the viewer itself: arrow keys walk at once, and no button's tooltip shows.
+  const body = useRef<HTMLDivElement>(null);
 
   return (
     <Dialog
@@ -255,9 +257,10 @@ export function MediaViewer({ entries, current, onCurrent, onClose }: MediaViewe
       size="lg"
       bare
       className="md-viewer"
+      initialFocus={body}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys walk the thread's pictures */}
-      <div className="md-viewer-body" onKeyDown={onKeyDown}>
+      <div ref={body} tabIndex={-1} className="md-viewer-body" onKeyDown={onKeyDown}>
         <div className="md-viewer-head">
           <span className="md-viewer-name">{entry.name}</span>
           {entries.length > 1 && (

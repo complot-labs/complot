@@ -48,7 +48,8 @@ const ANSWER = `The page matches the mockups, except the header: its button sits
 The [report](out/report.pdf) and the [data](out/data.csv) are next to it.`;
 
 function thread(variant: Variant): Item[] {
-  const s = new Script('m');
+  // Ids of their own: a variant's opened groups are remembered by id.
+  const s = new Script(variant.slice(0, 2));
   s.user('Check the landing page against the mockups, then chart the quarter numbers');
   s.reasoning('I will look at the page and the mockups first, then draw the numbers.', 4000);
   const shot = (ref: MediaRef, status: 'done' | 'running' = 'done') => {
