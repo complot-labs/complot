@@ -1,32 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
-import { FACE_COLORS } from '../colors';
-import { faceEngineStats } from '../face/engine';
+import { CHARACTER_COLORS, type CharacterColor, characterColor } from '../colors';
+import { BODY_LIST } from '../face/bodies';
 import { Face } from '../face/Face';
+import type { FaceState } from '../face/looks';
+import { formatSeed } from '../face/recipe';
+import { theTroupe } from '../face/stage';
 import { Shimmer } from '../indicator/Shimmer';
 import { WorkingIndicator } from '../indicator/WorkingIndicator';
-import { CssFace } from './CssFace';
 
 /** What the bench can hold, one at a time, so each can be measured alone. */
 const CASES = [
   'empty',
   'tick',
-  'face-working',
-  'faces-idle',
-  'faces-working',
-  'css-idle',
-  'css-working',
+  'five-idle',
+  'one-working',
+  'one-browsing',
+  'one-thinking',
+  'one-waiting',
+  'thirty-idle',
+  'thirty-working',
   'indicator',
   'indicators',
   'shimmer',
 ] as const;
 type Case = (typeof CASES)[number];
 
-const SEEDS = Array.from({ length: 30 }, (_, index) => `agent-${index}`);
+const THIRTY = Array.from({ length: 30 }, (_, index) => index);
 const BUTTON =
   'h-(--control-h) rounded-md px-8 text-ui text-ink-2 hover:bg-fill-1 aria-pressed:bg-fill-2 aria-pressed:text-ink';
 
-function colorOf(index: number): string | undefined {
-  return FACE_COLORS[index % FACE_COLORS.length]?.value;
+const colorOf = (index: number): string =>
+  characterColor(CHARACTER_COLORS[index % CHARACTER_COLORS.length] as CharacterColor);
+const seedOf = (index: number): string =>
+  formatSeed(BODY_LIST[index % BODY_LIST.length]?.id ?? 'stone', `bench${index}`);
+
+function Cast({ count, state }: { count: number; state: FaceState }) {
+  return THIRTY.slice(0, count).map((index) => (
+    <Face key={index} seed={seedOf(index)} size={32} state={state} color={colorOf(index)} />
+  ));
 }
 
 /** The least there is: one small square that changes ten times a second. */
@@ -43,31 +54,32 @@ function Tick() {
   return <span ref={ref} className="motif-dev-tick" />;
 }
 
-function EngineReadout() {
+/** What the characters' one scheduler did in the last second. */
+function TroupeReadout() {
   const [line, setLine] = useState('');
   useEffect(() => {
-    let frames = faceEngineStats().frames;
+    let before = theTroupe().stats();
     const read = (): void => {
-      const stats = faceEngineStats();
+      const stats = theTroupe().stats();
       setLine(
-        `faces ${stats.faces} · awake ${stats.awake} · ticks in the last second ${stats.frames - frames}`,
+        `characters ${stats.members} · on screen ${stats.onScreen} · waiting steps ${stats.pending} · timer ${stats.armed ? 'set' : 'off'} · in the last second: ${stats.wakes - before.wakes} wakes, ${stats.steps - before.steps} steps`,
       );
-      frames = stats.frames;
+      before = stats;
     };
     read();
     const timer = setInterval(read, 1000);
     return () => clearInterval(timer);
   }, []);
   return (
-    <p className="text-meta text-ink-3 tabular-nums" data-engine>
+    <p className="text-meta text-ink-3 tabular-nums" data-troupe>
       {line}
     </p>
   );
 }
 
 /**
- * One load at a time, for the measurements: thirty faces drawn the way the
- * product draws them, the same thirty built from elements, and the indicator.
+ * One load at a time, for the measurements: the characters as the product
+ * draws them (a roster of five at rest, one at work), and the indicator.
  */
 export function BenchSection() {
   const [active, setActive] = useState<Case>('empty');
@@ -91,35 +103,30 @@ export function BenchSection() {
         <span className="w-(--space-12)" />
         <button
           type="button"
-          data-action="engine"
+          data-action="troupe"
           aria-pressed={readout}
           onClick={() => setReadout((now) => !now)}
           className={BUTTON}
         >
-          engine readout
+          scheduler readout
         </button>
       </div>
-      {readout && <EngineReadout />}
+      {readout && <TroupeReadout />}
       <div
-        className="flex min-h-(--space-48) flex-wrap items-center gap-12"
+        className="flex min-h-(--space-48) flex-wrap items-center gap-12 p-12"
         data-bench-stage={active}
       >
         {active === 'tick' && <Tick />}
-        {active === 'face-working' && <Face seed="agent-3" size={32} state="working" />}
-        {active === 'faces-idle' &&
-          SEEDS.map((seed, index) => (
-            <Face key={seed} seed={seed} size={32} state="idle" color={colorOf(index)} />
-          ))}
-        {active === 'faces-working' &&
-          SEEDS.map((seed, index) => (
-            <Face key={seed} seed={seed} size={32} state="working" color={colorOf(index)} />
-          ))}
-        {active === 'css-idle' &&
-          SEEDS.map((seed) => <CssFace key={seed} seed={seed} size={32} state="idle" />)}
-        {active === 'css-working' &&
-          SEEDS.map((seed) => <CssFace key={seed} seed={seed} size={32} state="working" />)}
+        {active === 'five-idle' && <Cast count={5} state="idle" />}
+        {active === 'one-working' && <Cast count={1} state="working" />}
+        {active === 'one-browsing' && <Cast count={1} state="browsing" />}
+        {active === 'one-thinking' && <Cast count={1} state="thinking" />}
+        {active === 'one-waiting' && <Cast count={1} state="waiting" />}
+        {active === 'thirty-idle' && <Cast count={30} state="idle" />}
+        {active === 'thirty-working' && <Cast count={30} state="working" />}
         {active === 'indicator' && <WorkingIndicator size={14} />}
-        {active === 'indicators' && SEEDS.map((seed) => <WorkingIndicator key={seed} size={14} />)}
+        {active === 'indicators' &&
+          THIRTY.map((index) => <WorkingIndicator key={index} size={14} />)}
         {active === 'shimmer' && <Shimmer>Thinking about the settings page</Shimmer>}
       </div>
     </div>

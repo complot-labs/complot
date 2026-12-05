@@ -52,6 +52,8 @@
   --agent-indigo: color-mix(in srgb, #6a70f4, var(--seed-ink) var(--agent-ink));
   --agent-violet: color-mix(in srgb, #a474f3, var(--seed-ink) var(--agent-ink));
   --agent-pink: color-mix(in srgb, #ea68b4, var(--seed-ink) var(--agent-ink));
+  /* The ink of a character's eyes: dark on every agent color, in both modes. */
+  --agent-eye: #15120e;
 
   /* Appearance → Text size scales the root; type tokens are in rem (16px = 1rem at 100 %). */
   --text-scale: 1;
@@ -250,6 +252,11 @@
   --dur-backdrop-in: 600ms; /* the empty-thread backdrop arriving */
   --dur-backdrop-out: 280ms; /* …and dissolving on the first send */
   --dur-shimmer: 1600ms; /* one sweep of the shimmer over a label */
+  /* Agent characters: each gesture is one of these, then the character is still again. */
+  --dur-chr-blink: 70ms; /* the eyes shutting */
+  --dur-chr-look: 180ms; /* an expression changing, the gaze turning */
+  --dur-chr-form: 220ms; /* the body giving way to dots or a mark, and coming back */
+  --dur-chr-burst: 640ms; /* the dots of a finished run flying off */
   --loop-state: running; /* every looping animation reads this */
 
   /* ── Layers ────────────────────────────────────────────────────────── */
@@ -327,7 +334,7 @@
   --busy: #1f6fd1;
   --cb-add: #1f6fd1;
   --cb-del: #b85c00;
-  --agent-ink: 14%;
+  --agent-ink: 5%;
   --scrim: rgb(0 0 0 / 0.28);
   --material-tint: 65%;
   --shadow-pop:

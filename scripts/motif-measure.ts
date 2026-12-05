@@ -2,7 +2,7 @@
  * Measures what the dot-matrix pieces cost in the real, built app, on this
  * machine: processor time and graphics load of every backdrop variant while
  * it runs and while it is stopped, memory before, during and after, and the
- * cost of thirty faces and of the working indicator.
+ * cost of the agents' characters and of the working indicator.
  *
  *   node scripts/motif-measure.ts [--no-build] [--seconds 8] [--out file.json]
  *                                 [--only backdrop,stops,memory,bench] [--bench tick,indicator]
@@ -34,11 +34,13 @@ const SECONDS = Math.max(3, Number(values.seconds));
 const PARTS = new Set(values.only.split(','));
 const BENCH = values.bench?.split(',') ?? [
   'tick',
-  'face-working',
-  'faces-idle',
-  'faces-working',
-  'css-idle',
-  'css-working',
+  'five-idle',
+  'one-working',
+  'one-browsing',
+  'one-thinking',
+  'one-waiting',
+  'thirty-idle',
+  'thirty-working',
   'indicator',
   'indicators',
   'shimmer',
@@ -315,7 +317,7 @@ try {
   }
 
   if (PARTS.has('bench')) {
-    // Faces and the indicator.
+    // The characters and the indicator.
     await click('[data-tab="bench"]');
     await wait(1000);
     await measure('bench: empty (the baseline)', none);

@@ -3,7 +3,7 @@ import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
 
 /**
  * The dot-matrix pieces in the real built app, on their development page: the
- * faces draw, the indicator steps, and the backdrop appears, stops for every reason it has to, and
+ * characters draw, the indicator steps, and the backdrop appears, stops for every reason it has to, and
  * leaves nothing behind after the first send.
  */
 
@@ -16,7 +16,7 @@ async function running(app: ElectronApplication, page: Page): Promise<string | n
   return backdrop(page).getAttribute('data-running');
 }
 
-test('the faces draw and the backdrop appears, stops and releases everything', async () => {
+test('the characters draw and the backdrop appears, stops and releases everything', async () => {
   const dataDir = tempDataDir();
   let app: ElectronApplication | undefined;
   try {
@@ -27,24 +27,41 @@ test('the faces draw and the backdrop appears, stops and releases everything', a
     await page.evaluate("window.location.hash = '#/dev/motif'");
     await expect(page.locator('.motif-dev')).toBeVisible({ timeout: 30_000 });
 
-    // The mark and the wall of faces: sixty canvases, each with something drawn on it.
+    // The mark and the wall of characters: twelve bodies in ten states, each one drawn.
     await expect(page.locator('.motif-mark').first()).toBeVisible();
     await page.click('[data-tab="faces"]');
-    const wall = page.locator('[data-wall] .motif-face canvas');
-    await expect(wall).toHaveCount(60);
-    const drawn = await page.evaluate<number>(`(() => {
-      let count = 0;
-      for (const canvas of document.querySelectorAll('[data-wall] .motif-face canvas')) {
-        const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-        for (let index = 3; index < data.length; index += 4) {
-          if (data[index] > 0) { count++; break; }
-        }
-      }
-      return count;
+    await expect(page.locator('[data-wall] .chr')).toHaveCount(120);
+    const drawn = await page.evaluate<{ bodies: number; painted: number; states: number }>(`(() => {
+      const all = [...document.querySelectorAll('[data-wall] .chr')];
+      return {
+        bodies: new Set(all.map((one) => one.querySelector('path').getAttribute('d'))).size,
+        painted: all.filter((one) => one.getBoundingClientRect().width === 56).length,
+        states: new Set(all.map((one) => one.dataset.state)).size,
+      };
     })()`);
-    expect(drawn).toBe(60);
-    await page.click('[data-wall-state="waiting"]');
-    await expect(page.locator('[data-wall] .motif-face[data-state="waiting"]')).toHaveCount(60);
+    expect(drawn).toEqual({ bodies: 12, painted: 120, states: 10 });
+    // Each state shows what stands for it: the mark of a failure, the ring of a wait, the dots of a thought.
+    await expect(page.locator('[data-wall] .chr[data-state="failed"] .chr-bang')).toHaveCount(12);
+    await expect(page.locator('[data-wall] .chr[data-state="waiting"] .chr-ring')).toHaveCount(12);
+    await expect(page.locator('[data-wall] .chr[data-state="thinking"] .chr-dots')).toHaveCount(12);
+    await expect(page.locator('[data-wall] .chr[data-state="working"] .chr-orbit')).toHaveCount(12);
+    // A change of state reaches the character, and its one scheduler steps the work.
+    await page.click('[data-replay="working"]');
+    const turned = (): Promise<string> =>
+      page.evaluate<string>("document.querySelector('[data-play] .chr-orbit')?.style.rotate ?? ''");
+    await expect.poll(turned).not.toBe('');
+    const turnedAt = await turned();
+    await expect.poll(turned).not.toBe(turnedAt);
+    await page.click('[data-replay="failed"]');
+    await expect(page.locator('[data-play] .chr[data-state="failed"] .chr-bang')).toHaveCount(5);
+    // The picker: a body, a color, a whole new character.
+    await page.click('[data-block="picker"] [data-body="star"]');
+    await expect(page.locator('[data-picked]')).toContainText('star:');
+    await page.click('[data-block="picker"] [data-color="pink"]');
+    await expect(page.locator('[data-picked]')).toContainText('pink');
+    const before = await page.locator('[data-picked]').textContent();
+    await page.click('[data-block="picker"] [data-action="shuffle"]');
+    await expect(page.locator('[data-picked]')).not.toHaveText(before ?? '');
 
     // The working indicator moves from frame to frame, and stops with the window.
     await page.click('[data-tab="indicator"]');
