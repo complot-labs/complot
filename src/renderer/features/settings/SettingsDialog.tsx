@@ -35,7 +35,7 @@ export function SettingsDialog() {
       onClick={(event) => {
         if (event.target === event.currentTarget) closeSettings();
       }}
-      className="m-auto h-(--dialog-h) w-(--dialog-w) overflow-hidden rounded-2xl bg-raised text-ink hairline backdrop:bg-scrim"
+      className="app-no-drag m-auto h-(--dialog-h) w-(--dialog-w) overflow-hidden rounded-2xl bg-raised text-ink hairline backdrop:bg-scrim"
     >
       {state.open && <SettingsBody initialSection={state.section} />}
     </dialog>

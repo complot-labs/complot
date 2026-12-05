@@ -37,7 +37,7 @@ export function Shell() {
             >
               <aside
                 hidden={collapsed}
-                className="flex w-(--sidebar-w) shrink-0 flex-col @max-narrow:absolute @max-narrow:inset-y-0 @max-narrow:start-0 @max-narrow:z-10 @max-narrow:bg-window @max-narrow:hairline-r"
+                className="flex w-(--sidebar-w) shrink-0 flex-col @max-narrow:absolute @max-narrow:inset-y-0 @max-narrow:start-0 @max-narrow:z-10 @max-narrow:bg-raised @max-narrow:hairline-r"
               >
                 <Sidebar />
               </aside>
