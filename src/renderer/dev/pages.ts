@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { BrowserDev } from '../features/browser/BrowserDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
 import { SettingsDev } from '../features/settings/dev/SettingsDev';
+import { ShipDevPage } from '../features/ship/dev/ShipDevPage';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
 import { ComposerPage } from './composer/ComposerPage';
 import { Gallery } from './Gallery';
@@ -53,4 +54,5 @@ export const devPages = {
   'thread/empty': { title: 'Thread · Empty', Component: ThreadEmpty },
   voice: { title: 'Voice', Component: VoicePage },
   settings: { title: 'Settings', Component: SettingsDev },
+  ship: { title: 'Ship', Component: ShipDevPage },
 } satisfies Record<string, DevPage>;

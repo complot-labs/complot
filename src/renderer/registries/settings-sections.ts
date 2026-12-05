@@ -2,6 +2,7 @@ import { appearanceSection } from '../features/appearance/settings-section';
 import { composerSection } from '../features/composer/settings-section';
 import { generalSection } from '../features/general/settings-section';
 import type { SettingsSection } from '../features/settings/section';
+import { shipSection } from '../features/ship/settings-section';
 import {
   voiceEngineSection,
   voiceMicrophoneSection,
@@ -21,4 +22,5 @@ export const settingsSections = {
   voiceMicrophone: voiceMicrophoneSection,
   voiceModels: voiceModelsSection,
   voiceEngine: voiceEngineSection,
+  ship: shipSection,
 } satisfies Record<string, SettingsSection>;
