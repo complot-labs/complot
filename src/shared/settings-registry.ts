@@ -9,6 +9,7 @@ import { hostingSettings } from './hosting';
 import { limitsSettings } from './limits';
 import { notifySettings } from './notify';
 import { onboardingSettings } from './onboarding';
+import { paletteSettings } from './palette';
 import { sessionsSettings } from './sessions';
 import type { SettingSpec } from './setting';
 import { shortcutsSettings } from './shortcuts';
@@ -37,4 +38,5 @@ export const settingsRegistry = {
   notify: notifySettings,
   limits: limitsSettings,
   onboarding: onboardingSettings,
+  palette: paletteSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;
