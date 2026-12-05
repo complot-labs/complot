@@ -76,7 +76,12 @@ const check = (what: string, ok: boolean): void => {
 const work = join(tmpdir(), 'complot-live', provider);
 const repo = join(work, 'live-check');
 const config = join(work, 'gitconfig');
-const dataDir = join(ROOT, '.tmp', `live-data-${provider}`);
+/**
+ * A real tool's worktrees live under the data folder. Inside this repository the
+ * tool reads the repository's own instruction files on the way up from its
+ * folder (recorded with the first runs): the OS temp folder, like the project.
+ */
+const dataDir = dry ? join(ROOT, '.tmp', `live-data-${provider}`) : join(work, 'data');
 const shots = resolve(values.shots ?? join(ROOT, '.tmp', 'live-shots', provider));
 const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
 const stateFile = join(work, 'state.json');
