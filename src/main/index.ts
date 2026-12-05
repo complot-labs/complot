@@ -87,13 +87,17 @@ async function start(): Promise<void> {
   });
 
   registerIpc({ supervisor, mainWindow: () => mainWindow, allowedOrigins, log: log.child('ipc') });
-  startBrowser({
+  const browser = startBrowser({
     dataDir,
     log: log.child('browser'),
     supervisor,
     window: () => mainWindow?.window,
     allowedOrigins,
     sleepAfterMinutes: () => settings.get('browser.sleepAfterMinutes'),
+  });
+  // Pages and their hidden windows go before the app does.
+  app.on('before-quit', () => {
+    if (quit.quitting) browser.stop();
   });
 
   nativeTheme.themeSource = settings.get('appearance.theme');

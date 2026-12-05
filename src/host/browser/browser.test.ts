@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseChord } from './keys';
-import { findNodes, paginate, renderOutline, type Viewport } from './outline';
+import { findNodes, type PageNode, paginate, renderOutline, type Viewport } from './outline';
 import { buildTree, type CdpAxNode, type CdpSnapshot, snapshotFacts } from './page-model';
 import { classify, decide, type GateInput } from './policy';
 import { parseBrowserOptions, tidyText } from './toolset';
@@ -270,5 +270,44 @@ describe('keys and options', () => {
     expect(() => parseBrowserOptions({ profile: 'person', mode: 'reckless' })).toThrow();
     expect(() => parseBrowserOptions({ profile: 'person', uploadRoots: ['relative'] })).toThrow();
     expect(() => parseBrowserOptions(null)).toThrow();
+  });
+});
+
+describe('outline after scrolling', () => {
+  it('finds what is in view even when an ancestor box is not', () => {
+    const node = (
+      role: string,
+      name: string,
+      y: number,
+      children: PageNode[] = [],
+      key: string | null = null,
+    ): PageNode => ({
+      role,
+      name,
+      value: null,
+      secret: false,
+      key,
+      box: { x: 0, y, width: 100, height: 20 },
+      states: {},
+      url: null,
+      children,
+    });
+    // The document's own box is one screen tall at the top of the page: above the view now.
+    const root = node('RootWebArea', 'Long', -2377, [
+      node('heading', 'Top', -2360),
+      node('button', 'Bottom button', 411, [], 'm:9'),
+    ]);
+    const outline = renderOutline(
+      root,
+      { ...viewport, scrollY: 2377, pageHeight: 3177 },
+      {
+        filter: 'all',
+        scope: 'viewport',
+        within: null,
+        ...refs(),
+      },
+    );
+    expect(outline.lines).toEqual(['- button "Bottom button" [e1]']);
+    expect(outline.above).toBe(1);
   });
 });

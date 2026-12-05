@@ -189,9 +189,9 @@ export function renderOutline(
     if (known !== undefined) return known;
     const place = placeOf(node);
     let result = place === 'in';
-    if (place === 'unknown' || place === 'in') {
-      for (const child of node.children) if (anyVisible(child)) result = true;
-    }
+    // A box out of view can still hold visible content (the document's own box
+    // is one screen tall at the top; positioned and overflowing children).
+    for (const child of node.children) if (anyVisible(child)) result = true;
     visible.set(node, result);
     return result;
   };

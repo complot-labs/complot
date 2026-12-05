@@ -1,6 +1,3 @@
-import { appendFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import type { Logger } from '../../node/log';
 import {
   type BrowserTab,
   type HistoryAction,
@@ -13,16 +10,12 @@ import {
 import { RpcError } from '../../shared/rpc/errors';
 import { defineDomain } from '../kernel/domain';
 import type { SessionsEvent } from '../sessions/engine/service';
-import type {
-  ApprovalDecision,
-  ApprovalHandler,
-  ApprovalRequest,
-  ToolsService,
-} from '../tools/types';
+import type { ApprovalHandler } from '../tools/types';
 import { BrowserCore } from './core';
 import { connectEngine } from './engine-link';
 import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
+import { grantTestHook, liveTurnHook } from './test-hooks';
 import { BrowserTools } from './toolset';
 
 /** Zoom steps a person moves through with in / out. */
@@ -99,7 +92,10 @@ export default defineDomain('browser', {
       if (event.type === 'threadRemoved') tools.revoke(`thread:${event.threadId}`);
     });
 
-    if (core.available) void grantTestHook(tools, ctx.log);
+    if (core.available) {
+      void grantTestHook(tools, ctx.log);
+      void liveTurnHook(sessions, ctx.log);
+    }
 
     ctx.onShutdown(() => {
       offContributor();
@@ -231,59 +227,4 @@ function record(value: unknown): Record<string, unknown> {
     throw new RpcError('invalid_params', 'Expected an object');
   }
   return value as Record<string, unknown>;
-}
-
-interface TestGrant {
-  readonly name: string;
-  readonly profile: string;
-  readonly mode: string;
-  readonly approval: ApprovalDecision;
-  readonly evaluate?: boolean;
-  readonly uploadRoots?: readonly string[];
-}
-
-/**
- * Test hook: `COMPLOT_TEST_TOOL_GRANTS` (a JSON list) grants the browser
- * toolset to scripted protocol clients, and `COMPLOT_TEST_TOOL_DIR` is where
- * each grant's address goes (`<name>.json`) and its approval requests are
- * logged (`<name>.approvals.jsonl`, answered with the grant's fixed decision).
- * Main never forwards `COMPLOT_TEST_*` variables to a packaged build.
- */
-async function grantTestHook(tools: ToolsService, log: Logger): Promise<void> {
-  const raw = process.env.COMPLOT_TEST_TOOL_GRANTS;
-  const dir = process.env.COMPLOT_TEST_TOOL_DIR;
-  if (raw === undefined || raw === '' || dir === undefined || dir === '') return;
-  try {
-    const grants = JSON.parse(raw) as TestGrant[];
-    for (const spec of grants) {
-      if (!/^[a-z0-9-]{1,32}$/.test(spec.name)) throw new Error('bad test grant name');
-      const approvals = path.join(dir, `${spec.name}.approvals.jsonl`);
-      const requestApproval = async (request: ApprovalRequest): Promise<ApprovalDecision> => {
-        appendFileSync(approvals, `${JSON.stringify(request)}\n`);
-        return spec.approval;
-      };
-      const grant = await tools.grant({
-        sessionKey: `test:${spec.name}`,
-        toolsets: ['browser'],
-        label: `Test ${spec.name}`,
-        options: {
-          browser: {
-            profile: spec.profile,
-            mode: spec.mode,
-            evaluate: spec.evaluate ?? false,
-            uploadRoots: spec.uploadRoots ?? [],
-          },
-        },
-        requestApproval,
-      });
-      const server = grant.servers[0];
-      writeFileSync(
-        path.join(dir, `${spec.name}.json`),
-        JSON.stringify({ url: server?.url, headers: server?.headers }),
-      );
-    }
-    log.info('test tool grants written', { count: grants.length });
-  } catch (error) {
-    log.error('invalid COMPLOT_TEST_TOOL_GRANTS', { error });
-  }
 }

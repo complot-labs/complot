@@ -92,12 +92,18 @@ export class BrowserCore {
       throw new RpcError('browser.unavailable', 'The browser runs only inside the app');
     }
     await this.#ready;
-    const call = engine.call as (
-      name: string,
-      params: unknown,
-      options?: { timeoutMs?: number },
-    ) => Promise<EngineMethods[M]['result']>;
-    return call(`engine.${method}`, params, timeoutMs === undefined ? undefined : { timeoutMs });
+    const untyped = engine as unknown as {
+      call(
+        name: string,
+        params: unknown,
+        options?: { timeoutMs?: number },
+      ): Promise<EngineMethods[M]['result']>;
+    };
+    return untyped.call(
+      `engine.${method}`,
+      params,
+      timeoutMs === undefined ? undefined : { timeoutMs },
+    );
   }
 
   onCdp(listener: (event: EngineEvents['cdp']) => void): () => void {

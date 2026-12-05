@@ -95,7 +95,11 @@ const CONTROL_FACTS = String.raw`function (enter) {
   const el = this.nodeType === 1 ? this : this.parentElement;
   if (!el) return { name: '', submits: false, fields: [] };
   const text = (v) => String(v || '').replace(/\s+/g, ' ').trim();
-  const name = text(el.getAttribute('aria-label') || el.innerText || el.value || el.title || el.getAttribute('alt')).slice(0, 200);
+  const kind = (el.getAttribute('type') || '').toLowerCase();
+  // A field's own value is never its name: it may be what was typed into it.
+  const value = el.tagName === 'INPUT' && ['submit', 'button', 'reset'].includes(kind) ? el.value : '';
+  const label = el.labels && el.labels[0] ? el.labels[0].innerText : '';
+  const name = text(el.getAttribute('aria-label') || label || el.innerText || value || el.title || el.getAttribute('alt')).slice(0, 200);
   let form = null;
   const type = (el.getAttribute('type') || '').toLowerCase();
   if (enter) {
@@ -1259,18 +1263,22 @@ export class BrowserTools {
     const { core } = this.#o;
     const tab = this.#tabFor(context, str(input.tabId));
     return this.#serial(tab.id, async () => {
-      if (acts && !(await core.whenFree(tab.id, HOLD_WAIT_MS, context.signal))) {
-        throw new ToolError(HELD, { target: targetOf(tab) });
-      }
       let current = core.engineTab(tab.id) ?? tab;
-      if (current.asleep) current = await core.call('wake', { tabId: tab.id });
-      if (current.crashed) {
-        throw new ToolError('The page crashed. Call navigate with action "reload".', {
-          target: targetOf(current),
-        });
-      }
-      core.agentActing(tab.id, agentOf(context), label);
       try {
+        if (acts && core.held(tab.id)) {
+          core.agentActing(tab.id, agentOf(context), 'Waiting for the page to be handed back');
+          if (!(await core.whenFree(tab.id, HOLD_WAIT_MS, context.signal))) {
+            throw new ToolError(HELD, { target: targetOf(tab) });
+          }
+        }
+        current = core.engineTab(tab.id) ?? current;
+        if (current.asleep) current = await core.call('wake', { tabId: tab.id });
+        if (current.crashed) {
+          throw new ToolError('The page crashed. Call navigate with action "reload".', {
+            target: targetOf(current),
+          });
+        }
+        core.agentActing(tab.id, agentOf(context), label);
         const outcome = await run(this.pilot(tab.id), current);
         return typeof outcome === 'string' ? result(outcome, current) : outcome;
       } catch (error) {
@@ -1402,7 +1410,12 @@ export class BrowserTools {
   }
 
   /** Reports what an action did; a page the action opened becomes the current tab. */
-  #acted(line: string, settled: Settled, tab: EngineTab, context: Context): ToolResult {
+  async #acted(
+    line: string,
+    settled: Settled,
+    tab: EngineTab,
+    context: Context,
+  ): Promise<ToolResult> {
     const parts = [line];
     if (settled.navigated && settled.tab !== null) {
       parts.push(
@@ -1412,9 +1425,8 @@ export class BrowserTools {
     const opened = settled.opened.at(-1);
     if (opened !== undefined) {
       this.#state(context).tabId = opened.id;
-      parts.push(
-        `It opened a new tab ${opened.id} (${opened.url || 'loading'}), now the current tab.`,
-      );
+      const loaded = await this.#waitLoad(opened.id, context.signal, true).catch(() => opened);
+      parts.push(`It opened a new tab ${opened.id}, now the current tab:${pageLine(loaded)}`);
     }
     if (settled.tab?.error !== null && settled.tab?.error !== undefined)
       parts.push(loadErrorLine(settled.tab.error.code, settled.tab.error.description));
