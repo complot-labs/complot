@@ -7,7 +7,7 @@ import { resolveExecutable } from './executable.ts';
 import type { CodexDriver } from './index.ts';
 import type { Model } from './protocol.ts';
 import { loadFixture } from './replay.ts';
-import { buildInput, sandboxPolicyFor, sessionConfig } from './session.ts';
+import { buildInput, sandboxPolicyFor, sessionConfig, TOOL_SERVER_TIMEOUT_SEC } from './session.ts';
 import { Collector, replayDriver } from './test-support.ts';
 
 let driver: CodexDriver | null = null;
@@ -210,8 +210,11 @@ describe('session configuration', () => {
         url: 'http://127.0.0.1:4000/mcp',
         bearer_token_env_var: 'COMPLOT_TOOL_SERVER_0_TOKEN',
         env_http_headers: { 'X-Pane': 'COMPLOT_TOOL_SERVER_0_HEADER_0' },
+        // A call may wait on the person; the tool's own default (60 s) would cut it off.
+        tool_timeout_sec: TOOL_SERVER_TIMEOUT_SEC,
       },
     });
+    expect(TOOL_SERVER_TIMEOUT_SEC).toBeGreaterThanOrEqual(600);
     expect(env).toEqual({
       COMPLOT_TOOL_SERVER_0_TOKEN: 'abc123',
       COMPLOT_TOOL_SERVER_0_HEADER_0: 'p1',
