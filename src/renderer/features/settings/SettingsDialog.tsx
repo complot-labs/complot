@@ -4,6 +4,7 @@ import { useStore } from '../../lib/store';
 import { Dialog } from '../../ui';
 import { closeSettings, settingsDialog } from './dialog-store';
 import { peelEscapeLayer } from './runtime';
+import './palette';
 import { settingsStrings } from './strings';
 
 /**

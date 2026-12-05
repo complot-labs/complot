@@ -24,7 +24,7 @@ interface Entry {
 export function CommandPalette() {
   const s = useStrings(uiStrings);
   const language = useLanguage();
-  const { open, commands } = useStore(commandPalette.store);
+  const { open, commands, sources, version } = useStore(commandPalette.store);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -33,6 +33,7 @@ export function CommandPalette() {
   useModalFlag(open);
 
   // Results: ranked within their group, groups in the order they were registered.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` says a source has new answers
   const results = useMemo(() => {
     if (!open) return [];
     const entries: Entry[] = commands
@@ -45,8 +46,22 @@ export function CommandPalette() {
       }));
     const groups = [...new Set(entries.map((entry) => entry.group))];
     const ranked = rank(entries, query);
-    return groups.flatMap((group) => ranked.filter((entry) => entry.group === group));
-  }, [open, commands, language, query]);
+    // What the sources find comes after the commands, in the order each source gives.
+    const found: Entry[] =
+      query.trim() === ''
+        ? []
+        : sources.flatMap((source) =>
+            source.find(query, language).map((command) => ({
+              command,
+              title: wordsOf(command.title, language),
+              group: command.group === undefined ? '' : wordsOf(command.group, language),
+            })),
+          );
+    return [
+      ...groups.flatMap((group) => ranked.filter((entry) => entry.group === group)),
+      ...found,
+    ];
+  }, [open, commands, sources, version, language, query]);
 
   const current = Math.min(active, Math.max(0, results.length - 1));
 
