@@ -144,6 +144,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     expect(box.git(repo, 'status', '--porcelain').trim()).toBe('');
     // While the turn waits a file appears in the worktree, as a tool would write it.
     const tree = worktreeOf(box, repo, branch);
+    await expect.poll(() => snapshotCount(box, repo), { timeout: 15_000 }).toBe(1);
     writeFileSync(join(tree, 'notes.md'), 'written during the turn\n');
     // A thread that waits for the person is listed first, and the title bar names it.
     const needs = sidebar(page).locator('section', { hasText: 'Needs you' });
@@ -453,6 +454,118 @@ test('the side panel exists only with something registered, and gets the thread 
     await expect(page.locator('.code-title')).toHaveText(/Describe the gateway/);
     await expect(toggle).toBeVisible();
     await expect(panel).toHaveCount(0);
+  } finally {
+    await app?.close();
+    removeDir(dataDir);
+    removeDir(box.dir);
+  }
+});
+
+/** Snapshots taken so far in a repository: each is kept by a ref of its own. */
+function snapshotCount(box: GitBox, repo: string): number {
+  return box
+    .git(repo, 'for-each-ref', '--format=%(refname)', 'refs/complot/snapshots')
+    .split(String.fromCharCode(10))
+    .filter((line) => line.trim() !== '').length;
+}
+
+test('a thread acts on its own turns: a question, retry, edit with the files put back, fork, and a suggestion', async () => {
+  const dataDir = tempDataDir();
+  const box = gitBox();
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchApp({ dataDir, env: box.env }));
+    const repo = box.repo('ledger');
+    await addProject(app, page, repo);
+    const main = page.locator('.code-main');
+    const threads = page.locator('[data-project] [data-thread]');
+
+    // A clean project has nothing real to suggest.
+    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(main.getByText('Review the changes in ledger')).toHaveCount(0);
+
+    // This thread works in the project folder itself: the choice is one menu away and is kept.
+    await page.getByRole('button', { name: 'Workspace: New worktree' }).click();
+    await page.getByRole('menuitemradio', { name: 'Project folder' }).click();
+    await expect(page.getByRole('button', { name: 'Workspace: Project folder' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Base branch:/ })).toHaveCount(0);
+
+    await send(page, 'Please approve this command');
+    const allow = page.getByRole('button', { name: 'Allow', exact: true });
+    await expect(allow).toBeVisible({ timeout: 30_000 });
+    // The branch in the header is the one the folder is on.
+    await expect(page.locator('.code-branch')).toContainText('main');
+    // The snapshot that opens the turn exists; what is written from here on is the turn's.
+    await expect.poll(() => snapshotCount(box, repo), { timeout: 15_000 }).toBe(1);
+    writeFileSync(join(repo, 'ledger.md'), 'written during the turn');
+    await allow.click();
+    await expect(main.getByText('The command ran.')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.th-footer button', { hasText: '1 file' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // A question is answered where it is asked.
+    await send(page, 'I have a question for you');
+    const card = page.locator('.th-request').last();
+    await expect(card).toContainText('Which color should the button be?', { timeout: 30_000 });
+    await expect(sidebar(page).locator('section', { hasText: 'Needs you' })).toBeVisible();
+    await card.getByRole('radio', { name: /Blue/ }).click();
+    await card.getByRole('button', { name: 'Send answer' }).click();
+    await expect(main.getByText(/You picked blue/i)).toBeVisible({ timeout: 30_000 });
+    await expect(sidebar(page).locator('section', { hasText: 'Needs you' })).toHaveCount(0);
+
+    // A turn that fails says why, the thread asks for the person, and Retry sends the message again.
+    await send(page, 'Now fail on purpose');
+    await expect(main.getByText('The demo tool failed on purpose.')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(sidebar(page).locator('section', { hasText: 'Needs you' })).toBeVisible();
+    await main.getByRole('button', { name: 'Retry' }).click();
+    await expect(main.getByText('The demo tool failed on purpose.')).toHaveCount(2, {
+      timeout: 30_000,
+    });
+    await expect(main.getByText('Now fail on purpose', { exact: true })).toHaveCount(2);
+
+    // Editing an earlier message brings it back to the composer and offers the files as they
+    // were before it.
+    await main.getByText('Please approve this command', { exact: true }).hover();
+    await main.getByRole('button', { name: 'Edit message' }).first().click();
+    await expect(editor(page)).toContainText('Please approve this command');
+    const restore = page.getByRole('alertdialog');
+    await expect(restore).toContainText('Put the files back too?');
+    await expect(restore).toContainText('Since this message 1 file changed.');
+    await restore.getByRole('button', { name: 'Put files back' }).click();
+    await expect(page.getByText('1 file put back.')).toBeVisible({ timeout: 15_000 });
+    expect(existsSync(join(repo, 'ledger.md'))).toBe(false);
+    await editor(page).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Backspace');
+    await expect(editor(page)).toHaveText('');
+
+    // A fork is a thread of its own with the conversation so far.
+    await expect(threads).toHaveCount(1);
+    await main.getByRole('button', { name: 'Fork from here' }).click();
+    await expect(threads).toHaveCount(2);
+    await expect(main.getByText('Please approve this command', { exact: true })).toBeVisible();
+    await send(page, 'Carry on in the fork');
+    await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+    // The other thread did not get the message.
+    await threads.nth(1).click();
+    await expect(main.getByText('The demo tool failed on purpose.')).toHaveCount(2);
+    await expect(main.getByText('Carry on in the fork')).toHaveCount(0);
+
+    // With changes that are not committed the empty thread offers to review them, and
+    // taking the offer starts the review in the project folder.
+    writeFileSync(join(repo, 'todo.md'), 'left over');
+    await page.keyboard.press('Control+n');
+    const offer = main.getByRole('button', { name: 'Review the changes in ledger' });
+    await expect(offer).toBeVisible();
+    await offer.click();
+    await expect(threads).toHaveCount(3);
+    await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.code-branch')).toContainText('main');
+    expect(box.git(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1);
   } finally {
     await app?.close();
     removeDir(dataDir);

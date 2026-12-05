@@ -57,6 +57,7 @@ import { withMeasuredChanges } from './item-ops';
 import { currentItems, loadOlder, useThreadItems } from './items';
 import { PrepStatus } from './PrepStatus';
 import {
+  adopt,
   choices,
   draftOf,
   NEW_DRAFT,
@@ -754,7 +755,11 @@ function Screen() {
           firstMessage: s.reviewPrompt,
           attachments: [],
         })
-        .then((started) => setView(started.thread.id), report);
+        .then((started) => {
+          // Known here before its events arrive, so the screen can open it at once.
+          adopt(started.thread, started.workspace);
+          setView(started.thread.id);
+        }, report);
     } else if (kind === 'checks' && id !== undefined) {
       openThread(id);
       sendToThread(id, s.checksPrompt(Number(number)), [], 'queue').catch(report);
