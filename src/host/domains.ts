@@ -12,4 +12,7 @@ export const hostDomains: {
 } = {
   system: () => import('./system'),
   settings: () => import('./settings'),
+  git: () => import('./git'),
+  projects: () => import('./projects'),
+  hosting: () => import('./hosting'),
 };

@@ -1,0 +1,486 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { copyFile, lstat, mkdir, opendir, rm, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import type {
+  CleanupResult,
+  RemoveWorktreeResult,
+  WorktreeInfo,
+  WorktreeUsage,
+} from '../../shared/git';
+import { RpcError } from '../../shared/rpc/errors';
+import type { Database } from '../kernel/database';
+import { slugify } from './branches';
+import { globToRegExp, literalPrefix, matchesAny } from './glob';
+import { parseWorktreeList } from './parse';
+import { killTree } from './process';
+import type { GitRunner } from './runner';
+import { samePath } from './validate';
+
+/** A worktree the app created, as stored in `git_worktrees`. */
+export interface WorktreeRecord {
+  readonly path: string;
+  readonly repoRoot: string;
+  readonly branch: string;
+  readonly baseRef: string | null;
+  readonly threadId: string | null;
+  readonly createdAt: number;
+}
+
+export class WorktreeStore {
+  readonly #db: Database;
+
+  constructor(db: Database) {
+    this.#db = db;
+  }
+
+  all(): WorktreeRecord[] {
+    const rows = this.#db
+      .prepare('SELECT path, repo_root, branch, base_ref, thread_id, created_at FROM git_worktrees')
+      .all() as {
+      path: string;
+      repo_root: string;
+      branch: string;
+      base_ref: string | null;
+      thread_id: string | null;
+      created_at: number;
+    }[];
+    return rows.map((row) => ({
+      path: row.path,
+      repoRoot: row.repo_root,
+      branch: row.branch,
+      baseRef: row.base_ref,
+      threadId: row.thread_id,
+      createdAt: row.created_at,
+    }));
+  }
+
+  find(path: string): WorktreeRecord | null {
+    return this.all().find((record) => samePath(record.path, path)) ?? null;
+  }
+
+  add(record: WorktreeRecord): void {
+    this.#db
+      .prepare(
+        `INSERT OR REPLACE INTO git_worktrees (path, repo_root, branch, base_ref, thread_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        record.path,
+        record.repoRoot,
+        record.branch,
+        record.baseRef,
+        record.threadId,
+        record.createdAt,
+      );
+  }
+
+  remove(path: string): void {
+    const record = this.find(path);
+    if (record) this.#db.prepare('DELETE FROM git_worktrees WHERE path = ?').run(record.path);
+  }
+}
+
+export const worktreeMigrations = [
+  {
+    name: 'create-git-worktrees',
+    up: `
+      CREATE TABLE git_worktrees (
+        path TEXT PRIMARY KEY,
+        repo_root TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        base_ref TEXT,
+        thread_id TEXT,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
+] as const;
+
+/** `<dataDir>/worktrees/<project>/<name>-<hash>`: short, to stay clear of Windows path limits. */
+export function worktreePath(dataDir: string, repoRoot: string, branch: string): string {
+  const project = slugify(basename(repoRoot), 24) || 'project';
+  const leaf = slugify(branch.split('/').at(-1) ?? branch, 24) || 'work';
+  const hash = createHash('sha1')
+    .update(`${repoRoot}\0${branch}\0${Date.now()}`)
+    .digest('hex')
+    .slice(0, 6);
+  return join(dataDir, 'worktrees', project, `${leaf}-${hash}`);
+}
+
+export async function listWorktrees(
+  git: GitRunner,
+  root: string,
+  store: WorktreeStore,
+): Promise<WorktreeInfo[]> {
+  const parsed = parseWorktreeList(await git.text(root, ['worktree', 'list', '--porcelain', '-z']));
+  return parsed
+    .filter((worktree) => !worktree.bare)
+    .map((worktree, index) => {
+      const path = resolve(worktree.path);
+      const record = store.find(path);
+      return {
+        path,
+        branch: worktree.branch,
+        head: worktree.head,
+        main: index === 0,
+        locked: worktree.locked,
+        prunable: worktree.prunable,
+        managed: record !== null,
+        threadId: record?.threadId ?? null,
+        baseRef: record?.baseRef ?? null,
+        createdAt: record?.createdAt ?? null,
+      };
+    });
+}
+
+// ------------------------------------------------------------- copy files
+
+const COPY_MAX_FILES = 500;
+const COPY_MAX_BYTES = 200 * 1024 * 1024;
+
+/** Copies untracked / ignored files matching the patterns from the project into a new worktree. */
+export async function copyConfiguredFiles(
+  git: GitRunner,
+  fromRoot: string,
+  toRoot: string,
+  patterns: readonly string[],
+): Promise<string[]> {
+  const clean = patterns
+    .map((pattern) => pattern.trim())
+    .filter((pattern) => pattern !== '' && !pattern.includes('..'));
+  if (clean.length === 0) return [];
+  const regexes = clean.map(globToRegExp);
+  const entries = await git.nulFields(
+    fromRoot,
+    ['ls-files', '--others', '--directory', '--no-empty-directory', '-z'],
+    {
+      noOptionalLocks: true,
+    },
+  );
+  const candidates: string[] = entries.filter((entry) => !entry.endsWith('/'));
+  // Patterns that point inside a wholly untracked folder (collapsed to `dir/`) walk that folder.
+  const folders = entries.filter((entry) => entry.endsWith('/'));
+  for (const pattern of clean) {
+    const prefix = literalPrefix(pattern);
+    if (prefix === null) continue;
+    for (const folder of folders) {
+      if (prefix.toLowerCase().startsWith(folder.toLowerCase())) {
+        candidates.push(...(await walkFiles(fromRoot, folder.slice(0, -1), 2000)));
+      }
+    }
+  }
+  const copied: string[] = [];
+  let bytes = 0;
+  for (const path of [...new Set(candidates)]) {
+    if (copied.length >= COPY_MAX_FILES) break;
+    if (!matchesAny(path, regexes)) continue;
+    const source = join(fromRoot, path);
+    const target = join(toRoot, path);
+    try {
+      const info = await stat(source);
+      if (!info.isFile() || bytes + info.size > COPY_MAX_BYTES) continue;
+      if (existsSync(target)) continue;
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(source, target);
+      bytes += info.size;
+      copied.push(path);
+    } catch {
+      // A file that cannot be read is left out; the rest still copy.
+    }
+  }
+  return copied;
+}
+
+async function walkFiles(root: string, folder: string, limit: number): Promise<string[]> {
+  const found: string[] = [];
+  const stack = [folder];
+  while (stack.length > 0 && found.length < limit) {
+    const current = stack.pop() ?? '';
+    let dir: Awaited<ReturnType<typeof opendir>>;
+    try {
+      dir = await opendir(join(root, current));
+    } catch {
+      continue;
+    }
+    for await (const entry of dir) {
+      const relative = `${current}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules' && entry.name !== '.git') stack.push(relative);
+      } else if (entry.isFile()) {
+        found.push(relative);
+        if (found.length >= limit) break;
+      }
+    }
+  }
+  return found;
+}
+
+// ----------------------------------------------------------- setup scripts
+
+export interface SetupRun {
+  readonly path: string;
+  readonly child: ChildProcess;
+}
+
+export interface SetupCallbacks {
+  readonly output: (text: string) => void;
+  readonly finished: (exitCode: number | null) => void;
+}
+
+/** Runs the project's setup script in the new worktree, in a shell (it is the person's command). */
+export function startSetupScript(
+  script: string,
+  worktree: string,
+  projectRoot: string,
+  callbacks: SetupCallbacks,
+): ChildProcess {
+  const child = spawn(script, {
+    cwd: worktree,
+    shell: true,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, COMPLOT_WORKTREE: worktree, COMPLOT_PROJECT_ROOT: projectRoot },
+  });
+  const forward = (chunk: Buffer): void => {
+    const text = chunk.toString('utf8');
+    callbacks.output(text.length > 16_384 ? text.slice(-16_384) : text);
+  };
+  child.stdout?.on('data', forward);
+  child.stderr?.on('data', forward);
+  let done = false;
+  const finish = (code: number | null): void => {
+    if (done) return;
+    done = true;
+    callbacks.finished(code);
+  };
+  child.on('error', (error) => {
+    callbacks.output(`${error.message}\n`);
+    finish(null);
+  });
+  child.on('close', (code) => finish(code));
+  return child;
+}
+
+export function stopSetup(child: ChildProcess): void {
+  killTree(child);
+}
+
+// ------------------------------------------------------------------ safety
+
+export interface WorktreeRisk {
+  readonly uncommitted: number;
+  readonly unpushed: number;
+}
+
+/** What removing this worktree would lose: changed files, and commits no remote has. */
+export async function worktreeRisk(
+  git: GitRunner,
+  path: string,
+  mergedHead: string | null,
+): Promise<WorktreeRisk> {
+  const status = await git.nulFields(
+    path,
+    ['status', '--porcelain', '-z', '--untracked-files=normal'],
+    {
+      noOptionalLocks: true,
+    },
+  );
+  const uncommitted = status.filter(
+    (entry) => /^[ MADRCUT?!]{2} /.test(entry) && !entry.startsWith('!!'),
+  ).length;
+  const head = await git.run({
+    cwd: path,
+    args: ['rev-parse', '--verify', '--quiet', 'HEAD'],
+    okCodes: [0, 1, 128],
+  });
+  const headSha = head.stdout.toString('utf8').trim();
+  if (head.code !== 0 || headSha === '') return { uncommitted, unpushed: 0 };
+  if (mergedHead !== null) {
+    if (headSha === mergedHead) return { uncommitted, unpushed: 0 };
+    const ancestor = await git.run({
+      cwd: path,
+      args: ['merge-base', '--is-ancestor', headSha, mergedHead],
+      okCodes: [0, 1, 128],
+    });
+    if (ancestor.code === 0) return { uncommitted, unpushed: 0 };
+  }
+  const count = await git.text(path, ['rev-list', '--count', 'HEAD', '--not', '--remotes']);
+  return { uncommitted, unpushed: Number(count.trim()) || 0 };
+}
+
+/** The main checkout a worktree belongs to. */
+export async function mainRootOf(git: GitRunner, path: string): Promise<string | null> {
+  const output = await git.run({
+    cwd: path,
+    args: ['worktree', 'list', '--porcelain', '-z'],
+    okCodes: [0, 128],
+  });
+  if (output.code !== 0) return null;
+  const first = parseWorktreeList(output.stdout.toString('utf8'))[0];
+  return first ? resolve(first.path) : null;
+}
+
+export async function removeWorktree(
+  git: GitRunner,
+  store: WorktreeStore,
+  path: string,
+  options: {
+    force: boolean;
+    deleteBranch: 'ifMerged' | 'always' | 'never';
+    mergedHead: string | null;
+  },
+): Promise<RemoveWorktreeResult> {
+  const record = store.find(path);
+  const exists = existsSync(path);
+  const mainRoot = record?.repoRoot ?? (exists ? await mainRootOf(git, path) : null);
+  if (mainRoot === null) {
+    throw new RpcError('git.not_repository', 'This folder is not a worktree the app knows', {
+      path,
+    });
+  }
+  if (samePath(mainRoot, path)) {
+    throw new RpcError(
+      'git.invalid_argument',
+      'The main checkout cannot be removed as a worktree',
+      { path },
+    );
+  }
+  let branch = record?.branch ?? null;
+  if (exists) {
+    const listed = parseWorktreeList(
+      await git.text(mainRoot, ['worktree', 'list', '--porcelain', '-z']),
+    ).find((worktree) => samePath(worktree.path, path));
+    if (listed === undefined && record === null) {
+      throw new RpcError('git.not_repository', 'This folder is not a worktree of the repository', {
+        path,
+      });
+    }
+    branch = listed?.branch ?? branch;
+    if (!options.force) {
+      const risk = await worktreeRisk(git, path, options.mergedHead);
+      if (risk.uncommitted > 0 || risk.unpushed > 0) {
+        throw new RpcError('git.worktree_unsafe', 'Removing this worktree would lose work', risk);
+      }
+    }
+    const removal = await git.run({
+      cwd: mainRoot,
+      args: ['worktree', 'remove', ...(options.force ? ['--force'] : []), '--', path],
+      okCodes: [0, 128],
+      timeoutMs: 120_000,
+    });
+    if (removal.code !== 0) {
+      if (!options.force && /contains modified or untracked files|is dirty/i.test(removal.stderr)) {
+        throw new RpcError('git.worktree_unsafe', 'Removing this worktree would lose work', {
+          uncommitted: 1,
+          unpushed: 0,
+        });
+      }
+      // Paths too long or files held open: delete the folder ourselves, then let git forget it.
+      await rm(path, { recursive: true, force: true, maxRetries: 3 });
+      await git.run({ cwd: mainRoot, args: ['worktree', 'prune'] });
+      if (existsSync(path)) {
+        throw new RpcError(
+          'git.failed',
+          'The worktree folder could not be removed (a file may be in use)',
+          {
+            path,
+            stderr: removal.stderr.slice(-2000),
+          },
+        );
+      }
+    }
+  } else {
+    await git.run({ cwd: mainRoot, args: ['worktree', 'prune'] });
+  }
+  store.remove(path);
+
+  let branchDeleted = false;
+  let branchKept: RemoveWorktreeResult['branchKept'] = null;
+  if (branch !== null) {
+    if (options.deleteBranch === 'never') branchKept = 'notAsked';
+    else {
+      const flag = options.deleteBranch === 'always' ? '-D' : '-d';
+      const output = await git.run({
+        cwd: mainRoot,
+        args: ['branch', flag, '--', branch],
+        okCodes: [0, 1],
+      });
+      if (output.code === 0) branchDeleted = true;
+      else
+        branchKept = /checked out|used by worktree/i.test(output.stderr)
+          ? 'checkedOut'
+          : 'unmerged';
+    }
+  }
+  return { removed: true, branchDeleted, branchKept };
+}
+
+export async function cleanupWorktree(
+  git: GitRunner,
+  store: WorktreeStore,
+  path: string,
+  policy: 'whenSafe' | 'never',
+  mergedHead: string | null,
+): Promise<CleanupResult> {
+  if (policy === 'never') return { removed: false, reason: 'policyOff', branchDeleted: false };
+  const record = store.find(path);
+  if (record === null) return { removed: false, reason: 'notManaged', branchDeleted: false };
+  if (!existsSync(path)) {
+    await git.run({ cwd: record.repoRoot, args: ['worktree', 'prune'], okCodes: [0, 128] });
+    store.remove(path);
+    return { removed: false, reason: 'missing', branchDeleted: false };
+  }
+  const risk = await worktreeRisk(git, path, mergedHead);
+  if (risk.uncommitted > 0 || risk.unpushed > 0)
+    return { removed: false, reason: 'unsafe', branchDeleted: false };
+  const result = await removeWorktree(git, store, path, {
+    force: false,
+    deleteBranch: mergedHead !== null ? 'always' : 'ifMerged',
+    mergedHead,
+  });
+  return { removed: result.removed, reason: null, branchDeleted: result.branchDeleted };
+}
+
+// --------------------------------------------------------------- disk use
+
+export async function folderBytes(path: string): Promise<number> {
+  let total = 0;
+  const stack = [path];
+  while (stack.length > 0) {
+    const current = stack.pop() ?? '';
+    let dir: Awaited<ReturnType<typeof opendir>>;
+    try {
+      dir = await opendir(current);
+    } catch {
+      continue;
+    }
+    for await (const entry of dir) {
+      const full = join(current, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile()) {
+        try {
+          total += (await lstat(full)).size;
+        } catch {
+          // Gone meanwhile.
+        }
+      }
+    }
+  }
+  return total;
+}
+
+export async function worktreeUsage(
+  store: WorktreeStore,
+  mainRoot: string,
+): Promise<WorktreeUsage> {
+  const worktrees: { path: string; bytes: number }[] = [];
+  for (const record of store.all()) {
+    if (!samePath(record.repoRoot, mainRoot) || !existsSync(record.path)) continue;
+    worktrees.push({ path: record.path, bytes: await folderBytes(record.path) });
+  }
+  return { totalBytes: worktrees.reduce((sum, item) => sum + item.bytes, 0), worktrees };
+}
