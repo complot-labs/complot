@@ -85,6 +85,7 @@ export function resolveToolMedia(input: ResolveInput): MediaRef[] {
     }
   }
 
+  let stored = 0;
   for (const media of given) {
     if (out.size >= MEDIA_PER_CALL) break;
     if (media.type === 'path') {
@@ -96,9 +97,32 @@ export function resolveToolMedia(input: ResolveInput): MediaRef[] {
     }
     if (fromFile && tool.category === 'read') continue;
     const ref = store.put(threadId, media.mime, media.data, 'seen');
-    if (ref !== null && !out.has(pathKey(ref.path))) out.set(pathKey(ref.path), ref);
+    if (ref === null || out.has(pathKey(ref.path))) continue;
+    // Kept by its content, shown by the call that saw it: "Screenshot.png", not a hash.
+    stored += 1;
+    out.set(pathKey(ref.path), { ...ref, name: storedName(tool, stored, ref.name) });
   }
   return [...out.values()].slice(0, MEDIA_PER_CALL);
+}
+
+/** What a picture a call returned as bytes is called: the call's title, numbered after the first. */
+export function storedName(
+  tool: Pick<ToolCall, 'title' | 'name'>,
+  nth: number,
+  file: string,
+): string {
+  const dot = file.lastIndexOf('.');
+  const extension = dot > 0 ? file.slice(dot) : '';
+  const title = tool.title.trim() || tool.name.split(/[._]+/).pop() || '';
+  // No path characters and no control characters: it becomes a file name when saved.
+  const plain = Array.from(title, (char) => (char.charCodeAt(0) < 32 ? ' ' : char)).join('');
+  const base =
+    plain
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60) || 'Picture';
+  return `${base}${nth > 1 ? ` ${nth}` : ''}${extension}`;
 }
 
 /** The files a turn made, from its calls, in order, once each. */

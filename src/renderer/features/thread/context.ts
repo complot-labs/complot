@@ -54,8 +54,8 @@ export interface ThreadActions {
   readonly onOpenMedia?: (path: string) => void;
   /** Shows a file of the thread in its folder. */
   readonly onRevealMedia?: (path: string) => void;
-  /** Saves a copy of a file of the thread where the person chooses. */
-  readonly onSaveMedia?: (path: string) => void;
+  /** Saves a copy of a file of the thread where the person chooses; `name` is offered first. */
+  readonly onSaveMedia?: (path: string, name?: string) => void;
 }
 
 export interface ThreadContextValue {

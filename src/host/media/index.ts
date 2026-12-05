@@ -166,7 +166,12 @@ export default defineDomain('media', {
         const pick = os().pickSave;
         if (pick === undefined)
           throw new RpcError('media.unavailable', 'This needs the app window');
-        const target = await pick(nameOf(found.path));
+        const { name } = raw as { name?: unknown };
+        const offered =
+          typeof name === 'string' && name.trim() !== '' && name.length <= 200
+            ? name
+            : nameOf(found.path);
+        const target = await pick(offered);
         if (target === null) return null;
         await copyFile(found.path, target);
         return { path: target };

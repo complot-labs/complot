@@ -16,7 +16,7 @@ import type { Item, ToolCall } from '../../../shared/sessions';
 import { encodePng } from '../drivers/demo/pictures';
 import { checkAccess, pathsInText, ThreadReferences } from './access';
 import { pictureSize, probeFile } from './probe';
-import { madeByCalls, resolveToolMedia } from './resolve';
+import { madeByCalls, resolveToolMedia, storedName } from './resolve';
 import { MediaStore } from './store';
 
 let base: string;
@@ -41,6 +41,21 @@ function tool(fields: Partial<ToolCall>): ToolCall {
     ...fields,
   } as ToolCall;
 }
+
+describe('a picture kept by its content', () => {
+  it('is named after the call that saw it, numbered after the first, with no path characters', () => {
+    expect(storedName({ title: 'Screenshot', name: 'screenshot' }, 1, 'ab12.png')).toBe(
+      'Screenshot.png',
+    );
+    expect(storedName({ title: 'Screenshot', name: 'screenshot' }, 2, 'cd34.png')).toBe(
+      'Screenshot 2.png',
+    );
+    expect(storedName({ title: 'a/b:c', name: 'x' }, 1, 'ef.jpg')).toBe('a b c.jpg');
+    expect(storedName({ title: '', name: 'mcp__complot-browser__screenshot' }, 1, 'ef.jpg')).toBe(
+      'screenshot.jpg',
+    );
+  });
+});
 
 describe('picture sizes', () => {
   it('reads PNG, GIF, BMP, WebP and JPEG headers', () => {

@@ -236,7 +236,8 @@ export interface MediaDomain {
     reveal: { params: { readonly threadId: string; readonly path: string }; result: void };
     /** Asks where to save a copy and writes it there. `null` when the person cancelled. */
     saveCopy: {
-      params: { readonly threadId: string; readonly path: string };
+      /** `name`: the name offered in the dialog (a kept picture's file is named by its content). */
+      params: { readonly threadId: string; readonly path: string; readonly name?: string };
       result: { readonly path: string } | null;
     };
   };

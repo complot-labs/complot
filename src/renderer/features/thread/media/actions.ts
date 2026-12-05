@@ -47,9 +47,12 @@ export function useMediaActions(
       onRevealMedia: (path) => {
         host.call('media.reveal', { threadId, path }).catch(failed(s.revealFailed));
       },
-      onSaveMedia: (path) => {
+      onSaveMedia: (path, name) => {
         host
-          .call('media.saveCopy', { threadId, path })
+          .call(
+            'media.saveCopy',
+            name === undefined ? { threadId, path } : { threadId, path, name },
+          )
           .then((saved) => {
             if (saved !== null) toast({ text: s.saved(nameOf(saved.path)), tone: 'ok' });
           })

@@ -290,7 +290,7 @@ export function MediaViewer({ entries, current, onCurrent, onClose }: MediaViewe
               label={s.saveCopy}
               icon="download"
               size={28}
-              onClick={() => save(entry.path)}
+              onClick={() => save(entry.path, entry.name)}
             />
           )}
           {own && reveal !== undefined && (
