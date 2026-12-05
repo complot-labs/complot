@@ -14,7 +14,10 @@ import { drawGlyphIcon, drawTileIcon } from './raster';
 const alpha = (pixels: Uint8ClampedArray, size: number, x: number, y: number): number =>
   pixels[(y * size + x) * 4 + 3] ?? 0;
 
-describe('the mark', () => {
+/** Drawing every icon size takes a while on a busy machine. */
+const SLOW = { timeout: 30_000 } as const;
+
+describe('the mark', SLOW, () => {
   it('is a symmetric figure inside the inner 5 × 5 of a 7 × 7 grid', () => {
     expect(MARK).toHaveLength(MARK_GRID);
     for (const line of MARK) {
@@ -47,16 +50,18 @@ describe('the mark', () => {
       const frame = ICON_FRAMES[size];
       const pixels = drawTileIcon(MARK, size, ICON_TILE, frame);
       let lit = 0;
+      let different = 0;
       for (let y = 0; y < size; y++) {
         for (let x = 0; x < frame.tile; x++) {
           const left = (y * size + frame.at + x) * 4;
           const right = (y * size + frame.at + frame.tile - 1 - x) * 4;
           for (let channel = 0; channel < 4; channel++) {
-            expect(pixels[left + channel]).toBe(pixels[right + channel]);
+            if (pixels[left + channel] !== pixels[right + channel]) different++;
           }
           if ((pixels[left] ?? 0) > 200) lit++;
         }
       }
+      expect(different).toBe(0);
       expect(lit).toBeGreaterThan(0);
       // The corners of the icon stay clear: the tile is not a square.
       expect(alpha(pixels, size, 0, 0)).toBe(0);

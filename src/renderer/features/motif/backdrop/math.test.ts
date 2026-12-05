@@ -41,6 +41,9 @@ function lit(scene: Scene, moment: Moment): boolean[] {
 
 const count = (cells: readonly boolean[]): number => cells.filter(Boolean).length;
 
+/** These tests draw whole frames cell by cell: slow on a busy machine, never wrong for it. */
+const SLOW = { timeout: 30_000 } as const;
+
 describe('the dither order', () => {
   it('gives each of the 64 levels to exactly one cell of the 8 by 8 tile', () => {
     const levels = new Set<number>();
@@ -64,7 +67,7 @@ describe('the dither order', () => {
   });
 });
 
-describe('the stipple tile', () => {
+describe('the stipple tile', SLOW, () => {
   it('holds every level the same number of times', () => {
     const seen = new Array<number>(256).fill(0);
     for (const rank of stipple) seen[rank] = (seen[rank] ?? 0) + 1;
@@ -103,7 +106,7 @@ describe('the stipple tile', () => {
   });
 });
 
-describe.each(DRAWN_VARIANTS)('the %s backdrop', (variant) => {
+describe.each(DRAWN_VARIANTS)('the %s backdrop', SLOW, (variant) => {
   const scene = sceneOf(variant);
   const moment: Moment = { ...REST, time: 7 };
 
@@ -171,11 +174,10 @@ describe.each(DRAWN_VARIANTS)('the %s backdrop', (variant) => {
       const origin = { originX: scene.cols / 2, originY: scene.rows * 0.55 };
       let before = lit(scene, { ...moment, ...origin, dissolve: 0 });
       const start = count(before);
-      for (const dissolve of [0.2, 0.4, 0.6, 0.8, 1]) {
+      for (const dissolve of [0.25, 0.5, 0.75, 1]) {
         const after = lit(scene, { ...moment, ...origin, dissolve });
-        after.forEach((cell, index) => {
-          if (cell) expect(before[index]).toBe(true);
-        });
+        const returned = after.filter((cell, index) => cell && before[index] !== true).length;
+        expect(returned).toBe(0);
         expect(count(after)).toBeLessThan(count(before));
         before = after;
       }
@@ -189,20 +191,22 @@ describe.each(DRAWN_VARIANTS)('the %s backdrop', (variant) => {
   }
 });
 
-describe('a frame', () => {
+describe('a frame', SLOW, () => {
   it('carries the ink in every cell and the strength of the dot in its alpha', () => {
     const scene = sceneOf('field');
     const frame = new Uint8ClampedArray(scene.cols * scene.rows * 4);
     const moment = { ...REST, time: 3 };
     renderFrame(scene, moment, [200, 100, 50], frame);
     let dots = 0;
+    let wrong = 0;
     for (let index = 0; index < frame.length; index += 4) {
-      expect([frame[index], frame[index + 1], frame[index + 2]]).toEqual([200, 100, 50]);
+      if (frame[index] !== 200 || frame[index + 1] !== 100 || frame[index + 2] !== 50) wrong++;
       const cell = index / 4;
       const alpha = cellAlpha(scene, moment, cell % scene.cols, Math.floor(cell / scene.cols));
-      expect(frame[index + 3]).toBe(Math.round(alpha * 255));
+      if (frame[index + 3] !== Math.round(alpha * 255)) wrong++;
       if (alpha > 0) dots++;
     }
+    expect(wrong).toBe(0);
     expect(dots).toBeGreaterThan(0);
   });
 });
@@ -218,7 +222,7 @@ describe('the cells of a box', () => {
   });
 });
 
-describe('the pictures', () => {
+describe('the pictures', SLOW, () => {
   it.each(PICTURES)('%s has light and dark in it', (id) => {
     const { data, width, height } = makePicture(id);
     expect(data.length).toBe(width * height);

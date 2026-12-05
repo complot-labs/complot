@@ -4,7 +4,10 @@ import { type FaceGrid, faceText, generateFace, gridFor } from './generate';
 const GRIDS: readonly FaceGrid[] = [5, 7, 9];
 const SEEDS = Array.from({ length: 500 }, (_, index) => `agent-${index}`);
 
-describe('the face generator', () => {
+/** Fifteen hundred faces, dot by dot: slow on a busy machine. */
+const SLOW = { timeout: 30_000 } as const;
+
+describe('the face generator', SLOW, () => {
   it('picks the grid from the size', () => {
     expect(gridFor(20)).toBe(5);
     expect(gridFor(23)).toBe(5);
@@ -45,28 +48,33 @@ describe('the face generator', () => {
     expect(distinct(5)).toBeGreaterThan(80);
   });
 
+  // These look at every dot of fifteen hundred faces: what is wrong is collected and asserted once.
   it('draws every face as a mirrored body with one pair of eyes inside it', () => {
+    const wrong: string[] = [];
     for (const grid of GRIDS) {
       for (const seed of SEEDS) {
         const face = generateFace(seed, grid);
+        const fail = (what: string): void => {
+          wrong.push(`${seed} at ${grid}: ${what}`);
+        };
         const body = face.levels.filter((level) => level > 0).length;
         // Never empty and never the whole square: a being with room around it.
-        expect(body).toBeGreaterThanOrEqual({ 5: 9, 7: 10, 9: 14 }[grid]);
-        expect(body).toBeLessThanOrEqual(grid * grid - 6);
-        expect(face.eyes.length).toBeGreaterThanOrEqual(2);
-        expect(face.eyes.length).toBeLessThanOrEqual(4);
-        expect(face.eyes.length % 2).toBe(0);
+        if (body < { 5: 9, 7: 10, 9: 14 }[grid]) fail('too little body');
+        if (body > grid * grid - 6) fail('too much body');
+        if (face.eyes.length < 2 || face.eyes.length > 4 || face.eyes.length % 2 !== 0) {
+          fail(`${face.eyes.length} eyes`);
+        }
         for (let row = 0; row < grid; row++) {
           for (let col = 0; col < grid; col++) {
             const mirror = row * grid + (grid - 1 - col);
-            expect(face.levels[row * grid + col]).toBe(face.levels[mirror]);
+            if (face.levels[row * grid + col] !== face.levels[mirror]) fail('not mirrored');
           }
         }
         for (const eye of face.eyes) {
           const row = Math.floor(eye / grid);
           const col = eye % grid;
-          expect(face.levels[eye]).toBe(0);
-          expect(face.eyes).toContain(row * grid + (grid - 1 - col));
+          if (face.levels[eye] !== 0) fail('an eye is not a hole');
+          if (!face.eyes.includes(row * grid + (grid - 1 - col))) fail('an eye has no pair');
           // An eye sits inside the body: a plain dot of it, or the rest of
           // the same eye, on every side.
           for (const [dRow, dCol] of [
@@ -76,16 +84,19 @@ describe('the face generator', () => {
             [0, 1],
           ] as const) {
             const at = (row + dRow) * grid + col + dCol;
-            expect(row + dRow >= 0 && row + dRow < grid).toBe(true);
-            expect(col + dCol >= 0 && col + dCol < grid).toBe(true);
-            expect(face.levels[at] === 1 || face.eyes.includes(at)).toBe(true);
+            const inside =
+              row + dRow >= 0 && row + dRow < grid && col + dCol >= 0 && col + dCol < grid;
+            if (!inside || !(face.levels[at] === 1 || face.eyes.includes(at)))
+              fail('an eye at the edge');
           }
         }
       }
     }
+    expect(wrong).toEqual([]);
   });
 
   it('keeps every dot clear of the edge of the disc', () => {
+    const wrong: string[] = [];
     for (const grid of GRIDS) {
       const center = (grid - 1) / 2;
       for (const seed of SEEDS) {
@@ -93,9 +104,10 @@ describe('the face generator', () => {
         face.levels.forEach((level, index) => {
           if (level === 0) return;
           const distance = Math.hypot((index % grid) - center, Math.floor(index / grid) - center);
-          expect(distance).toBeLessThanOrEqual(center + 0.25);
+          if (distance > center + 0.25) wrong.push(`${seed} at ${grid}: dot ${index}`);
         });
       }
     }
+    expect(wrong).toEqual([]);
   });
 });
