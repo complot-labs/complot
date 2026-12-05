@@ -437,11 +437,41 @@ export function glassTint(tokens: ReadonlyMap<string, string>, weight: GlassWeig
 }
 
 /**
+ * The backdrop as the glass filter hands it to the body. The blur and the
+ * saturation move no extreme (white stays white, black stays black); the clamp
+ * that ends the filter does, and it is what keeps a harsh picture from taking
+ * the text: `brightness()` and `contrast()` as CSS applies them, on sRGB values.
+ */
+export function clampBackdrop(tokens: ReadonlyMap<string, string>, backdrop: Rgba): Rgba {
+  const value = tokens.get('--glass-clamp');
+  if (value === undefined) return backdrop;
+  let { r, g, b } = backdrop;
+  for (const piece of substitute(value, tokens).split(')')) {
+    const [name, amount] = piece.trim().split('(');
+    if (name === undefined || name === '') continue;
+    const by = Number.parseFloat(amount ?? '');
+    if (!Number.isFinite(by)) throw new Error(`Cannot read the glass clamp "${value}"`);
+    if (name !== 'brightness' && name !== 'contrast') {
+      throw new Error(`The glass clamp uses "${name}", which is not modelled`);
+    }
+    const step = (channel: number): number =>
+      Math.min(
+        255,
+        Math.max(0, name === 'brightness' ? channel * by : (channel - 127.5) * by + 127.5),
+      );
+    r = step(r);
+    g = step(g);
+    b = step(b);
+  }
+  return { r, g, b, a: backdrop.a };
+}
+
+/**
  * What text is read on when a glass surface floats over `backdrop`, with the
  * material on: the tinted body, the body under the sheen of its top edge, and
- * the body under the hover and the selected fill. The blur and the saturation
- * behind the body move no extreme: a white backdrop stays white, a black one
- * black, so those two bound every picture and every page.
+ * the body under the hover and the selected fill. The backdrop reaches the body
+ * through the filter's clamp; white and black, clamped, bound every picture and
+ * every page.
  */
 export function glassSurfaces(
   tokens: ReadonlyMap<string, string>,
@@ -449,7 +479,10 @@ export function glassSurfaces(
   backdrop: Rgba,
 ): Surface[] {
   const { layer, sheen } = GLASS_BODY[weight];
-  const body = over({ ...tokenColor(tokens, layer), a: glassTint(tokens, weight) }, backdrop);
+  const body = over(
+    { ...tokenColor(tokens, layer), a: glassTint(tokens, weight) },
+    clampBackdrop(tokens, backdrop),
+  );
   const list: Surface[] = [{ name: weight, color: body }];
   if (sheen) {
     const top = tokens.get('--glass-sheen-top');
@@ -482,7 +515,7 @@ export function tintToHold(
 ): number {
   const layer = tokenColor(tokens, GLASS_BODY[weight].layer);
   const color = tokenColor(tokens, ink);
-  const backdrop = harshestBackdrop(theme);
+  const backdrop = clampBackdrop(tokens, harshestBackdrop(theme));
   for (let percent = 0; percent <= 100; percent += 1) {
     const body = over({ ...layer, a: percent / 100 }, backdrop);
     if (ratio(color.a < 1 ? over(color, body) : color, body) >= floor) return percent / 100;
