@@ -108,6 +108,8 @@ for (const theme of values.themes.split(',')) {
       if (pages.has('thread')) {
         await go(page, '#/dev/thread');
         await stage(app, page, width);
+        // The thread comes back where the last width left it: its end is asked for.
+        await threadTo(page, 1);
         await shoot(page, `thread-end-${tag}`);
         await threadTo(page, 0);
         await shoot(page, `thread-start-${tag}`);
