@@ -14,7 +14,7 @@ export default defineDomain('projects', {
       emit: (event, payload) => ctx.emit(event, payload),
       inspect: async (folder) => {
         try {
-          return await git.inspect(folder);
+          return await git.inspect(folder, true);
         } catch {
           return null;
         }

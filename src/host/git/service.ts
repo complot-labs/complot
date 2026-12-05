@@ -290,10 +290,11 @@ export class GitService {
 
   // ------------------------------------------------------------- reading
 
-  async inspect(folder: string): Promise<RepoInfo> {
+  /** What the folder is. Cached for a few seconds; `fresh` reads it again (plans and ship do). */
+  async inspect(folder: string, fresh = false): Promise<RepoInfo> {
     const key = folder.toLowerCase();
     const cached = this.#inspectCache.get(key);
-    if (cached && Date.now() - cached.at < INSPECT_TTL_MS) return cached.info;
+    if (!fresh && cached && Date.now() - cached.at < INSPECT_TTL_MS) return cached.info;
     const info = (async () => inspectRepo(await this.git(), folder))();
     this.#inspectCache.set(key, { at: Date.now(), info });
     info.catch(() => this.#inspectCache.delete(key));
@@ -467,7 +468,7 @@ export class GitService {
     }
     for (const folder of folders.slice(0, 64)) {
       const key = folder.toLowerCase();
-      if (!current.has(key)) current.set(key, this.track(folder, { fetch: true }));
+      if (!current.has(key)) current.set(key, this.track(folder, { fetch: false }));
     }
     if (current.size === 0) this.#peerWatches.delete(peerId);
     else this.#peerWatches.set(peerId, current);
@@ -644,6 +645,16 @@ export class GitService {
     const { git, paths } = await this.#context(folder);
     this.#refuseIfHeld(paths.root);
     await this.#exclusive(paths.root, 'switch', null, async () => {
+      // No implicit stash: uncommitted changes to tracked files stop the switch.
+      const before = await readStatus(git, folder, paths);
+      const tracked = before.files.filter(
+        (file) => file.staged !== null || (file.unstaged !== null && file.unstaged !== 'untracked'),
+      );
+      if (tracked.length > 0) {
+        throw new RpcError('git.dirty', 'Commit or discard the changes before switching branches', {
+          files: tracked.length,
+        });
+      }
       if (await branchExists(git, paths.root, name)) {
         await git.run({ cwd: paths.root, args: ['switch', '--', name] });
         return;
@@ -828,6 +839,12 @@ export class GitService {
     deleteBranch: 'ifMerged' | 'always' | 'never',
   ): Promise<RemoveWorktreeResult> {
     const git = await this.git();
+    const holders = this.#holdersOf(path);
+    if (holders.length > 0) {
+      throw new RpcError('git.folder_busy', 'A running thread is working in this worktree', {
+        holders,
+      });
+    }
     const setup = this.#setups.get(path.toLowerCase());
     if (setup) stopSetup(setup);
     const record = this.#store.find(path);
@@ -923,14 +940,18 @@ export class GitService {
     const id = operationId ?? randomUUID();
     return this.#exclusive(repo.root, 'commit', id, async (signal) => {
       if (amend && !force) {
-        const status = await readStatus(git, folder, repo);
-        if (
-          status.upstream !== null &&
-          !status.upstreamGone &&
-          status.ahead === 0 &&
-          status.head !== null
-        ) {
-          throw new RpcError('git.amend_pushed', 'The last commit is already on the upstream');
+        // Any remote branch holding the last commit means it was published.
+        const holders = await git.run({
+          cwd: repo.root,
+          args: ['branch', '--remotes', '--contains', 'HEAD', '--format=%(refname:short)'],
+          okCodes: [0, 1, 128, 129],
+          signal,
+        });
+        const remotes = holders.stdout.toString('utf8').trim();
+        if (holders.code === 0 && remotes !== '') {
+          throw new RpcError('git.amend_pushed', 'The last commit is already on a remote', {
+            remotes: remotes.split(/\r?\n/).slice(0, 5),
+          });
         }
       }
       const files = paths === null ? null : await this.#withRenameSources(folder, paths);
@@ -1071,7 +1092,7 @@ export class GitService {
 
   async nextStep(folder: string): Promise<ShipPlan> {
     const now = Date.now();
-    const info = await this.inspect(folder);
+    const info = await this.inspect(folder, true);
     if (!info.isRepository || info.root === null) {
       return decide({ folder, isRepository: false, busy: false, facts: emptyFacts(), now });
     }
@@ -1357,7 +1378,7 @@ export class GitService {
             },
           );
         }
-        const info = await this.inspect(folder);
+        const info = await this.inspect(folder, true);
         const hosting = this.#options.hosting();
         const commits =
           action === 'commit' || action === 'commitPush' || action === 'commitPushOpen';

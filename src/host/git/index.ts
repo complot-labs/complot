@@ -69,7 +69,7 @@ export default defineDomain('git', {
 
     return {
       installation: () => service.installation(),
-      inspect: (params) => service.inspect(folderPath(record(params).folder)),
+      inspect: (params) => service.inspect(folderPath(record(params).folder), true),
       status: (params) => service.status(folderPath(record(params).folder)),
       watch: (params, peer) => {
         const folders = strArray(record(params).folders, 'folders', 64);

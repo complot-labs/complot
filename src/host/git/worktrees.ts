@@ -306,7 +306,22 @@ export async function worktreeRisk(
     });
     if (ancestor.code === 0) return { uncommitted, unpushed: 0 };
   }
-  const count = await git.text(path, ['rev-list', '--count', 'HEAD', '--not', '--remotes']);
+  // Commits no remote and no other local branch holds would be lost with this branch.
+  const own = await git.run({
+    cwd: path,
+    args: ['symbolic-ref', '--quiet', '--short', 'HEAD'],
+    okCodes: [0, 1, 128],
+  });
+  const branch = own.code === 0 ? own.stdout.toString('utf8').trim() : '';
+  const count = await git.text(path, [
+    'rev-list',
+    '--count',
+    'HEAD',
+    '--not',
+    ...(branch === '' ? [] : [`--exclude=${branch}`]),
+    '--branches',
+    '--remotes',
+  ]);
   return { uncommitted, unpushed: Number(count.trim()) || 0 };
 }
 

@@ -716,7 +716,7 @@ export interface GitDomain {
         /** `null`: every change. */
         readonly paths: readonly string[] | null;
         readonly amend: boolean;
-        /** Amend even when the commit is already on the upstream. */
+        /** Amend even when the commit is already on a remote. */
         readonly force: boolean;
       };
       result: CommitResult;

@@ -57,7 +57,7 @@ export async function readStatus(
     listed.filter((entry) => entry.kind === 'untracked').map((entry) => entry.path),
   );
 
-  const files: FileChange[] = listed.map((entry) => {
+  const entriesAsFiles: FileChange[] = listed.map((entry) => {
     if (entry.kind === 'untracked') {
       const counted = untrackedCounts.get(entry.path) ?? {
         added: null,
@@ -101,6 +101,7 @@ export async function readStatus(
     };
   });
 
+  const files = mergeSamePath(entriesAsFiles);
   let added = 0;
   let removed = 0;
   for (const file of files) {
@@ -129,6 +130,34 @@ export async function readStatus(
     updatedAt: Date.now(),
     truncated,
   };
+}
+
+/**
+ * A path can appear twice: removed from the index but still on disk shows as a
+ * staged deletion and as untracked. One entry carries both sides.
+ */
+function mergeSamePath(files: readonly FileChange[]): FileChange[] {
+  const at = new Map<string, number>();
+  const merged: FileChange[] = [];
+  for (const file of files) {
+    const index = at.get(file.path);
+    const first = index === undefined ? undefined : merged[index];
+    if (index === undefined || first === undefined) {
+      at.set(file.path, merged.length);
+      merged.push(file);
+      continue;
+    }
+    merged[index] = {
+      ...first,
+      oldPath: first.oldPath ?? file.oldPath,
+      staged: first.staged ?? file.staged,
+      unstaged: first.unstaged ?? file.unstaged,
+      stagedLines: first.stagedLines ?? file.stagedLines,
+      unstagedLines: first.unstagedLines ?? file.unstagedLines,
+      binary: first.binary || file.binary,
+    };
+  }
+  return merged;
 }
 
 function byPath(entries: readonly NumstatEntry[]): Map<string, NumstatEntry> {

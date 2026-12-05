@@ -582,14 +582,17 @@ export class HostingService {
         },
       );
     }
-    await this.#client.request(
-      'PUT',
-      `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls/${number}/merge`,
-      {
+    await this.#client
+      .request('PUT', `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls/${number}/merge`, {
         merge_method: chosen,
         sha: detail.headSha,
-      },
-    );
+      })
+      .catch((error: unknown) => {
+        // The repository's merge settings may have changed since they were read.
+        if (error instanceof RpcError && error.code === 'hosting.not_mergeable')
+          this.#repos.delete(repoKey(repo));
+        throw error;
+      });
     this.#forget(repo);
     if (this.#options.settings.deleteBranchOnMerge()) {
       const repoInfo = await this.#repo(repo).catch(() => null);

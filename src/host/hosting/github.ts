@@ -92,16 +92,26 @@ export class GitHubClient {
     if (cached) headers['If-None-Match'] = cached.etag;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 
-    let response: Response;
-    this.#requests++;
-    try {
-      response = await (this.#options.fetch ?? fetch)(url, {
+    const send = (): Promise<Response> => {
+      this.#requests++;
+      return (this.#options.fetch ?? fetch)(url, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: options.redirect ?? 'follow',
         signal: AbortSignal.timeout(this.#options.timeoutMs ?? 20_000),
       });
+    };
+    let response: Response;
+    try {
+      try {
+        response = await send();
+      } catch (error) {
+        // A kept-alive connection the server just closed fails before the request is
+        // read; a request that cannot do harm twice is sent once more.
+        if (method === 'POST' || isTimeout(error)) throw error;
+        response = await send();
+      }
     } catch (error) {
       throw new RpcError('hosting.network', 'GitHub could not be reached', {
         reason: error instanceof Error ? error.message : String(error),
@@ -201,7 +211,12 @@ export class GitHubClient {
       return new RpcError('hosting.not_found', message || 'Not found on GitHub', { status });
     if (status === 405 || status === 409) {
       return new RpcError('hosting.not_mergeable', message || 'GitHub refused to merge', {
-        reason: status === 409 ? 'headChanged' : 'blocked',
+        reason:
+          status === 409
+            ? 'headChanged'
+            : /not allowed/i.test(message)
+              ? 'methodNotAllowed'
+              : 'blocked',
         status,
       });
     }
@@ -211,6 +226,10 @@ export class GitHubClient {
       errors,
     });
   }
+}
+
+function isTimeout(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
 function safeJson(text: string): unknown {
