@@ -5,7 +5,7 @@ import type { KnownFolder } from '../../../../shared/machine';
 import { defaultSettings, type SettingKey, settingSpecs } from '../../../../shared/settings';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { getSettings, resetSetting, setSetting, useSetting } from '../../../lib/settings';
+import { getSettings, resetSetting, setSetting } from '../../../lib/settings';
 import {
   Button,
   Collapsible,
@@ -354,8 +354,6 @@ export function ArchivedThreadsControl(_: RowProps) {
 /** Every preference back to what it was. Accounts, projects and threads are no settings: they stay. */
 export function ResetAllControl(_: RowProps) {
   const s = useStrings(strings);
-  // Subscribed, so the button follows what there is to reset.
-  useSetting('general.language');
   const reset = async (): Promise<void> => {
     const keys = Object.keys(changedSettings()) as SettingKey[];
     if (keys.length === 0) {

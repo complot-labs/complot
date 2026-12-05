@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
@@ -219,6 +219,62 @@ test('the Git identity is the one of the config the environment names, and the e
   await close();
 });
 
+test('the settings go out as a file and come back through each setting’s own check', async () => {
+  await show('#/settings/appearance');
+  await row('appearance', 'theme').getByRole('radio', { name: 'Dark' }).click();
+  await show('#/settings/privacy');
+  // The file is saved where the test says, without the system's dialog.
+  const saved = join(dataDir, 'exported-settings.json');
+  await app.evaluate(({ BrowserWindow }, path) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.session.once('will-download', (_event, item) => {
+      item.setSavePath(path);
+    });
+  }, saved);
+  await row('privacy', 'settings-file').getByRole('button', { name: 'Export…' }).click();
+  await expect.poll(() => existsSync(saved)).toBe(true);
+  const exported = JSON.parse(readFileSync(saved, 'utf8')) as {
+    kind: string;
+    settings: Record<string, unknown>;
+  };
+  expect(exported.kind).toBe('complot-settings');
+  // Only what differs from the defaults is written; where the window sat is no preference.
+  expect(exported.settings['appearance.theme']).toBe('dark');
+  expect(Object.keys(exported.settings).some((key) => key.startsWith('workspace.'))).toBe(false);
+  expect(exported.settings).not.toHaveProperty('general.language');
+
+  // Coming back: a good value applies at once; an unknown key and a bad value are left out.
+  const edited = join(dataDir, 'edited-settings.json');
+  writeFileSync(
+    edited,
+    JSON.stringify({
+      kind: 'complot-settings',
+      version: 1,
+      settings: {
+        'appearance.theme': 'light',
+        'no.such.setting': 1,
+        'appearance.textSize': 'huge',
+      },
+    }),
+  );
+  const file = row('privacy', 'settings-file').locator('input[type="file"]');
+  await file.setInputFiles(edited);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.getByText('1 setting imported')).toBeVisible();
+
+  // A file of something else says so in one line, and the row comes back with a retry.
+  const other = join(dataDir, 'other.json');
+  writeFileSync(other, JSON.stringify({ hello: 'world' }));
+  await file.setInputFiles(other);
+  await expect(row('privacy', 'settings-file')).toContainText(
+    'That file is not a settings file of this app.',
+  );
+  await row('privacy', 'settings-file').getByRole('button', { name: 'Try again' }).click();
+  await expect(
+    row('privacy', 'settings-file').getByRole('button', { name: 'Import…' }),
+  ).toBeVisible();
+  await close();
+});
+
 test('accounts and models show the tool in its own words, and never offer what is unrestricted', async () => {
   await show('#/settings/accounts');
   const accounts = dialog().locator('.settings-page-scroll');
@@ -243,6 +299,14 @@ test('a link opens a page on a row, the route survives a reload, and the palette
   // No address, no path of the person in what diagnostics copies is checked by reading the page:
   // the About page shows folders of the throwaway data folder only.
   await expect(row('about', 'data-folder')).toContainText('complot-test-');
+  // What diagnostics copies names versions and tools: no address, no folder of the person.
+  await row('about', 'diagnostics').getByRole('button').click();
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+  expect(copied).toContain('Complot ');
+  expect(copied).toContain('Tools:');
+  expect(copied).not.toContain('@');
+  expect(copied).not.toContain(dataDir);
+  expect(copied).not.toContain('Ada');
 
   await page.reload();
   await page.waitForSelector('html[data-host="connected"]');

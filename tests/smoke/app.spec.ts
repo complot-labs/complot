@@ -57,7 +57,8 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
     await expect(settings).toBeVisible();
     await settings.getByRole('radio', { name: 'Español' }).click();
     await expect(page.getByRole('dialog', { name: 'Ajustes' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Agentes' })).toBeVisible();
+    // The app behind a modal dialog is hidden from assistive technology, not from the eye.
+    await expect(page.getByRole('tab', { name: 'Agentes', includeHidden: true })).toBeVisible();
     const search = page.getByRole('combobox', { name: 'Buscar en ajustes' });
     await search.fill('oscuro');
     await expect(page.getByRole('option', { name: 'Tema' })).toBeVisible();
