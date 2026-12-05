@@ -192,7 +192,13 @@ function RoutineForm({
     event.preventDefault();
     const name = draft.name.trim();
     const instruction = draft.instruction.trim();
-    if (busy || name === '' || instruction === '') return;
+    if (busy) return;
+    if (name === '' || instruction === '') {
+      // The button is always there; what is missing is said and given the focus.
+      setProblem(s.routineMissing);
+      document.getElementById(name === '' ? `${ids}name` : `${ids}do`)?.focus();
+      return;
+    }
     setBusy(true);
     const call =
       routine === null
@@ -227,7 +233,6 @@ function RoutineForm({
       label: s.presetKeep(scheduleWords(routine.schedule, language, s)),
     });
   }
-  const ready = draft.name.trim() !== '' && draft.instruction.trim() !== '';
 
   return (
     <form className="ag-routine-form" onSubmit={submit} data-form="routine">
@@ -373,17 +378,9 @@ function RoutineForm({
         <Button size={28} onClick={onDone}>
           {s.cancel}
         </Button>
-        {ready && (
-          <Button
-            type="submit"
-            size={28}
-            variant="primary"
-            loading={busy}
-            data-action="save-routine"
-          >
-            {routine === null ? s.routineCreate : s.routineSave}
-          </Button>
-        )}
+        <Button type="submit" size={28} variant="primary" loading={busy} data-action="save-routine">
+          {routine === null ? s.routineCreate : s.routineSave}
+        </Button>
       </div>
     </form>
   );
