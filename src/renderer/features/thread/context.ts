@@ -44,6 +44,18 @@ export interface ThreadActions {
    * until it settles, then the URL itself.
    */
   readonly imageSrc?: (path: string) => string | undefined | Promise<string | undefined>;
+  /**
+   * The address of a picture, clip or sound of the thread: a thumbnail about
+   * `width` pixels wide, or the file itself when `width` is `null`. Preferred
+   * over `imageSrc` when present; `undefined` falls back to it.
+   */
+  readonly mediaSrc?: (path: string, width: number | null) => string | undefined;
+  /** Opens a file of the thread with the system's app (never a program). */
+  readonly onOpenMedia?: (path: string) => void;
+  /** Shows a file of the thread in its folder. */
+  readonly onRevealMedia?: (path: string) => void;
+  /** Saves a copy of a file of the thread where the person chooses. */
+  readonly onSaveMedia?: (path: string) => void;
 }
 
 export interface ThreadContextValue {
@@ -76,6 +88,10 @@ const ACTION_NAMES: readonly ActionName[] = [
   'noticeChoices',
   'loadOutput',
   'imageSrc',
+  'mediaSrc',
+  'onOpenMedia',
+  'onRevealMedia',
+  'onSaveMedia',
 ];
 
 /**

@@ -1,10 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { mediaKindOf, nameOf } from '../../../shared/media';
 import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { ThreadContext, type ThreadContextValue, useThread } from './context';
 import { type Block, BlockStream, normalize, parseBlocks } from './markdown/blocks';
 import type { FileRef } from './markdown/paths';
 import { type RenderContext, renderBlock } from './markdown/render';
+import { useOpenInViewer } from './media/viewer-context';
 import { MIN_TICK_MS, RevealBuffer, snapToWord } from './reveal';
 
 export interface ProseProps {
@@ -82,6 +84,18 @@ function useReveal(source: string, streaming: boolean): number {
   return snapToWord(source, Math.min(shown, source.length));
 }
 
+/** Opens a local picture, clip or sound of an answer in the thread's viewer. */
+function useViewMedia(): ((path: string) => void) | undefined {
+  const view = useOpenInViewer();
+  return useMemo(() => {
+    if (view === null) return undefined;
+    return (path: string) => {
+      const kind = mediaKindOf(path);
+      if (kind !== null) view({ path, name: nameOf(path), kind, stored: false });
+    };
+  }, [view]);
+}
+
 interface BlockProps {
   readonly block: Block;
   /** The first paint of a text that was already there: nothing fades in. */
@@ -91,12 +105,14 @@ interface BlockProps {
 /** A finished block. It renders once and never again. */
 const DoneBlock = memo(function DoneBlock({ block }: { readonly block: Block }) {
   const { actions } = useThread();
+  const onViewMedia = useViewMedia();
   const context: RenderContext = {
     live: false,
     fadeFrom: Number.POSITIVE_INFINITY,
     words: { count: 0 },
     onOpenLink: actions.onOpenLink,
     onOpenFile: actions.onOpenFile,
+    onViewMedia,
   };
   return renderBlock(block.token, block.key, context);
 });
@@ -104,6 +120,7 @@ const DoneBlock = memo(function DoneBlock({ block }: { readonly block: Block }) 
 /** The block that is being written. Words that arrived within the last fade are spans; older ones are plain text. */
 const LiveBlock = memo(function LiveBlock({ block, instant }: BlockProps) {
   const { actions } = useThread();
+  const onViewMedia = useViewMedia();
   const history = useRef<{ at: number; words: number }[]>([]);
   const now = performance.now();
   const seen = history.current;
@@ -121,6 +138,7 @@ const LiveBlock = memo(function LiveBlock({ block, instant }: BlockProps) {
     words: { count: 0 },
     onOpenLink: actions.onOpenLink,
     onOpenFile: actions.onOpenFile,
+    onViewMedia,
   };
   const node = renderBlock(block.token, block.key, context);
   seen.push({ at: instant ? Number.NEGATIVE_INFINITY : now, words: context.words.count });

@@ -4,6 +4,7 @@
  * the host. See `docs/design.md` §5.4 and §5.6.
  */
 import './thread.css';
+import './media/media.css';
 
 export { CodeBlock, type CodeBlockProps } from './CodeBlock';
 export type { NoticeChoice, ThreadActions } from './context';
@@ -15,6 +16,11 @@ export {
   type ThreadSuggestion,
 } from './EmptyThread';
 export type { FileRef } from './markdown/paths';
+export { FileCard, type FileCardProps, fileGlyph, sizeWords } from './media/FileCard';
+export { CallMedia, GroupMedia, TurnMedia } from './media/Parts';
+export { MediaThumb, type MediaThumbProps } from './media/Thumb';
+export { MediaViewer, type MediaViewerProps, type ViewerEntry } from './media/Viewer';
+export { MediaViewerProvider, useOpenInViewer } from './media/viewer-context';
 export { buildRows, type TimelineRow, type WorkNode } from './model';
 export { NoticeGroup, type NoticeGroupProps, NoticeLine, type NoticeLineProps } from './Notice';
 export { Prose, type ProseProps } from './Prose';

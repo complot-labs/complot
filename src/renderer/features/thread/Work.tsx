@@ -12,6 +12,7 @@ import { useSeconds } from './clock';
 import { useThread } from './context';
 import { ToolDetailView } from './Detail';
 import { formatDuration, formatElapsed, MINUS } from './format';
+import { CallMedia, GroupMedia } from './media/Parts';
 import { stepCount, type WorkItem, type WorkNode } from './model';
 import { WorkingIndicator } from './motif';
 import { useToggle } from './open-state';
@@ -221,10 +222,17 @@ export const WorkRow = memo(function WorkRow({
         />
       </div>
     );
-    if (nested !== false || detail !== false) {
+    // What the call saw or made, larger than in the row under the group.
+    const media = tool.media !== undefined && tool.media.length > 0 && (
+      <div className="th-detail">
+        <CallMedia media={tool.media} />
+      </div>
+    );
+    if (nested !== false || detail !== false || media !== false) {
       panel = (
         <>
           {nested}
+          {media}
           {detail}
         </>
       );
@@ -329,9 +337,19 @@ export const WorkGroup = memo(function WorkGroup({
   const rows = nodes.map((node) => (
     <WorkRow key={node.item.id} node={node} activeId={activeId} activity={activity} />
   ));
-  if (nodes.length < 2) return <div className="th-work">{rows}</div>;
+  // What the steps saw, in one row: under a single step, under a folded group, and under a
+  // running group as its pictures arrive. An opened group shows them in its steps instead.
+  if (nodes.length < 2) {
+    return (
+      <div className="th-work">
+        {rows}
+        <GroupMedia nodes={nodes} />
+      </div>
+    );
+  }
+  const open = live || (chosen ?? false);
   return (
-    <Collapsible.Root open={live || (chosen ?? false)} onOpenChange={setChosen} className="th-work">
+    <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work">
       {!live && (
         <Collapsible.Trigger className="th-row" data-group="">
           <span className="th-row-lead">
@@ -347,6 +365,7 @@ export const WorkGroup = memo(function WorkGroup({
         </Collapsible.Trigger>
       )}
       <Collapsible.Panel className="th-panel">{rows}</Collapsible.Panel>
+      {(live || !open) && <GroupMedia nodes={nodes} />}
     </Collapsible.Root>
   );
 });
