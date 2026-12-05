@@ -229,3 +229,174 @@ export async function clearProfileTestHook(
     );
   }
 }
+
+interface ChiefLiveCheck {
+  readonly providerId: ProviderId;
+  /** Where the whole exchange is written. */
+  readonly out: string;
+}
+
+/**
+ * `COMPLOT_TEST_CHIEF_LIVE` (JSON: providerId, out) runs the chief of
+ * staff's tiny live check against a real tool, with its cheapest model and
+ * lowest effort, in the careful access mode: a chief and one specialist; the
+ * person asks the chief, in one line, to hand the specialist a one-line task;
+ * the specialist answers; the answer comes back to the chief as its next
+ * message and the chief reports it. Three turns. Nothing is approved on the
+ * person's behalf: a request is recorded and refused. Every item of both
+ * conversations goes to `out`, with a plain transcript. Main never forwards
+ * `COMPLOT_TEST_*` to a packaged build.
+ */
+export async function chiefLiveCheck(
+  core: AgentsCore,
+  sessions: SessionsService,
+  log: Logger,
+): Promise<void> {
+  const raw = process.env.COMPLOT_TEST_CHIEF_LIVE;
+  if (raw === undefined || raw === '') return;
+  let spec: ChiefLiveCheck;
+  try {
+    spec = JSON.parse(raw) as ChiefLiveCheck;
+  } catch (error) {
+    log.error('invalid COMPLOT_TEST_CHIEF_LIVE', { error });
+    return;
+  }
+  const report: Record<string, unknown> = { providerId: spec.providerId };
+  const write = () => writeFileSync(spec.out, JSON.stringify(report, null, 1));
+  const requests: unknown[] = [];
+  const offs: (() => void)[] = [];
+  const threads: string[] = [];
+  try {
+    for (let i = 0; i < 100 && !sessions.isReady(spec.providerId); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    const controls = cheapest(await sessions.controls({ providerId: spec.providerId, values: {} }));
+    const specialist = await core.create({
+      name: 'Speller',
+      role: 'spells words backwards',
+      color: null,
+      faceSeed: null,
+      instructions: 'Answer in one short line.',
+      providerId: spec.providerId,
+      controls,
+      browserMode: 'guided',
+      tools: { browser: false, memory: false, routines: false, agents: false, apps: false },
+      folders: [],
+    });
+    const chief = await core.createPrimary({ providerId: spec.providerId, controls, name: 'Lead' });
+    report.agents = [
+      { id: chief.id, name: chief.name, controls: chief.controls },
+      { id: specialist.id, name: specialist.name, controls: specialist.controls },
+    ];
+    const chiefThread = (await core.newConversation(chief.id, null, true)).thread.id;
+    threads.push(chiefThread);
+    // Recorded, then refused: the check approves nothing for the person.
+    offs.push(
+      sessions.subscribe((event) => {
+        if (event.type !== 'itemsChanged') return;
+        for (const op of event.ops) {
+          if (op.op === 'append' || op.item.kind !== 'request') continue;
+          const request = op.item.request;
+          if (request.state !== 'pending') continue;
+          if (requests.some((seen) => (seen as { id: string }).id === request.id)) continue;
+          requests.push(request);
+          const deny = request.choices.find((c) => c.role === 'deny');
+          setTimeout(() => {
+            try {
+              sessions.answer({
+                threadId: event.threadId,
+                requestId: request.id,
+                answer: { choiceId: deny?.id ?? null, text: null, picks: {} },
+              });
+            } catch (error) {
+              log.warn('chief live: answer failed', { error });
+            }
+          }, 50);
+        }
+      }),
+    );
+    const deadline = Date.now() + 360_000;
+    const waitFor = async (check: () => boolean): Promise<boolean> => {
+      while (!check()) {
+        if (Date.now() > deadline) return false;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      return true;
+    };
+    const first = await sessions.sendAndWait({
+      threadId: chiefThread,
+      text: 'Assign Speller this task: spell the word kiwi backwards. Then tell me its answer when it comes.',
+    });
+    report.firstTurn = { status: first.status, error: first.error };
+    const answered = await waitFor(() => {
+      const delegation = core.delegations.list(chief.id)[0];
+      return (
+        delegation !== undefined && delegation.state !== 'sent' && delegation.state !== 'working'
+      );
+    });
+    const delegation = core.delegations.list(chief.id)[0] ?? null;
+    if (delegation?.toThreadId) threads.push(delegation.toThreadId);
+    // The answer arrives as the chief's next message; its turn reports it.
+    const reported =
+      answered &&
+      (await waitFor(() => {
+        const thread = sessions.thread({ id: chiefThread });
+        const relayed = sessions
+          .items({ threadId: chiefThread, beforeSeq: null, limit: 200 })
+          .items.some((i) => i.kind === 'user' && i.origin?.kind === 'agent');
+        return relayed && thread?.state === 'idle' && thread.queued.length === 0;
+      }));
+    if (!reported) {
+      for (const threadId of threads) {
+        await sessions.interrupt({ threadId }).catch(() => undefined);
+      }
+    }
+    report.delegation = delegation;
+    report.requests = requests;
+    const names = new Map([
+      [chief.id, chief.name],
+      [specialist.id, specialist.name],
+    ]);
+    const transcript: string[] = [];
+    for (const threadId of threads) {
+      const owner = threadId === chiefThread ? chief.name : specialist.name;
+      const { items } = sessions.items({ threadId, beforeSeq: null, limit: 200 });
+      report[threadId === chiefThread ? 'chief' : 'specialist'] = items.map(exchangeItem);
+      transcript.push(`--- ${owner}'s conversation`);
+      for (const item of items) {
+        const line = transcriptLine(item, names);
+        if (line !== null) transcript.push(line);
+      }
+    }
+    report.transcript = transcript;
+    report.status = reported ? 'reported' : 'incomplete';
+  } catch (error) {
+    report.error = error instanceof Error ? error.message : String(error);
+  } finally {
+    for (const off of offs) off();
+  }
+  write();
+}
+
+function transcriptLine(item: Item, names: Map<string, string>): string | null {
+  const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+  switch (item.kind) {
+    case 'user': {
+      const from =
+        item.origin?.kind === 'agent'
+          ? (names.get(item.origin.agentId) ?? item.origin.name)
+          : 'person';
+      return `> from ${from}: ${flat(item.text)}`;
+    }
+    case 'text':
+      return `< ${flat(item.text)}`;
+    case 'tool':
+      return `  [tool ${item.tool.name}: ${item.tool.status}]`;
+    case 'notice':
+      return `  [notice ${item.notice.code}: ${flat(item.notice.text)}]`;
+    case 'request':
+      return `  [request: ${flat(item.request.title)}]`;
+    default:
+      return null;
+  }
+}

@@ -73,6 +73,7 @@ export class FakeClock implements SchedulerClock {
 // ------------------------------------------------------------ a core to test
 
 import type { AgentsDomain } from '../../shared/agents';
+import type { BrowserService } from '../browser/service';
 import { runMigrations } from '../kernel/migrations';
 import { createDemoDriver } from '../sessions/drivers/demo/index';
 import type { SessionEngine } from '../sessions/engine/engine';
@@ -94,6 +95,9 @@ export interface TestSettings {
   replyMinutes: number;
   memoryBudget: number;
   language: 'en' | 'es';
+  delegationsPerAgent: number;
+  checkIns: boolean;
+  checkInMinutes: number;
 }
 
 /** A stand-in for the OS-protected store: reversible, and never the plain text. */
@@ -113,6 +117,7 @@ export async function makeCore(
     settings?: Partial<TestSettings>;
     waitMs?: number;
     notify?: NotifyService | null;
+    browser?: BrowserService | null;
     dir?: string;
   } = {},
 ) {
@@ -131,6 +136,9 @@ export async function makeCore(
     replyMinutes: 10,
     memoryBudget: 4000,
     language: 'en',
+    delegationsPerAgent: 3,
+    checkIns: true,
+    checkInMinutes: 20,
     ...options.settings,
   };
   const coreSettings: CoreSettings = {
@@ -140,6 +148,9 @@ export async function makeCore(
     replyMinutes: () => settings.replyMinutes,
     memoryBudget: () => settings.memoryBudget,
     language: () => settings.language,
+    delegationsPerAgent: () => settings.delegationsPerAgent,
+    checkIns: () => settings.checkIns,
+    checkInMinutes: () => settings.checkInMinutes,
   };
   const core = new AgentsCore({
     db: harness.db,
@@ -147,7 +158,7 @@ export async function makeCore(
     log: silent,
     sessions,
     tools: tools.hub,
-    browser: () => null,
+    browser: () => options.browser ?? null,
     notify: () => options.notify ?? null,
     settings: coreSettings,
     emit: (event, payload) => events.push({ event, payload }),

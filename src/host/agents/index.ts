@@ -7,6 +7,7 @@ import {
   type AgentTool,
   type AppGrant,
   type AppTransportDraft,
+  type BriefingTime,
   MEMORY_KINDS,
   type MemoryKind,
   type RoutineDraft,
@@ -20,7 +21,7 @@ import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
 import { upcoming } from './schedule';
-import { agentsTestHooks, clearProfileTestHook } from './test-hooks';
+import { agentsTestHooks, chiefLiveCheck, clearProfileTestHook } from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
 
@@ -59,6 +60,24 @@ function bool(value: unknown, what: string): boolean {
 
 function boolOrNull(value: unknown, what: string): boolean | null {
   return value === null || value === undefined ? null : bool(value, what);
+}
+
+/** A short list of ids (agent ids, or `everyone` in mentions). */
+function idList(value: unknown, what: string): string[] {
+  if (!Array.isArray(value) || value.length > 10) {
+    throw new RpcError('invalid_params', `${what} must be a list of up to 10 ids`);
+  }
+  return value.map((item, index) => id(item, `${what}[${index}]`));
+}
+
+/** A time of day `HH:MM` and a time zone (null: the computer's). */
+function briefingTime(value: unknown): BriefingTime {
+  const p = obj(value);
+  const time = str(p.time, 'time', 5);
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) {
+    throw new RpcError('invalid_params', 'time must be a time of day like 08:30');
+  }
+  return { time, timeZone: strOrNull(p.timeZone, 'timeZone', 64) };
 }
 
 function int(value: unknown, what: string, min: number, max: number): number {
@@ -241,6 +260,9 @@ export default defineDomain('agents', {
         perHour: () => settings.get('agents.messagesPerHour'),
         replyMinutes: () => settings.get('agents.replyMinutes'),
         memoryBudget: () => settings.get('agents.memoryBudget'),
+        delegationsPerAgent: () => settings.get('agents.delegationsPerAgent'),
+        checkIns: () => settings.get('agents.checkIns'),
+        checkInMinutes: () => settings.get('agents.checkInMinutes'),
         language: () => settings.get('general.language'),
       },
       emit: (event, payload) => ctx.emit(event, payload),
@@ -271,6 +293,7 @@ export default defineDomain('agents', {
     });
     await core.start();
     void agentsTestHooks(core, sessions, ctx.log);
+    void chiefLiveCheck(core, sessions, ctx.log);
     void clearProfileTestHook(core, tools, ctx.log);
     ctx.onShutdown(() => {
       offContributor();
@@ -498,6 +521,110 @@ export default defineDomain('agents', {
         guard(async () =>
           toolAppsListing(await core.provider(id(obj(params).providerId, 'providerId'))),
         ),
+
+      setPrimary: (params) => {
+        const value = obj(params).id;
+        return guard(() => core.setPrimary(value === null ? null : id(value)));
+      },
+      createPrimary: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.createPrimary({
+            providerId: id(p.providerId, 'providerId'),
+            controls: stringRecord(p.controls, 'controls'),
+            name: strOrNull(p.name, 'name', 200),
+            briefing:
+              p.briefing === null || p.briefing === undefined ? null : briefingTime(p.briefing),
+          }),
+        );
+      },
+      briefingPreset: (params) => guard(() => core.briefingPreset(briefingTime(params))),
+      briefNow: () => guard(() => core.briefNow()),
+      attention: () => core.attention(),
+      rooms: () => core.rooms(),
+      createRoom: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.createRoom({
+            name: str(p.name, 'name', 200),
+            memberIds: idList(p.memberIds, 'memberIds'),
+            hostId: p.hostId === null || p.hostId === undefined ? null : id(p.hostId, 'hostId'),
+          }),
+        );
+      },
+      updateRoom: (params) => {
+        const p = obj(params);
+        const patch = obj(p.patch);
+        return guard(() =>
+          core.updateRoom(id(p.id), {
+            name: strOrNull(patch.name, 'name', 200),
+            memberIds:
+              patch.memberIds === null || patch.memberIds === undefined
+                ? null
+                : idList(patch.memberIds, 'memberIds'),
+            hostId:
+              patch.hostId === null || patch.hostId === undefined
+                ? null
+                : id(patch.hostId, 'hostId'),
+          }),
+        );
+      },
+      removeRoom: (params) => core.removeRoom(id(obj(params).id)),
+      roomMessages: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.roomMessages(
+            id(p.roomId, 'roomId'),
+            p.limit === null || p.limit === undefined ? null : int(p.limit, 'limit', 1, 200),
+            p.before === null || p.before === undefined
+              ? null
+              : int(p.before, 'before', 1, Number.MAX_SAFE_INTEGER),
+          ),
+        );
+      },
+      postToRoom: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.postToRoom(
+            id(p.roomId, 'roomId'),
+            str(p.text, 'text', 8000),
+            idList(p.mentions, 'mentions'),
+            p.replyTo === null || p.replyTo === undefined ? null : id(p.replyTo, 'replyTo'),
+          ),
+        );
+      },
+      checkIns: (params) => {
+        const limit = obj(params ?? {}).limit;
+        return core.listCheckIns(
+          limit === null || limit === undefined ? null : int(limit, 'limit', 1, 200),
+        );
+      },
+      briefings: (params) => {
+        const limit = obj(params ?? {}).limit;
+        return core.listBriefings(
+          limit === null || limit === undefined ? null : int(limit, 'limit', 1, 200),
+        );
+      },
+      delegations: (params) => {
+        const agentId = obj(params ?? {}).agentId;
+        return core.listDelegations(agentId === null || agentId === undefined ? null : id(agentId));
+      },
+      proposals: (params) => {
+        const agentId = obj(params ?? {}).agentId;
+        return core.listProposals(agentId === null || agentId === undefined ? null : id(agentId));
+      },
+      acceptProposal: (params) => {
+        const p = obj(params);
+        let picks: number[] | null = null;
+        if (p.picks !== null && p.picks !== undefined) {
+          if (!Array.isArray(p.picks) || p.picks.length > 5) {
+            throw new RpcError('invalid_params', 'picks must be a list of up to 5 indexes');
+          }
+          picks = p.picks.map((value, index) => int(value, `picks[${index}]`, 0, 4));
+        }
+        return guard(() => core.acceptProposal(id(p.id), picks));
+      },
+      dismissProposal: (params) => guard(() => core.dismissProposal(id(obj(params).id))),
     };
   },
 });

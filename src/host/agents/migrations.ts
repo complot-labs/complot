@@ -153,4 +153,141 @@ export const agentsMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // The chief of staff: at most one agent leads the others.
+    name: 'primary-agent',
+    up: `
+      ALTER TABLE agents_agents ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 0;
+      CREATE UNIQUE INDEX agents_agents_one_primary ON agents_agents(is_primary) WHERE is_primary = 1;
+    `,
+  },
+  {
+    // Tasks the chief hands to specialists, and what agents offer the person.
+    name: 'delegations-and-proposals',
+    up: `
+      CREATE TABLE agents_delegations (
+        id TEXT PRIMARY KEY,
+        from_agent_id TEXT NOT NULL,
+        to_agent_id TEXT NOT NULL,
+        task TEXT NOT NULL,
+        task_key TEXT NOT NULL,
+        depth INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        from_thread_id TEXT,
+        from_item_id TEXT,
+        to_thread_id TEXT,
+        to_item_id TEXT,
+        to_turn_id TEXT,
+        reply TEXT,
+        error TEXT,
+        resets_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        ended_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_delegations_to ON agents_delegations(to_agent_id, state);
+      CREATE INDEX agents_delegations_from ON agents_delegations(from_agent_id, created_at);
+
+      CREATE TABLE agents_proposals (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        body TEXT NOT NULL,
+        state TEXT NOT NULL,
+        thread_id TEXT,
+        item_id TEXT,
+        created TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        answered_at INTEGER,
+        expires_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX agents_proposals_agent ON agents_proposals(agent_id, created_at);
+      CREATE INDEX agents_proposals_open ON agents_proposals(state, expires_at);
+    `,
+  },
+  {
+    // The chief's daily briefing: which routine it is, runs that found nothing, each briefing made.
+    name: 'briefings',
+    up: `
+      ALTER TABLE agents_routines ADD COLUMN briefing INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agents_runs ADD COLUMN nothing_new INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE agents_briefings (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        routine_id TEXT,
+        run_id TEXT,
+        thread_id TEXT,
+        turn_id TEXT,
+        item_id TEXT,
+        since INTEGER NOT NULL,
+        until INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        needs_you TEXT NOT NULL,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        ended_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_briefings_made ON agents_briefings(created_at);
+    `,
+  },
+  {
+    // What the engine told the person in the chief's conversation, and the causes already handled.
+    name: 'check-ins',
+    up: `
+      CREATE TABLE agents_checkins (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        facts TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX agents_checkins_made ON agents_checkins(created_at);
+      CREATE TABLE agents_checkin_causes (
+        key TEXT PRIMARY KEY,
+        checkin_id TEXT,
+        at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
+  {
+    // Rooms: several agents at once, each answering in its own conversation for the room.
+    name: 'rooms',
+    up: `
+      CREATE TABLE agents_rooms (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        members TEXT NOT NULL,
+        host_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE agents_room_messages (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        agent_id TEXT,
+        name TEXT,
+        text TEXT NOT NULL,
+        mentions TEXT NOT NULL,
+        reply_to TEXT,
+        thread_id TEXT,
+        item_id TEXT,
+        turn_id TEXT,
+        code TEXT,
+        depth INTEGER NOT NULL,
+        at INTEGER NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX agents_room_messages_seq ON agents_room_messages(room_id, seq);
+      CREATE INDEX agents_room_messages_agent ON agents_room_messages(agent_id, at);
+      CREATE TABLE agents_room_threads (
+        room_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        PRIMARY KEY (room_id, agent_id)
+      ) STRICT;
+      CREATE INDEX agents_room_threads_thread ON agents_room_threads(thread_id);
+    `,
+  },
 ];

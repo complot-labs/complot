@@ -25,6 +25,61 @@ export interface InstructionInput {
   /** Why the app's tools are missing, when the tool cannot take them. */
   readonly toolsMissing: string | null;
   readonly memories: { readonly included: readonly Memory[]; readonly omitted: number };
+  /** Set for the chief of staff: the team it leads, as it stands when the session starts. */
+  readonly team?: TeamInput | null;
+}
+
+/** One agent of the team, as the chief of staff is told about it. */
+export interface TeamMember {
+  readonly name: string;
+  readonly role: string;
+  /** The first line of its instructions: what it is for. */
+  readonly purpose: string;
+  /** Its state right now, in a few words. */
+  readonly state: string;
+}
+
+export interface TeamInput {
+  readonly members: readonly TeamMember[];
+  /** The team tools (assign, team_status, team_digest, proposals) reach this session. */
+  readonly tools: boolean;
+}
+
+/** The first line of an agent's instructions, short: what it is for. */
+export function purposeOf(instructions: string): string {
+  const line = instructions.split(/\r?\n/).find((l) => l.trim() !== '') ?? '';
+  return clip(line.trim(), 160);
+}
+
+function teamSection(team: TeamInput): string[] {
+  const out: string[] = [];
+  const lines = team.members.map((m) => {
+    const role = m.role.trim() === '' ? '' : ` (${m.role.trim()})`;
+    const said = m.purpose.replace(/[\s.]+$/, '');
+    const purpose = said === '' ? '' : ` — ${said}`;
+    return `- ${m.name}${role}${purpose}. Now: ${m.state}.`;
+  });
+  out.push(
+    `# Your team\nYou are the person's chief of staff: you lead their other agents, each with its own job. The person gives direction to you instead of checking each agent and routing every task themselves.\n${
+      lines.length === 0 ? '- There are no other agents yet.' : lines.join('\n')
+    }`,
+  );
+  const rules = [
+    '- Route each task to the agent that owns that kind of work. Do it yourself only when no agent owns it.',
+    '- One owner per stage: never hand the same task to two agents at once.',
+    '- When a kind of work keeps coming with no owner, propose a specialist for it; the person decides whether it is created.',
+    '- Handle routine routing yourself. Bring the person in only for decisions that need their judgment.',
+    '- Never do in secret what another agent was asked to do.',
+  ];
+  if (team.tools) {
+    const server = appServerName('agents');
+    rules.push(
+      `- Your team tools (${server}): assign hands a task to an agent and returns at once; its answer arrives later as your next message, naming the delegation, so never poll for it. delegations lists the open and recent ones. team_status shows every agent's state now. team_digest gives the facts for a briefing.`,
+      '- You offer, the person decides: propose_agent proposes one new agent, propose_team a small team (up to five), suggest_routine a routine. Each becomes a card the person accepts or dismisses; nothing is created until they do.',
+    );
+  }
+  out.push(`# How you lead\n${rules.join('\n')}`);
+  return out;
 }
 
 function clip(text: string, limit: number): string {
@@ -114,6 +169,7 @@ export function composeInstructions(input: InstructionInput): string {
     );
   }
   if (how.length > 0) out.push(`# How you work\n${how.join('\n')}`);
+  if (input.team !== undefined && input.team !== null) out.push(...teamSection(input.team));
 
   const { included, omitted } = input.memories;
   if (included.length > 0 || omitted > 0) {

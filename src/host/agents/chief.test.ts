@@ -1,0 +1,155 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Agent, AgentDraft } from '../../shared/agents';
+import type { Item } from '../../shared/sessions';
+import { makeCore } from './testing';
+
+const cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const task of cleanup.splice(0).reverse()) await task();
+});
+
+async function setup(options: Parameters<typeof makeCore>[0] = {}) {
+  const test = await makeCore(options);
+  cleanup.push(test.dispose);
+  return test;
+}
+
+const draft = (name: string, extra: Partial<AgentDraft> = {}): AgentDraft => ({
+  name,
+  role: '',
+  color: null,
+  faceSeed: null,
+  instructions: '',
+  providerId: 'demo',
+  controls: {},
+  browserMode: null,
+  tools: null,
+  folders: [],
+  ...extra,
+});
+
+const texts = (items: readonly Item[]) =>
+  items.filter((i) => i.kind === 'text').map((i) => (i as { text: string }).text);
+
+describe('one agent leads', () => {
+  it('keeps at most one chief, lists it first, and leaves the others alone when it goes', async () => {
+    const { core, events } = await setup();
+    const writer = await core.create(draft('Writer'));
+    const scout = await core.create(draft('Scout'));
+    expect(core.primary()).toBeNull();
+    expect(core.list().every((agent) => !agent.primary)).toBe(true);
+
+    expect(core.setPrimary(scout.id)?.primary).toBe(true);
+    expect(core.list().map((agent) => agent.name)).toEqual(['Scout', 'Writer']);
+    const changed = events
+      .filter((e) => e.event === 'changed')
+      .map((e) => e.payload as Agent)
+      .filter((agent) => agent.id === scout.id);
+    expect(changed.at(-1)?.primary).toBe(true);
+
+    // Moving the role: the old chief is an ordinary agent again, never two at once.
+    core.setPrimary(writer.id);
+    expect(
+      core
+        .list()
+        .filter((agent) => agent.primary)
+        .map((agent) => agent.name),
+    ).toEqual(['Writer']);
+    expect(core.get(scout.id)?.primary).toBe(false);
+
+    // An edit made from an older copy never takes the role back.
+    await core.update(scout.id, {
+      name: 'Scout 2',
+      role: null,
+      color: null,
+      faceSeed: null,
+      instructions: null,
+      providerId: null,
+      controls: null,
+      browserMode: null,
+      tools: null,
+      folders: null,
+      pinned: true,
+    });
+    expect(core.primary()?.id).toBe(writer.id);
+    expect(core.list()[0]?.id).toBe(writer.id);
+
+    expect(core.setPrimary(null)).toBeNull();
+    expect(core.primary()).toBeNull();
+    expect(core.list()).toHaveLength(2);
+
+    core.setPrimary(writer.id);
+    await core.remove(writer.id, 'keep', false);
+    expect(core.primary()).toBeNull();
+    expect(core.list().map((agent) => agent.name)).toEqual(['Scout 2']);
+    expect(() => core.setPrimary('nobody')).toThrow('No agent nobody');
+  });
+
+  it('creates the chief from the template: the person’s language, careful access, the team tools', async () => {
+    const { core, settings } = await setup();
+    const scout = await core.create(draft('Scout'));
+    core.setPrimary(scout.id);
+    const chief = await core.createPrimary({
+      providerId: 'demo',
+      controls: { access: 'never-ask', model: 'demo-small' },
+      name: null,
+    });
+    expect(chief).toMatchObject({
+      name: 'Chief of staff',
+      role: 'Leads your other agents and hands them the work',
+      primary: true,
+      browserMode: 'guided',
+    });
+    expect(chief.instructions).toContain('one point of contact');
+    // Careful access whatever was asked; the person widens it later if they want.
+    expect(chief.controls.access).toBe('ask');
+    expect(chief.tools.agents).toBe(true);
+    expect(chief.tools.browser).toBe(false);
+    expect(core.get(scout.id)?.primary).toBe(false);
+    expect(core.list()[0]?.id).toBe(chief.id);
+
+    settings.language = 'es';
+    const other = await core.createPrimary({ providerId: 'demo', controls: {}, name: 'Ana' });
+    expect(other).toMatchObject({
+      name: 'Ana',
+      role: 'Dirige a tus otros agentes y les reparte el trabajo',
+      primary: true,
+    });
+    expect(other.instructions).toContain('único punto de contacto');
+    expect(core.get(chief.id)?.primary).toBe(false);
+  });
+
+  it('tells the chief the live team and the rules of the job, and nobody else', async () => {
+    const { core, say, items } = await setup();
+    const writer = await core.create(
+      draft('Writer', {
+        role: 'drafts posts',
+        instructions: 'Write in a plain voice.\nNever use jargon.',
+      }),
+    );
+    await core.pause(writer.id);
+    const chief = await core.createPrimary({ providerId: 'demo', controls: {}, name: 'Lead' });
+
+    const told = core.instructionsOf(core.require(chief.id), null);
+    expect(told).toContain('# Your team');
+    expect(told).toContain('- Writer (drafts posts) — Write in a plain voice. Now: paused.');
+    expect(told).toContain('Route each task to the agent that owns that kind of work');
+    expect(told).toContain('never hand the same task to two agents at once');
+    expect(told).toContain('propose a specialist for it; the person decides');
+    expect(told).toContain('Bring the person in only for decisions that need their judgment');
+    expect(told).toContain('Never do in secret what another agent was asked to do');
+    expect(core.instructionsOf(core.require(writer.id), null)).not.toContain('# Your team');
+
+    // The chief's session is running; a new agent joins and another resumes: its next
+    // session knows them without being told (the whole instructions, streamed back).
+    await say(chief.id, 'hello');
+    await core.create(draft('Scout', { role: 'finds sources' }));
+    await core.resume(writer.id);
+    await say(chief.id, 'whoami');
+    const thread = core.require(chief.id).mainThreadId as string;
+    const session = texts(items(thread)).at(-1) ?? '';
+    expect(session).toContain('- Scout (finds sources). Now: free.');
+    expect(session).toContain('- Writer (drafts posts) — Write in a plain voice. Now: free.');
+    // The demo tool streams long instructions slowly on Windows timers.
+  }, 30_000);
+});
