@@ -321,16 +321,19 @@ const PICTURES_ANSWER = `The page matches the mockups. I drew the quarter number
 
 The [report](out/report.pdf) and the [data](out/data.csv) are next to it.`;
 
-/** A turn that sees six pictures and makes a picture and two files. */
-function pictureSteps(hold: boolean): Step[] {
+/**
+ * A turn that sees six pictures and makes a picture and two files. Its
+ * screenshots follow the words of the message: another message, other pictures.
+ */
+function pictureSteps(hold: boolean, salt: number): Step[] {
   return [
     { type: 'reasoning', text: 'I will look at the page and the mockups, then draw the numbers.' },
-    screenshot('shot-1', 0),
+    screenshot('shot-1', salt),
     look('look-1', 'design/mockup.png', 1),
-    screenshot('shot-2', 2),
+    screenshot('shot-2', salt + 2),
     look('look-2', 'design/header.png', 3),
-    screenshot('shot-3', 5),
-    screenshot('shot-4', 6),
+    screenshot('shot-3', salt + 5),
+    screenshot('shot-4', salt + 6),
     ...(hold ? [{ type: 'pause', ms: 10 * 60_000 } as const] : []),
     make('make-1', 'out/chart.png', chartPng),
     make('make-2', 'out/report.pdf', reportPdf),
@@ -368,7 +371,10 @@ export function scriptFor(prompt: string): Step[] {
     ];
   }
   if (has('tools')) return [...toolSteps(), { type: 'text', text: 'Done.' }];
-  if (has('pictures')) return pictureSteps(has('hold'));
+  if (has('pictures')) {
+    const salt = [...prompt].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 997;
+    return pictureSteps(has('hold'), salt);
+  }
   if (has('approve')) {
     return [{ type: 'approval', id: 'approval-1', command: 'git status' }];
   }
