@@ -41,6 +41,7 @@ const { values } = parseArgs({
     provider: { type: 'string' },
     model: { type: 'string' },
     level: { type: 'string' },
+    mode: { type: 'string' },
     steps: { type: 'string', default: 'look' },
     dry: { type: 'boolean', default: false },
     fresh: { type: 'boolean', default: false },
@@ -257,6 +258,18 @@ async function choose(): Promise<void> {
   }
   await page.keyboard.press('Escape');
   say(`chosen: ${(await model.getAttribute('aria-label')) ?? ''}`);
+  if (values.mode !== undefined) {
+    // A mode other than the careful one, for a tool that cannot ask (its menu says so).
+    const control = page.locator('.code-main [data-control="permissionMode"]');
+    await control.click();
+    await page.getByRole('menuitemradio', { name: values.mode, exact: true }).click();
+    const confirm = page.getByRole('alertdialog');
+    if (await confirm.isVisible().catch(() => false)) {
+      say(`  choosing it asks: ${((await confirm.textContent()) ?? '').trim()}`);
+      throw new Error('the mode asks for a confirmation; not chosen by the script');
+    }
+    say(`  mode: ${(await control.getAttribute('aria-label')) ?? ''}`);
+  }
 }
 
 async function controlsLine(): Promise<string[]> {
