@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { engineWordsIn } from '../../src/host/agents/framing.ts';
 
 /**
  * The chief of staff in the real built app, with the demo tool: the first run
@@ -28,21 +29,34 @@ async function idle(page: Page): Promise<void> {
 const call = (tool: string, args: unknown): string => `call ${tool} ${JSON.stringify(args)}`;
 
 /**
- * Removes the run's folder once the app has let go of it. The app is told to
- * leave at once, and on a busy machine its processes hold their files a moment
- * longer than one removal waits; a folder that is still held after twenty
- * seconds is a real failure and stays one.
+ * Everything a person reads of what the agents said, on the screen now: the
+ * agents' bubbles and captions, the person's words the app drew from a
+ * message's origin (an answer, a room message), the events across a
+ * conversation, a room's messages, the roster's preview lines, the chief's
+ * tile, toasts. What the person typed is theirs (here, the demo tool's script).
  */
-async function removeWhenFree(dir: string): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      removeDir(dir);
-      return;
-    } catch (error) {
-      if (attempt >= 20) throw error;
-      await new Promise((done) => setTimeout(done, 1000));
-    }
-  }
+async function wordsOnScreen(page: Page): Promise<string[]> {
+  return page
+    .locator(
+      [
+        '.ab-agent',
+        '.ab-person:has(.ab-caption)',
+        '.ab-marker',
+        '.rm-said',
+        '.rm-notice',
+        '.ag-row[data-agent]',
+        '.ch-tile',
+        '.ui-toast-text',
+      ].join(', '),
+    )
+    .allInnerTexts();
+}
+
+/** What in those words was written for a model, or names the engine's insides. */
+async function engineWordsOnScreen(page: Page): Promise<string[]> {
+  return (await wordsOnScreen(page)).flatMap((text) =>
+    engineWordsIn(text).map((found) => `${found} in "${text.slice(0, 120)}"`),
+  );
 }
 
 test('a chief of staff is made, hands a task over, offers an agent and answers in a room', async () => {
@@ -120,12 +134,27 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(sent).toContainText('Asked Research');
       await expect(sent).toContainText('Find the sources');
       await idle(page);
+      // The chief says what it did in its own words; the tool's result stays in the step's row.
+      await expect(page.locator(`${room} .ab-agent .ab-bubble`).first()).toBeVisible();
+      await expect(page.locator(`${room} .ab-bubble`, { hasText: 'I asked Research' })).toHaveCount(
+        1,
+      );
+      // The answer arrives as Research's bubble with its caption, never the sentence around it.
+      await expect(
+        page.locator(`${room} .ab-peer .ab-caption`, { hasText: 'Answer from Research' }),
+      ).toHaveCount(1);
+      // The guard reads the very places the engine's sentences used to reach.
+      const read = (await wordsOnScreen(page)).join(' | ');
+      expect(read).toContain('I asked Research');
+      expect(read).toContain('Answer from Research');
+      expect(await engineWordsOnScreen(page)).toEqual([]);
       // No identifier of the tool or of the task reaches the step's row.
       await expect(page.locator(`${room} .th-col`)).toContainText('Handed a task to');
       await sent.locator('.ch-deleg-chip').click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
       const taken = page.locator(`${room} [data-delegation][data-side="to"]`);
       await expect(taken).toContainText('Vera asked');
+      expect(await engineWordsOnScreen(page)).toEqual([]);
       await taken.locator('.ch-deleg-chip').click();
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
     });
@@ -178,6 +207,27 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(view.locator('.rm-mention')).toContainText('@Research');
       await expect(said).toHaveCount(2, { timeout: 90_000 });
       await expect(said.nth(1).locator('.rm-author')).toContainText('Research');
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+    });
+
+    await test.step('nothing written for a model reached a bubble, a preview, a toast or a notification', async () => {
+      // Every conversation of every agent, each as the person would open it.
+      for (const row of await page.locator('.ag-row[data-agent]').all()) {
+        await row.click();
+        await idle(page);
+        expect(await engineWordsOnScreen(page)).toEqual([]);
+      }
+      await page.locator('.ch-tile-hit').click();
+      await idle(page);
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+      const shown = await app?.evaluate(
+        () =>
+          (globalThis as { __complotNotify?: { shown: { title: string; body: string }[] } })
+            .__complotNotify?.shown ?? [],
+      );
+      for (const notice of shown ?? []) {
+        expect(engineWordsIn(`${notice.title} | ${notice.body}`)).toEqual([]);
+      }
     });
 
     expect(errors).toEqual([]);
@@ -185,6 +235,6 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
     // An agent may still be at work: leave without the "agents are working" question.
     await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
     await app?.close().catch(() => undefined);
-    await removeWhenFree(work);
+    removeDir(work);
   }
 });
