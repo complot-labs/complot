@@ -8,6 +8,7 @@
 import { onWindowVisibility } from '../../../lib/visibility';
 import type { GridLayout } from '../grid';
 import { watchOnScreen } from '../on-screen';
+import { type Rgb, toRgb } from '../rgb';
 import { generateFace, gridFor } from './generate';
 import {
   applyLoop,
@@ -30,38 +31,10 @@ import {
   toneOf,
 } from './poses';
 
-type Rgb = readonly [number, number, number];
-
 const EASE_MS = 1000 / 30;
 /** How far, in grid cells, the eyes turn toward the pointer; the body follows a little. */
 const LOOK_REACH = 0.34;
 const BODY_FOLLOWS = 0.2;
-
-let probe: CanvasRenderingContext2D | null | undefined;
-const parsed = new Map<string, Rgb>();
-
-/** Any CSS color to numbers, through a one-pixel canvas. */
-function toRgb(css: string): Rgb {
-  const known = parsed.get(css);
-  if (known !== undefined) return known;
-  if (probe === undefined) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 1;
-    probe = canvas.getContext('2d', { willReadFrequently: true });
-  }
-  let color: Rgb = [128, 128, 128];
-  if (probe) {
-    probe.clearRect(0, 0, 1, 1);
-    probe.fillStyle = css;
-    probe.fillRect(0, 0, 1, 1);
-    const [r = 128, g = 128, b = 128] = probe.getImageData(0, 0, 1, 1).data;
-    color = [r, g, b];
-  }
-  if (parsed.size > 256) parsed.clear();
-  parsed.set(css, color);
-  return color;
-}
 
 /** The share of the disc the grid spans: the generator keeps dots clear of the corners. */
 const FILL = 0.86;
