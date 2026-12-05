@@ -15,7 +15,10 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildApp, launchApp, removeDir, tempDataDir } from './lib/app.ts';
 
+// `pnpm shot -- --out x.png` forwards the `--` separator; drop it.
+const argv = process.argv.slice(2);
 const { values } = parseArgs({
+  args: argv[0] === '--' ? argv.slice(1) : argv,
   options: {
     out: { type: 'string' },
     route: { type: 'string' },
@@ -60,7 +63,10 @@ try {
     { width, height },
   );
   if (values.route) {
-    const hash = values.route.replace(/^\/?#?/, '#');
+    // Accepts "/#/dev/gallery", "#/dev/gallery" or "/dev/gallery" (and survives shells
+    // that rewrite a leading slash into a path).
+    const at = values.route.indexOf('#');
+    const hash = at >= 0 ? values.route.slice(at) : `#${values.route}`;
     await page.evaluate(`window.location.hash = ${JSON.stringify(hash)}`);
   }
   await page.waitForTimeout(600);
