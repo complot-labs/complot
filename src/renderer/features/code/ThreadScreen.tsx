@@ -53,6 +53,7 @@ import {
 import { loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { imageSource } from './images';
+import { withMeasuredChanges } from './item-ops';
 import { currentItems, loadOlder, useThreadItems } from './items';
 import { PrepStatus } from './PrepStatus';
 import {
@@ -69,6 +70,7 @@ import {
 import { codeStrings } from './strings';
 import { ThreadHeader } from './ThreadHeader';
 import { showTurnChanges } from './TurnChangesDialog';
+import { useTurnTotals } from './turns';
 import {
   activeThread,
   panel,
@@ -203,6 +205,13 @@ function selectionLabel(attachment: Extract<Attachment, { kind: 'selection' }>):
  * stage for both, so the composer travels down on the first message.
  */
 export function ThreadScreen() {
+  // Nothing is drawn before the first reading: the thread that was open, its draft and the
+  // projects arrive together, and the composer reads its draft once.
+  const ready = useCodeData().ready;
+  return ready ? <Screen /> : <div className="code-main" />;
+}
+
+function Screen() {
   const s = useStrings(codeStrings);
   const data = useCodeData();
   const current = useView();
@@ -506,7 +515,7 @@ export function ThreadScreen() {
   // ------------------------------------------------------- the timeline
 
   const lastPending = useRef<{ id: string; item: Item } | null>(null);
-  const items = useMemo(() => {
+  const listed = useMemo(() => {
     if (thread === undefined) return NO_ITEMS;
     if (loaded.items.length > 0 || !loaded.loaded) {
       if (loaded.items.length > 0) lastPending.current = null;
@@ -531,6 +540,9 @@ export function ThreadScreen() {
     const kept = lastPending.current;
     return kept !== null && kept.id === thread.id ? [kept.item] : NO_ITEMS;
   }, [thread, workspace, loaded.items, loaded.loaded]);
+  // The line that closes a turn counts what changed on disk during it, where that was measured.
+  const turnTotals = useTurnTotals(thread?.id ?? null);
+  const items = useMemo(() => withMeasuredChanges(listed, turnTotals), [listed, turnTotals]);
 
   const since = useMemo(() => {
     for (let at = items.length - 1; at >= 0; at--) {
