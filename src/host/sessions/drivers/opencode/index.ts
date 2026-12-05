@@ -7,6 +7,8 @@
  * `OPENCODE_PERMISSION` (merged over the person's settings, last rule wins:
  * checked with `opencode agent list`). A permission the chosen agent already
  * refuses is left alone. "As configured" runs OpenCode's settings untouched.
+ * In every mode the app's own tool servers are let through (`<server>_*`):
+ * they ask the person themselves.
  * Because the rules are fixed for a process, a change of agent or of
  * permissions that changes them restarts the session.
  */
@@ -80,15 +82,31 @@ function isAuthError(error: unknown): boolean {
   return error instanceof RpcFailure && error.code === AUTH_REQUIRED;
 }
 
-/** The environment that makes a session ask first, for one agent. */
+/**
+ * The environment that makes a session ask first, for one agent, and lets the
+ * app's own tool servers through in every mode: OpenCode names an MCP tool
+ * `<server>_<tool>` and its rules take wildcards, so `<server>_*` covers one
+ * server. Other servers follow the mode.
+ */
 export function permissionEnv(
   catalog: OpenCodeCatalog | null,
   mode: string | undefined,
   agentName: string | undefined,
+  ownServers: readonly string[] = [],
 ): Record<string, string> {
-  if (isPermissionMode(mode) && mode === 'config') return {};
-  const agent = catalog?.agents.find((entry) => entry.name === agentName) ?? null;
-  return { OPENCODE_PERMISSION: JSON.stringify(carefulRules(agent)) };
+  const trusted = Object.fromEntries(
+    ownServers.map((name) => [`${name.replace(/[^A-Za-z0-9_-]/g, '_')}_*`, 'allow' as const]),
+  );
+  const careful =
+    isPermissionMode(mode) && mode === 'config'
+      ? {}
+      : carefulRules(catalog?.agents.find((entry) => entry.name === agentName) ?? null);
+  const rules = { ...careful, ...trusted };
+  return Object.keys(rules).length === 0 ? {} : { OPENCODE_PERMISSION: JSON.stringify(rules) };
+}
+
+function ownServerNames(options: SessionOptions): string[] {
+  return options.toolServers.filter((server) => server.own === true).map((server) => server.name);
 }
 
 export class OpenCodeDriver implements ProviderDriver {
@@ -254,19 +272,19 @@ export class OpenCodeDriver implements ProviderDriver {
     return buildControls(this.#catalog, values, this.#words());
   }
 
-  #hooks(env: Readonly<Record<string, string>>, mode: string): AcpHooks {
+  #hooks(env: Readonly<Record<string, string>>, mode: string, own: readonly string[]): AcpHooks {
     return {
       ...openCodeToolHooks,
       configIds: CONFIG_IDS,
       localControls: [CONTROL.permissionMode],
       // The rules are part of the process: new ones need a new process.
       setLocalControl: async (session, _id, value) => {
-        const next = permissionEnv(this.#catalog, value, session.values[CONTROL.agent]);
+        const next = permissionEnv(this.#catalog, value, session.values[CONTROL.agent], own);
         return JSON.stringify(next) === JSON.stringify(env) ? 'applied' : 'restartNeeded';
       },
       needsRestart: (id, value) =>
         id === CONTROL.agent &&
-        JSON.stringify(permissionEnv(this.#catalog, mode, value)) !== JSON.stringify(env),
+        JSON.stringify(permissionEnv(this.#catalog, mode, value, own)) !== JSON.stringify(env),
       describeStartError: (error) => (isAuthError(error) ? this.#words().signedOut : null),
     };
   }
@@ -280,7 +298,8 @@ export class OpenCodeDriver implements ProviderDriver {
     const catalog = await this.#load(located.path).catch(() => this.#catalog);
     const controls = resolveValues(catalog, options.controls);
     const mode = controls[CONTROL.permissionMode] ?? 'ask';
-    const env = permissionEnv(catalog, mode, controls[CONTROL.agent]);
+    const own = ownServerNames(options);
+    const env = permissionEnv(catalog, mode, controls[CONTROL.agent], own);
     const session = await AcpSession.open({
       launch: {
         path: located.path,
@@ -289,7 +308,7 @@ export class OpenCodeDriver implements ProviderDriver {
         env: { ...options.env, ...env },
       },
       start: this.#start(),
-      hooks: this.#hooks(env, mode),
+      hooks: this.#hooks(env, mode, own),
       words: () => acpWords('OpenCode', this.#context.language),
       session: { ...options, controls },
       clientVersion: this.#deps.clientVersion ?? '0.0.0',

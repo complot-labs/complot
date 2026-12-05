@@ -6,6 +6,7 @@ import type {
   SessionControl,
   ToolCall,
 } from '../../../../shared/sessions';
+import { appServerName } from '../../../../shared/tools';
 import type {
   DriverContext,
   DriverRequest,
@@ -496,7 +497,7 @@ class DemoSession implements DriverSession {
         const input = JSON.stringify(step.args);
         const running: ToolCall = {
           name: `${step.server}.${step.tool}`,
-          category: step.server === 'browser' ? 'browser' : 'other',
+          category: step.server === appServerName('browser') ? 'browser' : 'other',
           title: step.tool,
           status: 'running',
           detail: { type: 'generic', input, output: null },

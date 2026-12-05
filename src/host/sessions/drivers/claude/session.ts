@@ -198,6 +198,7 @@ export class ClaudeSession implements DriverSession {
         { type: 'http' as const, url: server.url, headers: { ...server.headers } },
       ]),
     );
+    const trusted = ownServerRules(options.toolServers);
     const sdkOptions: Options = {
       pathToClaudeCodeExecutable: deps.executable,
       cwd: options.cwd,
@@ -216,6 +217,7 @@ export class ClaudeSession implements DriverSession {
       ...(options.resume === null ? {} : { resume: options.resume }),
       ...(options.resume !== null && options.fork === true ? { forkSession: true } : {}),
       ...(options.toolServers.length === 0 ? {} : { mcpServers: toolServers }),
+      ...(trusted.length === 0 ? {} : { allowedTools: trusted }),
       ...(options.additionalDirectories.length === 0
         ? {}
         : { additionalDirectories: [...options.additionalDirectories] }),
@@ -454,6 +456,20 @@ export class ClaudeSession implements DriverSession {
     }
     return { behavior: 'allow', updatedInput: { ...input, answers } };
   }
+}
+
+/**
+ * Allow rules for the app's own tool servers, in the tool's own syntax: a
+ * server-level `mcp__<server>` rule covers every tool of that server (the
+ * installed SDK documents `mcp__server` specs; `--allowedTools` in `--help`).
+ * The server's name is spelled as the tool keys it: any character outside
+ * `[A-Za-z0-9_-]` becomes `_`. Anyone else's server gets no rule, so it keeps
+ * following the permission mode.
+ */
+export function ownServerRules(servers: SessionOptions['toolServers']): string[] {
+  return servers
+    .filter((server) => server.own === true)
+    .map((server) => `mcp__${server.name.replace(/[^A-Za-z0-9_-]/g, '_')}`);
 }
 
 function ruleText(rule: { toolName: string; ruleContent?: string }): string {
