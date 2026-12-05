@@ -4,18 +4,24 @@
  * frame (a pixel per dot cell) at most twenty-four times a second, and nothing
  * at all while stopped. WebGL when there is one, software otherwise.
  */
-import { featherOf, makeStipple, matrixReach, renderFrame, STIPPLE_SIZE } from './math.ts';
+import { featherOf, makeStipple, matrixReach, STIPPLE_SIZE } from './math.ts';
 import { makePicture } from './pictures.ts';
 import {
   type BackdropConfig,
   FRAME_RATE,
   type FromWorker,
+  REST_FRAME_RATE,
   type Renderer,
   SOFTWARE_FRAME_RATE,
+  SOFTWARE_REST_FRAME_RATE,
   type ToWorker,
 } from './protocol.ts';
 import { type LuminanceMap, MAX_ZONES, type Moment, type Scene, TUNING } from './scene.ts';
 import { FRAGMENT_SHADERS, VERTEX_SHADER } from './shaders.ts';
+import { SoftwareRenderer } from './software.ts';
+
+/** How long after the pointer last moved the picture keeps its full rate. */
+const POINTER_LINGER_MS = 700;
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const send = (message: FromWorker): void => scope.postMessage(message);
@@ -35,6 +41,8 @@ let stippleTexture: WebGLTexture | null = null;
 let pictureUploaded: LuminanceMap | undefined;
 let context2d: OffscreenCanvasRenderingContext2D | null = null;
 let pixels: ImageData | undefined;
+/** What the software path keeps of the current configuration. */
+let software: SoftwareRenderer | undefined;
 let lost = false;
 
 let running = false;
@@ -43,6 +51,8 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let clock = 0;
 let lastFrame = 0;
 let pointer: readonly [number, number] | undefined;
+/** When the pointer last moved. */
+let pointerAt = Number.NEGATIVE_INFINITY;
 let pointerX = 0;
 let pointerY = 0;
 let light = 0;
@@ -264,7 +274,8 @@ function drawSoftware(current: BackdropConfig, moment: Moment): void {
   if (pixels === undefined || pixels.width !== current.cols || pixels.height !== current.rows) {
     pixels = context2d.createImageData(current.cols, current.rows);
   }
-  renderFrame(sceneOf(current), moment, current.color, pixels.data);
+  software ??= new SoftwareRenderer(sceneOf(current));
+  software.draw(moment, current.color, pixels.data);
   context2d.putImageData(pixels, 0, 0);
 }
 
@@ -286,20 +297,26 @@ function stop(): void {
 }
 
 /** True while something on the canvas still has to move. */
-function moving(now: number): boolean {
-  if (dissolveAt >= 0) return true;
-  if (!running) return false;
-  return config !== undefined || now < 0;
+function moving(): boolean {
+  return dissolveAt >= 0 || (running && config !== undefined);
 }
 
 function schedule(): void {
   if (timer !== undefined || lost) return;
+  if (!moving()) return;
   const now = performance.now();
-  if (!moving(now)) return;
-  const rate = gl === null ? SOFTWARE_FRAME_RATE : FRAME_RATE;
+  // The full rate while something answers the person, half of it while the pattern only drifts.
+  const lively =
+    dissolveAt >= 0 ||
+    rippleAt >= 0 ||
+    now - pointerAt < POINTER_LINGER_MS ||
+    (pointer === undefined && light > 0.02);
+  let rate = lively ? FRAME_RATE : REST_FRAME_RATE;
   // A dissolve is short: it is drawn at the full rate even in software.
-  const interval = 1000 / (dissolveAt >= 0 ? FRAME_RATE : rate);
-  timer = setTimeout(tick, Math.max(0, lastFrame + interval - now));
+  if (gl === null && dissolveAt < 0) {
+    rate = lively ? SOFTWARE_FRAME_RATE : SOFTWARE_REST_FRAME_RATE;
+  }
+  timer = setTimeout(tick, Math.max(0, lastFrame + 1000 / rate - now));
 }
 
 function tick(): void {
@@ -355,6 +372,7 @@ function release(): void {
   stippleTexture = null;
   context2d = null;
   pixels = undefined;
+  software = undefined;
   canvas = undefined;
   config = undefined;
   picture = undefined;
@@ -380,6 +398,7 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
     }
     case 'config':
       config = message.config;
+      software = undefined;
       prepare(config);
       if (timer === undefined) still();
       break;
@@ -393,7 +412,10 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
       }
       break;
     case 'pointer':
+      // In software the light under the pointer would cost a pass over every cell: it stays off.
+      if (gl === null) break;
       pointer = message.at;
+      pointerAt = performance.now();
       break;
     case 'ripple':
       if (running) {

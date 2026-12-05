@@ -49,6 +49,13 @@ export type FromWorker =
   /** Everything is released; the worker can be closed. */
   | { readonly type: 'disposed' };
 
-/** Frames per second: the ceiling for the shader and for the software fallback. */
+/**
+ * Frames per second. The ceiling is kept for what answers the person: the
+ * light under the pointer, a ripple, the dissolve. At rest the pattern only
+ * drifts, and half the rate shows the same thing for half the cost.
+ */
 export const FRAME_RATE = 24;
-export const SOFTWARE_FRAME_RATE = 8;
+export const REST_FRAME_RATE = 12;
+/** In software every frame is computed cell by cell: slower still. */
+export const SOFTWARE_FRAME_RATE = 12;
+export const SOFTWARE_REST_FRAME_RATE = 6;

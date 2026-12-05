@@ -16,7 +16,7 @@ export function smoothstep(low: number, high: number, value: number): number {
   return t * t * (3 - 2 * t);
 }
 
-const fract = (value: number): number => value - Math.floor(value);
+export const fract = (value: number): number => value - Math.floor(value);
 
 /**
  * The ordered-dither threshold of a cell: the 8 × 8 pattern in which every
@@ -186,13 +186,13 @@ export function featherOf(variant: DrawnVariant): number {
   return variant === 'picture' ? TUNING.featherPicture : TUNING.feather;
 }
 
-function glow(scene: Scene, moment: Moment, x: number, y: number, radius: number): number {
+export function glow(scene: Scene, moment: Moment, x: number, y: number, radius: number): number {
   if (moment.light <= 0) return 0;
   const distance = Math.hypot(x - moment.pointerX, y - moment.pointerY) * scene.cell;
   return moment.light * Math.exp(-(distance * distance) / (2 * radius * radius));
 }
 
-function ripple(scene: Scene, moment: Moment, x: number, y: number): number {
+export function ripple(scene: Scene, moment: Moment, x: number, y: number): number {
   const age = moment.rippleAge;
   if (age < 0 || age >= TUNING.rippleLife) return 0;
   const distance = Math.hypot(x - moment.rippleX, y - moment.rippleY) * scene.cell;
