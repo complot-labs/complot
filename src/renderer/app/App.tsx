@@ -1,0 +1,47 @@
+import { lazy, Suspense, useEffect } from 'react';
+import { settingsDialog } from '../features/settings/dialog-store';
+import { SettingsDialog } from '../features/settings/SettingsDialog';
+import { ErrorBoundary } from '../features/shell/ErrorBoundary';
+import { Shell } from '../features/shell/Shell';
+import { useAppearance } from '../lib/appearance';
+import { bridge } from '../lib/bridge';
+import { useRoute } from '../lib/route';
+import { getSetting } from '../lib/settings';
+import { type ShortcutContext, useShortcutDispatcher } from '../lib/shortcuts';
+import { shortcuts } from '../registries/shortcuts';
+
+const shortcutContext: ShortcutContext = {
+  section: () => getSetting('workspace.section'),
+  modalOpen: () => settingsDialog.get().open,
+};
+
+/** Compiled out of the release package (the flag is a build-time constant). */
+const DevRoute = import.meta.env.COMPLOT_DEV_PAGES
+  ? lazy(() => import('../dev/DevRoute'))
+  : undefined;
+
+export function App() {
+  useAppearance();
+  useShortcutDispatcher(shortcuts, shortcutContext);
+  const route = useRoute();
+  const devId = DevRoute === undefined ? undefined : /^\/dev\/?(.*)$/.exec(route)?.[1];
+
+  useEffect(() => {
+    // Tell main after the first frame is on screen, so the window never shows unpainted.
+    const frame = requestAnimationFrame(() => setTimeout(() => bridge.window.ready(), 0));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <ErrorBoundary>
+      {DevRoute !== undefined && devId !== undefined ? (
+        <Suspense>
+          <DevRoute id={devId} />
+        </Suspense>
+      ) : (
+        <Shell />
+      )}
+      <SettingsDialog />
+    </ErrorBoundary>
+  );
+}

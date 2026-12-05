@@ -1,0 +1,139 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./tokens.css";
+
+/*
+ * Tailwind sees only these names: there is no default palette, spacing or
+ * type scale, so a utility can only resolve to a token. `inline` makes each
+ * utility read the token at runtime, so theme and material switch live.
+ * Tailwind keys differ from token names on purpose (a key equal to its token
+ * would reference itself).
+ */
+@theme inline {
+  --*: initial;
+
+  --color-window: var(--bg-window);
+  --color-surface: var(--bg-surface);
+  --color-raised: var(--bg-raised);
+  --color-inset: var(--bg-inset);
+  --color-fill-1: var(--fill-1);
+  --color-fill-2: var(--fill-2);
+  --color-fill-3: var(--fill-3);
+  --color-line: var(--line);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-ink-4: var(--text-4);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --color-warn: var(--warn);
+  --color-busy: var(--busy);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-scrim: var(--scrim);
+  --color-transparent: transparent;
+
+  --font-sans: var(--font-ui);
+  --font-code: var(--font-mono);
+
+  --text-micro: var(--type-micro);
+  --text-micro--line-height: var(--type-micro-line);
+  --text-meta: var(--type-meta);
+  --text-meta--line-height: var(--type-meta-line);
+  --text-ui: var(--type-ui);
+  --text-ui--line-height: var(--type-ui-line);
+  --text-title: var(--type-title);
+  --text-title--line-height: var(--type-title-line);
+
+  --font-weight-regular: var(--weight-regular);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+
+  --spacing-0: 0px;
+  --spacing-2: var(--space-2);
+  --spacing-4: var(--space-4);
+  --spacing-6: var(--space-6);
+  --spacing-8: var(--space-8);
+  --spacing-12: var(--space-12);
+  --spacing-16: var(--space-16);
+  --spacing-20: var(--space-20);
+  --spacing-24: var(--space-24);
+  --spacing-32: var(--space-32);
+  --spacing-40: var(--space-40);
+  --spacing-48: var(--space-48);
+
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --radius-2xl: var(--r-2xl);
+  --radius-full: var(--r-full);
+}
+
+/* Container-query widths. Queries cannot read custom properties, so these are literal. */
+@theme {
+  --container-compact: 560px;
+  --container-narrow: 720px;
+  --container-settings: 820px;
+}
+
+/* The title bar is a native drag region; interactive children opt out. */
+@utility app-drag {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+@utility app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Keeps content clear of the native caption buttons (window-controls overlay). */
+@utility caption-safe {
+  padding-inline-end: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+
+/* Children separate with a hairline, never with another layer of surface. */
+@utility hairline {
+  border: var(--hair) solid var(--line);
+}
+@utility hairline-t {
+  border-top: var(--hair) solid var(--line);
+}
+@utility hairline-b {
+  border-bottom: var(--hair) solid var(--line);
+}
+@utility hairline-r {
+  border-right: var(--hair) solid var(--line);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    background: var(--bg-window);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    overflow: hidden;
+  }
+  :focus-visible {
+    outline: var(--hair) solid var(--focus);
+    outline-offset: var(--hair);
+  }
+  /* Hidden window: nothing animates. It must win over any component animation. */
+  html[data-window="hidden"] *,
+  html[data-window="hidden"] *::before,
+  html[data-window="hidden"] *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: a global pause must override component animations */
+    animation-play-state: paused !important;
+  }
+}

@@ -1,0 +1,134 @@
+/*
+ * Design tokens: the one place visual values live (see docs/design.md §2).
+ * This file holds only the subset the foundation shell uses, under the names
+ * the design language defines; the design pass replaces its contents.
+ * Components never hardcode a value: they use the Tailwind names mapped in
+ * index.css, or reference a token directly as `(--token)`.
+ */
+
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  --type-micro: 11px;
+  --type-micro-line: 14px;
+  --type-meta: 12px;
+  --type-meta-line: 16px;
+  --type-ui: 13px;
+  --type-ui-line: 18px;
+  --type-title: 16px;
+  --type-title-line: 22px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-xl: 12px;
+  --r-2xl: 16px;
+  --r-full: 9999px;
+
+  --hair: 1px;
+  --icon: 16px;
+  --control-h: 28px;
+  /* Also sizes the native caption buttons: the renderer sends it to main. */
+  --titlebar-h: 40px;
+  --sidebar-w: 264px;
+  --card-gap: var(--space-6);
+  --dialog-w: min(960px, 100vw - 48px);
+  --dialog-h: min(680px, 100vh - 48px);
+  --settings-nav-w: 224px;
+  --settings-row-h: 44px;
+
+  --dur-0: 0ms;
+  --dur-1: 100ms;
+  --dur-2: 150ms;
+  --dur-3: 200ms;
+  --dur-4: 300ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);
+
+  --z-dialog: 100;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --seed-surface: #141414;
+  --seed-ink: #f3f3f3;
+  --bg-window-solid: #0e0e0e;
+  --bg-surface: #141414;
+  --bg-raised: #1f1f1f;
+  --bg-inset: #101010;
+  --fill-1: color-mix(in srgb, var(--seed-ink) 4%, transparent);
+  --fill-2: color-mix(in srgb, var(--seed-ink) 7%, transparent);
+  --fill-3: color-mix(in srgb, var(--seed-ink) 11%, transparent);
+  --line: color-mix(in srgb, var(--seed-ink) 8%, transparent);
+  --text: var(--seed-ink);
+  --text-2: color-mix(in srgb, var(--seed-ink) 66%, var(--seed-surface));
+  --text-3: color-mix(in srgb, var(--seed-ink) 42%, var(--seed-surface));
+  --text-4: color-mix(in srgb, var(--seed-ink) 26%, var(--seed-surface));
+  --ok: #46b96e;
+  --bad: #ee625c;
+  --warn: #e3a33e;
+  --busy: #62a8f2;
+  --scrim: rgb(0 0 0 / 0.5);
+  --material-tint: 72%;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --seed-surface: #ffffff;
+  --seed-ink: #111111;
+  --bg-window-solid: #f4f4f4;
+  --bg-surface: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-inset: #f8f8f8;
+  --fill-1: color-mix(in srgb, var(--seed-ink) 3.5%, transparent);
+  --fill-2: color-mix(in srgb, var(--seed-ink) 6%, transparent);
+  --fill-3: color-mix(in srgb, var(--seed-ink) 9%, transparent);
+  --line: color-mix(in srgb, var(--seed-ink) 9%, transparent);
+  --text: var(--seed-ink);
+  --text-2: color-mix(in srgb, var(--seed-ink) 66%, var(--seed-surface));
+  --text-3: color-mix(in srgb, var(--seed-ink) 48%, var(--seed-surface));
+  --text-4: color-mix(in srgb, var(--seed-ink) 26%, var(--seed-surface));
+  --ok: #1a7f43;
+  --bad: #cb2f2a;
+  --warn: #a8650a;
+  --busy: #1f6fd1;
+  --scrim: rgb(0 0 0 / 0.25);
+  --material-tint: 65%;
+}
+
+:root {
+  --accent: var(--seed-ink);
+  --on-accent: var(--seed-surface);
+  --focus: color-mix(in srgb, var(--seed-ink) 60%, transparent);
+  /* The window layer: title bar, sidebar, the gap around the content card. */
+  --bg-window: var(--bg-window-solid);
+  /* Native colors, resolved and sent to main (caption buttons, window background). */
+  --native-caption-bg: var(--bg-window);
+  --native-caption-fg: var(--text-2);
+  --native-window-bg: var(--bg-window-solid);
+}
+
+/* A system backdrop shows through the window layer only; the card stays solid. */
+:root[data-material="mica"],
+:root[data-material="acrylic"] {
+  --bg-window: color-mix(in srgb, var(--bg-window-solid) var(--material-tint), transparent);
+  --native-window-bg: transparent;
+  --native-caption-bg: transparent;
+}
