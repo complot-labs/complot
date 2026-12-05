@@ -5,12 +5,15 @@
  *   working  the Code section at rest; one thread working with no text
  *            arriving (caret out of and in the composer); three working at once
  *   agents   the Agents section: one agent working with no text arriving
+ *   chief    the chief of staff: its character in the title bar over the Code
+ *            section (idle, then working), and its computer at rest (the
+ *            wallpaper) in the Agents section
  *   hidden   the window hidden to the tray for a minute while a thread works
  *   stream   the thread gallery's long answer at 300 characters a second
  *            (glass on, then off): processor time of every process of the app
  *   scroll   the gallery's 3,000-item thread wheeled up and down (glass on, off)
  *
- *   node scripts/calm-measure.ts [--no-build] [--only working,agents,hidden,stream,scroll]
+ *   node scripts/calm-measure.ts [--no-build] [--only working,agents,chief,hidden,stream,scroll]
  *                                [--seconds 20] [--hidden-seconds 60] [--out file.json]
  *                                [--app <folder>]
  *
@@ -27,11 +30,17 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { buildApp, launchApp, removeDir, tempDataDir } from './lib/app.ts';
+import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+
+/** A throwaway folder inside this checkout's .tmp/, for one app's data. */
+function tempDataDir(): string {
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  return mkdtempSync(join(ROOT, '.tmp', 'calm-data-'));
+}
+
 import { type CpuRow, cpuOver, formatCpu, machineLoad } from './lib/measure.ts';
 import { ask, installThreadProbe } from './lib/thread-page.ts';
 
@@ -40,7 +49,7 @@ const { values } = parseArgs({
   args: argv[0] === '--' ? argv.slice(1) : argv,
   options: {
     'no-build': { type: 'boolean', default: false },
-    only: { type: 'string', default: 'working,agents,hidden,stream,scroll' },
+    only: { type: 'string', default: 'working,agents,chief,hidden,stream,scroll' },
     seconds: { type: 'string', default: '20' },
     'hidden-seconds': { type: 'string', default: '60' },
     out: { type: 'string' },
@@ -274,7 +283,7 @@ function makeRepository(box: string): { repo: string; env: Record<string, string
 const HOLD = 'Look at the pictures and hold';
 
 async function codeSection(): Promise<void> {
-  const box = mkdtempSync(join(tmpdir(), 'complot-calm-'));
+  const box = mkdtempSync(join(ROOT, '.tmp', 'calm-box-'));
   const { repo, env } = makeRepository(box);
   const dataDir = tempDataDir();
   const { app, page } = await launchApp({ dataDir, env, appDir: APP });
@@ -425,6 +434,82 @@ async function agentsSection(): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------- the chief of staff
+
+async function chiefParts(): Promise<void> {
+  const dataDir = tempDataDir();
+  const { app, page } = await launchApp({
+    dataDir,
+    appDir: APP,
+    settings: { 'workspace.section': 'agents' },
+  });
+  const room = '.ag-room';
+  const presence = '.shell-titlebar [data-presence]';
+  const settle = async (): Promise<void> => {
+    await blur(page);
+    await page.mouse.move(900, 500);
+    await page.waitForTimeout(3000);
+    await countTimers(page);
+  };
+  const timers = async (): Promise<void> => {
+    say(`    the page's timers meanwhile: ${(await firedTimers(page)).join(', ') || 'none fired'}`);
+  };
+  try {
+    await placeWindow(app, 1440, 900);
+    await page.waitForSelector('.ag-starts[data-ready]');
+    await page.locator('[data-action="create-chief"]').click();
+    const form = page.locator('[data-form="create-agent"]');
+    await form.waitFor();
+    await form.locator('[data-action="create"]').click();
+    await page.waitForSelector('.ch-tile[data-chief]');
+    await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
+    await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 90_000 });
+    await settle();
+    await measure(app, page, 'chief: idle, its conversation open, caret out');
+    await timers();
+
+    // Its computer at rest: the wallpaper (the chief's browser is off until it is turned on).
+    await page.locator('[data-control="computer"]').click();
+    const turnOn = page.getByRole('button', { name: 'Turn it on' });
+    await turnOn.or(page.locator('.ag-wall svg')).first().waitFor({ timeout: 15_000 });
+    if ((await turnOn.count()) > 0) await turnOn.click();
+    await page.waitForSelector('.ag-wall svg', { timeout: 30_000 });
+    await settle();
+    await measure(app, page, 'chief: idle, its computer at rest on screen');
+    await timers();
+
+    // The Code section with nothing working: the chief's character in the title bar.
+    await page.keyboard.press('Control+1');
+    await page.waitForSelector('[data-section="code"]:not([hidden])');
+    await page.waitForSelector(presence);
+    await settle();
+    await measure(app, page, 'code at rest, the idle chief in the title bar');
+    await timers();
+
+    // The chief works on something that holds; the Code section is in front.
+    await page.keyboard.press('Control+2');
+    await page.locator(`${room} .composer-editor`).click();
+    await page.keyboard.insertText(HOLD);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
+    await page.waitForTimeout(3000);
+    await settle();
+    await measure(app, page, 'chief working, its conversation open, caret out');
+    await timers();
+    await page.keyboard.press('Control+1');
+    await page.waitForSelector('[data-section="code"]:not([hidden])');
+    await page
+      .waitForSelector(`${presence}[data-state="working"]`, { timeout: 15_000 })
+      .catch(() => say('    (the presence did not say working)'));
+    await settle();
+    await measure(app, page, 'code at rest, the working chief in the title bar');
+    await timers();
+  } finally {
+    await close(app);
+    removeDir(dataDir);
+  }
+}
+
 // ---------------------------------------------------------------- the thread gallery
 
 async function gallery(glass: boolean): Promise<void> {
@@ -499,6 +584,7 @@ async function gallery(glass: boolean): Promise<void> {
 try {
   if (PARTS.has('working') || PARTS.has('hidden')) await codeSection();
   if (PARTS.has('agents')) await agentsSection();
+  if (PARTS.has('chief')) await chiefParts();
   if (PARTS.has('stream') || PARTS.has('scroll')) {
     await gallery(true);
     await gallery(false);

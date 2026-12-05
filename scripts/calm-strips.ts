@@ -9,11 +9,17 @@
  *
  * Written: <folder>/<tag>-indicator.png and <folder>/<tag>-shimmer.png.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Page } from '@playwright/test';
-import { buildApp, launchApp, removeDir, tempDataDir } from './lib/app.ts';
+import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+
+/** A throwaway folder inside this checkout's .tmp/, for one app's data. */
+function tempDataDir(): string {
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  return mkdtempSync(join(ROOT, '.tmp', 'calm-data-'));
+}
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
