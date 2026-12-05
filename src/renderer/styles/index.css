@@ -13,8 +13,12 @@
  * Tailwind sees only these names: there is no default palette, spacing, radius
  * or type scale, so a utility can only resolve to a token. `inline` makes each
  * utility read the token at run time, so every appearance setting applies live.
+ * `reference` keeps Tailwind from writing the names out as variables of its
+ * own: a name that reads the token of the same name (`--ease-move`,
+ * `--shadow-pop`) would be written after the tokens and read itself, which
+ * leaves it empty.
  */
-@theme inline {
+@theme inline reference {
   --*: initial;
 
   /* Color: bg-surface, text-ink-3, border-line, fill-ok… */
