@@ -184,6 +184,15 @@ try {
   );
 
   let turnId: string | null = null;
+  // The title is written once, after the first completed turn; it can land
+  // before the turn's last items reach this script.
+  let titled = thread.titleSource !== 'placeholder';
+  let onTitled: (() => void) | null = null;
+  client.on('sessions.threadChanged', (changed) => {
+    if (changed.id !== thread.id || changed.titleSource === 'placeholder') return;
+    titled = true;
+    onTitled?.();
+  });
   let interrupted = false;
   const done = new Promise<void>((resolveDone) => {
     client.on('sessions.itemsChanged', (change) => {
@@ -229,17 +238,13 @@ try {
   });
   turnId = sent.turnId;
   await done;
-  const ended = await client.call('sessions.thread', { id: thread.id });
-  if (ended?.titleSource === 'placeholder' && ended.state === 'idle') {
-    // The title is written once, after the first completed turn.
+  if (!titled) {
     await new Promise<void>((resolveTitle) => {
       const timer = setTimeout(resolveTitle, 35_000);
-      client.on('sessions.threadChanged', (changed) => {
-        if (changed.id === thread.id && changed.titleSource !== 'placeholder') {
-          clearTimeout(timer);
-          resolveTitle();
-        }
-      });
+      onTitled = () => {
+        clearTimeout(timer);
+        resolveTitle();
+      };
     });
   }
   const after = await client.call('sessions.thread', { id: thread.id });
