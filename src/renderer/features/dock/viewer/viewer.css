@@ -1,0 +1,302 @@
+/*
+ * The file viewer: a tool row (the dock's own), the text with its line
+ * numbers, and what comes and goes around it: a notice when the disk moved
+ * on, the row of actions for picked lines. Every value is a token.
+ */
+
+/*
+ * This sheet can land in a chunk the page links before the main stylesheet;
+ * the first layer named anywhere fixes the order of all of them.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .dv-root {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    outline: none;
+  }
+  /* The thread kit's scope gives the code colors; here it is only a box that fills. */
+  .dv-scope {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* ── The tool row: the path, then what can be done ────────────────────── */
+  .dv-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  /* Unsaved edits: the same sign as on the tab. */
+  .dv-dot {
+    flex: none;
+    width: var(--space-6);
+    height: var(--space-6);
+    border-radius: var(--r-full);
+    background: var(--text);
+  }
+  .dv-meta {
+    flex: none;
+    padding-inline: var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* ── The disk moved on while there are unsaved edits ──────────────────── */
+  .dv-notice {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-6);
+    padding: var(--space-6) var(--space-8) var(--space-6) var(--space-12);
+    border-bottom: var(--hair) solid var(--line);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .dv-notice-text {
+    flex: 1 1 180px;
+    min-width: 0;
+    color: var(--warn);
+  }
+
+  /* ── The text ─────────────────────────────────────────────────────────── */
+  .dv-scroll {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    /* The ring would be clipped by the panel: it is drawn inside. */
+    outline-offset: calc(-1 * var(--focus-w));
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    tab-size: 2;
+    --dv-gutter: calc(var(--dv-digits, 3) * 1ch + var(--space-24));
+  }
+  /* As tall as the whole file; only the lines in sight are inside it. */
+  .dv-sizer {
+    box-sizing: border-box;
+    width: max-content;
+    min-width: 100%;
+  }
+  .dv-line {
+    display: flex;
+    height: var(--type-code-line);
+    white-space: pre;
+
+    &[data-current] {
+      background: var(--fill-1);
+    }
+    &[data-picked] {
+      background: var(--fill-2);
+    }
+  }
+  .dv-num {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    flex: none;
+    box-sizing: border-box;
+    width: var(--dv-gutter);
+    padding-inline: var(--space-8) var(--space-12);
+    /* It stays put while long lines scroll under it, so it carries the panel's own surface. */
+    background: var(--bg-surface);
+    color: var(--text-4);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    user-select: none;
+    cursor: default;
+
+    [data-current] > &,
+    [data-marked] > & {
+      color: var(--text-2);
+    }
+    [data-current] > & {
+      background: linear-gradient(var(--fill-1), var(--fill-1)), var(--bg-surface);
+    }
+    [data-picked] > & {
+      background: linear-gradient(var(--fill-2), var(--fill-2)), var(--bg-surface);
+      color: var(--text);
+    }
+  }
+  .dv-code {
+    flex: 1 0 auto;
+    padding-right: var(--space-16);
+  }
+  /* A line too long to draw whole says so with a quiet mark. */
+  .dv-cut {
+    color: var(--text-4);
+  }
+  .dv-hit {
+    border-radius: var(--r-xs);
+    background: color-mix(in srgb, var(--warn) 28%, transparent);
+    color: inherit;
+
+    &[data-active] {
+      background: color-mix(in srgb, var(--warn) 62%, transparent);
+      color: var(--text);
+    }
+  }
+
+  /* Wrapped: every line is in the document, and the layout skips the blocks out of sight. */
+  .dv-scroll[data-wrap] {
+    overflow-x: hidden;
+
+    & .dv-sizer {
+      width: auto;
+      padding-bottom: var(--space-12);
+    }
+    & .dv-block {
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto calc(var(--type-code-line) * 100);
+    }
+    & .dv-line {
+      height: auto;
+      min-height: var(--type-code-line);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    & .dv-code {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+  }
+
+  /* ── Editing: the same metrics, a plain field ─────────────────────────── */
+  .dv-edit {
+    display: flex;
+    align-items: flex-start;
+  }
+  .dv-edit-nums {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    flex: none;
+    box-sizing: border-box;
+    width: var(--dv-gutter);
+    min-height: 100%;
+    margin: 0;
+    padding-inline: var(--space-8) var(--space-12);
+    padding-bottom: var(--space-12);
+    background: var(--bg-surface);
+    color: var(--text-4);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    user-select: none;
+  }
+  .dv-edit-text {
+    flex: 1 0 auto;
+    box-sizing: border-box;
+    min-width: calc(100% - var(--dv-gutter));
+    min-height: 100%;
+    margin: 0;
+    padding: 0 var(--space-16) var(--space-12) 0;
+    border: 0;
+    /* The caret says where the focus is; a ring around the whole text would say nothing. */
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    caret-color: var(--text);
+    font: inherit;
+    tab-size: inherit;
+    white-space: pre;
+    overflow: hidden;
+    resize: none;
+    /* As large as its text: the view scrolls, not the field. */
+    field-sizing: content;
+  }
+  .dv-edit[data-wrap] {
+    overflow-x: hidden;
+
+    & > .dv-edit-text {
+      flex: 1 1 0;
+      min-width: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* ── A Markdown file as a page ────────────────────────────────────────── */
+  .dv-page {
+    padding: var(--space-16) var(--space-20) var(--space-24);
+    font-family: var(--font-ui);
+  }
+
+  /* ── A picture, fitted to the room there is ───────────────────────────── */
+  .dv-picture {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--space-16);
+    overflow: auto;
+
+    & > img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: var(--r-xs);
+      object-fit: contain;
+    }
+  }
+
+  /* ── A file that cannot be shown as text ──────────────────────────────── */
+  .dv-trouble {
+    flex-direction: column;
+    gap: var(--space-12);
+
+    &[data-bad] > span {
+      color: var(--bad);
+    }
+  }
+
+  /* ── Lines picked for the message ─────────────────────────────────────── */
+  .dv-pick {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: var(--h-control);
+    padding-inline: var(--space-12) var(--space-8);
+    border-top: var(--hair) solid var(--line);
+  }
+  .dv-pick-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dv-note {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-8);
+    width: min(280px, 70vw);
+
+    & > .ui-textarea {
+      align-self: stretch;
+    }
+  }
+}

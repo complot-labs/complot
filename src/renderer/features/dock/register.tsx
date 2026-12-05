@@ -16,6 +16,7 @@ import { findKind, listKinds, registerDockKind } from './kinds';
 import { useLayout } from './store';
 import { dockStrings } from './strings';
 import { terminalKind } from './terminal/kind';
+import { followAgent } from './viewer/follow';
 import { fileKind } from './viewer/kind';
 
 const LazyHost = lazy(() => import('./DockHost'));
@@ -74,6 +75,7 @@ const hasThread = (): boolean => activeThread.get() !== null;
  *  - its own tab kinds through the seam: `files`, `file`, `terminal`, `browser`;
  *  - the answer to `panel.open(request)`;
  *  - the panel's open state and width per thread;
+ *  - "Follow the agent": while the setting is on, the file the agent edits shows in the viewer;
  *  - its commands in the palette (its shortcuts are in the shortcut registry).
  *
  * Nothing heavy loads here: the tab system and each tab load the first time
@@ -89,6 +91,7 @@ export function registerDock(): () => void {
     registerPanelHost(DockPanel),
     panel.onOpen((request, context) => void answerRequest(request, context)),
     followThreads(),
+    followAgent(),
     commandPalette.register(
       {
         id: 'dock.showFiles',

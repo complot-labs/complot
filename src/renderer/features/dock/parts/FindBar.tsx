@@ -11,8 +11,15 @@ export interface FindBarProps {
   readonly onNext: () => void;
   readonly onPrevious: () => void;
   readonly onClose: () => void;
-  /** Which match is selected and how many there are; null when the tab cannot count them. */
-  readonly count?: { readonly active: number; readonly total: number } | null;
+  /**
+   * Which match is selected and how many there are; null when the tab cannot
+   * count them. `more`: counting stopped at `total`, there are more.
+   */
+  readonly count?: {
+    readonly active: number;
+    readonly total: number;
+    readonly more?: boolean;
+  } | null;
   /** Something was searched and nothing matched. */
   readonly notFound?: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
@@ -71,7 +78,7 @@ export function FindBar({
       {value !== '' && (count !== null || notFound) ? (
         <span className="dock-find-count" aria-live="polite">
           {count !== null && count.total > 0
-            ? s.matchCount(count.active, count.total)
+            ? s.matchCount(count.active, count.more === true ? `${count.total}+` : count.total)
             : s.noMatches}
         </span>
       ) : null}
