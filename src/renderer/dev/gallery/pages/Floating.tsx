@@ -1,5 +1,6 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
+import { Anchored } from '../../../ui/Anchored';
 import { Button } from '../../../ui/Button';
 import { ChevronControl } from '../../../ui/ChevronControl';
 import { ConfirmDialog, confirm } from '../../../ui/ConfirmDialog';
@@ -83,8 +84,48 @@ const FILES = [
   'Dialog.tsx',
 ];
 
+/** A list a text field drives: it opens as you type and never takes the caret. */
+function AnchoredList() {
+  const field = useRef<HTMLSpanElement>(null);
+  const [typed, setTyped] = useState('');
+  return (
+    <>
+      <span ref={field} className="inline-flex w-[200px]">
+        <Input
+          size={28}
+          aria-label="Type to open the list"
+          placeholder="Type to open the list"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+      </span>
+      <Anchored open={typed !== ''} anchor={field} side="bottom" onClose={() => setTyped('')}>
+        <div className="ui-menu-list" role="listbox" aria-label="Matches">
+          {['.ts', '.tsx', '.css'].map((end, index) => (
+            <div
+              key={end}
+              role="option"
+              tabIndex={-1}
+              aria-selected={index === 0}
+              className="ui-menu-item"
+              data-highlighted={index === 0 ? '' : undefined}
+            >
+              <Icon name="file" />
+              <span className="ui-label">
+                {typed}
+                {end}
+              </span>
+            </div>
+          ))}
+        </div>
+      </Anchored>
+    </>
+  );
+}
+
 export function Floating() {
   const [wrap, setWrap] = useState(true);
+  const [access, setAccess] = useState('ask');
   const [minimap, setMinimap] = useState(false);
   const [sort, setSort] = useState('recent');
   const [dialog, setDialog] = useState(false);
@@ -213,6 +254,32 @@ export function Floating() {
                 ))}
               </MenuGroup>
             </Menu>
+            <Menu
+              trigger={
+                <ChevronControl
+                  label={access}
+                  {...(access === 'edits'
+                    ? { tone: 'warn' as const }
+                    : access === 'never'
+                      ? { tone: 'bad' as const }
+                      : {})}
+                />
+              }
+            >
+              <MenuRadioGroup value={access} onValueChange={setAccess}>
+                <MenuRadioItem value="ask">ask</MenuRadioItem>
+                <MenuRadioItem value="edits" tone="warn">
+                  edits
+                </MenuRadioItem>
+                <MenuRadioItem value="auto" disabled tip="A row that cannot be picked says why">
+                  auto
+                </MenuRadioItem>
+                <MenuRadioItem value="never" tone="danger">
+                  never
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </Menu>
+            <AnchoredList />
             <IconButton label="More" icon="ellipsis" />
             <ContextMenu
               menu={

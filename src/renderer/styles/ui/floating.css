@@ -108,12 +108,30 @@
         }
       }
     }
+    /* A value that widens what may happen: the warning color, as danger takes the failure color. */
+    &[data-tone="warn"] {
+      color: var(--warn);
+      & > .ui-icon {
+        color: var(--warn);
+      }
+      &[data-highlighted] {
+        background: var(--warn-soft);
+        color: var(--warn);
+        & > .ui-icon {
+          color: var(--warn);
+        }
+      }
+    }
     &[data-disabled] {
       color: var(--text-4);
       pointer-events: none;
       & > .ui-icon {
         color: var(--text-4);
       }
+    }
+    /* A row that cannot be picked still says why under the pointer. */
+    &[data-disabled][data-tip] {
+      pointer-events: auto;
     }
   }
   /* The trailing slot exists only when it changes the click: a check, a keycap, a submenu chevron. */

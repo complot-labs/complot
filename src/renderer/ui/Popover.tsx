@@ -1,5 +1,5 @@
 import { Popover as Base } from '@base-ui/react/popover';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement, ReactNode, RefObject } from 'react';
 import { cx } from './cx';
 import type { Align, Side } from './Tooltip';
 
@@ -13,6 +13,8 @@ export interface PopoverProps {
   readonly align?: Align;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
+  /** What takes the focus when it opens (a search field); the first control otherwise. */
+  readonly initialFocus?: RefObject<HTMLElement | null>;
   readonly className?: string;
 }
 
@@ -26,6 +28,7 @@ export function Popover({
   align = 'start',
   open,
   onOpenChange,
+  initialFocus,
   className,
 }: PopoverProps) {
   return (
@@ -47,6 +50,7 @@ export function Popover({
           <Base.Popup
             className={cx('ui-popover', className)}
             aria-label={hideTitle ? title : undefined}
+            {...(initialFocus === undefined ? {} : { initialFocus })}
           >
             {title !== undefined && !hideTitle && (
               <Base.Title className="ui-popover-title">{title}</Base.Title>
