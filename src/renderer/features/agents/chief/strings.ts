@@ -57,6 +57,19 @@ export const chiefStrings = defineStrings({
     refusedLimit: (name: string) => `${name} reached its plan limit`,
     refusedLimitUntil: (name: string, when: string) =>
       `${name} reached its plan limit · resets ${when}`,
+    refusedCapacity: (name: string) => `${name} already has as many tasks as it takes at once`,
+    refusedDuplicate: 'The same task is already with another agent',
+    refusedChain: 'Too many agents handed this on already',
+    refusedRate: 'Too many tasks handed out in the last hour',
+    refusedUnknown: (name: string) => `There is no agent called ${name}`,
+    refusedSelf: 'An agent cannot take its own task',
+    failedStopped: 'Stopped before it finished',
+    failedCancelled: 'Taken off the queue before it started',
+    failedAppStopped: 'Complot closed before the answer came',
+    replyFrom: (name: string) => `Reply from ${name}`,
+    noReplyFrom: (name: string) => `${name} could not reply`,
+    noticeLimitedUntil: (name: string, when: string) =>
+      `${name} reached its plan limit and did not answer · resets ${when}`,
     openConversationOf: (name: string) => `Open the conversation with ${name}`,
     someone: 'An agent',
 
@@ -182,6 +195,19 @@ export const chiefStrings = defineStrings({
     refusedLimit: (name: string) => `${name} alcanzó el límite de su plan`,
     refusedLimitUntil: (name: string, when: string) =>
       `${name} alcanzó el límite de su plan · se restablece ${when}`,
+    refusedCapacity: (name: string) => `${name} ya tiene todos los encargos que admite a la vez`,
+    refusedDuplicate: 'Otro agente ya tiene el mismo encargo',
+    refusedChain: 'Demasiados agentes se pasaron ya este encargo',
+    refusedRate: 'Demasiados encargos repartidos en la última hora',
+    refusedUnknown: (name: string) => `No hay ningún agente llamado ${name}`,
+    refusedSelf: 'Un agente no puede aceptar su propio encargo',
+    failedStopped: 'Detenido antes de terminar',
+    failedCancelled: 'Retirado de la cola antes de empezar',
+    failedAppStopped: 'Complot se cerró antes de llegar la respuesta',
+    replyFrom: (name: string) => `Respuesta de ${name}`,
+    noReplyFrom: (name: string) => `${name} no pudo responder`,
+    noticeLimitedUntil: (name: string, when: string) =>
+      `${name} llegó al límite de su plan y no respondió · se restablece ${when}`,
     openConversationOf: (name: string) => `Abrir la conversación con ${name}`,
     someone: 'Un agente',
 

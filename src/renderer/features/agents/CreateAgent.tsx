@@ -9,7 +9,7 @@ import { Dialog } from '../../ui/Dialog';
 import { Input } from '../../ui/Input';
 import { Textarea } from '../../ui/Textarea';
 import type { ProviderPick } from '../composer';
-import { fail, importAgent, messageOf, sendToAgent, updateAgent } from './actions';
+import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions';
 import { chiefStrings } from './chief/strings';
 import { useControls } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
@@ -138,7 +138,7 @@ function CreateForm({ preset }: FormProps) {
             await updateAgent(agent.id, { color: face.color, faceSeed: face.seed });
             selectAgent(agent.id);
             closeCreate();
-            void sendToAgent(agent.id, null, s.firstMessage).catch(fail);
+            void greetAgent(agent.id).catch(fail);
           },
           (error: unknown) => {
             setBusy(false);
@@ -165,7 +165,7 @@ function CreateForm({ preset }: FormProps) {
           selectAgent(agent.id);
           closeCreate();
           // Its first turn: the agent says hello and asks what it needs to know.
-          void sendToAgent(agent.id, null, s.firstMessage).catch(fail);
+          void greetAgent(agent.id).catch(fail);
         },
         (error: unknown) => {
           setBusy(false);

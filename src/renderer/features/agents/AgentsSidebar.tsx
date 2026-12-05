@@ -35,7 +35,6 @@ import { type AgentsStrings, agentsStrings } from './strings';
 import { useHolding } from './tabs';
 import { chiefOf, useTeam, wireTeam } from './team';
 import { plainLine } from './text';
-import { withoutCallName } from './tool-words';
 
 const VERB_WORDS = {
   answer: 'verbAnswer',
@@ -92,7 +91,7 @@ function previewOf(
     case 'failed':
       return { text: status.error ?? s.stateFailed, tone: 'bad' };
     default:
-      return { text: plainLine(withoutCallName(thread?.preview ?? '')) || s.noMessages };
+      return { text: plainLine(thread?.preview ?? '') || s.noMessages };
   }
 }
 

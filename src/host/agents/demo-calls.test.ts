@@ -94,11 +94,12 @@ describe('demo tool calls', () => {
       .filter((e): e is Extract<DriverEvent, { type: 'textDone' }> => e.type === 'textDone')
       .map((e) => e.text);
     // The tool's result stays in its card; the agent says something of its own.
-    const outputs = events.flatMap((e) =>
-      e.type === 'tool' && e.tool.status !== 'running' && e.tool.detail.type === 'generic'
-        ? [`${e.tool.name}: ${e.tool.detail.output}`]
-        : [],
-    );
+    const outputs = events.flatMap((e) => {
+      const detail = e.type === 'tool' && e.tool.status !== 'running' ? e.tool.detail : null;
+      return e.type === 'tool' && detail?.type === 'generic'
+        ? [`${e.tool.name}: ${detail.output}`]
+        : [];
+    });
     expect(outputs).toEqual([
       'complot-echo.say: heard kiwi',
       'complot-echo.hang: The call timed out after 100 ms.',

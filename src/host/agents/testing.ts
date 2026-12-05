@@ -275,9 +275,10 @@ export async function until(check: () => boolean, ms = 5000): Promise<void> {
  * bubbles never carry them (the demo tool answers in a sentence of its own).
  */
 export function results(items: readonly Item[]): string[] {
-  return items.flatMap((i) =>
-    i.kind === 'tool' && i.tool.detail.type === 'generic'
-      ? [`${i.tool.name}: ${i.tool.detail.output ?? ''}`]
-      : [],
-  );
+  return items.flatMap((i) => {
+    const detail = i.kind === 'tool' ? i.tool.detail : null;
+    return i.kind === 'tool' && detail?.type === 'generic'
+      ? [`${i.tool.name}: ${detail.output ?? ''}`]
+      : [];
+  });
 }

@@ -32,8 +32,9 @@ import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
 import { chiefStrings } from '../chief/strings';
 import { agentColor } from '../colors';
-import { clock } from '../format';
+import { clock, whenWords } from '../format';
 import { type AgentsState, agentOf, useAgents } from '../store';
+import { agentsStrings } from '../strings';
 import { addToTalk, loadOlderTalk, openAt, openTalk, type RoomTalk, useTeam } from '../team';
 import { plainLine } from '../text';
 import { EVERYONE_WORDS, everyoneWord, mentionsIn, partsOf } from './mentions';
@@ -124,11 +125,19 @@ function MessageRow({
   onReply,
 }: RowProps) {
   const s = useStrings(chiefStrings);
+  const a = useStrings(agentsStrings);
+  const language = useLanguage();
   const agent = agentOf(state, message.agentId);
   const name = agent?.name ?? message.name ?? s.someone;
 
   if (message.kind === 'notice') {
-    const words = message.code === null ? message.text : s[NOTICE_WORDS[message.code]](name);
+    // Drawn from the notice's code (and, at a plan limit, when it resets), in the app's words and time.
+    const words =
+      message.code === 'limited' && message.resetsAt !== null
+        ? s.noticeLimitedUntil(name, whenWords(message.resetsAt, Date.now(), language, a))
+        : message.code === null
+          ? message.text
+          : s[NOTICE_WORDS[message.code]](name);
     const { agentId, threadId, itemId } = message;
     return (
       <div className="ab-row ab-marker rm-notice" data-notice={message.code ?? ''}>
