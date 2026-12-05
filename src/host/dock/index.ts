@@ -24,15 +24,31 @@ export default defineDomain('dock', {
     const captures = join(ctx.dataDir, 'captures');
     let stopped = false;
 
-    // A removed thread takes its panel with it.
+    const browser = ctx.service('browser');
+
+    // A removed thread takes its panel with it: its shells end and its pages close.
     const sessions = ctx.service('sessions');
+    const terminal = ctx.service('terminal');
+    const release = async (threadId: string): Promise<void> => {
+      const layout = layouts.get(threadId);
+      layouts.remove(threadId);
+      for (const info of terminal.list(threadId)) {
+        await terminal.close(info.id).catch(() => undefined);
+      }
+      for (const tab of layout?.tabs ?? []) {
+        const tabId = tab.kind === 'browser' ? tab.state.tabId : undefined;
+        if (typeof tabId === 'string') await browser.close(tabId);
+      }
+    };
     const offSessions = sessions.subscribe((event) => {
-      if (event.type === 'threadRemoved') layouts.remove(event.threadId);
+      if (event.type !== 'threadRemoved') return;
+      void release(event.threadId).catch((error: unknown) => {
+        ctx.log.warn('dock: a removed thread left something behind', { error: String(error) });
+      });
     });
 
     // The person's browser: a page that finished loading is a visit.
     const lastUrl = new Map<string, string>();
-    const browser = ctx.service('browser');
     const offBrowser = browser.subscribe((event) => {
       if (event.profile !== 'person') return;
       const tab = event.tab;
