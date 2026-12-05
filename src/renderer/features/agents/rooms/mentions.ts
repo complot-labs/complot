@@ -4,6 +4,11 @@ import type { Agent } from '../../../../shared/agents';
 /** The words that address every member, in either language. */
 export const EVERYONE_WORDS: readonly string[] = ['everyone', 'todos'];
 
+/** The word a person types after `@` to address every member: a token, not a label. */
+export function everyoneWord(language: string): string {
+  return language === 'es' ? 'todos' : 'everyone';
+}
+
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** `@` followed by one of the names, not inside a word, longest name first. */

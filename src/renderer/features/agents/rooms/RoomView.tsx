@@ -36,7 +36,7 @@ import { clock } from '../format';
 import { type AgentsState, agentOf, useAgents } from '../store';
 import { addToTalk, loadOlderTalk, openAt, openTalk, type RoomTalk, useTeam } from '../team';
 import { plainLine } from '../text';
-import { EVERYONE_WORDS, mentionsIn, partsOf } from './mentions';
+import { EVERYONE_WORDS, everyoneWord, mentionsIn, partsOf } from './mentions';
 import { openRoomDialog } from './RoomDialog';
 import { MemberStack, membersOf } from './RoomRows';
 
@@ -311,6 +311,7 @@ function Talk({
 
 export function RoomView({ room }: { readonly room: Room }) {
   const s = useStrings(chiefStrings);
+  const language = useLanguage();
   const state = useAgents();
   const team = useTeam();
   const members = membersOf(room, state.agents);
@@ -325,7 +326,7 @@ export function RoomView({ room }: { readonly room: Room }) {
   const search: FileSearch = useCallback(
     async (query) => {
       const asked = query.trim().toLowerCase();
-      const everyone = s.everyone;
+      const everyone = everyoneWord(language);
       return [
         ...members
           .filter((agent) => agent.name.toLowerCase().includes(asked))
@@ -349,7 +350,7 @@ export function RoomView({ room }: { readonly room: Room }) {
           : []),
       ];
     },
-    [members, s],
+    [members, s, language],
   );
 
   const send = async (message: ComposerMessage): Promise<void> => {

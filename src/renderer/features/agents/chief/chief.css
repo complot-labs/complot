@@ -604,7 +604,11 @@
   .rm-member {
     flex: 1;
     min-width: 0;
-    & > span {
+    & > .ui-check {
+      flex: none;
+    }
+    /* What the box labels: the last thing in the row. */
+    & > span:last-child {
       display: flex;
       flex: 1;
       align-items: center;

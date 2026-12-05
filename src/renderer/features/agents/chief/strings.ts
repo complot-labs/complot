@@ -101,7 +101,6 @@ export const chiefStrings = defineStrings({
     roomHello: (host: string) =>
       `Write normally and ${host} decides who answers; @ an agent or reply to address one`,
     roomHasNoHost: 'Write normally, @ an agent, or reply to address one',
-    everyone: 'everyone',
     everyoneLine: 'Every member answers',
     reply: 'Reply',
     replyingTo: (name: string) => `Replying to ${name}`,
@@ -118,7 +117,6 @@ export const chiefStrings = defineStrings({
     retry: 'Try again',
     inRoom: (name: string) => `In ${name}`,
     mentionIn: (name: string, room: string) => `${name} in ${room}`,
-    memberCount: (count: number) => `${count} agents`,
     olderMessages: 'Earlier messages',
 
     // The computer at rest
@@ -221,7 +219,6 @@ export const chiefStrings = defineStrings({
     roomHello: (host: string) =>
       `Escribe con normalidad y ${host} decide quién responde; usa @ o responde a un mensaje para dirigirte a uno`,
     roomHasNoHost: 'Escribe con normalidad, usa @ o responde a un mensaje para dirigirte a uno',
-    everyone: 'todos',
     everyoneLine: 'Responden todos los miembros',
     reply: 'Responder',
     replyingTo: (name: string) => `Respondiendo a ${name}`,
@@ -238,7 +235,6 @@ export const chiefStrings = defineStrings({
     retry: 'Reintentar',
     inRoom: (name: string) => `En ${name}`,
     mentionIn: (name: string, room: string) => `${name} en ${room}`,
-    memberCount: (count: number) => `${count} agentes`,
     olderMessages: 'Mensajes anteriores',
 
     restMorning: 'Mañana',

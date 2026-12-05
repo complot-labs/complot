@@ -11,7 +11,6 @@ import './chief/chief.css';
 import { AgentFace } from './AgentFace';
 import { activityWords } from './activity';
 import { CreateAgentDialog } from './CreateAgent';
-import { chiefStrings } from './chief/strings';
 import { useHolding } from './tabs';
 import './commands';
 import { AgentRoom } from './AgentRoom';
@@ -66,7 +65,6 @@ function stateWords(status: AgentStatus | undefined, s: AgentsStrings): string |
 /** The quiet path in the title bar: the agent, and what it is doing. */
 function AgentsBreadcrumb() {
   const s = useStrings(agentsStrings);
-  const c = useStrings(chiefStrings);
   const state = useAgents();
   const team = useTeam();
   const agent = shownAgent(state);
@@ -81,7 +79,6 @@ function AgentsBreadcrumb() {
             <MemberStack members={members} state={state} size={16} />
             <span>{room.name}</span>
           </span>,
-          c.memberCount(members.length),
         ]}
       />
     );
