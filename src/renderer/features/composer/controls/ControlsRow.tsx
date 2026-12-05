@@ -42,20 +42,22 @@ export interface ControlsRowProps {
   readonly plus: PlusMenuProps;
   /** The right group: the microphone slot and Send, or whatever replaces them while recording. */
   readonly end: ReactNode;
-  /** While recording, the microphone lane owns the whole right group: the ring leaves too. */
+  /** While recording, the microphone lane owns the whole right group of the field row. */
   readonly recording: boolean;
-  /** Only add and the right group: the pill of a screen that has the model and access elsewhere. */
+  /** No foot: the pill of a screen that has the model and access elsewhere. */
   readonly bare?: boolean;
 }
 
 const count = new Intl.NumberFormat();
 
 /**
- * Row two: 28 px, words and glyphs, no boxes. Left: add, model, access, the
- * rest. Right: context, microphone, send. As the composer narrows the row
- * sheds, in order: the effort beside the model, the words of the access
- * controls, the model's name, and at last the access controls themselves
- * move into the overflow menu (docs/design.md §5.5 and §6).
+ * The pill's controls. In the field row: add before the text; the microphone
+ * and Send after it. In the foot (28 px, meta type, words and glyphs, no
+ * boxes): the access controls on the left; the model, its effort and the
+ * context ring on the right. As the composer narrows the foot sheds, in
+ * order: the effort beside the model, the words of the access controls, the
+ * model's name, and at last the access controls themselves move into the
+ * overflow menu (docs/design.md §5.5 and §6).
  */
 export function ControlsRow({
   scope,
@@ -73,8 +75,7 @@ export function ControlsRow({
 }: ControlsRowProps) {
   const s = useStrings(composerStrings);
   const sets = splitControls(controls);
-  const row = useRef<HTMLDivElement>(null);
-  const left = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [level, setLevel] = useState<RowLevel>(0);
 
@@ -84,7 +85,7 @@ export function ControlsRow({
     .join('|');
 
   useLayoutEffect(() => {
-    const element = row.current;
+    const element = foot.current;
     if (element === null) return;
     setWidth(element.clientWidth);
     const observer = new ResizeObserver(() => setWidth(element.clientWidth));
@@ -99,9 +100,9 @@ export function ControlsRow({
 
   // After every render: while the words do not fit, shed one more step. Runs before paint.
   useLayoutEffect(() => {
-    const element = left.current;
+    const element = foot.current;
     if (element === null || width === 0 || level >= LAST_FITTED_LEVEL) return;
-    // What is measured is the row as this render drew it: step only from the level it was drawn at.
+    // What is measured is the foot as this render drew it: step only from the level it was drawn at.
     if (element.scrollWidth > element.clientWidth + 0.5) {
       setLevel((current) => (current === level ? nextLevel(current) : current));
     }
@@ -114,80 +115,89 @@ export function ControlsRow({
   const shed = level < 4 ? [] : sets.access;
   const hasModel = sets.model !== null || canSwitchProvider;
 
+  const field = (
+    <>
+      <div className="composer-add">
+        <PlusMenu {...plus} />
+      </div>
+      <div className="composer-right" data-recording={recording ? '' : undefined}>
+        {end}
+      </div>
+    </>
+  );
+
   if (bare) {
     return (
-      <div ref={row} className="composer-row" data-bare="">
-        <div ref={left} className="composer-left">
-          <PlusMenu {...plus} />
-        </div>
-        <div className="composer-right">{end}</div>
+      <div className="composer-row" data-bare="">
+        {field}
       </div>
     );
   }
 
   return (
-    <div ref={row} className="composer-row" data-level={level}>
-      <div ref={left} className="composer-left" data-level={level}>
-        <PlusMenu {...plus} />
-        {hasModel ? (
-          <ModelControl
-            sets={sets}
-            level={level}
-            scope={scope}
-            providers={providers}
-            canSwitchProvider={canSwitchProvider}
-            onProviderChange={onProviderChange}
-            loadControls={loadControls}
-            onOpenProviderSettings={onOpenProviderSettings}
-          />
-        ) : (
-          // A tool with no model to choose and no other tool to switch to: its name, nothing to open.
-          <span className="composer-tool">
-            <ProviderMark id={provider.id} size={14} />
-            {level < 3 && <span>{provider.name}</span>}
-          </span>
-        )}
-        {inRow.map((control, index) => (
-          <AccessControl
-            key={control.id}
-            control={control}
-            index={index}
-            level={level}
-            scope={scope}
-          />
-        ))}
-        {silent !== null && (
-          <Tooltip label={s.noApprovals(provider.name, silent)} side="top">
-            <span
-              className="composer-glyph"
-              data-tone="warn"
-              role="img"
-              aria-label={s.noApprovals(provider.name, silent)}
-              data-control="no-approvals"
-            >
-              <Icon name="shield-alert" />
-            </span>
-          </Tooltip>
-        )}
-        <OverflowMenu access={shed} other={sets.other} scope={scope} />
-      </div>
-      <div className="composer-right">
-        {reading !== null && !recording && level < 4 && (
-          <span className="composer-glyph" data-control="context">
-            <ProgressRing
-              value={reading.percent}
-              label={s.context}
-              detail={s.contextDetail(
-                count.format(reading.used),
-                count.format(reading.window),
-                reading.percent,
-              )}
-              tone={reading.tone}
-              tooltipSide="top"
+    <div className="composer-row" data-level={level}>
+      {field}
+      <div ref={foot} className="composer-foot" data-level={level}>
+        <div className="composer-left">
+          {inRow.map((control, index) => (
+            <AccessControl
+              key={control.id}
+              control={control}
+              index={index}
+              level={level}
+              scope={scope}
             />
-          </span>
-        )}
-        {end}
+          ))}
+          {silent !== null && (
+            <Tooltip label={s.noApprovals(provider.name, silent)} side="top">
+              <span
+                className="composer-glyph"
+                data-tone="warn"
+                role="img"
+                aria-label={s.noApprovals(provider.name, silent)}
+                data-control="no-approvals"
+              >
+                <Icon name="shield-alert" size={14} />
+              </span>
+            </Tooltip>
+          )}
+          <OverflowMenu access={shed} other={sets.other} scope={scope} />
+        </div>
+        <div className="composer-foot-end">
+          {hasModel ? (
+            <ModelControl
+              sets={sets}
+              level={level}
+              scope={scope}
+              providers={providers}
+              canSwitchProvider={canSwitchProvider}
+              onProviderChange={onProviderChange}
+              loadControls={loadControls}
+              onOpenProviderSettings={onOpenProviderSettings}
+            />
+          ) : (
+            // A tool with no model to choose and no other tool to switch to: its name, nothing to open.
+            <span className="composer-tool">
+              <ProviderMark id={provider.id} size={14} />
+              {level < 3 && <span>{provider.name}</span>}
+            </span>
+          )}
+          {reading !== null && level < 4 && (
+            <span className="composer-glyph" data-control="context">
+              <ProgressRing
+                value={reading.percent}
+                label={s.context}
+                detail={s.contextDetail(
+                  count.format(reading.used),
+                  count.format(reading.window),
+                  reading.percent,
+                )}
+                tone={reading.tone}
+                tooltipSide="top"
+              />
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

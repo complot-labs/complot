@@ -1,14 +1,30 @@
 /**
- * The stage a thread plays on: the timeline, and the composer under it. An
- * empty thread is the same stage with the composer in the middle; on the first
- * message the composer travels down to where it will stay.
+ * The stage a thread plays on: the timeline, and the dock that floats over
+ * its end — the message pill, and above it the small things that say what the
+ * thread is doing. The timeline runs to the stage's edges and scrolls under
+ * the dock; the stage measures the dock so the last message always clears it.
+ * An empty thread is the same stage with the pill in the middle; on the first
+ * message the pill travels down to where it will stay.
  */
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Children,
+  Fragment,
+  isValidElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useStrings } from '../../lib/i18n';
 import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { Icon, type IconName } from '../../ui/Icon';
+import { TasksChip } from './Plan';
+import { StageContext, type StageLink } from './stage';
 import { threadStrings } from './strings';
+import { sameProgress, type TaskProgress } from './tasks';
 
 export interface ThreadSuggestion {
   readonly id: string;
@@ -21,7 +37,11 @@ export interface ThreadStageProps {
   readonly empty: boolean;
   /** The composer. It is the same element in both states, so it can travel. */
   readonly composer: ReactNode;
-  /** The line above the composer (the status line), when the thread is not empty. */
+  /**
+   * What floats above the composer when the thread is not empty (the status
+   * line, a notice). Each piece is drawn as its own chip of glass: it paints
+   * nothing itself.
+   */
   readonly status?: ReactNode;
   /** The words above the composer of an empty thread. */
   readonly greeting?: ReactNode;
@@ -37,6 +57,14 @@ export interface ThreadStageProps {
 
 const MOST_SUGGESTIONS = 3;
 
+/** The pieces of a status: a fragment's children, one by one. */
+function piecesOf(status: ReactNode): ReactNode[] {
+  if (isValidElement<{ children?: ReactNode }>(status) && status.type === Fragment) {
+    return Children.toArray(status.props.children);
+  }
+  return Children.toArray(status);
+}
+
 export function ThreadStage({
   empty,
   composer,
@@ -49,22 +77,26 @@ export function ThreadStage({
   className,
 }: ThreadStageProps) {
   const s = useStrings(threadStrings);
+  const stage = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLDivElement>(null);
   const was = useRef(empty);
   const from = useRef<DOMRect | null>(null);
   // Where the composer is before the state changes: read while the old layout still stands.
-  if (was.current !== empty && dock.current !== null && from.current === null) {
-    from.current = dock.current.getBoundingClientRect();
+  if (was.current !== empty && pill.current !== null && from.current === null) {
+    from.current = pill.current.getBoundingClientRect();
   }
 
   useLayoutEffect(() => {
     if (was.current === empty) return;
     was.current = empty;
     const element = dock.current;
+    const field = pill.current;
     const first = from.current;
     from.current = null;
-    if (element === null || first === null) return;
-    const travel = first.top - element.getBoundingClientRect().top;
+    if (element === null || field === null || first === null) return;
+    // The pill is what is followed: what floats above it is new and has nowhere to come from.
+    const travel = first.top - field.getBoundingClientRect().top;
     if (Math.abs(travel) < 1) return;
     // First, last, invert, play: the composer starts where it was and travels by transform alone.
     element.removeAttribute('data-travel');
@@ -82,6 +114,32 @@ export function ThreadStage({
     };
   }, [empty]);
 
+  // How much of the stage's end the dock covers: the timeline pads itself by it.
+  useLayoutEffect(() => {
+    const root = stage.current;
+    const whole = dock.current;
+    const field = pill.current;
+    if (root === null || whole === null || field === null) return;
+    if (empty) {
+      root.style.removeProperty('--th-dock-h');
+      root.style.removeProperty('--th-pill-h');
+      return;
+    }
+    const measure = (): void => {
+      const bottom = whole.getBoundingClientRect().bottom;
+      root.style.setProperty('--th-dock-h', `${Math.ceil(whole.offsetHeight)}px`);
+      root.style.setProperty(
+        '--th-pill-h',
+        `${Math.ceil(bottom - field.getBoundingClientRect().top)}px`,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(whole);
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [empty]);
+
   const [backdrop, setBackdrop] = useState(empty);
   useEffect(() => {
     if (empty) {
@@ -92,36 +150,61 @@ export function ThreadStage({
     return () => clearTimeout(timer);
   }, [empty]);
 
+  // The plan the thread works through: the timeline on this stage reports it.
+  const [tasks, setTasks] = useState<TaskProgress | null>(null);
+  const link = useMemo<StageLink>(
+    () => ({
+      reportTasks: (next) => setTasks((before) => (sameProgress(before, next) ? before : next)),
+    }),
+    [],
+  );
+
+  const pieces = empty ? [] : piecesOf(status);
+  const furnished = !empty && (tasks !== null || pieces.length > 0);
+
   return (
-    <div className={cx('th-stage', className)} data-empty={empty ? '' : undefined}>
-      {background !== undefined && (empty || backdrop) && (
-        <div className="th-stage-back" data-leaving={empty ? undefined : ''} aria-hidden="true">
-          {background}
-        </div>
-      )}
-      <div className="th-stage-body">{children}</div>
-      <div ref={dock} className="th-dock">
-        {empty && <h1 className="th-greeting">{greeting ?? s.greeting}</h1>}
-        {!empty && status}
-        {composer}
-        {empty && suggestions.length > 0 && (
-          <ul className="th-suggestions" aria-label={s.suggestions}>
-            {suggestions.slice(0, MOST_SUGGESTIONS).map((suggestion) => (
-              <li key={suggestion.id}>
-                <button
-                  type="button"
-                  className="th-suggestion"
-                  onClick={() => onSuggestion?.(suggestion)}
-                >
-                  {suggestion.icon !== undefined && <Icon name={suggestion.icon} size={14} />}
-                  <span>{suggestion.text}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+    <StageContext.Provider value={link}>
+      <div ref={stage} className={cx('th-stage', className)} data-empty={empty ? '' : undefined}>
+        {background !== undefined && (empty || backdrop) && (
+          <div className="th-stage-back" data-leaving={empty ? undefined : ''} aria-hidden="true">
+            {background}
+          </div>
         )}
+        <div className="th-stage-body">{children}</div>
+        <div ref={dock} className="th-dock">
+          {empty && <h1 className="th-greeting">{greeting ?? s.greeting}</h1>}
+          {furnished && (
+            <div className="th-furniture">
+              {tasks !== null && <TasksChip progress={tasks} />}
+              {pieces.map((piece) => (
+                <div key={isValidElement(piece) ? piece.key : null} className="th-furn ui-glass">
+                  {piece}
+                </div>
+              ))}
+            </div>
+          )}
+          <div ref={pill} className="th-dock-pill">
+            {composer}
+          </div>
+          {empty && suggestions.length > 0 && (
+            <ul className="th-suggestions" aria-label={s.suggestions}>
+              {suggestions.slice(0, MOST_SUGGESTIONS).map((suggestion) => (
+                <li key={suggestion.id}>
+                  <button
+                    type="button"
+                    className="th-suggestion"
+                    onClick={() => onSuggestion?.(suggestion)}
+                  >
+                    {suggestion.icon !== undefined && <Icon name={suggestion.icon} size={14} />}
+                    <span>{suggestion.text}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
-    </div>
+    </StageContext.Provider>
   );
 }
 

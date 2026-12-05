@@ -4,18 +4,20 @@
  */
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, type ReactNode } from 'react';
-import type { PlanStep, ToolCall, ToolCategory } from '../../../shared/sessions';
+import type { ToolCall, ToolCategory } from '../../../shared/sessions';
 import { actionName, repeatsAction } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
 import { useSeconds } from './clock';
-import { useThread } from './context';
+import { type ToolWords, useThread } from './context';
 import { ToolDetailView } from './Detail';
 import { formatDuration, formatElapsed, MINUS } from './format';
+import { CallMedia, GroupMedia } from './media/Parts';
 import { stepCount, type WorkItem, type WorkNode } from './model';
 import { WorkingIndicator } from './motif';
 import { useToggle } from './open-state';
+import { PlanList } from './Plan';
 import { settledLine } from './request-line';
 import { type ThreadStrings, threadStrings } from './strings';
 
@@ -29,12 +31,6 @@ const GLYPH: Readonly<Record<ToolCategory, IconName>> = {
   agent: 'bot',
   todo: 'list-checks',
   other: 'wrench',
-};
-
-const STEP_GLYPH: Readonly<Record<PlanStep['status'], IconName>> = {
-  done: 'check',
-  active: 'circle-dot',
-  pending: 'circle',
 };
 
 type Strings = ThreadStrings;
@@ -91,10 +87,25 @@ function toolResult(
   return { result: took >= 1000 ? formatDuration(took) : null, bad: false };
 }
 
-function describe(item: WorkItem, s: Strings, active: boolean, stopped: boolean): RowView {
+function describe(
+  item: WorkItem,
+  s: Strings,
+  active: boolean,
+  stopped: boolean,
+  words: ToolWords | null,
+): RowView {
   switch (item.kind) {
     case 'tool': {
       const { tool } = item;
+      if (words !== null) {
+        return {
+          icon: GLYPH[tool.category],
+          name: words.name,
+          target: words.target,
+          mono: false,
+          ...toolResult(tool, s, stopped),
+        };
+      }
       const path = tool.detail?.type === 'edit' || tool.detail?.type === 'read';
       // A title that only repeats the action is not said a second time.
       const title = repeatsAction(tool.name, tool.title) ? '' : tool.title;
@@ -151,26 +162,10 @@ function holds(node: WorkNode, id: string): boolean {
   return node.children.some((child) => child.item.id === id || holds(child, id));
 }
 
-function PlanList({ steps }: { readonly steps: readonly PlanStep[] }) {
-  const s = useStrings(threadStrings);
-  const label = { done: s.stepDone, active: s.stepActive, pending: s.stepPending };
-  return (
-    <ul className="th-plan">
-      {steps.map((step, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a plan is replaced whole; its steps have no identity but their position
-        <li key={index} className="th-plan-step" data-status={step.status}>
-          <span role="img" aria-label={label[step.status]}>
-            <Icon name={STEP_GLYPH[step.status]} size={step.status === 'done' ? 14 : 12} />
-          </span>
-          <span>{step.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export interface WorkRowProps {
   readonly node: WorkNode;
+  /** The turn this row belongs to is running. */
+  readonly live?: boolean;
   /** The item that carries the working indicator, if it is this row or under it. */
   readonly activeId?: string | null;
   /** What the tool says it is doing right now; shown on the active row. */
@@ -180,16 +175,18 @@ export interface WorkRowProps {
 /** One action: glyph, the tool's own name, the target, a compact result. Opens to its detail. */
 export const WorkRow = memo(function WorkRow({
   node,
+  live = false,
   activeId = null,
   activity = null,
 }: WorkRowProps) {
   const s = useStrings(threadStrings);
-  const { showReasoning } = useThread();
+  const { showReasoning, actions } = useThread();
   const { item } = node;
+  const words = item.kind === 'tool' ? (actions.toolWords?.(item.tool) ?? null) : null;
   const active = item.id === activeId;
   const inside = activeId !== null && !active && holds(node, activeId);
   const [chosen, setChosen] = useToggle(item.id);
-  const view = describe(item, s, active, node.stopped === true);
+  const view = describe(item, s, active, node.stopped === true, words);
 
   let panel: ReactNode = null;
   if (item.kind === 'tool') {
@@ -198,7 +195,13 @@ export const WorkRow = memo(function WorkRow({
     const nested = node.children.length > 0 && (
       <div className="th-nested">
         {node.children.map((child) => (
-          <WorkRow key={child.item.id} node={child} activeId={activeId} activity={activity} />
+          <WorkRow
+            key={child.item.id}
+            node={child}
+            live={live}
+            activeId={activeId}
+            activity={activity}
+          />
         ))}
       </div>
     );
@@ -210,6 +213,7 @@ export const WorkRow = memo(function WorkRow({
       tool.detail.input.trim() === tool.title.trim();
     const detail = tool.detail !== null && !repeats && (
       <div className="th-detail">
+        {words !== null && <div className="th-detail-line">{tool.name}</div>}
         <ToolDetailView
           detail={tool.detail}
           itemId={item.id}
@@ -219,10 +223,17 @@ export const WorkRow = memo(function WorkRow({
         />
       </div>
     );
-    if (nested !== false || detail !== false) {
+    // What the call saw or made, larger than in the row under the group.
+    const media = tool.media !== undefined && tool.media.length > 0 && (
+      <div className="th-detail">
+        <CallMedia media={tool.media} />
+      </div>
+    );
+    if (nested !== false || detail !== false || media !== false) {
       panel = (
         <>
           {nested}
+          {media}
           {detail}
         </>
       );
@@ -236,7 +247,7 @@ export const WorkRow = memo(function WorkRow({
       );
     }
   } else if (item.kind === 'plan') {
-    if (item.steps.length > 0) panel = <PlanList steps={item.steps} />;
+    if (item.steps.length > 0) panel = <PlanList steps={item.steps} live={live} />;
   } else if (item.request.detail !== null) {
     panel = (
       <div className="th-detail">
@@ -290,7 +301,11 @@ export const WorkRow = memo(function WorkRow({
   const open = chosen ?? (underWay || inside);
   return (
     <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work-item">
-      <Collapsible.Trigger className="th-row" data-tone={view.bad ? 'bad' : undefined}>
+      <Collapsible.Trigger
+        className="th-row"
+        data-tone={view.bad ? 'bad' : undefined}
+        data-kind={item.kind === 'plan' ? 'plan' : undefined}
+      >
         {line}
       </Collapsible.Trigger>
       <Collapsible.Panel className="th-panel">{panel}</Collapsible.Panel>
@@ -325,11 +340,21 @@ export const WorkGroup = memo(function WorkGroup({
   const s = useStrings(threadStrings);
   const [chosen, setChosen] = useToggle(groupKey);
   const rows = nodes.map((node) => (
-    <WorkRow key={node.item.id} node={node} activeId={activeId} activity={activity} />
+    <WorkRow key={node.item.id} node={node} live={live} activeId={activeId} activity={activity} />
   ));
-  if (nodes.length < 2) return <div className="th-work">{rows}</div>;
+  // What the steps saw, in one row: under a single step, under a folded group, and under a
+  // running group as its pictures arrive. An opened group shows them in its steps instead.
+  if (nodes.length < 2) {
+    return (
+      <div className="th-work">
+        {rows}
+        <GroupMedia nodes={nodes} />
+      </div>
+    );
+  }
+  const open = live || (chosen ?? false);
   return (
-    <Collapsible.Root open={live || (chosen ?? false)} onOpenChange={setChosen} className="th-work">
+    <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work">
       {!live && (
         <Collapsible.Trigger className="th-row" data-group="">
           <span className="th-row-lead">
@@ -345,6 +370,7 @@ export const WorkGroup = memo(function WorkGroup({
         </Collapsible.Trigger>
       )}
       <Collapsible.Panel className="th-panel">{rows}</Collapsible.Panel>
+      {(live || !open) && <GroupMedia nodes={nodes} />}
     </Collapsible.Root>
   );
 });

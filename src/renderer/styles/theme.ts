@@ -20,9 +20,15 @@ import {
 const root = document.documentElement;
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const transparencyQuery = window.matchMedia('(prefers-reduced-transparency: reduce)');
 
 /** Appearance attributes that repaint everything: transitions are skipped for that frame. */
-const REPAINTS: ReadonlySet<AppearanceAttribute> = new Set(['theme', 'accent', 'material']);
+const REPAINTS: ReadonlySet<AppearanceAttribute> = new Set([
+  'theme',
+  'accent',
+  'material',
+  'glass',
+]);
 
 function readSettings(): AppearanceSettings {
   return {
@@ -35,7 +41,7 @@ function readSettings(): AppearanceSettings {
     fontFamily: getSetting('appearance.fontFamily'),
     textSize: getSetting('appearance.textSize'),
     reducedMotion: getSetting('appearance.reducedMotion'),
-    translucentMenus: getSetting('appearance.translucentMenus'),
+    glass: getSetting('appearance.glass'),
     diffPalette: getSetting('appearance.diffPalette'),
   };
 }
@@ -45,6 +51,7 @@ export function applyAppearance(): void {
   const { attributes, properties } = resolveAppearance(readSettings(), {
     dark: darkQuery.matches,
     reducedMotion: motionQuery.matches,
+    reducedTransparency: transparencyQuery.matches,
     active: document.hasFocus(),
   });
 
@@ -90,6 +97,7 @@ function installTrackers(): void {
   window.addEventListener('blur', applyAppearance);
   darkQuery.addEventListener('change', applyAppearance);
   motionQuery.addEventListener('change', applyAppearance);
+  transparencyQuery.addEventListener('change', applyAppearance);
 }
 
 /**
@@ -122,7 +130,7 @@ export function useAppearance(): void {
     useSetting('appearance.fontFamily'),
     useSetting('appearance.textSize'),
     useSetting('appearance.reducedMotion'),
-    useSetting('appearance.translucentMenus'),
+    useSetting('appearance.glass'),
     useSetting('appearance.diffPalette'),
     useSetting('general.language'),
   ].join('|');

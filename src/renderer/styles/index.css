@@ -5,6 +5,7 @@
 @import "./tokens.css";
 @import "./base.css";
 @import "./ui/controls.css";
+@import "./ui/glass.css";
 @import "./ui/floating.css";
 @import "./ui/lists.css";
 @import "./shell.css";
@@ -135,7 +136,7 @@
   --radius-3xl: var(--r-3xl);
   --radius-full: var(--r-full);
 
-  /* Elevation: shadow-pop, shadow-dialog, shadow-composer. */
+  /* Elevation: shadow-pop, shadow-dialog, shadow-composer (a hairline and one soft shadow). */
   --shadow-pop: var(--shadow-pop);
   --shadow-dialog: var(--shadow-dialog);
   --shadow-composer: var(--shadow-composer);
@@ -235,13 +236,6 @@
 @utility chrome {
   user-select: none;
   cursor: default;
-}
-
-/* A raised surface: one paint, optionally translucent (Appearance → Translucent menus). */
-@utility raised {
-  background: var(--raised-paint);
-  backdrop-filter: var(--raised-backdrop);
-  box-shadow: var(--shadow-pop);
 }
 
 /* A scroll region with thin bars that never chains to its parent. */

@@ -66,7 +66,8 @@ export function Menu({
           collisionPadding={8}
         >
           <Base.Popup
-            className={cx('ui-menu', className)}
+            className={cx('ui-menu ui-glass', className)}
+            data-weight="thick"
             {...(finalFocus === undefined ? {} : { finalFocus })}
           >
             <MenuBody filter={filter} filterLabel={filterLabel}>
@@ -316,7 +317,7 @@ export function MenuSub({
           alignOffset={-4}
           collisionPadding={8}
         >
-          <Base.Popup className="ui-menu">
+          <Base.Popup className="ui-menu ui-glass" data-weight="thick">
             <MenuBody filter={filter} filterLabel={filterLabel}>
               {children}
             </MenuBody>

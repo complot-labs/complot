@@ -15,8 +15,9 @@ import type {
   TurnRecord,
   WorkspaceFailure,
 } from '../../shared/code';
-import type { CreateWorktreeResult, RestoreResult, Snapshot } from '../../shared/git';
+import type { CreateWorktreeResult, DiffFile, RestoreResult, Snapshot } from '../../shared/git';
 import type { Language } from '../../shared/i18n';
+import { mediaKindOf } from '../../shared/media';
 import { RpcError } from '../../shared/rpc/errors';
 import type { Thread } from '../../shared/sessions';
 import type { HostServices } from '../services';
@@ -746,15 +747,16 @@ export class CodeService {
       if (this.#stopped) return;
       this.#lastSnapshot.set(threadId, { snapshot, at: this.#now() });
       // Measured once, when the turn ends: lists read the totals without another diff.
-      const totals = await this.#o
+      const summary = await this.#o
         .git()
         .diff(folder, { kind: 'snapshots', from: record.before, to: snapshot.id })
-        .then(
-          (summary) => summary.totals,
-          () => null,
-        );
+        .catch(() => null);
+      const totals = summary?.totals ?? null;
       if (this.#stopped) return;
       this.#store.endTurn(turnId, snapshot.id, this.#now(), totals);
+      // What the turn made that is not text (a chart a script drew) shows under its answer.
+      const made = madeFiles(summary?.files ?? []).map((path) => join(folder, path));
+      if (made.length > 0) this.#o.sessions().addTurnMedia?.(threadId, turnId, made);
       this.#o.emit('turnsChanged', { threadId });
       await this.#readChanges(threadId);
     });
@@ -780,6 +782,13 @@ export class CodeService {
     const next = totals.files === 0 ? null : totals;
     if (JSON.stringify(current.changes) === JSON.stringify(next)) return;
     this.#save({ ...current, changes: next });
+  }
+
+  /** One thread's count, now: its folder changed outside a turn. A running thread waits for its turn's end. */
+  async recountChanges(threadId: string): Promise<void> {
+    const thread = this.#o.sessions().thread({ id: threadId });
+    if (thread === null || thread.archivedAt !== null || thread.state === 'running') return;
+    await this.#readChanges(threadId).catch(() => undefined);
   }
 
   async refreshChanges(): Promise<void> {
@@ -949,4 +958,12 @@ export class CodeService {
     }
     return out;
   }
+}
+
+/** Files of a turn's changes that are not text: added or changed pictures, clips, sounds, documents. */
+export function madeFiles(files: readonly DiffFile[]): string[] {
+  return files
+    .filter((file) => file.status !== 'deleted' && mediaKindOf(file.path) !== null)
+    .map((file) => file.path)
+    .slice(0, 24);
 }

@@ -7,6 +7,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { Tab, TabList, TabPanel, Tabs } from '../../ui/Tabs';
 import { SidePanelFrame, shell } from '../shell';
 import './agents.css';
+import { AgentFace } from './AgentFace';
 import { activityWords } from './activity';
 import { CreateAgentDialog } from './CreateAgent';
 import { useHolding } from './tabs';
@@ -62,8 +63,16 @@ function AgentsBreadcrumb() {
   const agent = shownAgent(state);
   const holding = useHolding(agent?.id ?? '');
   if (agent === null) return null;
-  const words = holding ? s.youAreInControl : stateWords(state.statuses[agent.id], s);
-  return <Breadcrumb items={words === null ? [agent.name] : [agent.name, words]} />;
+  const status = state.statuses[agent.id];
+  const words = holding ? s.youAreInControl : stateWords(status, s);
+  // The agent is its character and its name: the same small picture as in the roster.
+  const who = (
+    <span className="ag-crumb">
+      <AgentFace agent={agent} status={status} size={16} hint={false} />
+      <span>{agent.name}</span>
+    </span>
+  );
+  return <Breadcrumb items={words === null ? [who] : [who, words]} />;
 }
 
 shell.registerSection({ id: 'agents', breadcrumb: AgentsBreadcrumb });

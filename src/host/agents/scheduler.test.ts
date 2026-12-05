@@ -78,6 +78,7 @@ function routine(schedule: RoutineSchedule, overrides: Partial<RoutineRecord> = 
     target: 'main',
     threadId: null,
     active: true,
+    briefing: false,
     pausedReason: null,
     createdBy: 'person',
     anchor: 0,

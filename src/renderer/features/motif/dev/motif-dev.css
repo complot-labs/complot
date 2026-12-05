@@ -94,61 +94,74 @@
   }
 }
 
-/* The face built from elements: only for the bench, to be measured against the canvas. */
+/* The characters: the wall of bodies and states, the proof in black on white, the stage. */
 @layer components {
-  .motif-dev-cssface {
-    position: relative;
-    display: inline-block;
-    flex: none;
-    border-radius: var(--r-full);
-    background: color-mix(in srgb, var(--text) 14%, transparent);
+  .motif-dev-wall {
+    display: grid;
+    grid-template-columns: max-content repeat(10, minmax(max-content, 1fr));
+    align-items: center;
+    justify-items: center;
+    gap: var(--space-16);
+    /* Room for what goes round the last row. */
+    padding-block-end: var(--space-12);
+    max-width: calc(var(--space-48) * 20);
+    & > :first-child,
+    & > div > :first-child {
+      justify-self: start;
+    }
+  }
+  .motif-dev-proof {
+    display: inline-flex;
+    flex-direction: column;
+    align-self: start;
+    gap: var(--space-12);
+    padding: var(--space-16);
+    border-radius: var(--r-md);
+    /* design-guard: allow the proof is black on white in either theme */
+    --text: #000;
+    /* design-guard: allow the proof is black on white in either theme */
+    --bg-surface: #fff;
+    background: var(--bg-surface);
     color: var(--text);
+    & svg {
+      flex: none;
+      fill: currentColor;
+    }
   }
-  .motif-dev-cssface > i {
-    position: absolute;
-    border-radius: var(--r-full);
-    background: currentColor;
-    opacity: var(--dev-alpha);
+  .motif-dev-proof-note {
+    width: var(--space-20);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    opacity: 0.5;
   }
-  .motif-dev-cssface[data-state="working"] > i:not([data-eye]) {
-    /* design-guard: allow the bench's deliberately naive CSS face */
-    animation: motif-dev-wave 1500ms infinite;
-    animation-delay: var(--dev-delay);
+  .motif-dev-strips {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-48) * 7), 1fr));
+    gap: var(--space-32) var(--space-24);
+    &[data-strips="28"] {
+      grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-48) * 5), 1fr));
+    }
   }
-  .motif-dev-cssface[data-state="idle"] > i[data-eye] {
-    /* design-guard: allow the bench's deliberately naive CSS face */
-    animation: motif-dev-blink 5200ms infinite;
-    animation-delay: var(--dev-delay);
+  .motif-dev-strip {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    margin: 0;
   }
-}
-
-@keyframes motif-dev-wave {
-  0% {
-    opacity: calc(var(--dev-alpha) * 0.62);
-    animation-timing-function: steps(4, end);
+  .motif-dev-strip-frames {
+    display: flex;
+    align-items: center;
+    gap: var(--space-24);
+    padding: var(--space-12) var(--space-8);
   }
-  22% {
-    opacity: 0.96;
-    animation-timing-function: steps(5, end);
+  .motif-dev-frame {
+    display: inline-flex;
   }
-  50%,
-  100% {
-    opacity: calc(var(--dev-alpha) * 0.62);
-  }
-}
-
-@keyframes motif-dev-blink {
-  0%,
-  96% {
-    transform: none;
-    animation-timing-function: steps(1, end);
-  }
-  98% {
-    transform: scaleY(0.2);
-    animation-timing-function: steps(1, end);
-  }
-  100% {
-    transform: none;
+  .motif-dev-play {
+    display: flex;
+    align-items: center;
+    gap: var(--space-40);
+    padding: var(--space-32) var(--space-24);
   }
 }
 

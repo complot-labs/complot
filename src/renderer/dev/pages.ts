@@ -5,6 +5,7 @@ import { DockDev } from '../features/dock/dev/DockDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
 import { ServicesPage } from '../features/notify/dev/ServicesPage';
 import { SettingsDev } from '../features/settings/dev/SettingsDev';
+import { ShipDevPage } from '../features/ship/dev/ShipDevPage';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
 import { ComposerPage } from './composer/ComposerPage';
 import { Gallery } from './Gallery';
@@ -13,12 +14,19 @@ import {
   GalleryFloating,
   GalleryIcons,
   GalleryLists,
+  GalleryMaterial,
   GalleryShell,
   GalleryTokens,
   GalleryType,
 } from './gallery/Gallery';
 import { ThreadConversation } from './thread/Conversation';
 import { ThreadEmpty } from './thread/EmptyPage';
+import {
+  ThreadMedia,
+  ThreadMediaOpened,
+  ThreadMediaRunning,
+  ThreadMediaViewer,
+} from './thread/MediaPage';
 import { ThreadNotices } from './thread/NoticesPage';
 import { ThreadRequests } from './thread/RequestsPage';
 import { ThreadStream } from './thread/StreamPage';
@@ -58,5 +66,11 @@ export const devPages = {
   settings: { title: 'Settings', Component: SettingsDev },
   services: { title: 'App services', Component: ServicesPage },
   'code/panel': { title: 'Code · Stand-in side panel', Component: PanelHostDev },
+  'gallery/material': { title: 'Gallery · Material', Component: GalleryMaterial },
   dock: { title: 'Side panel (Code)', Component: DockDev },
+  ship: { title: 'Ship', Component: ShipDevPage },
+  'thread/media': { title: 'Thread · Pictures and files', Component: ThreadMedia },
+  'thread/media/running': { title: 'Thread · Pictures arriving', Component: ThreadMediaRunning },
+  'thread/media/opened': { title: 'Thread · Steps opened', Component: ThreadMediaOpened },
+  'thread/media/viewer': { title: 'Thread · Viewer', Component: ThreadMediaViewer },
 } satisfies Record<string, DevPage>;

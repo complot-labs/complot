@@ -103,6 +103,14 @@ export default defineDomain('hosting', {
         const p = record(params);
         return service.markReady(repo(p.repo), number(p.number));
       },
+      updateBranch: (params) => {
+        const p = record(params);
+        const expected =
+          p.expectedHead === null || p.expectedHead === undefined
+            ? null
+            : str(p.expectedHead, 'expectedHead', 128);
+        return service.updateBranch(repo(p.repo), number(p.number), expected);
+      },
       comment: (params) => {
         const p = record(params);
         return service.comment(repo(p.repo), number(p.number), str(p.body, 'body', 65_000));

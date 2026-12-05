@@ -100,7 +100,10 @@ export function CaptureLayer({ busy, onTake, onCancel }: CaptureLayerProps) {
         />
       )}
       {drag === null && !busy && (
-        <div className="db-capture-hint" onPointerDown={(event) => event.stopPropagation()}>
+        <div
+          className="db-capture-hint ui-glass"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
           <span>{s.captureHint}</span>
           <IconButton label={s.cancel} icon="x" size={24} keys="Esc" onClick={onCancel} />
         </div>

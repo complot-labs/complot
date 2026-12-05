@@ -8,6 +8,8 @@ export interface RunResult {
   readonly threadId: string | null;
   readonly turnId: string | null;
   readonly error: string | null;
+  /** A briefing that found nothing new: no turn was spent. */
+  readonly nothingNew?: boolean;
 }
 
 /** Time as the scheduler sees it. Tests pass a fake one: nothing ever waits for real. */
@@ -56,6 +58,9 @@ export interface SchedulerHost {
   onRun(run: RoutineRun): void;
   /** The next run time or the running set changed. */
   onStatus(): void;
+  /** Another time the engine must look at, on this same timer (a wait reaching its check-in). */
+  deadline?(): number | null;
+  onDeadline?(now: number): void;
 }
 
 export interface SchedulerOptions {
@@ -162,6 +167,11 @@ export class Scheduler {
     return updated;
   }
 
+  /** Re-arms after the host's deadline moved; nothing else changes. */
+  rearm(): void {
+    this.#arm();
+  }
+
   /** Re-arms after routines changed outside the scheduler (an agent paused or resumed). */
   refresh(): void {
     this.#arm();
@@ -204,6 +214,8 @@ export class Scheduler {
       }
       if (record.nextRunAt <= now) this.#due(record, now);
     }
+    const deadline = this.#host.deadline?.() ?? null;
+    if (deadline !== null && deadline <= now) this.#host.onDeadline?.(now);
     this.#arm();
     this.#host.onStatus();
   }
@@ -257,6 +269,7 @@ export class Scheduler {
       catchUp,
       missedCount,
       error: null,
+      nothingNew: false,
     };
     this.#inflight.set(record.id, run);
     this.#host.addRun(run);
@@ -300,6 +313,7 @@ export class Scheduler {
       endedAt: now,
       outcome: result.outcome,
       error: result.error,
+      nothingNew: result.nothingNew === true,
     };
     this.#host.saveRun(ended);
     this.#host.onRun(ended);
@@ -353,6 +367,7 @@ export class Scheduler {
       catchUp: false,
       missedCount: missed,
       error: null,
+      nothingNew: false,
     };
     this.#host.addRun(run);
     this.#host.onRun(run);
@@ -382,9 +397,11 @@ export class Scheduler {
   #arm(): void {
     this.#disarm();
     if (this.#stopped) return;
-    const next = this.next();
-    if (next === null) return;
-    const delay = Math.min(Math.max(0, next.at - this.#clock.now()), this.#maxSleep);
+    const next = this.next()?.at ?? null;
+    const deadline = this.#host.deadline?.() ?? null;
+    const at = next === null ? deadline : deadline === null ? next : Math.min(next, deadline);
+    if (at === null) return;
+    const delay = Math.min(Math.max(0, at - this.#clock.now()), this.#maxSleep);
     this.#timer = this.#clock.setTimeout(() => this.wake(), delay);
   }
 

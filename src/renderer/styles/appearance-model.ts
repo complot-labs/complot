@@ -23,7 +23,7 @@ export interface AppearanceSettings {
   readonly fontFamily: string;
   readonly textSize: number;
   readonly reducedMotion: MotionPreference;
-  readonly translucentMenus: boolean;
+  readonly glass: boolean;
   readonly diffPalette: DiffPalette;
 }
 
@@ -32,6 +32,8 @@ export interface SystemAppearance {
   readonly dark: boolean;
   /** `prefers-reduced-motion: reduce`. */
   readonly reducedMotion: boolean;
+  /** `prefers-reduced-transparency: reduce` (on Windows: "Transparency effects" is off). */
+  readonly reducedTransparency: boolean;
   /** The window is the active one. */
   readonly active: boolean;
 }
@@ -48,7 +50,7 @@ export type AppearanceAttribute =
   | 'material'
   | 'accent'
   | 'font'
-  | 'menus'
+  | 'glass'
   | 'motion'
   | 'diff'
   | 'active';
@@ -83,7 +85,8 @@ export function resolveAppearance(
       material: settings.material,
       accent: settings.accent,
       font,
-      menus: settings.translucentMenus ? 'translucent' : 'solid',
+      // The system's wish for less transparency wins over the setting, which stays as the person left it.
+      glass: settings.glass && !system.reducedTransparency ? 'on' : 'off',
       motion: reduce ? 'reduce' : 'full',
       diff: settings.diffPalette,
       active: system.active ? 'true' : 'false',

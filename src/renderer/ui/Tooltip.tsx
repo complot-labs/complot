@@ -44,7 +44,7 @@ export function Tooltip({
           sideOffset={6}
           collisionPadding={8}
         >
-          <Base.Popup className="ui-tip">
+          <Base.Popup className="ui-tip ui-glass" data-weight="thick">
             <span>{label}</span>
             {(shortcut !== undefined || keys !== undefined) && (
               <Keycap

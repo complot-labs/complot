@@ -30,6 +30,9 @@ import {
   type ThreadContextValue,
   useStableActions,
 } from './context';
+import { unshownMedia } from './media/derive';
+import { TurnMedia } from './media/Parts';
+import { MediaViewerProvider } from './media/viewer-context';
 import { buildRows, gapBefore, shareRows, type TimelineRow } from './model';
 import { NoticeGroup, NoticeLine } from './Notice';
 import { Prose } from './Prose';
@@ -42,8 +45,10 @@ import {
   visibleRange,
 } from './pinning';
 import { RequestCard, SettledRequest } from './RequestCard';
+import { useStage } from './stage';
 import { threadStrings } from './strings';
 import { TurnFooter } from './TurnFooter';
+import { taskProgress } from './tasks';
 import { UserMessage } from './UserMessage';
 import { WorkGroup, WorkingRow } from './Work';
 
@@ -231,7 +236,11 @@ const RowView = memo(function RowView({
       return <NoticeGroup items={row.items} groupKey={row.key} />;
     case 'footer': {
       const { texts } = row;
-      return (
+      const made = unshownMedia(
+        row.item.summary.media ?? [],
+        texts.map((text) => text.text),
+      );
+      const footer = (
         <TurnFooter
           summary={row.item.summary}
           turnId={row.item.turnId}
@@ -241,6 +250,13 @@ const RowView = memo(function RowView({
             ? {}
             : { answer: () => texts.map((text) => text.text.trim()).join('\n\n') })}
         />
+      );
+      if (made.length === 0) return footer;
+      return (
+        <>
+          <TurnMedia media={made} />
+          {footer}
+        </>
       );
     }
     case 'working':
@@ -342,7 +358,14 @@ function TimelineView({
     return map;
   }, [rows]);
 
+  // The plan under way, for the chip the stage keeps above the composer.
+  const stage = useStage();
+  const progress = useMemo(() => taskProgress(items, running), [items, running]);
+  useEffect(() => stage?.reportTasks(progress), [stage, progress]);
+  useEffect(() => () => stage?.reportTasks(null), [stage]);
+
   const scroller = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const state = useRef({
@@ -540,8 +563,13 @@ function TimelineView({
     }
     current.started = true;
     observer.observe(view);
+    // The column too: its padding follows what floats over the thread's ends (the dock grows
+    // when the text of the message wraps), and the view has to follow that like any other growth.
+    const col = column.current;
+    if (col !== null) observer.observe(col);
     return () => {
       observer.unobserve(view);
+      if (col !== null) observer.unobserve(col);
       memory.pinned = current.pinned;
       memory.anchor =
         current.anchor === null ? null : { key: current.anchor.key, offset: current.anchor.offset };
@@ -800,7 +828,7 @@ function TimelineView({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard
         tabIndex={0}
       >
-        <div className="th-col">
+        <div ref={column} className="th-col">
           {(hasOlder || loadingOlder) && (
             <div className="th-older" role="status">
               {loadingOlder && (
@@ -812,12 +840,16 @@ function TimelineView({
             </div>
           )}
           <div ref={origin} className="th-origin" />
-          <ThreadContext.Provider value={context}>{list}</ThreadContext.Provider>
+          <ThreadContext.Provider value={context}>
+            <MediaViewerProvider threadId={threadId} items={items}>
+              {list}
+            </MediaViewerProvider>
+          </ThreadContext.Provider>
         </div>
       </div>
       <button
         type="button"
-        className="th-jump"
+        className="th-jump ui-glass"
         data-hidden={away ? undefined : ''}
         tabIndex={away ? 0 : -1}
         aria-hidden={!away}

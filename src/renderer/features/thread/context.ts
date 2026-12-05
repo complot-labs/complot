@@ -6,7 +6,7 @@
  * so finished rows never re-render because a callback was re-created.
  */
 import { createContext, useContext, useMemo, useRef } from 'react';
-import type { NoticeAction, RequestAnswer } from '../../../shared/sessions';
+import type { NoticeAction, RequestAnswer, ToolCall } from '../../../shared/sessions';
 import type { FileRef } from './markdown/paths';
 import type { NoticeItem } from './model';
 
@@ -15,6 +15,12 @@ export interface NoticeChoice {
   readonly id: string;
   readonly label: string;
   readonly onSelect: () => void;
+}
+
+/** A step's row in the caller's words, in place of the tool's own name and target. */
+export interface ToolWords {
+  readonly name: string;
+  readonly target: string | null;
 }
 
 export interface ThreadActions {
@@ -44,6 +50,23 @@ export interface ThreadActions {
    * until it settles, then the URL itself.
    */
   readonly imageSrc?: (path: string) => string | undefined | Promise<string | undefined>;
+  /**
+   * Plain words for a call the caller knows (a tool of its own). `null` keeps the
+   * tool's own name and target; with words, the tool's name moves into the opened detail.
+   */
+  readonly toolWords?: (tool: ToolCall) => ToolWords | null;
+  /**
+   * The address of a picture, clip or sound of the thread: a thumbnail about
+   * `width` pixels wide, or the file itself when `width` is `null`. Preferred
+   * over `imageSrc` when present; `undefined` falls back to it.
+   */
+  readonly mediaSrc?: (path: string, width: number | null) => string | undefined;
+  /** Opens a file of the thread with the system's app (never a program). */
+  readonly onOpenMedia?: (path: string) => void;
+  /** Shows a file of the thread in its folder. */
+  readonly onRevealMedia?: (path: string) => void;
+  /** Saves a copy of a file of the thread where the person chooses; `name` is offered first. */
+  readonly onSaveMedia?: (path: string, name?: string) => void;
 }
 
 export interface ThreadContextValue {
@@ -76,6 +99,11 @@ const ACTION_NAMES: readonly ActionName[] = [
   'noticeChoices',
   'loadOutput',
   'imageSrc',
+  'toolWords',
+  'mediaSrc',
+  'onOpenMedia',
+  'onRevealMedia',
+  'onSaveMedia',
 ];
 
 /**

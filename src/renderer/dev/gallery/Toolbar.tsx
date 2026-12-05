@@ -77,7 +77,7 @@ export function Toolbar({
   const fontFamily = useSetting('appearance.fontFamily');
   const textSize = useSetting('appearance.textSize');
   const motion = useSetting('appearance.reducedMotion');
-  const menus = useSetting('appearance.translucentMenus');
+  const glass = useSetting('appearance.glass');
   const material = useSetting('appearance.material');
   const diff = useSetting('appearance.diffPalette');
 
@@ -169,10 +169,10 @@ export function Toolbar({
       <Menu align="end" trigger={<IconButton label="More appearance settings" icon="sliders" />}>
         <MenuCheckItem
           icon="blend"
-          checked={menus}
-          onCheckedChange={(next) => void setSetting('appearance.translucentMenus', next)}
+          checked={glass}
+          onCheckedChange={(next) => void setSetting('appearance.glass', next)}
         >
-          Translucent menus
+          Glass
         </MenuCheckItem>
         <MenuCheckItem
           icon="diff"

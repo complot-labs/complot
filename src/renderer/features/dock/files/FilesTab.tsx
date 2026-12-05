@@ -22,6 +22,7 @@ import { IconButton } from '../../../ui/IconButton';
 import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
 import { messageTarget, type PanelRequest, panel } from '../../code/workbench';
+import { showInViewer } from '../../thread';
 import { useIntent } from '../hooks';
 import type { DockTabProps } from '../kinds';
 import { Loading, PreparingWorkspace } from '../parts/Waiting';
@@ -288,6 +289,7 @@ function FilesTree({
   };
 
   const openFile = (path: string, keep: boolean): void => {
+    if (keep && showInViewer(threadId, path)) return;
     if (keep) {
       panel.open({ kind: 'file', path });
       return;

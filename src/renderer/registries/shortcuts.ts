@@ -3,6 +3,7 @@ import { codeShortcuts } from '../features/code/shortcuts';
 import { dockShortcuts } from '../features/dock/shortcuts';
 import { settingsShortcuts } from '../features/settings/shortcuts';
 import { shellShortcuts } from '../features/shell/shortcuts';
+import { shipShortcuts } from '../features/ship/shortcuts';
 import { voiceShortcuts } from '../features/voice/shortcuts';
 import type { ShortcutDefinition } from '../lib/shortcuts';
 
@@ -17,6 +18,7 @@ export const shortcuts = {
   ...agentsShortcuts,
   ...codeShortcuts,
   ...dockShortcuts,
+  ...shipShortcuts,
 } satisfies Record<string, ShortcutDefinition>;
 
 export type ShortcutId = keyof typeof shortcuts;

@@ -82,6 +82,12 @@ export interface Agent {
   readonly order: number;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /**
+   * The chief of staff: the one agent that leads the others (at most one).
+   * It gets the team in its instructions and the team tools; `agents.list`
+   * puts it first. Set with `agents.setPrimary` or `agents.createPrimary`.
+   */
+  readonly primary: boolean;
 }
 
 /** A new agent. `null` picks the safe default: the tool's careful controls, `guided`, every tool on. */
@@ -188,6 +194,8 @@ export interface AgentConversation {
   readonly main: boolean;
   /** The routine that runs in it, when it is a routine's own conversation. */
   readonly routineId: string | null;
+  /** The room it answers in, when it is the agent's conversation for a room. */
+  readonly roomId: string | null;
 }
 
 // ------------------------------------------------------------------- memory
@@ -280,6 +288,8 @@ export interface Routine {
   /** Failures in a row; three pause the routine. */
   readonly failures: number;
   readonly running: boolean;
+  /** The chief of staff's daily briefing: each run reads the team's digest first. */
+  readonly briefing: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -320,6 +330,8 @@ export interface RoutineRun {
   /** `missed`: how many times passed. */
   readonly missedCount: number;
   readonly error: string | null;
+  /** A briefing run that found nothing new and nothing waiting: no turn was spent. */
+  readonly nothingNew: boolean;
 }
 
 /**
@@ -447,6 +459,279 @@ export interface ToolAppsListing {
   readonly output: string | null;
   /** Why there is no listing: the tool has no such command, it is not installed, it failed. */
   readonly unavailable: string | null;
+}
+
+// ----------------------------------------------------------- chief of staff
+
+/** `agents.createPrimary`: the chief of staff from the app's template. */
+export interface CreatePrimary {
+  readonly providerId: ProviderId;
+  /** Model and effort in the tool's own words; access stays at the tool's careful option. */
+  readonly controls: Readonly<Record<string, string>>;
+  readonly name: string | null;
+  /**
+   * Turns the daily briefing on with it, when the person chose to (a routine
+   * spends their plan on a timer, so it is never on by default).
+   */
+  readonly briefing?: BriefingTime | null;
+}
+
+/** When the daily briefing runs: a time of day (`HH:MM`) in a time zone (`null`: the computer's). */
+export interface BriefingTime {
+  readonly time: string;
+  readonly timeZone: string | null;
+}
+
+/** A waiting item as a briefing names it: `tag` (`w1`, `w2`…) is how the chief cites it in its text. */
+export interface BriefingItem extends AttentionItem {
+  readonly tag: string;
+}
+
+/**
+ * One briefing of the chief of staff. `nothingNew`: nothing happened and
+ * nothing waited, so no turn was spent (one quiet marker in its
+ * conversation); `writing`: its turn runs; `done`; `failed`.
+ */
+export interface Briefing {
+  readonly id: string;
+  readonly agentId: string;
+  /** The routine run that made it; `null` for one asked for with `briefNow`. */
+  readonly routineId: string | null;
+  readonly runId: string | null;
+  readonly threadId: string | null;
+  readonly turnId: string | null;
+  /** The notice in the chief's conversation that marks it (subject `{ kind: 'briefing', id }`). */
+  readonly itemId: string | null;
+  /** The period its facts cover. */
+  readonly since: number;
+  readonly until: number;
+  readonly state: 'nothingNew' | 'writing' | 'done' | 'failed';
+  /** What needed the person when it was made, each with where to jump to. */
+  readonly needsYou: readonly BriefingItem[];
+  readonly error: string | null;
+  readonly createdAt: number;
+  readonly endedAt: number | null;
+}
+
+/**
+ * Where a delegation stands: `sent` (waiting in the specialist's queue),
+ * `working` (its turn runs), `replied`, `failed` (the turn failed or was
+ * stopped), `refused` (the specialist was paused or at its plan limit).
+ */
+export type DelegationState = 'sent' | 'working' | 'replied' | 'failed' | 'refused';
+
+/**
+ * A task the chief of staff handed to another agent with `assign`. Both
+ * conversations carry a notice for it with the subject
+ * `{ kind: 'delegation', id }` (render it as a centred event); the items
+ * below are those notices, so the interface can jump to either side.
+ */
+export interface Delegation {
+  readonly id: string;
+  /** The agent that assigned it (the chief, or the chief it was when it assigned). */
+  readonly fromAgentId: string;
+  readonly toAgentId: string;
+  readonly task: string;
+  readonly state: DelegationState;
+  /** The assigning conversation and the notice there. */
+  readonly fromThreadId: string | null;
+  readonly fromItemId: string | null;
+  /** The specialist's conversation that took the task, the notice there, and the turn that worked on it. */
+  readonly toThreadId: string | null;
+  readonly toItemId: string | null;
+  readonly toTurnId: string | null;
+  /** The specialist's answer (its last text), delivered to the assigner as its next message. */
+  readonly reply: string | null;
+  /** Why it failed or was refused. */
+  readonly error: string | null;
+  /** `refused` at a plan limit: when the limit resets, when known. */
+  readonly resetsAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly endedAt: number | null;
+}
+
+/** An agent as a proposal describes it; accepting creates it exactly so. */
+export interface ProposedAgent {
+  readonly name: string;
+  readonly role: string;
+  readonly instructions: string;
+}
+
+/** A routine as a proposal describes it, for the agent that suggested it. */
+export interface ProposedRoutine {
+  readonly name: string;
+  /** What the agent is told each time. */
+  readonly instruction: string;
+  readonly schedule: RoutineSchedule;
+  readonly timeZone: string;
+}
+
+/**
+ * Something an agent offers and the person decides: a routine (any agent,
+ * `suggest_routine`), one new agent or a team of up to five (the chief,
+ * `propose_agent` / `propose_team`). It shows in the proposing conversation
+ * as a notice with the subject `{ kind: 'proposal', id }` (render it as a
+ * card). Nothing is created until it is accepted; an open one expires
+ * quietly after seven days.
+ */
+export interface Proposal {
+  readonly id: string;
+  /** The agent that proposed it (and, for a routine, the agent it is for). */
+  readonly agentId: string;
+  readonly kind: 'routine' | 'agent' | 'team';
+  /** `kind: 'routine'`. */
+  readonly routine: ProposedRoutine | null;
+  /** `kind: 'agent'` (one) or `'team'` (two to five), in the proposed order. */
+  readonly agents: readonly ProposedAgent[];
+  readonly state: 'open' | 'accepted' | 'dismissed' | 'expired';
+  readonly threadId: string | null;
+  /** The notice in that conversation. */
+  readonly itemId: string | null;
+  /** What accepting created: the routine's id, or the new agents' ids. */
+  readonly created: readonly string[];
+  readonly createdAt: number;
+  readonly answeredAt: number | null;
+  readonly expiresAt: number;
+}
+
+/**
+ * Kinds of things that wait for the person: an agent's `question`; an
+ * `approval` (any request waiting in a conversation); a `takeOver` (a page an
+ * agent asked the person to take); an open `proposal`; a routine paused after
+ * three failures (`routinePaused`); a coding tool that is signed out while
+ * agents need it (`signedOut`).
+ */
+export const ATTENTION_KINDS = [
+  'question',
+  'approval',
+  'takeOver',
+  'proposal',
+  'routinePaused',
+  'signedOut',
+] as const;
+export type AttentionKind = (typeof ATTENTION_KINDS)[number];
+
+/** One thing that waits for the person, with where to jump to act on it. */
+export interface AttentionItem {
+  /** Stable while it waits: `<kind>:<subjectId>`. */
+  readonly key: string;
+  readonly kind: AttentionKind;
+  readonly agentId: string;
+  /** The conversation it lives in, when it has one. */
+  readonly threadId: string | null;
+  /** The item there to scroll to (the request, the question's or the proposal's notice). */
+  readonly itemId: string | null;
+  /** The thing's own id: question, request, tab, proposal, routine, or the tool's provider id. */
+  readonly subjectId: string;
+  readonly since: number;
+  /** One line, in the person's language (the agent's question as it asked it). */
+  readonly text: string;
+}
+
+/** Everything that waits for the person, oldest first, and how many of each kind. */
+export interface AttentionList {
+  readonly items: readonly AttentionItem[];
+  readonly counts: Readonly<Record<AttentionKind, number>>;
+}
+
+/**
+ * Why the engine checked in with the person in the chief's conversation:
+ * something waited for them past the setting's minutes (`waiting`), a
+ * specialist's turn failed (`failed`) or hit its plan limit (`limited`), a
+ * tool agents need is signed out (`signedOut`), a routine's time came while
+ * its previous run still ran (`skipped`).
+ */
+export type CheckInCause = 'waiting' | 'failed' | 'limited' | 'signedOut' | 'skipped';
+
+/** One fact of a check-in, with where to jump to. */
+export interface CheckInFact {
+  readonly cause: CheckInCause;
+  readonly agentId: string;
+  readonly threadId: string | null;
+  readonly itemId: string | null;
+  /** The thing's own id: the attention item's subject, the turn, the run, the provider. */
+  readonly subjectId: string;
+  readonly since: number;
+  /** One line, in the person's language. */
+  readonly text: string;
+}
+
+/**
+ * A notice the engine wrote in the chief's conversation without spending a
+ * turn (subject `{ kind: 'checkIn', id }`). Facts found together share one.
+ */
+export interface CheckIn {
+  readonly id: string;
+  /** The chief it was written to. */
+  readonly agentId: string;
+  readonly threadId: string;
+  readonly itemId: string;
+  readonly facts: readonly CheckInFact[];
+  readonly createdAt: number;
+}
+
+// -------------------------------------------------------------------- rooms
+
+/** A room has this many members, at least and at most. */
+export const ROOM_MEMBERS = { min: 2, max: 6 } as const;
+
+/** Several agents the person talks to at once. */
+export interface Room {
+  readonly id: string;
+  readonly name: string;
+  /** Agent ids, in the order the person gave them. */
+  readonly memberIds: readonly string[];
+  /**
+   * Who answers a message that mentions no one: the chief of staff when it
+   * is a member, otherwise the member the person picked (the first by default).
+   */
+  readonly hostId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface RoomDraft {
+  readonly name: string;
+  readonly memberIds: readonly string[];
+  readonly hostId: string | null;
+}
+
+export interface RoomPatch {
+  readonly name: string | null;
+  readonly memberIds: readonly string[] | null;
+  readonly hostId: string | null;
+}
+
+/**
+ * Why the engine wrote a notice in a room, about one member: `paused`
+ * (skipped), `limited` (at its plan limit), `request` (it waits for the
+ * person in its own conversation: the notice points there), `failed` (its
+ * turn failed).
+ */
+export type RoomNoticeCode = 'paused' | 'limited' | 'request' | 'failed';
+
+/** One message in a room: the person's, an agent's answer, or the engine's notice about a member. */
+export interface RoomMessage {
+  readonly id: string;
+  readonly roomId: string;
+  /** Order in the room, from 1. */
+  readonly seq: number;
+  readonly kind: 'message' | 'notice';
+  /** The agent who wrote it or whom the notice is about; `null`: the person. */
+  readonly agentId: string | null;
+  /** Its name when it was written. */
+  readonly name: string | null;
+  readonly text: string;
+  /** The agents it addressed (by mention, reply or host; an agent mentions with the `mention` tool); a paused or limited one is skipped with a notice. */
+  readonly mentions: readonly string[];
+  readonly replyTo: string | null;
+  /** The member's own conversation for this room, and the item there (a request) or its turn. */
+  readonly threadId: string | null;
+  readonly itemId: string | null;
+  readonly turnId: string | null;
+  readonly code: RoomNoticeCode | null;
+  readonly at: number;
 }
 
 // ----------------------------------------------------------------- contract
@@ -619,6 +904,81 @@ export interface AgentsDomain {
     };
     /** What a coding tool already has configured on its own (read-only). */
     toolApps: { params: { readonly providerId: ProviderId }; result: ToolAppsListing };
+
+    // ------------------------------------------------------ chief of staff
+    /**
+     * Makes an agent the chief of staff (`null`: no agent leads). The role,
+     * the team tools and the daily briefing move to it; delegations the
+     * previous chief opened stay its own and still deliver. Returns the new
+     * chief, or `null`.
+     */
+    setPrimary: { params: { readonly id: string | null }; result: Agent | null };
+    /**
+     * Creates the chief of staff from the app's template (name, role and
+     * instructions in the person's language, the team tools on, careful
+     * access) and makes it the one that leads. `name: null` keeps the
+     * template's name.
+     */
+    createPrimary: { params: CreatePrimary; result: Agent };
+    /** Open delegations first, then the most recent (at most 100); with an agent, those it gave or took. */
+    delegations: { params: { readonly agentId: string | null }; result: readonly Delegation[] };
+    /** Open proposals first, then the most recent (at most 100); with an agent, those it made. */
+    proposals: { params: { readonly agentId: string | null }; result: readonly Proposal[] };
+    /**
+     * Creates what an open proposal describes, exactly. `picks`: for a team,
+     * the indexes of the members to create (the person may untick some);
+     * `null` creates every one.
+     */
+    acceptProposal: {
+      params: { readonly id: string; readonly picks: readonly number[] | null };
+      result: Proposal;
+    };
+    dismissProposal: { params: { readonly id: string }; result: Proposal };
+    /**
+     * Turns the chief's daily briefing on at a time of day, or moves it
+     * (one per chief). The person's explicit act: never called for them.
+     */
+    briefingPreset: { params: BriefingTime; result: Routine };
+    /**
+     * Briefs now: the digest first; with nothing new and nothing waiting no
+     * turn is spent. Returns at once (a briefing already being written is
+     * returned instead of a second one).
+     */
+    briefNow: { params: undefined; result: Briefing };
+    /** The latest briefings, newest first. */
+    briefings: { params: { readonly limit: number | null }; result: readonly Briefing[] };
+    /** Everything that waits for the person across every agent (also `attentionChanged`). */
+    attention: { params: undefined; result: AttentionList };
+    /** The latest check-ins, newest first. */
+    checkIns: { params: { readonly limit: number | null }; result: readonly CheckIn[] };
+    rooms: { params: undefined; result: readonly Room[] };
+    createRoom: { params: RoomDraft; result: Room };
+    updateRoom: { params: { readonly id: string; readonly patch: RoomPatch }; result: Room };
+    /** Deletes the room and its messages; each member's conversation for it stays. */
+    removeRoom: { params: { readonly id: string }; result: void };
+    /** The latest messages, oldest first; `before`: a `seq`, for older pages. */
+    roomMessages: {
+      params: {
+        readonly roomId: string;
+        readonly limit: number | null;
+        readonly before?: number | null;
+      };
+      result: { readonly messages: readonly RoomMessage[]; readonly hasMore: boolean };
+    };
+    /**
+     * Posts the person's message. `mentions`: agent ids, or `everyone`; with
+     * none, a reply (`replyTo`) wakes the agent it answers, otherwise the host
+     * answers. Each woken member spends its own plan: `woken` says how many.
+     */
+    postToRoom: {
+      params: {
+        readonly roomId: string;
+        readonly text: string;
+        readonly mentions: readonly string[];
+        readonly replyTo?: string | null;
+      };
+      result: { readonly message: RoomMessage; readonly woken: number };
+    };
   };
   events: {
     changed: Agent;
@@ -636,6 +996,15 @@ export interface AgentsDomain {
     runChanged: RoutineRun;
     schedulerChanged: SchedulerStatus;
     appsChanged: readonly ConnectedApp[];
+    delegationChanged: Delegation;
+    proposalChanged: Proposal;
+    briefingChanged: Briefing;
+    /** The attention list changed (never on a timer: from the engine's own events). */
+    attentionChanged: AttentionList;
+    checkInAdded: CheckIn;
+    roomChanged: Room;
+    roomRemoved: { readonly id: string };
+    roomMessage: RoomMessage;
   };
 }
 
@@ -652,4 +1021,10 @@ export const agentsSettings = {
   replyMinutes: integer(10, { min: 1, max: 240 }),
   /** Characters of remembered facts placed in a session's instructions. */
   memoryBudget: integer(4000, { min: 0, max: 20_000 }),
+  /** Tasks the chief of staff may have open with one agent at a time. */
+  delegationsPerAgent: integer(3, { min: 1, max: 10 }),
+  /** The engine checks in with the person in the chief's conversation (no turn is spent). */
+  checkIns: flag(true),
+  /** How long something waits for the person before a check-in, in minutes. */
+  checkInMinutes: integer(20, { min: 5, max: 1440 }),
 };

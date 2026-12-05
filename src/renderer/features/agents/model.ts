@@ -1,21 +1,23 @@
 /**
- * What the Agents section decides without drawing anything: which face an
- * agent wears, how the roster is grouped, where a run of bubbles starts and
+ * What the Agents section decides without drawing anything: which state an
+ * agent's character shows, how the roster is grouped, where a run of bubbles starts and
  * ends, how a thread's item changes are applied, and what an empty
  * conversation can start from.
  */
 import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
 import type { Item, ItemOp } from '../../../shared/sessions';
-import type { FaceState } from '../motif/face/poses';
+import type { FaceState } from '../motif/face/looks';
 import type { TimelineRow } from '../thread';
 
 // -------------------------------------------------------------------- state
 
-/** The face is the status light: one pose per state of the agent. */
+/** The character is the status light: one state of its own per state of the agent. */
 export function faceStateOf(status: AgentStatus | undefined): FaceState {
   switch (status?.state) {
     case 'working':
-      return 'working';
+      // What it is doing shows too: thinking, in its browser, or anything else.
+      if (status.activityKind === 'thinking') return 'thinking';
+      return status.activityKind === 'browser' ? 'browsing' : 'working';
     case 'waiting':
       return 'waiting';
     case 'doneUnread':
@@ -23,8 +25,9 @@ export function faceStateOf(status: AgentStatus | undefined): FaceState {
     case 'failed':
       return 'failed';
     case 'paused':
-    case 'limited':
       return 'asleep';
+    case 'limited':
+      return 'limited';
     default:
       return 'idle';
   }

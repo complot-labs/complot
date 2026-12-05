@@ -29,6 +29,16 @@ import type {
   ToolServerRef,
   TurnInput,
 } from '../driver';
+import { probeFile } from '../media/probe';
+import {
+  absoluteIn,
+  MEDIA_PER_TURN,
+  madeByCalls,
+  mergeMedia,
+  pathKey,
+  resolveToolMedia,
+} from '../media/resolve';
+import type { MediaStore } from '../media/store';
 import type { SessionStrings } from '../strings';
 import { ItemLog, realTimers, type Timers } from './items';
 import type { LimitsBook } from './limits';
@@ -59,6 +69,8 @@ export interface EngineOptions {
   readonly log: Logger;
   /** Where long tool outputs are kept, one folder per thread. */
   readonly outputsDir: string;
+  /** Where pictures that arrive as bytes are kept; without it they are not shown. */
+  readonly media?: MediaStore;
   readonly strings: () => SessionStrings;
   /** Publishes an event to the renderer (RPC). In-process listeners are the engine's own. */
   readonly publish: (event: SessionsEvent) => void;
@@ -411,6 +423,11 @@ export class SessionEngine {
     this.#extras.delete(params.id);
     this.#store.deleteThread(params.id);
     ItemLog.removeOutputs(join(this.#o.outputsDir, params.id));
+    try {
+      this.#o.media?.removeThread(params.id);
+    } catch (error) {
+      this.#o.log.warn('the pictures of a removed thread were not removed', { error });
+    }
     this.#emit({ type: 'threadRemoved', threadId: params.id });
   }
 
@@ -440,10 +457,22 @@ export class SessionEngine {
     };
     const sourceOutputs = join(this.#o.outputsDir, source.id);
     const targetOutputs = join(this.#o.outputsDir, record.id);
+    const media = this.#o.media;
+    let moveMedia = (item: Item): Item => item;
+    if (media !== undefined) {
+      try {
+        media.copyThread(source.id, record.id);
+        const from = media.dirOf(source.id);
+        const to = media.dirOf(record.id);
+        moveMedia = (item) => movedMedia(item, from, to);
+      } catch (error) {
+        this.#o.log.warn('the pictures of a thread were not copied to its fork', { error });
+      }
+    }
     this.#store.transaction(() => {
       this.#store.insertThread(record);
       for (const item of this.#store.allItems(source.id)) {
-        const copy = forkedItem(item);
+        const copy = moveMedia(forkedItem(item));
         this.#store.insertItem(record.id, copy);
         const output = join(sourceOutputs, `${item.id}.txt`);
         if (existsSync(output)) {
@@ -1098,12 +1127,19 @@ export class SessionEngine {
           ...(refusedByPerson ? { deniedBy: 'person' as const } : {}),
         };
         const itemId = turn.tools.get(event.id);
+        const before = itemId === undefined ? undefined : runtime.log.get(itemId);
+        const media = this.#toolMedia(
+          runtime.threadId,
+          tool,
+          event.media ?? [],
+          before?.kind === 'tool' ? (before.tool.media ?? []) : [],
+        );
+        const shown: ToolCall = media.length > 0 ? { ...tool, media } : tool;
         if (itemId === undefined) {
-          const item = runtime.log.add({ kind: 'tool', turnId: turn.id, tool });
+          const item = runtime.log.add({ kind: 'tool', turnId: turn.id, tool: shown });
           turn.tools.set(event.id, item.id);
-        } else {
-          const item = runtime.log.get(itemId);
-          if (item?.kind === 'tool') runtime.log.replace({ ...item, tool });
+        } else if (before?.kind === 'tool') {
+          runtime.log.replace({ ...before, tool: shown });
         }
         return;
       }
@@ -1285,6 +1321,62 @@ export class SessionEngine {
       turnId: turn.id,
       notice: { level, code, text, resetsAt: null, action: null },
     });
+  }
+
+  /**
+   * Adds files a turn made to its end: pictures under the answer, the rest as
+   * cards. Code finds them in the turn's changes (a script that drew a chart
+   * writes no edit). Text files, missing files and files already listed are
+   * left out.
+   */
+  addTurnMedia(threadId: string, turnId: string, paths: readonly string[]): void {
+    const record = this.#store.getThread(threadId);
+    if (record === undefined || paths.length === 0) return;
+    const runtime = this.#runtimes.get(threadId);
+    runtime?.log.write();
+    const end = this.#store
+      .itemsOfTurn(threadId, turnId)
+      .find((item): item is Extract<Item, { kind: 'turnEnd' }> => item.kind === 'turnEnd');
+    if (end === undefined) return;
+    const found = [];
+    for (const raw of paths) {
+      const path = absoluteIn(raw, record.cwd);
+      if (path === null) continue;
+      const ref = probeFile(path, 'made');
+      if (ref !== null) found.push(ref);
+    }
+    const before = end.summary.media ?? [];
+    const media = mergeMedia(before, found, MEDIA_PER_TURN);
+    const same =
+      media.length === before.length &&
+      media.every((ref, index) => pathKey(ref.path) === pathKey(before[index]?.path ?? ''));
+    if (same) return;
+    const item: Item = { ...end, summary: { ...end.summary, media } };
+    if (runtime !== undefined) {
+      runtime.log.replace(item);
+      runtime.log.write();
+    } else {
+      this.#store.saveItem(threadId, item);
+      this.#emit({ type: 'itemsChanged', threadId, ops: [{ op: 'replace', item }] });
+    }
+  }
+
+  /** The media of one tool call; a failure here never stops the turn. */
+  #toolMedia(
+    threadId: string,
+    tool: ToolCall,
+    given: NonNullable<Extract<DriverEvent, { type: 'tool' }>['media']>,
+    known: NonNullable<ToolCall['media']>,
+  ): NonNullable<ToolCall['media']> {
+    const store = this.#o.media;
+    if (store === undefined) return known;
+    try {
+      const cwd = this.#store.getThread(threadId)?.cwd ?? '';
+      return resolveToolMedia({ threadId, cwd, tool, given, known, store });
+    } catch (error) {
+      this.#o.log.warn('the media of a tool call were not read', { error });
+      return known;
+    }
   }
 
   #endTurn(
@@ -1679,6 +1771,11 @@ export function summarize(
     added += detail.added;
     removed += detail.removed;
   }
+  const media = madeByCalls(
+    items.flatMap((item) =>
+      item.kind === 'tool' && item.tool.status === 'done' ? [item.tool] : [],
+    ),
+  );
   return {
     status,
     durationMs: Math.max(0, endedAt - startedAt),
@@ -1687,7 +1784,24 @@ export function summarize(
     added,
     removed,
     error,
+    ...(media.length > 0 ? { media } : {}),
   };
+}
+
+/** A forked item points at its own thread's copies of the kept pictures. */
+function movedMedia(item: Item, from: string, to: string): Item {
+  const prefix = pathKey(from);
+  const move = <T extends { readonly path: string; readonly stored?: boolean }>(ref: T): T =>
+    ref.stored === true && pathKey(ref.path).startsWith(`${prefix}\\`)
+      ? { ...ref, path: to + ref.path.slice(from.length) }
+      : ref;
+  if (item.kind === 'tool' && item.tool.media !== undefined) {
+    return { ...item, tool: { ...item.tool, media: item.tool.media.map(move) } };
+  }
+  if (item.kind === 'turnEnd' && item.summary.media !== undefined) {
+    return { ...item, summary: { ...item.summary, media: item.summary.media.map(move) } };
+  }
+  return item;
 }
 
 /**

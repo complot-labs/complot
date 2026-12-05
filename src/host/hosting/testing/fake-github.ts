@@ -523,6 +523,27 @@ export class FakeGitHub {
           message: 'Pull Request successfully merged',
         });
       }
+      if (tail === '/update-branch' && method === 'PUT') {
+        const input = body as { expected_head_sha?: string };
+        if (pull.state !== 'open') {
+          return this.#send(response, request, 422, { message: 'Pull request is closed' });
+        }
+        if (input.expected_head_sha !== undefined && input.expected_head_sha !== pull.head.sha) {
+          return this.#send(response, request, 422, {
+            message: 'expected head sha did not match current head ref',
+          });
+        }
+        if (pull.mergeable === false) {
+          return this.#send(response, request, 422, {
+            message: 'merge conflict between base and head',
+          });
+        }
+        Object.assign(pull, { mergeable_state: 'clean', updated_at: now() });
+        return this.#send(response, request, 202, {
+          message: 'Updating pull request branch.',
+          url: pull.html_url,
+        });
+      }
       if (tail === '/reviews' && method === 'GET') {
         return this.#send(response, request, 200, this.#reviews.get(`${repoKey}#${number}`) ?? []);
       }

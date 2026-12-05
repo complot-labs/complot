@@ -10,6 +10,7 @@ import type { SessionsEvent, SessionsService } from './engine/service';
 import { SessionStore } from './engine/store';
 import * as v from './engine/validate';
 import { Writer } from './engine/writer';
+import { MediaStore, mediaRoot } from './media/store';
 import { sessionsMigrations } from './migrations';
 import { sessionStrings } from './strings';
 
@@ -93,6 +94,7 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
     busy: ctx.busy,
     log: ctx.log,
     outputsDir: join(root, 'outputs'),
+    media: new MediaStore({ root: mediaRoot(ctx.dataDir), log: ctx.log.child('media') }),
     strings,
     publish: (event) => publish(ctx, event),
   });
@@ -158,6 +160,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     isReady: (providerId) => engine.isReady(providerId),
     note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
     restartSession: (threadId) => engine.restartSession(threadId),
+    addTurnMedia: (threadId, turnId, paths) => engine.addTurnMedia(threadId, turnId, paths),
   };
 }
 

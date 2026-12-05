@@ -48,7 +48,12 @@ export function ConfirmDialog({
       <Base.Portal>
         <Base.Backdrop className="ui-backdrop" />
         <Base.Viewport className="ui-dialog-viewport">
-          <Base.Popup className="ui-dialog" data-size="sm" initialFocus={danger ? cancel : confirm}>
+          <Base.Popup
+            className="ui-dialog ui-glass"
+            data-weight="thick"
+            data-size="sm"
+            initialFocus={danger ? cancel : confirm}
+          >
             <div className="ui-dialog-head">
               <Base.Title className="ui-dialog-title">{title}</Base.Title>
               {body !== undefined && (

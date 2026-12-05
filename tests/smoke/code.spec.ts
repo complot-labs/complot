@@ -167,15 +167,20 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     await expect(changed).toBeVisible({ timeout: 15_000 });
     await expect(threadRow(page, /approve the status check/).locator('.code-add')).toHaveText('+1');
     await changed.click();
-    const changes = page.getByRole('dialog', { name: 'Changes in this turn' });
-    await expect(changes).toContainText('notes.md');
+    // The side panel has a Changes tab: the turn's changes open there, not in the section's own dialog.
+    const changes = page.locator('[data-ship="changes"][data-scope="turn"]');
+    await expect(changes).toContainText('notes.md', { timeout: 20_000 });
     // Undoing the turn puts the folder back as it was before it.
-    await changes.getByRole('button', { name: 'Undo changes' }).click();
+    await changes.getByRole('button', { name: 'Undo this turn' }).click();
     const undo = page.getByRole('alertdialog');
-    await expect(undo).toContainText('Undo the file changes of this turn?');
-    await undo.getByRole('button', { name: 'Undo changes' }).click();
-    await expect(page.getByText('1 file put back')).toBeVisible({ timeout: 15_000 });
+    await expect(undo).toContainText('Undo the changes of this turn?');
+    await expect(undo).toContainText('1 file the turn created goes to the recycle bin.');
+    await undo.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.getByText('1 file removed')).toBeVisible({ timeout: 15_000 });
     expect(existsSync(join(tree, 'notes.md'))).toBe(false);
+    // The panel goes back to closed, as the rest of this thread's story has it.
+    await page.locator('.code-head').getByRole('button', { name: 'Toggle side panel' }).click();
+    await expect(changes).toHaveCount(0);
     await expect(threadRow(page, /approve the status check/).locator('.code-add')).toHaveCount(0);
 
     // A long answer is seen while it streams, and stops when the person says so.

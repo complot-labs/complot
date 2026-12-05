@@ -87,16 +87,23 @@ export class MessageStore {
     return row.n;
   }
 
-  /** Checks both limits for a new message from a conversation. */
+  /**
+   * Checks both limits for a new message from a conversation. `other` is the
+   * rest of the traffic between agents the limits share (tasks handed on,
+   * mentions in a room): the deepest chain it holds the conversation in, and
+   * how many it sent this hour.
+   */
   check(
     agentId: string,
     senderThreadId: string | null,
     now: number,
     limits: { readonly depth: number; readonly perHour: number },
+    other: { readonly depth: number; readonly sent: number } = { depth: 0, sent: 0 },
   ): { readonly depth: number; readonly refusal: Refusal | null } {
-    const depth = (senderThreadId === null ? 0 : this.depthOf(senderThreadId)) + 1;
+    const own = senderThreadId === null ? 0 : this.depthOf(senderThreadId);
+    const depth = Math.max(own, other.depth) + 1;
     if (depth > limits.depth) return { depth, refusal: { code: 'depth', limit: limits.depth } };
-    if (this.sentInHour(agentId, now) >= limits.perHour) {
+    if (this.sentInHour(agentId, now) + other.sent >= limits.perHour) {
       return { depth, refusal: { code: 'rate', limit: limits.perHour } };
     }
     return { depth, refusal: null };

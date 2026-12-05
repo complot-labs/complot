@@ -1,0 +1,589 @@
+import type { Logger } from '../../node/log';
+import type { CleanupResult, RepoInfo } from '../../shared/git';
+import type { PullRequestLink, RepoRef, WatchNotice } from '../../shared/hosting';
+import type { Language } from '../../shared/i18n';
+import type { Item, Notice, Thread } from '../../shared/sessions';
+import type { ShipDomain, ThreadWatch, WatchAction, WatchMode } from '../../shared/ship';
+import { WATCH_MODES } from '../../shared/ship';
+import type { Database } from '../kernel/database';
+import type { Migration } from '../kernel/migrations';
+import type { SessionsEvent } from '../sessions/engine/service';
+import { pullRequestNumbers } from './links';
+import { shipStrings } from './strings';
+
+type Events = ShipDomain['events'];
+
+/**
+ * Brings what happens to a thread's pull request back into the thread.
+ *
+ * The hosting domain polls the linked pull requests and says what changed;
+ * this decides what the thread does about it:
+ *   - `off`: nothing is written in the thread;
+ *   - `notify`: an unread notice;
+ *   - `wake`: failing checks and requested changes are sent to the coding
+ *     tool as a message, with the details it needs to act.
+ *
+ * Waking spends the person's subscription without them, so it is bounded:
+ * never more than `maxWakes` automatic messages in a row without a message
+ * from the person (after that the thread is only notified), never while the
+ * person is writing in that thread (the message waits until they stop), never
+ * in an archived thread, and never by default.
+ *
+ * It also links a pull request to a thread when the thread's own command
+ * output shows its address, and tidies up after a merge (the worktree per the
+ * git policy, the thread per `ship.archiveOnMerge`).
+ */
+
+export const shipMigrations: readonly Migration[] = [
+  {
+    name: 'create-ship-threads',
+    up: `
+      CREATE TABLE ship_threads (
+        thread_id TEXT PRIMARY KEY,
+        mode TEXT,
+        wakes INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
+];
+
+export interface WatchSessions {
+  thread(params: { id: string }): Thread | null;
+  send(params: {
+    threadId: string;
+    text: string;
+    attachments: readonly [];
+    whenBusy: 'queue';
+  }): Promise<unknown>;
+  note(threadId: string, notice: Notice): string;
+  updateThread(params: {
+    id: string;
+    title: null;
+    controls: null;
+    cwd: null;
+    archived: boolean | null;
+    unread: boolean | null;
+  }): Promise<unknown>;
+}
+
+export interface WatchHosting {
+  link(threadId: string, repo: RepoRef, number: number): PullRequestLink;
+  unlink(threadId: string): void;
+  links(threadId: string | null): readonly PullRequestLink[];
+}
+
+export interface WatchGit {
+  inspect(folder: string): Promise<RepoInfo>;
+  cleanupWorktree(path: string, mergedHead: string | null): Promise<CleanupResult>;
+}
+
+export interface ShipWatchOptions {
+  readonly db: Database;
+  readonly log: Logger;
+  readonly emit: <E extends keyof Events & string>(event: E, payload: Events[E]) => void;
+  readonly settings: {
+    watch(): WatchMode;
+    maxWakes(): number;
+    archiveOnMerge(): boolean;
+    language(): Language;
+  };
+  readonly sessions: WatchSessions;
+  readonly hosting: WatchHosting;
+  /** Null when git is not available: nothing is linked from output or cleaned up then. */
+  readonly git: () => WatchGit | null;
+  /** How long after the last key press the person still counts as writing. */
+  readonly typingQuietMs?: number;
+  readonly now?: () => number;
+}
+
+interface Row {
+  thread_id: string;
+  mode: string | null;
+  wakes: number;
+}
+
+interface PendingWake {
+  readonly notice: WatchNotice;
+  readonly text: string;
+}
+
+const TYPING_QUIET_MS = 8000;
+/** Tool items already read for a pull request address. */
+const SCANNED_KEPT = 500;
+const REPO_TTL_MS = 60_000;
+
+export class ShipWatch {
+  readonly #o: ShipWatchOptions;
+  readonly #quietMs: number;
+  readonly #typing = new Map<string, number>();
+  readonly #pending = new Map<string, PendingWake[]>();
+  readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The automatic messages still on their way into each thread: they are not the person's. */
+  readonly #ownMessages = new Map<string, string[]>();
+  readonly #scanned = new Set<string>();
+  readonly #repos = new Map<string, { at: number; repo: Promise<RepoRef | null> }>();
+  #stopped = false;
+
+  constructor(options: ShipWatchOptions) {
+    this.#o = options;
+    this.#quietMs = options.typingQuietMs ?? TYPING_QUIET_MS;
+  }
+
+  #now(): number {
+    return this.#o.now?.() ?? Date.now();
+  }
+
+  stop(): void {
+    this.#stopped = true;
+    for (const timer of this.#timers.values()) clearTimeout(timer);
+    this.#timers.clear();
+    this.#pending.clear();
+  }
+
+  // ------------------------------------------------------------ per thread
+
+  #row(threadId: string): Row | null {
+    return (
+      (this.#o.db
+        .prepare('SELECT thread_id, mode, wakes FROM ship_threads WHERE thread_id = ?')
+        .get(threadId) as unknown as Row | undefined) ?? null
+    );
+  }
+
+  #save(threadId: string, mode: WatchMode | null, wakes: number): void {
+    this.#o.db
+      .prepare(
+        `INSERT INTO ship_threads (thread_id, mode, wakes, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(thread_id) DO UPDATE SET mode = excluded.mode, wakes = excluded.wakes, updated_at = excluded.updated_at`,
+      )
+      .run(threadId, mode, wakes, this.#now());
+  }
+
+  state(threadId: string): ThreadWatch {
+    const row = this.#row(threadId);
+    const mode = isMode(row?.mode) ? row.mode : null;
+    return {
+      threadId,
+      mode,
+      effective: mode ?? this.#o.settings.watch(),
+      wakes: row?.wakes ?? 0,
+      limit: this.#o.settings.maxWakes(),
+    };
+  }
+
+  setMode(threadId: string, mode: WatchMode | null): ThreadWatch {
+    this.#save(threadId, mode, this.#row(threadId)?.wakes ?? 0);
+    const state = this.state(threadId);
+    this.#o.emit('watchChanged', state);
+    // Turning waking off drops what was waiting to be sent.
+    if (state.effective !== 'wake') this.#dropPending(threadId);
+    return state;
+  }
+
+  #setWakes(threadId: string, wakes: number): void {
+    const row = this.#row(threadId);
+    if ((row?.wakes ?? 0) === wakes) return;
+    this.#save(threadId, isMode(row?.mode) ? row.mode : null, wakes);
+    this.#o.emit('watchChanged', this.state(threadId));
+  }
+
+  /** The person is writing in the thread: an automatic message waits. */
+  typing(threadId: string): void {
+    this.#typing.set(threadId, this.#now());
+    if (this.#typing.size > 200) {
+      const oldest = this.#typing.keys().next().value;
+      if (oldest !== undefined) this.#typing.delete(oldest);
+    }
+  }
+
+  #dropPending(threadId: string): void {
+    this.#pending.delete(threadId);
+    const timer = this.#timers.get(threadId);
+    if (timer !== undefined) clearTimeout(timer);
+    this.#timers.delete(threadId);
+  }
+
+  forget(threadId: string): void {
+    this.#dropPending(threadId);
+    this.#typing.delete(threadId);
+    this.#ownMessages.delete(threadId);
+    this.#o.db.prepare('DELETE FROM ship_threads WHERE thread_id = ?').run(threadId);
+  }
+
+  // --------------------------------------------------- from the hosting watch
+
+  /** One change of a linked pull request, as the hosting domain reports it. */
+  onNotice(notice: WatchNotice): void {
+    if (this.#stopped) return;
+    const thread = this.#o.sessions.thread({ id: notice.threadId });
+    if (thread === null) return;
+    const s = shipStrings[this.#o.settings.language()];
+    const { number, pullRequest, event } = notice;
+    const watch = this.state(notice.threadId);
+    const mode: WatchMode =
+      watch.effective === 'wake' && thread.archivedAt !== null ? 'notify' : watch.effective;
+
+    switch (event.kind) {
+      case 'checksFailed': {
+        const names = event.failed.map((check) => check.name).join(', ');
+        if (mode === 'off') return;
+        if (mode === 'wake' && watch.wakes < watch.limit) {
+          const lines = [s.wakeChecks(number, pullRequest.url)];
+          for (const check of event.failed.slice(0, 10)) {
+            lines.push('', s.wakeCheck(check.name));
+            if (check.url !== null) lines.push(check.url);
+            if (check.excerpt !== null && check.excerpt.trim() !== '') {
+              lines.push('```', clip(check.excerpt.trim(), 3000), '```');
+            }
+          }
+          this.#wake(notice, lines.join('\n'));
+          return;
+        }
+        const held = mode === 'wake';
+        this.#notify(
+          notice,
+          'checksFailed',
+          'warn',
+          held ? s.checksFailedHeld(number, names, watch.limit) : s.checksFailed(number, names),
+          held,
+        );
+        return;
+      }
+      case 'changesRequested': {
+        const reviewer = event.reviewer ?? s.someone;
+        if (mode === 'off') return;
+        if (mode === 'wake' && watch.wakes < watch.limit) {
+          const lines = [s.wakeReview(number, pullRequest.url, reviewer)];
+          if (event.body.trim() !== '') {
+            lines.push('', s.wakeReviewBody, clip(event.body.trim(), 4000));
+          }
+          this.#wake(notice, lines.join('\n'));
+          return;
+        }
+        const held = mode === 'wake';
+        this.#notify(
+          notice,
+          'changesRequested',
+          'warn',
+          held
+            ? s.changesRequestedHeld(number, reviewer, watch.limit)
+            : s.changesRequested(number, reviewer),
+          held,
+        );
+        return;
+      }
+      case 'conflicts':
+        if (mode === 'off') return;
+        this.#notify(notice, 'conflicts', 'warn', s.conflicts(number, pullRequest.baseBranch));
+        return;
+      case 'newComments':
+        if (mode === 'off') return;
+        this.#notify(notice, 'newComments', 'info', s.newComments(number, event.comments.length));
+        return;
+      case 'merged':
+        void this.#afterMerge(notice, thread, mode);
+        return;
+      case 'closed':
+        if (mode === 'off') return;
+        this.#note(notice.threadId, 'info', 'pullRequest.closed', s.closed(number), notice);
+        return;
+      default:
+        // Passing checks and approvals show in the pull request view; the thread stays quiet.
+        return;
+    }
+  }
+
+  #note(
+    threadId: string,
+    level: Notice['level'],
+    code: string,
+    text: string,
+    notice: WatchNotice,
+  ): void {
+    try {
+      this.#o.sessions.note(threadId, {
+        level,
+        code,
+        text,
+        resetsAt: null,
+        action: null,
+        subject: {
+          kind: 'pullRequest',
+          id: `${notice.repo.owner}/${notice.repo.name}#${notice.number}`,
+        },
+      });
+    } catch (error) {
+      this.#o.log.warn('a pull request notice was not written', { error: message(error) });
+    }
+  }
+
+  #notify(
+    notice: WatchNotice,
+    kind: WatchAction['kind'],
+    level: Notice['level'],
+    text: string,
+    held = false,
+  ): void {
+    this.#note(notice.threadId, level, `pullRequest.${kind}`, text, notice);
+    void this.#o.sessions
+      .updateThread({
+        id: notice.threadId,
+        title: null,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread: true,
+      })
+      .catch((error: unknown) => {
+        if (!this.#stopped) this.#o.log.debug('unread not set', { error: message(error) });
+      });
+    this.#o.emit('acted', {
+      threadId: notice.threadId,
+      repo: notice.repo,
+      number: notice.number,
+      kind,
+      did: 'notified',
+      held: held ? 'limit' : null,
+      at: this.#now(),
+    });
+  }
+
+  /** Sends the details to the coding tool, once the person has stopped writing there. */
+  #wake(notice: WatchNotice, text: string): void {
+    const queue = this.#pending.get(notice.threadId) ?? [];
+    queue.push({ notice, text });
+    this.#pending.set(notice.threadId, queue);
+    this.#flush(notice.threadId);
+  }
+
+  #flush(threadId: string): void {
+    if (this.#stopped) return;
+    const queue = this.#pending.get(threadId);
+    if (queue === undefined || queue.length === 0) return;
+    const quietAt = (this.#typing.get(threadId) ?? Number.NEGATIVE_INFINITY) + this.#quietMs;
+    const wait = quietAt - this.#now();
+    if (wait > 0) {
+      if (this.#timers.has(threadId)) return;
+      const timer = setTimeout(() => {
+        this.#timers.delete(threadId);
+        this.#flush(threadId);
+      }, wait + 20);
+      timer.unref?.();
+      this.#timers.set(threadId, timer);
+      return;
+    }
+    this.#pending.delete(threadId);
+    for (const pending of queue) void this.#deliver(pending);
+  }
+
+  async #deliver({ notice, text }: PendingWake): Promise<void> {
+    const threadId = notice.threadId;
+    const kind = notice.event.kind === 'changesRequested' ? 'changesRequested' : 'checksFailed';
+    const watch = this.state(threadId);
+    const thread = this.#o.sessions.thread({ id: threadId });
+    if (thread === null) return;
+    const s = shipStrings[this.#o.settings.language()];
+    const fallback = (held: boolean): void => {
+      const names =
+        notice.event.kind === 'checksFailed'
+          ? notice.event.failed.map((check) => check.name).join(', ')
+          : '';
+      const reviewer =
+        notice.event.kind === 'changesRequested' ? (notice.event.reviewer ?? s.someone) : s.someone;
+      const words =
+        kind === 'checksFailed'
+          ? held
+            ? s.checksFailedHeld(notice.number, names, watch.limit)
+            : s.checksFailed(notice.number, names)
+          : held
+            ? s.changesRequestedHeld(notice.number, reviewer, watch.limit)
+            : s.changesRequested(notice.number, reviewer);
+      this.#notify(notice, kind, 'warn', words, held);
+    };
+    // The settings may have changed while the message waited.
+    if (watch.effective !== 'wake' || thread.archivedAt !== null) {
+      if (watch.effective !== 'off') fallback(false);
+      return;
+    }
+    if (watch.wakes >= watch.limit) {
+      fallback(true);
+      return;
+    }
+    const own = this.#ownMessages.get(threadId) ?? [];
+    own.push(text);
+    this.#ownMessages.set(threadId, own);
+    this.#setWakes(threadId, watch.wakes + 1);
+    try {
+      await this.#o.sessions.send({ threadId, text, attachments: [], whenBusy: 'queue' });
+      if (this.#stopped) return;
+      this.#o.emit('acted', {
+        threadId,
+        repo: notice.repo,
+        number: notice.number,
+        kind,
+        did: 'woke',
+        held: null,
+        at: this.#now(),
+      });
+    } catch (error) {
+      if (this.#stopped) return;
+      // The tool could not take it (signed out, not installed): the person is told instead.
+      const mine = this.#ownMessages.get(threadId);
+      if (mine) mine.splice(mine.indexOf(text), 1);
+      this.#setWakes(threadId, watch.wakes);
+      this.#o.log.info('the coding tool could not be woken', { error: message(error) });
+      fallback(false);
+    }
+  }
+
+  async #afterMerge(notice: WatchNotice, thread: Thread, mode: WatchMode): Promise<void> {
+    const s = shipStrings[this.#o.settings.language()];
+    let removed = false;
+    const git = this.#o.git();
+    if (git !== null && thread.state !== 'running' && thread.state !== 'waiting') {
+      try {
+        const result = await git.cleanupWorktree(thread.cwd, notice.pullRequest.headSha);
+        removed = result.removed;
+      } catch (error) {
+        if (!this.#stopped)
+          this.#o.log.info('worktree kept after merge', { error: message(error) });
+      }
+    }
+    if (this.#stopped) return;
+    if (mode !== 'off') {
+      this.#note(
+        notice.threadId,
+        'info',
+        'pullRequest.merged',
+        removed ? s.worktreeRemoved(notice.number) : s.merged(notice.number),
+        notice,
+      );
+    }
+    this.#o.emit('acted', {
+      threadId: notice.threadId,
+      repo: notice.repo,
+      number: notice.number,
+      kind: 'merged',
+      did: 'notified',
+      held: null,
+      at: this.#now(),
+    });
+    if (this.#o.settings.archiveOnMerge() && thread.archivedAt === null) {
+      await this.#o.sessions
+        .updateThread({
+          id: notice.threadId,
+          title: null,
+          controls: null,
+          cwd: null,
+          archived: true,
+          unread: null,
+        })
+        .catch((error: unknown) => {
+          if (!this.#stopped) this.#o.log.info('thread not archived', { error: message(error) });
+        });
+    }
+  }
+
+  // ------------------------------------------------------ from the sessions
+
+  onSessions(event: SessionsEvent): void {
+    if (this.#stopped) return;
+    if (event.type === 'threadRemoved') {
+      this.forget(event.threadId);
+      try {
+        this.#o.hosting.unlink(event.threadId);
+      } catch (error) {
+        this.#o.log.debug('unlink failed', { error: message(error) });
+      }
+      return;
+    }
+    if (event.type !== 'itemsChanged') return;
+    for (const op of event.ops) {
+      if (op.op === 'append') continue;
+      const item = op.item;
+      if (item.kind === 'user' && op.op === 'add') this.#onUserMessage(event.threadId, item);
+      else if (item.kind === 'tool') this.#scanOutput(event.threadId, item);
+    }
+  }
+
+  /** A message from the person resets the count; the app's own messages do not. */
+  #onUserMessage(threadId: string, item: Extract<Item, { kind: 'user' }>): void {
+    const own = this.#ownMessages.get(threadId);
+    const at = own?.indexOf(item.text) ?? -1;
+    if (own !== undefined && at >= 0) {
+      own.splice(at, 1);
+      if (own.length === 0) this.#ownMessages.delete(threadId);
+      return;
+    }
+    if (item.origin !== undefined && item.origin !== null) return;
+    this.#typing.delete(threadId);
+    this.#setWakes(threadId, 0);
+  }
+
+  #scanOutput(threadId: string, item: Extract<Item, { kind: 'tool' }>): void {
+    const { tool } = item;
+    if (tool.status === 'running' || tool.detail?.type !== 'command') return;
+    const output = tool.detail.output;
+    if (!output.includes('/pull/') || this.#scanned.has(item.id)) return;
+    this.#scanned.add(item.id);
+    if (this.#scanned.size > SCANNED_KEPT) {
+      const oldest = this.#scanned.values().next().value;
+      if (oldest !== undefined) this.#scanned.delete(oldest);
+    }
+    void this.#linkFrom(threadId, output);
+  }
+
+  async #repoOf(folder: string): Promise<RepoRef | null> {
+    const key = folder.toLowerCase();
+    const cached = this.#repos.get(key);
+    if (cached && this.#now() - cached.at < REPO_TTL_MS) return cached.repo;
+    const git = this.#o.git();
+    if (git === null) return null;
+    const repo = git.inspect(folder).then(
+      (info) => info.repo,
+      () => null,
+    );
+    if (this.#repos.size > 100) this.#repos.clear();
+    this.#repos.set(key, { at: this.#now(), repo });
+    return repo;
+  }
+
+  async #linkFrom(threadId: string, output: string): Promise<void> {
+    const thread = this.#o.sessions.thread({ id: threadId });
+    if (thread === null) return;
+    const repo = await this.#repoOf(thread.cwd);
+    if (repo === null || this.#stopped) return;
+    const numbers = pullRequestNumbers(output, repo);
+    if (numbers.length === 0) return;
+    const linked = this.#o.hosting.links(threadId);
+    for (const number of numbers) {
+      const known = linked.some(
+        (link) =>
+          link.number === number &&
+          link.repo.owner.toLowerCase() === repo.owner.toLowerCase() &&
+          link.repo.name.toLowerCase() === repo.name.toLowerCase(),
+      );
+      if (known) continue;
+      try {
+        this.#o.hosting.link(threadId, repo, number);
+        this.#o.emit('linked', { threadId, repo, number });
+        this.#o.log.info('pull request linked from output', { threadId, number });
+      } catch (error) {
+        this.#o.log.warn('pull request not linked', { error: message(error) });
+      }
+    }
+  }
+}
+
+function isMode(value: unknown): value is WatchMode {
+  return typeof value === 'string' && (WATCH_MODES as readonly string[]).includes(value);
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}\n…` : text;
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

@@ -8,12 +8,14 @@ import { useLimitActions } from '../limits';
 import { registerOpener, setVisibleAgent } from '../notify';
 import { useSectionVisible } from '../shell';
 import { Timeline } from '../thread';
+import { useMediaActions } from '../thread/media/actions';
 import { chooseThread, selectAgent } from './store';
 
 /** The timeline of an agent's conversation, with the choices of a turn that stopped on a plan limit. */
 export function AgentTimeline(props: ComponentProps<typeof Timeline>) {
   const limitActions = useLimitActions(props.threadId);
-  return <Timeline {...props} {...limitActions} />;
+  const media = useMediaActions(props.threadId);
+  return <Timeline {...props} {...limitActions} {...media} />;
 }
 
 /** Says which agent's conversation is on screen while the section and the window show it. */

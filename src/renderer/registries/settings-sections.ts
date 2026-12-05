@@ -5,6 +5,7 @@ import { dockBrowserSection, dockSection } from '../features/dock/settings-secti
 import { generalSection } from '../features/general/settings-section';
 import { notifySection, notifySoundsSection } from '../features/notify/settings-section';
 import type { SettingsSection } from '../features/settings/section';
+import { shipSection } from '../features/ship/settings-section';
 import { aboutServicesSection } from '../features/updates/settings-section';
 import { usageSection } from '../features/usage/settings-section';
 import {
@@ -34,4 +35,5 @@ export const settingsSections = {
   aboutServices: aboutServicesSection,
   dock: dockSection,
   dockBrowser: dockBrowserSection,
+  ship: shipSection,
 } satisfies Record<string, SettingsSection>;

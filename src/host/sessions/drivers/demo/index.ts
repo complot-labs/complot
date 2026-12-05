@@ -1,4 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve, sep } from 'node:path';
 import type {
   GenerateRequest,
   GenerateResult,
@@ -9,6 +11,7 @@ import type {
 import { appServerName } from '../../../../shared/tools';
 import type {
   DriverContext,
+  DriverMedia,
   DriverRequest,
   DriverSession,
   ProviderDriver,
@@ -16,6 +19,7 @@ import type {
   SessionOptions,
   TurnInput,
 } from '../../driver';
+import { contentMedia } from '../../media/wire';
 import { DriverLife, killProcessTree } from '../lifecycle';
 import { chunks, type Step, scriptFor } from './script';
 
@@ -124,7 +128,7 @@ async function callToolServer(
   servers: SessionOptions['toolServers'],
   step: Extract<Step, { type: 'call' }>,
   signal: AbortSignal,
-): Promise<{ ok: boolean; text: string }> {
+): Promise<{ ok: boolean; text: string; media?: DriverMedia[] }> {
   const server = servers.find((s) => s.name === step.server);
   if (server === undefined) {
     return { ok: false, text: `This session has no tool server named ${step.server}.` };
@@ -157,7 +161,9 @@ async function callToolServer(
       .filter((part) => part.type === 'text')
       .map((part) => part.text ?? '')
       .join('\n');
-    return { ok: answer.result?.isError !== true, text };
+    // Pictures in the result (a screenshot) travel as media, the way a coding tool reports them.
+    const media = contentMedia(answer.result?.content);
+    return { ok: answer.result?.isError !== true, text, ...(media.length > 0 ? { media } : {}) };
   } catch (error) {
     if (signal.aborted) return { ok: false, text: 'Interrupted.' };
     const timedOut = error instanceof Error && error.name === 'TimeoutError';
@@ -229,6 +235,19 @@ class DemoSession implements DriverSession {
 
   #emit(event: Parameters<SessionOptions['onEvent']>[0]): void {
     this.#options.onEvent(event);
+  }
+
+  /** A file of the demo turn, in the session's folder (never outside it). */
+  #writeFile(
+    file: { readonly path: string; readonly bytes: () => Buffer },
+    replace: boolean,
+  ): void {
+    const root = resolve(this.#options.cwd);
+    const target = resolve(root, file.path);
+    if (!target.startsWith(root + sep)) return;
+    if (!replace && existsSync(target)) return;
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, file.bytes());
   }
 
   async #wait(signal: AbortSignal, ms = this.#driver.delayMs): Promise<void> {
@@ -306,8 +325,10 @@ class DemoSession implements DriverSession {
         if (step.call.category === 'todo') return;
         const startedAt = Date.now();
         const running: ToolCall = { ...step.call, status: 'running', startedAt, endedAt: null };
+        if (step.ensure !== undefined) this.#writeFile(step.ensure, false);
         this.#emit({ type: 'tool', id: step.id, tool: running });
         await this.#wait(signal);
+        if (step.write !== undefined) this.#writeFile(step.write, true);
         const detail =
           step.call.detail?.type === 'command'
             ? { ...step.call.detail, output: step.output ?? '', exitCode: 0 }
@@ -316,6 +337,7 @@ class DemoSession implements DriverSession {
           type: 'tool',
           id: step.id,
           tool: { ...running, detail, status: step.result, endedAt: Date.now() },
+          ...(step.media === undefined ? {} : { media: step.media }),
         });
         return;
       }
@@ -517,6 +539,7 @@ class DemoSession implements DriverSession {
             detail: { type: 'generic', input, output: result.text },
             endedAt: Date.now(),
           },
+          ...(result.media === undefined ? {} : { media: result.media }),
         });
         await this.#step(
           { type: 'text', text: `${step.server}.${step.tool}: ${result.text}` },

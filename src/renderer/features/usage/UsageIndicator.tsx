@@ -114,7 +114,11 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
           sideOffset={6}
           collisionPadding={8}
         >
-          <Base.Popup className="ui-popover usage-popover" aria-label={label}>
+          <Base.Popup
+            className="ui-popover ui-glass usage-popover"
+            data-weight="thick"
+            aria-label={label}
+          >
             <UsageList limits={shown} providers={providers} now={now} single={shown.length === 1} />
             <UpdatedLine limits={shown} receivedAt={receivedAt} now={now} />
           </Base.Popup>

@@ -5,6 +5,7 @@ import { Button } from '../../../ui/Button';
 import { ChevronControl } from '../../../ui/ChevronControl';
 import { ConfirmDialog, confirm } from '../../../ui/ConfirmDialog';
 import { ContextMenu } from '../../../ui/ContextMenu';
+import { cx } from '../../../ui/cx';
 import { Dialog } from '../../../ui/Dialog';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
@@ -36,7 +37,12 @@ function Still({
   readonly className: string;
 }) {
   return (
-    <div className={className} style={{ position: 'relative', zIndex: 0 }} inert>
+    <div
+      className={cx(className, 'ui-glass')}
+      data-weight="thick"
+      style={{ position: 'relative', zIndex: 0 }}
+      inert
+    >
       {children}
     </div>
   );

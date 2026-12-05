@@ -125,8 +125,8 @@ export function Tokens() {
                 <div className="rounded-md bg-inset px-12 py-8 hairline">
                   <Token>--bg-inset</Token>
                 </div>
-                <div className="smooth-xl raised px-12 py-8">
-                  <Token>--bg-raised · --shadow-pop</Token>
+                <div className="smooth-xl ui-glass px-12 py-8" data-weight="thick">
+                  <Token>--bg-raised · --drop-pop</Token>
                 </div>
                 <div className="smooth-2xl bg-raised px-12 py-8 shadow-dialog">
                   <Token>--shadow-dialog</Token>

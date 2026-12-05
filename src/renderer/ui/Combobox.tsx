@@ -74,7 +74,7 @@ export function Combobox({
           align="start"
           collisionPadding={8}
         >
-          <Base.Popup className="ui-menu" data-anchor-width="">
+          <Base.Popup className="ui-menu ui-glass" data-weight="thick" data-anchor-width="">
             <Base.Empty className="ui-menu-empty">{emptyText ?? s.noMatches}</Base.Empty>
             <Base.List className="ui-menu-list">
               {(option: ComboboxOption) => (

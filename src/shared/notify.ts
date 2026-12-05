@@ -54,6 +54,8 @@ export interface Notification {
  */
 export interface NotifyService {
   notify(request: NotifyRequest | Notification): Promise<boolean>;
+  /** The person is looking at that target now (the window focused and showing it). */
+  onScreen?(target: NotifyTarget): boolean;
 }
 
 /** What the window reports about the person, on every change. */
