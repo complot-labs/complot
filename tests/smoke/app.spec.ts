@@ -1,0 +1,174 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import {
+  hostPid,
+  launchApp,
+  processMemory,
+  ROOT,
+  removeDir,
+  tempDataDir,
+  windowVisible,
+} from '../../scripts/lib/app.ts';
+
+/**
+ * Drives the real built app (run `pnpm smoke`, which builds first) against a
+ * throwaway data folder.
+ */
+
+const section = (page: Page, name: 'code' | 'agents') => page.locator(`[data-section="${name}"]`);
+
+async function isAlive(pid: number): Promise<boolean> {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('the app starts, persists, hides to the tray, survives a host crash and asks before quitting', async () => {
+  const dataDir = tempDataDir();
+  let app: ElectronApplication | undefined;
+  try {
+    // The window appears with the native chrome and the host connected.
+    let page: Page;
+    ({ app, page } = await launchApp({ dataDir }));
+    expect(await windowVisible(app)).toBe(true);
+    await expect(section(page, 'code')).toBeVisible();
+
+    // The section switch swaps the workspace and keeps the other one mounted.
+    await page.getByRole('tab', { name: 'Agents' }).click();
+    await expect(section(page, 'agents')).toBeVisible();
+    await expect(section(page, 'code')).toBeHidden();
+    await expect(section(page, 'code')).toHaveCount(1);
+    await page.keyboard.press('Control+1');
+    await expect(section(page, 'code')).toBeVisible();
+    await page.keyboard.press('Control+2');
+    await expect(section(page, 'agents')).toBeVisible();
+    await page.keyboard.press('Control+b');
+    await expect(section(page, 'agents').locator('aside')).toBeHidden();
+    await page.keyboard.press('Control+b');
+    await expect(section(page, 'agents').locator('aside')).toBeVisible();
+
+    // A setting round-trips through the host: the dialog changes the language live.
+    await page.keyboard.press('Control+,');
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings).toBeVisible();
+    await settings.getByLabel('Language').selectOption('es');
+    await expect(page.getByRole('dialog', { name: 'Ajustes' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Agentes' })).toBeVisible();
+    await page.getByRole('searchbox').fill('oscuro');
+    await expect(page.getByText('Tema', { exact: true })).toBeVisible();
+    // Escape first clears the search box, then closes the dialog.
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('searchbox')).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Close hides to the tray; the host keeps running and still answers.
+    const firstHost = await hostPid(app);
+    expect(firstHost).toBeDefined();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+    await expect.poll(() => windowVisible(app as ElectronApplication)).toBe(false);
+    await expect(page.locator('html')).toHaveAttribute('data-window', 'hidden');
+    expect(await hostPid(app)).toBe(firstHost);
+    await page.keyboard.press('Control+1');
+    await expect(section(page, 'code')).toBeAttached();
+    await expect(section(page, 'agents')).toHaveAttribute('hidden');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+    await expect(page.locator('html')).toHaveAttribute('data-window', 'visible');
+
+    // Killing the host restarts it and the renderer reconnects without a reload.
+    const marker = await page.evaluate(() => {
+      (globalThis as unknown as { __marker: number }).__marker = 1;
+      return 1;
+    });
+    process.kill(firstHost as number);
+    await expect.poll(async () => isAlive(firstHost as number)).toBe(false);
+    await expect
+      .poll(
+        async () => {
+          const pid = await hostPid(app as ElectronApplication);
+          return pid !== undefined && pid !== firstHost;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-host', 'connected', {
+      timeout: 20_000,
+    });
+    expect(
+      await page.evaluate(() => (globalThis as unknown as { __marker?: number }).__marker),
+    ).toBe(marker);
+    await page.getByRole('tab', { name: 'Agentes' }).click();
+    await expect(section(page, 'agents')).toBeVisible();
+
+    // Everything survives a restart of the whole app.
+    await app.close();
+    ({ app, page } = await launchApp({ dataDir }));
+    await expect(section(page, 'agents')).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Agentes' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+
+    // Idle memory per process.
+    await page.waitForTimeout(5000);
+    const memory = await processMemory(app);
+    const host = await hostPid(app);
+    const rows = memory.map((m) => ({
+      process:
+        m.pid === host
+          ? 'host'
+          : m.type === 'Browser'
+            ? 'main'
+            : m.type === 'Tab'
+              ? 'renderer'
+              : m.type,
+      name: m.name,
+      pid: m.pid,
+      workingSetMB: m.workingSetMB,
+    }));
+    const total = Math.round(rows.reduce((sum, r) => sum + r.workingSetMB, 0) * 10) / 10;
+    console.table(rows);
+    console.log(`total working set: ${total} MB`);
+    mkdirSync(join(ROOT, 'test-results'), { recursive: true });
+    writeFileSync(
+      join(ROOT, 'test-results', 'memory.json'),
+      JSON.stringify({ rows, total }, null, 2),
+    );
+    await app.close();
+
+    // Quit asks first while the host reports work, and states the count.
+    ({ app, page } = await launchApp({ dataDir, env: { COMPLOT_TEST_BUSY: '2' } }));
+    await app.evaluate(({ dialog }) => {
+      const asked: string[] = [];
+      (globalThis as unknown as { __asked: string[] }).__asked = asked;
+      (globalThis as unknown as { __answer: number }).__answer = 1;
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        const options = args.at(-1) as { message: string };
+        asked.push(options.message);
+        return {
+          response: (globalThis as unknown as { __answer: number }).__answer,
+          checkboxChecked: false,
+        };
+      }) as typeof dialog.showMessageBox;
+    });
+    await app.evaluate(({ app: electronApp }) => electronApp.quit());
+    await expect
+      .poll(() =>
+        (app as ElectronApplication).evaluate(
+          () => (globalThis as unknown as { __asked: string[] }).__asked,
+        ),
+      )
+      .toEqual(['Hay 2 tareas en marcha.']);
+    expect(await hostPid(app)).toBeDefined();
+    await app.evaluate(() => {
+      (globalThis as unknown as { __answer: number }).__answer = 0;
+    });
+    await app.close();
+    app = undefined;
+  } finally {
+    await app?.close().catch(() => undefined);
+    removeDir(dataDir);
+  }
+});
