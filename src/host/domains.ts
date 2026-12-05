@@ -23,4 +23,8 @@ export const hostDomains: {
   agents: () => import('./agents'),
   voice: () => import('./voice'),
   machine: () => import('./machine'),
+  notify: () => import('./notify'),
+  limits: () => import('./limits'),
+  updates: () => import('./updates'),
+  onboarding: () => import('./onboarding'),
 };

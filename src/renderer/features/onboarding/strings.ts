@@ -1,0 +1,78 @@
+import { defineStrings } from '../../../shared/i18n';
+
+export const onboardingStrings = defineStrings({
+  en: {
+    title: 'Welcome to Complot',
+    lead: 'Three short steps. Skip any of them; everything is in Settings later.',
+    stepTools: 'Your tools',
+    stepProject: 'Your first project',
+    stepLooks: 'How it looks',
+    skip: 'Skip',
+    back: 'Back',
+    next: 'Continue',
+    start: 'Start a thread',
+    // Tools
+    toolsLead:
+      'Complot drives the coding tools installed on this computer, with your own accounts. It never installs or signs in for you.',
+    checking: 'Looking for tools…',
+    refresh: 'Check again',
+    ready: 'Ready',
+    signedOut: 'Not signed in',
+    notInstalled: 'Not installed',
+    unsupported: 'Not supported',
+    failed: 'Not working',
+    runThis: 'Run this in a terminal:',
+    openTerminal: 'Open a terminal here',
+    noneReady: 'No tool is ready yet. You can still look around and set one up later.',
+    // Project
+    projectLead: 'Pick the folder of something you work on. Threads start there.',
+    chooseFolder: 'Choose a folder',
+    scan: 'Look for repositories',
+    scanNote: 'Looks in the usual folders of your home folder, only now.',
+    scanNone: 'No repositories found in the usual folders.',
+    add: 'Add',
+    added: 'Added',
+    existing: (count: number) =>
+      count === 1 ? 'One project is already here.' : `${count} projects are already here.`,
+    // Looks
+    looksLead: 'Pick a theme and an accent. The app changes as you choose.',
+    theme: 'Theme',
+    accent: 'Accent',
+  },
+  es: {
+    title: 'Te damos la bienvenida a Complot',
+    lead: 'Tres pasos breves. Puedes saltar cualquiera; todo está luego en Ajustes.',
+    stepTools: 'Tus herramientas',
+    stepProject: 'Tu primer proyecto',
+    stepLooks: 'Cómo se ve',
+    skip: 'Saltar',
+    back: 'Atrás',
+    next: 'Continuar',
+    start: 'Empezar un hilo',
+    toolsLead:
+      'Complot maneja las herramientas de programación instaladas en este equipo, con tus propias cuentas. Nunca instala ni inicia sesión por ti.',
+    checking: 'Buscando herramientas…',
+    refresh: 'Volver a comprobar',
+    ready: 'Lista',
+    signedOut: 'Sin sesión',
+    notInstalled: 'No instalada',
+    unsupported: 'No compatible',
+    failed: 'No funciona',
+    runThis: 'Ejecuta esto en una terminal:',
+    openTerminal: 'Abrir una terminal aquí',
+    noneReady:
+      'Todavía no hay ninguna herramienta lista. Puedes echar un vistazo y configurarla más tarde.',
+    projectLead: 'Elige la carpeta de algo en lo que trabajes. Los hilos empiezan ahí.',
+    chooseFolder: 'Elegir una carpeta',
+    scan: 'Buscar repositorios',
+    scanNote: 'Busca en las carpetas habituales de tu carpeta personal, solo ahora.',
+    scanNone: 'No se encontraron repositorios en las carpetas habituales.',
+    add: 'Añadir',
+    added: 'Añadido',
+    existing: (count: number) =>
+      count === 1 ? 'Ya hay un proyecto.' : `Ya hay ${count} proyectos.`,
+    looksLead: 'Elige un tema y un color de acento. La app cambia mientras eliges.',
+    theme: 'Tema',
+    accent: 'Acento',
+  },
+});

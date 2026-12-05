@@ -1,0 +1,204 @@
+/**
+ * The plan-usage ring: 14 px, filled to the most constrained window of a tool
+ * (or of every tool), neutral until the warning share and the warning color
+ * from there. Hover shows each window in the tool's own words; a click opens
+ * Settings › Accounts at that tool. A tool that reports nothing has no ring.
+ */
+import './usage.css';
+import { Popover as Base } from '@base-ui/react/popover';
+import { useState } from 'react';
+import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
+import { useLanguage, useStrings } from '../../lib/i18n';
+import { useSetting } from '../../lib/settings';
+import { Meter } from '../../ui';
+import { cx } from '../../ui/cx';
+import { clockText, durationText, percentText } from '../settings/data/usage-model';
+import { openSettings } from '../settings/dialog-store';
+import { clampPercent, mostConstrained, reported, toneOf, windowName } from './model';
+import { refreshUsage, useUsage } from './store';
+import { usageStrings } from './strings';
+
+const R = 5.25;
+const LENGTH = 2 * Math.PI * R;
+/** Hover intent before the popover opens, and the grace to reach it. */
+const OPEN_DELAY = 250;
+const CLOSE_DELAY = 150;
+
+export interface UsageIndicatorProps {
+  /** One tool; every tool that reports usage when left out. */
+  readonly providerId?: string;
+  readonly className?: string;
+}
+
+function Ring({ percent, tone }: { readonly percent: number; readonly tone: string }) {
+  return (
+    <svg
+      className="ui-ring"
+      viewBox="0 0 14 14"
+      fill="none"
+      strokeWidth="1.75"
+      aria-hidden="true"
+      data-tone={tone}
+    >
+      <circle cx="7" cy="7" r={R} />
+      <circle
+        cx="7"
+        cy="7"
+        r={R}
+        strokeLinecap="round"
+        strokeDasharray={`${(LENGTH * percent) / 100} ${LENGTH}`}
+        opacity={percent === 0 ? 0 : 1}
+      />
+    </svg>
+  );
+}
+
+export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
+  const s = useStrings(usageStrings);
+  const warnAt = useSetting('limits.warnAt');
+  const { limits, providers, receivedAt } = useUsage();
+  const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  const shown = (limits ?? []).filter(
+    (entry) => reported(entry) && (providerId === undefined || entry.providerId === providerId),
+  );
+  const top = mostConstrained(shown);
+  if (top === null) return null;
+
+  const percent = clampPercent(top.window.usedPercent);
+  const tone = toneOf(top.window.usedPercent, warnAt);
+  const nameOf = (id: string) => providers?.find((provider) => provider.id === id)?.name ?? id;
+  const label = shown.length === 1 ? s.usageOf(nameOf(top.providerId)) : s.usage;
+
+  return (
+    <Base.Root
+      open={open}
+      onOpenChange={(next, details) => {
+        // A click goes to Settings; hovering and the keyboard show the popover.
+        if (next && details.reason === 'trigger-press') return;
+        if (next) {
+          setNow(Date.now());
+          refreshUsage();
+        }
+        setOpen(next);
+      }}
+    >
+      <Base.Trigger
+        openOnHover
+        delay={OPEN_DELAY}
+        closeDelay={CLOSE_DELAY}
+        render={
+          <button
+            type="button"
+            className={cx('ui-btn usage-indicator', className)}
+            data-variant="quiet"
+            data-size="24"
+            data-icon-only=""
+            aria-label={`${label} ${percentText(percent)}`}
+            data-tone={tone}
+            onClick={() => {
+              setOpen(false);
+              openSettings('accounts', top.providerId);
+            }}
+          />
+        }
+      >
+        <Ring percent={percent} tone={tone} />
+      </Base.Trigger>
+      <Base.Portal>
+        <Base.Positioner
+          className="ui-positioner"
+          side="top"
+          align="end"
+          sideOffset={6}
+          collisionPadding={8}
+        >
+          <Base.Popup className="ui-popover usage-popover" aria-label={label}>
+            <UsageList limits={shown} providers={providers} now={now} single={shown.length === 1} />
+            <UpdatedLine limits={shown} receivedAt={receivedAt} now={now} />
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
+  );
+}
+
+/** "Updated 2 min ago": the oldest reading on show. */
+function UpdatedLine({
+  limits,
+  receivedAt,
+  now,
+}: {
+  readonly limits: readonly ProviderLimits[];
+  readonly receivedAt: number | null;
+  readonly now: number;
+}) {
+  const s = useStrings(usageStrings);
+  const language = useLanguage();
+  const oldest = Math.min(...limits.map((entry) => entry.updatedAt ?? receivedAt ?? now));
+  return (
+    <p className="usage-updated" data-numeric="">
+      {now - oldest < 60_000 ? s.updatedNow : s.updated(durationText(now - oldest, language))}
+    </p>
+  );
+}
+
+/** One row per window, grouped per tool when there are several. */
+export function UsageList({
+  limits,
+  providers,
+  now,
+  single,
+}: {
+  readonly limits: readonly ProviderLimits[];
+  readonly providers: readonly ProviderStatus[] | undefined;
+  readonly now: number;
+  readonly single: boolean;
+}) {
+  const s = useStrings(usageStrings);
+  const language = useLanguage();
+  const warnAt = useSetting('limits.warnAt');
+  return (
+    <div className="usage-list">
+      {limits.map((entry) => {
+        const name = providers?.find((provider) => provider.id === entry.providerId)?.name;
+        return (
+          <section key={entry.providerId} className="usage-tool">
+            <h3 className="usage-tool-name">
+              {single ? s.usageOf(name ?? entry.providerId) : (name ?? entry.providerId)}
+            </h3>
+            {entry.windows.map((window) => {
+              const used = clampPercent(window.usedPercent);
+              const reset =
+                window.resetsAt !== null && window.resetsAt > now
+                  ? `${s.resets(clockText(window.resetsAt, now, language))} · ${s.inTime(durationText(window.resetsAt - now, language))}`
+                  : null;
+              return (
+                <div key={window.id} className="usage-row">
+                  <div className="usage-row-head">
+                    <span className="usage-row-name">{windowName(window)}</span>
+                    <span className="usage-row-percent" data-numeric="">
+                      {percentText(window.usedPercent)}
+                    </span>
+                  </div>
+                  <Meter
+                    value={used}
+                    label={windowName(window)}
+                    tone={toneOf(window.usedPercent, warnAt)}
+                    {...(reset === null ? {} : { valueText: `${percentText(used)}, ${reset}` })}
+                  />
+                  {reset !== null && (
+                    <span className="usage-row-reset" data-numeric="">
+                      {reset}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+    </div>
+  );
+}

@@ -1,0 +1,22 @@
+/*
+ * The scheduled state of a thread that continues at its tool's reset. Every
+ * value is a token.
+ */
+
+/*
+ * This sheet can be bundled into a chunk that the page links before the main
+ * stylesheet; naming the layer order here keeps preflight under the components.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .limits-continuing {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-height: var(--h-control-xs);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+}

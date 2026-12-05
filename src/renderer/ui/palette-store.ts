@@ -33,6 +33,13 @@ export interface PaletteCommand {
 export interface PaletteSource {
   readonly id: string;
   readonly find: (query: string, language: Language) => readonly PaletteCommand[];
+  /**
+   * `before` lists its answers ahead of the registered commands (things to
+   * open: threads, projects, agents); `after`, the default, behind them.
+   */
+  readonly placement?: 'before' | 'after';
+  /** One of its commands by id, for the recent list; `null` when it is gone. */
+  readonly recall?: (id: string, language: Language) => PaletteCommand | null;
 }
 
 export interface PaletteState {

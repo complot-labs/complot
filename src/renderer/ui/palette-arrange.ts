@@ -1,0 +1,110 @@
+/**
+ * The order of the palette's results. Pure, so it is tested on its own.
+ *
+ *   - Nothing typed: the recent commands (newest first), then every
+ *     registered command by its group, in the order the groups came.
+ *   - Something typed: what matches among the recent commands first, then
+ *     the sources placed before the commands (threads, projects, agents),
+ *     then the commands by group, then the sources placed after (settings).
+ *     Inside a section the best match comes first; a source gives its own
+ *     answers best first.
+ *
+ * A command is listed once: in "Recent" when it is there.
+ */
+import type { Language } from '../../shared/i18n';
+import { rank } from './palette-match';
+import { type PaletteCommand, type PaletteSource, wordsOf } from './palette-store';
+
+export interface PaletteEntry {
+  readonly command: PaletteCommand;
+  readonly title: string;
+  /** The heading it is listed under; empty for none. */
+  readonly group: string;
+  readonly keywords?: readonly string[];
+  readonly recent: boolean;
+}
+
+export interface ArrangeInput {
+  readonly commands: readonly PaletteCommand[];
+  readonly sources: readonly PaletteSource[];
+  /** Ids of the commands run last, newest first. */
+  readonly recent: readonly string[];
+  readonly query: string;
+  readonly language: Language;
+  /** The heading of the recent commands. */
+  readonly recentLabel: string;
+  /** How many recent commands show while nothing is typed. */
+  readonly recentShown?: number;
+}
+
+const RECENT_SHOWN = 5;
+
+function entryOf(command: PaletteCommand, language: Language, recent = false): PaletteEntry {
+  return {
+    command,
+    title: wordsOf(command.title, language),
+    group: command.group === undefined ? '' : wordsOf(command.group, language),
+    ...(command.keywords === undefined ? {} : { keywords: command.keywords }),
+    recent,
+  };
+}
+
+export function arrangePalette(input: ArrangeInput): PaletteEntry[] {
+  const { language, query } = input;
+  const typed = query.trim() !== '';
+  const listed = input.commands.filter((command) => command.when === undefined || command.when());
+  const byId = new Map(listed.map((command) => [command.id, command]));
+
+  // The recent ones still exist: a registered command, or one a source can bring back.
+  const recent: PaletteCommand[] = [];
+  for (const id of input.recent) {
+    const command =
+      byId.get(id) ??
+      input.sources.reduce<PaletteCommand | null>(
+        (found, source) => found ?? source.recall?.(id, language) ?? null,
+        null,
+      );
+    if (command !== null && command !== undefined) recent.push(command);
+  }
+  const recentIds = new Set(recent.map((command) => command.id));
+
+  const asRecent = (entries: readonly PaletteEntry[]): PaletteEntry[] =>
+    entries.map((entry) => ({ ...entry, group: input.recentLabel, recent: true }));
+
+  const commandEntries = listed
+    .filter((command) => !recentIds.has(command.id))
+    .map((command) => entryOf(command, language));
+  const groups = [...new Set(commandEntries.map((entry) => entry.group))];
+  const rankedCommands = rank(commandEntries, query);
+  const byGroup = groups.flatMap((group) =>
+    rankedCommands.filter((entry) => entry.group === group),
+  );
+
+  if (!typed) {
+    return [
+      ...asRecent(
+        recent.slice(0, input.recentShown ?? RECENT_SHOWN).map((c) => entryOf(c, language)),
+      ),
+      ...byGroup,
+    ];
+  }
+
+  const found = (placement: 'before' | 'after'): PaletteEntry[] =>
+    input.sources
+      .filter((source) => (source.placement ?? 'after') === placement)
+      .flatMap((source) => source.find(query, language))
+      .filter((command) => !recentIds.has(command.id))
+      .map((command) => entryOf(command, language));
+
+  return [
+    ...asRecent(
+      rank(
+        recent.map((command) => entryOf(command, language)),
+        query,
+      ),
+    ),
+    ...found('before'),
+    ...byGroup,
+    ...found('after'),
+  ];
+}

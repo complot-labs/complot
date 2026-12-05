@@ -1,0 +1,73 @@
+/**
+ * What the app offers when a coding tool stops on its plan's limit: continue
+ * the thread when the limit resets, or hand the work to another installed
+ * tool. Nothing here runs on its own: a continuation exists only because the
+ * person asked for exactly that one, and it can be cancelled until it runs.
+ *
+ * Payload rule (see rpc/spec.ts): plain JSON only. Optional values are `null`.
+ */
+
+import type { ProviderId } from './sessions';
+import { integer } from './setting';
+
+/** A thread that sends on by itself at a time the person chose (the limit's reset). */
+export interface Continuation {
+  readonly threadId: string;
+  readonly providerId: ProviderId;
+  /** When it sends. */
+  readonly at: number;
+  /**
+   * What it sends: the thread's first queued message when there is one
+   * (`queuedId`), otherwise `text`, the words the person saw on the button.
+   */
+  readonly queuedId: string | null;
+  readonly text: string;
+  readonly createdAt: number;
+}
+
+/** How a continuation ended, for the thread and the notification. */
+export interface ContinuationRun {
+  readonly threadId: string;
+  readonly ok: boolean;
+  /** Why it could not send, when it could not. */
+  readonly error: string | null;
+}
+
+export interface LimitsDomain {
+  methods: {
+    continuations: { params: undefined; result: readonly Continuation[] };
+    /**
+     * Sends the thread on at `at`: its first queued message, or a short
+     * "continue" in the person's language. Replaces an earlier one for the
+     * same thread. Kept across restarts; a time that passed while the app was
+     * closed sends once the app runs again.
+     */
+    continueAt: {
+      params: { readonly threadId: string; readonly at: number };
+      result: Continuation;
+    };
+    cancel: { params: { readonly threadId: string }; result: void };
+    /** What a hand-off would send to the other tool: the task, what was done, what is left. */
+    brief: { params: { readonly threadId: string }; result: string };
+    /**
+     * Starts a new thread in the same folder on another installed tool, with
+     * the brief as its first message. Only when the person asks for it.
+     */
+    handOff: {
+      params: { readonly threadId: string; readonly providerId: ProviderId };
+      result: { readonly threadId: string };
+    };
+  };
+  events: {
+    changed: readonly Continuation[];
+    ran: ContinuationRun;
+  };
+}
+
+export const limitsSettings = {
+  /** From this share of a plan window, the usage ring turns to the warning color and the composer says so. */
+  warnAt: integer(90, { min: 50, max: 100 }),
+};
+
+/** When a continuation sends, after the reset the tool announced: resets are not always exact. */
+export const CONTINUE_GRACE_MS = 60_000;
