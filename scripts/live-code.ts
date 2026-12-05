@@ -254,22 +254,12 @@ async function usage(): Promise<string> {
     } catch {
       // The percent is enough.
     }
+    await page.mouse.move(0, 0);
     parts.push(said);
   }
+  // The plan ring opens Settings; its label is read, the windows are read on Accounts.
   const plan = page.locator('.usage-indicator').first();
-  if ((await plan.count()) > 0) {
-    let said = (await plan.getAttribute('aria-label')) ?? '';
-    try {
-      await plan.click();
-      const popover = page.locator('.usage-popover');
-      await popover.waitFor({ timeout: 5000 });
-      said = ((await popover.textContent()) ?? '').replace(/\s+/g, ' ').trim();
-      await page.keyboard.press('Escape');
-    } catch {
-      // The label is enough.
-    }
-    parts.push(`plan ${said}`);
-  }
+  if ((await plan.count()) > 0) parts.push(`plan ${(await plan.getAttribute('aria-label')) ?? ''}`);
   return parts.join(' · ');
 }
 
@@ -943,6 +933,18 @@ try {
       // No turn: what the rings say now.
       await openThread();
       say(`usage: ${await usage()}`);
+      await shot('zz-thread');
+    } else if (step === 'inspect') {
+      // No turn: every folded group opened, and the timeline as text.
+      await openThread();
+      const folds = page.locator('.code-main button[aria-expanded="false"]');
+      for (let round = 0; round < 6 && (await folds.count()) > 0; round++) {
+        await folds.first().click();
+        await page.waitForTimeout(300);
+      }
+      const rows = await page.locator('.code-main .th-item').allInnerTexts();
+      for (const row of rows) say(`  | ${row.replace(/\s+/g, ' ').slice(0, 600)}`);
+      await shot('zz-inspect');
     } else if (step === 'tray') await tray();
     else if (step === 'spanish') await spanish();
     else throw new Error(`unknown step ${step}`);
