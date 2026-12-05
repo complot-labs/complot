@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentStatus } from '../../../shared/agents';
+import { activityWords, faceLine } from './activity';
+import { agentsStrings } from './strings';
+import { bareCall, callWords, ownCall, siteOf, withoutCallName } from './tool-words';
+
+const s = agentsStrings.en;
+const es = agentsStrings.es;
+
+const call = (
+  name: string,
+  input: unknown = {},
+  status: 'running' | 'done' | 'failed' | 'denied' = 'done',
+) => ({
+  name,
+  status,
+  detail: { type: 'generic', input: JSON.stringify(input), output: null },
+});
+
+const status = (more: Partial<AgentStatus>): AgentStatus =>
+  ({
+    state: 'working',
+    activity: null,
+    activityKind: null,
+    waitingFor: null,
+    error: null,
+    resetsAt: null,
+    ...more,
+  }) as unknown as AgentStatus;
+
+describe("the app's own tools, by any spelling", () => {
+  it('reads the toolset and the tool', () => {
+    expect(ownCall('complot-browser.navigate')).toEqual({ toolset: 'browser', tool: 'navigate' });
+    expect(ownCall('mcp__complot-person__ask')).toEqual({ toolset: 'person', tool: 'ask' });
+    expect(ownCall('complot-routines/create_routine')).toEqual({
+      toolset: 'routines',
+      tool: 'create_routine',
+    });
+    expect(ownCall('complot-memory:remember')).toEqual({ toolset: 'memory', tool: 'remember' });
+  });
+
+  it('leaves every other name alone', () => {
+    for (const name of [
+      'Bash',
+      'navigate',
+      'mcp__github__create_issue',
+      'complot-browser',
+      'complot-unknown.thing',
+      'browser.navigate',
+      '',
+    ]) {
+      expect(ownCall(name)).toBeNull();
+    }
+  });
+
+  it('knows a bare name only when it can be no one else’s', () => {
+    expect(bareCall('navigate')).toEqual({ toolset: 'browser', tool: 'navigate' });
+    expect(bareCall('ask')).toEqual({ toolset: 'person', tool: 'ask' });
+    expect(bareCall('create_routine')).toEqual({ toolset: 'routines', tool: 'create_routine' });
+    expect(bareCall('read')).toBeNull();
+    expect(bareCall('src/app.ts')).toBeNull();
+  });
+});
+
+describe('a step in plain words', () => {
+  it('says what was done and to what', () => {
+    expect(
+      callWords(call('complot-browser.navigate', { url: 'https://www.example.com/forms' }), s),
+    ).toEqual({ name: 'Opened', target: 'example.com' });
+    expect(
+      callWords(call('complot-person.ask', { question: 'Which color?', options: ['a'] }), s),
+    ).toEqual({ name: 'Asked you:', target: 'Which color?' });
+    expect(callWords(call('complot-memory.remember', { text: 'Likes gray.' }), s)).toEqual({
+      name: 'Remembered',
+      target: 'Likes gray.',
+    });
+    expect(
+      callWords(call('complot-routines.create_routine', { name: 'Morning summary' }), s),
+    ).toEqual({ name: 'Created a routine ·', target: 'Morning summary' });
+    expect(callWords(call('mcp__complot-agents__send_message', { to: 'Scout' }), es)).toEqual({
+      name: 'Envió un mensaje a',
+      target: 'Scout',
+    });
+    expect(callWords(call('complot-browser.navigate', { action: 'back' }), s)).toEqual({
+      name: 'Went back a page',
+      target: null,
+    });
+  });
+
+  it('never shows what was typed into a page', () => {
+    const words = callWords(call('complot-browser.type', { ref: 'e4', text: 'hunter2' }), s);
+    expect(words).toEqual({ name: 'Typed on the page', target: null });
+  });
+
+  it('says what is being done while the call runs', () => {
+    expect(
+      callWords(call('complot-browser.navigate', { url: 'localhost:5173' }, 'running'), s),
+    ).toEqual({ name: 'Using the browser', target: 'localhost:5173' });
+    expect(callWords(call('complot-person.ask', { question: 'Ready?' }, 'running'), s)).toEqual({
+      name: 'Asking you',
+      target: 'Ready?',
+    });
+  });
+
+  it('keeps a long target short and on one line', () => {
+    const words = callWords(call('complot-person.ask', { question: `A\n${'b'.repeat(300)}` }), s);
+    expect(words?.target?.length).toBe(120);
+    expect(words?.target).not.toContain('\n');
+    expect(words?.target?.endsWith('…')).toBe(true);
+  });
+
+  it('has words for a tool it does not know and for an input it cannot read', () => {
+    expect(callWords(call('complot-browser.teleport'), s)).toEqual({
+      name: 'Using the browser',
+      target: null,
+    });
+    expect(callWords({ name: 'complot-person.ask', status: 'done', detail: null }, s)).toEqual({
+      name: 'Asked you:',
+      target: null,
+    });
+    expect(
+      callWords(
+        { name: 'complot-person.ask', status: 'done', detail: { type: 'generic', input: '{' } },
+        s,
+      ),
+    ).toEqual({ name: 'Asked you:', target: null });
+  });
+
+  it('leaves the words of every other tool to the tool', () => {
+    expect(callWords(call('Bash', { command: 'ls' }), s)).toBeNull();
+    expect(callWords(call('mcp__notes__search', { query: 'x' }), s)).toBeNull();
+  });
+
+  it('names a page by its site', () => {
+    expect(siteOf('https://www.example.com/a?b=1')).toBe('example.com');
+    expect(siteOf('localhost:5173/x')).toBe('localhost:5173');
+    expect(siteOf('')).toBeNull();
+    expect(siteOf(4)).toBeNull();
+  });
+});
+
+describe('words that reach the roster and the bubbles', () => {
+  it('drops an identifier in front of what the agent says', () => {
+    expect(withoutCallName('complot-browser.navigate: Loaded. Example Domain')).toBe(
+      'Loaded. Example Domain',
+    );
+    expect(withoutCallName('mcp__complot-person__ask: The person answered: Gray')).toBe(
+      'The person answered: Gray',
+    );
+    expect(withoutCallName('Note: this stays')).toBe('Note: this stays');
+    expect(withoutCallName('No colon here')).toBe('No colon here');
+    expect(withoutCallName('git: complot-browser.navigate')).toBe('git: complot-browser.navigate');
+  });
+
+  it('says what a working agent does with its own tools without their names', () => {
+    expect(
+      activityWords(status({ activity: 'complot-browser.navigate', activityKind: 'browser' }), s),
+    ).toBe('Using the browser');
+    expect(activityWords(status({ activity: 'navigate', activityKind: 'browser' }), s)).toBe(
+      'Using the browser',
+    );
+    expect(activityWords(status({ activity: 'ask', activityKind: 'other' }), s)).toBe('Asking you');
+    expect(activityWords(status({ activity: 'remember', activityKind: 'other' }), s)).toBe(
+      'Remembering',
+    );
+    // A coding tool's own words stay as they are.
+    expect(activityWords(status({ activity: 'npm test', activityKind: 'command' }), s)).toBe(
+      'Running npm test',
+    );
+    expect(activityWords(status({ activity: 'example.com', activityKind: 'browser' }), s)).toBe(
+      'Browsing example.com',
+    );
+    expect(activityWords(status({ activity: 'ask', activityKind: 'command' }), s)).toBe(
+      'Running ask',
+    );
+  });
+
+  it('gives a character one line to say on hover', () => {
+    const agent = { role: 'Reads the news' };
+    expect(faceLine(agent, undefined, s, 'en')).toBe('Reads the news');
+    expect(faceLine(agent, status({ state: 'idle' }), s, 'en')).toBe('Reads the news');
+    expect(faceLine(agent, status({ activity: 'a.ts', activityKind: 'read' }), s, 'en')).toBe(
+      'Reading a.ts',
+    );
+    expect(faceLine(agent, status({ state: 'waiting' }), s, 'en')).toBe('Waiting for your answer');
+    expect(faceLine(agent, status({ state: 'waiting', waitingFor: 'takeOver' }), s, 'en')).toBe(
+      'Waiting for you to take over the page',
+    );
+    expect(faceLine(agent, status({ state: 'paused' }), s, 'en')).toBe('Paused');
+    expect(faceLine(agent, status({ state: 'limited' }), s, 'en')).toBe(
+      'Sleeping until its plan limit resets',
+    );
+    const at = new Date(2026, 0, 5, 15, 45).getTime();
+    expect(faceLine(agent, status({ state: 'limited', resetsAt: at }), s, 'en')).toMatch(
+      /^Sleeping until 3:45\sPM$/,
+    );
+    expect(faceLine(agent, status({ state: 'failed', error: 'The tool quit' }), s, 'en')).toBe(
+      'The tool quit',
+    );
+    expect(faceLine(agent, status({ state: 'failed' }), s, 'en')).toBe('Stopped on an error');
+    expect(faceLine(agent, status({ state: 'doneUnread' }), s, 'en')).toBe(
+      'Finished · new messages',
+    );
+  });
+});

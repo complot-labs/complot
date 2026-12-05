@@ -13,7 +13,7 @@ import {
 } from 'react';
 import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
 import type { BrowserTab } from '../../../shared/browser';
-import type { Item, RequestAnswer, Thread } from '../../../shared/sessions';
+import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
@@ -49,13 +49,27 @@ import { renderBubbleRow } from './Bubbles';
 import { agentColor } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
-import { type Suggestion, suggestionsFor } from './model';
+import { faceStateOf, type Suggestion, suggestionsFor } from './model';
 import { type Room, RoomContext } from './room-context';
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs } from './tabs';
+import { callWords, withoutCallName } from './tool-words';
+
+/** The items as the conversation shows them: an agent's words lose a tool identifier in front. */
+function plainItems(items: readonly Item[]): readonly Item[] {
+  let changed = false;
+  const next = items.map((item) => {
+    if (item.kind !== 'text') return item;
+    const text = withoutCallName(item.text);
+    if (text === item.text) return item;
+    changed = true;
+    return { ...item, text };
+  });
+  return changed ? next : items;
+}
 
 // ------------------------------------------------------------------ header
 
@@ -315,7 +329,7 @@ function ActivityLine({
         seed={agent.faceSeed}
         color={agentColor(agent.color)}
         size={20}
-        state={held ? 'waiting' : 'working'}
+        state={held ? 'waiting' : status?.state === 'working' ? faceStateOf(status) : 'working'}
       />
       <span className="ag-activity-words">{last.current}</span>
     </div>
@@ -456,9 +470,12 @@ function AgentConversationView({
     return () => window.removeEventListener('focus', mark);
   }, [threadId, unread, visible, windowShown]);
 
-  const items = conversation.items;
+  // What the agent said, without the identifier a tool may put in front of a result it repeats.
+  const items = useMemo(() => plainItems(conversation.items), [conversation.items]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // A step done with one of the app's own tools reads in plain words; its identifier stays in its detail.
+  const toolWords = useCallback((tool: ToolCall) => callWords(tool, s), [s]);
   const agentsRef = useRef(state.agents);
   agentsRef.current = state.agents;
   const room = useMemo<Room>(
@@ -688,6 +705,7 @@ function AgentConversationView({
             loadingOlder={conversation.loadingOlder}
             onLoadOlder={conversation.loadOlder}
             renderRow={renderBubbleRow}
+            toolWords={toolWords}
             onOpenLink={openExternal}
             onOpenFile={onOpenFile}
             onAnswer={onAnswer}

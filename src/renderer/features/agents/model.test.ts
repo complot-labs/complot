@@ -53,14 +53,20 @@ const footer = (at: number, state: string): TimelineRow =>
   }) as unknown as TimelineRow;
 
 describe('the face and the verb', () => {
-  it('wears one pose per state', () => {
+  it('shows one state of the character per state of the agent', () => {
     expect(faceStateOf(undefined)).toBe('idle');
+    expect(faceStateOf(status('idle'))).toBe('idle');
     expect(faceStateOf(status('working'))).toBe('working');
+    expect(faceStateOf(status('working', { activityKind: 'command' }))).toBe('working');
+    expect(faceStateOf(status('working', { activityKind: 'thinking' }))).toBe('thinking');
+    expect(faceStateOf(status('working', { activityKind: 'browser' }))).toBe('browsing');
+    // An open page is not work in it.
+    expect(faceStateOf(status('working', { browserInUse: true }))).toBe('working');
     expect(faceStateOf(status('waiting'))).toBe('waiting');
     expect(faceStateOf(status('doneUnread'))).toBe('done');
     expect(faceStateOf(status('failed'))).toBe('failed');
     expect(faceStateOf(status('paused'))).toBe('asleep');
-    expect(faceStateOf(status('limited'))).toBe('asleep');
+    expect(faceStateOf(status('limited'))).toBe('limited');
   });
 
   it('names what the person is asked to do only while the agent waits', () => {
