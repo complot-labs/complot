@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  heightToKeep,
   layoutRows,
   mountedRows,
   nextPinned,
@@ -203,5 +204,35 @@ describe('the mounted window', () => {
     const wide = mountedRows({ start: 2000, end: 2003 }, { start: 10, end: 2900 }, 3000);
     expect(wide).toEqual([10, 2000, 2001, 2002, 2899]);
     expect(mountedRows({ start: 98, end: 140 }, null, 100)).toEqual([98, 99]);
+  });
+});
+
+describe('a thread whose section is hidden', () => {
+  // Recorded in the real app: the rows of an agent's conversation as measured on screen,
+  // then as the page reported them while the Code section was in front (all 0, not drawn).
+  const shown = [72, 40, 247, 0, 72, 40, 72, 94, 0, 303, 40, 247, 0];
+
+  /** What the timeline keeps after the trip, and the rows it then mounts for a 852 px view. */
+  function afterTrip(): number {
+    const kept = shown.map((before) => heightToKeep(before, 0, false) ?? before);
+    const range = visibleRange(layoutRows(kept), 0, 852, 400);
+    return range.end - range.start;
+  }
+
+  it('keeps the heights it knew, and every row is drawn again', () => {
+    expect(heightToKeep(247, 0, false)).toBeNull();
+    expect(afterTrip()).toBe(shown.length);
+  });
+
+  it('still takes a row that really is empty, or that changed', () => {
+    expect(heightToKeep(undefined, 0, true)).toBe(0);
+    expect(heightToKeep(72, 96, true)).toBe(96);
+    expect(heightToKeep(72, 72.3, true)).toBeNull();
+  });
+
+  it('would mount a single row with the zeros kept', () => {
+    const zeros = shown.map(() => 0);
+    const range = visibleRange(layoutRows(zeros), 0, 852, 400);
+    expect(range.end - range.start).toBe(1);
   });
 });

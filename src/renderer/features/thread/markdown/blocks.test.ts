@@ -6,8 +6,9 @@ describe('the blocks of an answer', () => {
     // Recorded: a tool asked to count "one number per line" answered one number per
     // line; the thread drew "1 2 3 … 40" on one line.
     const [block] = parseBlocks('1\n2\n3');
-    expect(block?.token.type).toBe('paragraph');
-    const inline = (block?.token as Tokens.Paragraph).tokens;
+    if (block === undefined) throw new Error('no block');
+    expect(block.token.type).toBe('paragraph');
+    const inline = (block.token as Tokens.Paragraph).tokens;
     expect(inline.filter((token) => token.type === 'br')).toHaveLength(2);
   });
 

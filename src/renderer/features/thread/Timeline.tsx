@@ -37,6 +37,7 @@ import { buildRows, gapBefore, shareRows, type TimelineRow } from './model';
 import { NoticeGroup, NoticeLine } from './Notice';
 import { Prose } from './Prose';
 import {
+  heightToKeep,
   layoutRows,
   mountedRows,
   nextPinned,
@@ -275,6 +276,11 @@ interface SlotProps extends RowViewProps {
   readonly next: TimelineRow | null;
 }
 
+/** Whether the page draws the element at all: one inside a hidden section has no box. */
+function drawn(element: Element): boolean {
+  return element.getClientRects().length > 0;
+}
+
 /** One row of the list: the element that is measured, and the gap above it. */
 const Slot = memo(
   function Slot({ gap, size, attach, render, previous, next, ...view }: SlotProps) {
@@ -509,9 +515,13 @@ function TimelineView({
       const element = entry.target as HTMLElement;
       const key = element.dataset.key;
       if (key === undefined) continue;
-      const height = entry.borderBoxSize[0]?.blockSize ?? element.offsetHeight;
       const before = memory.heights.get(key);
-      if (before !== undefined && Math.abs(before - height) <= 0.5) continue;
+      const height = heightToKeep(
+        before,
+        entry.borderBoxSize[0]?.blockSize ?? element.offsetHeight,
+        drawn(element),
+      );
+      if (height === null) continue;
       memory.heights.set(key, height);
       model.current.stale = true;
       // The person opened something in this row: they are reading it, so the view stops following.
@@ -525,7 +535,8 @@ function TimelineView({
         current.pinned = false;
       }
     }
-    settle();
+    // A hidden thread has nothing to place; it settles when it shows again.
+    if (scroller.current !== null && drawn(scroller.current)) settle();
   };
   const [observer] = useState(() => new ResizeObserver((entries) => onResize.current(entries)));
   useEffect(() => () => observer.disconnect(), [observer]);
