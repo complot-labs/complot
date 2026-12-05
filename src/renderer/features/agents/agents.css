@@ -1179,28 +1179,120 @@
     width: 100%;
     height: 100%;
   }
-  .ag-screen-last {
+  /*
+   * The computer at rest: a landscape in dots that follows the time of day.
+   * `--wall-day` (0 at night, 1 by day) and `--wall-warm` (the horizon at
+   * sunrise and sunset) come from the clock; every color is the mode's own
+   * surface and ink with the agent's color in it, so the picture is quiet in
+   * either mode. It is still: nothing in it moves.
+   */
+  .ag-wall {
+    --wall-day: 0.5;
+    --wall-warm: 0;
+    --wall-tone: var(--ag-color, var(--accent));
+    /* The ends of the sky in this mode (its night, its noon), what shines in it, and the ground. */
+    --wall-dark: color-mix(in oklab, var(--wall-tone) 12%, var(--bg-surface));
+    --wall-light: color-mix(
+      in oklab,
+      var(--wall-tone) 26%,
+      color-mix(in oklab, var(--text) 24%, var(--bg-surface))
+    );
+    --wall-shine: color-mix(in oklab, var(--text) 84%, var(--wall-tone));
+    --wall-deep: var(--bg-window-solid);
+    --wall-sky: color-mix(
+      in oklab,
+      var(--wall-light) calc(var(--wall-day) * 100%),
+      var(--wall-dark)
+    );
+    --wall-low: color-mix(
+      in oklab,
+      var(--accent-coral) calc(var(--wall-warm) * 30%),
+      color-mix(in oklab, var(--wall-shine) calc(4% + var(--wall-day) * 10%), var(--wall-sky))
+    );
+    --wall-land: color-mix(in oklab, var(--wall-deep) 72%, var(--wall-sky));
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    object-position: top center;
-    opacity: 0.35;
-    filter: grayscale(1);
+    overflow: hidden;
+    background: linear-gradient(to bottom, var(--wall-sky) 18%, var(--wall-low) 72%);
+    & > svg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: block;
+      max-width: none;
+    }
   }
-  .ag-screen-veil {
-    position: relative;
-    display: flex;
-    flex-direction: column;
+  :root[data-theme="light"] .ag-wall {
+    --wall-dark: color-mix(
+      in oklab,
+      var(--wall-tone) 22%,
+      color-mix(in oklab, var(--text) 52%, var(--bg-surface))
+    );
+    --wall-light: color-mix(in oklab, var(--wall-tone) 14%, var(--bg-surface));
+    --wall-shine: var(--bg-surface);
+    --wall-deep: color-mix(in oklab, var(--text) 70%, var(--wall-tone));
+  }
+  .ag-wall-haze {
+    fill: var(--wall-shine);
+    opacity: 0.16;
+  }
+  .ag-wall-star {
+    fill: var(--wall-shine);
+    opacity: 0.7;
+  }
+  .ag-wall-shine,
+  .ag-wall-halo {
+    fill: color-mix(
+      in oklab,
+      var(--accent-amber) calc(46% + var(--wall-warm) * 34%),
+      var(--wall-shine)
+    );
+  }
+  .ag-wall[data-body="moon"] :is(.ag-wall-shine, .ag-wall-halo) {
+    fill: var(--wall-shine);
+  }
+  .ag-wall-halo {
+    opacity: 0.4;
+  }
+  .ag-wall-far {
+    fill: color-mix(in oklab, var(--wall-land) 52%, var(--wall-low));
+  }
+  .ag-wall-near {
+    fill: var(--wall-land);
+  }
+  /* What the screen says while it rests, on a small piece of glass at its foot. */
+  .ag-rest {
+    --glass-drop: var(--drop-chip);
+    position: absolute;
+    bottom: var(--space-16);
+    left: 50%;
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
     gap: var(--space-8);
-    width: 100%;
+    max-width: calc(100% - var(--space-32));
+    min-height: var(--h-control);
+    padding: var(--space-6) var(--space-12);
+    border-radius: var(--r-xl);
     color: var(--text-2);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    font-weight: var(--weight-medium);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    translate: -50% 0;
+    & > .ui-icon {
+      flex: none;
+    }
+    & > span {
+      min-width: 0;
+      text-wrap: balance;
+    }
+    &:has(> .ui-btn) {
+      padding-inline-end: var(--space-4);
+      border-radius: var(--r-full);
+      & > span {
+        color: var(--text);
+        font-weight: var(--weight-medium);
+        white-space: nowrap;
+      }
+    }
   }
   .ag-acts {
     flex: none;

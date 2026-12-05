@@ -68,9 +68,6 @@ export const agentsStrings = defineStrings({
     deleteConfirm: 'Delete',
 
     // First run
-    firstTitle: 'Meet your first agent',
-    firstLine:
-      'An agent is a named helper that keeps its own memory, files and browser, and works for you on the coding tool you already use.',
     startWatcher: (repo: string) => `Watch ${repo}`,
     startWatcherLine: 'Checks its pull requests and tells you what needs you.',
     startWatcherName: 'Reviewer',
@@ -526,9 +523,6 @@ export const agentsStrings = defineStrings({
     deleteBrowser: 'Borrar también sus inicios de sesión y datos de sitios',
     deleteConfirm: 'Eliminar',
 
-    firstTitle: 'Conoce a tu primer agente',
-    firstLine:
-      'Un agente es un ayudante con nombre que guarda su propia memoria, sus archivos y su navegador, y trabaja para ti con la herramienta de código que ya usas.',
     startWatcher: (repo: string) => `Vigilar ${repo}`,
     startWatcherLine: 'Revisa sus pull requests y te dice qué te necesita.',
     startWatcherName: 'Revisor',
