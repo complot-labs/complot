@@ -37,7 +37,10 @@ export const TurnFooter = memo(function TurnFooter({
   const { actions } = useThread();
   const failed = summary.status === 'failed';
   const stopped = summary.status !== 'completed';
-  const why = (reason ?? summary.error ?? '').trim();
+  const status = failed ? s.turnFailed : s.turnInterrupted;
+  // A reason that only repeats the status ("Stopped") is not said twice.
+  const said = withoutFinalPeriod((reason ?? summary.error ?? '').trim());
+  const why = said.toLowerCase() === status.toLowerCase() ? '' : said;
   const openChanges = actions.onOpenChanges;
   const retry = actions.onRetry;
   const fork = turnId !== null && actions.canFork?.(turnId) === false ? undefined : actions.onFork;
@@ -56,12 +59,12 @@ export const TurnFooter = memo(function TurnFooter({
   const parts = [
     stopped && (
       <span key="status" data-status="">
-        {failed ? s.turnFailed : s.turnInterrupted}
+        {status}
       </span>
     ),
     stopped && why !== '' && (
       <span key="reason" data-reason="">
-        {withoutFinalPeriod(why)}
+        {why}
       </span>
     ),
     summary.durationMs >= 1000 && <span key="time">{formatDuration(summary.durationMs)}</span>,

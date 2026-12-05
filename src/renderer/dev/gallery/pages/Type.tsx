@@ -28,12 +28,12 @@ const TOKENS: readonly { token: string; spec: string; sample: string; className:
   {
     token: 'meta',
     spec: '12 / 16 · 400',
-    sample: 'main · 2m ago · +40 −12',
+    sample: 'main · 2 min ago · +40 −12',
     className: 'text-meta',
   },
   {
     token: 'ui',
-    spec: '13 / 18 · 400',
+    spec: '14 / 20 · 400',
     sample: 'Fix the login redirect after sign-in',
     className: 'text-ui',
   },
@@ -57,7 +57,7 @@ const TOKENS: readonly { token: string; spec: string; sample: string; className:
   },
   {
     token: 'title',
-    spec: '16 / 22 · 600',
+    spec: '18 / 24 · 600',
     sample: 'Delete the thread “Fix login”?',
     className: 'text-title',
   },

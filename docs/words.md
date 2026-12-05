@@ -24,15 +24,18 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
    ("62 % · resets 3:45 pm"); a new statement keeps its capital ("The message was not sent ·
    Connection lost").
 8. **Errors** say what failed and what to do, without apology and without an exclamation mark.
-9. **One word per concept.** Allow / Deny for a request; Stop / Stopped for a turn; Check again
-   for looking at the tools again; Delete for what cannot come back, Remove for taking something
-   off a list.
+9. **One word per concept.** Allow / Deny for a request; Stop / Stopped for a turn the person
+   ended, Failed for one that broke; Check again for looking at the tools again; Delete for what
+   cannot come back, Remove for taking something off a list.
+10. **Nothing is said twice.** A row is not named like its card or its page, and a reason that
+    only repeats the status is not drawn.
 
 A table of visible text is a `defineStrings({ en, es })` in a file named `strings.ts`; the guard
 walks every one of them and every row of the settings schema, and fails on a lowercase start, a
-final period, an all-caps word, an identifier, a Title Case run, a missing Spanish entry or a name
-that is too long. Its allow-lists (proper names, acronyms, fragments that continue a line, typed
-examples) are in `src/shared/words-guard.ts` and at the top of the test.
+final period, an all-caps word, an identifier, a Title Case run, a missing Spanish entry, a name
+that is too long, an entry it cannot sample or a row named like its card. Its allow-lists (proper
+names, acronyms, fragments that continue a line, typed examples) are in
+`src/shared/words-guard.ts` and at the top of the test.
 
 ## 2. The tools' own words
 
@@ -144,6 +147,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Needs you | Requiere atención | Te necesita |
 | Waiting for you | Espera respuesta | Te espera |
 | Stop / Stopped | Detener / Detenido | Interrumpido |
+| Failed | Falló | Se detuvo por un error |
 | thread | hilo | |
 | tool / coding tool | herramienta / herramienta de código | |
 | terminal | la terminal | el terminal |

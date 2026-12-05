@@ -315,7 +315,7 @@ export interface WorkGroupProps {
 
 /**
  * The actions between two pieces of the answer. While the turn runs they are
- * listed; afterwards they fold into "6 steps · 1m 12s", which opens on a press.
+ * listed; afterwards they fold into "6 steps · 1 min 12 s", which opens on a press.
  */
 export const WorkGroup = memo(function WorkGroup({
   nodes,

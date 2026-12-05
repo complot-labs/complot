@@ -206,7 +206,7 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 
 ### 5.1 Controls
 
-- **Button.** Variants: `primary` (accent fill; one per view), `quiet` (no fill at rest, `--fill-1` on hover — the default for almost everything), `outline` (hairline; secondary action in dialogs), `danger` (quiet with `--bad` text; fills only in a confirm dialog). Sizes 24 / 28 / 32 / 36. Icon-only buttons are square with a tooltip.
+- **Button.** Variants: `primary` (accent fill; one per view), `quiet` (no fill at rest, `--fill-1` on hover — the default for almost everything), `outline` (hairline; secondary action in dialogs), `danger` (quiet with `--bad` text; fills only in a confirm dialog). Sizes 24 / 28 / 32 / 36. A label is a name, so it reads in `--text`; icon-only buttons are square with a tooltip and take `--text-2` at rest.
 - **Chevron control.** A word (or a mark plus a word) followed by a 12 px chevron, no box, `--text` (a detail beside it, such as the effort, in `--text-2`), opens a menu. This is the control for model, effort, mode, branch, workspace.
 - **Split button.** A primary action with a divider and a chevron segment. Used for the git action only.
 - **Switch** 30 × 18, thumb 14. **Checkbox** 16, radius 4. **Radio** 16.
