@@ -78,6 +78,7 @@ export default defineDomain('terminal', {
           v.int(v.record(params).seq, 'seq', 0, Number.MAX_SAFE_INTEGER),
         ),
       rename: (params) => service.rename(id(params), v.str(v.record(params).title, 'title', 200)),
+      clear: (params) => service.clear(id(params)),
       kill: (params) => service.kill(id(params)),
       close: (params) => service.close(id(params)),
       scripts: (params) => service.scripts(v.pathText(v.record(params).root, 'root')),

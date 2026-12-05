@@ -18,6 +18,10 @@ export interface TerminalViewHandle {
   findPrevious(term: string, options?: TerminalSearchOptions): boolean;
   clearSearch(): void;
   focus(): void;
+  /** The selected text; empty when nothing is selected. */
+  selection(): string;
+  /** Empties this view's scrollback and screen, keeping the line the prompt is on. */
+  clear(): void;
 }
 
 export interface TerminalViewProps {
@@ -162,6 +166,8 @@ export function TerminalView({
       findPrevious: (term, options) => controllerRef.current?.findPrevious(term, options) ?? false,
       clearSearch: () => controllerRef.current?.clearSearch(),
       focus: () => controllerRef.current?.focus(),
+      selection: () => controllerRef.current?.selection() ?? '',
+      clear: () => controllerRef.current?.clear(),
     }),
     [],
   );

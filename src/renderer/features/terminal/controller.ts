@@ -270,6 +270,16 @@ export class TerminalController {
     this.#term.clearSelection();
   }
 
+  /** The selected text; empty when nothing is selected. */
+  selection(): string {
+    return this.#term.getSelection();
+  }
+
+  /** Empties this view's scrollback and screen, keeping the line the prompt is on (`terminal.clear` does the same for the session). */
+  clear(): void {
+    this.#term.clear();
+  }
+
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
