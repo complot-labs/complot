@@ -12,6 +12,7 @@ import {
   noteTarget,
   type Row,
   rowAt,
+  sameLines,
 } from './rows';
 import { filterFiles, nameOf, treeOrder, treeRows } from './tree';
 
@@ -336,6 +337,37 @@ describe('a review note', () => {
 
   it('is nothing for no lines', () => {
     expect(noteTarget([])).toBeNull();
+  });
+});
+
+describe('a selection when the diff is read again', () => {
+  const first = buildRows([model('src/a.ts', [EDIT])], 'unified', METRICS).rows;
+
+  it('still means the same while the lines are the same ones in the same rows', () => {
+    const again = buildRows([model('src/a.ts', [EDIT])], 'unified', METRICS).rows;
+    expect(again).not.toBe(first);
+    expect(sameLines(first, again, 3, 5)).toBe(true);
+  });
+
+  it('means nothing once a line under it changed, moved, or the layout did', () => {
+    const edited = hunk(10, 10, [
+      ctx(10, 10, 'const a = 1;'),
+      del(11, 'const total = price * count;'),
+      add(11, 'const total = price * amount;'),
+      add(12, 'const tax = total * rate;'),
+      ctx(13, 12, 'return total;'),
+    ]);
+    const changed = buildRows([model('src/a.ts', [edited])], 'unified', METRICS).rows;
+    expect(sameLines(first, changed, 3, 5)).toBe(false);
+    const moved = buildRows(
+      [model('src/0.ts', [EDIT]), model('src/a.ts', [EDIT])],
+      'unified',
+      METRICS,
+    ).rows;
+    expect(sameLines(first, moved, 3, 5)).toBe(false);
+    const split = buildRows([model('src/a.ts', [EDIT])], 'split', METRICS).rows;
+    expect(sameLines(first, split, 3, 4)).toBe(false);
+    expect(sameLines(first, [], 3, 5)).toBe(false);
   });
 });
 

@@ -40,6 +40,7 @@ import {
   type Row,
   type RowModel,
   rowAt,
+  sameLines,
 } from './rows';
 
 /** Rows kept mounted above and below what is seen. */
@@ -834,11 +835,28 @@ export function DiffView({
     }
   };
 
-  // A selection only means something for the rows it was made on.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: rows changing is the trigger
+  // A selection only means something for the lines it was made on. The diff is read again
+  // whenever the tree is looked at: while the same lines are in the same rows, the selection
+  // and the note being written on it stay; once they are not, both go.
+  const drawn = useRef(rows);
   useEffect(() => {
-    setSelection(null);
-    setCursor(null);
+    const before = drawn.current;
+    drawn.current = rows;
+    if (before === rows) return;
+    setSelection((previous) =>
+      previous !== null &&
+      sameLines(
+        before,
+        rows,
+        Math.min(previous.anchor, previous.head),
+        Math.max(previous.anchor, previous.head),
+      )
+        ? previous
+        : null,
+    );
+    setCursor((previous) =>
+      previous !== null && sameLines(before, rows, previous, previous) ? previous : null,
+    );
   }, [rows]);
 
   const low = selection === null ? -1 : Math.min(selection.anchor, selection.head);

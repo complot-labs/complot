@@ -288,6 +288,34 @@ export function buildRows(
 }
 
 /** The index of the row that contains the offset `y` (binary search over the tops). */
+/** What a row shows and where: two rows with the same answer are the same line of the same file. */
+function shown(row: Row | undefined): string | null {
+  if (row === undefined) return null;
+  if (row.kind === 'line') return `${row.key}\n${row.line.kind}\n${row.line.text}`;
+  if (row.kind === 'pair') {
+    return `${row.key}\n${row.left?.text ?? ''}\n${row.right?.text ?? ''}`;
+  }
+  return `${row.kind}:${row.key}`;
+}
+
+/**
+ * Whether rows `from..to` hold the same lines in both lists. The diff is read again
+ * whenever the tree is looked at; a selection made on one list still means the same
+ * on the other only while this holds.
+ */
+export function sameLines(
+  before: readonly Row[],
+  after: readonly Row[],
+  from: number,
+  to: number,
+): boolean {
+  for (let index = from; index <= to; index++) {
+    const was = shown(before[index]);
+    if (was === null || was !== shown(after[index])) return false;
+  }
+  return true;
+}
+
 export function rowAt(offsets: Float64Array, y: number): number {
   let low = 0;
   let high = offsets.length - 2;
