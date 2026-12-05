@@ -81,12 +81,41 @@
     --row: 2;
   }
 
-  /* Orbit: a light with a short tail circles the eight outer dots. */
+  /*
+   * The patterns. Orbit: a light with a short tail circles the eight outer
+   * dots. Wave: a diagonal front crosses the grid, then a short rest. Pulse:
+   * the center lights, then the cross, then the corners. Scan: a column of
+   * light sweeps from left to right.
+   */
   .motif-ind[data-pattern="orbit"] {
     --n: 8;
   }
+  .motif-ind[data-pattern="wave"] {
+    --n: 8;
+  }
+  .motif-ind[data-pattern="pulse"] {
+    --n: 10;
+  }
+  .motif-ind[data-pattern="scan"] {
+    --n: 6;
+  }
   .motif-ind[data-pattern="orbit"] > i {
     animation-name: motif-ind-tail;
+  }
+  .motif-ind[data-pattern="wave"] > i {
+    --ph: calc(var(--col) + var(--row));
+    animation-name: motif-ind-tail;
+  }
+  .motif-ind[data-pattern="pulse"] > i {
+    --ph: 2;
+    animation-name: motif-ind-swell;
+  }
+  .motif-ind[data-pattern="scan"] > i {
+    --ph: calc(var(--col) * 2);
+    animation-name: motif-ind-bar;
+  }
+  .motif-ind[data-offscreen] > i {
+    animation-play-state: paused;
   }
   .motif-ind[data-pattern="orbit"] > i:nth-child(1) {
     --ph: 0;
@@ -115,38 +144,11 @@
   .motif-ind[data-pattern="orbit"] > i:nth-child(5) {
     animation-name: none;
   }
-
-  /* Wave: a diagonal front crosses the grid, then a short rest. */
-  .motif-ind[data-pattern="wave"] {
-    --n: 8;
-  }
-  .motif-ind[data-pattern="wave"] > i {
-    --ph: calc(var(--col) + var(--row));
-    animation-name: motif-ind-tail;
-  }
-
-  /* Pulse: the center lights, then the cross, then the corners. */
-  .motif-ind[data-pattern="pulse"] {
-    --n: 10;
-  }
-  .motif-ind[data-pattern="pulse"] > i {
-    --ph: 2;
-    animation-name: motif-ind-swell;
-  }
   .motif-ind[data-pattern="pulse"] > i:nth-child(even) {
     --ph: 1;
   }
   .motif-ind[data-pattern="pulse"] > i:nth-child(5) {
     --ph: 0;
-  }
-
-  /* Scan: a column of light sweeps from left to right. */
-  .motif-ind[data-pattern="scan"] {
-    --n: 6;
-  }
-  .motif-ind[data-pattern="scan"] > i {
-    --ph: calc(var(--col) * 2);
-    animation-name: motif-ind-bar;
   }
 
   @keyframes motif-ind-tail {
@@ -198,9 +200,6 @@
     }
   }
 
-  .motif-ind[data-offscreen] > i {
-    animation-play-state: paused;
-  }
   @media (prefers-reduced-motion: reduce) {
     /* Paused at its first frame: each dot holds the level of its place in the pattern. */
     .motif-ind > i {

@@ -30,15 +30,15 @@ export function WorkingIndicator({
 }: WorkingIndicatorProps) {
   const ref = useRef<HTMLSpanElement>(null);
   useOffscreenMark(ref);
+  const naming =
+    label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
   return (
     <span
       ref={ref}
       className={className === undefined ? 'motif-ind' : `motif-ind ${className}`}
       data-size={size}
       data-pattern={pattern}
-      role={label === undefined ? undefined : 'img'}
-      aria-label={label}
-      aria-hidden={label === undefined ? true : undefined}
+      {...naming}
     >
       {DOTS.map((dot) => (
         <i key={dot} />
