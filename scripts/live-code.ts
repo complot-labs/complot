@@ -56,7 +56,7 @@ if (!/^[a-z]+$/.test(provider)) {
 }
 const dry = values.dry || provider === 'demo';
 const steps = values.steps.split(',').map((step) => step.trim());
-const spends = steps.some((step) => /^[1-4]$/.test(step));
+const spends = steps.some((step) => /^([1-4]|seen)$/.test(step));
 if (spends && !dry && values.model === undefined) {
   process.stderr.write('Give --model "<label>" for steps that send (run --steps look first)\n');
   process.exit(2);
@@ -193,6 +193,8 @@ async function lastFooterKey(): Promise<string | null> {
 }
 /** A turn ended since `before`: a new footer closes the timeline. */
 async function endedSince(before: string | null): Promise<boolean> {
+  // A running turn shows its working row; until the new message is drawn, the old footer is last.
+  if ((await page.locator('.code-main [data-kind="working"]').count()) > 0) return false;
   const key = await lastFooterKey().catch(() => null);
   return key !== null && key !== before;
 }
@@ -324,11 +326,28 @@ async function runTurn(
   during?: () => Promise<void>,
   known?: string | null,
 ): Promise<{ footer: string; requests: string[] }> {
-  const before = known === undefined ? await lastFooterKey() : known;
+  // Recorded: read while a reopened thread was still being drawn, the footer before the turn was
+  // missing, the old footer counted as the new one and the app was quit 3.7 s into the turn.
+  let before = known === undefined ? await lastFooterKey() : known;
+  for (let wait = 0; known === undefined && before === null && wait < 20; wait++) {
+    if ((await footers().count()) === 0) break;
+    await page.waitForTimeout(500);
+    before = await lastFooterKey();
+  }
+  const users = await page.locator('.code-main .th-item[data-kind="user"]').count();
   if (prompt !== null) {
     await editor().click();
     await page.keyboard.insertText(prompt);
     await page.keyboard.press('Enter');
+    // The message is on screen before the end of anything is looked for.
+    const until = Date.now() + 15_000;
+    while (
+      Date.now() < until &&
+      (await page.locator('.code-main .th-item[data-kind="user"]').count()) <= users &&
+      (await page.locator('.code-main [data-kind="working"]').count()) === 0
+    ) {
+      await page.waitForTimeout(200);
+    }
   }
   const requests: string[] = [];
   const deadline = Date.now() + 300_000;
@@ -588,7 +607,12 @@ async function stepTwo(): Promise<void> {
     say(
       `  stopped at: ${((await answer.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').slice(-60)}`,
     );
-    await page.getByRole('button', { name: 'Stop' }).first().click();
+    // The answer may end in the moment Stop is reached: then there is nothing to stop.
+    await page
+      .getByRole('button', { name: 'Stop' })
+      .first()
+      .click({ timeout: 5000 })
+      .catch(() => say('  the turn ended as Stop was pressed'));
   } else {
     say('  the turn ended before Stop could be pressed');
   }
@@ -738,6 +762,53 @@ async function stepFour(): Promise<void> {
   );
   check('the fork knows the file', dry || /hello\.txt/i.test(answer));
   await shot('04-fork');
+}
+
+/**
+ * The picture check: the tool itself opens a picture in the thread's folder, and
+ * the thumbnail shows under its steps, drawn, and opens in the viewer. One turn.
+ */
+async function seen(): Promise<void> {
+  const tree = state.worktree ?? '';
+  if (tree === '') throw new Error('no thread yet: run step 1 first. Nothing was sent.');
+  await openThread();
+  const name = 'blue-square.png';
+  writeFileSync(
+    join(tree, name),
+    encodePng(48, 48, (x, y) =>
+      x >= 12 && x < 36 && y >= 12 && y < 36 ? [30, 60, 220, 255] : [255, 255, 255, 255],
+    ),
+  );
+  const prompt = `Use your Read tool on ./${name}, then name its main color in one word.`;
+  const turn = await runTurn(prompt, allowOnce);
+  const answer = ((await page.locator('.code-main .th-prose').last().textContent()) ?? '').trim();
+  say(`picture answer: ${answer.slice(0, 200)}`);
+  record(
+    { step: 'seen', prompt, why: 'the tool opens a picture itself' },
+    { footer: turn.footer, answer: answer.slice(0, 200), requests: turn.requests },
+  );
+  // The file's own name says blue: only the answer without it counts.
+  check('it saw blue', dry || /blue/i.test(answer.split(name.replace('.png', '')).join('')));
+  const strip = page.locator('.code-main .md-strip').last();
+  const thumb = strip.locator('.md-thumb').first();
+  check('a thumbnail shows under the steps', (await thumb.count()) > 0);
+  if ((await thumb.count()) > 0) {
+    const image = thumb.locator('img');
+    const width = await image
+      .evaluate((element) => (element as HTMLImageElement).naturalWidth)
+      .catch(() => 0);
+    say(`  thumbnail: ${(await image.getAttribute('src')) ?? ''} · ${width} px wide`);
+    check('the thumbnail is drawn', width > 0);
+    await shot('05-seen');
+    await thumb.click();
+    const viewer = page.getByRole('dialog');
+    await viewer.waitFor({ timeout: 10_000 }).catch(() => undefined);
+    check('it opens in the viewer', (await viewer.count()) > 0);
+    await shot('05-seen-viewer');
+    await page.keyboard.press('Escape');
+  } else {
+    await shot('05-seen');
+  }
 }
 
 async function extras(): Promise<void> {
@@ -938,6 +1009,7 @@ try {
     else if (step === '2') await stepTwo();
     else if (step === '3') await stepThree();
     else if (step === '4') await stepFour();
+    else if (step === 'seen') await seen();
     else if (step === 'extras') await extras();
     else if (step === 'usage') {
       // No turn: what the rings say now.
@@ -947,7 +1019,7 @@ try {
     } else if (step === 'inspect') {
       // No turn: every folded group opened, and the timeline as text.
       await openThread();
-      const folds = page.locator('.code-main button[aria-expanded="false"]');
+      const folds = page.locator('.code-main .th-item button[aria-expanded="false"]');
       for (let round = 0; round < 6 && (await folds.count()) > 0; round++) {
         await folds.first().click();
         await page.waitForTimeout(300);

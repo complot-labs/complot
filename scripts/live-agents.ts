@@ -52,7 +52,14 @@ const check = (what: string, ok: boolean): void => {
   if (!ok) failed = true;
 };
 
-const dataDir = join(ROOT, '.tmp', `live-agents-${provider}`);
+/**
+ * A real tool's agents work in a folder under the data folder: kept inside this
+ * repository, they would take its instructions as theirs (recorded: a new chief
+ * greeted as an engineer of this codebase) and could edit it. The OS temp folder.
+ */
+const dataDir = dry
+  ? join(ROOT, '.tmp', `live-agents-${provider}`)
+  : join(tmpdir(), `complot-live-agents-${provider}`);
 const shots = resolve(values.shots ?? join(ROOT, '.tmp', 'live-shots', 'agents', provider));
 const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
 mkdirSync(shots, { recursive: true });
@@ -220,6 +227,9 @@ async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
   }
   const list = page.getByRole('listbox');
   await control.click();
+  // The tool's own list arrives a moment after the menu opens.
+  await list.getByRole('option').first().waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(500);
   const options = await list.getByRole('option').evaluateAll((items) =>
     items.map((item) => ({
       id: item.getAttribute('data-option') ?? '',
@@ -231,7 +241,10 @@ async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
   const pick = options.find(
     (option) => !option.off && `${option.label} ${option.id}`.toLowerCase().includes(wanted),
   );
-  if (pick === undefined) throw new Error(`No model matches "${values.model}". Nothing was sent.`);
+  if (pick === undefined)
+    throw new Error(
+      `No model matches "${values.model}" in ${JSON.stringify(options).slice(0, 600)}. Nothing was sent.`,
+    );
   await list.locator(`[data-option="${pick.id}"]`).click();
   await list.waitFor({ state: 'hidden' });
   if (values.effort !== undefined) {
@@ -266,12 +279,16 @@ const LEAKS: readonly RegExp[] = [
   /\bcall [a-z-]+\.[a-z_]+/i,
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
   /"(agent|task|delegationId|toolCallId)"\s*:/,
+  // Recorded with a real tool: the wrapper of a message one agent sends another.
+  /\(another agent here\) sends you this/i,
+  /final message in this turn is passed back/i,
 ];
 
 /** Everything the person reads as the agents' words, each checked against `LEAKS`. */
 async function leakCheck(where: string): Promise<void> {
   const places: Record<string, string[]> = {
-    bubbles: await page.locator('.ab-agent .ab-bubble').allInnerTexts(),
+    // Every bubble: a message from another agent is drawn as that agent's words.
+    bubbles: await page.locator('.ab-bubble').allInnerTexts(),
     roster: await page.locator('.ag-row-preview, .ch-tile-team').allInnerTexts(),
     toasts: await page.locator('.ui-toast').allInnerTexts(),
     notifications: (
@@ -561,7 +578,34 @@ try {
     say(`— step ${step}`);
     if (step === 'look') await look();
     else if (step === 'hello') await hello();
-    else if (step === 'switch') {
+    else if (step === 'inspect') {
+      // No turn: every row of each conversation, its steps opened, as drawn.
+      const dump = async (label: string): Promise<void> => {
+        await page.waitForTimeout(1500);
+        for (let round = 0; round < 8; round++) {
+          const closed = page.locator('.ag-room .th-item button[aria-expanded="false"]');
+          if ((await closed.count()) === 0) break;
+          await closed.first().click();
+          await page.waitForTimeout(400);
+        }
+        const rows = await page
+          .locator('.ag-room .th-item')
+          .evaluateAll((items) =>
+            items.map(
+              (item) =>
+                `[${item.getAttribute('data-kind')}] ${(item as HTMLElement).innerText.replace(/\s+/g, ' ').trim()}`,
+            ),
+          );
+        say(`— ${label}`);
+        for (const row of rows) say(`  ${row.slice(0, 700)}`);
+        await shot(`30-${label}`);
+        await leakCheck(label);
+      };
+      await page.locator('.ch-tile-hit').click();
+      await dump('chief');
+      await openResearch();
+      await dump('research');
+    } else if (step === 'switch') {
       // No turn: each conversation is still drawn after a trip to the other section.
       const trip = async (label: string): Promise<void> => {
         await page.waitForTimeout(1500);
