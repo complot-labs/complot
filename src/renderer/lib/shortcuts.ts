@@ -1,12 +1,14 @@
 import { useEffect } from 'react';
 import type { Language } from '../../shared/i18n';
+import type { BindingOverrides } from '../../shared/shortcuts';
 import type { Section } from '../../shared/workspace';
 
 /**
  * Keyboard shortcuts. A feature declares its shortcuts (id, default binding,
  * scope, label, handler) in its own `shortcuts.ts` and adds them to
  * `registries/shortcuts.ts`. Bindings are strings such as `Ctrl+Shift+K`;
- * they become user-rebindable later by overriding the default per id.
+ * the person's own bindings (the `shortcuts.bindings` setting) override the
+ * default per id, and an empty one means the shortcut has no keys.
  */
 
 /** `global` works everywhere; a section scope only while that section is shown. */
@@ -72,31 +74,59 @@ export interface ShortcutContext {
   readonly modalOpen: () => boolean;
 }
 
+/** The keys a shortcut answers to now: the person's own, else its default. Empty: none. */
+export function effectiveBinding(
+  id: string,
+  definition: ShortcutDefinition,
+  overrides: BindingOverrides = {},
+): string {
+  return overrides[id] ?? definition.binding;
+}
+
 /** Finds the shortcut for a key press in the current context, if any. */
 export function findShortcut(
   registry: Readonly<Record<string, ShortcutDefinition>>,
   event: KeyLike,
   context: ShortcutContext,
+  overrides: BindingOverrides = {},
 ): ShortcutDefinition | undefined {
   const modal = context.modalOpen();
   const section = context.section();
-  return Object.values(registry).find(
-    (shortcut) =>
-      (shortcut.scope === 'global' || shortcut.scope === section) &&
-      (!modal || shortcut.inDialogs === true) &&
-      matchesChord(parseBinding(shortcut.binding), event),
-  );
+  for (const [id, shortcut] of Object.entries(registry)) {
+    if (shortcut.scope !== 'global' && shortcut.scope !== section) continue;
+    if (modal && shortcut.inDialogs !== true) continue;
+    const binding = effectiveBinding(id, shortcut, overrides);
+    if (binding !== '' && matchesChord(parseBinding(binding), event)) return shortcut;
+  }
+  return undefined;
+}
+
+let suspended = 0;
+
+/**
+ * Stops every shortcut until the returned function is called: for the moment
+ * a field records the keys someone presses.
+ */
+export function suspendShortcuts(): () => void {
+  suspended++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    suspended--;
+  };
 }
 
 /** Installs the single keydown listener that dispatches every shortcut. */
 export function useShortcutDispatcher(
   registry: Readonly<Record<string, ShortcutDefinition>>,
   context: ShortcutContext,
+  overrides: () => BindingOverrides = () => ({}),
 ): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.repeat || event.isComposing) return;
-      const shortcut = findShortcut(registry, event, context);
+      if (event.repeat || event.isComposing || suspended > 0) return;
+      const shortcut = findShortcut(registry, event, context, overrides());
       if (shortcut === undefined) return;
       event.preventDefault();
       event.stopPropagation();
@@ -104,5 +134,5 @@ export function useShortcutDispatcher(
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
-  }, [registry, context]);
+  }, [registry, context, overrides]);
 }
