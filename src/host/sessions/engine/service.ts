@@ -3,6 +3,8 @@ import type {
   GenerateRequest,
   GenerateResult,
   ItemOp,
+  MessageOrigin,
+  Notice,
   PersonRequest,
   ProviderId,
   ProviderLimits,
@@ -85,7 +87,13 @@ export interface SessionsService {
   forkThread(params: Params<'forkThread'>): Promise<Thread>;
   items(params: Params<'items'>): Result<'items'>;
 
-  send(params: Params<'send'>): Promise<Result<'send'>>;
+  /**
+   * Sends a message. `origin` marks a message the person did not type (another
+   * agent, a routine, a delivered answer); the renderer can never set it.
+   */
+  send(
+    params: Params<'send'> & { readonly origin?: MessageOrigin | null },
+  ): Promise<Result<'send'>>;
   /**
    * Sends and resolves when the turn that message ran in has ended (it may
    * wait in the queue first). For agents and schedules that need the answer.
@@ -94,6 +102,7 @@ export interface SessionsService {
     readonly threadId: string;
     readonly text: string;
     readonly attachments?: readonly Attachment[];
+    readonly origin?: MessageOrigin | null;
   }): Promise<TurnOutcome>;
   sendQueued(params: Params<'sendQueued'>): Promise<Result<'sendQueued'>>;
   interrupt(params: Params<'interrupt'>): Promise<void>;
@@ -115,4 +124,10 @@ export interface SessionsService {
   subscribe(listener: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void;
   /** Whether a provider is registered and ready. */
   isReady(providerId: ProviderId): boolean;
+  /**
+   * Adds a notice to a thread's timeline, inside the running turn when there is
+   * one (an agent's "Remembered: …"). With `replace`, rewrites that notice
+   * instead. Returns the item id.
+   */
+  note(threadId: string, notice: Notice, replace?: string | null): string;
 }
