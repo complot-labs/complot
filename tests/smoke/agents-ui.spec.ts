@@ -1,0 +1,180 @@
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
+
+/**
+ * The Agents section in the real built app, with the demo tool: an agent is
+ * made through the dialog and says hello, talks, asks, remembers a fact the
+ * person undoes, gets a routine that runs, opens a local page in its browser,
+ * asks the person to take it, gets it back, and is paused and resumed.
+ * Every wait is for something the interface shows.
+ */
+
+const room = '.ag-room';
+
+async function send(page: Page, text: string): Promise<void> {
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 15_000 });
+}
+
+/** The conversation shown is neither working nor waiting. */
+async function idle(page: Page): Promise<void> {
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 90_000 });
+}
+
+async function section(page: Page, id: string): Promise<void> {
+  await page
+    .locator(`[data-section="${id}"]`)
+    .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+}
+
+test('an agent is made, talks, asks, remembers, runs a routine and shares its browser', async () => {
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  const work = mkdtempSync(join(ROOT, '.tmp', 'agents-ui-'));
+  let site: TestSite | undefined;
+  let app: ElectronApplication | undefined;
+  try {
+    site = await serveTestSite();
+    const launched = await launchApp({
+      dataDir: join(work, 'data'),
+      settings: { 'workspace.section': 'agents' },
+    });
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const row = page.locator('.ag-row');
+
+    await test.step('with no agents the section offers three ways to start and invents nobody', async () => {
+      await expect(page.locator('.ag-starts[data-ready] .ag-start')).toHaveCount(3);
+      await expect(row).toHaveCount(0);
+    });
+
+    await test.step('an agent made in the dialog opens its room and says hello', async () => {
+      await page.locator('[data-action="new-agent"]').click();
+      const form = page.locator('[data-form="create-agent"]');
+      await form.getByLabel('Name').fill('Keeper');
+      await form.getByLabel('Role').fill('Remembers things');
+      await form.getByLabel('What should it do?').fill('Keep track of what I ask. Be brief.');
+      await form.locator('[data-action="create"]').click();
+      await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
+      await expect(row).toHaveCount(1);
+      // The app's own first message is a quiet marker, not a bubble the person wrote.
+      await expect(page.locator('.ab-marker-note')).toContainText('Keeper starts here');
+      await expect(page.locator('.ab-person')).toHaveCount(0);
+      await expect(page.locator('.ab-agent').first()).toBeVisible({ timeout: 30_000 });
+      await idle(page);
+    });
+
+    await test.step('a message goes out as the person’s bubble and the agent answers', async () => {
+      const answers = await page.locator('.ab-agent').count();
+      await send(page, 'Hello there.');
+      await expect(page.locator('.ab-person')).toHaveCount(1);
+      await idle(page);
+      expect(await page.locator('.ab-agent').count()).toBeGreaterThan(answers);
+    });
+
+    await test.step('a question puts the agent under Needs you until it is answered', async () => {
+      await send(page, 'I have a question for you.');
+      const request = page.locator('.th-request');
+      await expect(request).toBeVisible();
+      await expect(row.first()).toHaveAttribute('data-state', 'waiting');
+      await expect(page.getByRole('region', { name: 'Needs you' })).toBeVisible();
+      await request.getByText('Blue', { exact: true }).click();
+      await request.locator('.th-request-actions button').first().click();
+      await idle(page);
+      await expect(page.getByRole('region', { name: 'Needs you' })).toHaveCount(0);
+    });
+
+    await test.step('a fact it remembers is said in the conversation and can be undone', async () => {
+      await send(page, 'call complot-memory.remember {"text":"The deploy word is kiwi."}');
+      await idle(page);
+      const undo = page.locator('[data-action="undo-remember"]');
+      await expect(undo).toBeVisible();
+      await page.locator('[data-control="details"]').click();
+      await section(page, 'memory');
+      const facts = page.locator('[data-section="memory"] .ag-fact');
+      await expect(facts).toHaveCount(1);
+      await expect(facts.first()).toContainText('The deploy word is kiwi.');
+      await undo.click();
+      await expect(undo).toHaveCount(0);
+      await expect(facts).toHaveCount(0);
+    });
+
+    await test.step('a routine is created and, run now, leaves its marker in the conversation', async () => {
+      await section(page, 'routines');
+      await page.locator('[data-action="new-routine"]').click();
+      const form = page.locator('.ag-routine-form');
+      await form.locator('input').first().fill('Morning summary');
+      await form.locator('textarea').fill('Say what is open today in one line.');
+      await form.locator('[data-action="save-routine"]').click();
+      const routine = page.locator('.ag-routine');
+      await expect(routine).toHaveCount(1);
+      await expect(routine).toContainText('Every day at');
+      await routine.getByRole('button', { name: 'More for Morning summary' }).click();
+      await page.getByRole('menuitem', { name: 'Run now' }).click();
+      await expect(page.locator('.ab-marker-chip')).toContainText('Morning summary');
+      await idle(page);
+    });
+
+    await test.step('letting it browse without asking is confirmed first', async () => {
+      await section(page, 'computer');
+      await page.locator('[data-mode="free"]').click();
+      const confirm = page.getByRole('alertdialog');
+      await expect(confirm).toContainText('Keeper');
+      await confirm.getByRole('button').last().click();
+      await expect(confirm).toHaveCount(0);
+      await expect(page.locator('[data-mode="free"]')).toBeChecked();
+    });
+
+    await test.step('the Computer tab shows the page its browser opened', async () => {
+      await page.locator('[data-control="computer"]').click();
+      await send(page, `call complot-browser.navigate {"url":"${site?.origin}/forms.html"}`);
+      await idle(page);
+      await expect(page.locator('.ag-screen')).toBeVisible();
+      await expect(page.locator('.ag-page-title')).toHaveText('Forms');
+      await expect(page.locator('.ag-page-url')).toContainText('/forms.html');
+    });
+
+    await test.step('it asks the person to take the page, and gets it back', async () => {
+      await send(page, 'call complot-browser.ask_person {"reason":"Please sign in to this page."}');
+      const card = page.locator('.ag-takeover');
+      await expect(card).toContainText('Please sign in to this page.');
+      await expect(row.first()).toHaveAttribute('data-state', 'waiting');
+      await card.locator('[data-action="take-over"]').click();
+      await expect(page.locator('.ag-computer[data-held]')).toHaveCount(1);
+      await expect(page.locator('.ag-control-bar')).toContainText('You are in control');
+      await expect(row.first()).toContainText('You are in control');
+      await page.locator('[data-action="hand-back"]').click();
+      await expect(page.locator('.ag-computer[data-held]')).toHaveCount(0);
+      await idle(page);
+      await page.locator('.ag-acts .ui-collapse-trigger').click();
+      await expect(page.locator('.ag-act').first()).toContainText('ask_person');
+    });
+
+    await test.step('a paused agent says so, with Resume, and takes messages again after', async () => {
+      await page.locator('[data-control="details"]').click();
+      await section(page, 'danger');
+      await page.locator('[data-action="pause"]').click();
+      await expect(row.first()).toHaveAttribute('data-state', 'paused');
+      const paused = page.locator(`${room} .ag-paused`);
+      await expect(paused).toBeVisible();
+      await paused.locator('[data-action="resume"]').click();
+      await expect(paused).toHaveCount(0);
+      await send(page, 'Hello again.');
+      await idle(page);
+    });
+
+    expect(errors).toEqual([]);
+  } finally {
+    // An agent may still be at work: leave without the "agents are working" question.
+    await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
+    await app?.close().catch(() => undefined);
+    await site?.close();
+    removeDir(work);
+  }
+});

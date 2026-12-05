@@ -121,6 +121,34 @@ for (const theme of ['dark', 'light'] as const) {
     say(`  ${name}-${theme}.png`);
     if (values.until !== undefined && name.startsWith(values.until)) throw new Done();
   };
+  /**
+   * The window as the screen shows it. A page in the person's hands is a native
+   * view, which a screenshot of the app's own page leaves out.
+   */
+  const windowShot = async (name: string): Promise<void> => {
+    await settle(page);
+    await page.waitForTimeout(600);
+    const png = await app.evaluate(async ({ BrowserWindow, desktopCapturer }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (win === undefined) return null;
+      const [width = 0, height = 0] = win.getContentSize();
+      const sources = await desktopCapturer.getSources({
+        types: ['window'],
+        thumbnailSize: { width, height },
+      });
+      const source = sources.find((entry) => entry.id === win.getMediaSourceId());
+      return source === undefined || source.thumbnail.isEmpty()
+        ? null
+        : source.thumbnail.toPNG().toString('base64');
+    });
+    if (png === null) {
+      say(`  ${name}: the window could not be captured; the page view is missing from the picture`);
+      await shot(name);
+      return;
+    }
+    writeFileSync(join(out, `${name}-${theme}.png`), Buffer.from(png, 'base64'));
+    say(`  ${name}-${theme}.png (window)`);
+  };
   page.on('console', (message) => {
     if (message.type() === 'error') say(`  [console] ${message.text()}`);
   });
@@ -221,7 +249,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('[data-action="new-routine"]').click();
     const routine = page.locator('.ag-routine-form');
     await routine.waitFor();
-    await routine.getByPlaceholder('Name').fill('Morning summary');
+    await routine.locator('input').first().fill('Morning summary');
     await routine.locator('textarea').fill('Say what is open today in one line.');
     await shot('11-routine-editor');
     await routine.locator('[data-action="save-routine"]').click();
@@ -254,9 +282,9 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('15-asks-take-over');
     await page.locator('.ag-takeover [data-action="take-over"]').click();
     await page.waitForSelector('.ag-computer[data-held]');
-    await shot('16-in-control');
+    await windowShot('16-in-control');
     await page.locator('[data-control="widen"]').click();
-    await shot('16-in-control-wide');
+    await windowShot('16-in-control-wide');
     await page.locator('[data-control="widen"]').click();
     await page.locator('[data-action="hand-back"]').click();
     await page.waitForSelector('.ag-computer[data-held]', { state: 'detached' });
@@ -297,9 +325,9 @@ for (const theme of ['dark', 'light'] as const) {
 
     // Settings: the Agents and Apps pages.
     await page.getByRole('button', { name: 'Settings' }).first().click();
-    await page.getByRole('tab', { name: 'Agents' }).click();
+    await page.locator('.settings-nav-item[data-page="agents"]').click();
     await shot('30-settings-agents');
-    await page.getByRole('tab', { name: 'Apps' }).click();
+    await page.locator('.settings-nav-item[data-page="apps"]').click();
     await shot('30-settings-apps');
     await page.keyboard.press('Escape');
   } catch (error) {
