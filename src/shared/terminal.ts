@@ -90,8 +90,8 @@ export interface TerminalInfo {
 }
 
 export interface CreateTerminal {
-  /** Absolute path of an existing folder. */
-  readonly cwd: string;
+  /** Absolute path of an existing folder; default = the person's home folder. */
+  readonly cwd?: string;
   /** Shell id; default = the `terminal.shell` setting, then the first available. */
   readonly shellId?: string;
   readonly cols?: number;
@@ -167,3 +167,11 @@ export interface TerminalDomain {
 
 /** Prefix of the private OSC sequences the injected prompt hooks emit. */
 export const SHELL_MARK_OSC = 6973;
+
+/**
+ * What both emulators (the host's and the view's) are told about the
+ * pseudo-console. The ConPTY that ships with node-pty behaves like a current
+ * Windows build whatever Windows runs it: lines reflow on resize and no
+ * wrapping heuristics are needed.
+ */
+export const PTY_PROFILE = { backend: 'conpty', buildNumber: 22621 } as const;

@@ -51,7 +51,7 @@ export default defineDomain('terminal', {
       create: (params) => {
         const p = v.record(params);
         return service.create({
-          cwd: v.pathText(p.cwd, 'cwd'),
+          cwd: p.cwd === undefined ? undefined : v.pathText(p.cwd, 'cwd'),
           shellId: v.optStr(p.shellId, 'shellId', 200),
           ...size(p),
           command: v.optStr(p.command, 'command', 8000),

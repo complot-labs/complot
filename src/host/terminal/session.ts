@@ -1,4 +1,3 @@
-import { release } from 'node:os';
 import type { SerializeAddon } from '@xterm/addon-serialize';
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 import type { IPty } from 'node-pty';
@@ -10,7 +9,7 @@ import type {
   TerminalKind,
   TerminalOutput,
 } from '../../shared/terminal';
-import { SHELL_MARK_OSC } from '../../shared/terminal';
+import { PTY_PROFILE, SHELL_MARK_OSC } from '../../shared/terminal';
 import { type Launch, msysToWindows } from './integration';
 import { parseMark } from './marks';
 import { killTree } from './processes';
@@ -69,11 +68,6 @@ interface PeerState {
 }
 
 type ShellState = 'starting' | 'prompt' | 'input' | 'running';
-
-function windowsBuild(): number {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(release());
-  return match?.[3] === undefined ? 0 : Number(match[3]);
-}
 
 /**
  * node-pty keeps a worker thread and two pipes per Windows terminal and only
@@ -192,7 +186,7 @@ export class TerminalSession {
       rows: options.rows,
       scrollback: options.scrollback,
       allowProposedApi: true,
-      windowsPty: { backend: 'conpty', buildNumber: windowsBuild() },
+      windowsPty: { ...PTY_PROFILE },
     });
     this.#serialize = new modules.SerializeAddon();
     this.#term.loadAddon(this.#serialize);

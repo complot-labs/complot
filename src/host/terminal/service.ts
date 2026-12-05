@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
+import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Logger } from '../../node/log';
 import type { RunScript } from '../../shared/projects';
 import { RpcError } from '../../shared/rpc/errors';
@@ -16,7 +19,7 @@ import type {
 import type { BusyTracker } from '../kernel/busy';
 import { detectRunScripts } from '../projects/service';
 import { applyEnvLines, BASH_HOOK, buildLaunch, cleanEnv, splitArgs } from './integration';
-import { cleanOrphans, killTree, PidLedger } from './processes';
+import { cleanOrphans, killTree, type LedgerState, PidLedger } from './processes';
 import { type PtyModules, TerminalSession } from './session';
 import { detectShells, pickShell, type ShellSpec } from './shells';
 
@@ -53,11 +56,37 @@ const MAX_EXITED = 24;
 
 let modulesPromise: Promise<PtyModules> | null = null;
 
+/**
+ * In a packaged app node-pty sits in app.asar and is also unpacked beside it
+ * (see `asarUnpack`). It is imported from the unpacked copy, so its native
+ * modules, the console host they start and its output worker script are all
+ * real files: a worker thread cannot start a script inside the archive.
+ * Returns null in development and tests, where it loads normally.
+ */
+export function unpackedPtyEntry(resolved?: string): string | null {
+  let entry = resolved;
+  if (entry === undefined) {
+    try {
+      entry = createRequire(import.meta.url).resolve('node-pty');
+    } catch {
+      return null;
+    }
+  }
+  const marker = `${sep}app.asar${sep}`;
+  const at = entry.lastIndexOf(marker);
+  if (at === -1) return null;
+  const unpacked = `${entry.slice(0, at)}${sep}app.asar.unpacked${sep}${entry.slice(at + marker.length)}`;
+  return existsSync(unpacked) ? pathToFileURL(unpacked).href : null;
+}
+
 /** node-pty and the headless emulator load on the first terminal, never at host startup. */
 export function loadPtyModules(): Promise<PtyModules> {
   modulesPromise ??= (async () => {
+    const unpacked = unpackedPtyEntry();
     const [pty, headless, serialize] = await Promise.all([
-      import('node-pty'),
+      unpacked === null
+        ? import('node-pty')
+        : (import(/* @vite-ignore */ unpacked) as Promise<typeof import('node-pty')>),
       import('@xterm/headless'),
       import('@xterm/addon-serialize'),
     ]);
@@ -85,6 +114,8 @@ export class TerminalService {
   readonly #log: Logger;
   readonly #sessions = new Map<string, TerminalSession>();
   readonly #ledger: PidLedger;
+  /** What a crashed earlier run left, read at startup. */
+  #previous: LedgerState;
   readonly #bashHookFile: string;
   readonly #changeListeners = new Set<(info: TerminalInfo) => void>();
   readonly #exitListeners = new Set<(id: string, exitCode: number | null) => void>();
@@ -97,12 +128,15 @@ export class TerminalService {
     this.#log = options.log;
     const folder = join(options.dataDir, 'terminal');
     this.#ledger = new PidLedger(join(folder, 'pids.json'));
+    // Read now, before this run's first shell rewrites the file.
+    this.#previous = this.#ledger.readPrevious();
     this.#bashHookFile = join(folder, 'bash-hook.sh');
   }
 
   /** Ends what a crashed earlier host left running (only PIDs whose start time matches). */
   async cleanLeftovers(): Promise<number[]> {
-    const previous = this.#ledger.readPrevious();
+    const previous = this.#previous;
+    this.#previous = { entries: [], aliveAt: 0 };
     if (previous.entries.length === 0) return [];
     try {
       return await cleanOrphans(previous, this.#log);
@@ -145,14 +179,15 @@ export class TerminalService {
 
   async create(params: CreateOptions): Promise<TerminalInfo> {
     if (this.#stopping) throw new RpcError('terminal.stopping', 'The app is quitting');
+    const cwd = params.cwd ?? homedir();
     let isFolder = false;
     try {
-      isFolder = statSync(params.cwd).isDirectory();
+      isFolder = statSync(cwd).isDirectory();
     } catch {
       isFolder = false;
     }
     if (!isFolder) {
-      throw new RpcError('terminal.invalid_cwd', 'The folder does not exist', { cwd: params.cwd });
+      throw new RpcError('terminal.invalid_cwd', 'The folder does not exist', { cwd });
     }
     const running = [...this.#sessions.values()].filter((session) => !session.exited).length;
     if (running >= MAX_RUNNING) {
@@ -181,7 +216,7 @@ export class TerminalService {
         id,
         shell,
         launch,
-        cwd: params.cwd,
+        cwd,
         cols: params.cols ?? DEFAULT_COLS,
         rows: params.rows ?? DEFAULT_ROWS,
         title: params.title?.trim() || null,

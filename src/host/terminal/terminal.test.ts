@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Terminal } from '@xterm/headless';
@@ -44,8 +44,12 @@ afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
 
-function harness(settings: { shell?: string; env?: string } = {}): Harness {
+function harness(
+  settings: { shell?: string; env?: string } = {},
+  prepare?: (dataDir: string) => void,
+): Harness {
   const dir = mkdtempSync(join(tmpdir(), 'complot-terminal-'));
+  prepare?.(dir);
   const events: Emitted[] = [];
   const busy = new BusyTracker();
   const service = new TerminalService({
@@ -332,6 +336,29 @@ describe('terminal sessions (real shells)', () => {
 });
 
 describe('leftovers of a crashed host', () => {
+  it('ends what the previous run recorded, never a shell of this run', async () => {
+    const startedAt = Date.now();
+    const leftover = spawn('powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep 60'], {
+      windowsHide: true,
+    });
+    cleanup.push(() => {
+      leftover.kill();
+    });
+    const leftoverPid = leftover.pid as number;
+    const h = harness({}, (dataDir) => {
+      mkdirSync(join(dataDir, 'terminal'), { recursive: true });
+      writeFileSync(
+        join(dataDir, 'terminal', 'pids.json'),
+        JSON.stringify({ entries: [{ pid: leftoverPid, startedAt }], aliveAt: Date.now() }),
+      );
+    });
+    const { pid } = await h.open();
+    expect(await h.service.cleanLeftovers()).toEqual([leftoverPid]);
+    await waitFor(() => !alive(leftoverPid), 5000, 'the leftover to end');
+    expect(alive(pid)).toBe(true);
+    expect(await h.service.cleanLeftovers()).toEqual([]);
+  }, 60_000);
+
   it('ends a recorded process whose start time matches, and nothing else', async () => {
     const startedAt = Date.now();
     const ours = spawn('powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep 60'], {

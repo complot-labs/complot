@@ -213,3 +213,28 @@ describe('launching shells', () => {
     expect(msysToWindows('//server/share/dir', 'C:\\Git')).toBe('\\\\server\\share\\dir');
   });
 });
+
+describe('loading node-pty in a packaged app', () => {
+  it('takes the unpacked copy beside app.asar when there is one', async () => {
+    const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const { unpackedPtyEntry } = await import('./service');
+    const resources = mkdtempSync(join(tmpdir(), 'complot-resources-'));
+    try {
+      const inside = join(resources, 'app.asar', 'node_modules', 'node-pty', 'lib', 'index.js');
+      expect(unpackedPtyEntry(inside)).toBeNull();
+      const real = join(resources, 'app.asar.unpacked', 'node_modules', 'node-pty', 'lib');
+      mkdirSync(real, { recursive: true });
+      writeFileSync(join(real, 'index.js'), '');
+      expect(unpackedPtyEntry(inside)).toBe(pathToFileURL(join(real, 'index.js')).href);
+      expect(
+        unpackedPtyEntry(join(resources, 'node_modules', 'node-pty', 'lib', 'index.js')),
+      ).toBeNull();
+      expect(unpackedPtyEntry()).toBeNull();
+    } finally {
+      rmSync(resources, { recursive: true, force: true });
+    }
+  });
+});
