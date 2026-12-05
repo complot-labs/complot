@@ -69,7 +69,7 @@
     place-items: center;
     width: var(--space-20);
     height: var(--space-20);
-    border-radius: var(--r-xs);
+    border-radius: var(--r-full);
     color: var(--text-3);
     opacity: 0;
     cursor: default;

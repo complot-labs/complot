@@ -265,6 +265,54 @@ async function run(theme: string, glass: boolean): Promise<boolean> {
     await page.waitForTimeout(500);
     await shot('09-code-scrolled-under');
 
+    // The side panel beside the thread: its strip, its menu, the pill in a narrower column.
+    const togglePanel = () =>
+      page.locator('.code-head').getByRole('button', { name: 'Toggle side panel' }).click();
+    await togglePanel();
+    await page.locator('.shell-panel .dock-strip').waitFor();
+    await page.waitForTimeout(1200);
+    await page.mouse.move(500, 300);
+    await shot('09b-panel-files');
+    await page.locator('.shell-panel').getByRole('button', { name: 'Add a tab' }).click();
+    await page.getByRole('menu').first().waitFor();
+    await shot('09c-panel-menu');
+    await page.keyboard.press('Escape');
+    // The focus goes back to the glyph that opened the menu: its ring is not what these show.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.mouse.move(500, 300);
+    const toEnd = () =>
+      page.locator('.code-main .th-scroll').evaluate((view) => {
+        view.scrollTop = view.scrollHeight;
+      });
+    // A wide window: the column beside the panel keeps every label of the pill's foot.
+    await size(1600, 900);
+    await page.waitForTimeout(700);
+    await toEnd();
+    await shot('09d-panel-wide');
+    // The panel dragged as wide as it goes: the thread at its narrowest, marks and glyphs only.
+    await size(WIDTH, HEIGHT);
+    await page.waitForTimeout(700);
+    const grip = await page.locator('.shell-panel-grip').boundingBox();
+    if (grip !== null) {
+      const y = grip.y + grip.height / 2;
+      await page.mouse.move(grip.x + grip.width / 2, y);
+      await page.mouse.down();
+      await page.mouse.move(grip.x - 120, y, { steps: 6 });
+      await page.mouse.move(grip.x - 320, y, { steps: 6 });
+      await page.mouse.up();
+    }
+    await page.mouse.move(400, 300);
+    await toEnd();
+    await shot('09e-panel-thread-narrowest');
+    // A narrow window: the panel is a sheet over the thread, under the header bar.
+    await size(1000, HEIGHT);
+    await page.waitForTimeout(700);
+    await shot('09f-panel-sheet');
+    await size(WIDTH, HEIGHT);
+    await page.waitForTimeout(500);
+    await togglePanel();
+    await page.waitForTimeout(600);
+
     await size(480, 800);
     await page.waitForTimeout(700);
     await shot('10-narrow-480');
