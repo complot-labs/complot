@@ -323,6 +323,11 @@ for (const theme of ['dark', 'light'] as const) {
     await page.waitForSelector('.ag-hello');
     await shot('22-empty-conversation');
 
+    // At work for a while: the activity line arrives under the conversation.
+    await send(page, 'Take it slow.');
+    await page.waitForSelector('.ag-activity');
+    await shot('23-activity-line');
+
     // Settings: the Agents and Apps pages.
     await page.getByRole('button', { name: 'Settings' }).first().click();
     await page.locator('.settings-nav-item[data-page="agents"]').click();
@@ -330,6 +335,11 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('.settings-nav-item[data-page="apps"]').click();
     await shot('30-settings-apps');
     await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+    // A section this lane did not build, after its stylesheets joined the app.
+    await page.getByRole('tab', { name: 'Code', exact: true }).click();
+    await shot('40-code-section');
   } catch (error) {
     if (!(error instanceof Done)) {
       await page.screenshot({ path: join(out, `zz-failed-${theme}.png`) }).catch(() => undefined);

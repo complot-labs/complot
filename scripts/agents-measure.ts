@@ -123,6 +123,11 @@ async function create(name: string, color: string): Promise<void> {
   await idle(page);
 }
 
+/** Takes the caret out of the composer: a blinking caret repaints twice a second. */
+async function blur(): Promise<void> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
 async function send(text: string): Promise<void> {
   await page.locator(`${room} .composer-editor`).click();
   await page.keyboard.insertText(text);
@@ -141,26 +146,44 @@ try {
   await page.waitForSelector('.ag-starts[data-ready]');
   await page.waitForTimeout(3000);
   await measure('no agents: the first-run screen');
+  // What the app costs at rest outside the section, to read the rest against.
+  await page.getByRole('tab', { name: 'Code', exact: true }).click();
+  await blur();
+  await page.mouse.move(900, 500);
+  await page.waitForTimeout(3000);
+  await measure('the Code section at rest (baseline)');
+  await page.getByRole('tab', { name: 'Agents', exact: true }).click();
+  await page.waitForSelector('.ag-starts[data-ready]');
 
   const colors = ['Amber', 'Blue', 'Green', 'Pink', 'Violet'];
   for (const [index, color] of colors.entries()) await create(`Agent ${index + 1}`, color);
-  // The pointer rests away from every face: a face under the pointer blinks.
+  // The pointer rests away from every face: a face under the pointer looks back.
   await page.mouse.move(900, 500);
   await page.waitForTimeout(4000);
+  await measure('five idle agents, caret blinking in the composer');
+  await blur();
+  await page.waitForTimeout(1000);
   await measure('five idle agents, roster visible');
 
-  // One face animating: an agent waits for an answer (its dots gather and blink).
+  // One face animating: an agent waits for an answer; another agent's room is shown.
   await send('I have a question for you.');
   await page.waitForSelector('.th-request');
   await page.locator('.ag-row').last().click();
+  await blur();
   await page.mouse.move(900, 500);
   await page.waitForTimeout(2000);
   await measure('one face animating (an agent waits)');
 
   // One agent at work: the wave on its face, the activity line, text streaming.
   await send('Take it slow.');
+  await blur();
   await measure('one agent at work (streaming)');
-  await idle(page).catch(() => undefined);
+  await page.waitForSelector('.ag-row[data-state="working"]', {
+    state: 'detached',
+    timeout: 180_000,
+  });
+  await page.waitForTimeout(2000);
+  await measure('after the turn: one face animating again');
 
   // The window hidden: nothing should draw.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
