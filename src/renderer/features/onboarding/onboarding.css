@@ -50,7 +50,7 @@
     height: var(--h-control-sm);
     padding-inline: var(--space-8) var(--space-12);
     border-radius: var(--r-full);
-    color: var(--text-3);
+    color: var(--text-2);
     font-weight: var(--weight-medium);
     transition:
       background-color var(--dur-2) var(--ease-out),
@@ -132,7 +132,7 @@
   }
 
   .welcome-note {
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
   }

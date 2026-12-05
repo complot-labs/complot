@@ -22,7 +22,7 @@
     max-width: 100%;
     padding-inline: var(--btn-px);
     border-radius: var(--r-full);
-    color: var(--text-2);
+    color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
@@ -53,7 +53,7 @@
     &[data-icon-only] {
       width: var(--btn-h);
       padding-inline: 0;
-      color: var(--text-3);
+      color: var(--text-2);
     }
     &[data-block] {
       display: flex;
@@ -124,6 +124,20 @@
         }
       }
     }
+    /* warn: the same in the warning color, for a step that removes a limit and loses nothing. */
+    &[data-variant="warn"] {
+      color: var(--warn);
+      &:active {
+        background: var(--warn-soft);
+      }
+      &[data-fill] {
+        background: var(--warn);
+        color: var(--on-warn);
+        &:active {
+          background: color-mix(in srgb, var(--warn) 78%, var(--on-warn));
+        }
+      }
+    }
 
     &:is(:disabled, [data-disabled], [aria-disabled="true"]) {
       pointer-events: none;
@@ -170,6 +184,12 @@
     .ui-btn[data-variant="danger"][data-fill]:hover {
       background: color-mix(in srgb, var(--bad) 88%, var(--on-bad));
     }
+    .ui-btn[data-variant="warn"]:hover {
+      background: var(--warn-soft);
+    }
+    .ui-btn[data-variant="warn"][data-fill]:hover {
+      background: color-mix(in srgb, var(--warn) 88%, var(--on-warn));
+    }
   }
 
   /* The label's box is its cap height, so centering it centers the letters. */
@@ -196,7 +216,7 @@
     max-width: 100%;
     padding-inline: var(--space-6);
     border-radius: var(--r-full);
-    color: var(--text-2);
+    color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     white-space: nowrap;
@@ -240,7 +260,7 @@
   }
   .ui-chev-detail {
     flex: none;
-    color: var(--text-3);
+    color: var(--text-2);
     text-box: trim-both cap alphabetic;
   }
   .ui-chev-arrow {
@@ -446,7 +466,7 @@
     min-width: 0;
     padding-inline: var(--space-12);
     border-radius: var(--r-full);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
@@ -657,7 +677,7 @@
       display: inline-grid;
       place-items: center;
       width: var(--h-control-sm);
-      color: var(--text-3);
+      color: var(--text-2);
       cursor: default;
       transition: color var(--dur-2) var(--ease-out);
       &:first-child {
@@ -855,7 +875,7 @@
     width: var(--h-chip);
     height: var(--h-chip);
     border-radius: var(--r-full);
-    color: var(--text-3);
+    color: var(--text-2);
     cursor: default;
   }
   @media (hover: hover) and (pointer: fine) {

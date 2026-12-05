@@ -130,7 +130,7 @@ describe('the words', () => {
     expect(durationText(20_000, 'es')).toBe('menos de un minuto');
     const window = win({ id: 'five_hour', usedPercent: 62, resetsAt: NOW + 72 * MINUTE });
     expect(usageLine(window, NOW, 'en')).toBe('62 % · resets 3:45 pm · in 1 h 12 min');
-    expect(usageLine(window, NOW, 'es')).toMatch(/^62 % · se reinicia .+ · en 1 h 12 min$/);
+    expect(usageLine(window, NOW, 'es')).toMatch(/^62 % · se restablece .+ · en 1 h 12 min$/);
   });
 
   it('leaves out what is not known, and never writes a time that has passed', () => {

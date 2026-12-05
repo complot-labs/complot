@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { defineStrings } from '../../../../shared/i18n';
 import type { Project, ProjectSettings, RunScript } from '../../../../shared/projects';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
@@ -19,62 +18,7 @@ import { projects } from '../data/stores';
 import { rowDomId } from '../RowView';
 import { addLiveEntries } from '../runtime';
 import { ErrorLine } from './parts';
-
-const strings = defineStrings({
-  en: {
-    project: 'Project',
-    threads: 'New threads',
-    worktreesOf: (name: string) => `Worktrees of ${name}`,
-    runIn: 'New threads run in',
-    runInTip: 'A worktree keeps each thread’s changes apart from the others.',
-    worktree: 'Their own worktree',
-    root: 'The project folder',
-    baseBranch: 'Worktrees start from',
-    baseBranchAuto: (branch: string | null) =>
-      branch === null ? 'The default branch' : `${branch} (default)`,
-    setup: 'Setup script',
-    setupHelper: 'Runs in a shell inside every new worktree of this project.',
-    setupPlaceholder: 'pnpm install',
-    copyFiles: 'Files copied into a new worktree',
-    copyTip: 'Untracked files a worktree needs, as patterns: .env*, config/*.local.json',
-    copyPlaceholder: '.env*',
-    scripts: 'Run scripts',
-    scriptName: 'Name',
-    scriptCommand: 'Command',
-    addScript: 'Add a script',
-    removeScript: (name: string) => `Remove “${name}”`,
-    detected: 'Found in the project’s package.json',
-    useDetected: 'Use the ones found in the project',
-    saveFailed: 'Could not be saved.',
-  },
-  es: {
-    project: 'Proyecto',
-    threads: 'Hilos nuevos',
-    worktreesOf: (name: string) => `Worktrees de ${name}`,
-    runIn: 'Los hilos nuevos se ejecutan en',
-    runInTip: 'Un worktree mantiene los cambios de cada hilo separados de los demás.',
-    worktree: 'Su propio worktree',
-    root: 'La carpeta del proyecto',
-    baseBranch: 'Los worktrees parten de',
-    baseBranchAuto: (branch: string | null) =>
-      branch === null ? 'La rama predeterminada' : `${branch} (predeterminada)`,
-    setup: 'Script de preparación',
-    setupHelper: 'Se ejecuta en un shell dentro de cada worktree nuevo de este proyecto.',
-    setupPlaceholder: 'pnpm install',
-    copyFiles: 'Archivos que se copian a un worktree nuevo',
-    copyTip:
-      'Archivos sin seguimiento que un worktree necesita, como patrones: .env*, config/*.local.json',
-    copyPlaceholder: '.env*',
-    scripts: 'Scripts de ejecución',
-    scriptName: 'Nombre',
-    scriptCommand: 'Comando',
-    addScript: 'Añadir un script',
-    removeScript: (name: string) => `Quitar «${name}»`,
-    detected: 'Encontrados en el package.json del proyecto',
-    useDetected: 'Usar los encontrados en el proyecto',
-    saveFailed: 'No se pudo guardar.',
-  },
-});
+import { codePageStrings as strings } from './strings';
 
 /** The project the page is about. `null`: the first one. */
 const scope = createStore<string | null>(null);

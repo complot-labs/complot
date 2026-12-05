@@ -159,7 +159,7 @@ export function MouseButtonControl({ labelId }: RowProps) {
   return (
     <span className="flex items-center gap-8">
       <Tooltip label={s.mouseHint}>
-        <span className="inline-grid text-ink-3" role="img" aria-label={s.mouseHint}>
+        <span className="inline-grid text-ink-2" role="img" aria-label={s.mouseHint}>
           <Icon name="info" size={14} />
         </span>
       </Tooltip>
@@ -490,7 +490,7 @@ export function LanguagesControl({ state }: { readonly state: VoiceState | null 
     .sort((a, b) => a.name.localeCompare(b.name, ui));
   return (
     <div className="voice-languages">
-      {chosen.length === 0 && <span className="text-meta text-ink-3">{s.noLanguages}</span>}
+      {chosen.length === 0 && <span className="text-ui text-ink-2">{s.noLanguages}</span>}
       {chosen.map((code, index) => {
         const chip = (
           <Chip
@@ -616,7 +616,7 @@ function AccuracyLabel({
       ? 'text-ink-2'
       : accuracy.kind === 'unheard'
         ? 'text-ink-4'
-        : 'text-ink-3';
+        : 'text-ink-2';
   return (
     <Tooltip
       label={
@@ -624,7 +624,7 @@ function AccuracyLabel({
           {lines.map((line) => (
             <span key={line}>{line}</span>
           ))}
-          <span className="text-ink-3">
+          <span className="text-ink-2">
             {fromLocal ? s.accuracyFromLocal(testSet) : s.accuracySource(testSet)}
           </span>
         </span>
@@ -700,7 +700,7 @@ function LocalModelRow({
         {view.recommended && <Badge tone="accent">{s.recommended}</Badge>}
         {view.streams && (
           <Tooltip label={s.streams}>
-            <span className="inline-grid text-ink-3" role="img" aria-label={s.streams}>
+            <span className="inline-grid text-ink-2" role="img" aria-label={s.streams}>
               <Icon name="audio-lines" size={14} />
             </span>
           </Tooltip>
@@ -765,7 +765,7 @@ function LocalAction({ view }: { readonly view: LocalModelView }) {
       return (
         <>
           {install.waitSeconds !== null ? (
-            <span className="text-meta text-ink-3">{s.waiting(install.waitSeconds)}</span>
+            <span className="text-ui text-ink-2">{s.waiting(install.waitSeconds)}</span>
           ) : (
             <ProgressRing
               value={value}
@@ -785,7 +785,7 @@ function LocalAction({ view }: { readonly view: LocalModelView }) {
     }
     case 'verifying':
       return (
-        <span className="flex items-center gap-6 text-meta text-ink-3">
+        <span className="flex items-center gap-6 text-ui text-ink-2">
           <Spinner size={14} />
           {s.verifying}
         </span>
@@ -830,9 +830,7 @@ function CloudModelRow({
     <div className="voice-model">
       <div className="voice-model-name">
         <span className="truncate text-ui text-ink">{view.name}</span>
-        <span className="text-meta text-ink-3">
-          {PROVIDER_NAMES[view.provider] ?? view.provider}
-        </span>
+        <span className="text-ui text-ink-2">{PROVIDER_NAMES[view.provider] ?? view.provider}</span>
       </div>
       <div className="voice-model-facts">
         <AccuracyLabel
@@ -911,7 +909,7 @@ function KeyButton({ view }: { readonly view: CloudModelView }) {
           value={value}
           onChange={(event) => setValue(event.target.value)}
         />
-        <span className="text-meta text-ink-3">{s.keyStored}</span>
+        <span className="text-ui text-ink-2">{s.keyStored}</span>
         <span className="flex justify-end gap-8">
           {view.hasKey && (
             <Button
@@ -986,7 +984,7 @@ export function GpuControl({ labelId, state }: RowProps & { readonly state: Voic
         </>
       ) : (
         engine !== null && (
-          <span className="truncate text-meta text-ink-3" title={engine.device}>
+          <span className="truncate text-ui text-ink-2" title={engine.device}>
             {s.gpuOn(engine.device)}
           </span>
         )

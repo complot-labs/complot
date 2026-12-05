@@ -5,6 +5,7 @@
  */
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo } from 'react';
+import { withoutFinalPeriod } from '../../../shared/wording';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
 import { Icon, type IconName } from '../../ui/Icon';
@@ -51,7 +52,7 @@ export const NoticeLine = memo(function NoticeLine({ item }: NoticeLineProps) {
         <Icon name={GLYPH[notice.level]} size={14} />
       </span>
       <span className="th-notice-text">
-        {notice.text}
+        {notice.resetsAt !== null ? withoutFinalPeriod(notice.text) : notice.text}
         {notice.resetsAt !== null && (
           <span data-quiet="">
             {' · '}

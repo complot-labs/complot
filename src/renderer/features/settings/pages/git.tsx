@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WorktreeUsage } from '../../../../shared/git';
 import type { CredentialSource, CredentialSourceInfo } from '../../../../shared/hosting';
-import { defineStrings } from '../../../../shared/i18n';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import {
@@ -19,65 +18,7 @@ import { errorText, useResource } from '../data/resource';
 import { gitIdentity, hosting, machine, projects } from '../data/stores';
 import { isEmail, maskEmail } from '../data/usage-model';
 import { ErrorLine, Value } from './parts';
-
-const strings = defineStrings({
-  en: {
-    connect: 'Connect',
-    disconnect: 'Disconnect',
-    sourceGh: 'With the gh command line',
-    sourceGit: 'With Git’s saved sign-in',
-    sourceToken: 'With a token…',
-    token: 'Access token',
-    tokenPlaceholder: 'Paste a token',
-    cancel: 'Cancel',
-    connectFailed: 'Could not connect.',
-    needsAttention: 'Sign-in stopped working',
-    missingScopes: (scopes: string) => `Missing: ${scopes}`,
-    readFailed: 'Could not be read.',
-    noGit: 'Git is not installed',
-    notSet: 'Not set',
-    saveFailed: 'Could not be saved.',
-    openFolder: 'Open the folder',
-    cleanUp: 'Clean up now',
-    cleaned: (count: number) =>
-      count === 0
-        ? 'Nothing to clean up'
-        : count === 1
-          ? 'Removed 1 worktree'
-          : `Removed ${count} worktrees`,
-    usage: (size: string, count: number) =>
-      count === 1 ? `${size} in 1 worktree` : `${size} in ${count} worktrees`,
-    noWorktrees: 'No worktrees yet',
-  },
-  es: {
-    connect: 'Conectar',
-    disconnect: 'Desconectar',
-    sourceGh: 'Con la línea de comandos gh',
-    sourceGit: 'Con la sesión guardada de Git',
-    sourceToken: 'Con un token…',
-    token: 'Token de acceso',
-    tokenPlaceholder: 'Pega un token',
-    cancel: 'Cancelar',
-    connectFailed: 'No se pudo conectar.',
-    needsAttention: 'La sesión dejó de funcionar',
-    missingScopes: (scopes: string) => `Falta: ${scopes}`,
-    readFailed: 'No se pudo leer.',
-    noGit: 'Git no está instalado',
-    notSet: 'Sin definir',
-    saveFailed: 'No se pudo guardar.',
-    openFolder: 'Abrir la carpeta',
-    cleanUp: 'Limpiar ahora',
-    cleaned: (count: number) =>
-      count === 0
-        ? 'No hay nada que limpiar'
-        : count === 1
-          ? 'Se quitó 1 worktree'
-          : `Se quitaron ${count} worktrees`,
-    usage: (size: string, count: number) =>
-      count === 1 ? `${size} en 1 worktree` : `${size} en ${count} worktrees`,
-    noWorktrees: 'Todavía no hay worktrees',
-  },
-});
+import { gitPageStrings as strings } from './strings';
 
 interface RowProps {
   readonly labelId: string;

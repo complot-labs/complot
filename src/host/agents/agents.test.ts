@@ -301,7 +301,7 @@ describe('agents', () => {
     const agent = await core.create(draft('Planner'));
     const threadId = (await core.newConversation(agent.id, null, true)).thread.id;
     await core.pause(agent.id);
-    const paused = { code: 'agents.paused', message: 'Planner is paused.' };
+    const paused = { code: 'agents.paused', message: 'Planner is paused' };
     // The engine's own ways in, as the interface and other domains use them.
     await expect(
       sessions.send({ threadId, text: 'hi', attachments: [], whenBusy: 'auto' }),

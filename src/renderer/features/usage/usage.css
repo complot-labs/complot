@@ -30,7 +30,7 @@
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    font-weight: var(--weight-medium);
+    font-weight: var(--weight-semibold);
   }
 
   .usage-row {
@@ -49,20 +49,26 @@
   .usage-row-name {
     min-width: 0;
     overflow: hidden;
-    color: var(--text-2);
+    color: var(--text);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .usage-row-percent {
     color: var(--text);
+    font-variant-numeric: tabular-nums;
   }
 
+  /* When it resets is what a person reads to decide: an explanation. When it was read is metadata. */
   .usage-row-reset,
   .usage-updated {
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
     line-height: var(--type-meta-line);
+  }
+  .usage-updated {
+    color: var(--text-3);
   }
 
   .usage-updated {
@@ -78,6 +84,7 @@
     gap: var(--space-6);
     color: var(--warn);
     font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
     line-height: var(--type-meta-line);
     &[data-tone="bad"] {
       color: var(--bad);

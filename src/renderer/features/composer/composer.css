@@ -108,7 +108,7 @@
     gap: var(--space-2) var(--space-12);
     min-height: var(--pill-h);
     padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) var(--space-20);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-prose);
     line-height: var(--type-prose-line);
     text-wrap: pretty;
@@ -230,7 +230,7 @@
     grid-column: 1 / -1;
     margin: 0;
     padding: 0 var(--space-20) var(--space-8);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     text-wrap: pretty;
@@ -395,7 +395,7 @@
     gap: var(--space-8);
     height: var(--h-item);
     padding-inline: var(--space-8);
-    color: var(--text-3);
+    color: var(--text-2);
   }
 
   /* ── The model picker: a rail of tools, the models, the effort ────────── */
@@ -460,7 +460,7 @@
   }
   .composer-picker-empty {
     padding: var(--space-6) var(--space-8);
-    color: var(--text-3);
+    color: var(--text-2);
   }
   /* Beneath a hairline: the tool's effort-like control, its values in a row under its own noun. */
   .composer-effort {

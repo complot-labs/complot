@@ -234,7 +234,7 @@ export function AgentPreview({ agentId, tabId = null, className = '' }: AgentPre
         </svg>
       </div>
       {shown === null ? (
-        <p className="absolute inset-0 flex items-center justify-center text-ui text-ink-3">
+        <p className="absolute inset-0 flex items-center justify-center text-ui text-ink-2">
           {s.nothingOpen}
         </p>
       ) : null}

@@ -415,7 +415,7 @@ describe('a failed run', () => {
     );
     expect(view).toMatchObject({
       title: 'A hook refused the commit',
-      todo: 'Fix what it reports, then commit again.',
+      todo: 'Fix what it reports, then commit again',
       output: 'lint: 2 problems',
       kept: [],
       fix: null,

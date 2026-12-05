@@ -10,7 +10,7 @@ export const agentStrings = defineStrings({
     questionAnswered: (text: string, answer: string) => `${text} — you answered: ${answer}`,
     questionDismissed: (text: string) => `Not answered: ${text}`,
     answerLabel: 'Answer',
-    noReply: (name: string, minutes: number) => `${name} did not reply within ${minutes} min.`,
+    noReply: (name: string, minutes: number) => `${name} did not reply within ${minutes} min`,
     routinePaused: (name: string) =>
       `The routine “${name}” failed three times in a row and is paused. Resume it when it is fixed.`,
     routineStarted: (name: string) => `Routine: ${name}`,
@@ -23,7 +23,7 @@ export const agentStrings = defineStrings({
     allow: 'Allow',
     deny: 'Deny',
     notifyTitle: (name: string) => name,
-    paused: (name: string) => `${name} is paused.`,
+    paused: (name: string) => `${name} is paused`,
     // The chief of staff's template: the person can rename and reshape it.
     chiefName: 'Chief of staff',
     chiefRole: 'Leads your other agents and hands them the work',
@@ -38,9 +38,7 @@ export const agentStrings = defineStrings({
     delegationDone: (chief: string, task: string) => `Answered for ${chief}: ${task}`,
     delegationDropped: (chief: string, task: string) => `Not finished for ${chief}: ${task}`,
     atLimit: (name: string, time: string | null) =>
-      time === null
-        ? `${name} is at its plan limit.`
-        : `${name} is at its plan limit until ${time}.`,
+      time === null ? `${name} is at its plan limit` : `${name} is at its plan limit until ${time}`,
     // Proposals: a card in the proposing conversation.
     proposalRoutine: (name: string) => `Suggested routine: ${name}`,
     proposalAgent: (name: string) => `Proposed agent: ${name}`,
@@ -55,7 +53,7 @@ export const agentStrings = defineStrings({
     // The daily briefing: the routine's words and the marker in the chief's conversation.
     briefingName: 'Daily briefing',
     briefingInstruction: 'Brief me: what my agents did, what needs me, and what comes next.',
-    briefingQuiet: (since: string) => `Nothing new since ${since}.`,
+    briefingQuiet: (since: string) => `Nothing new since ${since}`,
     briefingWriting: (since: string) => `Briefing: what happened since ${since}`,
     briefingDone: (count: number) =>
       count === 0
@@ -67,7 +65,7 @@ export const agentStrings = defineStrings({
     // Check-ins: one line per fact, written by the engine in the chief's conversation.
     checkInWaiting: (name: string, minutes: number, text: string) =>
       `${name} has waited ${minutes} min for you: ${text}`,
-    checkInFailed: (name: string, error: string) => `${name} stopped on an error: ${error}`,
+    checkInFailed: (name: string, error: string) => `${name} failed: ${error}`,
     checkInSkipped: (name: string, routine: string) =>
       `${name}: the routine “${routine}” was skipped because its previous run was still going`,
     checkInMany: (count: number) => `${count} things need a look:`,
@@ -80,24 +78,24 @@ export const agentStrings = defineStrings({
     remembered: (text: string) => `Recordado: ${text}`,
     rememberUndone: (text: string) => `Olvidado de nuevo: ${text}`,
     forgot: (text: string) => `Olvidado: ${text}`,
-    questionOpen: (text: string) => `Esperando tu respuesta: ${text}`,
+    questionOpen: (text: string) => `Esperando respuesta: ${text}`,
     questionAnswered: (text: string, answer: string) => `${text} — respondiste: ${answer}`,
     questionDismissed: (text: string) => `Sin respuesta: ${text}`,
     answerLabel: 'Responder',
-    noReply: (name: string, minutes: number) => `${name} no respondió en ${minutes} min.`,
+    noReply: (name: string, minutes: number) => `${name} no respondió en ${minutes} min`,
     routinePaused: (name: string) =>
       `La rutina «${name}» falló tres veces seguidas y está en pausa. Reanúdala cuando esté arreglada.`,
     routineStarted: (name: string) => `Rutina: ${name}`,
     routineCreate: (agent: string, name: string) => `${agent} quiere crear la rutina «${name}»`,
     routineChange: (agent: string, name: string) => `${agent} quiere cambiar la rutina «${name}»`,
     routineFirst:
-      'Las rutinas empiezan turnos con un temporizador mientras Complot está abierto (también en la bandeja). Cada ejecución usa tu suscripción a la herramienta, como si enviaras tú el mensaje.',
+      'Las rutinas empiezan turnos con un temporizador mientras Complot está abierto (también en la bandeja). Cada ejecución usa la suscripción a la herramienta, como un mensaje enviado a mano.',
     allow: 'Permitir',
     deny: 'Denegar',
     notifyTitle: (name: string) => name,
-    paused: (name: string) => `${name} está en pausa.`,
+    paused: (name: string) => `${name} está en pausa`,
     chiefName: 'Jefe de gabinete',
-    chiefRole: 'Dirige a tus otros agentes y les reparte el trabajo',
+    chiefRole: 'Dirige a los otros agentes y les reparte el trabajo',
     chiefInstructions:
       'Sé mi único punto de contacto. Cuando te dé trabajo, pásaselo al agente al que le toca y avísame cuando esté hecho. Encárgate tú de repartir el trabajo y tráeme solo las decisiones que me necesitan. Que tus mensajes sean breves.',
     delegationAssigned: (name: string, task: string) => `Asignado a ${name}: ${task}`,
@@ -109,38 +107,38 @@ export const agentStrings = defineStrings({
     delegationDropped: (chief: string, task: string) => `Sin terminar para ${chief}: ${task}`,
     atLimit: (name: string, time: string | null) =>
       time === null
-        ? `${name} llegó al límite de su plan.`
-        : `${name} llegó al límite de su plan hasta las ${time}.`,
+        ? `${name} llegó al límite de su plan`
+        : `${name} llegó al límite de su plan hasta las ${time}`,
     proposalRoutine: (name: string) => `Rutina sugerida: ${name}`,
     proposalAgent: (name: string) => `Agente propuesto: ${name}`,
     proposalTeam: (names: string) => `Equipo propuesto: ${names}`,
-    proposalAdded: (what: string) => `Añadido: ${what}`,
+    proposalAdded: (what: string) => `Agregado: ${what}`,
     proposalDismissed: (what: string) => `Descartado: ${what}`,
     proposalExpired: (what: string) => `Caducado: ${what}`,
-    waitTakeOver: (reason: string) => `Toma el control de una página: ${reason}`,
+    waitTakeOver: (reason: string) => `Tomar el control de una página: ${reason}`,
     waitRoutine: (name: string) => `La rutina «${name}» está en pausa tras tres fallos`,
     waitSignedOut: (tool: string, names: string) =>
       `${tool} no tiene la sesión iniciada; la necesitan ${names}`,
     briefingName: 'Resumen diario',
     briefingInstruction:
       'Hazme un resumen: qué hicieron mis agentes, qué me necesita y qué viene después.',
-    briefingQuiet: (since: string) => `Nada nuevo desde ${since}.`,
+    briefingQuiet: (since: string) => `Nada nuevo desde ${since}`,
     briefingWriting: (since: string) => `Resumen: lo ocurrido desde ${since}`,
     briefingDone: (count: number) =>
       count === 0
-        ? 'Resumen: nada te necesita'
+        ? 'Resumen: nada requiere atención'
         : count === 1
-          ? 'Resumen: 1 cosa te necesita'
-          : `Resumen: ${count} cosas te necesitan`,
+          ? 'Resumen: 1 cosa requiere atención'
+          : `Resumen: ${count} cosas requieren atención`,
     briefingFailed: (error: string) => `No se pudo escribir el resumen: ${error}`,
     checkInWaiting: (name: string, minutes: number, text: string) =>
-      `${name} lleva ${minutes} min esperándote: ${text}`,
-    checkInFailed: (name: string, error: string) => `${name} se detuvo por un error: ${error}`,
+      `${name} lleva ${minutes} min esperando respuesta: ${text}`,
+    checkInFailed: (name: string, error: string) => `${name} falló: ${error}`,
     checkInSkipped: (name: string, routine: string) =>
       `${name}: la rutina «${routine}» se saltó porque la ejecución anterior seguía en marcha`,
-    checkInMany: (count: number) => `${count} cosas necesitan tu atención:`,
+    checkInMany: (count: number) => `${count} cosas requieren atención:`,
     roomRequest: (name: string, title: string) =>
-      `${name} te necesita en su conversación de esta sala: ${title}`,
+      `${name} requiere atención en su conversación de esta sala: ${title}`,
     roomFailed: (name: string, error: string) => `${name} no pudo responder: ${error}`,
   },
 });
