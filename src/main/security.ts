@@ -46,8 +46,17 @@ function devCsp(devOrigin: string): string {
  * To allow the microphone for the app's own pages later, add:
  *   media: ({ origin, mediaTypes }) => origin === APP_ORIGIN && mediaTypes.every((t) => t === 'audio'),
  */
-type PermissionRule = (request: { origin: string; mediaTypes: readonly string[] }) => boolean;
-const PERMISSIONS: Readonly<Record<string, PermissionRule>> = {};
+type PermissionRule = (request: {
+  origin: string;
+  mediaTypes: readonly string[];
+  /** The app's own page (the renderer, or the dev server in development). */
+  isApp: boolean;
+}) => boolean;
+const PERMISSIONS: Readonly<Record<string, PermissionRule>> = {
+  // Terminals: copy (Ctrl+C with a selection, copy on select) and right-click paste.
+  'clipboard-sanitized-write': ({ isApp }) => isApp,
+  'clipboard-read': ({ isApp }) => isApp,
+};
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -100,8 +109,11 @@ export function serveRenderer(rendererDir: string, log: Logger): void {
 
 /** Default-deny permissions and, in development, a CSP on dev-server responses. */
 export function hardenSession(session: Session, devOrigin: string | undefined, log: Logger): void {
+  const appOrigins = devOrigin === undefined ? [APP_ORIGIN] : [APP_ORIGIN, originOf(devOrigin)];
+  const rule = (permission: string, origin: string, mediaTypes: readonly string[]): boolean =>
+    PERMISSIONS[permission]?.({ origin, mediaTypes, isApp: appOrigins.includes(origin) }) ?? false;
   const decide = (permission: string, origin: string, mediaTypes: readonly string[]): boolean => {
-    const allowed = PERMISSIONS[permission]?.({ origin, mediaTypes }) ?? false;
+    const allowed = rule(permission, origin, mediaTypes);
     if (!allowed) log.info('permission denied', { permission, origin });
     return allowed;
   };
@@ -110,7 +122,7 @@ export function hardenSession(session: Session, devOrigin: string | undefined, l
     callback(decide(permission, originOf(details.requestingUrl), mediaTypes));
   });
   session.setPermissionCheckHandler((_contents, permission, requestingOrigin) =>
-    Boolean(PERMISSIONS[permission]?.({ origin: requestingOrigin, mediaTypes: [] })),
+    rule(permission, originOf(requestingOrigin) || requestingOrigin, []),
   );
   session.setDevicePermissionHandler(() => false);
 
