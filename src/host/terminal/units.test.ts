@@ -44,7 +44,8 @@ describe('shell marks', () => {
   it('builds a Command Prompt prompt that keeps the person’s own', () => {
     expect(cmdPrompt(undefined)).toContain('$P$G');
     expect(cmdPrompt('$T$G')).toContain('$T$G');
-    expect(cmdPrompt(undefined)).toMatch(/^\$E\]6973;done;\$E\\\$E\]6973;cwdraw;\$P\$E\\/);
+    // The folder comes before the end of the command, so a finished command reports it.
+    expect(cmdPrompt(undefined)).toMatch(/^\$E\]6973;cwdraw;\$P\$E\\\$E\]6973;done;\$E\\/);
     expect(cmdPrompt(undefined).endsWith('$E]6973;input$E\\')).toBe(true);
   });
 });

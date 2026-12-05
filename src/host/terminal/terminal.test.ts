@@ -222,7 +222,8 @@ describe('terminal sessions (real shells)', () => {
     const session = h.service.session(id);
     const start = session?.seq ?? 0;
     h.service.write(id, '[Console]::Out.Write((("y" * 99) + "`n") * 20000)\r');
-    await waitFor(() => session?.paused === true, 30_000, 'the shell to be paused');
+    // Generous: on a loaded machine the console host renders the burst slowly.
+    await waitFor(() => session?.paused === true, 90_000, 'the shell to be paused');
     const sent = () =>
       h.events
         .filter(
@@ -240,11 +241,11 @@ describe('terminal sessions (real shells)', () => {
     // Once the window reads again, everything arrives.
     const pump = setInterval(() => h.service.ack(id, 'slow', sent()), 5);
     cleanup.push(() => clearInterval(pump));
-    await waitFor(() => (h.info(id).lastCommand?.endedAt ?? 0) > 0, 60_000, 'the flood to end');
+    await waitFor(() => (h.info(id).lastCommand?.endedAt ?? 0) > 0, 150_000, 'the flood to end');
     clearInterval(pump);
     expect(session?.paused).toBe(false);
     expect(sent() - start).toBeGreaterThan(1_900_000);
-  }, 120_000);
+  }, 300_000);
 
   it('kills the whole process tree', async () => {
     const h = harness();

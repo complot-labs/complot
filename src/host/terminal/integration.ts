@@ -36,14 +36,14 @@ export const POWERSHELL_HOOK = [
   `  $ok = $?`,
   `  $code = $global:LASTEXITCODE`,
   `  $out = ''`,
+  `  $loc = $executionContext.SessionState.Path.CurrentLocation`,
+  `  if ($loc.Provider.Name -eq 'FileSystem') { $out += __complotMark ('cwd;' + (__complotEscape $loc.ProviderPath)) }`,
   `  $last = Get-History -Count 1`,
   `  if ($null -ne $last -and $last.Id -ne $global:__complotLastId) {`,
   `    $global:__complotLastId = $last.Id`,
   `    if ($ok) { $exit = 0 } elseif ($code -is [int] -and $code -ne 0) { $exit = $code } else { $exit = 1 }`,
   `    $out += __complotMark ('done;' + $exit)`,
   `  } else { $out += __complotMark 'done;' }`,
-  `  $loc = $executionContext.SessionState.Path.CurrentLocation`,
-  `  if ($loc.Provider.Name -eq 'FileSystem') { $out += __complotMark ('cwd;' + (__complotEscape $loc.ProviderPath)) }`,
   `  $out += __complotMark 'prompt'`,
   `  if ($null -ne $global:__complotPrompt) { $text = & $global:__complotPrompt } else { $text = 'PS ' + $loc + '> ' }`,
   `  $global:LASTEXITCODE = $code`,
@@ -93,10 +93,10 @@ export const BASH_HOOK = [
   '__complot_precmd() {',
   '  local code=$?',
   '  __complot_armed=0',
-  '  if [ "$__complot_running" = 1 ]; then __complot_mark "done;$code"; else __complot_mark "done;"; fi',
-  '  __complot_running=0',
   '  __complot_esc "$PWD"',
   '  __complot_mark "cwd;$__complot_out"',
+  '  if [ "$__complot_running" = 1 ]; then __complot_mark "done;$code"; else __complot_mark "done;"; fi',
+  '  __complot_running=0',
   '  __complot_mark "prompt"',
   '}',
   '__complot_arm() { __complot_armed=1; }',
@@ -120,7 +120,7 @@ export const BASH_HOOK = [
 export function cmdPrompt(userPrompt: string | undefined): string {
   const mark = (kind: string): string => `$E]${MARK};${kind}$E\\`;
   const base = userPrompt === undefined || userPrompt === '' ? '$P$G' : userPrompt;
-  return `${mark('done;')}${mark('cwdraw;$P')}${mark('prompt')}${base}${mark('input')}`;
+  return `${mark('cwdraw;$P')}${mark('done;')}${mark('prompt')}${base}${mark('input')}`;
 }
 
 /** Splits a command line into arguments: spaces separate, double quotes group. */
