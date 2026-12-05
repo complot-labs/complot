@@ -1417,12 +1417,22 @@
     }
   }
   .th-footer-text {
+    /*
+     * Every part starts with its dot, the first one too; the line is pulled left by a dot's
+     * room and cut there. So whichever part starts a line, on a narrow thread where the line
+     * wraps, its dot is the one that does not show.
+     */
+    --dot-room: calc(var(--space-4) + var(--space-6));
     display: flex;
     flex: 0 1 auto;
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--space-6);
     min-width: 0;
+    margin-inline-start: calc(-1 * var(--dot-room));
+    clip-path: inset(
+      calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--dot-room)
+    );
     & button {
       display: inline-flex;
       align-items: center;
@@ -1444,8 +1454,11 @@
     gap: var(--space-6);
     min-width: 0;
     & > i {
+      flex: none;
+      width: var(--space-4);
       color: var(--text-4);
       font-style: normal;
+      text-align: center;
     }
     & > span,
     & > button {
@@ -1459,7 +1472,8 @@
     }
   }
   .th-footer-retry {
-    margin-inline-start: var(--space-6);
+    /* It has no dot: the same room, so it is never the part that is cut. */
+    margin-inline-start: var(--dot-room);
     color: var(--text-2);
     font-weight: var(--weight-medium);
   }

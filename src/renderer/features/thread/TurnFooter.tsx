@@ -89,7 +89,7 @@ export const TurnFooter = memo(function TurnFooter({
         {parts.map((part, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one footer are a fixed list
           <span key={index} className="th-footer-part">
-            {index > 0 && <i aria-hidden="true">·</i>}
+            <i aria-hidden="true">·</i>
             {part}
           </span>
         ))}
