@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef } from 'react';
 import { useStrings } from '../../../lib/i18n';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
+import type { Side } from '../../../ui/Tooltip';
 import { dockStrings } from '../strings';
 
 export interface FindBarProps {
@@ -15,6 +16,8 @@ export interface FindBarProps {
   /** Something was searched and nothing matched. */
   readonly notFound?: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
+  /** Where the tooltips of its controls open; `top` when a page lies right under the row. */
+  readonly tooltipSide?: Side;
 }
 
 /**
@@ -30,6 +33,7 @@ export function FindBar({
   count = null,
   notFound = false,
   inputRef,
+  tooltipSide = 'bottom',
 }: FindBarProps) {
   const s = useStrings(dockStrings);
   const own = useRef<HTMLInputElement>(null);
@@ -75,10 +79,23 @@ export function FindBar({
         label={s.previousMatch}
         icon="chevron-up"
         keys="Shift+Enter"
+        tooltipSide={tooltipSide}
         onClick={onPrevious}
       />
-      <IconButton label={s.nextMatch} icon="chevron-down" keys="Enter" onClick={onNext} />
-      <IconButton label={s.closeFind} icon="x" keys="Esc" onClick={onClose} />
+      <IconButton
+        label={s.nextMatch}
+        icon="chevron-down"
+        keys="Enter"
+        tooltipSide={tooltipSide}
+        onClick={onNext}
+      />
+      <IconButton
+        label={s.closeFind}
+        icon="x"
+        keys="Esc"
+        tooltipSide={tooltipSide}
+        onClick={onClose}
+      />
     </search>
   );
 }
