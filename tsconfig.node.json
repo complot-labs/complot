@@ -10,6 +10,7 @@
     "src/host/**/*",
     "src/node/**/*",
     "src/shared/**/*",
+    "src/voice/**/*",
     "tests/**/*",
     "scripts/**/*",
     "electron.vite.config.ts",

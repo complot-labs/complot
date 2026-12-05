@@ -6,6 +6,7 @@ import { gitSettings } from './git';
 import { hostingSettings } from './hosting';
 import { sessionsSettings } from './sessions';
 import type { SettingSpec } from './setting';
+import { voiceSettings } from './voice';
 import { workspaceSettings } from './workspace';
 
 /**
@@ -21,4 +22,5 @@ export const settingsRegistry = {
   hosting: hostingSettings,
   browser: browserSettings,
   composer: composerSettings,
+  voice: voiceSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;
