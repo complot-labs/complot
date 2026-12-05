@@ -1,0 +1,180 @@
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import type {
+  ContextUsage,
+  ProviderId,
+  ProviderStatus,
+  SessionControl,
+} from '../../../../shared/sessions';
+import { ProviderMark } from '../../../assets/marks/ProviderMark';
+import { useStrings } from '../../../lib/i18n';
+import { Icon } from '../../../ui/Icon';
+import { ProgressRing } from '../../../ui/ProgressRing';
+import { Tooltip } from '../../../ui/Tooltip';
+import { composerStrings } from '../strings';
+import type { ProviderPick } from '../types';
+import { AccessControl } from './AccessControl';
+import { ModelControl } from './ModelControl';
+import { OverflowMenu, PlusMenu, type PlusMenuProps } from './menus';
+import {
+  can,
+  LAST_FITTED_LEVEL,
+  nextLevel,
+  type RowLevel,
+  readContext,
+  splitControls,
+  startLevel,
+  valueLabel,
+  whyNot,
+} from './model';
+import type { ControlScope } from './parts';
+
+export interface ControlsRowProps {
+  readonly scope: ControlScope;
+  readonly controls: readonly SessionControl[];
+  readonly providers: readonly ProviderStatus[];
+  readonly canSwitchProvider: boolean;
+  readonly onProviderChange: ((pick: ProviderPick) => void) | undefined;
+  readonly loadControls:
+    | ((providerId: ProviderId) => Promise<readonly SessionControl[]>)
+    | undefined;
+  readonly onOpenProviderSettings: ((providerId: ProviderId) => void) | undefined;
+  readonly context: ContextUsage | null | undefined;
+  readonly plus: PlusMenuProps;
+  /** The right group: the microphone slot and Send, or whatever replaces them while recording. */
+  readonly end: ReactNode;
+  /** While recording, the microphone lane owns the whole right group: the ring leaves too. */
+  readonly recording: boolean;
+}
+
+const count = new Intl.NumberFormat();
+
+/**
+ * Row two: 28 px, words and glyphs, no boxes. Left: add, model, access, the
+ * rest. Right: context, microphone, send. As the composer narrows the row
+ * sheds, in order: the effort beside the model, the words of the access
+ * controls, the model's name, and at last the access controls themselves
+ * move into the overflow menu (docs/design.md §5.5 and §6).
+ */
+export function ControlsRow({
+  scope,
+  controls,
+  providers,
+  canSwitchProvider,
+  onProviderChange,
+  loadControls,
+  onOpenProviderSettings,
+  context,
+  plus,
+  end,
+  recording,
+}: ControlsRowProps) {
+  const s = useStrings(composerStrings);
+  const sets = splitControls(controls);
+  const row = useRef<HTMLDivElement>(null);
+  const left = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [level, setLevel] = useState<RowLevel>(0);
+
+  // What the row says: when any word changes, it tries the roomiest form again.
+  const words = [sets.model, sets.effort, ...sets.access]
+    .map((control) => (control === null ? '' : valueLabel(control)))
+    .join('|');
+
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (element === null) return;
+    setWidth(element.clientWidth);
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `words` is the trigger: new words may need more or less room
+  useLayoutEffect(() => {
+    if (width > 0) setLevel(startLevel(width));
+  }, [width, words]);
+
+  // After every render: while the words do not fit, shed one more step. Runs before paint.
+  useLayoutEffect(() => {
+    const element = left.current;
+    if (element === null || width === 0 || level >= LAST_FITTED_LEVEL) return;
+    // What is measured is the row as this render drew it: step only from the level it was drawn at.
+    if (element.scrollWidth > element.clientWidth + 0.5) {
+      setLevel((current) => (current === level ? nextLevel(current) : current));
+    }
+  });
+
+  const reading = readContext(context);
+  const { provider } = scope;
+  const silent = !can(provider, 'approvals') ? whyNot(provider, 'approvals') : null;
+  const inRow = level < 4 ? sets.access : [];
+  const shed = level < 4 ? [] : sets.access;
+  const hasModel = sets.model !== null || canSwitchProvider;
+
+  return (
+    <div ref={row} className="composer-row" data-level={level}>
+      <div ref={left} className="composer-left" data-level={level}>
+        <PlusMenu {...plus} />
+        {hasModel ? (
+          <ModelControl
+            sets={sets}
+            level={level}
+            scope={scope}
+            providers={providers}
+            canSwitchProvider={canSwitchProvider}
+            onProviderChange={onProviderChange}
+            loadControls={loadControls}
+            onOpenProviderSettings={onOpenProviderSettings}
+          />
+        ) : (
+          // A tool with no model to choose and no other tool to switch to: its name, nothing to open.
+          <span className="composer-tool">
+            <ProviderMark id={provider.id} size={14} />
+            {level < 3 && <span>{provider.name}</span>}
+          </span>
+        )}
+        {inRow.map((control, index) => (
+          <AccessControl
+            key={control.id}
+            control={control}
+            index={index}
+            level={level}
+            scope={scope}
+          />
+        ))}
+        {silent !== null && (
+          <Tooltip label={s.noApprovals(provider.name, silent)} side="top">
+            <span
+              className="composer-glyph"
+              data-tone="warn"
+              role="img"
+              aria-label={s.noApprovals(provider.name, silent)}
+              data-control="no-approvals"
+            >
+              <Icon name="shield-alert" />
+            </span>
+          </Tooltip>
+        )}
+        <OverflowMenu access={shed} other={sets.other} scope={scope} />
+      </div>
+      <div className="composer-right">
+        {reading !== null && !recording && level < 4 && (
+          <span className="composer-glyph" data-control="context">
+            <ProgressRing
+              value={reading.percent}
+              label={s.context}
+              detail={s.contextDetail(
+                count.format(reading.used),
+                count.format(reading.window),
+                reading.percent,
+              )}
+              tone={reading.tone}
+              tooltipSide="top"
+            />
+          </span>
+        )}
+        {end}
+      </div>
+    </div>
+  );
+}

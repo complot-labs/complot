@@ -203,6 +203,15 @@
     &:is([data-popup-open], [aria-expanded="true"], :active) {
       color: var(--text);
     }
+    /* A value that is itself a state keeps its color under the pointer and while its menu is open. */
+    &[data-tone="warn"],
+    &[data-tone="warn"]:is(:hover, :active, [data-popup-open]) {
+      color: var(--warn);
+    }
+    &[data-tone="bad"],
+    &[data-tone="bad"]:is(:hover, :active, [data-popup-open]) {
+      color: var(--bad);
+    }
     &:is(:disabled, [data-disabled]) {
       color: var(--text-4);
       pointer-events: none;

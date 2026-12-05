@@ -1,0 +1,101 @@
+import type { RefObject } from 'react';
+import type { SessionControl } from '../../../../shared/sessions';
+import { useStrings } from '../../../lib/i18n';
+import { IconButton } from '../../../ui/IconButton';
+import { Menu, MenuItem, MenuSub } from '../../../ui/Menu';
+import { composerStrings } from '../strings';
+import { accessGlyph } from './model';
+import { type ControlScope, OptionRows, usePick } from './parts';
+
+export interface PlusMenuProps {
+  /** Each action exists only where it applies: no attach source, no "Attach files". */
+  readonly onAttachFiles: (() => void) | undefined;
+  readonly onAttachImage: (() => void) | undefined;
+  readonly onMention: (() => void) | undefined;
+  readonly onCommands: (() => void) | undefined;
+  /** The editor: the focus returns to it, not to the button, so what was added can be typed after. */
+  readonly editor: RefObject<HTMLElement | null>;
+}
+
+/** `+`: the ways to add something to the message, for the pointer. The keyboard has `@` and `/`. */
+export function PlusMenu({
+  onAttachFiles,
+  onAttachImage,
+  onMention,
+  onCommands,
+  editor,
+}: PlusMenuProps) {
+  const s = useStrings(composerStrings);
+  if (
+    onAttachFiles === undefined &&
+    onAttachImage === undefined &&
+    onMention === undefined &&
+    onCommands === undefined
+  ) {
+    return null;
+  }
+  return (
+    <Menu
+      side="top"
+      align="start"
+      finalFocus={editor}
+      trigger={<IconButton label={s.add} icon="plus" tooltipSide="top" data-control="add" />}
+    >
+      {onAttachFiles !== undefined && (
+        <MenuItem icon="paperclip" onSelect={onAttachFiles}>
+          {s.attachFiles}
+        </MenuItem>
+      )}
+      {onAttachImage !== undefined && (
+        <MenuItem icon="image" onSelect={onAttachImage}>
+          {s.attachImage}
+        </MenuItem>
+      )}
+      {onMention !== undefined && (
+        <MenuItem icon="at-sign" onSelect={onMention} keys="@">
+          {s.mentionFile}
+        </MenuItem>
+      )}
+      {onCommands !== undefined && (
+        <MenuItem icon="slash" onSelect={onCommands} keys="/">
+          {s.commands}
+        </MenuItem>
+      )}
+    </Menu>
+  );
+}
+
+export interface OverflowMenuProps {
+  /** Access controls that no longer fit in the row. */
+  readonly access: readonly SessionControl[];
+  /** The tool's other controls. */
+  readonly other: readonly SessionControl[];
+  readonly scope: ControlScope;
+}
+
+/** The controls that have no place of their own in the row, each under the tool's own noun. */
+export function OverflowMenu({ access, other, scope }: OverflowMenuProps) {
+  const s = useStrings(composerStrings);
+  const pick = usePick(scope);
+  if (access.length === 0 && other.length === 0) return null;
+  return (
+    <Menu
+      side="top"
+      align="start"
+      trigger={
+        <IconButton label={s.moreControls} icon="ellipsis" tooltipSide="top" data-control="more" />
+      }
+    >
+      {access.map((control, index) => (
+        <MenuSub key={control.id} icon={accessGlyph(control, index)} label={control.label}>
+          <OptionRows control={control} onPick={(id) => pick(control, id)} />
+        </MenuSub>
+      ))}
+      {other.map((control) => (
+        <MenuSub key={control.id} icon="sliders" label={control.label}>
+          <OptionRows control={control} onPick={(id) => pick(control, id)} />
+        </MenuSub>
+      ))}
+    </Menu>
+  );
+}

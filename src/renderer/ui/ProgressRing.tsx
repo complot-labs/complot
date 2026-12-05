@@ -1,6 +1,6 @@
 import type { Tone } from './Badge';
 import { cx } from './cx';
-import { Tooltip } from './Tooltip';
+import { type Side, Tooltip } from './Tooltip';
 
 export interface ProgressRingProps {
   /** 0 – 100. */
@@ -8,6 +8,9 @@ export interface ProgressRingProps {
   /** What is measured, e.g. "Context". The tooltip reads "Context 62 %". */
   readonly label: string;
   readonly tone?: Exclude<Tone, 'busy'>;
+  /** The exact numbers, in place of "label percent": `Context 124,000 of 200,000 tokens · 62 %`. */
+  readonly detail?: string;
+  readonly tooltipSide?: Side;
   readonly className?: string;
 }
 
@@ -15,15 +18,19 @@ const R = 5.25;
 const LENGTH = 2 * Math.PI * R;
 
 /** 14 px. How full something is, at a glance; the number is in the tooltip, tabular. */
-export function ProgressRing({ value, label, tone = 'neutral', className }: ProgressRingProps) {
+export function ProgressRing({
+  value,
+  label,
+  tone = 'neutral',
+  detail,
+  tooltipSide = 'bottom',
+  className,
+}: ProgressRingProps) {
   const percent = Math.round(Math.min(100, Math.max(0, value)));
   return (
     <Tooltip
-      label={
-        <span data-numeric="">
-          {label} {percent} %
-        </span>
-      }
+      side={tooltipSide}
+      label={<span data-numeric="">{detail ?? `${label} ${percent} %`}</span>}
     >
       {/* biome-ignore lint/a11y/useSemanticElements: a ring cannot be drawn with the native meter */}
       <svg

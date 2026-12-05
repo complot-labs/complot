@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import {
+  baseName,
+  folderOf,
+  type Incoming,
+  kindOf,
+  LIMITS,
+  megabytes,
+  pastedImageName,
+  planAttachments,
+} from './attachments';
+
+const BACKSLASH = String.fromCharCode(92);
+const win = (...parts: string[]): string => parts.join(BACKSLASH);
+
+const item = (name: string, extra: Partial<Incoming> = {}): Incoming => ({
+  name,
+  type: '',
+  size: 1000,
+  directory: false,
+  path: `C:/work/${name}`,
+  ...extra,
+});
+
+describe('what something dropped becomes', () => {
+  it('is an image only for the formats the tools read', () => {
+    expect(kindOf(item('a.png', { type: 'image/png' }))).toBe('image');
+    expect(kindOf(item('a.JPG'))).toBe('image');
+    expect(kindOf(item('a.webp', { type: 'IMAGE/WEBP' }))).toBe('image');
+    expect(kindOf(item('a.svg', { type: 'image/svg+xml' }))).toBe('file');
+    expect(kindOf(item('a.bmp', { type: 'image/bmp' }))).toBe('file');
+    expect(kindOf(item('notes.md', { type: 'text/markdown' }))).toBe('file');
+    expect(kindOf(item('shots.png', { directory: true }))).toBe('folder');
+  });
+});
+
+describe('the limits', () => {
+  it('turn pictures away, with the reason, when the tool cannot take them', () => {
+    const plan = planAttachments([item('a.png'), item('notes.md')], { attached: 0, images: false });
+    expect(plan.refused).toEqual([{ name: 'a.png', reason: 'noImages' }]);
+    expect(plan.accepted.map((entry) => [entry.item.name, entry.kind])).toEqual([
+      ['notes.md', 'file'],
+    ]);
+  });
+
+  it('turn away a picture that is too large', () => {
+    const plan = planAttachments(
+      [
+        item('big.png', { size: LIMITS.imageBytes + 1 }),
+        item('ok.png', { size: LIMITS.imageBytes }),
+      ],
+      { attached: 0, images: true },
+    );
+    expect(plan.refused).toEqual([{ name: 'big.png', reason: 'tooLarge' }]);
+    expect(plan.accepted).toHaveLength(1);
+  });
+
+  it('turn away a file that is not on disk, but keep a pasted picture', () => {
+    const plan = planAttachments(
+      [item('clip.txt', { path: null }), item('image.png', { type: 'image/png', path: null })],
+      { attached: 0, images: true },
+    );
+    expect(plan.refused).toEqual([{ name: 'clip.txt', reason: 'noPath' }]);
+    expect(plan.accepted.map((entry) => entry.kind)).toEqual(['image']);
+  });
+
+  it('stop at the most a message holds, counting what is already there', () => {
+    const many = Array.from({ length: 5 }, (_, n) => item(`f${n}.txt`));
+    const plan = planAttachments(many, { attached: LIMITS.attachments - 2, images: true });
+    expect(plan.accepted.map((entry) => entry.item.name)).toEqual(['f0.txt', 'f1.txt']);
+    expect(plan.refused).toEqual(
+      ['f2.txt', 'f3.txt', 'f4.txt'].map((name) => ({ name, reason: 'tooMany' })),
+    );
+  });
+});
+
+describe('names', () => {
+  it('are the last part of a path, whichever way the slashes lean', () => {
+    expect(baseName('src/app/main.ts')).toBe('main.ts');
+    expect(baseName(win('C:', 'work', 'notes.md'))).toBe('notes.md');
+    expect(baseName(`${win('C:', 'work', 'docs')}${BACKSLASH}`)).toBe('docs');
+    expect(baseName('plain')).toBe('plain');
+    expect(folderOf('src/app/main.ts')).toBe('src/app');
+    expect(folderOf(win('C:', 'work', 'notes.md'))).toBe(win('C:', 'work'));
+    expect(folderOf('plain')).toBe('');
+  });
+
+  it('are given to pictures that came without one', () => {
+    expect(pastedImageName('image/jpeg', '')).toBe('image.jpg');
+    expect(pastedImageName('image/webp', 'image.png')).toBe('image.webp');
+    expect(pastedImageName('image/png', 'diagram.png')).toBe('diagram.png');
+  });
+
+  it('say sizes in megabytes', () => {
+    expect(megabytes(LIMITS.imageBytes)).toBe('5');
+    expect(megabytes(1.5 * 1024 * 1024)).toBe('1.5');
+  });
+});

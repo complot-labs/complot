@@ -1,0 +1,172 @@
+import type { ReactNode } from 'react';
+import type { Attachment, ProviderId } from '../../../shared/sessions';
+import type { IconName } from '../../ui/Icon';
+
+/**
+ * The composer's public types. The composer is a component with data and
+ * callbacks: it never talks to the host itself. Whoever mounts it (a Code
+ * thread, an agent conversation) hands it the lists it needs through the
+ * small sources declared here.
+ */
+
+// -------------------------------------------------------------------- chips
+
+/** A file or folder named with `@`. It is sent as `@path` inside the text. */
+export interface MentionChip {
+  readonly kind: 'mention';
+  readonly id: string;
+  /** What is written after the `@`: the path as the search source gave it. */
+  readonly path: string;
+  readonly name: string;
+  readonly folder: boolean;
+}
+
+/** A dropped or picked file or folder. It is sent as an attachment; its name stays in the text. */
+export interface FileChip {
+  readonly kind: 'file';
+  readonly id: string;
+  readonly path: string;
+  readonly name: string;
+  readonly folder: boolean;
+}
+
+/** A pasted, dropped or picked picture. It is sent as an attachment. */
+export interface ImageChip {
+  readonly kind: 'image';
+  readonly id: string;
+  readonly path: string;
+  readonly name: string;
+  /** A small `data:` picture for the chip and its preview; `null` when none could be made. */
+  readonly thumb: string | null;
+}
+
+/** A long paste, folded. It is sent as the text it holds and can be expanded back. */
+export interface TextChip {
+  readonly kind: 'text';
+  readonly id: string;
+  readonly text: string;
+}
+
+/** Something atomic inside the text: it is inserted, moved over and deleted as one unit. */
+export type ComposerChip = MentionChip | FileChip | ImageChip | TextChip;
+
+/**
+ * What the editor holds, in a form that survives JSON: `text` carries one
+ * U+FFFC per chip, in the order of `chips`.
+ */
+export interface ComposerDraft {
+  readonly text: string;
+  readonly chips: readonly ComposerChip[];
+}
+
+/** What a send hands to the caller: ready for `sessions.send`. */
+export interface ComposerMessage {
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+  /** `auto` follows the person's setting; `queue` or `steer` when they chose one. */
+  readonly whenBusy: 'auto' | 'queue' | 'steer';
+  /** The same message as the editor held it, to put back if the send fails. */
+  readonly draft: ComposerDraft;
+}
+
+// ------------------------------------------------------------------ sources
+
+export interface FileHit {
+  /** The path a mention writes: usually relative to the project. */
+  readonly path: string;
+  readonly name: string;
+  readonly folder: boolean;
+}
+
+/** Fuzzy search over the project's files and folders, best first. An empty query lists what is likely. */
+export type FileSearch = (query: string, signal: AbortSignal) => Promise<readonly FileHit[]>;
+
+export interface ComposerCommand {
+  readonly id: string;
+  /** What is typed after the slash, exactly as its owner names it. */
+  readonly name: string;
+  /** `tool`: the coding tool's own command, written into the message. `app`: runs here. */
+  readonly source: 'tool' | 'app';
+  /** App commands: a short label in the interface language. Tool commands show `/name`. */
+  readonly title?: string;
+  readonly icon?: IconName;
+  /** App commands: what happens. Tool commands have none: they are sent as text. */
+  readonly run?: () => void;
+}
+
+export interface StoredImage {
+  readonly path: string;
+  readonly name: string;
+}
+
+/** Where attachments come from. Without it the composer offers no attachments. */
+export interface AttachSource {
+  /** The path on disk of a file the person dropped or picked; `null` when it has none. */
+  readonly pathOf: (file: File) => string | null;
+  /** Keeps a pasted picture and says where it is. */
+  readonly storeImage: (image: Blob, name: string) => Promise<StoredImage>;
+}
+
+// ------------------------------------------------------------ context strip
+
+export interface ProjectOption {
+  readonly id: string;
+  readonly name: string;
+  /** Shown in the tooltip. */
+  readonly path: string;
+}
+
+/** Where a new thread runs: the project folder itself, or a worktree of its own. */
+export type WorkspaceChoice = 'root' | 'worktree';
+
+export interface BranchOption {
+  readonly name: string;
+  /** The repository's default branch: listed first. */
+  readonly isDefault?: boolean;
+}
+
+/** A list that is read when its menu opens. An array is used as it is. */
+export type ListSource<T> = readonly T[] | (() => Promise<readonly T[]>);
+
+export interface ContextStripProps {
+  readonly project: {
+    readonly value: string | null;
+    readonly options: ListSource<ProjectOption>;
+    readonly onChange: (projectId: string) => void;
+    /** Adds a folder as a project; shown as the last row of the menu. */
+    readonly onAdd?: () => void;
+  };
+  /** Omit when the folder is not a repository: there is nothing to choose. */
+  readonly workspace?: {
+    readonly value: WorkspaceChoice;
+    readonly onChange: (value: WorkspaceChoice) => void;
+  };
+  /** The branch a new worktree starts from. Omit when it does not apply. */
+  readonly branch?: {
+    readonly value: string | null;
+    readonly options: ListSource<BranchOption>;
+    readonly onChange: (name: string) => void;
+  };
+}
+
+// ------------------------------------------------------------------- handle
+
+/** What a parent can ask of a mounted composer (the microphone writes through it). */
+export interface ComposerHandle {
+  focus(): void;
+  /** Inserts text at the caret, as if typed. */
+  insertText(text: string): void;
+  getDraft(): ComposerDraft;
+  setDraft(draft: ComposerDraft | null): void;
+  /** Attaches files as if they were dropped. */
+  attach(files: readonly File[]): void;
+}
+
+/** A provider the person may switch to from the model picker. */
+export interface ProviderPick {
+  readonly providerId: ProviderId;
+  /** The model picked in that provider's list. */
+  readonly modelId: string;
+}
+
+export type Slot = ReactNode;
