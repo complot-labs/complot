@@ -1,4 +1,5 @@
 import { appearanceSection } from '../features/appearance/settings-section';
+import { composerSection } from '../features/composer/settings-section';
 import { generalSection } from '../features/general/settings-section';
 import type { SettingsSection } from '../features/settings/section';
 
@@ -9,4 +10,5 @@ import type { SettingsSection } from '../features/settings/section';
 export const settingsSections = {
   general: generalSection,
   appearance: appearanceSection,
+  composer: composerSection,
 } satisfies Record<string, SettingsSection>;

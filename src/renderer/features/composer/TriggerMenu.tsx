@@ -1,0 +1,139 @@
+import { type RefObject, useLayoutEffect, useRef } from 'react';
+import { ProviderMark } from '../../assets/marks/ProviderMark';
+import { useStrings } from '../../lib/i18n';
+import { Anchored } from '../../ui/Anchored';
+import { Icon } from '../../ui/Icon';
+import { MiddleTruncate } from '../../ui/Row';
+import { folderOf } from './attachments';
+import { WorkingMark } from './motif';
+import { composerStrings } from './strings';
+import type { ComposerCommand, FileHit } from './types';
+
+export type TriggerItems =
+  | { readonly kind: 'mention'; readonly hits: readonly FileHit[]; readonly searching: boolean }
+  | { readonly kind: 'command'; readonly commands: readonly ComposerCommand[] };
+
+export interface TriggerMenuProps {
+  readonly id: string;
+  /** The composer's card: the menu opens above it, as wide as it is (up to the popover width). */
+  readonly anchor: RefObject<Element | null>;
+  readonly items: TriggerItems | null;
+  /** The thread's tool: its own commands carry its mark. */
+  readonly providerId: string;
+  readonly active: number;
+  readonly onActive: (index: number) => void;
+  readonly onAccept: (index: number) => void;
+  readonly onClose: () => void;
+}
+
+export const rowId = (menuId: string, index: number): string => `${menuId}-${index}`;
+
+export function itemCount(items: TriggerItems | null): number {
+  if (items === null) return 0;
+  return items.kind === 'mention' ? items.hits.length : items.commands.length;
+}
+
+function keepFocus(event: { preventDefault(): void }): void {
+  event.preventDefault();
+}
+
+/**
+ * The list the text opens with `@` or `/`. The editor keeps the caret and the
+ * keyboard: this only draws the rows, marks the active one and takes clicks.
+ */
+export function TriggerMenu({
+  id,
+  anchor,
+  items,
+  providerId,
+  active,
+  onActive,
+  onAccept,
+  onClose,
+}: TriggerMenuProps) {
+  const s = useStrings(composerStrings);
+  const list = useRef<HTMLDivElement>(null);
+  const count = itemCount(items);
+
+  useLayoutEffect(() => {
+    if (count === 0) return;
+    list.current?.querySelector(`#${CSS.escape(rowId(id, active))}`)?.scrollIntoView({
+      block: 'nearest',
+    });
+  }, [id, active, count]);
+
+  const row = (index: number, body: React.ReactNode, key: string) => (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the editor holds the keyboard and accepts the active row with Enter
+    <div
+      key={key}
+      id={rowId(id, index)}
+      role="option"
+      tabIndex={-1}
+      aria-selected={index === active}
+      className="ui-menu-item"
+      data-highlighted={index === active ? '' : undefined}
+      onMouseDown={keepFocus}
+      onMouseMove={index === active ? undefined : () => onActive(index)}
+      onClick={() => onAccept(index)}
+    >
+      {body}
+    </div>
+  );
+
+  return (
+    <Anchored open={items !== null} anchor={anchor} onClose={onClose} className="composer-trigger">
+      <div
+        ref={list}
+        id={id}
+        role="listbox"
+        aria-label={items?.kind === 'command' ? s.commands : s.files}
+        className="ui-menu-list"
+      >
+        {items?.kind === 'mention' &&
+          items.hits.map((hit, index) =>
+            row(
+              index,
+              <>
+                <Icon name={hit.folder ? 'folder' : 'file'} />
+                <span className="composer-trigger-name">{hit.name}</span>
+                <MiddleTruncate text={folderOf(hit.path)} className="composer-trigger-folder" />
+              </>,
+              hit.path,
+            ),
+          )}
+        {items?.kind === 'mention' && items.hits.length === 0 && (
+          <div className="composer-trigger-note">
+            {items.searching ? (
+              <>
+                <WorkingMark size={14} />
+                {s.searching}
+              </>
+            ) : (
+              s.noFiles
+            )}
+          </div>
+        )}
+        {items?.kind === 'command' &&
+          items.commands.map((command, index) =>
+            row(
+              index,
+              <>
+                {command.source === 'tool' && command.icon === undefined ? (
+                  <ProviderMark id={providerId} size={14} />
+                ) : (
+                  <Icon name={command.icon ?? 'command'} />
+                )}
+                <span className="ui-label">
+                  {command.source === 'tool' ? `/${command.name}` : (command.title ?? command.name)}
+                </span>
+              </>,
+              `${command.source}:${command.id}`,
+            ),
+          )}
+        {items?.kind === 'command' && items.commands.length === 0 && (
+          <div className="composer-trigger-note">{s.noCommands}</div>
+        )}
+      </div>
+    </Anchored>
+  );
+}

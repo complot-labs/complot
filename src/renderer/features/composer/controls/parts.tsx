@@ -1,0 +1,113 @@
+import type { ReactNode } from 'react';
+import type { ControlOption, ProviderStatus, SessionControl } from '../../../../shared/sessions';
+import { useStrings } from '../../../lib/i18n';
+import { ChevronControl, type ChevronControlProps } from '../../../ui/ChevronControl';
+import { confirm } from '../../../ui/ConfirmDialog';
+import { MenuRadioGroup, MenuRadioItem } from '../../../ui/Menu';
+import { Tooltip } from '../../../ui/Tooltip';
+import { composerStrings } from '../strings';
+import {
+  type AppliesNote,
+  appliesNote,
+  needsConfirmation,
+  optionOf,
+  riskTone,
+  unrestrictedGrants,
+} from './model';
+
+export interface TipControlProps extends ChevronControlProps {
+  /** What the control is, in the tool's own noun: the label only shows its value. */
+  readonly tip: ReactNode;
+  /** While its menu is open the tooltip stays away. */
+  readonly tipOff?: boolean;
+}
+
+/** A chevron control that also says what it is under the pointer. Usable as a menu trigger. */
+export function TipControl({ tip, tipOff, ...rest }: TipControlProps) {
+  return (
+    <Tooltip label={tip} side="top" disabled={tipOff}>
+      <ChevronControl {...rest} />
+    </Tooltip>
+  );
+}
+
+/** What every control of the row needs to know about the thread. */
+export interface ControlScope {
+  readonly provider: ProviderStatus;
+  /** Unrestricted values ask once per thread. */
+  readonly threadId: string;
+  /** A turn runs or waits. */
+  readonly busy: boolean;
+  /** The thread has a session: a control that applies to a new session will not act on this one. */
+  readonly started: boolean;
+  readonly onControlChange: (controlId: string, value: string) => void;
+}
+
+/**
+ * Picks a value of any control. A value the tool marks `unrestricted` asks
+ * first, once per thread, saying in plain words what it hands over.
+ */
+export function usePick(scope: ControlScope): (control: SessionControl, id: string) => void {
+  const s = useStrings(composerStrings);
+  return (control, id) => {
+    const option = optionOf(control, id);
+    if (option === null || option.unavailable !== null || id === control.value) return;
+    if (!needsConfirmation(option, control.value, unrestrictedGrants.has(scope.threadId))) {
+      scope.onControlChange(control.id, id);
+      return;
+    }
+    void confirm({
+      title: s.confirmTitle(control.label, option.label),
+      body: s.confirmBody(scope.provider.name),
+      confirmLabel: s.confirmAction(option.label),
+      danger: true,
+    }).then((yes) => {
+      if (!yes) return;
+      unrestrictedGrants.add(scope.threadId);
+      scope.onControlChange(control.id, id);
+    });
+  };
+}
+
+/** "from the next turn" or "in a new session", when a change would not act at once. */
+export function useNoteText(): (note: AppliesNote | null) => string | null {
+  const s = useStrings(composerStrings);
+  return (note) => (note === null ? null : note === 'nextTurn' ? s.nextTurn : s.newSession);
+}
+
+export function noteOf(control: SessionControl, scope: ControlScope): AppliesNote | null {
+  return appliesNote(control, { busy: scope.busy, started: scope.started });
+}
+
+const menuTone = (option: ControlOption): 'warn' | 'danger' | undefined => {
+  const tone = riskTone(option.risk);
+  return tone === 'bad' ? 'danger' : tone;
+};
+
+/** A control's values as the rows of a menu, each in the tool's own words. */
+export function OptionRows({
+  control,
+  onPick,
+}: {
+  readonly control: SessionControl;
+  readonly onPick: (id: string) => void;
+}) {
+  return (
+    <MenuRadioGroup value={control.value} onValueChange={onPick}>
+      {control.options.map((option) => {
+        const tip = option.unavailable ?? option.hint;
+        return (
+          <MenuRadioItem
+            key={option.id}
+            value={option.id}
+            disabled={option.unavailable !== null}
+            {...(menuTone(option) === undefined ? {} : { tone: menuTone(option) })}
+            {...(tip === null ? {} : { tip })}
+          >
+            {option.label}
+          </MenuRadioItem>
+        );
+      })}
+    </MenuRadioGroup>
+  );
+}

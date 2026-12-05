@@ -1,0 +1,32 @@
+/**
+ * The composer: the editor and the row of controls under it, built from what
+ * a thread's tool reports. Everything a screen needs is exported here.
+ *
+ *   import { Composer, type ComposerHandle } from '../composer';
+ */
+
+export { Composer, type ComposerProps } from './Composer';
+export { ContextStrip } from './ContextStrip';
+export { unrestrictedGrants } from './controls/model';
+export { parseDraft } from './editor/draft';
+export type {
+  AttachSource,
+  BranchOption,
+  ComposerChip,
+  ComposerCommand,
+  ComposerDraft,
+  ComposerHandle,
+  ComposerMessage,
+  ContextStripProps,
+  FileChip,
+  FileHit,
+  FileSearch,
+  ImageChip,
+  ListSource,
+  MentionChip,
+  ProjectOption,
+  ProviderPick,
+  StoredImage,
+  TextChip,
+  WorkspaceChoice,
+} from './types';

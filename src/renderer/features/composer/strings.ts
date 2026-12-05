@@ -1,0 +1,194 @@
+import { defineStrings } from '../../../shared/i18n';
+
+/**
+ * The composer's own words. Whatever belongs to a tool (its model names, the
+ * nouns and values of its controls, its commands, its reasons) is shown as the
+ * tool gives it and never appears here.
+ */
+export const composerStrings = defineStrings({
+  en: {
+    placeholder: 'Ask anything',
+    message: 'Message',
+
+    add: 'Add',
+    attachFiles: 'Attach files',
+    attachImage: 'Attach image',
+    mentionFile: 'Mention a file',
+    commands: 'Commands',
+    moreControls: 'More settings',
+
+    send: 'Send',
+    stop: 'Stop',
+    queue: 'Queue',
+    steer: 'Steer',
+    queueHint: 'Send when this turn ends',
+    steerHint: 'Send into the running turn',
+    sendOptions: 'Queue or steer',
+    sending: 'Sending',
+
+    searchModels: 'Search models',
+    noModels: 'No models match',
+    recent: 'Recent',
+    tools: 'Tools',
+    nextTurn: 'from the next turn',
+    newSession: 'in a new session',
+    withNote: (noun: string, note: string) => `${noun} · ${note}`,
+    valueOf: (noun: string, value: string) => `${noun}: ${value}`,
+
+    context: 'Context',
+    contextDetail: (used: string, window: string, percent: number) =>
+      `Context ${used} of ${window} tokens · ${percent} %`,
+
+    confirmTitle: (noun: string, value: string) => `Set ${noun} to “${value}”?`,
+    confirmBody: (tool: string) =>
+      `${tool} will be able to run any command, change or delete any file and use the network without asking you first.`,
+    confirmAction: (value: string) => `Use ${value}`,
+    noApprovals: (tool: string, reason: string) => `${tool} cannot ask before it acts. ${reason}`,
+
+    noTool: 'No coding tool is set up',
+    notInstalled: (tool: string) => `${tool} is not installed`,
+    signedOut: (tool: string) => `${tool} is signed out`,
+    unsupported: (tool: string) => `This version of ${tool} is not supported`,
+    toolError: (tool: string) => `${tool} could not start`,
+    signIn: 'Sign in',
+    setUp: 'Set up',
+    openSettings: 'Open settings',
+
+    files: 'Files and folders',
+    searching: 'Searching',
+    noFiles: 'No files match',
+    noCommands: 'No commands match',
+
+    pastedText: 'Pasted text',
+    pastedDetail: (chars: string, lines: string) => `${chars} characters · ${lines} lines`,
+    expand: 'Expand',
+    removeChip: (name: string) => `Remove ${name}`,
+
+    dropHere: 'Drop to attach',
+    noImages: (tool: string) => `${tool} cannot take images`,
+    noImagesBecause: (tool: string, reason: string) => `${tool} cannot take images. ${reason}`,
+    tooLarge: (name: string, megabytes: string) =>
+      `“${name}” is larger than ${megabytes} MB, the most an image can be`,
+    tooMany: (max: number) => `A message holds up to ${max} attachments`,
+    noPath: (name: string) => `“${name}” is not a file on this computer`,
+    pasteTooLong: (count: string, max: string) =>
+      `That paste has ${count} characters. A message holds ${max}`,
+    messageTooLong: (count: string, max: string) =>
+      `This message has ${count} characters. It can hold ${max}`,
+    imageFailed: (name: string, reason: string) => `“${name}” could not be attached. ${reason}`,
+    sendFailed: (reason: string) => `The message was not sent. ${reason}`,
+    stopFailed: (reason: string) => `The turn could not be stopped. ${reason}`,
+
+    project: 'Project',
+    chooseProject: 'Choose a project',
+    addFolder: 'Add a folder',
+    filterProjects: 'Filter projects',
+    workspace: 'Workspace',
+    workspaceRoot: 'Project folder',
+    workspaceWorktree: 'New worktree',
+    baseBranch: 'Base branch',
+    chooseBranch: 'Choose a branch',
+    filterBranches: 'Filter branches',
+    noProjects: 'No projects yet',
+    noBranches: 'No branches',
+    listFailed: (reason: string) => `The list could not be read. ${reason}`,
+
+    settingsSection: 'Composer',
+    sendKey: 'Send with',
+    sendKeyEnter: 'Enter',
+    sendKeyShiftEnter: 'Shift+Enter',
+  },
+  es: {
+    placeholder: 'Pregunta lo que quieras',
+    message: 'Mensaje',
+
+    add: 'Añadir',
+    attachFiles: 'Adjuntar archivos',
+    attachImage: 'Adjuntar imagen',
+    mentionFile: 'Mencionar un archivo',
+    commands: 'Comandos',
+    moreControls: 'Más ajustes',
+
+    send: 'Enviar',
+    stop: 'Detener',
+    queue: 'Poner en cola',
+    steer: 'Intervenir',
+    queueHint: 'Enviar cuando termine este turno',
+    steerHint: 'Enviar al turno en curso',
+    sendOptions: 'Poner en cola o intervenir',
+    sending: 'Enviando',
+
+    searchModels: 'Buscar modelos',
+    noModels: 'Ningún modelo coincide',
+    recent: 'Recientes',
+    tools: 'Herramientas',
+    nextTurn: 'desde el próximo turno',
+    newSession: 'en una sesión nueva',
+    withNote: (noun: string, note: string) => `${noun} · ${note}`,
+    valueOf: (noun: string, value: string) => `${noun}: ${value}`,
+
+    context: 'Contexto',
+    contextDetail: (used: string, window: string, percent: number) =>
+      `Contexto ${used} de ${window} tokens · ${percent} %`,
+
+    confirmTitle: (noun: string, value: string) => `¿Cambiar ${noun} a «${value}»?`,
+    confirmBody: (tool: string) =>
+      `${tool} podrá ejecutar cualquier comando, cambiar o borrar cualquier archivo y usar la red sin preguntarte antes.`,
+    confirmAction: (value: string) => `Usar ${value}`,
+    noApprovals: (tool: string, reason: string) =>
+      `${tool} no puede preguntar antes de actuar. ${reason}`,
+
+    noTool: 'No hay ninguna herramienta de código configurada',
+    notInstalled: (tool: string) => `${tool} no está instalado`,
+    signedOut: (tool: string) => `${tool} no tiene la sesión iniciada`,
+    unsupported: (tool: string) => `Esta versión de ${tool} no es compatible`,
+    toolError: (tool: string) => `${tool} no pudo iniciarse`,
+    signIn: 'Iniciar sesión',
+    setUp: 'Configurar',
+    openSettings: 'Abrir ajustes',
+
+    files: 'Archivos y carpetas',
+    searching: 'Buscando',
+    noFiles: 'Ningún archivo coincide',
+    noCommands: 'Ningún comando coincide',
+
+    pastedText: 'Texto pegado',
+    pastedDetail: (chars: string, lines: string) => `${chars} caracteres · ${lines} líneas`,
+    expand: 'Expandir',
+    removeChip: (name: string) => `Quitar ${name}`,
+
+    dropHere: 'Suelta para adjuntar',
+    noImages: (tool: string) => `${tool} no admite imágenes`,
+    noImagesBecause: (tool: string, reason: string) => `${tool} no admite imágenes. ${reason}`,
+    tooLarge: (name: string, megabytes: string) =>
+      `«${name}» supera los ${megabytes} MB, el máximo para una imagen`,
+    tooMany: (max: number) => `Un mensaje admite hasta ${max} adjuntos`,
+    noPath: (name: string) => `«${name}» no es un archivo de este equipo`,
+    pasteTooLong: (count: string, max: string) =>
+      `Ese texto tiene ${count} caracteres. Un mensaje admite ${max}`,
+    messageTooLong: (count: string, max: string) =>
+      `Este mensaje tiene ${count} caracteres. Admite ${max}`,
+    imageFailed: (name: string, reason: string) => `No se pudo adjuntar «${name}». ${reason}`,
+    sendFailed: (reason: string) => `El mensaje no se envió. ${reason}`,
+    stopFailed: (reason: string) => `No se pudo detener el turno. ${reason}`,
+
+    project: 'Proyecto',
+    chooseProject: 'Elige un proyecto',
+    addFolder: 'Añadir una carpeta',
+    filterProjects: 'Filtrar proyectos',
+    workspace: 'Espacio de trabajo',
+    workspaceRoot: 'Carpeta del proyecto',
+    workspaceWorktree: 'Nuevo worktree',
+    baseBranch: 'Rama base',
+    chooseBranch: 'Elige una rama',
+    filterBranches: 'Filtrar ramas',
+    noProjects: 'Todavía no hay proyectos',
+    noBranches: 'No hay ramas',
+    listFailed: (reason: string) => `No se pudo leer la lista. ${reason}`,
+
+    settingsSection: 'Editor de mensajes',
+    sendKey: 'Enviar con',
+    sendKeyEnter: 'Enter',
+    sendKeyShiftEnter: 'Shift+Enter',
+  },
+});

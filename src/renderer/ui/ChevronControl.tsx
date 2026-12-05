@@ -13,6 +13,8 @@ export interface ChevronControlProps extends Omit<ComponentProps<'button'>, 'chi
   readonly size?: 24 | 28;
   /** Without the chevron the control is only its mark; use that below 420 px. */
   readonly chevron?: boolean;
+  /** The current value is a state worth seeing: `warn` widens access, `bad` removes the limits. */
+  readonly tone?: 'warn' | 'bad';
 }
 
 /**
@@ -27,11 +29,18 @@ export function ChevronControl({
   detail,
   size = 28,
   chevron = true,
+  tone,
   className,
   ...rest
 }: ChevronControlProps) {
   return (
-    <button type="button" {...rest} className={cx('ui-chev', className)} data-size={size}>
+    <button
+      type="button"
+      {...rest}
+      className={cx('ui-chev', className)}
+      data-size={size}
+      data-tone={tone}
+    >
       {mark}
       {icon !== undefined && <Icon name={icon} size={size === 24 ? 14 : 16} />}
       {label !== undefined && <span className="ui-chev-label">{label}</span>}

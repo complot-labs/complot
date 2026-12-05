@@ -1,0 +1,51 @@
+import { useState } from 'react';
+import type { SessionControl } from '../../../../shared/sessions';
+import { useStrings } from '../../../lib/i18n';
+import { Menu } from '../../../ui/Menu';
+import { composerStrings } from '../strings';
+import { accessGlyph, controlTone, type RowLevel, valueLabel } from './model';
+import { type ControlScope, noteOf, OptionRows, TipControl, useNoteText, usePick } from './parts';
+
+export interface AccessControlProps {
+  readonly control: SessionControl;
+  /** Its place among the access controls: each keeps its own glyph. */
+  readonly index: number;
+  readonly level: RowLevel;
+  readonly scope: ControlScope;
+}
+
+/**
+ * One access control of the tool: its current value in the tool's own words,
+ * in the warning color when the value widens what may happen and in the
+ * failure color when it removes the limits. Two controls stay two controls.
+ */
+export function AccessControl({ control, index, level, scope }: AccessControlProps) {
+  const s = useStrings(composerStrings);
+  const [open, setOpen] = useState(false);
+  const pick = usePick(scope);
+  const note = useNoteText()(noteOf(control, scope));
+  const value = valueLabel(control);
+  const glyph = level >= 2;
+  const noun = note === null ? control.label : s.withNote(control.label, note);
+  return (
+    <Menu
+      side="top"
+      align="start"
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <TipControl
+          tip={glyph ? s.valueOf(noun, value) : noun}
+          tipOff={open}
+          aria-label={s.valueOf(control.label, value)}
+          data-control={control.id}
+          {...(controlTone(control) === undefined ? {} : { tone: controlTone(control) })}
+          {...(glyph ? { icon: accessGlyph(control, index), chevron: false } : { label: value })}
+        />
+      }
+    >
+      {note !== null && <div className="ui-menu-label">{noun}</div>}
+      <OptionRows control={control} onPick={(id) => pick(control, id)} />
+    </Menu>
+  );
+}

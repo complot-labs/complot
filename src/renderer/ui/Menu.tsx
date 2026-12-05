@@ -1,12 +1,19 @@
 import { Menu as Base } from '@base-ui/react/menu';
-import { createContext, type ReactElement, type ReactNode, useContext, useState } from 'react';
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useState,
+} from 'react';
 import { useStrings } from '../lib/i18n';
 import type { ShortcutId } from '../registries/shortcuts';
 import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
 import { Keycap } from './Keycap';
 import { uiStrings } from './strings';
-import type { Align, Side } from './Tooltip';
+import { type Align, type Side, Tooltip } from './Tooltip';
 
 export interface MenuProps {
   /** The element that opens the menu: a Button, an IconButton, a ChevronControl. */
@@ -20,6 +27,8 @@ export interface MenuProps {
   readonly filterLabel?: string;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
+  /** Where the focus goes when the menu closes, instead of back to the trigger (a text field the menu acts on). */
+  readonly finalFocus?: RefObject<HTMLElement | null>;
   readonly className?: string;
 }
 
@@ -37,6 +46,7 @@ export function Menu({
   filterLabel,
   open,
   onOpenChange,
+  finalFocus,
   className,
 }: MenuProps) {
   const root = (
@@ -55,7 +65,10 @@ export function Menu({
           sideOffset={6}
           collisionPadding={8}
         >
-          <Base.Popup className={cx('ui-menu', className)}>
+          <Base.Popup
+            className={cx('ui-menu', className)}
+            {...(finalFocus === undefined ? {} : { finalFocus })}
+          >
             <MenuBody filter={filter} filterLabel={filterLabel}>
               {children}
             </MenuBody>
@@ -230,6 +243,10 @@ export interface MenuRadioItemProps extends ItemCommon {
   readonly value: string;
   /** Keep the menu open after choosing. By default a choice closes it. */
   readonly keepOpen?: boolean;
+  /** A value that widens what may happen (`warn`) or removes the limits (`danger`). */
+  readonly tone?: 'warn' | 'danger';
+  /** Said beside the row on hover or focus: why it cannot be picked, or its owner's description. */
+  readonly tip?: ReactNode;
 }
 
 export function MenuRadioItem({
@@ -239,10 +256,14 @@ export function MenuRadioItem({
   disabled,
   value,
   keepOpen,
+  tone,
+  tip,
 }: MenuRadioItemProps) {
-  return (
+  const item = (
     <Base.RadioItem
       className="ui-menu-item"
+      data-tone={tone}
+      data-tip={tip === undefined ? undefined : ''}
       disabled={disabled}
       value={value}
       closeOnClick={!keepOpen}
@@ -253,6 +274,12 @@ export function MenuRadioItem({
         <Icon name="check" />
       </Base.RadioItemIndicator>
     </Base.RadioItem>
+  );
+  if (tip === undefined) return item;
+  return (
+    <Tooltip label={tip} side="right">
+      {item}
+    </Tooltip>
   );
 }
 

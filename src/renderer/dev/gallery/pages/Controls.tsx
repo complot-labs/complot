@@ -185,6 +185,11 @@ export function Controls() {
             <ChevronControl size={24} label="Ask before edits" />
             <ChevronControl label="main" icon="git-branch" disabled />
           </Specimen>
+          <Specimen label="A value that is itself a state: warning · failure">
+            <ChevronControl label="acceptEdits" tone="warn" />
+            <ChevronControl label="danger-full-access" tone="bad" />
+            <ChevronControl icon="shield" chevron={false} tone="bad" aria-label="Sandbox" />
+          </Specimen>
         </Grid>
       </Section>
 
@@ -393,6 +398,12 @@ export function Controls() {
             <ProgressRing label="Context" value={62} />
             <ProgressRing label="Context" value={88} tone="warn" />
             <ProgressRing label="Context" value={100} tone="bad" />
+            <ProgressRing
+              label="Context"
+              value={62}
+              detail="Context 124,000 of 200,000 tokens · 62 %"
+              tooltipSide="top"
+            />
             <span className="inline-block w-[120px]">
               <Meter label="Weekly limit" value={46} pace={62} />
             </span>
