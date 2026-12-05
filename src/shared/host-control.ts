@@ -11,7 +11,8 @@ export type MainToHost =
 export type HostToMain =
   | { readonly type: 'ready'; readonly pid: number }
   | { readonly type: 'stopped' }
-  | OsRequest;
+  | OsRequest
+  | BrowserEngineRequest;
 
 /**
  * Operating-system services only main can reach, asked for by host domains:
@@ -24,6 +25,23 @@ export interface OsRequest {
   readonly id: number;
   readonly op: 'encrypt' | 'decrypt' | 'trash';
   readonly value: string;
+}
+
+/**
+ * host → main: the browser domain asks for a port to the browser engine in
+ * main. Main answers with a {@link BrowserHostMessage}.
+ */
+export interface BrowserEngineRequest {
+  readonly type: 'browser-engine-request';
+}
+
+/**
+ * main → host on the parent port: a MessagePort (in `event.ports`) to the
+ * browser engine. The host's browser domain calls the engine over it (see
+ * `BrowserEngineContract`).
+ */
+export interface BrowserHostMessage {
+  readonly type: 'browser-engine';
 }
 
 export interface OsResult {

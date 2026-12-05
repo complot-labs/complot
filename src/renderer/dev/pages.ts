@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { BrowserDev } from '../features/browser/BrowserDev';
 import { Gallery } from './Gallery';
 import {
   GalleryControls,
@@ -29,4 +30,5 @@ export const devPages = {
   'gallery/floating': { title: 'Gallery · Floating', Component: GalleryFloating },
   'gallery/lists': { title: 'Gallery · Lists', Component: GalleryLists },
   'gallery/shell': { title: 'Gallery · Shell', Component: GalleryShell },
+  browser: { title: 'Browser', Component: BrowserDev },
 } satisfies Record<string, DevPage>;

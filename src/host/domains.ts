@@ -16,4 +16,6 @@ export const hostDomains: {
   git: () => import('./git'),
   projects: () => import('./projects'),
   hosting: () => import('./hosting'),
+  tools: () => import('./tools'),
+  browser: () => import('./browser'),
 };

@@ -149,6 +149,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     limits: () => engine.limits(),
     generate: (request) => engine.generate(request),
     addContributor: (contributor) => engine.addContributor(contributor),
+    ask: (threadId, request, signal) => engine.ask(threadId, request, signal),
     subscribe: (listener, filter) => engine.subscribe(listener, filter),
     isReady: (providerId) => engine.isReady(providerId),
   };

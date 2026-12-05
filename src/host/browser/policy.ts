@@ -1,0 +1,168 @@
+import { addressKind, type PolicyMode, type SiteRuleKind } from '../../shared/browser';
+
+/**
+ * The policy gate in front of every agent action. Pure decisions; asking the
+ * person and remembering answers happen in the toolset.
+ *
+ * - `ask`: every navigation to a new site asks, and every action that
+ *   submits, buys, sends, deletes or changes an account asks.
+ * - `guided`: a new site asks once; reading and ordinary clicks are free;
+ *   purchases, sending, deletions, account or security changes, and forms
+ *   with personal or payment data always ask.
+ * - `free`: nothing asks (the interface marks it unrestricted).
+ *
+ * A site the person blocked is refused in every mode; a site they always
+ * allow never asks.
+ */
+
+export type Consequence = 'purchase' | 'send' | 'delete' | 'account' | 'submit' | 'submitSensitive';
+
+export interface GateInput {
+  readonly mode: PolicyMode;
+  readonly kind: 'navigate' | 'act' | 'upload' | 'evaluate';
+  /** The site the call touches; `null` for a page with no web origin. */
+  readonly origin: string | null;
+  readonly rule: SiteRuleKind | null;
+  /** Sites the person already approved in this session. */
+  readonly approved: ReadonlySet<string>;
+  readonly consequence: Consequence | null;
+}
+
+export type GateDecision = 'allow' | 'ask' | 'deny';
+
+export function decide(input: GateInput): GateDecision {
+  if (input.rule === 'deny') return 'deny';
+  if (input.mode === 'free' || input.rule === 'allow') return 'allow';
+  switch (input.kind) {
+    case 'navigate': {
+      if (input.origin === null || input.approved.has(input.origin)) return 'allow';
+      // The person's own local servers (a dev server) are the point of a coding browser.
+      if (input.mode === 'guided' && isLoopbackOrigin(input.origin)) return 'allow';
+      return 'ask';
+    }
+    case 'act': {
+      const c = input.consequence;
+      if (c === null) return 'allow';
+      if (input.mode === 'ask') return 'ask';
+      return c === 'submit' ? 'allow' : 'ask';
+    }
+    case 'upload':
+    case 'evaluate':
+      return 'ask';
+  }
+}
+
+export function isLoopbackOrigin(origin: string): boolean {
+  try {
+    return addressKind(new URL(origin).hostname) === 'loopback';
+  } catch {
+    return false;
+  }
+}
+
+// Words on a control that say what it does, in English and Spanish. Matched as
+// whole words; a heuristic that errs toward asking.
+const words = (list: readonly string[]): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}])(${list.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+
+const PURCHASE = words([
+  'buy',
+  'buy now',
+  'purchase',
+  'pay',
+  'pay now',
+  'checkout',
+  'check out',
+  'place order',
+  'order now',
+  'complete order',
+  'confirm order',
+  'subscribe',
+  'upgrade',
+  'donate',
+  'add funds',
+  'comprar',
+  'compra',
+  'pagar',
+  'finalizar compra',
+  'realizar pedido',
+  'confirmar pedido',
+  'suscribirse',
+  'suscribirme',
+  'suscríbete',
+  'donar',
+]);
+const DELETE = words([
+  'delete',
+  'remove',
+  'erase',
+  'discard',
+  'destroy',
+  'unsubscribe',
+  'close account',
+  'deactivate',
+  'eliminar',
+  'borrar',
+  'quitar',
+  'descartar',
+  'desactivar',
+  'darse de baja',
+  'darme de baja',
+]);
+const SEND = words([
+  'send',
+  'post',
+  'publish',
+  'reply',
+  'share',
+  'comment',
+  'invite',
+  'enviar',
+  'publicar',
+  'responder',
+  'compartir',
+  'comentar',
+  'invitar',
+]);
+const ACCOUNT = words([
+  'change password',
+  'reset password',
+  'update password',
+  'new password',
+  'two-factor',
+  '2fa',
+  'security',
+  'delete account',
+  'change email',
+  'transfer',
+  'cambiar contraseña',
+  'restablecer contraseña',
+  'contraseña',
+  'seguridad',
+  'transferir',
+  'cambiar correo',
+]);
+
+/** Field facts that make a form "personal or payment data". */
+const SENSITIVE_FIELD =
+  /(password|passwd|cc-|card|cvc|cvv|csc|iban|account.?number|routing|tel|phone|email|e-mail|address|postal|zip|bday|birth|ssn|national|passport|one-time-code|contraseña|tarjeta|teléfono|telefono|correo|dirección|direccion|nacimiento)/i;
+
+export interface ControlFacts {
+  /** The control's accessible name (what the person reads on it). */
+  readonly name: string;
+  /** Activating it submits a form. */
+  readonly submits: boolean;
+  /** `autocomplete type name id` of each field of that form, lowercased. */
+  readonly fields: readonly string[];
+}
+
+/** What activating a control is likely to do, or `null` when it looks ordinary. */
+export function classify(facts: ControlFacts): Consequence | null {
+  const name = facts.name;
+  if (ACCOUNT.test(name)) return 'account';
+  if (PURCHASE.test(name)) return 'purchase';
+  if (DELETE.test(name)) return 'delete';
+  if (SEND.test(name)) return 'send';
+  if (!facts.submits) return null;
+  return facts.fields.some((field) => SENSITIVE_FIELD.test(field)) ? 'submitSensitive' : 'submit';
+}

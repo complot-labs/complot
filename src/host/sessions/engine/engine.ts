@@ -546,6 +546,13 @@ export class SessionEngine {
     return () => this.#contributors.delete(contributor);
   }
 
+  /** Asks the person inside a thread's running turn (a tool server's approval). */
+  ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer> {
+    const runtime = this.#runtimes.get(threadId);
+    if (runtime === undefined) return Promise.reject(abortError());
+    return this.#onRequest(runtime, request, signal);
+  }
+
   subscribe(fn: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void {
     const listener: Listener = { fn, threadId: filter?.threadId };
     this.#listeners.add(listener);

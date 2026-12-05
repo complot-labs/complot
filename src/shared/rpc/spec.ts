@@ -71,7 +71,7 @@ export type CallArgs<P> = [P] extends [undefined]
 /** Who is on the other end of a connection, as told by whoever brokered it. */
 export interface PeerInfo {
   readonly id: string;
-  readonly kind: 'main' | 'window' | 'test';
+  readonly kind: 'main' | 'window' | 'test' | 'host';
 }
 
 /** Host-side implementation of one domain's methods. */

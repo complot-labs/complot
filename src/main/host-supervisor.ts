@@ -39,6 +39,7 @@ export class HostSupervisor {
   readonly #options: HostSupervisorOptions;
   readonly #log: Logger;
   readonly #windows = new Set<WebContents>();
+  readonly #spawnListeners = new Set<(child: UtilityProcess) => void>();
   #child: UtilityProcess | undefined;
   #spawned = false;
   #startedAt = 0;
@@ -78,6 +79,7 @@ export class HostSupervisor {
       this.#log.info('host spawned', { pid: child.pid });
       this.client.attach(fromMainPort(this.#connect(child, { id: 'main', kind: 'main' })));
       for (const contents of this.#windows) this.#sendPort(child, contents);
+      for (const listener of [...this.#spawnListeners]) listener(child);
     });
     child.on('message', (message: unknown) => {
       const control = message as Partial<HostToMain> | null;
@@ -90,6 +92,16 @@ export class HostSupervisor {
       }
     });
     child.on('exit', (code) => this.#onExit(child, code));
+  }
+
+  /**
+   * Runs for every host process once it has spawned (again after each restart),
+   * to hand it extra ports. Returns the remover.
+   */
+  onSpawn(listener: (child: UtilityProcess) => void): () => void {
+    this.#spawnListeners.add(listener);
+    if (this.#child !== undefined && this.#spawned) listener(this.#child);
+    return () => this.#spawnListeners.delete(listener);
   }
 
   /** Gives a window a port now (and again after every host restart). */
