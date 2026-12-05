@@ -68,6 +68,8 @@ interface Running {
 
 let running: Running | null = null;
 let benches = 0;
+/** A take waits for a measurement in progress: the engine runs one compute at a time. */
+let benchDone: Promise<void> = Promise.resolve();
 let keep: KeepLoaded = '15';
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let draining = false;
@@ -130,7 +132,7 @@ function startLocal(
   checkHeard(entry, spoken);
   const fresh = engine.loaded?.entry.id !== modelId;
   if (fresh) send(port, { type: 'loading', modelId });
-  const loading = engine.load(modelId);
+  const loading = benchDone.then(() => engine.load(modelId));
   if (fresh) {
     loading.then(
       (loaded) =>
@@ -238,7 +240,13 @@ async function stopTake(current: Running): Promise<void> {
 }
 
 async function bench(port: WindowPort, id: string, modelId: LocalModelId): Promise<void> {
+  if (running !== null || benches > 0) {
+    send(port, { type: 'bench', id, modelId, secondsPer30: null, error: 'busy' });
+    return;
+  }
   benches++;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  benchDone = promise;
   try {
     const loaded = await engine.load(modelId);
     const secondsPer30 = await measure(loaded);
@@ -248,6 +256,7 @@ async function bench(port: WindowPort, id: string, modelId: LocalModelId): Promi
     send(port, { type: 'bench', id, modelId, secondsPer30: null, error: messageOf(error) });
   } finally {
     benches--;
+    resolve();
     scheduleIdle();
   }
 }
