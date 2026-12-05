@@ -335,7 +335,7 @@ export const systemPageStrings = defineStrings({
     resetAll: 'Restablecer toda la configuración',
     resetAllTitle: '¿Restablecer toda la configuración?',
     resetAllBody:
-      'Cada ajuste vuelve a como estaba al instalar la app. Las cuentas, los proyectos y los hilos se quedan.',
+      'Cada opción vuelve a como estaba al instalar la app. Las cuentas, los proyectos y los hilos se quedan.',
     resetDone: 'Configuración restablecida',
     nothingToReset: 'No se ha cambiado nada',
     openFolder: 'Abrir la carpeta',

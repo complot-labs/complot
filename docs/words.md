@@ -32,7 +32,7 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
 
 A table of visible text is a `defineStrings({ en, es })` in a file named `strings.ts`; the guard
 walks every one of them and every row of the settings schema, and fails on a lowercase start, a
-final period, an all-caps word, an identifier, a Title Case run, a missing Spanish entry, a name
+final period on one sentence, two sentences that drop the last period, an all-caps word, an identifier, a Title Case run, a missing Spanish entry, a name
 that is too long, an entry it cannot sample or a row named like its card. Its allow-lists (proper
 names, acronyms, fragments that continue a line, typed examples) are in
 `src/shared/words-guard.ts` and at the top of the test.
@@ -138,6 +138,9 @@ person sends to a tool or an agent is written the way a person writes it.
 | Clear (a terminal) | Limpiar | |
 | Rename | Renombrar | Cambiar el nombre |
 | Check, check again | Verificar, volver a verificar | Comprobar |
+| Checks (of a pull request) | Verificaciones | Comprobaciones |
+| Commit, push (the verbs) | Hacer commit, hacer push | Confirmar, empujar |
+| Merge (a pull request) | Fusionar | Mezclar |
 | Update (a tool, the app) | Actualizar | |
 | Press | Presionar | Pulsar |
 | computer / this computer | computadora / este equipo | ordenador |
@@ -154,7 +157,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | a limit resets | se restablece | se reinicia |
 | an app restarts | se reinicia | |
 | Something failed | Algo falló | Algo ha fallado |
+| video | video | vídeo |
 | quotes | «…» | "…" |
 
-Names that stay in English: worktree, pull request, shell, sandbox, token, the names of the tools
-and of their modes.
+Names that stay in English: worktree, pull request, commit, push, merge and rebase as nouns, shell,
+sandbox, token, the names of the tools and of their modes.

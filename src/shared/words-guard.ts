@@ -10,6 +10,7 @@ import { PROPER_NAMES } from './wording';
 export type WordRule =
   | 'lowercase-start'
   | 'trailing-period'
+  | 'missing-period'
   | 'all-caps'
   | 'identifier'
   | 'title-case'
@@ -72,6 +73,8 @@ export const ACRONYMS_ALLOWED: ReadonlySet<string> = new Set([
   'GB',
   'GIF',
   'GPU',
+  // Git's own name for where a checkout stands.
+  'HEAD',
   'HTML',
   'HTTP',
   'HTTPS',
@@ -100,6 +103,7 @@ export const ACRONYMS_ALLOWED: ReadonlySet<string> = new Set([
 export const HYPHENATED: ReadonlySet<string> = new Set([
   'built-in',
   'check-in',
+  'fine-grained',
   'follow-up',
   'hand-off',
   'in-app',
@@ -197,6 +201,12 @@ export function checkWords(text: string, options: CheckOptions = {}): WordFindin
     const sentences = /[.!?…]["'”»)]?\s+\S/u.test(body);
     const abbreviation = /\b(?:p|a)\. ?m\.$|\betc\.$/i.test(visible);
     if (!sentences && !abbreviation) findings.push({ rule: 'trailing-period', at: '.' });
+  } else if (
+    /[\p{L}\p{N}"'”»)]$/u.test(visible) &&
+    /[\p{Ll}\p{N}"'”»)][.!?]["'”»)]?\s+[¿¡]?\p{Lu}/u.test(visible)
+  ) {
+    // Two sentences keep both periods: the last one too.
+    findings.push({ rule: 'missing-period', at: tokens(visible).at(-1) ?? '' });
   }
 
   const list = tokens(text.trim());
@@ -204,6 +214,8 @@ export function checkWords(text: string, options: CheckOptions = {}): WordFindin
     if (isLiteral(token)) return;
     const word = bare(stripSamples(token));
     if (word === '' || SAMPLE.test(token)) return;
+    // Samples joined by punctuation alone ("3/5") are values, not words.
+    if (!/\p{L}/u.test(token.replace(/⟦[^⟧]*⟧/gu, ''))) return;
     const letters = word.replace(/[^\p{L}]/gu, '');
 
     // 3. No shouting: capitals are for acronyms.

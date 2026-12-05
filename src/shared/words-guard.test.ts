@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { LANGUAGES, type Language } from './i18n';
 import { CARDS, PAGES, ROWS } from './settings-schema';
 import type { Words } from './settings-schema/types';
@@ -80,21 +80,49 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   ].map((key) => `renderer/features/agents/strings.ts:${key}`),
   // After the version: "0.4.1 · development build".
   'renderer/features/settings/pages/strings.ts:development',
-  // Inside a sentence about where a voice model runs.
+  // After a name: "Connected as ada through the gh command line", "Ada approved".
+  ...[
+    'viaGh',
+    'viaGit',
+    'viaToken',
+    'reviewApproved',
+    'reviewChanges',
+    'reviewCommented',
+    'reviewDismissed',
+  ].map((key) => `renderer/features/ship/strings.ts:${key}`),
+  // After a path: "src/app.ts from src/main.ts".
+  'renderer/features/ship/strings.ts:renamedFrom',
+  // Pieces of one line after a percentage: "62 % · resets 3:45 pm · in 1 h 12 min".
   'renderer/features/usage/strings.ts:lineResets',
   'renderer/features/usage/strings.ts:lineIn',
   'renderer/features/usage/strings.ts:underMinute',
+  // Inside a sentence about where a voice model runs.
   'renderer/features/voice/strings.ts:graphics',
   'renderer/features/voice/strings.ts:processor',
 ]);
 
 /** Prose the app writes into a message for a tool (a hand-off brief): a paragraph keeps its period. */
-const PROSE: ReadonlySet<string> = new Set<string>(['host/limits/strings.ts:briefNothing']);
+const PROSE: ReadonlySet<string> = new Set<string>([
+  'host/limits/strings.ts:briefNothing',
+  // What the chief of staff is told to be and to write, in the person's voice.
+  'host/agents/strings.ts:chiefInstructions',
+  'host/agents/strings.ts:briefingInstruction',
+  // Messages the shipping lane writes to the agent for the person.
+  ...[
+    'syncRequest',
+    'fixRequest',
+    'commentRequest',
+    'reviewRequest',
+    'commentOnPr',
+    'resolveRequest',
+  ].map((key) => `renderer/features/ship/strings.ts:${key}`),
+]);
 
 /** What a person types, shown as an example: a command, a pattern, a line of code, an address. */
 const LITERALS: ReadonlySet<string> = new Set<string>([
   'renderer/features/agents/strings.ts:routineCron',
   'renderer/features/agents/strings.ts:sitePlaceholder',
+  'renderer/features/ship/strings.ts:branchNamePlaceholder',
   'renderer/features/settings/pages/strings.ts:copyPlaceholder',
   'renderer/features/settings/pages/strings.ts:setupPlaceholder',
   'renderer/features/settings/pages/strings.ts:sampleCode',
@@ -123,7 +151,8 @@ function texts(entry: Entry, id: string): string[] {
   for (const value of [...(KEYED[id] ?? []), sample('Name'), 1, 2, 5]) {
     try {
       const text = call(...Array.from({ length: Math.max(entry.length, 1) }, () => value));
-      if (typeof text === 'string') out.add(text);
+      // No text for one sample (a count of nothing) is not an entry without text.
+      if (typeof text === 'string' && text !== '') out.add(text);
     } catch {
       // A number where the entry formats text (or the other way round): the other samples cover it.
     }
@@ -156,6 +185,19 @@ function report(problems: readonly Problem[]): string {
 }
 
 describe('every strings table', () => {
+  // Loading is the slow part and it grows with the app: every table module is compiled once.
+  // It is done here, all at once and with its own budget, so the checks below only read.
+  const loaded: { name: string; module: Record<string, unknown> }[] = [];
+  beforeAll(async () => {
+    const modules = await Promise.all(
+      tableFiles.map(async (file) => ({
+        name: relative(src, file).replaceAll('\\', '/'),
+        module: (await import(pathToFileURL(file).href)) as Record<string, unknown>,
+      })),
+    );
+    loaded.push(...modules);
+  }, 120_000);
+
   it('is in a module that holds nothing but words', () => {
     // A table inside a component cannot be loaded here, so it would go unchecked.
     const hidden = tableFiles.filter((path) => !/[\\/]strings\.ts$/.test(path));
@@ -163,12 +205,11 @@ describe('every strings table', () => {
     expect(tableFiles.length).toBeGreaterThan(30);
   });
 
-  it('follows the rules of writing, in both languages', async () => {
+  it('follows the rules of writing, in both languages', () => {
     const problems: Problem[] = [];
     let entries = 0;
-    for (const file of tableFiles) {
-      const name = relative(src, file).replaceAll('\\', '/');
-      const module = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+    expect(loaded.length).toBe(tableFiles.length);
+    for (const { name, module } of loaded) {
       const tables = Object.entries(module).filter(([, value]) => isTable(value));
       expect(tables.length, `${name} exports its table`).toBeGreaterThan(0);
       for (const [exported, value] of tables) {
@@ -301,6 +342,14 @@ describe('the guard itself', () => {
     expect(rules('The folder stays. This cannot be undone.')).toEqual([]);
     expect(rules('Reconnecting…')).toEqual([]);
     expect(rules('Se restablece 3:45 p. m.')).toEqual([]);
+  });
+
+  it('fails two sentences that drop the last period', () => {
+    expect(rules('Not on a branch. Create one to commit')).toEqual(['missing-period:commit']);
+    expect(rules('Not on a branch. Create one to commit.')).toEqual([]);
+    expect(rules('Updated at 3:45 p. m. today')).toEqual([]);
+    expect(rules('Version 0.4.1 is ready')).toEqual([]);
+    expect(rules('62 % · resets 3:45 pm')).toEqual([]);
   });
 
   it('fails shouting and lets acronyms through', () => {

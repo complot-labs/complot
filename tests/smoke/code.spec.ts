@@ -174,7 +174,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     await changes.getByRole('button', { name: 'Undo this turn' }).click();
     const undo = page.getByRole('alertdialog');
     await expect(undo).toContainText('Undo the changes of this turn?');
-    await expect(undo).toContainText('1 file the turn created goes to the recycle bin.');
+    await expect(undo).toContainText('1 file the turn created goes to the recycle bin');
     await undo.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(page.getByText('1 file removed')).toBeVisible({ timeout: 15_000 });
     expect(existsSync(join(tree, 'notes.md'))).toBe(false);

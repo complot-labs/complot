@@ -69,7 +69,7 @@ export const schemaStrings = defineStrings({
     materialTip: 'Translucent lets the desktop tint the title bar and the sidebar',
     glass: 'Glass',
     glassTip:
-      'Menus, bars and the message field are frosted glass. It stays off while Windows has transparency effects turned off',
+      'Menus, bars and the message field are frosted glass. It stays off while Windows has transparency effects turned off.',
     reducedMotion: 'Reduce motion',
     motionSystem: 'System',
     motionOn: 'On',
@@ -223,7 +223,7 @@ export const schemaStrings = defineStrings({
     materialTip: 'Translúcida deja que el escritorio tiña la barra de título y la barra lateral',
     glass: 'Cristal',
     glassTip:
-      'Los menús, las barras y el campo de mensaje son de cristal esmerilado. Queda apagado mientras Windows tenga desactivados los efectos de transparencia',
+      'Los menús, las barras y el campo de mensaje son de cristal esmerilado. Queda apagado mientras Windows tenga desactivados los efectos de transparencia.',
     reducedMotion: 'Reducir el movimiento',
     motionSystem: 'Sistema',
     motionOn: 'Sí',
