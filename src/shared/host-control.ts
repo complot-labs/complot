@@ -24,7 +24,8 @@ export type HostToMain =
 export interface OsRequest {
   readonly type: 'os';
   readonly id: number;
-  readonly op: 'encrypt' | 'decrypt' | 'trash' | 'reveal' | 'open';
+  /** `quiet`: whether Windows holds notifications back now (focus assist, full screen); answers `1` or `0`. */
+  readonly op: 'encrypt' | 'decrypt' | 'trash' | 'reveal' | 'open' | 'quiet';
   readonly value: string;
 }
 

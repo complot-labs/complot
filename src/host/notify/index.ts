@@ -1,0 +1,198 @@
+/**
+ * The notify domain: provides the `notify` service other domains call, turns
+ * existing events into notifications (see `watch.ts`), decides by the rules
+ * in `rules.ts` how each reaches the person, and keeps the attention book the
+ * tray and the taskbar badge read.
+ *
+ * Main listens to `notify.shown` (desktop notifications) and
+ * `notify.attentionChanged` (tray, badge); the window listens to `shown`
+ * (the in-app line, the sound) and `open` (a clicked notification).
+ */
+import type { DeliveryChoice, Notification, NotifyKind } from '../../shared/notify';
+import {
+  type Decision,
+  type NotifyRequest,
+  type NotifyService,
+  type Presence,
+  parsePresence,
+  parseRequest,
+  parseTarget,
+  type Shown,
+} from '../../shared/notify';
+import { RpcError } from '../../shared/rpc/errors';
+import { parentPortBridge } from '../git/os-bridge';
+import { defineDomain } from '../kernel/domain';
+import { AttentionBook } from './attention';
+import { decide, Pace } from './rules';
+import { notifyStrings } from './strings';
+import { Watcher } from './watch';
+
+/** Decisions kept for the test hook. */
+const KEPT = 200;
+
+/** The older shape of the agents domain, read as a request. */
+export function fromNotification(notification: Notification): NotifyRequest {
+  return {
+    kind: notification.urgency === 'high' ? 'needsYou' : 'info',
+    title: notification.title,
+    body: notification.body,
+    target:
+      notification.agentId !== null
+        ? { kind: 'agent', agentId: notification.agentId, threadId: notification.threadId }
+        : notification.threadId !== null
+          ? { kind: 'thread', threadId: notification.threadId }
+          : null,
+  };
+}
+
+function isNotification(value: NotifyRequest | Notification): value is Notification {
+  return !('kind' in value);
+}
+
+export default defineDomain('notify', {
+  setup(ctx) {
+    const os = parentPortBridge();
+    const recording = process.env.COMPLOT_TEST_NOTIFY !== undefined;
+    const decisions: Decision[] = [];
+    const pace = new Pace();
+    let presence: Presence = {
+      focused: false,
+      visible: false,
+      threadId: null,
+      agentId: null,
+      typedAt: null,
+    };
+    let stopped = false;
+    let next = 1;
+
+    const choiceOf = (kind: NotifyKind): DeliveryChoice => {
+      switch (kind) {
+        case 'needsYou':
+          return ctx.settings.get('notify.needsYou');
+        case 'done':
+          return ctx.settings.get('notify.done');
+        case 'failed':
+          return ctx.settings.get('notify.failed');
+        case 'routine':
+          return ctx.settings.get('notify.routine');
+        case 'info':
+          return ctx.settings.get('notify.info');
+      }
+    };
+
+    const keep = (decision: Decision): void => {
+      if (!recording) return;
+      decisions.push(decision);
+      if (decisions.length > KEPT) decisions.splice(0, decisions.length - KEPT);
+    };
+
+    const deliver = async (request: NotifyRequest): Promise<boolean> => {
+      if (stopped) return false;
+      const choice = choiceOf(request.kind);
+      // Only asked when it can matter: a round trip to main per notification, never polled.
+      const quiet =
+        choice !== 'off' && os?.quiet !== undefined ? await os.quiet().catch(() => false) : false;
+      if (stopped) return choice !== 'off';
+      const now = Date.now();
+      const outcome = decide(
+        {
+          request,
+          choice,
+          presence,
+          sounds: ctx.settings.get('notify.sounds'),
+          taskbar: ctx.settings.get('notify.taskbar'),
+          quiet,
+          now,
+        },
+        pace,
+      );
+      keep({
+        kind: request.kind,
+        title: request.title,
+        body: request.body,
+        target: request.target,
+        reason: outcome.reason,
+        sound: outcome.sound,
+        at: now,
+      });
+      if (outcome.delivery !== null) {
+        const shown: Shown = {
+          id: `n${next++}`,
+          kind: request.kind,
+          title: request.title,
+          body: request.body,
+          target: request.target,
+          delivery: outcome.delivery,
+          sound: outcome.sound,
+          flash: outcome.flash,
+          at: now,
+        };
+        ctx.emit('shown', shown);
+      }
+      return choice !== 'off';
+    };
+
+    const service: NotifyService = {
+      notify: (request) =>
+        deliver(isNotification(request) ? fromNotification(request) : request).catch((error) => {
+          if (!stopped) ctx.log.warn('notification failed', { error });
+          return false;
+        }),
+    };
+    ctx.provide('notify', service);
+
+    const attention = new AttentionBook((snapshot) => {
+      if (!stopped) ctx.emit('attentionChanged', snapshot);
+    });
+    const watcher = new Watcher({
+      sessions: ctx.service('sessions'),
+      agents: () => ctx.service('agents'),
+      events: {
+        statusChanged: (listener) => ctx.listen('agents.statusChanged', listener),
+        agentChanged: (listener) => ctx.listen('agents.changed', listener),
+        agentRemoved: (listener) => ctx.listen('agents.removed', listener),
+        routineChanged: (listener) => ctx.listen('agents.routineChanged', listener),
+        runChanged: (listener) => ctx.listen('agents.runChanged', listener),
+        pullRequestWatch: (listener) => ctx.listen('hosting.watch', listener),
+      },
+      words: () => notifyStrings[ctx.settings.get('general.language')],
+      notify: (request) => void service.notify(request),
+      attention,
+    });
+    try {
+      watcher.start();
+    } catch (error) {
+      ctx.log.error('could not watch threads and agents', { error });
+    }
+
+    ctx.onShutdown(() => {
+      stopped = true;
+      watcher.stop();
+    });
+
+    return {
+      notify: (params) => {
+        const request = parseRequest(params);
+        if (request === undefined) throw new RpcError('invalid_params', 'Not a notification');
+        return service.notify(request);
+      },
+      report: (params, peer) => {
+        if (peer.kind !== 'window' && peer.kind !== 'test') {
+          throw new RpcError('invalid_params', 'Only a window reports what is on screen');
+        }
+        const next = parsePresence(params);
+        if (next === undefined) throw new RpcError('invalid_params', 'Not a presence report');
+        presence = next;
+      },
+      attention: () => attention.snapshot(),
+      opened: (params) => {
+        const target = parseTarget((params as { target?: unknown } | null)?.target ?? undefined);
+        if (target === undefined || target === null) {
+          throw new RpcError('invalid_params', 'Not a target');
+        }
+        ctx.emit('open', target);
+      },
+      decisions: () => (recording ? [...decisions] : []),
+    };
+  },
+});

@@ -17,22 +17,8 @@ export interface AgentsService {
   ): () => void;
 }
 
-/** A notification for the person while they are away from the conversation. */
-export interface Notification {
-  readonly title: string;
-  readonly body: string;
-  /** What a click opens: an agent's conversation. */
-  readonly agentId: string | null;
-  readonly threadId: string | null;
-  readonly urgency: 'normal' | 'high';
-}
-
 /**
- * Notifies the person (`ctx.service('notify')`). Provided by the domain that
- * owns notifications; until one does, agents say notifications are not
- * available instead of pretending they were sent.
+ * Notifications moved to the notify domain (`src/shared/notify.ts`); the
+ * names stay here so the agents domain keeps importing them from this file.
  */
-export interface NotifyService {
-  /** Resolves `false` when the person turned notifications off. */
-  notify(notification: Notification): Promise<boolean>;
-}
+export type { Notification, NotifyService } from '../../shared/notify';

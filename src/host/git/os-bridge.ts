@@ -13,6 +13,8 @@ export interface OsBridge {
   reveal(path: string): Promise<void>;
   /** Opens a file with its default app. */
   open(path: string): Promise<void>;
+  /** Windows holds notifications back now: focus assist, a full-screen app, a presentation. */
+  quiet?(): Promise<boolean>;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -77,5 +79,6 @@ export function createBridge(port: ParentPortLike): OsBridge {
     open: async (path) => {
       await ask('open', path);
     },
+    quiet: async () => (await ask('quiet', '')) === '1',
   };
 }

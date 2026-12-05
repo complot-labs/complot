@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import { safeStorage, shell } from 'electron';
 import { isRunnablePath } from '../shared/files';
 import type { OsRequest, OsResult } from '../shared/host-control';
+import { quietTime } from './notify/quiet';
 
 const MAX_VALUE = 1024 * 1024;
 
@@ -15,7 +16,8 @@ export function isOsRequest(value: unknown): value is OsRequest {
       v.op === 'decrypt' ||
       v.op === 'trash' ||
       v.op === 'reveal' ||
-      v.op === 'open') &&
+      v.op === 'open' ||
+      v.op === 'quiet') &&
     typeof v.value === 'string' &&
     v.value.length <= MAX_VALUE
   );
@@ -65,6 +67,8 @@ export async function answerOsRequest(request: OsRequest): Promise<OsResult> {
         if (failure !== '') throw new Error(failure);
         return done(null);
       }
+      case 'quiet':
+        return done((await quietTime()) ? '1' : '0');
     }
   } catch (error) {
     return {

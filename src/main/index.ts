@@ -1,11 +1,16 @@
 import { join } from 'node:path';
 import { app, Menu, nativeTheme, session } from 'electron';
 import appIcon from '../../resources/icon.ico?asset';
+import trayOnDark from '../../resources/tray-on-dark.ico?asset';
+import trayOnDarkAttention from '../../resources/tray-on-dark-attention.ico?asset';
+import trayOnLight from '../../resources/tray-on-light.ico?asset';
+import trayOnLightAttention from '../../resources/tray-on-light-attention.ico?asset';
 import { createFileLogger } from '../node/log';
 import { startBrowser } from './browser';
 import { HostSupervisor } from './host-supervisor';
 import { registerIpc } from './ipc';
 import { MainWindow } from './main-window';
+import { startMainNotify } from './notify';
 import { APP_ID, configurePaths, resolveDataDir } from './paths';
 import { createQuitFlow } from './quit';
 import {
@@ -129,9 +134,27 @@ async function start(): Promise<void> {
 
   const tray = createTray({
     icon: appIcon,
+    icons: {
+      onDark: trayOnDark,
+      onLight: trayOnLight,
+      onDarkAttention: trayOnDarkAttention,
+      onLightAttention: trayOnLightAttention,
+    },
     labels: () => ({ open: strings().trayOpen, quit: strings().trayQuit }),
     onOpen: () => mainWindow?.show(),
     onQuit: () => void quit.request(),
+  });
+
+  // Desktop notifications, the taskbar badge and the tray's view of what is going on.
+  startMainNotify({
+    client: supervisor.client,
+    window: () => mainWindow?.window,
+    show: () => mainWindow?.show(),
+    tray,
+    icon: appIcon,
+    settings,
+    log: log.child('notify'),
+    record: !app.isPackaged && process.env.COMPLOT_TEST_NOTIFY !== undefined,
   });
 
   settings.onChange((key) => {
