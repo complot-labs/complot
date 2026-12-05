@@ -119,7 +119,7 @@ export const FileCard = memo(function FileCard({
       <span className="md-card-tools">
         {open !== undefined && !isRunnablePath(path) && (
           <IconButton
-            label={s.openWithApp}
+            label={s.open(name)}
             icon="external-link"
             size={24}
             tooltipSide="top"

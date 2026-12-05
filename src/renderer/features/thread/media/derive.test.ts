@@ -59,6 +59,48 @@ describe('files under an answer', () => {
   });
 });
 
+describe('the viewer’s list', () => {
+  it('counts a picture once when the answer names it relative to the folder and a step in full', () => {
+    const tool = {
+      id: 't1',
+      seq: 1,
+      turnId: 'u1',
+      at: 1,
+      kind: 'tool',
+      tool: {
+        name: 'Write',
+        category: 'edit',
+        title: 'out/chart.png',
+        status: 'done',
+        detail: null,
+        startedAt: 1,
+        endedAt: 2,
+        parentItemId: null,
+        media: [ref('C:\\work\\out\\chart.png', { origin: 'made' })],
+      },
+    } as Item;
+    const text = {
+      id: 't2',
+      seq: 2,
+      turnId: 'u1',
+      at: 2,
+      kind: 'text',
+      text: '![Chart](out/chart.png) and ![Other](./out/other.png)',
+      streaming: false,
+    } as Item;
+    // Either order: the full path is the one kept.
+    for (const items of [
+      [tool, text],
+      [text, tool],
+    ]) {
+      expect(threadMedia(items).map((entry) => entry.path)).toEqual([
+        'C:\\work\\out\\chart.png',
+        './out/other.png',
+      ]);
+    }
+  });
+});
+
 describe('what a turn made, less what its answer draws', () => {
   it('leaves out a picture the answer shows, by full or relative path, and keeps files', () => {
     const made = [

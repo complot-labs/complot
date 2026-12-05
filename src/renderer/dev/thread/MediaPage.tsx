@@ -161,10 +161,15 @@ function MediaPage({ variant }: { readonly variant: Variant }) {
   }, [variant, items]);
   useEffect(() => {
     if (variant !== 'viewer') return;
-    const timer = setTimeout(() => {
-      document.querySelector<HTMLButtonElement>('.md-strip .md-thumb:nth-child(2)')?.click();
-    }, 300);
-    return () => clearTimeout(timer);
+    // The second picture under the steps, once the timeline has drawn it.
+    let tries = 0;
+    const timer = setInterval(() => {
+      const thumb = document.querySelectorAll<HTMLButtonElement>('.md-strip .md-thumb')[1];
+      tries++;
+      if (thumb !== undefined) thumb.click();
+      if (thumb !== undefined || tries > 50) clearInterval(timer);
+    }, 100);
+    return () => clearInterval(timer);
   }, [variant]);
   const actions = useMemo(
     () => ({

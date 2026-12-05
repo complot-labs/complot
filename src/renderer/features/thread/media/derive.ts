@@ -115,12 +115,38 @@ export function unshownMedia(media: readonly MediaRef[], texts: readonly string[
   });
 }
 
+function isRelative(key: string): boolean {
+  return !/^(?:[a-z]:\\|\\\\)/.test(key);
+}
+
+/** Two keys (see `sameKey`) for one file: equal, or one relative that ends the other. */
+function sameFile(a: string, b: string): boolean {
+  if (a === b) return true;
+  const strip = (key: string): string => key.replace(/^\.\\/, '');
+  if (isRelative(a) && !isRelative(b)) return b.endsWith(`\\${strip(a)}`);
+  if (isRelative(b) && !isRelative(a)) return a.endsWith(`\\${strip(b)}`);
+  return false;
+}
+
 /** Everything a thread can show in the viewer, in the order it appears. */
 export function threadMedia(items: readonly Item[]): Viewable[] {
-  const out = new Map<string, Viewable>();
+  const out: Viewable[] = [];
+  const keys: string[] = [];
   const add = (entry: Viewable): void => {
-    if (!isViewable(entry.kind) || out.has(sameKey(entry.path))) return;
-    out.set(sameKey(entry.path), entry);
+    if (!isViewable(entry.kind)) return;
+    const key = sameKey(entry.path);
+    const at = keys.findIndex((known) => sameFile(known, key));
+    if (at === -1) {
+      keys.push(key);
+      out.push(entry);
+      return;
+    }
+    // An answer names a file relative to the folder that a step named in full: one file, by its full path.
+    const known = keys[at];
+    if (known !== undefined && isRelative(known) && !isRelative(key)) {
+      keys[at] = key;
+      out[at] = entry;
+    }
   };
   const fromPath = (path: string): void => {
     const kind = mediaKindOf(path);
@@ -149,5 +175,5 @@ export function threadMedia(items: readonly Item[]): Viewable[] {
         break;
     }
   }
-  return [...out.values()];
+  return out;
 }
