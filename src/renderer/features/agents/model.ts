@@ -1,0 +1,327 @@
+/**
+ * What the Agents section decides without drawing anything: which face an
+ * agent wears, how the roster is grouped, where a run of bubbles starts and
+ * ends, how a thread's item changes are applied, and what an empty
+ * conversation can start from.
+ */
+import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
+import type { Item, ItemOp } from '../../../shared/sessions';
+import type { FaceState } from '../motif/face/poses';
+import type { TimelineRow } from '../thread';
+
+// -------------------------------------------------------------------- state
+
+/** The face is the status light: one pose per state of the agent. */
+export function faceStateOf(status: AgentStatus | undefined): FaceState {
+  switch (status?.state) {
+    case 'working':
+      return 'working';
+    case 'waiting':
+      return 'waiting';
+    case 'doneUnread':
+      return 'done';
+    case 'failed':
+      return 'failed';
+    case 'paused':
+    case 'limited':
+      return 'asleep';
+    default:
+      return 'idle';
+  }
+}
+
+export type Verb = 'answer' | 'review' | 'takeOver';
+
+/** What the person is asked to do, when the agent waits for them. */
+export function verbOf(status: AgentStatus | undefined): Verb | null {
+  if (status === undefined || status.state !== 'waiting') return null;
+  return status.waitingFor ?? 'answer';
+}
+
+// ------------------------------------------------------------------- roster
+
+export interface RosterGroups {
+  /** Waiting for the person, the one that waited longest first. */
+  readonly needsYou: readonly Agent[];
+  /** In the order the person gave them. */
+  readonly pinned: readonly Agent[];
+  /** By recent activity. */
+  readonly rest: readonly Agent[];
+}
+
+/** When an agent last did or received something: its newest conversation, else its creation. */
+export function lastActivity(
+  agent: Agent,
+  conversations: readonly AgentConversation[] | undefined,
+): number {
+  let at = agent.createdAt;
+  for (const conversation of conversations ?? []) {
+    if (conversation.thread.updatedAt > at) at = conversation.thread.updatedAt;
+  }
+  return at;
+}
+
+function matches(agent: Agent, words: readonly string[]): boolean {
+  const text = `${agent.name} ${agent.role}`.toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
+export function rosterGroups(
+  agents: readonly Agent[],
+  statuses: Readonly<Record<string, AgentStatus>>,
+  activity: (agent: Agent) => number,
+  query: string,
+): RosterGroups {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length === 0 ? agents : agents.filter((agent) => matches(agent, words));
+  const needsYou: Agent[] = [];
+  const pinned: Agent[] = [];
+  const rest: Agent[] = [];
+  for (const agent of shown) {
+    if (verbOf(statuses[agent.id]) !== null) needsYou.push(agent);
+    else if (agent.pinned) pinned.push(agent);
+    else rest.push(agent);
+  }
+  needsYou.sort((a, b) => activity(a) - activity(b));
+  pinned.sort((a, b) => a.order - b.order);
+  rest.sort((a, b) => activity(b) - activity(a) || a.order - b.order);
+  return { needsYou, pinned, rest };
+}
+
+/** The whole order after moving `id` before `beforeId` (`null`: to the end) among the pinned agents. */
+export function reorderPinned(
+  agents: readonly Agent[],
+  id: string,
+  beforeId: string | null,
+): readonly string[] {
+  const byOrder = [...agents].sort((a, b) => a.order - b.order);
+  const pinned = byOrder.filter((agent) => (agent.pinned || agent.id === id) && agent.id !== id);
+  const others = byOrder.filter((agent) => !agent.pinned && agent.id !== id);
+  const at = beforeId === null ? -1 : pinned.findIndex((agent) => agent.id === beforeId);
+  const ids = pinned.map((agent) => agent.id);
+  if (at < 0) ids.push(id);
+  else ids.splice(at, 0, id);
+  return [...ids, ...others.map((agent) => agent.id)];
+}
+
+// ------------------------------------------------------------------ bubbles
+
+/** Who a row of the conversation belongs to. */
+export type Author = 'person' | 'agent' | 'peer' | 'routine' | 'none';
+
+export function authorOf(row: TimelineRow): Author {
+  switch (row.kind) {
+    case 'user': {
+      const origin = row.item.origin ?? null;
+      if (origin?.kind === 'routine') return 'routine';
+      if (origin?.kind === 'agent') return 'peer';
+      return 'person';
+    }
+    case 'text':
+    case 'work':
+    case 'request':
+      return 'agent';
+    case 'notice':
+      // What the agent did (it remembered, asked, scheduled) belongs to its run; a warning does not.
+      return row.item.notice.subject == null ? 'none' : 'agent';
+    default:
+      return 'none';
+  }
+}
+
+/** When a row happened; `null` for rows that mark no moment. */
+export function rowTime(row: TimelineRow): number | null {
+  switch (row.kind) {
+    case 'user':
+    case 'text':
+    case 'request':
+    case 'notice':
+    case 'footer':
+      return row.item.at;
+    case 'work':
+      return row.nodes[0]?.item.at ?? null;
+    case 'notices':
+      return row.items[0]?.at ?? null;
+    case 'working':
+      return null;
+  }
+}
+
+/** Messages of one author this close together are one run: one face, one time. */
+export const RUN_GAP_MS = 5 * 60_000;
+/** After this much silence the conversation says what time it is again. */
+export const TIME_GAP_MS = 30 * 60_000;
+
+/** Rows that draw nothing in a conversation: they never part two messages. */
+export function isSilent(row: TimelineRow): boolean {
+  if (row.kind === 'working') return true;
+  return row.kind === 'footer' && row.item.summary.status === 'completed';
+}
+
+function dayOf(at: number): number {
+  const date = new Date(at);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+export interface RowPlace {
+  readonly author: Author;
+  /** First of its run: the agent's face goes here. */
+  readonly startsRun: boolean;
+  /** Last of its run: the corner toward the author is round again. */
+  readonly endsRun: boolean;
+  /** A separator comes before the row: the day changed (`day`), or enough time passed (`time`). */
+  readonly separator: 'day' | 'time' | null;
+  readonly at: number | null;
+}
+
+export function placeRow(
+  row: TimelineRow,
+  previous: TimelineRow | null,
+  next: TimelineRow | null,
+): RowPlace {
+  const author = authorOf(row);
+  const at = rowTime(row);
+  const before = previous === null ? null : rowTime(previous);
+  const after = next === null ? null : rowTime(next);
+
+  let separator: RowPlace['separator'] = null;
+  if (at !== null && !isSilent(row)) {
+    if (previous === null || (before !== null && dayOf(before) !== dayOf(at))) separator = 'day';
+    else if (before !== null && at - before > TIME_GAP_MS) separator = 'time';
+  }
+
+  const joinsBefore =
+    previous !== null &&
+    separator === null &&
+    author !== 'none' &&
+    authorOf(previous) === author &&
+    at !== null &&
+    before !== null &&
+    at - before <= RUN_GAP_MS;
+  const joinsAfter =
+    next !== null &&
+    author !== 'none' &&
+    authorOf(next) === author &&
+    at !== null &&
+    after !== null &&
+    after - at <= RUN_GAP_MS &&
+    dayOf(after) === dayOf(at);
+
+  return { author, startsRun: !joinsBefore, endsRun: !joinsAfter, separator, at };
+}
+
+// -------------------------------------------------------------------- items
+
+/** The longest end of `text` that `more` begins with. */
+function overlap(text: string, more: string): number {
+  const most = Math.min(text.length, more.length);
+  for (let size = most; size > 0; size--) {
+    if (text.endsWith(more.slice(0, size))) return size;
+  }
+  return 0;
+}
+
+/**
+ * Applies a batch of changes to the loaded items. `guarded` holds the ids of
+ * items that were still streaming when the page was read: the first text
+ * appended to one of them may repeat what the page already had, so the part
+ * that overlaps is dropped once.
+ */
+export function applyOps(
+  items: readonly Item[],
+  ops: readonly ItemOp[],
+  guarded?: Set<string>,
+): readonly Item[] {
+  let next: Item[] | null = null;
+  const list = (): Item[] => {
+    next ??= [...items];
+    return next;
+  };
+  const indexOf = (id: string): number => {
+    const from = next ?? items;
+    for (let index = from.length - 1; index >= 0; index--) {
+      if (from[index]?.id === id) return index;
+    }
+    return -1;
+  };
+  for (const op of ops) {
+    if (op.op === 'append') {
+      const index = indexOf(op.id);
+      const item = (next ?? items)[index];
+      if (item === undefined || (item.kind !== 'text' && item.kind !== 'reasoning')) continue;
+      let more = op.text;
+      if (guarded?.delete(op.id) === true) more = more.slice(overlap(item.text, more));
+      if (more !== '') list()[index] = { ...item, text: item.text + more };
+      continue;
+    }
+    guarded?.delete(op.item.id);
+    const index = indexOf(op.item.id);
+    if (index >= 0) {
+      list()[index] = op.item;
+      continue;
+    }
+    const from = next ?? items;
+    const first = from[0];
+    // A change to an item of a page that is not loaded: nothing to show it in.
+    if (op.op === 'replace' && first !== undefined && op.item.seq < first.seq) continue;
+    let at = from.length;
+    while (at > 0 && (from[at - 1] as Item).seq > op.item.seq) at--;
+    list().splice(at, 0, op.item);
+  }
+  return next ?? items;
+}
+
+// -------------------------------------------------------------- suggestions
+
+export type SuggestionKind =
+  | 'instructions'
+  | 'folder'
+  | 'routine'
+  | 'browser'
+  | 'memory'
+  | 'abilities';
+
+export interface Suggestion {
+  readonly kind: SuggestionKind;
+  /** The first sentence of the instructions, or a folder's name. */
+  readonly subject: string;
+}
+
+const MOST_SUBJECT = 72;
+
+/** The first sentence of a text, cut at a word when it is long. */
+export function firstSentence(text: string): string {
+  const line = text.trim().split(/\r?\n/)[0]?.trim() ?? '';
+  const end = line.search(/[.!?](\s|$)/);
+  const sentence = end < 0 ? line : line.slice(0, end);
+  if (sentence.length <= MOST_SUBJECT) return sentence;
+  const cut = sentence.slice(0, MOST_SUBJECT);
+  const space = cut.lastIndexOf(' ');
+  return `${cut.slice(0, space > 24 ? space : MOST_SUBJECT).trimEnd()}…`;
+}
+
+function leaf(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
+/**
+ * Up to three ways to start an empty conversation, from what the agent was
+ * told and what it can really use. `usable` says whether one of the app's
+ * tools reaches the agent on its coding tool.
+ */
+export function suggestionsFor(
+  agent: Agent,
+  usable: (tool: AgentTool) => boolean,
+): readonly Suggestion[] {
+  const all: Suggestion[] = [];
+  const sentence = firstSentence(agent.instructions);
+  if (sentence !== '') all.push({ kind: 'instructions', subject: sentence });
+  const folder = agent.folders[0];
+  if (folder !== undefined) all.push({ kind: 'folder', subject: leaf(folder.path) });
+  if (usable('routines')) all.push({ kind: 'routine', subject: '' });
+  if (usable('browser')) all.push({ kind: 'browser', subject: '' });
+  if (usable('memory')) all.push({ kind: 'memory', subject: '' });
+  all.push({ kind: 'abilities', subject: '' });
+  return all.slice(0, 3);
+}

@@ -37,6 +37,22 @@
   /* A provider mark in its maker's own color, where the provider is the subject. The others are monochrome brands. */
   --mark-claude: #d97757;
 
+  /*
+   * Agent colors: the names an agent's color can take (shared/agents). A face is drawn in it, its
+   * disc is a tint of it and so are the person's bubbles in that agent's conversation. In the light
+   * mode each is pulled toward the ink (--agent-ink) so the dots still read on white.
+   */
+  --agent-slate: color-mix(in srgb, #8e9aaf, var(--seed-ink) var(--agent-ink));
+  --agent-red: color-mix(in srgb, #f0606b, var(--seed-ink) var(--agent-ink));
+  --agent-orange: color-mix(in srgb, #f58549, var(--seed-ink) var(--agent-ink));
+  --agent-amber: color-mix(in srgb, #f0b12f, var(--seed-ink) var(--agent-ink));
+  --agent-green: color-mix(in srgb, #3fcf8e, var(--seed-ink) var(--agent-ink));
+  --agent-teal: color-mix(in srgb, #2fc4bd, var(--seed-ink) var(--agent-ink));
+  --agent-blue: color-mix(in srgb, #4c8dff, var(--seed-ink) var(--agent-ink));
+  --agent-indigo: color-mix(in srgb, #6a70f4, var(--seed-ink) var(--agent-ink));
+  --agent-violet: color-mix(in srgb, #a474f3, var(--seed-ink) var(--agent-ink));
+  --agent-pink: color-mix(in srgb, #ea68b4, var(--seed-ink) var(--agent-ink));
+
   /* Appearance → Text size scales the root; type tokens are in rem (16px = 1rem at 100 %). */
   --text-scale: 1;
   --type-micro: 0.6875rem; /* 11 */
@@ -85,6 +101,7 @@
   --r-xl: 12px;
   --r-2xl: 16px;
   --r-3xl: 20px;
+  --r-bubble: 18px; /* a message bubble in an agent's conversation */
   --r-full: 9999px;
   /*
    * Smoothed corners. A squircle hugs its corner more than an arc of the same
@@ -278,6 +295,7 @@
   --busy: #62a8f2;
   --cb-add: #5aa9f5;
   --cb-del: #f0934a;
+  --agent-ink: 0%;
   --scrim: rgb(0 0 0 / 0.5);
   --material-tint: 72%;
   --shadow-pop:
@@ -309,6 +327,7 @@
   --busy: #1f6fd1;
   --cb-add: #1f6fd1;
   --cb-del: #b85c00;
+  --agent-ink: 14%;
   --scrim: rgb(0 0 0 / 0.28);
   --material-tint: 65%;
   --shadow-pop:

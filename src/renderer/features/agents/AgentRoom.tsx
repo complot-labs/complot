@@ -1,0 +1,722 @@
+/**
+ * An agent's room: its header, its conversation in bubbles, the line that says
+ * what it is doing, and the composer.
+ */
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
+import type { BrowserTab } from '../../../shared/browser';
+import type { Item, RequestAnswer, Thread } from '../../../shared/sessions';
+import { host } from '../../lib/host';
+import { useStrings } from '../../lib/i18n';
+import { useSetting } from '../../lib/settings';
+import { useWindowVisibility } from '../../lib/visibility';
+import { Button } from '../../ui/Button';
+import { ChevronControl } from '../../ui/ChevronControl';
+import { confirm } from '../../ui/ConfirmDialog';
+import { EmptyState } from '../../ui/EmptyState';
+import { IconButton } from '../../ui/IconButton';
+import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
+import { AgentPreview } from '../browser/AgentPreview';
+import {
+  Composer,
+  type ComposerDraft,
+  type ComposerHandle,
+  type ComposerMessage,
+  type FileHit,
+  type ProviderPick,
+  type RowLevel,
+} from '../composer';
+import { Face } from '../motif/face/Face';
+import { shell, useSectionVisible } from '../shell';
+import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion, Timeline } from '../thread';
+import { MicButton } from '../voice/MicButton';
+import { RecorderStrip } from '../voice/RecorderStrip';
+import { useDictation } from '../voice/useDictation';
+import { AgentFace } from './AgentFace';
+import { fail, markRead, sendToAgent, setPaused, updateAgent } from './actions';
+import { activityWords } from './activity';
+import { renderBubbleRow } from './Bubbles';
+import { agentColor } from './colors';
+import { loadControls, useControls } from './controls';
+import { useConversation } from './conversation';
+import { type Suggestion, suggestionsFor } from './model';
+import { type Room, RoomContext } from './room-context';
+import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
+import { type AgentsStrings, agentsStrings } from './strings';
+import { ToolControls } from './ToolControls';
+import { useAgentTabs } from './tabs';
+
+// ------------------------------------------------------------------ header
+
+function conversationName(entry: AgentConversation, s: AgentsStrings): string {
+  if (entry.main) return s.conversationMain;
+  const title = entry.thread.title.trim();
+  if (entry.routineId !== null) return title === '' ? s.routines : s.conversationRoutine(title);
+  return entry.thread.titleSource === 'placeholder' || title === '' ? s.conversationSide : title;
+}
+
+function ConversationSwitcher({
+  agent,
+  shown,
+}: {
+  readonly agent: Agent;
+  readonly shown: AgentConversation | null;
+}) {
+  const s = useStrings(agentsStrings);
+  const state = useAgents();
+  const list = state.conversations[agent.id] ?? [];
+  const ordered = [...list].sort(
+    (a, b) => Number(b.main) - Number(a.main) || b.thread.updatedAt - a.thread.updatedAt,
+  );
+
+  const start = (main: boolean): void => {
+    host
+      .call('agents.newConversation', { agentId: agent.id, title: null, main })
+      .then((made) => chooseThread(agent.id, made.main ? null : made.thread.id))
+      .catch(fail);
+  };
+  const newMain = (): void => {
+    void confirm({
+      title: s.newMainTitle(agent.name),
+      body: s.newMainBody,
+      confirmLabel: s.newMainConfirm,
+    }).then((yes) => {
+      if (yes) start(true);
+    });
+  };
+  const archive = (): void => {
+    if (shown === null || shown.main) return;
+    host
+      .call('agents.archiveConversation', { threadId: shown.thread.id, archived: true })
+      .then(() => chooseThread(agent.id, null))
+      .catch(fail);
+  };
+
+  return (
+    <Menu
+      side="bottom"
+      align="end"
+      trigger={
+        <ChevronControl
+          icon="messages-square"
+          aria-label={s.conversations}
+          data-control="conversations"
+          {...(shown === null || shown.main ? {} : { label: conversationName(shown, s) })}
+        />
+      }
+    >
+      {ordered.map((entry) => (
+        <MenuItem
+          key={entry.thread.id}
+          icon={
+            entry.main
+              ? 'message-square'
+              : entry.routineId === null
+                ? 'messages-square'
+                : 'alarm-clock'
+          }
+          current={shown?.thread.id === entry.thread.id}
+          onSelect={() => chooseThread(agent.id, entry.main ? null : entry.thread.id)}
+        >
+          {conversationName(entry, s)}
+        </MenuItem>
+      ))}
+      {ordered.length > 0 && <MenuSeparator />}
+      {!agent.paused && (
+        <MenuItem icon="message-square-plus" onSelect={() => start(false)}>
+          {s.newSide}
+        </MenuItem>
+      )}
+      {!agent.paused && agent.mainThreadId !== null && (
+        <MenuItem icon="rotate-ccw" onSelect={newMain}>
+          {s.newMain}
+        </MenuItem>
+      )}
+      {shown !== null && !shown.main && (
+        <MenuItem icon="archive" onSelect={archive}>
+          {s.archiveConversation}
+        </MenuItem>
+      )}
+    </Menu>
+  );
+}
+
+function levelFor(width: number): RowLevel {
+  if (width >= 680) return 0;
+  if (width >= 540) return 1;
+  return 3;
+}
+
+function RoomHeader({
+  agent,
+  status,
+  shown,
+  busy,
+}: {
+  readonly agent: Agent;
+  readonly status: AgentStatus | undefined;
+  readonly shown: AgentConversation | null;
+  readonly busy: boolean;
+}) {
+  const s = useStrings(agentsStrings);
+  const { providers, panelTab } = useAgents();
+  const panelOpen = useSetting('workspace.panelOpen');
+  const head = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
+  const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
+
+  useLayoutEffect(() => {
+    const element = head.current;
+    if (element === null) return;
+    setWidth(element.clientWidth);
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const toggle = (tab: PanelTab): void => {
+    if (panelOpen && panelTab === tab) {
+      shell.togglePanel();
+      return;
+    }
+    showPanelTab(tab);
+    if (!panelOpen) shell.togglePanel();
+  };
+
+  const moveTool = (pick: ProviderPick): void => {
+    const next = providers.find((entry) => entry.id === pick.providerId);
+    if (next === undefined) return;
+    void confirm({
+      title: s.switchToolTitle(agent.name, next.name),
+      body: s.switchToolBody,
+      confirmLabel: s.switchToolConfirm,
+    }).then(async (yes) => {
+      if (!yes) return;
+      const controls = await loadControls(pick.providerId).catch(() => []);
+      const model = controls.find((control) => control.role === 'model');
+      await updateAgent(agent.id, {
+        providerId: pick.providerId,
+        controls: model === undefined ? {} : { [model.id]: pick.modelId },
+      });
+    });
+  };
+
+  return (
+    <header ref={head} className="ag-head">
+      <AgentFace agent={agent} status={status} size={24} />
+      <div className="ag-head-who">
+        <span className="ag-head-name">{agent.name}</span>
+        {agent.role !== '' && width >= 460 && <span className="ag-head-role">{agent.role}</span>}
+      </div>
+      {status?.browserInUse === true && width >= 600 && (
+        <button
+          type="button"
+          className="ag-head-lit"
+          onClick={() => {
+            showPanelTab('computer');
+            if (!panelOpen) shell.togglePanel();
+          }}
+        >
+          <span className="ag-lit-dot" aria-hidden="true" />
+          {s.browserInUse}
+        </button>
+      )}
+      <span className="ag-head-gap" />
+      {provider !== null && reading.controls !== null && (
+        <span className="ag-head-model" data-control="model">
+          <ToolControls
+            scopeKey={`agent:${agent.id}`}
+            providers={providers}
+            provider={provider}
+            controls={reading.controls}
+            busy={busy}
+            started={agent.mainThreadId !== null}
+            level={levelFor(width)}
+            onControlChange={(id, value) =>
+              void updateAgent(agent.id, { controls: { [id]: value } })
+            }
+            onProviderChange={moveTool}
+          />
+        </span>
+      )}
+      <ConversationSwitcher agent={agent} shown={shown} />
+      <IconButton
+        label={s.showComputer}
+        icon="monitor"
+        pressed={panelOpen && panelTab === 'computer'}
+        data-control="computer"
+        onClick={() => toggle('computer')}
+      />
+      <IconButton
+        label={s.showDetails}
+        icon="sliders"
+        pressed={panelOpen && panelTab === 'details'}
+        data-control="details"
+        onClick={() => toggle('details')}
+      />
+    </header>
+  );
+}
+
+// ----------------------------------------------------------- activity line
+
+const APPEAR_MS = 750;
+const LEAVE_MS = 500;
+
+/** True once `active` has held for 750 ms, and for 500 ms after it ends. */
+function useLingering(active: boolean): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(active), active ? APPEAR_MS : LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [active]);
+  return shown;
+}
+
+function ActivityLine({
+  agent,
+  status,
+  working,
+  held,
+}: {
+  readonly agent: Agent;
+  readonly status: AgentStatus | undefined;
+  readonly working: boolean;
+  readonly held: boolean;
+}) {
+  const s = useStrings(agentsStrings);
+  const shown = useLingering(working || held);
+  const words =
+    held || status === undefined || status.state !== 'working'
+      ? held
+        ? s.actHeld
+        : s.actWorking
+      : activityWords(status, s);
+  // The words of the last moment stay while the line leaves.
+  const last = useRef(words);
+  if (working || held) last.current = words;
+  if (!shown) return null;
+  return (
+    <div className="ag-activity" role="status" data-state={held ? 'held' : 'working'}>
+      <Face
+        seed={agent.faceSeed}
+        color={agentColor(agent.color)}
+        size={20}
+        state={held ? 'waiting' : 'working'}
+      />
+      <span className="ag-activity-words">{last.current}</span>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ take-over card
+
+function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: BrowserTab }) {
+  const s = useStrings(agentsStrings);
+  const panelOpen = useSetting('workspace.panelOpen');
+  const [busy, setBusy] = useState(false);
+  const take = (): void => {
+    setBusy(true);
+    host
+      .call('browser.takeOver', { tabId: tab.id })
+      .then(() => {
+        showPanelTab('computer');
+        if (!panelOpen) shell.togglePanel();
+      })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <section className="ag-takeover" aria-label={s.takeOverTitle(agent.name)} data-tab={tab.id}>
+      <div className="ag-takeover-page">
+        <AgentPreview agentId={agent.id} tabId={tab.id} />
+      </div>
+      <div className="ag-takeover-text">
+        <h2 className="ag-takeover-title">{s.takeOverTitle(agent.name)}</h2>
+        {tab.request !== null && <p className="ag-takeover-why">{tab.request.reason}</p>}
+        <p className="ag-takeover-site">{tab.title.trim() || tab.url}</p>
+        <div className="ag-takeover-actions">
+          <Button
+            variant="primary"
+            size={28}
+            icon="hand"
+            loading={busy}
+            data-action="take-over"
+            onClick={take}
+          >
+            {s.takeOver}
+          </Button>
+          <Button
+            size={28}
+            onClick={() => void host.call('browser.dismissRequest', { tabId: tab.id }).catch(fail)}
+          >
+            {s.notNow}
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------- conversation
+
+const drafts = new Map<string, ComposerDraft>();
+
+function suggestionText(suggestion: Suggestion, s: AgentsStrings): { label: string; send: string } {
+  switch (suggestion.kind) {
+    case 'instructions':
+      return { label: s.suggestInstructions(suggestion.subject), send: s.suggestInstructionsSend };
+    case 'folder': {
+      const text = s.suggestFolder(suggestion.subject);
+      return { label: text, send: text };
+    }
+    case 'routine':
+      return { label: s.suggestRoutine, send: s.suggestRoutineSend };
+    case 'browser':
+      return { label: s.suggestBrowser, send: s.suggestBrowserSend };
+    case 'memory':
+      return { label: s.suggestMemory, send: s.suggestMemory };
+    case 'abilities':
+      return { label: s.suggestAbilities, send: s.suggestAbilitiesSend };
+  }
+}
+
+const SUGGESTION_ICONS = {
+  instructions: 'target',
+  folder: 'folder',
+  routine: 'alarm-clock',
+  browser: 'globe',
+  memory: 'bookmark',
+  abilities: 'sparkles',
+} as const;
+
+/** The paths a turn's edits named, as the tool wrote them. */
+function editedPaths(items: readonly Item[], turnId: string): readonly string[] {
+  const paths = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== 'tool' || item.turnId !== turnId) continue;
+    const detail = item.tool.detail;
+    if (detail?.type === 'edit') paths.add(detail.path);
+  }
+  return [...paths];
+}
+
+const openExternal = (url: string): void => {
+  if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+};
+
+function AgentConversationView({
+  agent,
+  status,
+  thread,
+  draftKey: key,
+}: {
+  readonly agent: Agent;
+  readonly status: AgentStatus | undefined;
+  readonly thread: Thread | null;
+  /** Names the conversation for the draft: the main one keeps its name when its thread is created. */
+  readonly draftKey: string;
+}) {
+  const s = useStrings(agentsStrings);
+  const state = useAgents();
+  const conversation = useConversation(thread?.id ?? null);
+  const visible = useSectionVisible('agents');
+  const windowShown = useWindowVisibility() !== 'hidden';
+  const tabs = useAgentTabs(agent.id);
+  const composer = useRef<ComposerHandle>(null);
+  const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
+  const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
+  const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
+  const threadId = thread?.id ?? null;
+  const threadState = thread?.state ?? 'idle';
+  const running = threadState === 'running';
+
+  // Seen: the conversation on screen in a focused window is not unread.
+  const unread = thread?.unread === true;
+  useEffect(() => {
+    if (threadId === null || !unread || !visible || !windowShown) return;
+    const mark = (): void => {
+      if (document.hasFocus()) markRead(threadId);
+    };
+    mark();
+    window.addEventListener('focus', mark);
+    return () => window.removeEventListener('focus', mark);
+  }, [threadId, unread, visible, windowShown]);
+
+  const items = conversation.items;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const agentsRef = useRef(state.agents);
+  agentsRef.current = state.agents;
+  const room = useMemo<Room>(
+    () => ({
+      agent,
+      peer: (id) => agentsRef.current.find((entry) => entry.id === id) ?? null,
+      filesOf: (turnId) => editedPaths(itemsRef.current, turnId),
+    }),
+    [agent],
+  );
+
+  const send = useCallback(
+    (message: ComposerMessage) => sendToAgent(agent.id, threadId, message.text, message.whenBusy),
+    [agent.id, threadId],
+  );
+  const say = (text: string): void => {
+    void sendToAgent(agent.id, threadId, text).catch(fail);
+  };
+  const stop = useCallback(() => {
+    if (threadId === null) return;
+    return host.call('sessions.interrupt', { threadId }).catch(fail);
+  }, [threadId]);
+
+  const onAnswer = useCallback(
+    (requestId: string, answer: RequestAnswer) => {
+      if (threadId === null) return;
+      void host.call('sessions.answer', { threadId, requestId, answer }).catch(fail);
+    },
+    [threadId],
+  );
+  const loadOutput = useCallback(
+    (itemId: string) => {
+      if (threadId === null) return Promise.resolve(null);
+      return host
+        .call('sessions.toolOutput', { threadId, itemId })
+        .then((result) => result?.text ?? null)
+        .catch(() => null);
+    },
+    [threadId],
+  );
+  const { workspace } = agent;
+  const onOpenFile = useCallback(
+    (file: FileRef) => {
+      void host
+        .call('files.resolve', { base: workspace, path: file.path })
+        .then((found) => {
+          if (found === null) return;
+          return host.call('files.reveal', { path: found.entry.path });
+        })
+        .catch(fail);
+    },
+    [workspace],
+  );
+
+  // `@`: files of the workspace by their relative path, files of a granted folder by their full path.
+  const folders = agent.folders;
+  const searchFiles = useCallback(
+    async (query: string, signal: AbortSignal): Promise<readonly FileHit[]> => {
+      const roots = [workspace, ...folders.map((folder) => folder.path)];
+      const found = await Promise.all(
+        roots.map((root, index) =>
+          host
+            .call('files.search', { root, query, limit: 20, token: `agents-mention-${index}` })
+            .then((result) =>
+              result.results.map((hit) => ({
+                score: hit.score,
+                hit: {
+                  path: index === 0 ? hit.path : `${root.replace(/[\\/]+$/, '')}/${hit.path}`,
+                  name: hit.path.split('/').pop() ?? hit.path,
+                  folder: false,
+                } satisfies FileHit,
+              })),
+            )
+            // A folder that cannot be read from here offers nothing.
+            .catch(() => []),
+        ),
+      );
+      if (signal.aborted) return [];
+      return found
+        .flat()
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 30)
+        .map((entry) => entry.hit);
+    },
+    [workspace, folders],
+  );
+
+  const usable = (tool: AgentTool): boolean =>
+    agent.tools[tool] &&
+    (status?.abilities.find((ability) => ability.id === tool)?.available ?? true);
+  const suggestions: readonly (ThreadSuggestion & { readonly send: string })[] = suggestionsFor(
+    agent,
+    usable,
+  ).map((suggestion) => {
+    const text = suggestionText(suggestion, s);
+    return {
+      id: suggestion.kind,
+      text: text.label,
+      icon: SUGGESTION_ICONS[suggestion.kind],
+      send: text.send,
+    };
+  });
+
+  const asked =
+    status?.waitingFor === 'takeOver' && status.tabId !== null
+      ? (tabs.tabs.find((tab) => tab.id === status.tabId && !tab.held) ?? null)
+      : null;
+  const held = tabs.tabs.some((tab) => tab.held);
+  const working = running || (status?.state === 'working' && status.threadId === threadId);
+  const queued = thread?.queued ?? [];
+  const empty = conversation.phase === 'ready' && items.length === 0 && !running;
+
+  if (conversation.phase === 'error') {
+    return (
+      <EmptyState
+        icon="circle-alert"
+        title={s.conversationFailed}
+        line={conversation.error}
+        action={
+          <Button size={28} variant="outline" onClick={conversation.retry}>
+            {s.retry}
+          </Button>
+        }
+      />
+    );
+  }
+
+  return (
+    <RoomContext.Provider value={room}>
+      <ThreadStage
+        className="ag-stage"
+        empty={empty}
+        greeting={
+          <span className="ag-hello">
+            <AgentFace agent={agent} status={status} size={96} />
+            <span className="ag-hello-name">{agent.name}</span>
+            {agent.role !== '' && <span className="ag-hello-role">{agent.role}</span>}
+          </span>
+        }
+        suggestions={agent.paused ? [] : suggestions}
+        onSuggestion={(suggestion) => {
+          const found = suggestions.find((entry) => entry.id === suggestion.id);
+          if (found !== undefined) say(found.send);
+        }}
+        status={
+          <>
+            {asked !== null && <TakeOverCard agent={agent} tab={asked} />}
+            <ActivityLine agent={agent} status={status} working={working} held={held} />
+            {queued.length > 0 && threadId !== null && (
+              <StatusLine
+                state="idle"
+                queued={queued}
+                onEditQueued={(id, text) =>
+                  void host
+                    .call('sessions.editQueued', { threadId, queuedId: id, text })
+                    .catch(fail)
+                }
+                onRemoveQueued={(id) =>
+                  void host
+                    .call('sessions.editQueued', { threadId, queuedId: id, text: null })
+                    .catch(fail)
+                }
+                {...(agent.paused
+                  ? {}
+                  : {
+                      onSendQueuedNow: (id: string) =>
+                        void host
+                          .call('sessions.sendQueued', { threadId, queuedId: id })
+                          .catch(fail),
+                    })}
+              />
+            )}
+          </>
+        }
+        composer={
+          agent.paused ? (
+            <div className="ag-paused" role="status">
+              <span>{s.pausedLine(agent.name)}</span>
+              <Button
+                size={28}
+                variant="outline"
+                icon="play"
+                data-action="resume"
+                onClick={() => void setPaused(agent, false)}
+              >
+                {s.resume}
+              </Button>
+            </div>
+          ) : (
+            <Composer
+              ref={composer}
+              presentation="pill"
+              threadId={key}
+              providers={state.providers}
+              providerId={thread?.providerId ?? agent.providerId}
+              controls={reading.controls ?? []}
+              onControlChange={(id, value) =>
+                void updateAgent(agent.id, { controls: { [id]: value } })
+              }
+              state={threadState}
+              started={threadId !== null}
+              files={searchFiles}
+              initialDraft={drafts.get(key)}
+              onDraftChange={(draft, id) => {
+                if (draft === null) drafts.delete(id);
+                else drafts.set(id, draft);
+              }}
+              onSend={send}
+              onStop={stop}
+              microphone={<MicButton dictation={dictation} />}
+              recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
+              placeholder={s.messageTo(agent.name)}
+              autoFocus
+            />
+          )
+        }
+      >
+        {conversation.phase === 'ready' && threadId !== null && (
+          <Timeline
+            className="ag-thread"
+            threadId={threadId}
+            items={items}
+            running={running}
+            activity={null}
+            hasOlder={conversation.hasOlder}
+            loadingOlder={conversation.loadingOlder}
+            onLoadOlder={conversation.loadOlder}
+            renderRow={renderBubbleRow}
+            onOpenLink={openExternal}
+            onOpenFile={onOpenFile}
+            onAnswer={onAnswer}
+            loadOutput={loadOutput}
+          />
+        )}
+      </ThreadStage>
+    </RoomContext.Provider>
+  );
+}
+
+/** One agent on the whole card: who it is, what was said, what it is doing now. */
+export function AgentRoom({ agent }: { readonly agent: Agent }) {
+  const state = useAgents();
+  const status = state.statuses[agent.id];
+  const shown = shownConversation(state, agent);
+  const thread = shown?.thread ?? null;
+  const busy = thread?.state === 'running' || thread?.state === 'waiting';
+  const key = `${agent.id}:${shown === null || shown.main ? 'main' : shown.thread.id}`;
+  return (
+    <div
+      className="ag-room"
+      data-agent={agent.id}
+      data-busy={busy ? '' : undefined}
+      style={{ '--ag-color': agentColor(agent.color) } as CSSProperties}
+    >
+      <RoomHeader agent={agent} status={status} shown={shown} busy={busy} />
+      <AgentConversationView
+        key={key}
+        draftKey={key}
+        agent={agent}
+        status={status}
+        thread={thread}
+      />
+    </div>
+  );
+}

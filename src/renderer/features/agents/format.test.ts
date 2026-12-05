@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import type { RoutineSchedule } from '../../../shared/agents';
+import { clockOf, dayLabel, scheduleWords, sizeWords, weekdayName, whenWords } from './format';
+import { agentsStrings } from './strings';
+import { isHello, plainLine } from './text';
+
+const en = agentsStrings.en;
+const es = agentsStrings.es;
+const at = (day: number, hours: number, minutes = 0): number =>
+  new Date(2026, 0, day, hours, minutes).getTime();
+// Intl puts a narrow no-break space before AM and PM.
+const plain = (text: string): string => text.replace(/[  ]/g, ' ');
+
+describe('times in words', () => {
+  it('writes a time of day as the language does', () => {
+    expect(plain(clockOf('09:30', 'en'))).toBe('9:30 AM');
+    expect(plain(clockOf('21:05', 'es'))).toBe('21:05');
+    expect(clockOf('soon', 'en')).toBe('soon');
+  });
+
+  it('labels the day of a separator', () => {
+    const now = at(14, 15);
+    expect(dayLabel(at(14, 8), now, 'en', en)).toBe('Today');
+    expect(dayLabel(at(13, 23), now, 'en', en)).toBe('Yesterday');
+    expect(dayLabel(at(11, 9), now, 'en', en)).toBe('Sunday');
+    expect(dayLabel(at(2, 9), now, 'en', en)).toBe('Jan 2');
+    expect(dayLabel(new Date(2025, 10, 3).getTime(), now, 'en', en)).toBe('Nov 3, 2025');
+    expect(dayLabel(at(13, 23), now, 'es', es)).toBe('Ayer');
+  });
+
+  it('says when something is, near now', () => {
+    const now = at(14, 15);
+    expect(whenWords(now + 20_000, now, 'en', en)).toBe('now');
+    expect(whenWords(now + 12 * 60_000, now, 'en', en)).toBe('in 12 min');
+    expect(whenWords(now - 5 * 60_000, now, 'en', en)).toBe('5 min ago');
+    expect(plain(whenWords(at(14, 18), now, 'en', en))).toBe('today at 6:00 PM');
+    expect(plain(whenWords(at(15, 9), now, 'en', en))).toBe('tomorrow at 9:00 AM');
+    expect(plain(whenWords(at(17, 9), now, 'en', en))).toBe('Saturday at 9:00 AM');
+    expect(plain(whenWords(at(28, 9), now, 'en', en))).toBe('Jan 28 at 9:00 AM');
+  });
+
+  it('names weekdays from Sunday', () => {
+    expect(weekdayName(0, 'en')).toBe('Sun');
+    expect(weekdayName(1, 'en')).toBe('Mon');
+    expect(weekdayName(6, 'es').toLowerCase().startsWith('s')).toBe(true);
+  });
+});
+
+describe('a schedule as a sentence', () => {
+  const words = (schedule: RoutineSchedule): string => plain(scheduleWords(schedule, 'en', en));
+
+  it('reads daily and weekly schedules', () => {
+    expect(words({ kind: 'daily', time: '09:00' } as RoutineSchedule)).toBe('Every day at 9:00 AM');
+    expect(words({ kind: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' } as RoutineSchedule)).toBe(
+      'Every weekday at 9:00 AM',
+    );
+    expect(words({ kind: 'weekly', days: [6, 0], time: '10:00' } as RoutineSchedule)).toBe(
+      'Weekends at 10:00 AM',
+    );
+    expect(
+      words({ kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '07:15' } as RoutineSchedule),
+    ).toBe('Every day at 7:15 AM');
+    // Monday comes first, whatever order the days were given in.
+    expect(words({ kind: 'weekly', days: [3, 1], time: '09:00' } as RoutineSchedule)).toBe(
+      'Every Mon & Wed at 9:00 AM',
+    );
+  });
+
+  it('reads intervals with their window and days', () => {
+    const base = { kind: 'interval', from: null, to: null, days: null };
+    expect(words({ ...base, every: 1, unit: 'hours' } as RoutineSchedule)).toBe('Every hour');
+    expect(words({ ...base, every: 10, unit: 'minutes' } as RoutineSchedule)).toBe(
+      'Every 10 minutes',
+    );
+    expect(
+      words({
+        ...base,
+        every: 2,
+        unit: 'hours',
+        from: '09:00',
+        to: '18:00',
+        days: [1, 2],
+      } as RoutineSchedule),
+    ).toBe('Every 2 hours from 9:00 AM to 6:00 PM on Mon & Tue');
+  });
+
+  it('reads the rest', () => {
+    expect(words({ kind: 'monthly', day: 1, time: '08:00' } as RoutineSchedule)).toBe(
+      'Day 1 of every month at 8:00 AM',
+    );
+    expect(words({ kind: 'cron', expression: '0 9 * * 1' } as RoutineSchedule)).toBe(
+      'Custom: 0 9 * * 1',
+    );
+    expect(words({ kind: 'once', at: 'not a date' } as RoutineSchedule)).toBe('Once, not a date');
+    const once = words({
+      kind: 'once',
+      at: new Date(2026, 0, 14, 9).toISOString(),
+    } as RoutineSchedule);
+    expect(once).toBe('Once, Jan 14 at 9:00 AM');
+  });
+
+  it('speaks Spanish too', () => {
+    const daily = plain(
+      scheduleWords({ kind: 'daily', time: '09:00' } as RoutineSchedule, 'es', es),
+    );
+    expect(daily).toBe('Cada día a las 9:00');
+  });
+});
+
+describe('sizes', () => {
+  it('writes a size short', () => {
+    expect(plain(sizeWords(512, 'en'))).toBe('512 bytes');
+    expect(plain(sizeWords(2048, 'en'))).toBe('2 kB');
+    expect(plain(sizeWords(5.5 * 1024 * 1024, 'en'))).toBe('5.5 MB');
+  });
+});
+
+describe('message text', () => {
+  it('shows a preview as plain words on one line', () => {
+    expect(plainLine('Here is **bold** and `code`.')).toBe('Here is bold and code.');
+    expect(plainLine('# Title\n\n- one\n- two')).toBe('Title one two');
+    expect(plainLine('See [the page](https://example.com) now')).toBe('See the page now');
+    expect(plainLine('Before\n```ts\nconst a = 1;\n```\nafter')).toBe('Before after');
+    expect(plainLine('1. first\n2) second')).toBe('first second');
+    expect(plainLine('')).toBe('');
+  });
+
+  it("knows the app's own first message in both languages", () => {
+    expect(isHello(en.firstMessage)).toBe(true);
+    expect(isHello(`${es.firstMessage}\n`)).toBe(true);
+    expect(isHello('Hello.')).toBe(false);
+  });
+});

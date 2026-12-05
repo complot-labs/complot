@@ -13,8 +13,12 @@
  * Tailwind sees only these names: there is no default palette, spacing, radius
  * or type scale, so a utility can only resolve to a token. `inline` makes each
  * utility read the token at run time, so every appearance setting applies live.
+ * `reference` keeps Tailwind from also writing these names out as properties
+ * of their own: most map a name to the token of the same name, and a written
+ * `--ease-out: var(--ease-out)` is a cycle that empties the token for the whole
+ * page (no easing resolves, and an animation refuses an empty easing).
  */
-@theme inline {
+@theme inline reference {
   --*: initial;
 
   /* Color: bg-surface, text-ink-3, border-line, fill-ok… */

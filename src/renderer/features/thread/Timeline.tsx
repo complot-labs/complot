@@ -63,7 +63,26 @@ export interface TimelineProps extends ThreadActions {
   readonly loadingOlder?: boolean;
   /** Asked once each time the view comes near the first loaded item. */
   readonly onLoadOlder?: () => void;
+  /**
+   * Another presentation of the rows (an agent's conversation draws bubbles).
+   * It gets each row with its neighbors and what the timeline would draw, and
+   * returns what to draw instead. Keep its identity stable: a new function
+   * draws every row again.
+   */
+  readonly renderRow?: (row: TimelineRow, info: TimelineRowInfo) => ReactNode;
   readonly className?: string;
+}
+
+/** What `renderRow` is told about a row besides the row itself. */
+export interface TimelineRowInfo {
+  readonly previous: TimelineRow | null;
+  readonly next: TimelineRow | null;
+  /** The row as the timeline draws it by default. */
+  readonly content: ReactNode;
+  /** A message the person just sent: it rises into place. */
+  readonly entering: boolean;
+  /** The last turn's footer, at the end of the conversation. */
+  readonly latest: boolean;
 }
 
 /** Pixels of rows kept on the page above and below the view. */
@@ -234,12 +253,17 @@ interface SlotProps extends RowViewProps {
   /** The height the row is expected to have, until it is drawn. */
   readonly size: number;
   readonly attach: (element: HTMLDivElement | null) => undefined | (() => void);
+  /** The caller's presentation of the row, with the rows around it. */
+  readonly render: TimelineProps['renderRow'];
+  readonly previous: TimelineRow | null;
+  readonly next: TimelineRow | null;
 }
 
 /** One row of the list: the element that is measured, and the gap above it. */
 const Slot = memo(
-  function Slot({ gap, size, attach, ...view }: SlotProps) {
+  function Slot({ gap, size, attach, render, previous, next, ...view }: SlotProps) {
     const { row } = view;
+    const content = <RowView {...view} />;
     return (
       <div
         ref={attach}
@@ -250,12 +274,23 @@ const Slot = memo(
         data-settled={isSettled(row) ? '' : undefined}
         style={{ '--th-size': `${Math.max(0, Math.round(size - gap))}px` } as CSSProperties}
       >
-        <RowView {...view} />
+        {render === undefined
+          ? content
+          : render(row, {
+              previous,
+              next,
+              content,
+              entering: view.entering,
+              latest: view.latest,
+            })}
       </div>
     );
   },
   // The expected height matters only until the row is drawn: a new one is no reason to draw again.
   (before, after) =>
+    before.render === after.render &&
+    before.previous === after.previous &&
+    before.next === after.next &&
     before.row === after.row &&
     before.gap === after.gap &&
     before.activity === after.activity &&
@@ -281,6 +316,7 @@ function TimelineView({
   hasOlder = false,
   loadingOlder = false,
   onLoadOlder,
+  renderRow,
   className,
   ...callbacks
 }: TimelineProps) {
@@ -736,6 +772,9 @@ function TimelineView({
         entering={row.kind === 'user' && arrivals.fresh.has(row.item.id)}
         latest={row.key === lastFooter && index === count - 1}
         actions={actions}
+        render={renderRow}
+        previous={renderRow === undefined ? null : (rows[index - 1] ?? null)}
+        next={renderRow === undefined ? null : (rows[index + 1] ?? null)}
       />,
     );
     cursor = index + 1;

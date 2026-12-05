@@ -2,6 +2,9 @@
  * The dot-matrix family: the mark, the working indicator, the shimmer, the
  * agent faces and the empty-thread backdrop. Values come from tokens only.
  */
+/* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
+@layer properties, theme, base, components, utilities;
+
 @layer components {
   .motif-mark {
     display: block;

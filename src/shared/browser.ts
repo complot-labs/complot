@@ -193,6 +193,11 @@ export interface BrowserDomain {
     };
     /** Memory and CPU per tab, measured now. */
     memory: { params: undefined; result: readonly TabMemory[] };
+    /**
+     * Closes every page of an agent's browser and erases what it stored
+     * (logins, site data, cache). Refused for the person's own browser.
+     */
+    clearProfile: { params: { readonly profile: ProfileId }; result: void };
   };
   events: {
     tabChanged: BrowserTab;

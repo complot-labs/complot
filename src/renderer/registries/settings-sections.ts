@@ -1,3 +1,4 @@
+import { agentsSection, appsSection } from '../features/agents/settings-section';
 import { appearanceSection } from '../features/appearance/settings-section';
 import { composerSection } from '../features/composer/settings-section';
 import { generalSection } from '../features/general/settings-section';
@@ -21,4 +22,6 @@ export const settingsSections = {
   voiceMicrophone: voiceMicrophoneSection,
   voiceModels: voiceModelsSection,
   voiceEngine: voiceEngineSection,
+  agents: agentsSection,
+  apps: appsSection,
 } satisfies Record<string, SettingsSection>;
