@@ -2,6 +2,13 @@
  * The Code section: its sidebar and the frame around a thread. Tokens only;
  * the rows, the timeline and the composer are the kit's and keep their own styles.
  */
+/*
+ * This sheet is bundled before the main stylesheet (the section loads with the
+ * shell), and the first layer named anywhere fixes the order of all of them:
+ * the full order is named here, the same the built main sheet has.
+ */
+@layer properties, theme, base, components, utilities;
+
 @layer components {
   /* ── Sidebar ──────────────────────────────────────────────────────────── */
   .code-side {

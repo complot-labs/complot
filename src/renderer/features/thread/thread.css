@@ -9,6 +9,9 @@
 
 /* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
 
+/* Linked before the main stylesheet in some chunks: the first layer named fixes the order of all. */
+@layer properties, theme, base, components, utilities;
+
 @layer components {
   .th-root,
   .th-stage,
