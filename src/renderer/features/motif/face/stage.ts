@@ -2,7 +2,7 @@
  * The troupe on the real page: its clock, when it is awake, where the pointer
  * is, and which characters are on screen. One of each for the whole window.
  */
-import { watchOnScreen } from '../on-screen';
+import { watchOnScreen } from '../../../lib/on-screen';
 import type { FaceState, GestureId } from './looks';
 import { createTroupe, type Member, type Part, type Traits, type Troupe } from './troupe';
 

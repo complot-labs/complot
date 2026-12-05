@@ -8,8 +8,13 @@ export type IndicatorPattern = (typeof INDICATOR_PATTERNS)[number];
 
 /** How lit a dot is when nothing passes over it. */
 export const REST_LEVEL = 0.3;
-/** Ten frames a second. */
-export const INDICATOR_FRAME_MS = 100;
+/**
+ * Four frames a second, on the grid of the window's pace: a second the thread
+ * counts falls on every fourth frame, in the same picture. Each picture costs
+ * the window the same few milliseconds however small the change, so this is
+ * the indicator's whole cost.
+ */
+export const INDICATOR_FRAME_MS = 250;
 
 const ROWS = [0, 0, 0, 1, 1, 1, 2, 2, 2] as const;
 const COLS = [0, 1, 2, 0, 1, 2, 0, 1, 2] as const;

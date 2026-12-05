@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import type { BackdropColor, BackdropVariant } from '../../../../shared/appearance';
+import { watchOnScreen } from '../../../lib/on-screen';
 import { onWindowVisibility } from '../../../lib/visibility';
-import { watchOnScreen } from '../on-screen';
 import { type Rgb, sameRgb, toRgb } from '../rgb';
 import { dissolves } from './math';
 import type { PictureId } from './pictures';
