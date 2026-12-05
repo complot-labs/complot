@@ -317,12 +317,19 @@ const COMMAND: CommandApprovalParams = {
 
 describe('requests', () => {
   it('falls back to every decision when the tool does not list them', () => {
-    const mapped = commandApproval('t:1', COMMAND);
+    const mapped = commandApproval('t:1', COMMAND, stringsFor('en'));
     expect(mapped.request.choices.map((choice) => [choice.id, choice.role])).toEqual([
       ['accept', 'allow'],
       ['acceptForSession', 'allowAlways'],
       ['decline', 'deny'],
       ['cancel', 'other'],
+    ]);
+    // The card's verbs are the app's, the same for every tool; the scope is the tool's.
+    expect(mapped.request.choices.map((choice) => choice.label)).toEqual([
+      'Allow',
+      'Allow for this session',
+      'Deny',
+      'Deny and stop',
     ]);
     expect(mapped.reply(choose('acceptForSession'))).toEqual({ decision: 'acceptForSession' });
     expect(mapped.reply({ choiceId: null, text: null, picks: {} })).toEqual({
@@ -334,10 +341,12 @@ describe('requests', () => {
     const amendment = {
       acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git', 'status'] },
     };
-    const mapped = commandApproval('t:2', {
-      ...COMMAND,
-      availableDecisions: ['accept', amendment, 'cancel'],
-    });
+    const mapped = commandApproval(
+      't:2',
+      { ...COMMAND, availableDecisions: ['accept', amendment, 'cancel'] },
+      stringsFor('en'),
+    );
+    expect(mapped.request.choices[1]?.label).toBe('Always allow git status');
     expect(mapped.request.choices.map((choice) => choice.id)).toEqual([
       'accept',
       'acceptWithExecpolicyAmendment',
@@ -350,9 +359,13 @@ describe('requests', () => {
   });
 
   it('answers file changes and permission requests in the tool’s shapes', () => {
-    const files = fileChangeApproval('t:3', { threadId: 't', turnId: 'u', itemId: 'i' }, null, [
-      'a.txt',
-    ]);
+    const files = fileChangeApproval(
+      't:3',
+      { threadId: 't', turnId: 'u', itemId: 'i' },
+      null,
+      ['a.txt'],
+      stringsFor('en'),
+    );
     expect(files.request.title).toBe('a.txt');
     expect(files.reply(choose('accept'))).toEqual({ decision: 'accept' });
 
@@ -411,19 +424,23 @@ describe('requests', () => {
   });
 
   it('fills a tool server’s form from the picks, typed by its schema', () => {
-    const mapped = elicitation('t:6', {
-      threadId: 't',
-      turnId: 'u',
-      serverName: 'notes',
-      mode: 'form',
-      message: 'Confirm',
-      requestedSchema: {
-        properties: {
-          count: { type: 'integer', title: 'How many?' },
-          sure: { type: 'boolean' },
+    const mapped = elicitation(
+      't:6',
+      {
+        threadId: 't',
+        turnId: 'u',
+        serverName: 'notes',
+        mode: 'form',
+        message: 'Confirm',
+        requestedSchema: {
+          properties: {
+            count: { type: 'integer', title: 'How many?' },
+            sure: { type: 'boolean' },
+          },
         },
       },
-    });
+      stringsFor('en'),
+    );
     expect(mapped.request.questions.map((question) => question.id)).toEqual(['count', 'sure']);
     expect(
       mapped.reply({ choiceId: 'accept', text: null, picks: { count: ['3'], sure: ['true'] } }),

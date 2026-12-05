@@ -289,7 +289,7 @@ export function Lists() {
           </Specimen>
           <Specimen label="Collapsible: height 200 ms, content fades, chevron turns" column>
             <div className="w-full">
-              <Collapsible title="6 steps" trailing="1m 12s">
+              <Collapsible title="6 steps" trailing="1 min 12 s">
                 <div className="flex flex-col gap-4 py-6 pl-[18px] text-ui text-ink-3">
                   <span>Read src/auth/redirect.ts</span>
                   <span>Edit src/auth/redirect.ts +12 −3</span>

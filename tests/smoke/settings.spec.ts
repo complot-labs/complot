@@ -180,7 +180,7 @@ test('a shortcut is recorded, a conflict is replaced, and everything resets', as
   // Keys another shortcut has: nothing changes until Replace is chosen.
   await showCode.locator('.settings-recorder').click();
   await page.keyboard.press('Control+k');
-  await expect(showCode).toContainText('Ctrl+K is used by “Command palette”.');
+  await expect(showCode).toContainText('Ctrl+K is used by “Command palette”');
   await showCode.getByRole('button', { name: 'Replace' }).click();
   await expect(showCode.locator('.settings-recorder')).toContainText('K');
   await expect(palette.locator('.settings-recorder')).toContainText('None');
@@ -215,7 +215,7 @@ test('the Git identity is the one of the config the environment names, and the e
   await expect(email).toHaveValue('a…@example.com');
 
   // The row that changes the global config says so.
-  await expect(row('git', 'name')).toContainText('This changes your global Git config.');
+  await expect(row('git', 'name')).toContainText('This changes your global Git config');
   await name.fill('Ada Changed');
   await name.press('Enter');
   await expect.poll(() => readFileSync(gitConfig, 'utf8')).toContain('name = Ada Changed');
@@ -270,7 +270,7 @@ test('the settings go out as a file and come back through each setting’s own c
   writeFileSync(other, JSON.stringify({ hello: 'world' }));
   await file.setInputFiles(other);
   await expect(row('privacy', 'settings-file')).toContainText(
-    'That file is not a settings file of this app.',
+    'That file is not a settings file of this app',
   );
   await row('privacy', 'settings-file').getByRole('button', { name: 'Try again' }).click();
   await expect(
@@ -292,7 +292,7 @@ test('accounts and models show the tool in its own words, and never offer what i
   await expect(models).toContainText('threads start with');
   await expect(models).toContainText('Mode');
   // The value that leaves every check is chosen per thread: it is named, not offered.
-  await expect(models).toContainText('Never ask: chosen per thread, never kept as a default.');
+  await expect(models).toContainText('Never ask: chosen per thread, never kept as a default');
   await close();
 });
 
@@ -389,7 +389,7 @@ test('over fixtures: every state of an account, a project behind the scope switc
   const body = dialog().locator('.settings-page-scroll');
   await expect(body).toContainText('62 % · resets');
   await expect(body).toContainText('At this pace the limit is reached around');
-  await expect(body).toContainText('This tool reports usage only after its first turn.');
+  await expect(body).toContainText('This tool reports usage only after its first turn');
   await expect(body).toContainText('Signed out');
   await expect(body).toContainText('1 tool not installed');
   // An address reads masked until the pointer is on it.
@@ -404,7 +404,7 @@ test('over fixtures: every state of an account, a project behind the scope switc
   await open('models');
   await expect(body).toContainText('New Claude Code threads start with');
   await expect(body).toContainText(
-    'bypassPermissions: chosen per thread, never kept as a default.',
+    'Bypass permissions: chosen per thread, never kept as a default',
   );
 
   // Code: the project's own settings, behind the scope switch of the title line.

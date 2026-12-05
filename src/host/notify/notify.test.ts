@@ -330,7 +330,7 @@ describe('what the app tells the person about', () => {
     });
     expect(raised.map((entry) => [entry.kind, entry.body])).toEqual([
       ['done', 'All tests pass.'],
-      ['failed', 'Stopped: The tool exited'],
+      ['failed', 'Failed: The tool exited'],
     ]);
   });
 
@@ -355,7 +355,7 @@ describe('what the app tells the person about', () => {
       type: 'turnEnded',
       outcome: { threadId: 't1', turnId: 'x', text: '', error: 'limit', status: 'failed' },
     });
-    expect(raised[0]?.body).toBe('Stopped on its plan limit');
+    expect(raised[0]?.body).toBe('Reached its plan limit');
   });
 
   it('agents through their state, once per change, and not a routine run twice', () => {

@@ -31,10 +31,30 @@ export interface MappedRequest {
   cancelled(): unknown;
 }
 
-/** `acceptForSession` → `Accept for session`: the tool's own decision, spaced for reading. */
+/** `fileChange` → `File change`: a word of the tool this version has no words for, spaced for reading. */
 export function decisionLabel(decision: string): string {
   const spaced = decision.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/**
+ * A decision on the request card, in the verbs every tool's card uses (allow,
+ * deny), with the scope this tool gives it. `cancel` refuses and stops the
+ * turn, so it says both.
+ */
+function decisionWords(decision: string, strings: CodexStrings): string {
+  switch (decision) {
+    case 'accept':
+      return strings.accept;
+    case 'acceptForSession':
+      return strings.acceptForSession;
+    case 'decline':
+      return strings.decline;
+    case 'cancel':
+      return strings.cancel;
+    default:
+      return decisionLabel(decision);
+  }
 }
 
 function choice(id: string, label: string, role: RequestChoice['role']): RequestChoice {
@@ -84,7 +104,11 @@ function fallbackDecisions(params: CommandApprovalParams): CommandDecision[] {
   return decisions;
 }
 
-export function commandApproval(id: string, params: CommandApprovalParams): MappedRequest {
+export function commandApproval(
+  id: string,
+  params: CommandApprovalParams,
+  strings: CodexStrings,
+): MappedRequest {
   // The tool lists, in order, the decisions it accepts for this prompt; only
   // those are offered. Older versions omit the list.
   const offered =
@@ -108,23 +132,19 @@ export function commandApproval(id: string, params: CommandApprovalParams): Mapp
             : decision === 'decline' || !declines
               ? 'deny'
               : 'other';
-      choices.push(choice(choiceId, decisionLabel(decision), role));
+      choices.push(choice(choiceId, decisionWords(decision, strings), role));
     } else if ('acceptWithExecpolicyAmendment' in decision) {
       const words = decision.acceptWithExecpolicyAmendment.execpolicy_amendment.join(' ');
-      choices.push(
-        choice(
-          choiceId,
-          `${decisionLabel('acceptWithExecpolicyAmendment')}: ${words}`,
-          'allowAlways',
-        ),
-      );
+      choices.push(choice(choiceId, strings.acceptAlways(words), 'allowAlways'));
     } else {
       networkIndex++;
       const entry = decision.applyNetworkPolicyAmendment.network_policy_amendment;
       choices.push(
         choice(
           choiceId,
-          `${decisionLabel('applyNetworkPolicyAmendment')}: ${entry.action} ${entry.host}`,
+          entry.action === 'allow'
+            ? strings.networkAllow(entry.host)
+            : strings.networkDeny(entry.host),
           entry.action === 'allow' ? 'allowAlways' : 'deny',
         ),
       );
@@ -167,6 +187,7 @@ export function fileChangeApproval(
   params: FileChangeApprovalParams,
   detail: ToolDetail | null,
   paths: readonly string[],
+  strings: CodexStrings,
 ): MappedRequest {
   const decisions = ['accept', 'acceptForSession', 'decline', 'cancel'] as const;
   const roles: Record<(typeof decisions)[number], RequestChoice['role']> = {
@@ -183,7 +204,9 @@ export function fileChangeApproval(
       'approval',
       title,
       detail,
-      decisions.map((decision) => choice(decision, decisionLabel(decision), roles[decision])),
+      decisions.map((decision) =>
+        choice(decision, decisionWords(decision, strings), roles[decision]),
+      ),
     ),
     reply(answer) {
       const picked = answer.choiceId ?? 'decline';
@@ -219,7 +242,7 @@ export function permissionsApproval(
       [
         choice('turn', strings.grantTurn, 'allow'),
         choice('session', strings.grantSession, 'allowAlways'),
-        choice('decline', decisionLabel('decline'), 'deny'),
+        choice('decline', strings.decline, 'deny'),
       ],
     ),
     reply(answer) {
@@ -268,15 +291,15 @@ export function userInput(id: string, params: UserInputParams): MappedRequest {
   };
 }
 
-function fieldQuestion(name: string, field: ElicitationField): Question {
+function fieldQuestion(name: string, field: ElicitationField, strings: CodexStrings): Question {
   const prompt = field.title ?? field.description ?? name;
   if (field.type === 'boolean') {
     return {
       id: name,
       prompt,
       options: [
-        { id: 'true', label: 'true', hint: null },
-        { id: 'false', label: 'false', hint: null },
+        { id: 'true', label: strings.yes, hint: null },
+        { id: 'false', label: strings.no, hint: null },
       ],
       multiple: false,
       allowText: false,
@@ -318,11 +341,15 @@ function fieldValue(field: ElicitationField, values: readonly string[]): unknown
   }
 }
 
-export function elicitation(id: string, params: ElicitationParams): MappedRequest {
+export function elicitation(
+  id: string,
+  params: ElicitationParams,
+  strings: CodexStrings,
+): MappedRequest {
   const choices = [
-    choice('accept', decisionLabel('accept'), 'allow'),
-    choice('decline', decisionLabel('decline'), 'deny'),
-    choice('cancel', decisionLabel('cancel'), 'other'),
+    choice('accept', strings.accept, 'allow'),
+    choice('decline', strings.decline, 'deny'),
+    choice('cancel', strings.dismiss, 'other'),
   ];
   const title = `${params.serverName}: ${params.message}`;
   if (params.mode === 'url') {
@@ -343,7 +370,7 @@ export function elicitation(id: string, params: ElicitationParams): MappedReques
   const fields = Object.entries(params.requestedSchema?.properties ?? {}).filter(
     (entry): entry is [string, ElicitationField] => entry[1] !== undefined,
   );
-  const questions = fields.map(([name, field]) => fieldQuestion(name, field));
+  const questions = fields.map(([name, field]) => fieldQuestion(name, field, strings));
   return {
     request: base(id, 'question', title, null, choices, questions),
     reply(answer) {

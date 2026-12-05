@@ -56,10 +56,10 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings).toBeVisible();
     await settings.getByRole('radio', { name: 'Español' }).click();
-    await expect(page.getByRole('dialog', { name: 'Ajustes' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Configuración' })).toBeVisible();
     // The app behind a modal dialog is hidden from assistive technology, not from the eye.
     await expect(page.getByRole('tab', { name: 'Agentes', includeHidden: true })).toBeVisible();
-    const search = page.getByRole('combobox', { name: 'Buscar en ajustes' });
+    const search = page.getByRole('combobox', { name: 'Buscar en la configuración' });
     await search.fill('oscuro');
     await expect(page.getByRole('option', { name: 'Tema' })).toBeVisible();
     // Escape first clears the search box, then closes the dialog.
@@ -162,7 +162,7 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
           () => (globalThis as unknown as { __asked: string[] }).__asked,
         ),
       )
-      .toEqual(['Hay 2 tareas en marcha.']);
+      .toEqual(['Hay 2 tareas en marcha']);
     expect(await hostPid(app)).toBeDefined();
     await app.evaluate(() => {
       (globalThis as unknown as { __answer: number }).__answer = 0;

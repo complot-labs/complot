@@ -35,10 +35,10 @@ export const shellStrings = defineStrings({
     closePanel: 'Cerrar el panel lateral',
     resizePanel: 'Cambiar el ancho del panel lateral',
     commandPalette: 'Paleta de comandos',
-    settings: 'Ajustes',
+    settings: 'Configuración',
     groupView: 'Ver',
     groupApp: 'Aplicación',
     reconnecting: 'Reconectando…',
-    renderFailed: 'Algo ha fallado. El error quedó registrado.',
+    renderFailed: 'Algo falló. El error quedó registrado.',
   },
 });

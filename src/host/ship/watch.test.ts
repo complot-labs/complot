@@ -349,7 +349,7 @@ describe('the watch in a thread', () => {
     expect(w.notes.at(-1)?.notice).toMatchObject({
       level: 'info',
       code: 'pullRequest.merged',
-      text: 'Pull request #7 was merged. Its worktree was removed',
+      text: 'Pull request #7 was merged. Its worktree was removed.',
     });
     expect(w.updates).toEqual([]);
 

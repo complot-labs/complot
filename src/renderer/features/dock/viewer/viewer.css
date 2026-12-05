@@ -121,7 +121,7 @@
     padding-inline: var(--space-8) var(--space-12);
     /* It stays put while long lines scroll under it, so it carries the panel's own surface. */
     background: var(--bg-surface);
-    color: var(--text-4);
+    color: var(--text-3);
     font-variant-numeric: tabular-nums;
     text-align: right;
     user-select: none;
@@ -145,7 +145,7 @@
   }
   /* A line too long to draw whole says so with a quiet mark. */
   .dv-cut {
-    color: var(--text-4);
+    color: var(--text-3);
   }
   .dv-hit {
     border-radius: var(--r-xs);
@@ -199,7 +199,7 @@
     padding-inline: var(--space-8) var(--space-12);
     padding-bottom: var(--space-12);
     background: var(--bg-surface);
-    color: var(--text-4);
+    color: var(--text-3);
     font: inherit;
     font-variant-numeric: tabular-nums;
     text-align: right;

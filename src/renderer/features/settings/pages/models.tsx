@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { defineStrings } from '../../../../shared/i18n';
 import type { ControlOption, ProviderStatus, SessionControl } from '../../../../shared/sessions';
+import { valueGlyphs } from '../../../../shared/wording';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
@@ -12,36 +12,7 @@ import { loadToolDefaults, providers, setToolDefault, toolDefaults } from '../da
 import { rowDomId, TextControl } from '../RowView';
 import { addLiveEntries } from '../runtime';
 import { ErrorLine } from './parts';
-
-const strings = defineStrings({
-  en: {
-    startsWith: (name: string) => `New ${name} threads start with`,
-    defaultsTip:
-      'What a new thread starts with: the values you used last. Starting a thread with others changes them.',
-    perThread: (names: string) => `${names}: chosen per thread, never kept as a default.`,
-    readFailed: 'The choices could not be read.',
-    saveFailed: 'The choice could not be saved.',
-    writerAuto: 'The first tool that can',
-    executables: 'Where the tools are',
-    pathOf: (name: string) => `Path to ${name}`,
-    pathAuto: 'Found automatically',
-    pathTip: 'Leave it empty to let the app find the tool.',
-  },
-  es: {
-    startsWith: (name: string) => `Los hilos nuevos de ${name} empiezan con`,
-    defaultsTip:
-      'Con qué empieza un hilo nuevo: los valores que usaste la última vez. Empezar un hilo con otros los cambia.',
-    perThread: (names: string) =>
-      `${names}: se elige en cada hilo, nunca queda como valor inicial.`,
-    readFailed: 'No se pudieron leer las opciones.',
-    saveFailed: 'No se pudo guardar la opción.',
-    writerAuto: 'La primera herramienta que pueda',
-    executables: 'Dónde están las herramientas',
-    pathOf: (name: string) => `Ruta de ${name}`,
-    pathAuto: 'Se busca automáticamente',
-    pathTip: 'Déjalo vacío para que la app encuentre la herramienta.',
-  },
-});
+import { modelsPageStrings as strings } from './strings';
 
 function ready(provider: ProviderStatus): boolean {
   return provider.state === 'ready';
@@ -83,6 +54,8 @@ function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
         const held = control.options.filter((option) => option.risk === 'unrestricted');
         // The words are the tool's own: its noun for the control, its names for the values.
         const value = options.some((option) => option.id === control.value) ? control.value : null;
+        // The same glyph the composer's menu draws beside that value; none where it has none.
+        const glyphs = valueGlyphs(provider.id, control);
         return (
           <SettingsRow
             key={control.id}
@@ -101,7 +74,14 @@ function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
                 labelledBy={labelId}
                 value={value}
                 onValueChange={(next) => void setToolDefault(provider.id, control.id, next)}
-                options={options.map((option) => ({ value: option.id, label: option.label }))}
+                options={options.map((option) => {
+                  const icon = glyphs.get(option.id);
+                  return {
+                    value: option.id,
+                    label: option.label,
+                    ...(icon === undefined ? {} : { icon }),
+                  };
+                })}
               />
             )}
           </SettingsRow>

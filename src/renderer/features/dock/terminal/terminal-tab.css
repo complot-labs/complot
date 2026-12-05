@@ -136,7 +136,7 @@
     height: var(--h-control);
     padding-inline: var(--space-12) var(--space-8);
     border-top: var(--hair) solid var(--line);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
 

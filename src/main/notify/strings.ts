@@ -11,11 +11,13 @@ export const notifyMainStrings = defineStrings({
     badge: (count: number) => (count === 1 ? '1 thing needs you' : `${count} things need you`),
   },
   es: {
-    needsYou: 'Te espera',
+    needsYou: 'Requiere atención',
     working: 'Trabajando',
     more: (count: number) => (count === 1 ? '1 más' : `${count} más`),
     summaryWorking: (count: number) => `${count} trabajando`,
-    summaryNeedsYou: (count: number) => (count === 1 ? '1 te espera' : `${count} te esperan`),
-    badge: (count: number) => (count === 1 ? '1 cosa te espera' : `${count} cosas te esperan`),
+    summaryNeedsYou: (count: number) =>
+      count === 1 ? '1 requiere atención' : `${count} requieren atención`,
+    badge: (count: number) =>
+      count === 1 ? '1 cosa requiere atención' : `${count} cosas requieren atención`,
   },
 });

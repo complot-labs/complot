@@ -145,7 +145,7 @@ describe('the file tab, as drawn', () => {
     mocks.files.set(APP, { text: 'theirs\n', mtime: 99 });
     await documents.check(APP);
     const html = draw(APP);
-    expect(html).toContain('This file changed on disk while you were editing.');
+    expect(html).toContain('This file changed on disk while you were editing');
     expect(html).toContain('>Reload</span></button>');
     expect(html).toContain('>Keep mine</span></button>');
     expect(html).toContain('mine');

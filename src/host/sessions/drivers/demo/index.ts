@@ -22,6 +22,7 @@ import type {
 import { contentMedia } from '../../media/wire';
 import { DriverLife, killProcessTree } from '../lifecycle';
 import { chunks, type Step, scriptFor } from './script';
+import { type DemoStrings, demoWords } from './strings';
 
 /**
  * A scripted tool for tests and interface work: deterministic turns that use
@@ -54,12 +55,15 @@ const MODELS = [
 ] as const;
 
 const ACCESS = [
-  { id: 'ask', label: 'Ask first', risk: 'none' },
-  { id: 'edits', label: 'Accept edits', risk: 'elevated' },
-  { id: 'never-ask', label: 'Never ask', risk: 'unrestricted' },
+  { id: 'ask', name: 'askFirst', risk: 'none' },
+  { id: 'edits', name: 'acceptEdits', risk: 'elevated' },
+  { id: 'never-ask', name: 'neverAsk', risk: 'unrestricted' },
 ] as const;
 
-function demoControls(values: Readonly<Record<string, string>>): SessionControl[] {
+function demoControls(
+  values: Readonly<Record<string, string>>,
+  words: DemoStrings,
+): SessionControl[] {
   const model = MODELS.find((m) => m.id === values.model) ?? MODELS[0];
   const efforts: readonly string[] = model.efforts;
   const effort =
@@ -69,7 +73,7 @@ function demoControls(values: Readonly<Record<string, string>>): SessionControl[
     {
       id: 'model',
       role: 'model',
-      label: 'Model',
+      label: words.model,
       options: MODELS.map((m) => ({
         id: m.id,
         label: m.label,
@@ -85,10 +89,10 @@ function demoControls(values: Readonly<Record<string, string>>): SessionControl[
     {
       id: 'effort',
       role: 'effort',
-      label: 'Effort',
+      label: words.effort,
       options: efforts.map((level) => ({
         id: level,
-        label: level,
+        label: words[level as 'low' | 'medium' | 'high'],
         hint: null,
         risk: 'none',
         group: null,
@@ -101,10 +105,10 @@ function demoControls(values: Readonly<Record<string, string>>): SessionControl[
     {
       id: 'access',
       role: 'access',
-      label: 'Mode',
+      label: words.mode,
       options: ACCESS.map((a) => ({
         id: a.id,
-        label: a.label,
+        label: words[a.name],
         hint: null,
         risk: a.risk,
         group: null,
@@ -346,6 +350,7 @@ class DemoSession implements DriverSession {
         this.#emit({ type: 'plan', steps: step.steps });
         return;
       case 'approval': {
+        const words = this.#driver.words();
         const startedAt = Date.now();
         const call: ToolCall = {
           name: 'Bash',
@@ -369,20 +374,20 @@ class DemoSession implements DriverSession {
           id: step.id,
           toolId: step.id,
           type: 'approval',
-          title: `Run ${step.command}?`,
+          title: words.runCommand(step.command),
           detail: call.detail,
           questions: [],
           choices:
             step.decisions === true
               ? [
-                  { id: 'accept', label: 'Accept', role: 'allow' },
-                  { id: 'acceptForSession', label: 'Accept for this session', role: 'allowAlways' },
-                  { id: 'cancel', label: 'Cancel', role: 'other', dismisses: true },
+                  { id: 'accept', label: words.allow, role: 'allow' },
+                  { id: 'acceptForSession', label: words.allowSession, role: 'allowAlways' },
+                  { id: 'cancel', label: words.denyStop, role: 'other', dismisses: true },
                 ]
               : [
-                  { id: 'allow', label: 'Allow', role: 'allow' },
-                  { id: 'always', label: 'Always allow', role: 'allowAlways' },
-                  { id: 'deny', label: 'Deny', role: 'deny' },
+                  { id: 'allow', label: words.allow, role: 'allow' },
+                  { id: 'always', label: words.allowAlways, role: 'allowAlways' },
+                  { id: 'deny', label: words.deny, role: 'deny' },
                 ],
           state: 'pending',
           answeredWith: null,
@@ -420,7 +425,7 @@ class DemoSession implements DriverSession {
           {
             id: 'question',
             type: 'question',
-            title: 'A question',
+            title: this.#driver.words().question,
             detail: null,
             questions: [
               {
@@ -449,7 +454,7 @@ class DemoSession implements DriverSession {
           {
             id: 'secret',
             type: 'question',
-            title: 'Access token',
+            title: this.#driver.words().accessToken,
             detail: null,
             questions: [
               {
@@ -483,7 +488,7 @@ class DemoSession implements DriverSession {
           code: 'sandboxSetup',
           text: 'Commands cannot run until the demo sandbox is set up once on this machine.',
           resetsAt: null,
-          action: { label: 'Set up the sandbox', command: 'demo sandbox setup' },
+          action: { label: this.#driver.words().setUpSandbox, command: 'demo sandbox setup' },
         });
         return;
       case 'limit': {
@@ -577,10 +582,17 @@ export class DemoDriver implements ProviderDriver {
   readonly #child: boolean;
   readonly #life = new DriverLife('Demo');
   readonly #releases = new Map<DemoSession, () => void>();
+  readonly #context: DriverContext;
 
-  constructor(_context: DriverContext, options: DemoOptions = {}) {
+  constructor(context: DriverContext, options: DemoOptions = {}) {
+    this.#context = context;
     this.delayMs = options.delayMs ?? 20;
     this.#child = options.child === true;
+  }
+
+  /** Its words in the language set right now. */
+  words(): DemoStrings {
+    return demoWords(this.#context.language);
   }
 
   /** A session is gone: it no longer holds the driver open. */
@@ -627,7 +639,7 @@ export class DemoDriver implements ProviderDriver {
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
     this.#life.check();
-    return demoControls(values);
+    return demoControls(values, this.words());
   }
 
   async open(options: SessionOptions): Promise<DriverSession> {

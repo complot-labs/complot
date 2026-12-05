@@ -1,9 +1,10 @@
 import { useEffect, useMemo } from 'react';
-import { defineStrings } from '../../../../shared/i18n';
 import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Badge, Collapsible, IconButton, Meter, SettingsRow } from '../../../ui';
+import { windowName } from '../../usage/model';
+import { usageStrings } from '../../usage/strings';
 import { useResource } from '../data/resource';
 import { limits, providers, refreshAccounts } from '../data/stores';
 import {
@@ -19,41 +20,7 @@ import { samplesOf } from '../data/usage-samples';
 import { rowDomId } from '../RowView';
 import { addLiveEntries, liveChanged } from '../runtime';
 import { ErrorLine, Masked, useNow } from './parts';
-
-const strings = defineStrings({
-  en: {
-    signedOut: 'Signed out',
-    unsupported: 'Not supported',
-    failed: 'Not working',
-    notInstalled: (count: number) =>
-      count === 1 ? '1 tool not installed' : `${count} tools not installed`,
-    updatedAgo: (text: string) => `Updated ${text} ago`,
-    updatedNow: 'Updated just now',
-    refresh: 'Refresh',
-    forecast: (clock: string) => `At this pace the limit is reached around ${clock}`,
-    reached: 'Limit reached',
-    noTools: 'No coding tool was found on this computer.',
-    readFailed: 'The tools could not be read.',
-    usageFailed: 'Usage could not be read.',
-    usage: (name: string) => `${name} usage`,
-  },
-  es: {
-    signedOut: 'Sin sesión',
-    unsupported: 'No compatible',
-    failed: 'No funciona',
-    notInstalled: (count: number) =>
-      count === 1 ? '1 herramienta sin instalar' : `${count} herramientas sin instalar`,
-    updatedAgo: (text: string) => `Actualizado hace ${text}`,
-    updatedNow: 'Actualizado ahora',
-    refresh: 'Actualizar',
-    forecast: (clock: string) => `A este ritmo el límite se alcanza hacia ${clock}`,
-    reached: 'Límite alcanzado',
-    noTools: 'No se encontró ninguna herramienta en este equipo.',
-    readFailed: 'No se pudieron leer las herramientas.',
-    usageFailed: 'No se pudo leer el uso.',
-    usage: (name: string) => `Uso de ${name}`,
-  },
-});
+import { accountsPageStrings as strings } from './strings';
 
 // The tools, their plans and their windows can be found from the search of Settings.
 addLiveEntries(() =>
@@ -68,15 +35,16 @@ addLiveEntries(() =>
       ...(provider.account?.label != null ? [maskEmail(provider.account.label)] : []),
       ...(limits.store.get().value ?? [])
         .filter((entry) => entry.providerId === provider.id)
-        .flatMap((entry) => entry.windows.map(windowName)),
+        .flatMap((entry) =>
+          // Found by its name in either language.
+          entry.windows.flatMap((window) => [
+            windowName(window, usageStrings.en),
+            windowName(window, usageStrings.es),
+          ]),
+        ),
     ],
   })),
 );
-
-/** A window's name: the tool's own, or its id when the tool sends no name. */
-function windowName(window: LimitWindow): string {
-  return window.label.trim() !== '' ? window.label : window.id.replaceAll('_', ' ');
-}
 
 function installed(provider: ProviderStatus): boolean {
   return provider.state !== 'notInstalled';
@@ -122,9 +90,10 @@ function WindowUsage({
   readonly window: LimitWindow;
 }) {
   const s = useStrings(strings);
+  const usageWords = useStrings(usageStrings);
   const language = useLanguage();
   const now = useNow();
-  const name = windowName(window);
+  const name = windowName(window, usageWords);
   const pace = paceOf(window, now);
   const line = usageLine(window, now, language);
   const reachedAt = forecast(samplesOf(providerId, window.id), window, now);

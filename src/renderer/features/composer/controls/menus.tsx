@@ -88,12 +88,20 @@ export function OverflowMenu({ access, other, scope }: OverflowMenuProps) {
     >
       {access.map((control, index) => (
         <MenuSub key={control.id} icon={accessGlyph(control, index)} label={control.label}>
-          <OptionRows control={control} onPick={(id) => pick(control, id)} />
+          <OptionRows
+            control={control}
+            providerId={scope.provider.id}
+            onPick={(id) => pick(control, id)}
+          />
         </MenuSub>
       ))}
       {other.map((control) => (
         <MenuSub key={control.id} icon="sliders" label={control.label}>
-          <OptionRows control={control} onPick={(id) => pick(control, id)} />
+          <OptionRows
+            control={control}
+            providerId={scope.provider.id}
+            onPick={(id) => pick(control, id)}
+          />
         </MenuSub>
       ))}
     </Menu>

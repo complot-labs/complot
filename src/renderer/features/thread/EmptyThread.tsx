@@ -57,6 +57,25 @@ export interface ThreadStageProps {
 
 const MOST_SUGGESTIONS = 3;
 
+/** The stage whose dock the app's toasts stand clear of: the one on screen. */
+let lifting: HTMLElement | null = null;
+
+/**
+ * Toasts sit at the bottom of the window, where the pill is: they rise by the
+ * dock's height while a stage shows one. `null` lets go, if this stage held it.
+ */
+function liftToasts(owner: HTMLElement, height: number | null): void {
+  const root = document.documentElement;
+  if (height === null) {
+    if (lifting !== owner) return;
+    lifting = null;
+    root.style.removeProperty('--toast-lift');
+    return;
+  }
+  lifting = owner;
+  root.style.setProperty('--toast-lift', `${height}px`);
+}
+
 /** The pieces of a status: a fragment's children, one by one. */
 function piecesOf(status: ReactNode): ReactNode[] {
   if (isValidElement<{ children?: ReactNode }>(status) && status.type === Fragment) {
@@ -123,11 +142,15 @@ export function ThreadStage({
     if (empty) {
       root.style.removeProperty('--th-dock-h');
       root.style.removeProperty('--th-pill-h');
+      liftToasts(root, null);
       return;
     }
     const measure = (): void => {
       const bottom = whole.getBoundingClientRect().bottom;
-      root.style.setProperty('--th-dock-h', `${Math.ceil(whole.offsetHeight)}px`);
+      const height = Math.ceil(whole.offsetHeight);
+      root.style.setProperty('--th-dock-h', `${height}px`);
+      // A hidden section measures nothing: its stage lets go and the shown one takes over.
+      liftToasts(root, height > 0 ? height : null);
       root.style.setProperty(
         '--th-pill-h',
         `${Math.ceil(bottom - field.getBoundingClientRect().top)}px`,
@@ -137,7 +160,10 @@ export function ThreadStage({
     const observer = new ResizeObserver(measure);
     observer.observe(whole);
     observer.observe(field);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      liftToasts(root, null);
+    };
   }, [empty]);
 
   const [backdrop, setBackdrop] = useState(empty);

@@ -5,6 +5,7 @@ import type {
   ProviderStatus,
   SessionControl,
 } from '../../../shared/sessions';
+import { presentControls } from '../../../shared/wording';
 import type {
   AttachSource,
   BranchOption,
@@ -128,13 +129,13 @@ const OPENCODE_MODELS: readonly ControlOption[] = [
     opt(label.toLowerCase().replaceAll(' ', '-'), {
       label,
       group: 'Zen',
-      ...(label === 'Tern Reason' ? { unavailable: 'Your plan does not include this model.' } : {}),
+      ...(label === 'Tern Reason' ? { unavailable: 'Your plan does not include this model' } : {}),
     }),
   ),
 ];
 
-/** The controls each tool reports for a new thread, careful values first. */
-export const CONTROLS: Readonly<Record<ToolId, readonly SessionControl[]>> = {
+/** What each driver reports for a new thread, ids and all, careful values first. */
+const REPORTED: Readonly<Record<ToolId, readonly SessionControl[]>> = {
   claude: [
     control(
       'model',
@@ -167,7 +168,7 @@ export const CONTROLS: Readonly<Record<ToolId, readonly SessionControl[]>> = {
       [
         opt('gpt-5.3-codex'),
         opt('gpt-5.3-codex-mini'),
-        opt('gpt-5.2', { hint: 'A general model, for work that is not only code.' }),
+        opt('gpt-5.2', { hint: 'A general model, for work that is not only code' }),
       ],
       'gpt-5.3-codex',
       'nextTurn',
@@ -236,6 +237,18 @@ export const CONTROLS: Readonly<Record<ToolId, readonly SessionControl[]>> = {
     ),
   ],
   antigravity: [],
+};
+
+/**
+ * The controls as they reach the interface: the host writes every list a
+ * driver reports for reading (shared/wording), and so does this page.
+ */
+export const CONTROLS: Readonly<Record<ToolId, readonly SessionControl[]>> = {
+  claude: presentControls('claude', REPORTED.claude),
+  codex: presentControls('codex', REPORTED.codex),
+  opencode: presentControls('opencode', REPORTED.opencode),
+  grok: presentControls('grok', REPORTED.grok),
+  antigravity: presentControls('antigravity', REPORTED.antigravity),
 };
 
 /** The same controls with some values changed. */

@@ -111,7 +111,9 @@ test('a turn’s pictures and files: under its steps, under its answer, in one v
         /^complot-media:\/\/thread\/[^/]+\/.+[?&]w=\d+/,
       );
       await page.keyboard.press('Control+.');
-      await expect(page.getByText('Interrupted')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText('Stopped', { exact: true }).first()).toBeVisible({
+        timeout: 15_000,
+      });
     });
 
     await test.step('a finished turn: thumbnails under its steps, its picture and two files under the answer', async () => {

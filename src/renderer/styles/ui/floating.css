@@ -71,20 +71,25 @@
     height: var(--h-item);
     padding-inline: var(--space-8);
     border-radius: var(--r-md);
-    color: var(--text-2);
+    color: var(--text);
     white-space: nowrap;
     outline: none;
     cursor: default;
 
     & > .ui-icon,
     & > .ui-mark {
-      color: var(--text-3);
+      color: var(--text-2);
     }
     & > .ui-label {
       flex: 1;
       min-width: 0;
       overflow-x: clip;
       text-overflow: ellipsis;
+    }
+    /* A row with no glyph among rows that have one: its place stays empty, the words keep one edge. */
+    & > .ui-menu-no-glyph {
+      flex: none;
+      width: var(--icon);
     }
     &[data-highlighted] {
       background: var(--fill-1);
@@ -161,8 +166,9 @@
     align-items: center;
     height: var(--h-control-xs);
     padding-inline: var(--space-8);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
     line-height: var(--type-meta-line);
   }
   /* The filter row of a long menu. */
@@ -195,7 +201,7 @@
   }
   .ui-menu-empty {
     padding: var(--space-6) var(--space-8);
-    color: var(--text-3);
+    color: var(--text-2);
     &:empty {
       display: none;
     }
@@ -362,7 +368,8 @@
     position: fixed;
     z-index: var(--z-toast);
     right: calc(var(--card-gap) + var(--space-12));
-    bottom: calc(var(--card-gap) + var(--space-12));
+    /* Above the pill while a thread shows one (`--toast-lift`, set by the thread's stage). */
+    bottom: calc(var(--card-gap) + var(--space-12) + var(--toast-lift, 0px));
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
@@ -393,7 +400,7 @@
       transition-duration: var(--dur-toast-exit);
     }
     & > .ui-icon {
-      color: var(--text-3);
+      color: var(--text-2);
     }
     &[data-tone="error"] > .ui-icon {
       color: var(--bad);
@@ -476,11 +483,11 @@
     padding-inline: var(--space-12);
     /* The palette's radius less the list's padding: on a 32 px row that is a capsule. */
     border-radius: calc(var(--r-2xl) - var(--space-6));
-    color: var(--text-2);
+    color: var(--text);
     white-space: nowrap;
     cursor: default;
     & > .ui-icon {
-      color: var(--text-3);
+      color: var(--text-2);
     }
     & > .ui-label {
       flex: 1;
@@ -498,7 +505,7 @@
   }
   .ui-palette-empty {
     padding: var(--space-16) var(--space-12);
-    color: var(--text-3);
+    color: var(--text-2);
   }
   .ui-palette .ui-menu-label {
     padding-inline: var(--space-12);

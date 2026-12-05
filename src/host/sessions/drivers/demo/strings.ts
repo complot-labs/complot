@@ -1,0 +1,59 @@
+/**
+ * The demo tool's own words for the person: its controls, the names of its
+ * modes and the choices of its requests. The demo tool is the app's fixture,
+ * so its vocabulary is the app's and follows the language; what its scripted
+ * agent writes in a conversation stays as scripted.
+ */
+
+import { defineStrings, type Language } from '../../../../shared/i18n.ts';
+
+export const demoStrings = defineStrings({
+  en: {
+    model: 'Model',
+    effort: 'Effort',
+    mode: 'Mode',
+    askFirst: 'Ask first',
+    acceptEdits: 'Accept edits',
+    neverAsk: 'Never ask',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+
+    runCommand: (command: string) => `Run ${command}?`,
+    allow: 'Allow',
+    allowSession: 'Allow for this session',
+    allowAlways: 'Always allow',
+    deny: 'Deny',
+    denyStop: 'Deny and stop',
+    question: 'A question',
+    accessToken: 'Access token',
+    setUpSandbox: 'Set up the sandbox',
+  },
+  es: {
+    model: 'Modelo',
+    effort: 'Esfuerzo',
+    mode: 'Modo',
+    askFirst: 'Preguntar antes',
+    acceptEdits: 'Aceptar ediciones',
+    neverAsk: 'No preguntar nunca',
+    low: 'Bajo',
+    medium: 'Medio',
+    high: 'Alto',
+
+    runCommand: (command: string) => `¿Ejecutar ${command}?`,
+    allow: 'Permitir',
+    allowSession: 'Permitir en esta sesión',
+    allowAlways: 'Permitir siempre',
+    deny: 'Denegar',
+    denyStop: 'Denegar y detener',
+    question: 'Una pregunta',
+    accessToken: 'Token de acceso',
+    setUpSandbox: 'Configurar el sandbox',
+  },
+});
+
+export type DemoStrings = (typeof demoStrings)['en'];
+
+export function demoWords(language: Language | undefined): DemoStrings {
+  return demoStrings[language ?? 'en'];
+}
