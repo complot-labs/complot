@@ -70,6 +70,8 @@ export interface CodexDriverContext extends DriverContext {
   readonly onWire?: WireTap;
   /** Replaces the process starter (tests replay recorded conversations through it). */
   readonly starter?: ServerStarter;
+  /** Replaces the version read (tests). */
+  readonly readVersion?: (executable: Executable) => Promise<string | null>;
   readonly platform?: NodeJS.Platform;
 }
 
@@ -224,7 +226,7 @@ export class CodexDriver implements ProviderDriver {
         account: null,
       });
     }
-    const version = this.context.starter ? 'replay' : await readVersion(executable);
+    const version = await (this.context.readVersion ?? readVersion)(executable);
     if (!version) {
       return result({
         state: 'error',
