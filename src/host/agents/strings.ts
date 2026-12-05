@@ -24,6 +24,11 @@ export const agentStrings = defineStrings({
     deny: 'Deny',
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} is paused.`,
+    // The chief of staff's template: the person can rename and reshape it.
+    chiefName: 'Chief of staff',
+    chiefRole: 'Leads your other agents and hands them the work',
+    chiefInstructions:
+      'Be my one point of contact. When I give you work, hand it to the agent whose job it is and tell me when it is done. Keep routine routing off my plate and bring me in only when a decision needs me. Keep your updates short.',
   },
   es: {
     remembered: (text: string) => `Recordado: ${text}`,
@@ -45,5 +50,9 @@ export const agentStrings = defineStrings({
     deny: 'Denegar',
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} está en pausa.`,
+    chiefName: 'Jefe de gabinete',
+    chiefRole: 'Dirige a tus otros agentes y les reparte el trabajo',
+    chiefInstructions:
+      'Sé mi único punto de contacto. Cuando te dé trabajo, pásaselo al agente al que le toca y avísame cuando esté hecho. Encárgate tú de repartir el trabajo y tráeme solo las decisiones que me necesitan. Que tus mensajes sean breves.',
   },
 });

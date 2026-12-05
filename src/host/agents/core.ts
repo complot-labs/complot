@@ -14,6 +14,7 @@ import {
   type AgentStatus,
   type AgentsDomain,
   type AgentTool,
+  type CreatePrimary,
   type Memory,
   type MemoryKind,
   type Routine,
@@ -52,7 +53,8 @@ import {
   safeControls,
 } from './access';
 import { AppStore, type SecretBox } from './apps';
-import { composeInstructions } from './instructions';
+import { stateWords } from './chief';
+import { composeInstructions, purposeOf, type TeamMember } from './instructions';
 import { MEMORY_COUNT_LIMIT, MEMORY_TEXT_LIMIT, MemoryStore } from './memory';
 import { MessageStore } from './messages';
 import { Questions } from './questions';
@@ -371,10 +373,92 @@ export class AgentsCore {
       order,
       createdAt: now,
       updatedAt: now,
+      primary: false,
     };
     this.store.insert(agent);
     this.#changed(agent);
+    this.#teamChanged(agent.id);
     return agent;
+  }
+
+  // ---------------------------------------------------------- chief of staff
+
+  /** The agent that leads the others, if one does. */
+  primary(): Agent | null {
+    return this.store.primary();
+  }
+
+  /**
+   * Moves the lead to an agent (or to none). Both sessions restart at their
+   * next message, so the team and the team tools follow the role; the
+   * briefing routine moves with it. Open delegations stay with the agent
+   * that made them.
+   */
+  setPrimary(id: string | null): Agent | null {
+    const before = this.store.primary();
+    if (id !== null) this.require(id);
+    if ((before?.id ?? null) === id) return before;
+    const now = this.#clock.now();
+    this.store.setPrimary(id, now);
+    for (const hook of this.#onLeadChange) hook(before?.id ?? null, id);
+    for (const agentId of [before?.id ?? null, id]) {
+      if (agentId === null) continue;
+      for (const thread of this.#threads(agentId, false)) this.#restart(thread.id);
+      const agent = this.store.get(agentId);
+      if (agent !== null) this.#changed(agent);
+    }
+    return id === null ? null : this.store.get(id);
+  }
+
+  /** The chief of staff from the app's template, in the person's language, made the lead. */
+  async createPrimary(input: CreatePrimary): Promise<Agent> {
+    const words = this.#words();
+    const controls = await this.carefulControls(input.providerId, input.controls);
+    const created = await this.create({
+      name: input.name === null || input.name.trim() === '' ? words.chiefName : input.name,
+      role: words.chiefRole,
+      color: null,
+      faceSeed: null,
+      instructions: words.chiefInstructions,
+      providerId: input.providerId,
+      controls,
+      browserMode: 'guided',
+      // Its work is leading: the team tools, memory and routines; no browser until the person adds it.
+      tools: { browser: false, memory: true, routines: true, agents: true, apps: false },
+      folders: [],
+    });
+    return this.setPrimary(created.id) ?? created;
+  }
+
+  /** Hooks other parts of the engine add for a change of lead (the briefing routine moves). */
+  readonly #onLeadChange: ((from: string | null, to: string | null) => void)[] = [];
+
+  onLeadChange(hook: (from: string | null, to: string | null) => void): void {
+    this.#onLeadChange.push(hook);
+  }
+
+  /** The team as the chief of staff is told about it when its session starts. */
+  teamOf(chief: Agent): TeamMember[] {
+    return this.store
+      .list()
+      .filter((agent) => agent.id !== chief.id)
+      .map((agent) => ({
+        name: agent.name,
+        role: agent.role,
+        purpose: purposeOf(agent.instructions),
+        state: stateWords(this.status.get(agent.id)),
+      }));
+  }
+
+  /**
+   * The roster changed (an agent came, went, was renamed or reshaped, paused
+   * or resumed): the chief's sessions restart at their next message so its
+   * instructions carry the team as it is.
+   */
+  #teamChanged(changedId: string): void {
+    const chief = this.store.primary();
+    if (chief === null || chief.id === changedId) return;
+    for (const thread of this.#threads(chief.id, false)) this.#restart(thread.id);
   }
 
   /** The values with every access control at the tool's careful option (an imported agent). */
@@ -454,7 +538,10 @@ export class AgentsCore {
       for (const thread of threads) this.#restart(thread.id);
     }
     this.#changed(updated);
-    return updated;
+    if (patch.name !== null || patch.role !== null || patch.instructions !== null) {
+      this.#teamChanged(id);
+    }
+    return this.store.get(id) ?? updated;
   }
 
   reorder(ids: readonly string[]): Agent[] {
@@ -499,6 +586,7 @@ export class AgentsCore {
       ?.closeProfile(`agent:${id}`, { clear: clearBrowser })
       .catch((error: unknown) => this.#o.log.warn('browser profile not closed', { error }));
     this.store.remove(id);
+    this.#teamChanged(id);
     if (this.apps.forget(`agent:${id}`)) this.#o.emit('appsChanged', this.apps.list());
     for (const routine of routines) this.#o.emit('routineRemoved', { id: routine.id, agentId: id });
     this.scheduler.refresh();
@@ -529,7 +617,8 @@ export class AgentsCore {
       this.#o.emit('routineChanged', this.#routine(routine));
     }
     this.#changed(paused);
-    return paused;
+    this.#teamChanged(id);
+    return this.store.get(id) ?? paused;
   }
 
   resume(id: string): Agent {
@@ -544,7 +633,8 @@ export class AgentsCore {
       this.#o.emit('routineChanged', this.#routine(scheduled));
     }
     this.#changed(resumed);
-    return resumed;
+    this.#teamChanged(id);
+    return this.store.get(id) ?? resumed;
   }
 
   statuses(): AgentStatus[] {
@@ -641,6 +731,7 @@ export class AgentsCore {
       },
       toolsMissing,
       memories,
+      team: agent.primary ? { members: this.teamOf(agent), tools: can('agents') } : null,
     });
   }
 
@@ -1006,7 +1097,9 @@ export class AgentsCore {
     }
   }
 
-  #changed(agent: Agent): void {
+  #changed(saved: Agent): void {
+    // Read back: the lead is kept apart from the other fields (see AgentStore.save).
+    const agent = this.store.get(saved.id) ?? saved;
     this.#o.emit('changed', agent);
     this.status.update(agent.id);
     for (const listener of [...this.#listeners]) listener({ id: agent.id, agent });

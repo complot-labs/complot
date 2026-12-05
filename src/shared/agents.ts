@@ -82,6 +82,12 @@ export interface Agent {
   readonly order: number;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /**
+   * The chief of staff: the one agent that leads the others (at most one).
+   * It gets the team in its instructions and the team tools; `agents.list`
+   * puts it first. Set with `agents.setPrimary` or `agents.createPrimary`.
+   */
+  readonly primary: boolean;
 }
 
 /** A new agent. `null` picks the safe default: the tool's careful controls, `guided`, every tool on. */
@@ -449,6 +455,16 @@ export interface ToolAppsListing {
   readonly unavailable: string | null;
 }
 
+// ----------------------------------------------------------- chief of staff
+
+/** `agents.createPrimary`: the chief of staff from the app's template. */
+export interface CreatePrimary {
+  readonly providerId: ProviderId;
+  /** Model and effort in the tool's own words; access stays at the tool's careful option. */
+  readonly controls: Readonly<Record<string, string>>;
+  readonly name: string | null;
+}
+
 // ----------------------------------------------------------------- contract
 
 export interface AgentsDomain {
@@ -619,6 +635,22 @@ export interface AgentsDomain {
     };
     /** What a coding tool already has configured on its own (read-only). */
     toolApps: { params: { readonly providerId: ProviderId }; result: ToolAppsListing };
+
+    // ------------------------------------------------------ chief of staff
+    /**
+     * Makes an agent the chief of staff (`null`: no agent leads). The role,
+     * the team tools and the daily briefing move to it; delegations the
+     * previous chief opened stay its own and still deliver. Returns the new
+     * chief, or `null`.
+     */
+    setPrimary: { params: { readonly id: string | null }; result: Agent | null };
+    /**
+     * Creates the chief of staff from the app's template (name, role and
+     * instructions in the person's language, the team tools on, careful
+     * access) and makes it the one that leads. `name: null` keeps the
+     * template's name.
+     */
+    createPrimary: { params: CreatePrimary; result: Agent };
   };
   events: {
     changed: Agent;

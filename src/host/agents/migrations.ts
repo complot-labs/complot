@@ -153,4 +153,12 @@ export const agentsMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // The chief of staff: at most one agent leads the others.
+    name: 'primary-agent',
+    up: `
+      ALTER TABLE agents_agents ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 0;
+      CREATE UNIQUE INDEX agents_agents_one_primary ON agents_agents(is_primary) WHERE is_primary = 1;
+    `,
+  },
 ];

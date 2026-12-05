@@ -28,6 +28,7 @@ interface AgentRow {
   sort: number;
   created_at: number;
   updated_at: number;
+  is_primary: number;
 }
 
 function toAgent(row: AgentRow): Agent {
@@ -55,6 +56,7 @@ function toAgent(row: AgentRow): Agent {
     order: row.sort,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    primary: row.is_primary === 1,
   };
 }
 
@@ -79,6 +81,7 @@ function toRow(agent: Agent): AgentRow {
     sort: agent.order,
     created_at: agent.createdAt,
     updated_at: agent.updatedAt,
+    is_primary: agent.primary ? 1 : 0,
   };
 }
 
@@ -102,6 +105,7 @@ const COLUMNS = [
   'sort',
   'created_at',
   'updated_at',
+  'is_primary',
 ] as const;
 
 /** The agents table, and a small key-value table for the domain's own state. */
@@ -114,7 +118,9 @@ export class AgentStore {
 
   list(): Agent[] {
     const rows = this.#db
-      .prepare('SELECT * FROM agents_agents ORDER BY pinned DESC, sort, created_at')
+      .prepare(
+        'SELECT * FROM agents_agents ORDER BY is_primary DESC, pinned DESC, sort, created_at',
+      )
       .all() as unknown as AgentRow[];
     return rows.map(toAgent);
   }
@@ -137,7 +143,8 @@ export class AgentStore {
 
   save(agent: Agent): void {
     const row = toRow(agent);
-    const set = COLUMNS.filter((column) => column !== 'id');
+    // The lead is moved only by setPrimary: a stale copy saved later never takes it back.
+    const set = COLUMNS.filter((column) => column !== 'id' && column !== 'is_primary');
     this.#db
       .prepare(`UPDATE agents_agents SET ${set.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`)
       .run(...set.map((column) => row[column]), agent.id);
@@ -155,6 +162,27 @@ export class AgentStore {
       this.#db.prepare('DELETE FROM agents_app_grants WHERE target = ?').run(`agent:${id}`);
       this.#db.prepare('DELETE FROM agents_agents WHERE id = ?').run(id);
     });
+  }
+
+  /** Makes one agent the lead (or none), in one step. */
+  setPrimary(id: string | null, now: number): void {
+    transaction(this.#db, () => {
+      this.#db
+        .prepare('UPDATE agents_agents SET is_primary = 0, updated_at = ? WHERE is_primary = 1')
+        .run(now);
+      if (id !== null) {
+        this.#db
+          .prepare('UPDATE agents_agents SET is_primary = 1, updated_at = ? WHERE id = ?')
+          .run(now, id);
+      }
+    });
+  }
+
+  primary(): Agent | null {
+    const row = this.#db.prepare('SELECT * FROM agents_agents WHERE is_primary = 1').get() as
+      | AgentRow
+      | undefined;
+    return row === undefined ? null : toAgent(row);
   }
 
   nextOrder(): number {

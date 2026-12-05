@@ -498,6 +498,21 @@ export default defineDomain('agents', {
         guard(async () =>
           toolAppsListing(await core.provider(id(obj(params).providerId, 'providerId'))),
         ),
+
+      setPrimary: (params) => {
+        const value = obj(params).id;
+        return guard(() => core.setPrimary(value === null ? null : id(value)));
+      },
+      createPrimary: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.createPrimary({
+            providerId: id(p.providerId, 'providerId'),
+            controls: stringRecord(p.controls, 'controls'),
+            name: strOrNull(p.name, 'name', 200),
+          }),
+        );
+      },
     };
   },
 });
