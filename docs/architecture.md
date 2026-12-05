@@ -101,3 +101,7 @@ export default defineDomain('notes', {
 - A translucent overlay color is painted opaque. With a material on, the overlay color is fully transparent so the title bar paint shows through.
 - Mica and acrylic switch at runtime (`setBackgroundMaterial`); the native background is set to transparent while a material is on. They also hold when maximized.
 - The modal scrim cannot dim the native caption buttons. Elements that overlap the title bar must be `app-no-drag`, or the drag region swallows their clicks.
+
+## Installed tools in tests and scripts
+
+`COMPLOT_PROVIDERS` narrows the coding tools the session engine may load to a comma-separated list of ids (empty: none). `pnpm test` runs with none, and `pnpm smoke` / `pnpm shot` with `demo` (the scripted tool, `COMPLOT_DEMO_DRIVER=1`), so booting a host never starts, probes or spends the quota of an installed tool. A run that needs a real one sets the variable itself (for example `COMPLOT_PROVIDERS=claude`); `pnpm drive` always uses the real tool it is given.
