@@ -9,7 +9,7 @@ import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
 import { useSeconds } from './clock';
-import { useThread } from './context';
+import { type ToolWords, useThread } from './context';
 import { ToolDetailView } from './Detail';
 import { formatDuration, formatElapsed, MINUS } from './format';
 import { stepCount, type WorkItem, type WorkNode } from './model';
@@ -90,10 +90,25 @@ function toolResult(
   return { result: took >= 1000 ? formatDuration(took) : null, bad: false };
 }
 
-function describe(item: WorkItem, s: Strings, active: boolean, stopped: boolean): RowView {
+function describe(
+  item: WorkItem,
+  s: Strings,
+  active: boolean,
+  stopped: boolean,
+  words: ToolWords | null,
+): RowView {
   switch (item.kind) {
     case 'tool': {
       const { tool } = item;
+      if (words !== null) {
+        return {
+          icon: GLYPH[tool.category],
+          name: words.name,
+          target: words.target,
+          mono: false,
+          ...toolResult(tool, s, stopped),
+        };
+      }
       const path = tool.detail?.type === 'edit' || tool.detail?.type === 'read';
       return {
         icon: GLYPH[tool.category],
@@ -186,12 +201,13 @@ export const WorkRow = memo(function WorkRow({
   activity = null,
 }: WorkRowProps) {
   const s = useStrings(threadStrings);
-  const { showReasoning } = useThread();
+  const { showReasoning, actions } = useThread();
   const { item } = node;
+  const words = item.kind === 'tool' ? (actions.toolWords?.(item.tool) ?? null) : null;
   const active = item.id === activeId;
   const inside = activeId !== null && !active && holds(node, activeId);
   const [chosen, setChosen] = useToggle(item.id);
-  const view = describe(item, s, active, node.stopped === true);
+  const view = describe(item, s, active, node.stopped === true, words);
 
   let panel: ReactNode = null;
   if (item.kind === 'tool') {
@@ -212,6 +228,7 @@ export const WorkRow = memo(function WorkRow({
       tool.detail.input.trim() === tool.title.trim();
     const detail = tool.detail !== null && !repeats && (
       <div className="th-detail">
+        {words !== null && <div className="th-detail-line">{tool.name}</div>}
         <ToolDetailView
           detail={tool.detail}
           itemId={item.id}

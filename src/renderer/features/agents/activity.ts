@@ -1,9 +1,17 @@
-import type { AgentStatus } from '../../../shared/agents';
+import type { Agent, AgentStatus } from '../../../shared/agents';
+import type { Language } from '../../../shared/i18n';
+import { clock } from './format';
 import type { AgentsStrings } from './strings';
+import { bareCall, doingWords, ownCall } from './tool-words';
 
 /** What a working agent is doing, in a few words: the kind of action and its target. */
 export function activityWords(status: AgentStatus, s: AgentsStrings): string {
   const target = status.activity ?? '';
+  // One of the app's own tools, named by its identifier: say what it is for instead.
+  const own = ownCall(target) ?? bareCall(target);
+  if (own !== null && (status.activityKind === 'browser' || status.activityKind === 'other')) {
+    return doingWords(own, s);
+  }
   const of = (words: (target: string) => string): string =>
     target === '' ? s.actWorking : words(target);
   switch (status.activityKind) {
@@ -31,5 +39,36 @@ export function activityWords(status: AgentStatus, s: AgentsStrings): string {
       return s.actThinking;
     default:
       return s.actWorking;
+  }
+}
+
+/** The one line a character shows on hover: what it is doing, what it waits for, or its role at rest. */
+export function faceLine(
+  agent: Pick<Agent, 'role'>,
+  status: AgentStatus | undefined,
+  s: AgentsStrings,
+  language: Language,
+): string {
+  switch (status?.state) {
+    case 'working':
+      return activityWords(status, s);
+    case 'waiting':
+      return status.waitingFor === 'takeOver'
+        ? s.faceWaitsTakeOver
+        : status.waitingFor === 'review'
+          ? s.faceWaitsReview
+          : s.faceWaitsAnswer;
+    case 'paused':
+      return s.statePaused;
+    case 'limited':
+      return status.resetsAt === null
+        ? s.faceSleeping
+        : s.faceSleepingUntil(clock(status.resetsAt, language));
+    case 'failed':
+      return status.error ?? s.stateFailed;
+    case 'doneUnread':
+      return s.faceDone;
+    default:
+      return agent.role;
   }
 }

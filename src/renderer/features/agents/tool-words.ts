@@ -1,0 +1,247 @@
+/**
+ * Plain words for what an agent does with the app's own tools.
+ *
+ * A coding tool names a call by its server and tool (`complot-browser.navigate`,
+ * or its own spelling of the same). Those identifiers belong in a step's
+ * opened detail; the row, the activity line and the roster say what happened:
+ * "Opened example.com", "Asked you: Which color?", "Remembered …". A call to
+ * anything else (the coding tool's own tools, a connected app) keeps the words
+ * its tool gave it.
+ */
+import { appServerName } from '../../../shared/tools';
+import type { AgentsStrings } from './strings';
+
+export interface OwnCall {
+  readonly toolset: string;
+  readonly tool: string;
+}
+
+const PREFIX = appServerName('');
+
+/** The toolsets the app gives its agents, and the tools whose bare name alone is telling. */
+const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
+  browser: [
+    'tabs',
+    'navigate',
+    'read',
+    'find',
+    'text',
+    'click',
+    'hover',
+    'type',
+    'press',
+    'select',
+    'scroll',
+    'drag',
+    'wait',
+    'screenshot',
+    'upload',
+    'evaluate',
+    'ask_person',
+  ],
+  person: ['ask', 'notify'],
+  memory: ['remember', 'recall', 'forget'],
+  routines: [
+    'list_routines',
+    'create_routine',
+    'update_routine',
+    'pause_routine',
+    'delete_routine',
+  ],
+  agents: ['list_agents', 'send_message', 'create_agent'],
+};
+
+/** Names that say which toolset they belong to without the server in front. */
+const BARE: ReadonlyMap<string, string> = new Map(
+  Object.entries(TOOLSETS).flatMap(([toolset, tools]) =>
+    tools
+      // Words any tool might use for something of its own stay out.
+      .filter((tool) => !['read', 'find', 'text', 'type', 'wait', 'select'].includes(tool))
+      .map((tool) => [tool, toolset] as const),
+  ),
+);
+
+/**
+ * The app's own tool a name stands for, in any spelling a coding tool gives it:
+ * `<server>.<tool>`, `<server>__<tool>`, `<server>/<tool>`, with or without a
+ * prefix of the coding tool's own in front. `null` for anything else.
+ */
+export function ownCall(name: string): OwnCall | null {
+  const at = name.indexOf(PREFIX);
+  if (at < 0) return null;
+  const rest = name.slice(at + PREFIX.length);
+  const cut = rest.search(/[._/:]/);
+  if (cut <= 0) return null;
+  const toolset = rest.slice(0, cut);
+  const tool = rest.slice(cut).replace(/^[._/:]+/, '');
+  if (!(toolset in TOOLSETS) || tool === '') return null;
+  return { toolset, tool };
+}
+
+/** The same for a bare tool name (`navigate`, `ask`), where a tool shows only that. */
+export function bareCall(name: string): OwnCall | null {
+  const toolset = BARE.get(name.trim());
+  return toolset === undefined ? null : { toolset, tool: name.trim() };
+}
+
+export interface CallWords {
+  /** What was done: "Opened", "Asked you". */
+  readonly name: string;
+  /** What it was done to, when the call says it: a site, the question, a name. */
+  readonly target: string | null;
+}
+
+type Input = Readonly<Record<string, unknown>>;
+
+function inputOf(json: string | null | undefined): Input {
+  if (json === null || json === undefined || json.trim() === '') return {};
+  try {
+    const value: unknown = JSON.parse(json);
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Input)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+const SPACE = /\s+/g;
+
+function words(value: unknown, most = 120): string | null {
+  if (typeof value !== 'string') return null;
+  const line = value.replace(SPACE, ' ').trim();
+  if (line === '') return null;
+  return line.length > most ? `${line.slice(0, most - 1).trimEnd()}…` : line;
+}
+
+/** A page's address as a person names the place: its host, without `www.`. */
+export function siteOf(address: unknown): string | null {
+  const text = words(address, 400);
+  if (text === null) return null;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+    return url.host.replace(/^www\./, '') || text;
+  } catch {
+    return text;
+  }
+}
+
+/** What a toolset's work is called while it happens. */
+export function doingWords(call: OwnCall, s: AgentsStrings): string {
+  switch (call.toolset) {
+    case 'browser':
+      return call.tool === 'ask_person' ? s.doingAsk : s.doingBrowser;
+    case 'person':
+      return call.tool === 'notify' ? s.doingNotify : s.doingAsk;
+    case 'memory':
+      return call.tool === 'remember' ? s.doingRemember : s.doingMemory;
+    case 'routines':
+      return s.doingRoutines;
+    case 'agents':
+      return s.doingAgents;
+    default:
+      return s.actWorking;
+  }
+}
+
+/** What a finished call did, in a few words and its target. Typed text is never shown. */
+function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
+  const only = (name: string): CallWords => ({ name, target: null });
+  const on = (name: string, target: unknown): CallWords => ({ name, target: words(target) });
+  switch (`${call.toolset}.${call.tool}`) {
+    case 'browser.navigate':
+      if (input.action === 'back') return only(s.didBack);
+      if (input.action === 'forward') return only(s.didForward);
+      if (input.action === 'reload') return only(s.didReload);
+      return { name: s.didOpen, target: siteOf(input.url) };
+    case 'browser.tabs':
+      if (input.action === 'new') return only(s.didTabNew);
+      if (input.action === 'close') return only(s.didTabClose);
+      if (input.action === 'switch') return only(s.didTabSwitch);
+      return only(s.didTabs);
+    case 'browser.read':
+    case 'browser.text':
+      return only(s.didReadPage);
+    case 'browser.find':
+      return on(s.didFind, input.query);
+    case 'browser.click':
+      return only(s.didClick);
+    case 'browser.hover':
+      return only(s.didHover);
+    case 'browser.type':
+      return only(s.didType);
+    case 'browser.press':
+      return on(s.didPress, input.key);
+    case 'browser.select':
+      return only(s.didSelect);
+    case 'browser.scroll':
+      return only(s.didScroll);
+    case 'browser.drag':
+      return only(s.didDrag);
+    case 'browser.wait':
+      return only(s.didWait);
+    case 'browser.screenshot':
+      return only(s.didLook);
+    case 'browser.upload':
+      return only(s.didUpload);
+    case 'browser.evaluate':
+      return only(s.didScript);
+    case 'browser.ask_person':
+      return on(s.didAskTakeOver, input.reason ?? input.text);
+    case 'person.ask':
+      return on(s.didAsk, input.question);
+    case 'person.notify':
+      return on(s.didNotify, input.text);
+    case 'memory.remember':
+      return on(s.didRemember, input.text);
+    case 'memory.recall':
+      return on(s.didRecall, input.query);
+    case 'memory.forget':
+      return only(s.didForget);
+    case 'routines.list_routines':
+      return only(s.didRoutines);
+    case 'routines.create_routine':
+      return on(s.didRoutineCreate, input.name);
+    case 'routines.update_routine':
+      return on(s.didRoutineUpdate, input.name);
+    case 'routines.pause_routine':
+      return only(s.didRoutinePause);
+    case 'routines.delete_routine':
+      return only(s.didRoutineDelete);
+    case 'agents.list_agents':
+      return only(s.didAgents);
+    case 'agents.send_message':
+      return on(s.didMessage, input.to);
+    case 'agents.create_agent':
+      return on(s.didAgentCreate, input.name);
+    default:
+      return only(doingWords(call, s));
+  }
+}
+
+/** The part of a tool call these words are made from. */
+export interface CallLike {
+  readonly name: string;
+  readonly status: 'running' | 'done' | 'failed' | 'denied';
+  readonly detail: { readonly type: string; readonly input?: string } | null;
+}
+
+/**
+ * The words of a step's row when the call is to one of the app's own tools;
+ * `null` leaves the row as the coding tool wrote it.
+ */
+export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
+  const own = ownCall(call.name);
+  if (own === null) return null;
+  const did = didWords(own, inputOf(call.detail?.type === 'generic' ? call.detail.input : null), s);
+  // While it runs it has not happened yet: the row says what is being done, and to what.
+  return call.status === 'running' ? { name: doingWords(own, s), target: did.target } : did;
+}
+
+/** An agent's words without the identifier some tools put in front of a result they repeat. */
+export function withoutCallName(text: string): string {
+  const colon = text.indexOf(':');
+  if (colon <= 0 || colon > 80) return text;
+  if (ownCall(text.slice(0, colon).trim()) === null) return text;
+  return text.slice(colon + 1).trimStart();
+}

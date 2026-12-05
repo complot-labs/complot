@@ -76,7 +76,7 @@ function AgentText({
   return (
     <div className="ab-row ab-agent" {...runMarks(place)} data-enter={arriving ? '' : undefined}>
       <span className="ab-gutter">
-        {place.startsRun && <AgentFace agent={agent} size={24} light={false} />}
+        {place.startsRun && <AgentFace agent={agent} size={24} still />}
       </span>
       <div className="ab-bubble">{content}</div>
       <span className="ab-meta">
@@ -89,7 +89,7 @@ function AgentText({
   );
 }
 
-/** Something of the agent's that is no bubble (a notice, a request): in line with its words, under its face. */
+/** Something of the agent's that is no bubble (a notice, a request): in line with its words, under its character. */
 function AgentAside({
   place,
   children,
@@ -101,7 +101,7 @@ function AgentAside({
   return (
     <div className="ab-row ab-agent ab-aside" {...runMarks(place)}>
       <span className="ab-gutter">
-        {place.startsRun && <AgentFace agent={agent} size={24} light={false} />}
+        {place.startsRun && <AgentFace agent={agent} size={24} still />}
       </span>
       <div className="ab-aside-body">{children}</div>
     </div>
@@ -113,7 +113,7 @@ function AgentWork({ place, content }: { readonly place: RowPlace; readonly cont
   return (
     <div className="ab-row ab-agent ab-work" {...runMarks(place)}>
       <span className="ab-gutter">
-        {place.startsRun && <AgentFace agent={agent} size={24} light={false} />}
+        {place.startsRun && <AgentFace agent={agent} size={24} still />}
       </span>
       <div className="ab-work-body">{content}</div>
     </div>
@@ -174,7 +174,7 @@ function RoutineMarker({ row }: { readonly row: Row<'user'> }) {
   );
 }
 
-/** A message another agent sent this one: its face, its name, its words. */
+/** A message another agent sent this one: its character, its name, its words. */
 function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place: RowPlace }) {
   const s = useStrings(agentsStrings);
   const { peer } = useRoom();
@@ -185,7 +185,7 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
     <div className="ab-row ab-agent ab-peer" {...runMarks(place)}>
       <span className="ab-gutter">
         {place.startsRun && sender !== null && (
-          <Face seed={sender.faceSeed} color={agentColor(sender.color)} size={24} />
+          <Face seed={sender.faceSeed} color={agentColor(sender.color)} size={24} still />
         )}
       </span>
       <div className="ab-peer-body">
@@ -488,7 +488,7 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
       }
       return <div className="ab-row ab-inset">{content}</div>;
     case 'working':
-      // The activity line under the conversation says it, with the agent's face.
+      // The activity line under the conversation says it, with the agent's character.
       return null;
     default:
       return <div className="ab-row ab-inset">{content}</div>;

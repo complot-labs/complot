@@ -1,0 +1,522 @@
+/*
+ * Agent characters: one flat body in the agent's color and two eyes.
+ *
+ * Nothing here moves by itself: no animation, no transition. A running one is
+ * drawn at every refresh of the display, however coarse its steps, and each
+ * picture the window draws costs the same; so a character is a still picture
+ * and the troupe (troupe.ts) changes one attribute or one transform at a
+ * time, a picture each. Geometry arrives in pixels from Face.tsx, whole ones
+ * for small characters, so the eyes stay crisp. Values come from tokens only.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+/* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .chr-picker {
+    --chr-picker-stage: calc(var(--space-32) * 4);
+    --chr-picker-line: 1px;
+    --chr-picker-ring: 2px;
+  }
+  .chr {
+    --chr-ink: var(--agent-eye);
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: var(--chr-size);
+    height: var(--chr-size);
+    color: var(--chr-color, var(--text));
+    line-height: 0;
+    vertical-align: middle;
+    user-select: none;
+  }
+  /* No color of its own: the body takes the ink of the theme, the eyes the surface behind it. */
+  .chr[data-plain] {
+    --chr-ink: var(--bg-surface);
+  }
+
+  /* ── The body and what it does as a whole ─────────────────────────────── */
+  .chr-stage {
+    position: absolute;
+    inset: 0;
+    transform-origin: 50% 88%;
+  }
+  .chr-body {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: currentColor;
+    rotate: var(--chr-lean, 0deg);
+  }
+
+  /*
+   * Passing postures. A moment passes through a few pictures of one: the troupe sets --chr-go,
+   * how far into it the character is (1 when it says nothing).
+   */
+  .chr[data-pose] {
+    --chr-in: var(--chr-go, 1);
+  }
+  .chr[data-pose="perk"] > .chr-stage {
+    translate: 0 calc(var(--chr-size) * -0.08 * var(--chr-in));
+    scale: calc(1 - 0.03 * var(--chr-in)) calc(1 + 0.06 * var(--chr-in));
+  }
+  .chr[data-pose="hop"] > .chr-stage {
+    translate: 0 calc(var(--chr-size) * -0.2 * var(--chr-in));
+    scale: calc(1 - 0.05 * var(--chr-in)) calc(1 + 0.07 * var(--chr-in));
+  }
+  .chr[data-pose="swell"] > .chr-stage {
+    scale: calc(1 + 0.09 * var(--chr-in));
+  }
+  .chr[data-pose="sink"] > .chr-stage {
+    translate: 0 calc(var(--chr-size) * 0.04 * var(--chr-in));
+    scale: calc(1 + 0.05 * var(--chr-in)) calc(1 - 0.1 * var(--chr-in));
+  }
+
+  /* Asleep and out of quota: the body dims, the eyes stay readable. */
+  .chr[data-state="asleep"] .chr-body {
+    opacity: 0.38;
+  }
+  /* Out of quota it is also spent: the body sags onto its base, the eyes ride low in it. */
+  .chr[data-state="limited"] .chr-body {
+    opacity: 0.6;
+    translate: 0 8%;
+    scale: 1.07 0.84;
+  }
+  /* The moment work arrives, held as a pose: it stands a little taller. */
+  .chr[data-state="listening"]:not([data-pose]) > .chr-stage {
+    translate: 0 calc(var(--chr-size) * -0.05);
+    scale: 0.98 1.05;
+  }
+
+  /* ── Eyes ─────────────────────────────────────────────────────────────── */
+  .chr-eyes {
+    position: absolute;
+    inset: 0;
+  }
+  .chr-eye {
+    position: absolute;
+    top: var(--chr-ey);
+    width: var(--chr-ew);
+    height: var(--chr-eh);
+    border-radius: var(--r-full);
+    background: var(--chr-ink);
+    rotate: calc(var(--chr-tilt, 0deg) * var(--chr-side) + var(--chr-slant, 0deg));
+    scale: var(--chr-sx, 1) var(--chr-sy, 1);
+    translate: calc(
+        var(--chr-part, 0) *
+        var(--chr-u) *
+        var(--chr-side) *
+        -1 +
+        var(--chr-shift, 0px)
+      )
+      calc(var(--chr-rise, 0) * var(--chr-u) * -1 + var(--chr-shift, 0px));
+  }
+  .chr-eye[data-side="left"] {
+    --chr-side: 1;
+    left: var(--chr-lx);
+  }
+  .chr-eye[data-side="right"] {
+    --chr-side: -1;
+    left: var(--chr-rx);
+  }
+  /* Small characters keep whole pixels: no fraction of a pixel in where an eye sits. */
+  .chr[data-tier="small"] .chr-eye {
+    translate: calc(
+        round(var(--chr-part, 0) * var(--chr-u), 1px) *
+        var(--chr-side) *
+        -1 +
+        var(--chr-shift, 0px)
+      )
+      calc(round(var(--chr-rise, 0) * var(--chr-u), 1px) * -1 + var(--chr-shift, 0px));
+  }
+
+  /* The looks: how the two strokes turn, stretch, part and rise. */
+  .chr[data-look="soft"] {
+    --chr-tilt: 3deg;
+  }
+  .chr[data-look="open"] {
+    --chr-sy: 1.06;
+  }
+  .chr[data-look="wide"] {
+    --chr-sy: 1.3;
+    --chr-sx: 1.34;
+    --chr-part: 2.5;
+    --chr-rise: 2;
+  }
+  .chr[data-look="keen"] {
+    --chr-tilt: 12deg;
+    --chr-sy: 1.14;
+    --chr-rise: 2;
+  }
+  .chr[data-look="focus"] {
+    --chr-tilt: -8deg;
+    --chr-sy: 0.8;
+    --chr-sx: 1.06;
+  }
+  .chr[data-look="flat"] {
+    --chr-tilt: 90deg;
+    --chr-sy: 0.84;
+    --chr-part: 3.5;
+    /* A stroke turned on its side lands between pixels when its two sides differ by an odd number. */
+    --chr-shift: var(--chr-nudge);
+  }
+  .chr[data-look="worry"] {
+    --chr-tilt: 58deg;
+    --chr-sy: 0.88;
+    --chr-part: 3;
+    --chr-rise: 1.5;
+  }
+  .chr[data-look="drowsy"] {
+    --chr-tilt: 78deg;
+    --chr-sy: 0.72;
+    --chr-part: 3;
+    --chr-rise: -5;
+    --chr-shift: var(--chr-nudge);
+  }
+  /* At roster size a small lean only blurs the stroke: the eyes at ease stand upright. */
+  .chr[data-tier="small"][data-look="soft"] {
+    --chr-tilt: 0deg;
+  }
+  .chr[data-tier="small"][data-look="open"] {
+    --chr-sy: 1;
+  }
+  .chr[data-tier="small"][data-look="focus"] {
+    --chr-tilt: 0deg;
+    --chr-sx: 1;
+  }
+  .chr[data-tier="small"][data-look="drowsy"] {
+    --chr-tilt: 90deg;
+  }
+
+  /* A blink shuts the stroke along its length. */
+  .chr[data-blink] .chr-eye {
+    scale: var(--chr-sx, 1) 0.14;
+  }
+  /* A stroke lying on its side shuts across its thickness. */
+  .chr[data-blink]:is([data-look="flat"], [data-look="drowsy"], [data-look="worry"]) .chr-eye {
+    scale: 0.34 var(--chr-sy, 1);
+  }
+
+  /* Pleased and shut: two arcs take the strokes' place. */
+  .chr-arcs {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: none;
+    stroke: var(--chr-ink);
+    stroke-linecap: round;
+  }
+  .chr:is([data-look="glad"], [data-look="shut"]) .chr-eye {
+    opacity: 0;
+  }
+
+  /* Too small for strokes: two crisp dots, and a blink is all that moves. */
+  .chr[data-tier="dot"] .chr-eye {
+    border-radius: 0; /* design-guard: allow a two-pixel dot stays square */
+    transform-origin: 50% 100%;
+    rotate: none;
+    scale: none;
+    translate: none;
+    opacity: 1;
+  }
+  .chr[data-tier="dot"]:is(
+      [data-blink],
+      [data-look="shut"],
+      [data-look="glad"],
+      [data-look="flat"],
+      [data-look="drowsy"]
+    )
+    .chr-eye {
+    scale: 1 0.5;
+  }
+
+  /* ── What the body gives way to ───────────────────────────────────────── */
+  .chr:is([data-form="dots"], [data-form="bang"]):not([data-hold]) > .chr-stage {
+    visibility: hidden;
+  }
+  .chr-dots,
+  .chr-bang {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* While a moment holds the body, what it will give way to waits. */
+  .chr[data-hold] > :is(.chr-dots, .chr-bang, .chr-orbit) {
+    visibility: hidden;
+  }
+
+  /* Thinking: three dots in its color, lit in turn (the troupe sets data-beat). */
+  .chr-dots {
+    gap: var(--chr-dot-gap);
+  }
+  .chr-dots > i {
+    width: var(--chr-dot);
+    height: var(--chr-dot);
+    flex: none;
+    border-radius: var(--r-full);
+    background: currentColor;
+    opacity: 0.34;
+  }
+  .chr-dots > i:nth-child(2) {
+    opacity: 0.62;
+  }
+  .chr-dots > i:nth-child(3) {
+    opacity: 1;
+  }
+  .chr[data-beat="0"] > .chr-dots > i:nth-child(1) {
+    opacity: 1;
+  }
+  .chr[data-beat="0"] > .chr-dots > i:nth-child(2) {
+    opacity: 0.34;
+  }
+  .chr[data-beat="0"] > .chr-dots > i:nth-child(3) {
+    opacity: 0.62;
+  }
+  .chr[data-beat="1"] > .chr-dots > i:nth-child(1) {
+    opacity: 0.62;
+  }
+  .chr[data-beat="1"] > .chr-dots > i:nth-child(2) {
+    opacity: 1;
+  }
+  .chr[data-beat="1"] > .chr-dots > i:nth-child(3) {
+    opacity: 0.34;
+  }
+
+  /* Failed: a mark in the color of failure. */
+  .chr-bang {
+    flex-direction: column;
+    gap: var(--chr-dot-gap);
+    color: var(--bad);
+  }
+  .chr-bang > i {
+    width: var(--chr-bang);
+    flex: none;
+    border-radius: var(--r-full);
+    background: currentColor;
+  }
+  .chr-bang > i:first-child {
+    height: var(--chr-bang-tall);
+  }
+  .chr-bang > i:last-child {
+    height: var(--chr-bang);
+  }
+
+  /* ── Around the body ──────────────────────────────────────────────────── */
+  /* Working: one small dot goes round it, a step on each beat of the troupe. */
+  .chr-orbit {
+    position: absolute;
+    inset: 0;
+    rotate: 30deg;
+  }
+  .chr-orbit > i {
+    --chr-far: calc(var(--chr-orbit) + var(--chr-sat));
+    position: absolute;
+    top: calc(var(--chr-far) * -1);
+    left: calc(50% - var(--chr-sat) / 2);
+    width: var(--chr-sat);
+    height: var(--chr-sat);
+    border-radius: var(--r-full);
+    background: currentColor;
+    transform-origin: 50% calc(var(--chr-far) + var(--chr-size) / 2);
+  }
+  /* The two behind stand where it stood one step and two steps ago. */
+  .chr-orbit > i:nth-child(3n + 2) {
+    rotate: -30deg;
+    opacity: 0.5;
+  }
+  .chr-orbit > i:nth-child(3n) {
+    rotate: -60deg;
+    opacity: 0.24;
+  }
+  /* In its browser: a second one, opposite. */
+  .chr-orbit > i:nth-child(4) {
+    rotate: 180deg;
+  }
+  .chr-orbit > i:nth-child(5) {
+    rotate: 150deg;
+  }
+  .chr-orbit > i:nth-child(6) {
+    rotate: 120deg;
+  }
+
+  /* Waiting for the person: a quiet ring in the color of attention. */
+  .chr-ring {
+    position: absolute;
+    inset: calc(var(--chr-size) * -0.11);
+    border-radius: var(--r-full);
+    box-shadow: inset 0 0 0 var(--chr-ring) var(--warn);
+  }
+  .chr[data-pose="swell"] > .chr-ring {
+    opacity: 0.4;
+    scale: 1.14;
+  }
+
+  /* Done: the app's dots fly off once, a picture at a time (the troupe sets data-burst), and are gone. */
+  .chr-burst {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .chr-burst > i {
+    position: absolute;
+    top: calc(50% - var(--chr-sat) / 2);
+    left: calc(50% - var(--chr-sat) / 2);
+    width: var(--chr-sat);
+    height: var(--chr-sat);
+    border-radius: var(--r-full);
+    background: currentColor;
+    visibility: hidden;
+    opacity: var(--chr-faint, 1);
+    transform: rotate(var(--chr-way)) translateY(calc(var(--chr-size) * var(--chr-far, 0) * -1))
+      scale(var(--chr-small, 1));
+  }
+  .chr-burst > i:nth-child(1) {
+    --chr-way: -64deg;
+  }
+  .chr-burst > i:nth-child(2) {
+    --chr-way: -20deg;
+  }
+  .chr-burst > i:nth-child(3) {
+    --chr-way: 38deg;
+  }
+  .chr-burst > i:nth-child(4) {
+    --chr-way: 96deg;
+  }
+  .chr-burst > i:nth-child(5) {
+    --chr-way: 204deg;
+  }
+  .chr-burst > i:nth-child(6) {
+    --chr-way: 262deg;
+  }
+  .chr[data-burst] > .chr-burst > i {
+    visibility: visible;
+  }
+  /* Out fast, then slower, smaller and fainter. */
+  .chr[data-burst="1"] > .chr-burst {
+    --chr-far: 0.46;
+  }
+  .chr[data-burst="2"] > .chr-burst {
+    --chr-far: 0.64;
+  }
+  .chr[data-burst="3"] > .chr-burst {
+    --chr-far: 0.76;
+  }
+  .chr[data-burst="4"] > .chr-burst {
+    --chr-far: 0.84;
+    --chr-small: 0.9;
+  }
+  .chr[data-burst="5"] > .chr-burst {
+    --chr-far: 0.89;
+    --chr-small: 0.78;
+    --chr-faint: 0.7;
+  }
+  .chr[data-burst="6"] > .chr-burst {
+    --chr-far: 0.92;
+    --chr-small: 0.64;
+    --chr-faint: 0.42;
+  }
+  .chr[data-burst="7"] > .chr-burst {
+    --chr-far: 0.94;
+    --chr-small: 0.5;
+    --chr-faint: 0.2;
+  }
+
+  /* ── The picker: a live character, twelve bodies, the colors ──────────── */
+  .chr-picker {
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+    min-width: 0;
+  }
+  .chr-picker-preview {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--chr-picker-stage);
+    height: var(--chr-picker-stage);
+    border-radius: var(--r-lg);
+    background: var(--fill-1);
+  }
+  .chr-picker-side {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .chr-picker-bodies,
+  .chr-picker-colors {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .chr-picker-bodies {
+    display: grid;
+    grid-template-columns: repeat(6, max-content);
+    gap: var(--space-2);
+  }
+  .chr-picker-body {
+    display: grid;
+    place-items: center;
+    width: var(--space-40);
+    height: var(--space-40);
+    border-radius: var(--r-md);
+    line-height: 0;
+    cursor: default;
+    transition: background-color var(--dur-1) var(--ease-out);
+    &:hover {
+      background: var(--fill-1);
+    }
+    &[aria-pressed="true"] {
+      background: var(--fill-2);
+      box-shadow: inset 0 0 0 var(--chr-picker-line) var(--line-strong);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .chr-picker-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .chr-picker-colors {
+    gap: var(--space-2);
+  }
+  .chr-picker-color {
+    position: relative;
+    width: var(--space-24);
+    height: var(--space-24);
+    border-radius: var(--r-full);
+    cursor: default;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: var(--space-4);
+      border-radius: inherit;
+      background: currentColor;
+    }
+    &[aria-pressed="true"] {
+      box-shadow: inset 0 0 0 var(--chr-picker-ring) currentColor;
+      &::before {
+        inset: var(--space-6);
+      }
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+}
