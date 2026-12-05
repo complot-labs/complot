@@ -1,0 +1,488 @@
+/**
+ * A room: several agents the person talks to at once. The header stacks the
+ * members' characters, each showing its state, so who is answering is seen
+ * at a glance; every message says who wrote it; a notice about a member
+ * points to that member's own conversation, where requests are answered.
+ */
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { Agent, Room, RoomMessage } from '../../../../shared/agents';
+import { host } from '../../../lib/host';
+import { useLanguage, useStrings } from '../../../lib/i18n';
+import { Button } from '../../../ui/Button';
+import { CopyButton } from '../../../ui/CopyButton';
+import { EmptyState } from '../../../ui/EmptyState';
+import { Icon } from '../../../ui/Icon';
+import { IconButton } from '../../../ui/IconButton';
+import {
+  Composer,
+  type ComposerHandle,
+  type ComposerMessage,
+  type FileSearch,
+} from '../../composer';
+import { Prose, ThreadStage } from '../../thread';
+import { AgentFace } from '../AgentFace';
+import { fail } from '../actions';
+import { chiefStrings } from '../chief/strings';
+import { agentColor } from '../colors';
+import { clock } from '../format';
+import { type AgentsState, agentOf, useAgents } from '../store';
+import { addToTalk, loadOlderTalk, openAt, openTalk, type RoomTalk, useTeam } from '../team';
+import { plainLine } from '../text';
+import { EVERYONE_WORDS, everyoneWord, mentionsIn, partsOf } from './mentions';
+import { openRoomDialog } from './RoomDialog';
+import { MemberStack, membersOf } from './RoomRows';
+
+const NOTICE_WORDS = {
+  paused: 'noticePaused',
+  limited: 'noticeLimited',
+  request: 'noticeRequest',
+  failed: 'noticeFailed',
+} as const;
+
+const openExternal = (url: string): void => {
+  if (/^https?:/i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+};
+
+/** The members answering in this room right now: each one's own conversation for it is at work. */
+function answeringIn(room: Room, members: readonly Agent[], state: AgentsState): readonly Agent[] {
+  return members.filter((agent) => {
+    const status = state.statuses[agent.id];
+    if (status?.state !== 'working') return false;
+    const talk = (state.conversations[agent.id] ?? []).find(
+      (entry) => entry.thread.id === status.threadId,
+    );
+    return talk?.roomId === room.id;
+  });
+}
+
+function Stamp({ at }: { readonly at: number }) {
+  const language = useLanguage();
+  return (
+    <time className="ab-time" dateTime={new Date(at).toISOString()}>
+      {clock(at, language)}
+    </time>
+  );
+}
+
+/** What a message answers, in one quiet line above it. */
+function Quote({
+  message,
+  state,
+}: {
+  readonly message: RoomMessage | undefined;
+  readonly state: AgentsState;
+}) {
+  if (message === undefined) return null;
+  // What the person said needs no name: a quote without one is theirs.
+  const name =
+    message.agentId === null ? null : (agentOf(state, message.agentId)?.name ?? message.name);
+  return (
+    <span className="rm-quote">
+      <Icon name="reply" size={12} />
+      {name !== null && <span className="rm-quote-name">{name}</span>}
+      <span className="rm-quote-text">{plainLine(message.text).slice(0, 160)}</span>
+    </span>
+  );
+}
+
+interface RowProps {
+  readonly message: RoomMessage;
+  readonly before: RoomMessage | undefined;
+  readonly after: RoomMessage | undefined;
+  readonly members: readonly Agent[];
+  readonly state: AgentsState;
+  readonly quoted: RoomMessage | undefined;
+  /** The next message shows a quote of its own, which ends this run. */
+  readonly afterQuotes: boolean;
+  readonly onReply: (message: RoomMessage) => void;
+}
+
+/** Two messages belong to one run: the same author, close in time, nothing between. */
+const sameRun = (a: RoomMessage | undefined, b: RoomMessage): boolean =>
+  a !== undefined &&
+  a.kind === 'message' &&
+  b.kind === 'message' &&
+  a.agentId === b.agentId &&
+  Math.abs(b.at - a.at) < 5 * 60_000;
+
+function MessageRow({
+  message,
+  before,
+  after,
+  members,
+  state,
+  quoted,
+  afterQuotes,
+  onReply,
+}: RowProps) {
+  const s = useStrings(chiefStrings);
+  const agent = agentOf(state, message.agentId);
+  const name = agent?.name ?? message.name ?? s.someone;
+
+  if (message.kind === 'notice') {
+    const words = message.code === null ? message.text : s[NOTICE_WORDS[message.code]](name);
+    const { agentId, threadId, itemId } = message;
+    return (
+      <div className="ab-row ab-marker rm-notice" data-notice={message.code ?? ''}>
+        <span className="ab-marker-text">{words}</span>
+        {agentId !== null &&
+          agent !== null &&
+          (message.code === 'request' || threadId !== null) && (
+            <Button
+              size={24}
+              data-action="open-own"
+              onClick={() => openAt(agentId, threadId, itemId)}
+            >
+              {s.openItsConversation}
+            </Button>
+          )}
+      </div>
+    );
+  }
+
+  const starts = !sameRun(before, message) || quoted !== undefined;
+  const ends = after === undefined || !sameRun(message, after) || afterQuotes;
+  const marks = { 'data-start': starts ? '' : undefined, 'data-end': ends ? '' : undefined };
+
+  if (message.agentId === null) {
+    return (
+      <div className="ab-row ab-person" data-message={message.id} {...marks}>
+        {quoted !== undefined && <Quote message={quoted} state={state} />}
+        <div className="th-user">
+          <div className="th-user-line">
+            <div className="th-user-bubble">
+              <div className="th-user-text">
+                {partsOf(message.text, members).map((part, index) =>
+                  part.mention === null ? (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never reorder
+                    <span key={index}>{part.text}</span>
+                  ) : (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never reorder
+                    <span key={index} className="rm-mention">
+                      {part.text}
+                    </span>
+                  ),
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="ab-row ab-agent rm-said"
+      data-message={message.id}
+      data-author={message.agentId}
+      style={
+        agent === null ? undefined : ({ '--ag-color': agentColor(agent.color) } as CSSProperties)
+      }
+      {...marks}
+    >
+      <span className="ab-gutter">
+        {starts && agent !== null && <AgentFace agent={agent} size={24} still />}
+      </span>
+      <div className="rm-said-body">
+        {starts && <span className="rm-author">{name}</span>}
+        {quoted !== undefined && <Quote message={quoted} state={state} />}
+        <div className="ab-bubble">
+          <Prose text={message.text} onOpenLink={openExternal} />
+        </div>
+      </div>
+      <span className="ab-meta">
+        <Stamp at={message.at} />
+        <IconButton
+          label={s.reply}
+          icon="reply"
+          size={24}
+          data-action="reply"
+          onClick={() => onReply(message)}
+        />
+        <CopyButton text={() => message.text} size={24} tooltipSide="top" />
+      </span>
+    </div>
+  );
+}
+
+function Talk({
+  room,
+  talk,
+  members,
+  state,
+  onReply,
+}: {
+  readonly room: Room;
+  readonly talk: RoomTalk;
+  readonly members: readonly Agent[];
+  readonly state: AgentsState;
+  readonly onReply: (message: RoomMessage) => void;
+}) {
+  const s = useStrings(chiefStrings);
+  const scroller = useRef<HTMLDivElement>(null);
+  // The view follows what is said while the person reads the end of it.
+  const follows = useRef(true);
+  const count = talk.messages.length;
+  const last = talk.messages[count - 1]?.id;
+  const mine =
+    talk.messages[count - 1]?.agentId === null && talk.messages[count - 1]?.kind === 'message';
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new last message is what moves the view
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    // What the person just said is always brought into view.
+    if (mine) follows.current = true;
+    if (follows.current) element.scrollTop = element.scrollHeight;
+  }, [last]);
+  // A message keeps growing after it lands (code is colored, pictures load): stay at the end.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    const column = element?.firstElementChild;
+    if (element === null || column === null || column === undefined) return;
+    const watch = new ResizeObserver(() => {
+      if (follows.current) element.scrollTop = element.scrollHeight;
+    });
+    watch.observe(column);
+    return () => watch.disconnect();
+  }, []);
+  const byId = useMemo(
+    () => new Map(talk.messages.map((message) => [message.id, message])),
+    [talk.messages],
+  );
+  /**
+   * The message a reply quotes. An answer that stands right under what it
+   * answers (alone, or among the other answers to it) quotes nothing: its
+   * place already says it.
+   */
+  const quotedAt = (index: number): RoomMessage | undefined => {
+    const message = talk.messages[index];
+    if (message === undefined || message.replyTo === null) return undefined;
+    for (let at = index - 1; at >= 0; at -= 1) {
+      const above = talk.messages[at];
+      if (above === undefined) break;
+      if (above.id === message.replyTo) return undefined;
+      if (above.replyTo !== message.replyTo) break;
+    }
+    return byId.get(message.replyTo);
+  };
+  return (
+    <div
+      ref={scroller}
+      className="th-scroll rm-scroll"
+      onScroll={(event) => {
+        const element = event.currentTarget;
+        follows.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+      }}
+    >
+      <div className="th-col ag-thread rm-thread" data-room-thread={room.id}>
+        {talk.hasOlder && (
+          <div className="ab-row ab-marker">
+            <Button size={24} loading={talk.loadingOlder} onClick={() => loadOlderTalk(room.id)}>
+              {s.olderMessages}
+            </Button>
+          </div>
+        )}
+        {talk.messages.map((message, index) => (
+          <MessageRow
+            key={message.id}
+            message={message}
+            before={talk.messages[index - 1]}
+            after={talk.messages[index + 1]}
+            members={members}
+            state={state}
+            quoted={quotedAt(index)}
+            afterQuotes={quotedAt(index + 1) !== undefined}
+            onReply={onReply}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function RoomView({ room }: { readonly room: Room }) {
+  const s = useStrings(chiefStrings);
+  const language = useLanguage();
+  const state = useAgents();
+  const team = useTeam();
+  const members = membersOf(room, state.agents);
+  const talk = team.talks[room.id];
+  const composer = useRef<ComposerHandle>(null);
+  const [replyTo, setReplyTo] = useState<RoomMessage | null>(null);
+  useEffect(() => openTalk(room.id), [room.id]);
+
+  const hostAgent = members.find((agent) => agent.id === room.hostId) ?? members[0] ?? null;
+  const answering = answeringIn(room, members, state);
+
+  const search: FileSearch = useCallback(
+    async (query) => {
+      const asked = query.trim().toLowerCase();
+      const everyone = everyoneWord(language);
+      return [
+        ...members
+          .filter((agent) => agent.name.toLowerCase().includes(asked))
+          .map((agent) => ({
+            path: agent.name,
+            name: agent.name,
+            folder: false,
+            lead: <AgentFace agent={agent} size={16} still hint={false} />,
+            note: agent.role,
+          })),
+        ...(everyone.includes(asked) || EVERYONE_WORDS.some((word) => word.includes(asked))
+          ? [
+              {
+                path: everyone,
+                name: everyone,
+                folder: false,
+                lead: <Icon name="users" />,
+                note: s.everyoneLine,
+              },
+            ]
+          : []),
+      ];
+    },
+    [members, s, language],
+  );
+
+  const send = async (message: ComposerMessage): Promise<void> => {
+    const text = message.text.trim();
+    if (text === '') return;
+    const answered = replyTo;
+    setReplyTo(null);
+    try {
+      const { message: posted } = await host.call('agents.postToRoom', {
+        roomId: room.id,
+        text,
+        mentions: [...mentionsIn(text, members)],
+        replyTo: answered?.id ?? null,
+      });
+      addToTalk(posted);
+    } catch (error) {
+      fail(error);
+      setReplyTo(answered);
+      composer.current?.setDraft(message.draft);
+    }
+  };
+
+  const reply = (message: RoomMessage): void => {
+    setReplyTo(message);
+    composer.current?.focus();
+  };
+  const replyName =
+    replyTo === null
+      ? ''
+      : (agentOf(state, replyTo.agentId ?? '')?.name ?? replyTo.name ?? s.someone);
+  const empty = talk?.phase === 'ready' && talk.messages.length === 0;
+
+  return (
+    <div
+      className="ag-room rm-room"
+      data-room={room.id}
+      data-busy={answering.length > 0 ? '' : undefined}
+    >
+      <header className="ag-head ui-glass" data-weight="bar">
+        <MemberStack members={members} state={state} size={24} live />
+        <div className="ag-head-who">
+          <span className="ag-head-name">{room.name}</span>
+          <span className="ag-head-role">{members.map((agent) => agent.name).join(', ')}</span>
+        </div>
+        <span className="ag-head-gap" />
+        <IconButton
+          label={s.editRoom}
+          icon="sliders"
+          data-control="edit-room"
+          onClick={() => openRoomDialog(room)}
+        />
+      </header>
+      {talk?.phase === 'error' ? (
+        <EmptyState
+          icon="circle-alert"
+          title={s.roomUnread}
+          action={
+            <Button size={28} variant="outline" onClick={() => openTalk(room.id)}>
+              {s.retry}
+            </Button>
+          }
+        />
+      ) : (
+        <ThreadStage
+          className="ag-stage"
+          empty={empty}
+          greeting={
+            <span className="ag-hello">
+              <MemberStack members={members} state={state} size={56} />
+              <span className="ag-hello-name">{room.name}</span>
+              <span className="ag-hello-role">
+                {hostAgent === null ? s.roomHasNoHost : s.roomHello(hostAgent.name)}
+              </span>
+            </span>
+          }
+          status={
+            <>
+              {answering.length > 0 && (
+                <div className="ag-activity" role="status" data-state="working">
+                  <span className="rm-answering">
+                    {answering.slice(0, 3).map((agent) => (
+                      <AgentFace
+                        key={agent.id}
+                        agent={agent}
+                        status={state.statuses[agent.id]}
+                        size={20}
+                        hint={false}
+                      />
+                    ))}
+                  </span>
+                  <span className="ag-activity-words">
+                    {answering.length === 1
+                      ? s.answering(answering[0]?.name ?? '')
+                      : s.answeringMany(answering.length)}
+                  </span>
+                </div>
+              )}
+              {replyTo !== null && (
+                <div className="rm-replying ui-glass" role="status" data-replying={replyTo.id}>
+                  <Icon name="reply" size={14} />
+                  <span className="rm-replying-text">{s.replyingTo(replyName)}</span>
+                  <IconButton
+                    label={s.cancelReply}
+                    icon="x"
+                    size={24}
+                    onClick={() => setReplyTo(null)}
+                  />
+                </div>
+              )}
+            </>
+          }
+          composer={
+            <Composer
+              ref={composer}
+              presentation="pill"
+              threadId={`room:${room.id}`}
+              providers={state.providers}
+              providerId={hostAgent?.providerId ?? null}
+              controls={[]}
+              onControlChange={() => undefined}
+              files={search}
+              onSend={send}
+              placeholder={s.messageRoom(room.name)}
+              autoFocus
+            />
+          }
+        >
+          {talk?.phase === 'ready' && talk.messages.length > 0 && (
+            <Talk room={room} talk={talk} members={members} state={state} onReply={reply} />
+          )}
+        </ThreadStage>
+      )}
+    </div>
+  );
+}

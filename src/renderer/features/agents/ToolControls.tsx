@@ -99,7 +99,7 @@ export function RiskNotes({ controls }: { readonly controls: readonly SessionCon
         <p
           key={control.id}
           className="ag-risk"
-          data-tone={option.risk === 'unrestricted' ? 'bad' : 'warn'}
+          data-tone={option.risk === 'unrestricted' ? 'strong' : 'warn'}
           role="note"
         >
           {option.risk === 'unrestricted' ? s.unrestricted(option.label) : s.elevated(option.label)}

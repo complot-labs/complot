@@ -4,11 +4,13 @@ import type { ProviderStatus, SessionControl } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
+import { Checkbox } from '../../ui/Checkbox';
 import { Dialog } from '../../ui/Dialog';
 import { Input } from '../../ui/Input';
 import { Textarea } from '../../ui/Textarea';
 import type { ProviderPick } from '../composer';
-import { fail, importAgent, messageOf, sendToAgent } from './actions';
+import { fail, importAgent, messageOf, sendToAgent, updateAgent } from './actions';
+import { chiefStrings } from './chief/strings';
 import { useControls } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
@@ -63,8 +65,13 @@ interface FormProps {
 
 function CreateForm({ preset }: FormProps) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(chiefStrings);
   const { agents, providers, phase } = useAgents();
   const ids = useId();
+  // The chief of staff comes from the app's own template: its role, its instructions and its tools are set there.
+  const chief = preset.chief === true;
+  const [brief, setBrief] = useState(false);
+  const [briefAt, setBriefAt] = useState('09:00');
   const [face, setFace] = useState<FaceChoice>(
     () => preset.face ?? { seed: randomSeed(), color: freeColor(agents) },
   );
@@ -117,6 +124,29 @@ function CreateForm({ preset }: FormProps) {
     }
     setBusy(true);
     setProblem(null);
+    if (chief) {
+      host
+        .call('agents.createPrimary', {
+          providerId: provider.id,
+          controls: values,
+          name: given,
+          briefing: brief ? { time: briefAt, timeZone: null } : null,
+        })
+        .then(
+          async (agent) => {
+            // The template has no face of its own: the one chosen here is given to it.
+            await updateAgent(agent.id, { color: face.color, faceSeed: face.seed });
+            selectAgent(agent.id);
+            closeCreate();
+            void sendToAgent(agent.id, null, s.firstMessage).catch(fail);
+          },
+          (error: unknown) => {
+            setBusy(false);
+            setProblem(messageOf(error));
+          },
+        );
+      return;
+    }
     host
       .call('agents.create', {
         name: given,
@@ -160,29 +190,33 @@ function CreateForm({ preset }: FormProps) {
             onChange={(event) => setName(event.currentTarget.value)}
           />
         </label>
-        <label className="ag-field" htmlFor={`${ids}role`}>
-          <span>{s.fieldRole}</span>
-          <Input
-            id={`${ids}role`}
-            size={32}
-            value={role}
-            maxLength={120}
-            placeholder={s.rolePlaceholder}
-            onChange={(event) => setRole(event.currentTarget.value)}
+        {!chief && (
+          <label className="ag-field" htmlFor={`${ids}role`}>
+            <span>{s.fieldRole}</span>
+            <Input
+              id={`${ids}role`}
+              size={32}
+              value={role}
+              maxLength={120}
+              placeholder={s.rolePlaceholder}
+              onChange={(event) => setRole(event.currentTarget.value)}
+            />
+          </label>
+        )}
+      </div>
+      {!chief && (
+        <label className="ag-field" htmlFor={`${ids}do`}>
+          <span>{s.fieldInstructions}</span>
+          <Textarea
+            id={`${ids}do`}
+            rows={4}
+            maxHeight="12rem"
+            value={instructions}
+            placeholder={s.instructionsPlaceholder}
+            onChange={(event) => setInstructions(event.currentTarget.value)}
           />
         </label>
-      </div>
-      <label className="ag-field" htmlFor={`${ids}do`}>
-        <span>{s.fieldInstructions}</span>
-        <Textarea
-          id={`${ids}do`}
-          rows={4}
-          maxHeight="12rem"
-          value={instructions}
-          placeholder={s.instructionsPlaceholder}
-          onChange={(event) => setInstructions(event.currentTarget.value)}
-        />
-      </label>
+      )}
       <div className="ag-field">
         <span>{s.fieldModel}</span>
         {provider === null ? (
@@ -199,14 +233,16 @@ function CreateForm({ preset }: FormProps) {
               onControlChange={change}
               onProviderChange={pickProvider}
             />
-            <ToolControls
-              scopeKey="agent:new"
-              providers={providers}
-              provider={provider}
-              controls={controls}
-              show="access"
-              onControlChange={change}
-            />
+            {!chief && (
+              <ToolControls
+                scopeKey="agent:new"
+                providers={providers}
+                provider={provider}
+                controls={controls}
+                show="access"
+                onControlChange={change}
+              />
+            )}
           </div>
         )}
         {provider !== null && !usable && (
@@ -219,24 +255,44 @@ function CreateForm({ preset }: FormProps) {
             {reading.error}
           </p>
         )}
-        <RiskNotes controls={controls} />
+        {!chief && <RiskNotes controls={controls} />}
       </div>
+      {chief && (
+        <div className="ag-field ch-brief-field">
+          <div className="ch-brief-pick">
+            <Checkbox checked={brief} onCheckedChange={setBrief}>
+              {c.briefDaily}
+            </Checkbox>
+            <Input
+              size={28}
+              type="time"
+              value={briefAt}
+              disabled={!brief}
+              aria-label={c.briefDaily}
+              onChange={(event) => setBriefAt(event.currentTarget.value || '09:00')}
+            />
+          </div>
+          <p className="ag-form-reason">{c.briefDailyNote}</p>
+        </div>
+      )}
       {problem !== null && (
         <p className="ag-form-problem" role="alert">
           {problem}
         </p>
       )}
       <div className="ag-form-actions">
-        <Button size={32} onClick={importAgent}>
-          {s.importAgent}
-        </Button>
+        {!chief && (
+          <Button size={32} onClick={importAgent}>
+            {s.importAgent}
+          </Button>
+        )}
         <span className="ag-form-gap" />
         <Button size={32} onClick={closeCreate}>
           {s.cancel}
         </Button>
         {usable && (
           <Button type="submit" variant="primary" size={32} loading={busy} data-action="create">
-            {s.createAction}
+            {chief ? c.createChiefAction : s.createAction}
           </Button>
         )}
       </div>
@@ -247,6 +303,7 @@ function CreateForm({ preset }: FormProps) {
 /** A new agent in one small form: its face, what it is for, and the model it runs on. */
 export function CreateAgentDialog() {
   const s = useStrings(agentsStrings);
+  const c = useStrings(chiefStrings);
   const { creating } = useAgents();
   // The form of the last opening stays while the dialog fades out.
   const [last, setLast] = useState<{ preset: CreatePreset; round: number } | null>(null);
@@ -259,8 +316,8 @@ export function CreateAgentDialog() {
       onOpenChange={(open) => {
         if (!open) closeCreate();
       }}
-      title={s.createTitle}
-      description={s.createLine}
+      title={last?.preset.chief === true ? c.createChiefTitle : s.createTitle}
+      description={last?.preset.chief === true ? c.createChiefLine : s.createLine}
       size="md"
     >
       {last !== null && <CreateForm key={last.round} preset={last.preset} />}

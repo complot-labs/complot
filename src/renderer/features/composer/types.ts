@@ -76,6 +76,10 @@ export interface FileHit {
   readonly path: string;
   readonly name: string;
   readonly folder: boolean;
+  /** Drawn in place of the file icon, when what is mentioned is not a file (an agent, say). */
+  readonly lead?: ReactNode;
+  /** Said beside the name in place of the folder. */
+  readonly note?: string;
 }
 
 /** Fuzzy search over the project's files and folders, best first. An empty query lists what is likely. */

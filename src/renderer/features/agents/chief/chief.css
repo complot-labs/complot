@@ -1,0 +1,721 @@
+/*
+ * The chief of staff's interface (docs/design.md §5.10): its tile on top of
+ * the roster, its presence in the title bar, what it hands out and offers
+ * inside a conversation, and the rooms. Everything here is still: a state is
+ * a picture that is set and stays, never something that moves by itself.
+ */
+
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+/*
+ * This sheet can be bundled into a chunk that the page links before the main
+ * stylesheet; the first layer named anywhere fixes the order of all of them.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* ── The mark that says an agent leads ────────────────────────────────── */
+  .ch-mark {
+    display: inline-block;
+    flex: none;
+    fill: currentColor;
+    color: var(--ag-color, var(--text-2));
+  }
+  .ag-head-name > .ch-mark {
+    margin-inline-start: var(--space-6);
+    vertical-align: -1px;
+  }
+
+  /* ── In the title bar ─────────────────────────────────────────────────── */
+  .ch-presence {
+    position: relative;
+  }
+  .ch-presence-dot {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--r-full);
+    background: var(--warn);
+    pointer-events: none;
+  }
+
+  /* ── On top of the roster ─────────────────────────────────────────────── */
+  .ch-tile {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    min-width: 0;
+    margin: var(--space-4) var(--space-8) var(--space-8);
+    border-radius: var(--r-xl);
+    background: var(--fill-1);
+    color: var(--text-2);
+    user-select: none;
+    -webkit-app-region: no-drag;
+    &[data-selected] {
+      background: var(--fill-2);
+    }
+    &:has(> .ch-tile-hit:focus-visible) {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ch-tile:not([data-selected]):hover {
+      background: var(--fill-2);
+    }
+  }
+  .ch-tile-hit {
+    gap: var(--space-12);
+    padding: var(--space-12);
+  }
+  .ch-tile-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .ch-tile-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: nowrap;
+  }
+  .ch-tile-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+  }
+  .ch-tile-role {
+    flex: 1 10 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+  }
+  .ch-tile-team {
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* How many things wait for the person: the one warm number of the tile; it opens the list. */
+  .ch-needs {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--h-chip);
+    height: var(--h-chip);
+    margin-inline-end: var(--space-12);
+    padding-inline: var(--space-6);
+    border-radius: var(--r-full);
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+    &:is(:hover, [data-popup-open]) {
+      background: color-mix(in srgb, var(--warn) 26%, transparent);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  /* No chief yet: the way to one, in its place. */
+  .ch-invite {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    margin: var(--space-4) var(--space-8) var(--space-8);
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-xl);
+    box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    color: var(--text-2);
+    text-align: start;
+    cursor: default;
+    -webkit-app-region: no-drag;
+    &:is(:hover, [data-popup-open]) {
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+    & .ch-tile-name {
+      font-weight: var(--weight-medium);
+    }
+  }
+  .ch-invite-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-full);
+    background: var(--fill-2);
+    & > .ch-mark {
+      color: var(--text-2);
+    }
+  }
+
+  /* ── A list of places to go: what waits, what a briefing names, what a check-in found ── */
+  .ch-jumps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ch-jump {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    width: 100%;
+    min-width: 0;
+    padding: var(--space-6) var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    text-align: start;
+    cursor: default;
+    &:hover {
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  .ch-jump-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ch-jump-line {
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ch-jump[data-done] .ch-jump-line {
+    color: var(--text-2);
+  }
+  .ch-jump-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    white-space: nowrap;
+  }
+  .ch-jump-tag {
+    flex: none;
+    padding-inline: var(--space-4);
+    border-radius: var(--r-xs);
+    background: var(--fill-2);
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-variant-numeric: tabular-nums;
+  }
+  .ch-jump-go {
+    flex: none;
+    color: var(--text-3);
+  }
+  .ch-attention-pop {
+    width: 340px;
+    max-width: calc(100vw - var(--space-32));
+  }
+  .ch-attention-pop .ch-jumps {
+    max-height: 360px;
+    overflow-y: auto;
+  }
+  .ch-attention-none {
+    margin: 0;
+    padding: var(--space-8);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
+  /* ── Choosing who leads ───────────────────────────────────────────────── */
+  .ch-pick {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-height: 320px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .ch-pick-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    width: 100%;
+    min-width: 0;
+    padding: var(--space-8);
+    border-radius: var(--r-lg);
+    text-align: start;
+    cursor: default;
+    &:hover {
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  .ch-pick-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ch-pick-name {
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ch-pick-role {
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ch-pick-none {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    color: var(--text-2);
+  }
+
+  /* ── First run: the chief greets ──────────────────────────────────────── */
+  .ch-meet {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-8);
+    & > .ui-btn {
+      margin-top: var(--space-12);
+    }
+    & > :first-child {
+      margin-bottom: var(--space-8);
+    }
+  }
+  .ch-meet-or {
+    margin: var(--space-32) 0 calc(-1 * var(--space-12));
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ch-brief-pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    & > .ui-input {
+      width: auto;
+    }
+  }
+
+  /* ── In the conversation: a task handed over ──────────────────────────── */
+  .ch-deleg-chip {
+    max-width: min(100%, 520px);
+    & > .ag-face {
+      margin-inline-start: calc(-1 * var(--space-2));
+    }
+  }
+  .ch-deleg-who {
+    flex: none;
+    color: var(--text);
+  }
+  .ch-deleg-task {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: var(--weight-regular);
+    text-overflow: ellipsis;
+    &::before {
+      content: "· ";
+      color: var(--text-3);
+    }
+  }
+  .ch-deleg-end {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: var(--h-control-xs);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-full);
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    cursor: default;
+    &:hover {
+      background: var(--fill-1);
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ch-deleg-problem {
+    max-width: var(--ab-max);
+    overflow: hidden;
+    color: var(--warn);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A mark across the conversation that is no button: where a briefing starts. */
+  .ch-event {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-xs);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    user-select: none;
+  }
+  .ch-event-name {
+    color: var(--text-2);
+    font-weight: var(--weight-medium);
+  }
+  /* The row a jump landed on, for a moment: a still mark, set and taken away. */
+  .ag-thread .th-item[data-marked] > .ab-row {
+    border-radius: var(--r-lg);
+    background: var(--fill-1);
+    box-shadow: 0 0 0 var(--space-4) var(--fill-1);
+  }
+
+  /* ── In the conversation: something offered, something found ──────────── */
+  .ch-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    width: min(100%, 460px);
+    min-width: 0;
+    padding: var(--space-12);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    &[data-state="dismissed"],
+    &[data-state="expired"] {
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+    }
+  }
+  .ch-card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    padding-inline: var(--space-4);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ch-card-kind {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-2);
+    font-weight: var(--weight-medium);
+  }
+  .ch-card-state {
+    flex: none;
+    color: var(--text-3);
+    &[data-state="accepted"] {
+      color: var(--ok);
+    }
+  }
+  .ch-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    padding-inline: var(--space-4);
+  }
+  .ch-card-name {
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+  .ch-card-line {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+  }
+  .ch-card-text {
+    display: -webkit-box;
+    margin: var(--space-4) 0 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  .ch-card[data-state="dismissed"] :is(.ch-card-name, .ch-card-line, .ch-card-text),
+  .ch-card[data-state="expired"] :is(.ch-card-name, .ch-card-line, .ch-card-text) {
+    color: var(--text-3);
+  }
+  .ch-team-member[data-left] :is(.ch-card-name, .ch-card-line) {
+    color: var(--text-3);
+  }
+  .ch-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    padding-top: var(--space-4);
+  }
+  .ch-team {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ch-team-member {
+    display: flex;
+    min-width: 0;
+    padding: var(--space-4);
+    & > .ui-choice {
+      min-width: 0;
+    }
+  }
+  .ch-team-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ch-made-agent {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-6) var(--space-12);
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+    cursor: default;
+    &:hover {
+      background: var(--fill-2);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ch-card > .ch-jumps {
+    margin-inline: calc(-1 * var(--space-4));
+  }
+
+  /* ── Rooms ────────────────────────────────────────────────────────────── */
+  /* The members' characters, overlapping: each stands a little over the one before. */
+  .rm-stack {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    line-height: 0;
+    & > .ag-face + .ag-face {
+      margin-inline-start: calc(-1 * var(--space-6));
+    }
+    &[data-size="56"] > .ag-face + .ag-face {
+      margin-inline-start: calc(-1 * var(--space-12));
+    }
+    &[data-size="16"] > .ag-face + .ag-face {
+      margin-inline-start: calc(-1 * var(--space-4));
+    }
+  }
+  .rm-row > .ag-row-hit > .rm-stack {
+    justify-content: center;
+    width: 32px;
+  }
+  .rm-rule {
+    margin-inline-start: var(--space-6);
+    color: var(--text-2);
+    font-weight: var(--weight-regular);
+  }
+  .rm-members {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-height: 264px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    & > li {
+      display: flex;
+      min-width: 0;
+      padding: var(--space-4);
+    }
+  }
+  /* The box, then the member on one line: its character, its name, what it does. */
+  .rm-member {
+    flex: 1;
+    min-width: 0;
+    & > .ui-check {
+      flex: none;
+    }
+    /* What the box labels: the last thing in the row. */
+    & > span:last-child {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: var(--space-8);
+      min-width: 0;
+    }
+  }
+  .rm-member-name {
+    flex: none;
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .rm-member-role {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rm-scroll {
+    container: thread / inline-size;
+  }
+  .rm-thread {
+    display: flex;
+    flex-direction: column;
+  }
+  .rm-said {
+    align-items: end;
+  }
+  .rm-said-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+  }
+  /* Who wrote it: the name in the agent's own color, the one place a room tints. */
+  .rm-author {
+    padding: 0 var(--space-12) var(--space-2);
+    color: color-mix(in srgb, var(--ag-color, var(--text-2)) 70%, var(--text));
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-weight: var(--weight-medium);
+    user-select: none;
+  }
+  .rm-said:not([data-start]) .ab-bubble {
+    border-start-start-radius: var(--r-sm);
+  }
+  .rm-said:not([data-end]) .ab-bubble {
+    border-end-start-radius: var(--r-sm);
+  }
+  .rm-quote {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    max-width: var(--ab-max);
+    min-width: 0;
+    padding: 0 var(--space-12) var(--space-2);
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    white-space: nowrap;
+  }
+  .rm-quote-name {
+    flex: none;
+    color: var(--text-2);
+    font-weight: var(--weight-medium);
+  }
+  .rm-quote-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rm-mention {
+    font-weight: var(--weight-semibold);
+  }
+  .rm-notice {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-4) var(--space-8);
+    & > .ab-marker-text {
+      max-width: none;
+    }
+  }
+  .rm-answering {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    line-height: 0;
+  }
+  /* Whom the next message answers, above the composer until it is sent or let go. */
+  .rm-replying {
+    --glass-drop: var(--drop-pill);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control);
+    padding-inline: var(--space-12) var(--space-4);
+    border-radius: var(--r-full);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .rm-replying-text {
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

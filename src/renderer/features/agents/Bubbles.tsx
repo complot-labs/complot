@@ -3,7 +3,7 @@
  * each row when the thread belongs to an agent. The rows, their order, the
  * scrolling and the work rows are the timeline's; only the dress is ours.
  */
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { FileEntry } from '../../../shared/files';
 import { mediaKindOf } from '../../../shared/media';
 import { host } from '../../lib/host';
@@ -13,14 +13,33 @@ import { CopyButton } from '../../ui/CopyButton';
 import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { Face } from '../motif/face/Face';
-import { FileCard as MediaFileCard, type TimelineRow, type TimelineRowInfo } from '../thread';
+import {
+  FileCard as MediaFileCard,
+  NoticeLine,
+  Prose,
+  type TimelineRow,
+  type TimelineRowInfo,
+} from '../thread';
 import { AgentFace } from './AgentFace';
 import { fail, messageOf } from './actions';
+import { AgentAside, runMarks } from './aside';
+import {
+  BriefingJumps,
+  BriefingMark,
+  CheckInCard,
+  DelegationLine,
+  fitsTheEvent,
+  isTeamNotice,
+  ProposalCard,
+  useDelegationIn,
+} from './chief/Notices';
+import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { clock, dayLabel } from './format';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace } from './model';
 import { useRoom } from './room-context';
+import { wokeIn } from './rooms/woke';
 import { focusDetails, useAgents } from './store';
 import { agentsStrings } from './strings';
 import { isHello } from './text';
@@ -54,11 +73,6 @@ function Stamp({ at }: { readonly at: number }) {
   );
 }
 
-const runMarks = (place: RowPlace) => ({
-  'data-start': place.startsRun ? '' : undefined,
-  'data-end': place.endsRun ? '' : undefined,
-});
-
 function AgentText({
   row,
   place,
@@ -87,25 +101,6 @@ function AgentText({
   );
 }
 
-/** Something of the agent's that is no bubble (a notice, a request): in line with its words, under its character. */
-function AgentAside({
-  place,
-  children,
-}: {
-  readonly place: RowPlace;
-  readonly children: ReactNode;
-}) {
-  const { agent } = useRoom();
-  return (
-    <div className="ab-row ab-agent ab-aside" {...runMarks(place)}>
-      <span className="ab-gutter">
-        {place.startsRun && <AgentFace agent={agent} size={24} still />}
-      </span>
-      <div className="ab-aside-body">{children}</div>
-    </div>
-  );
-}
-
 function AgentWork({ place, content }: { readonly place: RowPlace; readonly content: ReactNode }) {
   const { agent } = useRoom();
   return (
@@ -130,12 +125,19 @@ function PersonMessage({
   const s = useStrings(agentsStrings);
   const { questions } = useAgents();
   const origin = row.item.origin;
+  const c = useStrings(chiefStrings);
   const answer = origin?.kind === 'answer';
+  // What the person wrote to a room reaches a member with the room so far in front of it.
+  const woke = origin === null || origin === undefined ? wokeIn(row.item.text) : null;
   // An answer to an earlier question reaches the agent wrapped in a sentence; the person said only the answer.
-  const said = origin?.kind === 'answer' ? (questions[origin.questionId]?.answer ?? null) : null;
+  const said =
+    origin?.kind === 'answer'
+      ? (questions[origin.questionId]?.answer ?? null)
+      : (woke?.text ?? null);
   return (
     <div className="ab-row ab-person" {...runMarks(place)}>
       {answer && <span className="ab-caption">{s.answerMarker}</span>}
+      {woke !== null && <span className="ab-caption">{c.inRoom(woke.room)}</span>}
       {said === null ? (
         content
       ) : (
@@ -175,10 +177,20 @@ function RoutineMarker({ row }: { readonly row: Row<'user'> }) {
 /** A message another agent sent this one: its character, its name, its words. */
 function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place: RowPlace }) {
   const s = useStrings(agentsStrings);
-  const { peer } = useRoom();
+  const c = useStrings(chiefStrings);
+  const { agent, peer } = useRoom();
   const origin = row.item.origin;
+  // A task the chief handed over, or the answer to one, reaches the agent wrapped in a sentence.
+  const delegation = useDelegationIn(row.item.text);
   if (origin?.kind !== 'agent') return null;
   const sender = peer(origin.agentId);
+  // A member's mention in a room arrives with the room so far in front of it.
+  const woke = delegation === null ? wokeIn(row.item.text) : null;
+  const task = delegation !== null && delegation.toAgentId === agent.id;
+  const answer = delegation !== null && !task && delegation.state === 'replied';
+  const problem = delegation !== null && !task && delegation.state === 'failed';
+  // The event above already says a short task whole: the bubble would only repeat it.
+  if (task && fitsTheEvent(delegation.task)) return null;
   return (
     <div className="ab-row ab-agent ab-peer" {...runMarks(place)}>
       <span className="ab-gutter">
@@ -187,8 +199,35 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
         )}
       </span>
       <div className="ab-peer-body">
-        {place.startsRun && <span className="ab-caption">{s.fromAgent(origin.name)}</span>}
-        <div className="ab-bubble ab-plain">{row.item.text}</div>
+        {place.startsRun && (
+          <span className="ab-caption">
+            {task
+              ? c.taskFrom(origin.name)
+              : answer
+                ? c.answerFrom(origin.name)
+                : problem
+                  ? c.problemFrom(origin.name)
+                  : woke !== null
+                    ? c.mentionIn(origin.name, woke.room)
+                    : s.fromAgent(origin.name)}
+          </span>
+        )}
+        {answer ? (
+          <div className="ab-bubble" title={row.item.text}>
+            <Prose text={delegation.reply ?? ''} />
+          </div>
+        ) : (
+          <div
+            className="ab-bubble ab-plain"
+            title={task || problem || woke !== null ? row.item.text : undefined}
+          >
+            {task
+              ? delegation.task
+              : problem
+                ? (delegation.error ?? row.item.text)
+                : (woke?.text ?? row.item.text)}
+          </div>
+        )}
       </div>
       <span className="ab-meta">
         <Stamp at={row.item.at} />
@@ -419,9 +458,58 @@ function HelloMarker({ row }: { readonly row: Row<'user'> }) {
   );
 }
 
-function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode {
+type NoticeItem = Row<'notice'>['item'];
+
+const asRow = (item: NoticeItem): Row<'notice'> => ({
+  kind: 'notice',
+  key: `notice:${item.id}`,
+  item,
+});
+
+/** A notice with a subject is something the agent or the team did: it has its own drawing. */
+function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): ReactNode {
+  switch (item.notice.subject?.kind) {
+    case 'memory':
+      return <MemoryNotice row={asRow(item)} place={place} />;
+    case 'question':
+      return <QuestionNotice row={asRow(item)} place={place} content={content} />;
+    case 'routine':
+      return <RoutineNotice row={asRow(item)} place={place} content={content} />;
+    case 'delegation':
+      return <DelegationLine item={item} fallback={content} />;
+    case 'briefing':
+      return <BriefingMark item={item} fallback={content} />;
+    case 'proposal':
+      return (
+        <AgentAside place={place}>
+          <ProposalCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'checkIn':
+      return (
+        <AgentAside place={place}>
+          <CheckInCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    default:
+      if (place.author === 'agent') return <AgentAside place={place}>{content}</AgentAside>;
+      return <div className="ab-row ab-inset">{content}</div>;
+  }
+}
+
+/** The message that asks for a briefing is the engine's, with the facts it gathered: the mark above says it. */
+const asksForBriefing = (previous: TimelineRow | null): boolean =>
+  previous?.kind === 'notice' && previous.item.notice.subject?.kind === 'briefing';
+
+function body(
+  row: TimelineRow,
+  place: RowPlace,
+  content: ReactNode,
+  previous: TimelineRow | null,
+): ReactNode {
   switch (row.kind) {
     case 'user':
+      if (asksForBriefing(previous)) return null;
       if (place.author === 'routine') return <RoutineMarker row={row} />;
       if (place.author === 'peer') return <PeerMessage row={row} place={place} />;
       if (isHello(row.item.text)) return <HelloMarker row={row} />;
@@ -430,19 +518,31 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
       return <AgentText row={row} place={place} content={content} />;
     case 'work':
       return <AgentWork place={place} content={content} />;
-    case 'notice': {
-      const kind = row.item.notice.subject?.kind;
-      if (kind === 'memory') return <MemoryNotice row={row} place={place} />;
-      if (kind === 'question') return <QuestionNotice row={row} place={place} content={content} />;
-      if (kind === 'routine') return <RoutineNotice row={row} place={place} content={content} />;
-      if (place.author === 'agent') return <AgentAside place={place}>{content}</AgentAside>;
-      return <div className="ab-row ab-inset">{content}</div>;
-    }
+    case 'notice':
+      return noticeBody(row.item, place, content);
+    case 'notices':
+      // Notices that came together fold into one line, unless one of them has a drawing of its own.
+      if (!row.items.some(isTeamNotice)) return <div className="ab-row ab-inset">{content}</div>;
+      return row.items.map((item, index) => (
+        <Fragment key={item.id}>
+          {noticeBody(
+            item,
+            index === 0 ? place : { ...place, startsRun: false, separator: null },
+            <NoticeLine item={item} />,
+          )}
+        </Fragment>
+      ));
     case 'request':
       return <AgentAside place={place}>{content}</AgentAside>;
     case 'footer':
       if (isSilent(row)) {
-        return row.item.turnId === null ? null : <TurnFiles turnId={row.item.turnId} />;
+        if (row.item.turnId === null) return null;
+        return (
+          <>
+            <BriefingJumps turnId={row.item.turnId} />
+            <TurnFiles turnId={row.item.turnId} />
+          </>
+        );
       }
       return <div className="ab-row ab-inset">{content}</div>;
     case 'working':
@@ -460,7 +560,7 @@ function BubbleRow({ row, info }: { readonly row: TimelineRow; readonly info: Ti
       {place.separator !== null && place.at !== null && (
         <Separator at={place.at} kind={place.separator} />
       )}
-      {body(row, place, info.content)}
+      {body(row, place, info.content, info.previous)}
     </>
   );
 }

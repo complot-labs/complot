@@ -1,5 +1,5 @@
 /** The agent's computer: a window into its own browser, and the way to take the page and hand it back. */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Agent } from '../../../../shared/agents';
 import type { BrowserTab } from '../../../../shared/browser';
 import type { ToolActivity } from '../../../../shared/tools';
@@ -14,11 +14,14 @@ import { IconButton } from '../../../ui/IconButton';
 import { AgentPreview } from '../../browser/AgentPreview';
 import { BrowserView } from '../../browser/BrowserView';
 import { fail, updateAgent } from '../actions';
+import { agentColor } from '../colors';
 import { clock } from '../format';
 import { useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { mainTab, useAgentTabs } from '../tabs';
+import { actionWords } from '../tool-words';
 import { useCoverUnderOverlays } from './overlays';
+import { Wallpaper } from './Wallpaper';
 
 /** The widest the panel is asked to be; the frame keeps what the conversation needs. */
 const WIDE = 4096;
@@ -39,26 +42,10 @@ export function ComputerTools() {
   );
 }
 
-/** The last picture of each page, kept while the app runs, for when the page sleeps. */
-const lastFrames = new Map<string, string>();
-
-/** The live preview; when it leaves the screen it keeps its last picture. */
+/** The live preview of a page that is awake. */
 function LivePreview({ agentId, tabId }: { readonly agentId: string; readonly tabId: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = box.current;
-    return () => {
-      const canvas = element?.querySelector('canvas');
-      if (canvas === null || canvas === undefined || canvas.width === 0) return;
-      try {
-        lastFrames.set(tabId, canvas.toDataURL('image/jpeg', 0.6));
-      } catch {
-        // No picture to keep.
-      }
-    };
-  }, [tabId]);
   return (
-    <div ref={box} className="ag-screen-live">
+    <div className="ag-screen-live">
       <AgentPreview agentId={agentId} tabId={tabId} />
     </div>
   );
@@ -125,7 +112,9 @@ function ActivityList({ agentId }: { readonly agentId: string }) {
           {list.map((entry) => (
             <li key={entry.id} className="ag-act" data-outcome={entry.outcome}>
               <time dateTime={new Date(entry.at).toISOString()}>{clock(entry.at, language)}</time>
-              <span className="ag-act-tool">{entry.tool}</span>
+              <span className="ag-act-tool" title={entry.tool}>
+                {actionWords(entry.tool, s)}
+              </span>
               <span className="ag-act-target">{entry.target ?? ''}</span>
               <span className="ag-act-outcome" title={entry.error ?? undefined}>
                 {s[OUTCOME_WORDS[entry.outcome]]}
@@ -208,7 +197,15 @@ export function ComputerTab({ agent }: { readonly agent: Agent }) {
   if (tab === null) {
     return (
       <div className="ag-computer">
-        <EmptyState icon="monitor" line={phase === 'loading' ? undefined : s.nothingOpen} />
+        <div className="ag-screen" data-rest="">
+          <Wallpaper seed={agent.id} color={agentColor(agent.color)} />
+          {phase !== 'loading' && (
+            <div className="ag-rest ui-glass" role="status">
+              <Icon name="monitor" size={14} />
+              <span>{s.nothingOpen}</span>
+            </div>
+          )}
+        </div>
         <ActivityList agentId={agent.id} />
       </div>
     );
@@ -220,7 +217,6 @@ export function ComputerTab({ agent }: { readonly agent: Agent }) {
   };
   const working = (status?.running ?? 0) > 0 && status?.threadId != null;
   const asleep = tab.asleep && woken !== tab.id && !tab.held;
-  const frame = lastFrames.get(tab.id);
 
   return (
     <div className="ag-computer" data-held={tab.held ? '' : undefined}>
@@ -287,16 +283,11 @@ export function ComputerTab({ agent }: { readonly agent: Agent }) {
           <BrowserView tabId={tab.id} className="ag-screen-real" />
         ) : asleep ? (
           <>
-            {frame !== undefined && <img className="ag-screen-last" src={frame} alt="" />}
-            <div className="ag-screen-veil">
-              <Icon name="moon" size={20} />
+            <Wallpaper seed={agent.id} color={agentColor(agent.color)} />
+            <div className="ag-rest ui-glass" role="status">
+              <Icon name="moon" size={14} />
               <span>{s.asleep}</span>
-              <Button
-                size={28}
-                variant="outline"
-                data-action="wake"
-                onClick={() => setWoken(tab.id)}
-              >
+              <Button size={24} data-action="wake" onClick={() => setWoken(tab.id)}>
                 {s.wake}
               </Button>
             </div>
