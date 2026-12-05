@@ -242,29 +242,61 @@ export interface Question {
   }[];
   readonly multiple: boolean;
   readonly allowText: boolean;
+  /**
+   * The answer is a secret (a password, a token): masked while typed, never
+   * logged, never stored. The thread keeps only that it was answered.
+   */
+  readonly secret?: boolean;
 }
 
+/**
+ * One of the tool's own decisions, in its order. A tool's list may have no
+ * `deny` at all (accept / accept with an amendment / cancel): never assume one.
+ */
 export interface RequestChoice {
   readonly id: string;
   readonly label: string;
   readonly role: 'allow' | 'allowAlways' | 'deny' | 'other';
+  /**
+   * Picked when the person dismisses the request (Esc). At most one choice
+   * has it; without one, Esc picks the `deny` choice, and does nothing when
+   * there is neither.
+   */
+  readonly dismisses?: boolean;
 }
 
 export interface RequestAnswer {
   readonly choiceId: string | null;
-  /** Free text: a reason for a denial, or the answer to an open question. */
+  /**
+   * Free text: the answer of a request with one open question, or a reason for
+   * a denial. Older form, still read; `texts` and `note` say which is which.
+   */
   readonly text: string | null;
   /** Picked option ids per question id. */
   readonly picks: Readonly<Record<string, readonly string[]>>;
+  /** Typed answers per question id, for questions with `allowText`. */
+  readonly texts?: Readonly<Record<string, string>>;
+  /** With a `deny` choice: the person's reason, passed back to the tool. */
+  readonly note?: string | null;
+}
+
+/** Something the interface can offer next to a notice: the tool's own label and command. */
+export interface NoticeAction {
+  readonly label: string;
+  /** Shown to the person and run only by them (in a terminal), never by the app on its own. */
+  readonly command: string;
 }
 
 export interface Notice {
   readonly level: 'info' | 'warn' | 'error';
   /** Machine code: `limitReached`, `compacted`, `modelChanged`, `interrupted`, `processExited`… */
   readonly code: string;
+  /** In the tool's own words when the tool wrote it; kept whole. */
   readonly text: string;
   /** For `limitReached`: when the limit resets. */
   readonly resetsAt: number | null;
+  /** A fix the tool names (a one-time setup, say). */
+  readonly action?: NoticeAction | null;
 }
 
 export interface TurnSummary {

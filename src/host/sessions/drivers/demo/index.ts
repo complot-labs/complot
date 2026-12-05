@@ -275,16 +275,25 @@ class DemoSession implements DriverSession {
           title: `Run ${step.command}?`,
           detail: call.detail,
           questions: [],
-          choices: [
-            { id: 'allow', label: 'Allow', role: 'allow' },
-            { id: 'always', label: 'Always allow', role: 'allowAlways' },
-            { id: 'deny', label: 'Deny', role: 'deny' },
-          ],
+          choices:
+            step.decisions === true
+              ? [
+                  { id: 'accept', label: 'Accept', role: 'allow' },
+                  { id: 'acceptForSession', label: 'Accept for this session', role: 'allowAlways' },
+                  { id: 'cancel', label: 'Cancel', role: 'other', dismisses: true },
+                ]
+              : [
+                  { id: 'allow', label: 'Allow', role: 'allow' },
+                  { id: 'always', label: 'Always allow', role: 'allowAlways' },
+                  { id: 'deny', label: 'Deny', role: 'deny' },
+                ],
           state: 'pending',
           answeredWith: null,
         };
         const answer = await this.#ask(request, signal);
-        const allowed = answer.choiceId === 'allow' || answer.choiceId === 'always';
+        const allowed = ['allow', 'always', 'accept', 'acceptForSession'].includes(
+          answer.choiceId ?? '',
+        );
         this.#emit({
           type: 'tool',
           id: step.id,
@@ -334,10 +343,52 @@ class DemoSession implements DriverSession {
           },
           signal,
         );
-        const picked = answer.picks.color?.[0] ?? answer.text ?? 'nothing';
+        const picked = answer.texts?.color ?? answer.picks.color?.[0] ?? answer.text ?? 'nothing';
         await this.#step({ type: 'text', text: `You picked ${picked}.` }, `${block}-after`, signal);
         return;
       }
+      case 'secret': {
+        const answer = await this.#ask(
+          {
+            id: 'secret',
+            type: 'question',
+            title: 'Access token',
+            detail: null,
+            questions: [
+              {
+                id: 'token',
+                prompt: 'Paste the access token for the demo service.',
+                options: [],
+                multiple: false,
+                allowText: true,
+                secret: true,
+              },
+            ],
+            choices: [],
+            state: 'pending',
+            answeredWith: null,
+          },
+          signal,
+        );
+        const received = (answer.texts?.token ?? answer.text ?? '') !== '';
+        await this.#step(
+          { type: 'text', text: received ? 'The token was received.' : 'No token was given.' },
+          `${block}-after`,
+          signal,
+        );
+        return;
+      }
+      case 'setup':
+        await this.#wait(signal);
+        this.#emit({
+          type: 'notice',
+          level: 'warn',
+          code: 'sandboxSetup',
+          text: 'Commands cannot run until the demo sandbox is set up once on this machine.',
+          resetsAt: null,
+          action: { label: 'Set up the sandbox', command: 'demo sandbox setup' },
+        });
+        return;
       case 'limit': {
         await this.#wait(signal);
         const limits = this.#driver.snapshot('warning');
@@ -415,7 +466,7 @@ export class DemoDriver implements ProviderDriver {
 
   async open(options: SessionOptions): Promise<DriverSession> {
     let sessionId = options.resume ?? crypto.randomUUID();
-    if (options.forkSession === true && options.resume !== null) {
+    if (options.fork === true && options.resume !== null) {
       sessionId = crypto.randomUUID();
       this.conversations.set(sessionId, this.conversations.get(options.resume) ?? 0);
     }

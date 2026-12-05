@@ -113,7 +113,7 @@ export class ManualDriver implements ProviderDriver {
     if (this.failOpen !== null) throw this.failOpen;
     const session = new ManualSession(this, options);
     this.sessions.push(session);
-    const id = options.forkSession
+    const id = options.fork
       ? `fork-of-${options.resume}`
       : (options.resume ?? `conv-${this.sessions.length}`);
     options.onEvent({ type: 'session', providerSessionId: id });

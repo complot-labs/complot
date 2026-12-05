@@ -142,7 +142,7 @@ export class ClaudeDriver implements ProviderDriver {
   }
 
   #strings(): ClaudeStrings {
-    return claudeStrings[this.#context.language?.() ?? 'en'];
+    return claudeStrings[this.#context.language ?? 'en'];
   }
 
   #loadSdk(): Promise<ClaudeSdk> {

@@ -119,7 +119,7 @@ function context(): DriverContext {
   return {
     cacheDir,
     executableOverride: null,
-    language: () => 'en',
+    language: 'en',
     log: {
       debug: () => undefined,
       info: () => undefined,
@@ -378,7 +378,7 @@ describe('claude driver', () => {
           rec.requests.push(request);
           return request.type === 'question'
             ? { choiceId: null, text: null, picks: { q0: ['o1'] } }
-            : { choiceId: 'deny', text: 'Not that folder.', picks: {} };
+            : { choiceId: 'deny', text: null, picks: {}, note: 'Not that folder.' };
         },
       }),
     );

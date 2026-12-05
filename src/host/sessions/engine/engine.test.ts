@@ -582,7 +582,7 @@ describe('session engine: threads, controls and lifecycle', () => {
     expect(items(harness, fork.id).map((i) => i.kind)).toEqual(['user', 'text', 'turnEnd']);
     await engine.send({ threadId: fork.id, text: 'branch', attachments: [], whenBusy: 'auto' });
     await settle();
-    expect(driver.last.options).toMatchObject({ resume: 'conv-1', forkSession: true });
+    expect(driver.last.options).toMatchObject({ resume: 'conv-1', fork: true });
 
     await engine.updateThread({
       id: thread.id,
@@ -735,5 +735,102 @@ describe('session engine: changes the tool makes itself', () => {
     expect(engine.thread({ id: thread.id })?.controls).toEqual({ model: 'small', access: 'edits' });
     const next = await engine.createThread(threadParams());
     expect(next.controls.access).toBe('careful');
+  });
+});
+
+describe('session engine: answers and notices from tools', () => {
+  it('keeps typed answers, but nothing typed into a secret question', async () => {
+    const { harness, driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const question = (id: string, secret: boolean) => ({
+      id,
+      prompt: id,
+      options: [],
+      multiple: false,
+      allowText: true,
+      secret,
+    });
+    const asked = driver.last.ask({
+      type: 'question',
+      choices: [],
+      questions: [question('name', false), question('token', true)],
+    });
+    const requestId = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    engine.answer({
+      threadId: thread.id,
+      requestId,
+      answer: {
+        choiceId: null,
+        text: null,
+        picks: {},
+        texts: { name: 'Ada', token: 's3cret-value' },
+      },
+    });
+    await expect(asked).resolves.toMatchObject({ texts: { token: 's3cret-value' } });
+    expect(items(harness, thread.id).find((i) => i.kind === 'request')).toMatchObject({
+      request: { state: 'answered', answeredWith: 'Ada' },
+    });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    const rows = harness.db.prepare('SELECT data FROM sessions_items').all() as { data: string }[];
+    expect(rows.some((row) => row.data.includes('s3cret-value'))).toBe(false);
+  });
+
+  it('passes a reason back only with a decline, and checks typed answers', async () => {
+    const { driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const declined = driver.last.ask();
+    let requestId = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    expect(() =>
+      engine.answer({
+        threadId: thread.id,
+        requestId,
+        answer: { choiceId: 'deny', text: null, picks: {}, texts: { q: 'x' } },
+      }),
+    ).toThrow(/Unknown question/);
+    engine.answer({
+      threadId: thread.id,
+      requestId,
+      answer: { choiceId: 'deny', text: null, picks: {}, note: 'Not in this folder.' },
+    });
+    await expect(declined).resolves.toMatchObject({ note: 'Not in this folder.' });
+
+    // A tool whose decisions have no decline at all.
+    const accepted = driver.last.ask({
+      choices: [
+        { id: 'accept', label: 'Accept', role: 'allow' },
+        { id: 'cancel', label: 'Cancel', role: 'other', dismisses: true },
+      ],
+    });
+    requestId = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    engine.answer({
+      threadId: thread.id,
+      requestId,
+      answer: { choiceId: 'cancel', text: null, picks: {}, note: 'ignored' },
+    });
+    await expect(accepted).resolves.toMatchObject({ choiceId: 'cancel', note: null });
+  });
+
+  it('keeps a tool notice whole, with the fix it names', async () => {
+    const { harness, driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const text = `${'The sandbox needs a one-time setup. '.repeat(40)}Run the command below.`;
+    driver.last.emit({
+      type: 'notice',
+      level: 'error',
+      code: 'sandboxSetup',
+      text,
+      resetsAt: null,
+      action: { label: 'Set up', command: 'tool sandbox setup' },
+    });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    expect(items(harness, thread.id).find((i) => i.kind === 'notice')).toMatchObject({
+      notice: { level: 'error', text, action: { label: 'Set up', command: 'tool sandbox setup' } },
+    });
   });
 });

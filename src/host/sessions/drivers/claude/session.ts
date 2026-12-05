@@ -201,7 +201,7 @@ export class ClaudeSession implements DriverSession {
       ...(controls.model === undefined ? {} : { model: controls.model }),
       ...(controls.effort === undefined ? {} : { effort: controls.effort as Options['effort'] }),
       ...(options.resume === null ? {} : { resume: options.resume }),
-      ...(options.resume !== null && options.forkSession === true ? { forkSession: true } : {}),
+      ...(options.resume !== null && options.fork === true ? { forkSession: true } : {}),
       ...(options.toolServers.length === 0 ? {} : { mcpServers: toolServers }),
       ...(options.additionalDirectories.length === 0
         ? {}
@@ -351,7 +351,7 @@ export class ClaudeSession implements DriverSession {
       return { behavior: 'allow', updatedInput: input, updatedPermissions: offer.updates };
     }
     this.#mapper.markDenied(extra.toolUseID);
-    const reason = answer.text?.trim();
+    const reason = (answer.note ?? answer.text)?.trim();
     return {
       behavior: 'deny',
       message: reason !== undefined && reason !== '' ? reason : strings.denied,
@@ -402,7 +402,9 @@ export class ClaudeSession implements DriverSession {
       const picked = (answer.picks[question.id] ?? [])
         .map((id) => question.options.find((entry) => entry.id === id)?.label)
         .filter((label): label is string => label !== undefined);
-      const text = answer.text?.trim() ?? '';
+      const text =
+        (answer.texts?.[question.id] ?? (questions.length === 1 ? answer.text : null))?.trim() ??
+        '';
       answers[question.prompt] =
         picked.length > 0 ? picked.join(', ') : text !== '' ? text : '[No preference]';
     }

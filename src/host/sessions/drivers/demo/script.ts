@@ -7,6 +7,9 @@ import type { PlanStep, ToolCall } from '../../../../shared/sessions';
  *   tools     every tool category, a sub-agent with a child call, a plan
  *   approve   an approval request for a harmless command
  *   question  a question with options
+ *   decide    an approval whose list has no decline (accept, for the session, cancel)
+ *   secret    a question whose answer is a secret
+ *   setup     a warning that commands cannot run yet, with the fix the tool names
  *   limit     a plan usage notice and a limits report
  *   fail      a turn that fails
  *   slow      a long answer, streamed slowly (for interrupt and steer)
@@ -25,8 +28,16 @@ export type Step =
       readonly output?: string;
     }
   | { readonly type: 'plan'; readonly steps: readonly PlanStep[] }
-  | { readonly type: 'approval'; readonly id: string; readonly command: string }
+  | {
+      readonly type: 'approval';
+      readonly id: string;
+      readonly command: string;
+      /** The tool's decisions have no decline: accept, accept for the session, cancel. */
+      readonly decisions?: boolean;
+    }
   | { readonly type: 'question' }
+  | { readonly type: 'secret' }
+  | { readonly type: 'setup' }
   | { readonly type: 'limit' }
   | { readonly type: 'fail'; readonly error: string }
   | { readonly type: 'pause'; readonly ms: number };
@@ -229,6 +240,13 @@ export function scriptFor(prompt: string): Step[] {
     return [{ type: 'approval', id: 'approval-1', command: 'git status' }];
   }
   if (has('question')) return [{ type: 'question' }];
+  if (has('decide')) {
+    return [{ type: 'approval', id: 'approval-1', command: 'npm install', decisions: true }];
+  }
+  if (has('secret')) return [{ type: 'secret' }];
+  if (has('setup')) {
+    return [{ type: 'setup' }, { type: 'text', text: 'I could not run the command.' }];
+  }
   if (has('limit')) return [{ type: 'limit' }, { type: 'text', text: 'Noted.' }];
   return [
     { type: 'reasoning', text: 'The person wants a short answer.' },

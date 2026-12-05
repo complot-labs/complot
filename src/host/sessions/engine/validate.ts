@@ -156,10 +156,20 @@ export function answer(value: unknown): RequestAnswer {
       );
     }
   }
+  const texts: Record<string, string> = {};
+  if (input.texts !== undefined && input.texts !== null) {
+    const raw = record(input.texts, 'answer.texts');
+    if (Object.keys(raw).length > 50) fail('answer.texts holds too many answers');
+    for (const [question, text] of Object.entries(raw)) {
+      texts[id(question, 'answer.texts key')] = str(text, `answer.texts.${question}`, 20_000);
+    }
+  }
   return {
     choiceId: optStr(input.choiceId, 'answer.choiceId'),
     text: optStr(input.text, 'answer.text', 20_000),
     picks,
+    ...(input.texts === undefined ? {} : { texts }),
+    ...(input.note === undefined ? {} : { note: optStr(input.note, 'answer.note', 20_000) }),
   };
 }
 

@@ -158,6 +158,7 @@ export class SessionEngine {
             code: 'interrupted',
             text: strings.hostRestarted,
             resetsAt: null,
+            action: null,
           },
         });
         const summary = summarize(items, 'interrupted', turn.startedAt, this.#now(), turn.model);
@@ -480,9 +481,24 @@ export class SessionEngine {
       throw new RpcError('sessions.not_found', this.#o.strings().requestMissing);
     }
     const request = item.request;
-    const answer = params.answer;
-    if (answer.choiceId !== null && !request.choices.some((c) => c.id === answer.choiceId)) {
+    const choice =
+      params.answer.choiceId === null
+        ? null
+        : request.choices.find((c) => c.id === params.answer.choiceId);
+    if (choice === undefined) {
       throw new RpcError('invalid_params', this.#o.strings().invalidChoice);
+    }
+    // A reason travels only with a decline.
+    const answer: RequestAnswer =
+      choice?.role === 'deny' || params.answer.note === undefined
+        ? params.answer
+        : { ...params.answer, note: null };
+    for (const questionId of Object.keys(answer.texts ?? {})) {
+      const question = request.questions.find((q) => q.id === questionId);
+      if (question === undefined) throw new RpcError('invalid_params', 'Unknown question');
+      if (!question.allowText) {
+        throw new RpcError('invalid_params', 'This question takes no typed answer');
+      }
     }
     for (const [questionId, picks] of Object.entries(answer.picks)) {
       const question = request.questions.find((q) => q.id === questionId);
@@ -707,7 +723,7 @@ export class SessionEngine {
         env: extras.env,
         controls: record.controls,
         resume,
-        forkSession: record.forkOf !== null,
+        fork: record.forkOf !== null,
         instructions: extras.instructions,
         toolServers: extras.toolServers,
         additionalDirectories: extras.additionalDirectories,
@@ -942,6 +958,7 @@ export class SessionEngine {
             code: event.code,
             text: event.text,
             resetsAt: event.resetsAt,
+            action: event.action ?? null,
           },
         });
         if (turn === null) runtime.log.settle();
@@ -1073,7 +1090,7 @@ export class SessionEngine {
     runtime.log.add({
       kind: 'notice',
       turnId: turn.id,
-      notice: { level, code, text, resetsAt: null },
+      notice: { level, code, text, resetsAt: null, action: null },
     });
   }
 
@@ -1464,14 +1481,23 @@ export function summarize(
   };
 }
 
+/**
+ * What the thread keeps of an answer. Nothing typed into a secret question
+ * is kept: the request only shows as answered.
+ */
 function describeAnswer(request: PersonRequest, answer: RequestAnswer): string | null {
   if (answer.choiceId !== null) return answer.choiceId;
-  const picked = request.questions.flatMap((question) =>
-    (answer.picks[question.id] ?? []).map(
-      (pick) => question.options.find((option) => option.id === pick)?.label ?? pick,
-    ),
-  );
-  if (answer.text !== null && answer.text.trim() !== '') picked.push(answer.text.trim());
+  const picked: string[] = [];
+  for (const question of request.questions) {
+    if (question.secret === true) continue;
+    for (const pick of answer.picks[question.id] ?? []) {
+      picked.push(question.options.find((option) => option.id === pick)?.label ?? pick);
+    }
+    const typed = answer.texts?.[question.id]?.trim();
+    if (typed !== undefined && typed !== '') picked.push(typed);
+  }
+  const secret = request.questions.some((question) => question.secret === true);
+  if (!secret && answer.text !== null && answer.text.trim() !== '') picked.push(answer.text.trim());
   return picked.length === 0 ? null : clip(picked.join(', '), 500);
 }
 

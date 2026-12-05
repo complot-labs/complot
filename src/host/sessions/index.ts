@@ -44,7 +44,9 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
       get executableOverride() {
         return ctx.settings.get('sessions.executablePaths')[id] ?? null;
       },
-      language,
+      get language() {
+        return language();
+      },
     }),
     log: ctx.log,
     strings,

@@ -102,7 +102,7 @@ export function driverContract(target: ContractTarget): void {
     function make(scenario: Scenario): ProviderDriver {
       const cacheDir = mkdtempSync(join(tmpdir(), 'complot-contract-'));
       const driver = target.create(
-        { cacheDir, log: silentLog, executableOverride: null, language: () => 'en' },
+        { cacheDir, log: silentLog, executableOverride: null, language: 'en' },
         scenario,
       );
       cleanup.push(async () => {
