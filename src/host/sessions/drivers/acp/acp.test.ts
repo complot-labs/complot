@@ -328,8 +328,13 @@ describe('acp session against a scripted agent', () => {
     await rec.next('turnEnded');
     const reply = played.processes[0]?.written.find((message) => message.id === 'perm-1');
     expect(reply?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } });
-    const tools = rec.events.flatMap((event) => (event.type === 'tool' ? [event.tool] : []));
-    expect(tools.at(-1)?.status).toBe('denied');
+    const tools = rec.events.flatMap((event) => (event.type === 'tool' ? [event.id] : []));
+    // The request names its call, so the engine can tell the person refused it.
+    expect(rec.requests[0]).toMatchObject({ toolId: tools.at(-1) });
+    const calls = rec.events.flatMap((event) => (event.type === 'tool' ? [event.tool] : []));
+    expect(calls.at(-1)?.status).toBe('denied');
+    // The driver does not say who refused: the engine knows the answer.
+    expect(calls.at(-1)?.deniedBy).toBeUndefined();
   });
 
   it('answers cancelled when the request goes unanswered', async () => {

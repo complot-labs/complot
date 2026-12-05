@@ -20,7 +20,13 @@ import type {
   TurnSummary,
 } from '../../../shared/sessions';
 import type { SettingKey, SettingValue } from '../../../shared/settings';
-import type { DriverEvent, DriverSession, ToolServerRef, TurnInput } from '../driver';
+import type {
+  DriverEvent,
+  DriverRequest,
+  DriverSession,
+  ToolServerRef,
+  TurnInput,
+} from '../driver';
 import type { SessionStrings } from '../strings';
 import { ItemLog, realTimers, type Timers } from './items';
 import type { LimitsBook } from './limits';
@@ -60,6 +66,8 @@ export interface EngineOptions {
 
 interface PendingRequest {
   readonly itemId: string;
+  /** The driver's id of the call the request is about, if it said. */
+  readonly toolId: string | null;
   readonly resolve: (answer: RequestAnswer) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -74,6 +82,8 @@ interface ActiveTurn {
   readonly tools: Map<string, string>;
   planItemId: string | null;
   readonly requests: Map<string, PendingRequest>;
+  /** Driver ids of the calls whose request the person declined or dismissed. */
+  readonly declined: Set<string>;
   interrupting: boolean;
   stopTimer: unknown;
   ended: boolean;
@@ -553,6 +563,10 @@ export class SessionEngine {
       }
     }
     runtime.turn.requests.delete(params.requestId);
+    // A decline or a dismissal: the call it was about is the person's refusal.
+    if (pending.toolId !== null && (choice?.role === 'deny' || choice?.dismisses === true)) {
+      runtime.turn.declined.add(pending.toolId);
+    }
     runtime.log.replace({
       ...item,
       request: { ...request, state: 'answered', answeredWith: describeAnswer(request, answer) },
@@ -684,6 +698,7 @@ export class SessionEngine {
       tools: new Map(),
       planItemId: null,
       requests: new Map(),
+      declined: new Set(),
       interrupting: false,
       stopTimer: null,
       ended: false,
@@ -958,7 +973,15 @@ export class SessionEngine {
           event.tool.parentItemId === null
             ? null
             : (turn.tools.get(event.tool.parentItemId) ?? null);
-        const tool: ToolCall = { ...event.tool, parentItemId: parent };
+        const refusedByPerson =
+          event.tool.status === 'denied' &&
+          event.tool.deniedBy === undefined &&
+          turn.declined.has(event.id);
+        const tool: ToolCall = {
+          ...event.tool,
+          parentItemId: parent,
+          ...(refusedByPerson ? { deniedBy: 'person' as const } : {}),
+        };
         const itemId = turn.tools.get(event.id);
         if (itemId === undefined) {
           const item = runtime.log.add({ kind: 'tool', turnId: turn.id, tool });
@@ -1068,15 +1091,16 @@ export class SessionEngine {
 
   #onRequest(
     runtime: Runtime,
-    request: PersonRequest,
+    request: DriverRequest,
     signal: AbortSignal,
   ): Promise<RequestAnswer> {
     const turn = runtime.turn;
     if (turn === null || turn.ended || turn.interrupting || signal.aborted) {
       return Promise.reject(abortError());
     }
+    const { toolId, ...shown } = request;
     const stored: PersonRequest = {
-      ...request,
+      ...shown,
       id: crypto.randomUUID(),
       state: 'pending',
       answeredWith: null,
@@ -1084,7 +1108,7 @@ export class SessionEngine {
     const item = runtime.log.add({ kind: 'request', turnId: turn.id, request: stored });
     runtime.log.emit();
     return new Promise<RequestAnswer>((resolve, reject) => {
-      turn.requests.set(stored.id, { itemId: item.id, resolve, reject });
+      turn.requests.set(stored.id, { itemId: item.id, toolId: toolId ?? null, resolve, reject });
       this.#syncWaiting(runtime);
       signal.addEventListener(
         'abort',

@@ -2,18 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logger } from '../../../node/log';
-import type {
-  Capability,
-  PersonRequest,
-  RequestAnswer,
-  SessionControl,
-} from '../../../shared/sessions';
+import type { Capability, RequestAnswer, SessionControl } from '../../../shared/sessions';
 import { BusyTracker } from '../../kernel/busy';
 import { type Database, openDatabase } from '../../kernel/database';
 import { runMigrations } from '../../kernel/migrations';
 import type {
   DriverContext,
   DriverEvent,
+  DriverRequest,
   DriverSession,
   ProviderDriver,
   ProviderProbe,
@@ -172,7 +168,7 @@ export class ManualSession implements DriverSession {
     this.options.onEvent(event);
   }
 
-  ask(request: Partial<PersonRequest> = {}, signal = new AbortController().signal) {
+  ask(request: Partial<DriverRequest> = {}, signal = new AbortController().signal) {
     return this.options.onRequest(
       {
         id: 'tool-request',

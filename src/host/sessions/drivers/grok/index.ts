@@ -247,9 +247,12 @@ export class GrokDriver implements ProviderDriver {
     // Calls Grok raised a permission card for; a card it closes without having
     // asked the app was decided by its own settings.
     const carded = new Set<string>();
+    // Calls of those it decided without asking the app: a refusal among them is Grok's own.
+    const alone = new Set<string>();
     let told = false;
     return {
       ...grokToolHooks,
+      decidedAlone: (toolCallId) => alone.has(toolCallId),
       configIds: CONFIG_IDS,
       localControls: [CONTROL.permissionMode],
       sessionMeta: (controls, instructions) => {
@@ -273,7 +276,9 @@ export class GrokDriver implements ProviderDriver {
           if (update.sessionUpdate === 'pending_interaction' && update.kind === 'permission') {
             carded.add(id);
           } else if (update.sessionUpdate === 'interaction_resolved' && carded.delete(id)) {
-            if (asks && !told && !session.asked(id)) {
+            if (session.asked(id)) return;
+            alone.add(id);
+            if (asks && !told) {
               told = true;
               session.emit({
                 type: 'notice',

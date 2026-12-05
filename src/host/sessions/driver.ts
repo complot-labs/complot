@@ -100,7 +100,17 @@ export interface SessionOptions {
    * choices; a list without a `deny` choice is fine. Never log the answer: a
    * question marked `secret` carries a password or a token.
    */
-  onRequest(request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer>;
+  onRequest(request: DriverRequest, signal: AbortSignal): Promise<RequestAnswer>;
+}
+
+/** A request as a driver raises it: what the person sees, and the call it is about. */
+export interface DriverRequest extends PersonRequest {
+  /**
+   * The driver's own `id` of the tool call this request is about, as in its
+   * `tool` events. When the person declines or dismisses the request, the
+   * engine marks that call `deniedBy: 'person'`. Never shown or stored.
+   */
+  readonly toolId?: string;
 }
 
 export interface TurnInput {

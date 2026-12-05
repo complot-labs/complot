@@ -193,7 +193,9 @@ describe('grok driver, replayed', () => {
     const last = tools.at(-1);
     expect(last?.status).toBe('failed');
     expect(last?.detail).toMatchObject({ type: 'command', command: 'rm note.txt' });
-    // Grok's own refusal, in its words.
+    // Grok's own refusal, in its words, and marked as the tool's.
     expect(last?.detail?.type === 'command' && last.detail.output).toContain('Auto mode blocked');
+    expect(last?.deniedBy).toBe('tool');
+    expect(tools.slice(0, -1).every((call) => call.deniedBy === undefined)).toBe(true);
   });
 });

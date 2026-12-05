@@ -101,6 +101,9 @@ describe('codex driver, replayed', () => {
 
     const [first] = seen.requests;
     expect(first?.type).toBe('approval');
+    // The request names the item it is about, as the tool events do.
+    const toolIds = seen.of('tool').map((event) => event.id);
+    expect(toolIds).toContain((first as { toolId?: string } | undefined)?.toolId);
     expect(first?.title).toContain('Set-Content -Path note.txt -Value hi');
     expect(first?.detail).toMatchObject({ type: 'command', exitCode: null });
     // Exactly the tool's list, in its order: under `untrusted` it offers no

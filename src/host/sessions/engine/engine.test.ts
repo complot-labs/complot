@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Item, ItemOp, PersonRequest, ToolCall } from '../../../shared/sessions';
+import type { DriverRequest } from '../driver';
 import { sessionStrings } from '../strings';
 import type { SessionsEvent } from './service';
 import {
@@ -1003,5 +1004,61 @@ describe('session engine: races and restarts', () => {
       queued: [{ text: 'later' }],
     });
     expect(items(second, thread.id).at(-2)).toMatchObject({ notice: { code: 'interrupted' } });
+  });
+});
+
+describe('session engine: who refused a call', () => {
+  it('marks a call whose request the person declined or dismissed as refused by the person', async () => {
+    const { harness, driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const session = driver.last;
+    const answerWith = async (
+      toolId: string,
+      choiceId: string,
+      request: Partial<DriverRequest> = {},
+    ) => {
+      session.emit({ type: 'tool', id: toolId, tool: tool('Run') });
+      const asked = session.ask({ ...request, toolId });
+      const requestId = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+      engine.answer({
+        threadId: thread.id,
+        requestId,
+        answer: { choiceId, text: null, picks: {} },
+      });
+      await asked;
+    };
+    const denied = (overrides: Partial<ToolCall> = {}) =>
+      tool('Run', { status: 'denied', endedAt: 2, ...overrides });
+
+    await answerWith('declined', 'deny');
+    session.emit({ type: 'tool', id: 'declined', tool: denied() });
+    await answerWith('dismissed', 'cancel', {
+      choices: [
+        { id: 'accept', label: 'Accept', role: 'allow' },
+        { id: 'cancel', label: 'Cancel', role: 'other', dismisses: true },
+      ],
+    });
+    session.emit({ type: 'tool', id: 'dismissed', tool: denied() });
+    // Allowed by the person, then refused by the tool's own settings: the driver says so.
+    await answerWith('refused', 'allow');
+    session.emit({ type: 'tool', id: 'refused', tool: denied({ deniedBy: 'tool' }) });
+    // Refused with nobody asked: who refused it cannot be told.
+    session.emit({ type: 'tool', id: 'unknown', tool: tool('Run') });
+    session.emit({ type: 'tool', id: 'unknown', tool: denied() });
+
+    const all = items(harness, thread.id);
+    const calls = all.flatMap((item) => (item.kind === 'tool' ? [item.tool] : []));
+    expect(calls.map((call) => [call.status, call.deniedBy])).toEqual([
+      ['denied', 'person'],
+      ['denied', 'person'],
+      ['denied', 'tool'],
+      ['denied', undefined],
+    ]);
+    // The link to the call is the driver's, never stored with the request.
+    for (const item of all) {
+      if (item.kind === 'request') expect(item.request).not.toHaveProperty('toolId');
+    }
   });
 });

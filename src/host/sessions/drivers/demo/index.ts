@@ -2,13 +2,13 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import type {
   GenerateRequest,
   GenerateResult,
-  PersonRequest,
   ProviderLimits,
   SessionControl,
   ToolCall,
 } from '../../../../shared/sessions';
 import type {
   DriverContext,
+  DriverRequest,
   DriverSession,
   ProviderDriver,
   ProviderProbe,
@@ -289,8 +289,9 @@ class DemoSession implements DriverSession {
           parentItemId: null,
         };
         this.#emit({ type: 'tool', id: step.id, tool: call });
-        const request: PersonRequest = {
+        const request: DriverRequest = {
           id: step.id,
+          toolId: step.id,
           type: 'approval',
           title: `Run ${step.command}?`,
           detail: call.detail,
@@ -433,7 +434,7 @@ class DemoSession implements DriverSession {
     }
   }
 
-  async #ask(request: PersonRequest, signal: AbortSignal) {
+  async #ask(request: DriverRequest, signal: AbortSignal) {
     try {
       return await this.#options.onRequest(request, signal);
     } catch (error) {

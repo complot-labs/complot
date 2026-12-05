@@ -935,9 +935,13 @@ export class CodexSession implements DriverSession {
       settledByTool: false,
     };
     this.pending.set(key, entry);
+    // An approval names the item it is about: a decline marks that call as the person's refusal.
+    const itemId = (params as { itemId?: unknown } | null)?.itemId;
     try {
       const answer: RequestAnswer = await this.options.onRequest(
-        mapped.request satisfies PersonRequest,
+        typeof itemId === 'string'
+          ? { ...(mapped.request satisfies PersonRequest), toolId: itemId }
+          : mapped.request,
         entry.controller.signal,
       );
       if (entry.settledByTool) return NO_REPLY;

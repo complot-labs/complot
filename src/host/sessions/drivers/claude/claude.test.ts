@@ -373,6 +373,8 @@ describe('claude driver', () => {
     const tools = rec.events.filter(
       (e): e is Extract<DriverEvent, { type: 'tool' }> => e.type === 'tool',
     );
+    // The request names its call, so the engine can tell when the person refused it.
+    expect(request).toMatchObject({ toolId: tools.at(-1)?.id });
     expect(tools.at(-1)?.tool).toMatchObject({
       name: 'Bash',
       category: 'command',

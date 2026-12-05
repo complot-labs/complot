@@ -231,6 +231,7 @@ describe('antigravity driver, replayed', () => {
         name: 'run_command',
         category: 'command',
         status: 'denied',
+        deniedBy: 'tool',
         title: 'echo hi > out.txt',
         detail: { type: 'command', command: 'echo hi > out.txt' },
       },

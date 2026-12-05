@@ -188,6 +188,12 @@ export interface ToolCall {
   readonly endedAt: number | null;
   /** Set when a sub-agent made this call. */
   readonly parentItemId: string | null;
+  /**
+   * Who refused the call: the person (a decline or a dismissal of the request
+   * about it) or the tool itself (its own settings decided without asking).
+   * Absent when nobody refused it, or when it cannot be told.
+   */
+  readonly deniedBy?: 'person' | 'tool';
 }
 
 export type ToolDetail =

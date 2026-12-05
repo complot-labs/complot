@@ -17,7 +17,13 @@ import type {
   RequestAnswer,
   RequestChoice,
 } from '../../../../shared/sessions';
-import type { DriverContext, DriverSession, SessionOptions, TurnInput } from '../../driver';
+import type {
+  DriverContext,
+  DriverRequest,
+  DriverSession,
+  SessionOptions,
+  TurnInput,
+} from '../../driver';
 import { DISPOSE_GRACE_MS, settlesWithin } from '../lifecycle';
 import { type Catalog, carefulMode, modeName, sdkMode } from './catalog';
 import type { ClaudeLimits } from './limits';
@@ -360,8 +366,9 @@ export class ClaudeSession implements DriverSession {
     ];
     if (extra.defaultToNo === true) choices.unshift(...choices.splice(-1, 1));
     const plan = typeof input.plan === 'string' ? input.plan : null;
-    const request: PersonRequest = {
+    const request: DriverRequest = {
       id: extra.toolUseID,
+      toolId: extra.toolUseID,
       type: isPlan ? 'plan' : 'approval',
       title:
         extra.title ?? (isPlan ? name : `${extra.displayName ?? name}: ${titleOf(name, input)}`),
