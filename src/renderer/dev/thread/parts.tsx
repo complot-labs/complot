@@ -105,7 +105,9 @@ export function Stage({
         className={
           width === 'full'
             ? 'flex min-h-0 w-full min-w-0 flex-col'
-            : 'flex min-h-0 min-w-0 flex-col hairline'
+            : fill
+              ? 'flex min-h-0 min-w-0 flex-col hairline-l hairline-r'
+              : 'flex min-h-0 min-w-0 flex-col hairline'
         }
         style={frame}
         data-stage={width}

@@ -755,13 +755,11 @@ export function conversation(ending: Ending = 'done'): Item[] {
   // Turn 5: it failed by itself.
   s.user('Try the build again.');
   s.tool(
-    'Notify',
-    'other',
-    'done',
-    { type: 'generic', input: '{"message":"done"}', output: null },
-    {
-      status: 'failed',
-    },
+    'Bash',
+    'command',
+    'npm run build',
+    command('npm run build', BUILD_LOG.split('\n').slice(0, 14).join('\n'), null, false),
+    { ms: 2900, status: 'failed' },
   );
   s.notice(NOTICES.failed);
   s.end({

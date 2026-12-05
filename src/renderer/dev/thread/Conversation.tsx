@@ -183,7 +183,6 @@ export function ThreadConversation() {
             <StatusLine
               state={state}
               since={since}
-              activity={state === 'running' && replying === null ? 'Opening the page' : null}
               queued={state === 'idle' ? [] : queued}
               onStop={() => {
                 setStopped(true);
