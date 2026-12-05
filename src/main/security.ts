@@ -43,11 +43,13 @@ function devCsp(devOrigin: string): string {
 
 /**
  * Permissions the app may use. Everything not listed is denied.
- * To allow the microphone for the app's own pages later, add:
- *   media: ({ origin, mediaTypes }) => origin === APP_ORIGIN && mediaTypes.every((t) => t === 'audio'),
  */
 type PermissionRule = (request: { origin: string; mediaTypes: readonly string[] }) => boolean;
-const PERMISSIONS: Readonly<Record<string, PermissionRule>> = {};
+const PERMISSIONS: Readonly<Record<string, PermissionRule>> = {
+  // Voice dictation: the microphone for the app's own pages only; never the camera.
+  media: ({ origin, mediaTypes }) =>
+    origin === APP_ORIGIN && mediaTypes.every((t) => t === 'audio'),
+};
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
