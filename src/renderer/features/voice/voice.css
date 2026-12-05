@@ -4,6 +4,14 @@
  * Every value is a token.
  */
 
+/*
+ * This sheet can be bundled into a chunk that the page links before the main
+ * stylesheet; the first layer named anywhere fixes the order of all of them.
+ * Naming the order here (the one the built main sheet has: Tailwind's
+ * properties first) keeps preflight (base) under the components.
+ */
+@layer properties, theme, base, components, utilities;
+
 @layer components {
   /* ── Recorder strip ───────────────────────────────────────────────────── */
   .voice-strip {
@@ -106,7 +114,8 @@
     align-items: center;
     gap: var(--space-12);
     min-height: var(--settings-row-h);
-    padding-inline: var(--space-12);
+    /* The inset of a settings row. */
+    padding-inline: var(--space-16) var(--space-12);
 
     & + & {
       border-top: var(--hair) solid var(--line);
@@ -151,7 +160,7 @@
   }
 
   /* Narrow: the size and language count give way first. */
-  @container voice-models (inline-size < 520px) {
+  @container voice-models (inline-size < 560px) {
     .voice-model-optional {
       display: none;
     }
