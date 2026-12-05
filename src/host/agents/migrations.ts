@@ -1,0 +1,156 @@
+import type { Migration } from '../kernel/migrations';
+
+/** The agents domain's tables. Append-only. */
+export const agentsMigrations: readonly Migration[] = [
+  {
+    name: 'create-agents',
+    up: `
+      CREATE TABLE agents_agents (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        color TEXT NOT NULL,
+        face_seed TEXT NOT NULL,
+        instructions TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        controls TEXT NOT NULL,
+        browser_mode TEXT NOT NULL,
+        tools TEXT NOT NULL,
+        workspace TEXT NOT NULL,
+        folders TEXT NOT NULL,
+        main_thread_id TEXT,
+        created_by TEXT,
+        paused INTEGER NOT NULL DEFAULT 0,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        sort INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+
+      -- An explicit integer key: the full-text index refers to it, and it never moves.
+      CREATE TABLE agents_memories (
+        seq INTEGER PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE,
+        agent_id TEXT NOT NULL REFERENCES agents_agents(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        origin TEXT NOT NULL,
+        thread_id TEXT,
+        notice_item_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        last_used_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_memories_agent ON agents_memories(agent_id, created_at);
+      CREATE VIRTUAL TABLE agents_memories_fts USING fts5(
+        text,
+        content = 'agents_memories',
+        content_rowid = 'seq',
+        tokenize = 'unicode61 remove_diacritics 2'
+      );
+      CREATE TRIGGER agents_memories_ai AFTER INSERT ON agents_memories BEGIN
+        INSERT INTO agents_memories_fts(rowid, text) VALUES (new.seq, new.text);
+      END;
+      CREATE TRIGGER agents_memories_ad AFTER DELETE ON agents_memories BEGIN
+        INSERT INTO agents_memories_fts(agents_memories_fts, rowid, text)
+          VALUES ('delete', old.seq, old.text);
+      END;
+      CREATE TRIGGER agents_memories_au AFTER UPDATE OF text ON agents_memories BEGIN
+        INSERT INTO agents_memories_fts(agents_memories_fts, rowid, text)
+          VALUES ('delete', old.seq, old.text);
+        INSERT INTO agents_memories_fts(rowid, text) VALUES (new.seq, new.text);
+      END;
+
+      CREATE TABLE agents_routines (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL REFERENCES agents_agents(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        instruction TEXT NOT NULL,
+        schedule TEXT NOT NULL,
+        time_zone TEXT NOT NULL,
+        target TEXT NOT NULL,
+        thread_id TEXT,
+        active INTEGER NOT NULL,
+        paused_reason TEXT,
+        created_by TEXT NOT NULL,
+        anchor INTEGER NOT NULL,
+        next_run_at INTEGER,
+        last_run_at INTEGER,
+        last_outcome TEXT,
+        failures INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX agents_routines_agent ON agents_routines(agent_id);
+
+      CREATE TABLE agents_runs (
+        id TEXT PRIMARY KEY,
+        routine_id TEXT NOT NULL REFERENCES agents_routines(id) ON DELETE CASCADE,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT,
+        turn_id TEXT,
+        scheduled_for INTEGER NOT NULL,
+        started_at INTEGER,
+        ended_at INTEGER,
+        outcome TEXT NOT NULL,
+        catch_up INTEGER NOT NULL DEFAULT 0,
+        missed_count INTEGER NOT NULL DEFAULT 0,
+        error TEXT
+      ) STRICT;
+      CREATE INDEX agents_runs_routine ON agents_runs(routine_id, scheduled_for);
+
+      CREATE TABLE agents_questions (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL REFERENCES agents_agents(id) ON DELETE CASCADE,
+        thread_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        options TEXT NOT NULL,
+        allow_text INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        answer TEXT,
+        notice_item_id TEXT,
+        asked_at INTEGER NOT NULL,
+        answered_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_questions_agent ON agents_questions(agent_id, state);
+
+      CREATE TABLE agents_messages (
+        id TEXT PRIMARY KEY,
+        from_agent_id TEXT NOT NULL,
+        to_agent_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        depth INTEGER NOT NULL,
+        thread_id TEXT,
+        sender_thread_id TEXT,
+        state TEXT NOT NULL,
+        reply TEXT,
+        error TEXT,
+        sent_at INTEGER NOT NULL,
+        replied_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_messages_from ON agents_messages(from_agent_id, sent_at);
+      CREATE INDEX agents_messages_to ON agents_messages(to_agent_id, sent_at);
+
+      CREATE TABLE agents_apps (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        transport TEXT NOT NULL,
+        secret TEXT,
+        last_test TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE agents_app_grants (
+        app_id TEXT NOT NULL REFERENCES agents_apps(id) ON DELETE CASCADE,
+        target TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (app_id, target)
+      ) STRICT;
+
+      CREATE TABLE agents_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
+];
