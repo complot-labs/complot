@@ -147,6 +147,8 @@ export interface TerminalDomain {
     /** The calling window processed output up to `seq`. */
     ack: { params: { readonly id: string; readonly seq: number }; result: void };
     rename: { params: { readonly id: string; readonly title: string }; result: TerminalInfo };
+    /** Forgets the lines kept above the prompt line, so a window that attaches later does not get them back. */
+    clear: { params: { readonly id: string }; result: void };
     /** Ends the shell and everything it started; the session stays listed as exited. */
     kill: { params: { readonly id: string }; result: void };
     /** Kills if needed and forgets the session. */

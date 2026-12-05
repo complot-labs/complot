@@ -1,0 +1,154 @@
+/*
+ * The Terminal tab of the side panel: its panes in the terminal well, and the
+ * single lines that speak under the tool row (an address a command printed, a
+ * start that failed) or under a pane (a shell that exited). Every value is a
+ * token; the well is the terminal view's own.
+ */
+
+/*
+ * This sheet can land in a chunk the page links before the main stylesheet;
+ * the first layer named anywhere fixes the order of all of them.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .dt-root {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* The name being typed takes the title's place in the tool row. */
+  .dock-bar > .dt-rename {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* A script that runs: the busy sign where the glyph of a menu row goes. */
+  .dt-run-dot {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--icon);
+    height: var(--icon);
+
+    &::before {
+      width: var(--space-6);
+      height: var(--space-6);
+      border-radius: var(--r-full);
+      background: var(--busy);
+      content: "";
+    }
+  }
+
+  /* ── One line under the tool row ──────────────────────────────────────── */
+  .dt-line {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    height: var(--h-control);
+    padding-inline: var(--space-12) var(--space-8);
+    border-bottom: var(--hair) solid var(--line);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+
+    & > svg {
+      flex: none;
+      color: var(--text-3);
+    }
+    /* What failed and why is said whole: this line may take a second one. */
+    &[data-bad] {
+      height: auto;
+      min-height: var(--h-control);
+      padding-block: var(--space-6);
+    }
+    &[data-bad] > .dt-line-text {
+      color: var(--bad);
+      white-space: normal;
+    }
+  }
+  .dt-line-text {
+    flex: 1;
+    min-width: 0;
+    padding-inline: var(--space-4);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dt-address {
+    font-family: var(--font-mono);
+  }
+  /* The action in words while there is room for them; its glyph alone when the panel is narrow. */
+  .dt-line .dt-line-glyph {
+    display: none;
+  }
+  @container dock (width < 420px) {
+    .dt-line .dt-line-words {
+      display: none;
+    }
+    .dt-line .dt-line-glyph {
+      display: inline-flex;
+    }
+  }
+
+  /* ── Not started, or a start that failed: one line and one action ─────── */
+  .dt-bad {
+    color: var(--bad);
+  }
+
+  /* ── The panes: one, or two with a handle between them ────────────────── */
+  .dt-panes {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg-inset);
+
+    &[data-split="column"] {
+      flex-direction: column;
+    }
+  }
+  .dt-pane {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .dt-pane > .dt-view {
+    flex: 1;
+  }
+
+  /* A shell that exited: its code and the way back, under its last lines. */
+  .dt-exit {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    height: var(--h-control);
+    padding-inline: var(--space-12) var(--space-8);
+    border-top: var(--hair) solid var(--line);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+
+    & > span {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    &[data-bad] > span {
+      color: var(--bad);
+    }
+  }
+}
