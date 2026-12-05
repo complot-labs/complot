@@ -36,6 +36,21 @@ const EASE_MS = 1000 / 30;
 const LOOK_REACH = 0.34;
 const BODY_FOLLOWS = 0.2;
 
+/** In a crowd, about this many faces blink as often as one alone would. */
+const BLINKERS = 4;
+
+/**
+ * How long a face waits before its next blink. Every blink is a few frames
+ * the whole window pays for, so a crowd shares a budget: the more faces are
+ * on screen, the longer each one waits, and together they blink about as
+ * often as a handful would.
+ */
+function blinkPause(model: FaceModel, count: number): number {
+  let awake = 0;
+  for (const face of faces) if (face.onScreen) awake++;
+  return nextBlink(model, count) * Math.max(1, awake / BLINKERS);
+}
+
 /** The share of the disc the grid spans: the generator keeps dots clear of the corners. */
 const FILL = 0.86;
 /** The share of the pitch a dot takes. */
@@ -256,7 +271,7 @@ export class FaceInstance {
       stillPose(model, setup.state, index, pose);
     });
     this.blinkFrame = -1;
-    this.blinkAt = performance.now() + nextBlink(model, this.blinks);
+    this.blinkAt = performance.now() + blinkPause(model, this.blinks);
   }
 
   /** The state changed: ease from what is on screen now. */
@@ -274,7 +289,7 @@ export class FaceInstance {
     this.fromTone = this.colors?.[toneOf(previous)] ?? this.fromTone;
     this.since = performance.now();
     this.blinkFrame = -1;
-    this.blinkAt = this.since + SPRING_MS + nextBlink(model, this.blinks);
+    this.blinkAt = this.since + SPRING_MS + blinkPause(model, this.blinks);
   }
 
   private readColors(): { own: Rgb; warn: Rgb; bad: Rgb } {
@@ -380,7 +395,7 @@ export class FaceInstance {
       if (this.blinkFrame >= BLINK_FRAMES.length) {
         this.blinkFrame = -1;
         this.blinks++;
-        this.blinkAt = now + nextBlink(model, this.blinks);
+        this.blinkAt = now + blinkPause(model, this.blinks);
       }
     }
     const easing =
