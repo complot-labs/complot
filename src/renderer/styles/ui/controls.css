@@ -7,10 +7,10 @@
     pointer-events: none;
   }
 
-  /* ── Button ───────────────────────────────────────────────────────────── */
+  /* ── Button: a capsule; a glyph alone is a circle ─────────────────────── */
   .ui-btn {
     --btn-h: var(--h-control);
-    --btn-px: var(--space-12);
+    --btn-px: var(--space-16);
     position: relative;
     display: inline-flex;
     flex: none;
@@ -21,7 +21,7 @@
     min-width: var(--btn-h);
     max-width: 100%;
     padding-inline: var(--btn-px);
-    border-radius: var(--r-md);
+    border-radius: var(--r-full);
     color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -39,17 +39,16 @@
       --btn-h: var(--h-control-xs);
       --btn-px: var(--space-8);
       gap: var(--space-4);
-      border-radius: var(--r-sm);
       font-size: var(--type-meta);
       line-height: var(--type-meta-line);
     }
     &[data-size="28"] {
       --btn-h: var(--h-control-sm);
-      --btn-px: var(--space-8);
+      --btn-px: var(--space-12);
     }
     &[data-size="36"] {
       --btn-h: var(--h-control-lg);
-      --btn-px: var(--space-16);
+      --btn-px: var(--space-20);
     }
     &[data-icon-only] {
       width: var(--btn-h);
@@ -185,7 +184,7 @@
     min-width: 0;
     max-width: 100%;
     padding-inline: var(--space-6);
-    border-radius: var(--r-md);
+    border-radius: var(--r-full);
     color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -197,6 +196,11 @@
 
     &[data-size="24"] {
       height: var(--h-control-xs);
+      font-size: var(--type-meta);
+      line-height: var(--type-meta-line);
+    }
+    /* The type of a foot, at the height of its neighbors. */
+    &[data-text="meta"] {
       font-size: var(--type-meta);
       line-height: var(--type-meta-line);
     }
@@ -243,17 +247,20 @@
   .ui-split {
     display: inline-flex;
     flex: none;
-    border-radius: var(--r-md);
+    border-radius: var(--r-full);
     -webkit-app-region: no-drag;
 
     & > .ui-btn:first-child {
       border-start-end-radius: 0;
       border-end-end-radius: 0;
     }
+    & > .ui-btn:first-child {
+      padding-inline-end: var(--space-12);
+    }
     & > .ui-btn:last-child {
-      width: calc(var(--btn-h) - var(--space-4));
+      width: var(--btn-h);
       min-width: 0;
-      padding-inline: 0;
+      padding-inline: 0 var(--space-4);
       border-start-start-radius: 0;
       border-end-start-radius: 0;
       color: inherit;
@@ -385,7 +392,7 @@
     }
   }
 
-  /* ── Segmented: 2 – 4 equal segments, 28 px, sliding thumb ────────────── */
+  /* ── Segmented: 2 – 4 equal segments in a capsule, 28 px, sliding thumb ── */
   .ui-seg {
     --seg-pad: var(--space-2);
     position: relative;
@@ -396,12 +403,14 @@
     grid-auto-flow: column;
     height: var(--h-control-sm);
     padding: var(--seg-pad);
-    border-radius: var(--r-md);
+    border-radius: var(--r-full);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
     -webkit-app-region: no-drag;
 
-    &[data-shape="pill"] {
-      border-radius: var(--r-full);
+    /* Floating (the section switch): the material draws its edge. */
+    &.ui-glass {
+      --glass-drop: 0 0 #0000;
+      box-shadow: var(--glass-rim);
     }
     &[data-block] {
       display: grid;
@@ -414,13 +423,10 @@
     inset-block: var(--seg-pad);
     left: var(--seg-pad);
     width: calc((100% - 2 * var(--seg-pad)) / var(--count));
-    border-radius: calc(var(--r-md) - var(--seg-pad));
+    border-radius: var(--r-full);
     background: var(--fill-2);
     translate: calc(100% * var(--index)) 0;
     transition: translate var(--dur-slide) var(--ease-move);
-    [data-shape="pill"] > & {
-      border-radius: var(--r-full);
-    }
   }
   .ui-seg-item {
     display: inline-flex;
@@ -429,7 +435,7 @@
     gap: var(--space-6);
     min-width: 0;
     padding-inline: var(--space-12);
-    border-radius: calc(var(--r-md) - var(--seg-pad));
+    border-radius: var(--r-full);
     color: var(--text-3);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -439,9 +445,6 @@
     cursor: default;
     transition: color var(--dur-2) var(--ease-out);
 
-    [data-shape="pill"] > & {
-      border-radius: var(--r-full);
-    }
     &:is([aria-checked="true"], [aria-selected="true"]) {
       color: var(--text);
     }
@@ -495,6 +498,11 @@
         display: none;
       }
     }
+    /* A search field is a capsule. */
+    &:has(> input[type="search"]) {
+      padding-inline: var(--space-12);
+      border-radius: var(--r-full);
+    }
     /* Focus: the hairline strengthens and the ring appears around the whole field. */
     &:has(> input:focus-visible) {
       box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
@@ -512,7 +520,7 @@
       width: var(--hit-min);
       height: var(--hit-min);
       margin-inline-end: calc(-1 * var(--space-4));
-      border-radius: var(--r-sm);
+      border-radius: var(--r-full);
       color: var(--text-3);
       cursor: default;
     }
@@ -674,8 +682,8 @@
     min-width: 0;
     max-width: 100%;
     height: var(--h-control-sm);
-    padding-inline: var(--space-8) var(--space-6);
-    border-radius: var(--r-md);
+    padding-inline: var(--space-12) var(--space-8);
+    border-radius: var(--r-full);
     background: var(--bg-inset);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
     color: var(--text);
@@ -755,8 +763,8 @@
     gap: var(--space-4);
     max-width: 100%;
     height: var(--h-chip);
-    padding-inline: var(--space-6);
-    border-radius: var(--r-sm);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-full);
     background: var(--fill-2);
     color: var(--text-2);
     font-size: var(--type-micro);
@@ -799,7 +807,7 @@
     max-width: 100%;
     height: var(--h-control-xs);
     padding-inline: var(--space-8);
-    border-radius: var(--r-sm);
+    border-radius: var(--r-full);
     background: var(--fill-1);
     color: var(--text-2);
     font-size: var(--type-meta);
@@ -836,7 +844,7 @@
     place-items: center;
     width: var(--h-chip);
     height: var(--h-chip);
-    border-radius: var(--r-xs);
+    border-radius: var(--r-full);
     color: var(--text-3);
     cursor: default;
   }

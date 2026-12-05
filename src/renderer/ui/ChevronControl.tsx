@@ -11,6 +11,8 @@ export interface ChevronControlProps extends Omit<ComponentProps<'button'>, 'chi
   /** A quieter second word (an effort level beside a model). */
   readonly detail?: ReactNode;
   readonly size?: 24 | 28;
+  /** `meta`: the smaller, quieter type of a foot, at the same height. Default `ui`. */
+  readonly text?: 'ui' | 'meta';
   /** Without the chevron the control is only its mark; use that below 420 px. */
   readonly chevron?: boolean;
   /** The current value is a state worth seeing: `warn` widens access, `bad` removes the limits. */
@@ -28,21 +30,24 @@ export function ChevronControl({
   label,
   detail,
   size = 28,
+  text = 'ui',
   chevron = true,
   tone,
   className,
   ...rest
 }: ChevronControlProps) {
+  const small = size === 24 || text === 'meta';
   return (
     <button
       type="button"
       {...rest}
       className={cx('ui-chev', className)}
       data-size={size}
+      data-text={text === 'meta' ? 'meta' : undefined}
       data-tone={tone}
     >
       {mark}
-      {icon !== undefined && <Icon name={icon} size={size === 24 ? 14 : 16} />}
+      {icon !== undefined && <Icon name={icon} size={small ? 14 : 16} />}
       {label !== undefined && <span className="ui-chev-label">{label}</span>}
       {detail !== undefined && <span className="ui-chev-detail">{detail}</span>}
       {chevron && <Icon name="chevron-down" size={12} className="ui-chev-arrow" />}
