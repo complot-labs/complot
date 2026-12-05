@@ -23,6 +23,8 @@ export const IPC = {
   browserRequestPort: 'browser:request-port',
   /** main → renderer: the browser views port (carried in `event.ports`). */
   browserPort: 'browser:port',
+  /** renderer → main (invoke): show the system's folder dialog; answers with the path or null. */
+  dialogPickFolder: 'dialog:pick-folder',
 } as const;
 
 /** Type of the `window.postMessage` the preload uses to hand the host port over. */
@@ -66,5 +68,11 @@ export interface Bridge {
   readonly browser: {
     /** Asks main for the browser views port; it arrives as a `BROWSER_PORT_MESSAGE`. */
     requestPort(): void;
+  };
+  readonly files: {
+    /** The path on disk of a file the person dropped or picked; null when it has none. */
+    pathOf(file: File): string | null;
+    /** Shows the system's folder dialog. Null when the person cancelled. */
+    pickFolder(): Promise<string | null>;
   };
 }
