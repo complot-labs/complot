@@ -289,6 +289,8 @@ function ModelPicker({
                   index += 1;
                   const mine = index;
                   const tip = option.unavailable ?? option.hint;
+                  // The check says what the thread uses: another tool's list has none.
+                  const chosen = own && option.id === model?.value;
                   const row = (
                     // biome-ignore lint/a11y/useKeyWithClickEvents: the search field holds the keyboard and picks the active row with Enter
                     <div
@@ -296,7 +298,7 @@ function ModelPicker({
                       id={`${listId}-${mine}`}
                       role="option"
                       tabIndex={-1}
-                      aria-selected={option.id === model?.value}
+                      aria-selected={chosen}
                       aria-disabled={option.unavailable !== null || undefined}
                       className="ui-menu-item"
                       data-option={option.id}
@@ -311,7 +313,7 @@ function ModelPicker({
                       onClick={() => choose(option)}
                     >
                       <span className="ui-label">{option.label}</span>
-                      {option.id === model?.value && (
+                      {chosen && (
                         <span className="ui-menu-trail">
                           <Icon name="check" />
                         </span>

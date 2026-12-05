@@ -336,6 +336,24 @@ test('a long paste folds into a chip and opens back; a pasted picture is a thumb
   await expect(chips('tool-claude')).toHaveCount(1);
   await expect(chips('tool-claude').locator('img')).toHaveCount(1);
   await expect(chips('tool-claude')).toHaveAttribute('data-kind', 'image');
+
+  // A dropped file is a chip with its name; where it is on disk is in the message.
+  await empty('live');
+  await page.getByRole('button', { name: 'Clear log' }).click();
+  await page.evaluate(`(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+    ${ROOT('live')}.closest('.composer-card').dispatchEvent(
+      new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
+    );
+  })()`);
+  await expect(chips('live')).toHaveCount(1);
+  await expect(chips('live')).toHaveAttribute('data-kind', 'file');
+  expect(await read('live')).toBe('[notes.txt] ');
+  await expect(editor('live')).toBeFocused();
+  await page.keyboard.type('is the list');
+  await page.keyboard.press('Enter');
+  await expect(log().filter({ hasText: 'send (auto): notes.txt is the list' })).toHaveCount(1);
   await empty('tool-claude');
 });
 
@@ -408,6 +426,17 @@ test('the row is built from what each tool reports, in the tool’s own words', 
   await expect(control('unrestricted', 'approvalPolicy')).toHaveAttribute('data-tone', 'bad');
   await expect(control('unrestricted', 'sandbox')).toHaveAttribute('data-tone', 'bad');
   await expect(control('tool-claude', 'permissionMode')).not.toHaveAttribute('data-tone');
+
+  // A value that cannot be picked says why under the pointer, and stays unpicked.
+  await control('unavailable', 'permissionMode').click();
+  const off = page.getByRole('menuitemradio', { name: 'auto', exact: true });
+  await expect(off).toHaveAttribute('aria-disabled', 'true');
+  await off.hover();
+  await expect(page.locator('.ui-tip')).toContainText(
+    'Auto mode is turned off in the settings of this tool.',
+  );
+  await page.keyboard.press('Escape');
+  await expect(control('unavailable', 'permissionMode')).toHaveText('default');
 
   // The picker: the tool's models, the current one checked, its effort under its own noun.
   await control('tool-codex', 'model').click();

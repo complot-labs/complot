@@ -269,7 +269,13 @@ function Threads() {
   const drafts = useRef(new Map<string, ComposerDraft>());
   return (
     <div data-specimen="threads" className="flex w-full min-w-0 flex-col gap-8">
-      <Segmented label="Thread" value={thread} onValueChange={setThread} options={THREADS} />
+      <Segmented
+        label="Thread"
+        value={thread}
+        onValueChange={setThread}
+        options={THREADS}
+        className="self-start"
+      />
       <Composer
         threadId={thread}
         providers={PROVIDERS}
