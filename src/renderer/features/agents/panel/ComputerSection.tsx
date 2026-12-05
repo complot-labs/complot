@@ -183,7 +183,7 @@ export function ComputerSection({ agent }: { readonly agent: Agent }) {
         </fieldset>
         <SettingsRow label={s.clearBrowsing} helper={s.clearBrowsingLine}>
           <Button size={28} variant="outline" data-action="clear-browsing" onClick={clear}>
-            {s.clearBrowsing}
+            {s.clearBrowsingConfirm}
           </Button>
         </SettingsRow>
       </SettingsCard>

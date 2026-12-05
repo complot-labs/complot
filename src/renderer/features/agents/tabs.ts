@@ -1,5 +1,5 @@
 /** The pages of an agent's own browser, kept current by the host's events. */
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { BrowserTab, ProfileId } from '../../../shared/browser';
 import { host } from '../../lib/host';
 import { createStore, type Store, useStore } from '../../lib/store';
@@ -64,13 +64,28 @@ function read(profile: ProfileId): Promise<void> {
   );
 }
 
-export function useAgentTabs(agentId: string): AgentTabs {
-  const profile = profileOf(agentId);
+function storeOf(profile: ProfileId): Store<AgentTabs> {
   let store = stores.get(profile);
   if (store === undefined) {
     store = createStore(NOTHING);
     stores.set(profile, store);
   }
+  return store;
+}
+
+/**
+ * Whether the person holds a page of this agent's browser. It reads what the
+ * agent's room already keeps (a page is only ever taken from there) and asks
+ * the host nothing.
+ */
+export function useHolding(agentId: string): boolean {
+  const store = storeOf(profileOf(agentId));
+  return useSyncExternalStore(store.subscribe, () => store.get().tabs.some((tab) => tab.held));
+}
+
+export function useAgentTabs(agentId: string): AgentTabs {
+  const profile = profileOf(agentId);
+  const store = storeOf(profile);
   const state = useStore(store);
   useEffect(() => {
     wire();

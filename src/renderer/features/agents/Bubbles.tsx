@@ -130,11 +130,25 @@ function PersonMessage({
   readonly content: ReactNode;
 }) {
   const s = useStrings(agentsStrings);
-  const answer = row.item.origin?.kind === 'answer';
+  const { questions } = useAgents();
+  const origin = row.item.origin;
+  const answer = origin?.kind === 'answer';
+  // An answer to an earlier question reaches the agent wrapped in a sentence; the person said only the answer.
+  const said = origin?.kind === 'answer' ? (questions[origin.questionId]?.answer ?? null) : null;
   return (
     <div className="ab-row ab-person" {...runMarks(place)}>
       {answer && <span className="ab-caption">{s.answerMarker}</span>}
-      {content}
+      {said === null ? (
+        content
+      ) : (
+        <div className="th-user">
+          <div className="th-user-line">
+            <div className="th-user-bubble" title={row.item.text}>
+              <div className="th-user-text">{said}</div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

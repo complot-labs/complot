@@ -16,6 +16,7 @@ import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
 import { type ProviderPick, splitControls } from '../../composer';
+import { openSettings } from '../../settings/dialog-store';
 import { fail, setPaused, updateAgent } from '../actions';
 import { useApps } from '../apps';
 import { loadControls, useControls } from '../controls';
@@ -397,6 +398,13 @@ function ToolsSection({
           {apps.phase === 'ready' && apps.apps.length === 0 && (
             <p className="ag-detail-note">{s.appsEmpty}</p>
           )}
+          {apps.phase === 'ready' && (
+            <div className="ag-detail-block ag-detail-start">
+              <Button size={24} icon="settings" onClick={() => openSettings('apps')}>
+                {apps.apps.length === 0 ? s.appsConnect : s.appsManage}
+              </Button>
+            </div>
+          )}
           {apps.apps.map((app) => (
             <SettingsRow key={app.id} label={app.name}>
               {(labelId) => (
@@ -428,7 +436,7 @@ function DangerSection({ agent }: { readonly agent: Agent }) {
   return (
     <SettingsCard label={s.danger}>
       <SettingsRow
-        label={agent.paused ? s.resume : s.pause}
+        label={agent.paused ? s.dangerPaused : s.dangerPause}
         helper={agent.paused ? s.resumeLine : s.pauseLine}
       >
         <Button
@@ -441,7 +449,7 @@ function DangerSection({ agent }: { readonly agent: Agent }) {
           {agent.paused ? s.resume : s.pause}
         </Button>
       </SettingsRow>
-      <SettingsRow label={s.deleteAgent} helper={s.deleteLine}>
+      <SettingsRow label={s.dangerDelete} helper={s.deleteLine}>
         <Button
           size={28}
           variant="danger"

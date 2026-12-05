@@ -136,11 +136,16 @@ describe('bubbles', () => {
     expect(authorOf(text(NOON))).toBe('agent');
     expect(authorOf(footer(NOON, 'completed'))).toBe('none');
     const notice = (subject: unknown): TimelineRow =>
-      ({ kind: 'notice', item: { id: 'n', at: NOON, notice: { subject } } }) as unknown as TimelineRow;
+      ({
+        kind: 'notice',
+        item: { id: 'n', at: NOON, notice: { subject } },
+      }) as unknown as TimelineRow;
     // What the agent did belongs to its run; a warning belongs to nobody.
     expect(authorOf(notice({ kind: 'memory', id: 'm' }))).toBe('agent');
     expect(authorOf(notice(null))).toBe('none');
-    expect(authorOf({ kind: 'request', item: { id: 'r', at: NOON } } as unknown as TimelineRow)).toBe('agent');
+    expect(
+      authorOf({ kind: 'request', item: { id: 'r', at: NOON } } as unknown as TimelineRow),
+    ).toBe('agent');
   });
 
   it('opens a conversation with the day', () => {

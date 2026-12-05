@@ -9,6 +9,7 @@ import { SidePanelFrame, shell } from '../shell';
 import './agents.css';
 import { activityWords } from './activity';
 import { CreateAgentDialog } from './CreateAgent';
+import { useHolding } from './tabs';
 import './commands';
 import { AgentRoom } from './AgentRoom';
 import { AgentDialogs } from './dialogs';
@@ -58,8 +59,9 @@ function AgentsBreadcrumb() {
   const s = useStrings(agentsStrings);
   const state = useAgents();
   const agent = shownAgent(state);
+  const holding = useHolding(agent?.id ?? '');
   if (agent === null) return null;
-  const words = stateWords(state.statuses[agent.id], s);
+  const words = holding ? s.youAreInControl : stateWords(state.statuses[agent.id], s);
   return <Breadcrumb items={words === null ? [agent.name] : [agent.name, words]} />;
 }
 

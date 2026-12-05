@@ -30,6 +30,7 @@ import {
   wireAgents,
 } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
+import { useHolding } from './tabs';
 import { plainLine } from './text';
 
 const VERB_WORDS = {
@@ -117,7 +118,10 @@ function RosterRow({ agent, state, group, before, after, drag, onDrag, onDropped
   const status = state.statuses[agent.id];
   const thread = threadOf(state, agent, status);
   const verb = verbOf(status);
-  const preview = previewOf(status, thread, state.questions, language, s);
+  const holding = useHolding(agent.id);
+  const preview: Preview = holding
+    ? { text: s.youAreInControl, tone: 'busy' }
+    : previewOf(status, thread, state.questions, language, s);
   const unread = status?.state === 'doneUnread' || thread?.unread === true;
   const selected = state.selectedId === agent.id;
   const at = lastActivity(agent, state.conversations[agent.id]);
