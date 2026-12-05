@@ -264,6 +264,16 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await expect(page.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.code-branch')).toHaveCount(0);
 
+    // Projects are put in the person's order by dragging one over another.
+    await expect(page.locator('[data-project]').first()).toContainText('billing');
+    await projectBlock(page, 'notes')
+      .locator('.code-project-head')
+      .dragTo(projectBlock(page, 'billing').locator('.code-project-head'), {
+        targetPosition: { x: 40, y: 3 },
+      });
+    await expect(page.locator('[data-project]').first()).toContainText('notes');
+    await expect(page.locator('[data-project]').nth(1)).toContainText('billing');
+
     // Opening a thread reads it.
     await threadRow(page, /retry policy/).click();
     await expect(page.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
@@ -476,8 +486,35 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
   try {
     let page: Page;
     ({ app, page } = await launchApp({ dataDir, env: box.env }));
+    // Settings has a Code page only once there is a project to set up.
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    const settingsPages = (): Promise<(string | null)[]> =>
+      settings
+        .locator('.settings-nav-item')
+        .evaluateAll((items) => items.map((item) => item.getAttribute('data-page')));
+    await page.keyboard.press('Control+,');
+    await expect(settings).toBeVisible();
+    expect(await settingsPages()).not.toContain('code');
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+
     const repo = box.repo('ledger');
     await addProject(app, page, repo);
+    await page.keyboard.press('Control+,');
+    await expect(settings).toBeVisible();
+    // The dialog reads the projects again as it opens.
+    await expect.poll(settingsPages, { timeout: 10_000 }).toContain('code');
+    const listed = await settingsPages();
+    expect(listed.slice(listed.indexOf('models'), listed.indexOf('git') + 1)).toEqual([
+      'models',
+      'code',
+      'git',
+    ]);
+    await settings.locator('.settings-nav-item[data-page="code"]').click();
+    await expect(settings.locator('#settings-page-title')).toHaveText('Code');
+    await expect(settings).toContainText('ledger');
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
     const main = page.locator('.code-main');
     const threads = page.locator('[data-project] [data-thread]');
 

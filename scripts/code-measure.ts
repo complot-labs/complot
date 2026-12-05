@@ -172,12 +172,13 @@ try {
 
   // Five threads, each in a worktree of its own, each with tools and a long answer.
   const editor = page.locator('.code-main [role="textbox"]');
+  // Words the scripted tool answers without asking for anything, so every turn ends by itself.
   const prompts = [
-    'Show all the tools at work',
-    'Give me the slow answer',
     'Use the tools on the readme',
+    'Give me the slow answer',
+    'Explain the retry policy',
+    'Use the tools on the tests',
     'Give me another slow answer',
-    'Show all of it once more',
   ];
   for (const prompt of prompts.slice(0, THREADS)) {
     await page.keyboard.press('Control+n');
@@ -205,7 +206,16 @@ try {
   await page.waitForTimeout(3000);
   rows.push(await measure(app, `${THREADS} threads opened, none running, empty thread`));
 } finally {
-  await app.close();
+  // Quitting asks first while a turn works: after a failure the script says yes.
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async () => ({
+      response: 0,
+      checkboxChecked: false,
+    })) as typeof dialog.showMessageBox;
+  });
+  const closed = app.close().then(() => true);
+  const late = new Promise<boolean>((done) => setTimeout(() => done(false), 20_000));
+  if (!(await Promise.race([closed, late]))) app.process().kill();
   removeDir(dataDir);
   removeDir(box);
 }

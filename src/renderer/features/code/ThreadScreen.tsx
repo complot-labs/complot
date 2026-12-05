@@ -629,11 +629,16 @@ function Screen() {
             if (!panel.open({ kind: 'browser', url })) window.open(url, '_blank', 'noopener');
           },
           onOpenFile: (file: FileRef) => void openFile(file),
-          onOpenChanges: (turnId: string) => {
-            if (!panel.open({ kind: 'changes', scope: 'turn', turnId })) {
-              showTurnChanges(thread.id, turnId);
-            }
-          },
+          // Outside a repository there is nothing to compare: the count stays plain text.
+          ...(repository
+            ? {
+                onOpenChanges: (turnId: string) => {
+                  if (!panel.open({ kind: 'changes', scope: 'turn', turnId })) {
+                    showTurnChanges(thread.id, turnId);
+                  }
+                },
+              }
+            : {}),
           onOpenEdit: (itemId: string, path: string) => {
             const item = currentItems(thread.id).find((entry) => entry.id === itemId);
             void openFile({ path, line: null, column: null }, { turnId: item?.turnId ?? null });
