@@ -106,6 +106,12 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
     await page.getByRole('tab', { name: 'Agentes' }).click();
     await expect(section(page, 'agents')).toBeVisible();
 
+    // A page that loads again while the window is on screen (as after a renderer
+    // crash, or a launch slower than the window's fallback) learns that it is.
+    await page.reload();
+    await expect(section(page, 'agents')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-window', 'visible');
+
     // Everything survives a restart of the whole app.
     await app.close();
     ({ app, page } = await launchApp({ dataDir }));

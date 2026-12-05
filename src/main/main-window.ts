@@ -92,9 +92,21 @@ export class MainWindow {
     void win.loadURL(options.url);
   }
 
-  /** The renderer painted its first themed frame. */
+  /**
+   * The renderer painted its first themed frame. If the window was already
+   * shown without it (a launch slower than the fallback, or a renderer that
+   * came back after a crash), the page may have missed the news that it is on
+   * screen and would keep everything paused: it hears it again now.
+   */
   markReady(): void {
-    if (!this.#revealed) this.#reveal();
+    if (!this.#revealed) {
+      this.#reveal();
+      return;
+    }
+    const win = this.window;
+    if (!win.isDestroyed()) {
+      this.#sendVisibility(win.isVisible() && !win.isMinimized() ? 'visible' : 'hidden');
+    }
   }
 
   /** Brings the window back from the tray, the taskbar or behind other windows. */
