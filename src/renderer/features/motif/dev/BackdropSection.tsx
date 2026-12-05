@@ -336,49 +336,55 @@ export function BackdropSection() {
           </button>
         </div>
         <Readout generation={generation} />
-        <Stage
-          full={full}
-          onZones={setZones}
-          text={text}
-          onText={setText}
-          onSend={() => setLeaving(true)}
-        >
-          {mounted && (
-            <Backdrop
-              key={generation}
-              variant={variant}
-              intensity={intensity}
-              dotSize={dotSize}
-              color={color}
-              picture={picture}
-              clearZones={zones}
-              calm={text !== ''}
-              leaving={leaving}
-              onGone={() => setMounted(false)}
-              paused={paused}
-              software={software}
-              slow={slow}
-            />
-          )}
-          {full && (
-            <button
-              type="button"
-              data-action="leave-full"
-              onClick={() => setFull(false)}
-              className={`${BUTTON} absolute top-(--space-8) right-(--space-8)`}
+        <div className="relative">
+          <Stage
+            full={full}
+            onZones={setZones}
+            text={text}
+            onText={setText}
+            onSend={() => setLeaving(true)}
+          >
+            {mounted && (
+              <Backdrop
+                key={generation}
+                variant={variant}
+                intensity={intensity}
+                dotSize={dotSize}
+                color={color}
+                picture={picture}
+                clearZones={zones}
+                calm={text !== ''}
+                leaving={leaving}
+                onGone={() => setMounted(false)}
+                paused={paused}
+                software={software}
+                slow={slow}
+              />
+            )}
+            {full && (
+              <button
+                type="button"
+                data-action="leave-full"
+                onClick={() => setFull(false)}
+                className={`${BUTTON} absolute top-(--space-8) right-(--space-8)`}
+              >
+                back
+              </button>
+            )}
+          </Stage>
+          {covered && (
+            <div
+              data-cover
+              data-full={full ? '' : undefined}
+              className="motif-dev-cover bg-raised p-24 text-ui text-ink-2 hairline"
             >
-              back
-            </button>
+              A dialog over the center
+              <button type="button" onClick={() => setCovered(false)} className={BUTTON}>
+                close
+              </button>
+            </div>
           )}
-        </Stage>
-        {covered && (
-          <div data-cover className="motif-dev-cover bg-raised p-24 text-ui text-ink-2 hairline">
-            A dialog over the center
-            <button type="button" onClick={() => setCovered(false)} className={BUTTON}>
-              close
-            </button>
-          </div>
-        )}
+        </div>
       </section>
 
       <section className="flex flex-col gap-12" data-block="thumbs">

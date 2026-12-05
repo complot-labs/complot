@@ -76,8 +76,9 @@
       0 0 0 var(--hair) var(--line-strong),
       var(--shadow-composer);
   }
+  /* Over the middle of the stage, or of the window when the stage fills it. */
   .motif-dev-cover {
-    position: fixed;
+    position: absolute;
     top: 50%;
     left: 50%;
     z-index: 30;
@@ -86,5 +87,73 @@
     gap: var(--space-16);
     border-radius: var(--r-lg);
     translate: -50% -50%;
+  }
+  .motif-dev-cover[data-full] {
+    position: fixed;
+  }
+}
+
+/* The face built from elements: only for the bench, to be measured against the canvas. */
+@layer components {
+  .motif-dev-cssface {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--text) 14%, transparent);
+    color: var(--text);
+  }
+  .motif-dev-cssface > i {
+    position: absolute;
+    border-radius: var(--r-full);
+    background: currentColor;
+    opacity: var(--dev-alpha);
+  }
+  .motif-dev-cssface[data-state="working"] > i:not([data-eye]) {
+    animation: motif-dev-wave 1500ms infinite;
+    animation-delay: var(--dev-delay);
+  }
+  .motif-dev-cssface[data-state="idle"] > i[data-eye] {
+    animation: motif-dev-blink 5200ms infinite;
+    animation-delay: var(--dev-delay);
+  }
+}
+
+@keyframes motif-dev-wave {
+  0% {
+    opacity: calc(var(--dev-alpha) * 0.62);
+    animation-timing-function: steps(4, end);
+  }
+  22% {
+    opacity: 0.96;
+    animation-timing-function: steps(5, end);
+  }
+  50%,
+  100% {
+    opacity: calc(var(--dev-alpha) * 0.62);
+  }
+}
+
+@keyframes motif-dev-blink {
+  0%,
+  96% {
+    transform: none;
+    animation-timing-function: steps(1, end);
+  }
+  98% {
+    transform: scaleY(0.2);
+    animation-timing-function: steps(1, end);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@layer components {
+  .motif-dev-tick {
+    display: inline-block;
+    width: var(--space-4);
+    height: var(--space-4);
+    background: currentColor;
   }
 }
