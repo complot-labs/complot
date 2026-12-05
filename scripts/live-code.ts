@@ -543,7 +543,7 @@ async function stepTwo(): Promise<void> {
     say('  the turn ended before Stop could be pressed');
   }
   await page
-    .getByText('Interrupted')
+    .getByText('Stopped', { exact: true })
     .last()
     .waitFor({ timeout: 60_000 })
     .catch(() => undefined);
@@ -553,7 +553,7 @@ async function stepTwo(): Promise<void> {
     { step: '2', prompt, why: 'stop mid-way; a message while it runs' },
     { footer, usage: await usage() },
   );
-  check('the turn says Interrupted', /Interrupted/.test(footer));
+  check('the turn says Stopped', /Stopped/.test(footer));
   const text = ((await answer.textContent().catch(() => '')) ?? '').trim();
   check('it stopped before 40', !/\b40\b/.test(text));
   check('the composer takes text again', await editor().isEditable());
@@ -790,8 +790,19 @@ async function tray(): Promise<void> {
   await page.waitForTimeout(800);
   check('the app is still there after "no"', await page.locator('.code-title').isVisible());
   await shot('06-after-quit-no');
-  await page.getByRole('button', { name: 'Stop' }).first().click();
-  await page.getByText('Interrupted').last().waitFor({ timeout: 30_000 });
+  // The slow answer may be over by now; if not, it is stopped so nothing runs on.
+  const stop = page.getByRole('button', { name: 'Stop' });
+  if (
+    await stop
+      .first()
+      .isVisible()
+      .catch(() => false)
+  )
+    await stop.first().click();
+  const until = Date.now() + 30_000;
+  while (Date.now() < until && (await lastRow().getAttribute('data-kind')) !== 'footer') {
+    await page.waitForTimeout(500);
+  }
 }
 
 /** No turn: the same screens in Spanish, for whatever is left in English or cut off. */
