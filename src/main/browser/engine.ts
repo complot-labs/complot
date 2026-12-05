@@ -95,8 +95,7 @@ export class BrowserEngine {
       changed: (changed) => this.#changed(changed),
       woke: (woken, contents) => this.#remember(woken, contents),
       openFromPage: (opener, target) => {
-        const opened = this.open(opener.profile, target, 'page', opener.id);
-        if (opener.driven) this.#current.set(opener.profile, opened.id);
+        this.open(opener.profile, target, 'page', opener.id);
       },
       cdpEvent: (source, method, params, sessionId) => {
         if (LOCAL_EVENTS.has(method)) {
@@ -111,9 +110,9 @@ export class BrowserEngine {
     tab.wake();
     // An agent's tab, or a page an agent's tab opened, follows the agent's
     // navigation rules from its first load; the host lets go after a while.
-    if (openedBy === 'agent' || (openerId !== null && this.#tabs.get(openerId)?.driven === true)) {
-      tab.setDriven(true);
-    }
+    const byAgent =
+      openedBy === 'agent' || (openerId !== null && this.#tabs.get(openerId)?.driven === true);
+    if (byAgent) tab.setDriven(true);
     if (url !== null && url !== 'about:blank') {
       const refused = this.profiles.refusal(url, true);
       if (refused !== null) throw new Error(refused);
@@ -122,6 +121,11 @@ export class BrowserEngine {
     this.#o.log.info('tab opened', { tab: id, profile, openedBy });
     const snapshot = tab.snapshot();
     this.#o.emit('tab', snapshot);
+    // The agent's previews follow it to the page it just opened.
+    if (byAgent) {
+      this.#current.set(profile, id);
+      this.#local({ type: 'current', profile, tabId: id });
+    }
     return snapshot;
   }
 

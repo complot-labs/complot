@@ -88,12 +88,32 @@ try {
   for (const row of await tabTable(page)) report(`  tab ${row.replace(/\t/g, ' | ')}`);
 
   // Preview CPU: an animated page, previewed on screen, then with the preview off.
+  // The window must really be on screen: an occluded window draws nothing.
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win?.setAlwaysOnTop(true);
+    win?.focus();
+  });
+  const idle = await cpu(app, 10_000);
+  report(`app idle on screen, three unseen tabs: ${idle}% CPU (100% = one core)`);
   await hub.call('tabs', { action: 'new', url: `${site.origin}/anim.html` });
   await sleep(3000);
+  const frames = await page.evaluate<number>(`(() => {
+    const c = document.querySelector('[data-agent-preview] canvas');
+    const x = c && c.getContext('2d');
+    if (!c || !x || !c.width) return 0;
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    let n = 0; for (let i = 3; i < d.length; i += 16) if (d[i]) n++;
+    return n;
+  })()`);
+  report(`preview painted: ${frames > 1000 ? 'yes' : 'no'}`);
   const withPreview = await cpu(app, 10_000);
   report(`animated page with the live preview on screen: ${withPreview}% CPU (100% = one core)`);
   await page.evaluate("window.location.hash = '#/'");
   await sleep(10_000);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setAlwaysOnTop(false),
+  );
   const without = await cpu(app, 10_000);
   report(`same page, preview closed, tab unseen and idle: ${without}% CPU`);
   await hub.close();

@@ -578,6 +578,10 @@ export class BrowserTools {
       const tab = this.#ownTab(tabId, profile);
       if (action === 'switch') {
         state.tabId = tab.id;
+        // Previews of this browser follow the agent to the tab it switched to.
+        await core.call('drive', { tabId: tab.id, active: true });
+        core.agentActing(tab.id, agentOf(context), 'Switching tabs');
+        core.agentDone(tab.id);
         return result(`Tab ${tab.id} is now the current tab.${pageLine(tab)}`, tab);
       }
       if (tab.openedBy === 'person') {

@@ -1,12 +1,10 @@
 /**
  * Screenshots of `#/dev/browser` in both themes, wide and narrow: a person's
- * tab and the live preview of a scripted agent, captured from the screen
- * (page views are native and not part of a page capture), plus the overlay
- * state captured from the page. Local pages only; throwaway data in `.tmp/`.
+ * tab and the live preview of a scripted agent, and the overlay state. Page
+ * captures only, with the views shown as stills. Local pages only; throwaway data in `.tmp/`.
  *
  *   node scripts/browser-shots.ts --out <folder> [--no-build]
  */
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -43,29 +41,16 @@ async function resize(app: ElectronApplication, width: number, height: number): 
   );
 }
 
-/** Captures the window from the screen, with the native page views in it. */
-async function frame(app: ElectronApplication, page: Page, file: string): Promise<void> {
-  const rect = await app.evaluate(({ BrowserWindow, screen }) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (!win) throw new Error('no window');
-    win.setAlwaysOnTop(true);
-    win.focus();
-    return screen.dipToScreenRect(win, win.getBounds());
-  });
-  await page.waitForTimeout(700);
-  const script = [
-    'Add-Type -AssemblyName System.Drawing',
-    'Add-Type -TypeDefinition \'using System.Runtime.InteropServices; public static class Dpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }\'',
-    '[void][Dpi]::SetProcessDPIAware()',
-    `$b = New-Object System.Drawing.Bitmap ${rect.width}, ${rect.height}`,
-    '$g = [System.Drawing.Graphics]::FromImage($b)',
-    `$g.CopyFromScreen(${rect.x}, ${rect.y}, 0, 0, $b.Size)`,
-    `$b.Save('${file.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)`,
-  ].join('; ');
-  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.setAlwaysOnTop(false),
-  );
+/**
+ * A page capture with the views swapped to stills (page views are native and
+ * never part of a page capture). Never a capture of the screen: that can show
+ * whatever else is open on it.
+ */
+async function capture(page: Page, file: string): Promise<void> {
+  await page.getByLabel('Still').check();
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: file });
+  await page.getByLabel('Still').uncheck();
 }
 
 try {
@@ -97,11 +82,11 @@ try {
       await hub.call('select', { ref: ref('Plan'), values: ['Team'] });
       // The capture happens while the agent's cursor and outline are on the preview.
       void hub.call('hover', { ref: ref('Create account') });
-      await frame(app, page, join(out, `dev-browser-${theme}-wide.png`));
+      await capture(page, join(out, `dev-browser-${theme}-wide.png`));
       await resize(app, 960, 800);
       await page.waitForTimeout(800);
       void hub.call('hover', { ref: ref('Buy now') });
-      await frame(app, page, join(out, `dev-browser-${theme}-narrow.png`));
+      await capture(page, join(out, `dev-browser-${theme}-narrow.png`));
       await resize(app, 1440, 900);
       await page.getByLabel('Overlay').check();
       await page.waitForTimeout(1200);

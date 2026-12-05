@@ -18,6 +18,8 @@ export function BrowserDev() {
   const [personTab, setPersonTab] = useState<string | null>(null);
   const [address, setAddress] = useState('');
   const [overlay, setOverlay] = useState(false);
+  /** Views as stills without an overlay: what a page capture can show of them. */
+  const [still, setStill] = useState(false);
   const [memory, setMemory] = useState<readonly TabMemory[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** The agent tab that acted last: what take over and hand back act on. */
@@ -50,7 +52,7 @@ export function BrowserDev() {
     };
   }, []);
 
-  useEffect(() => (overlay ? coverBrowserViews() : undefined), [overlay]);
+  useEffect(() => (overlay || still ? coverBrowserViews() : undefined), [overlay, still]);
 
   const personTabs = tabs.filter((tab) => tab.profile === 'person');
   const agentTabs = tabs.filter((tab) => tab.profile === `agent:${DEV_AGENT}`);
@@ -117,6 +119,14 @@ export function BrowserDev() {
             onChange={(event) => setOverlay(event.target.checked)}
           />
           Overlay
+        </label>
+        <label className="flex items-center gap-4 text-ui text-ink-2">
+          <input
+            type="checkbox"
+            checked={still}
+            onChange={(event) => setStill(event.target.checked)}
+          />
+          Still
         </label>
         <button type="button" className={button} onClick={measure}>
           Memory
