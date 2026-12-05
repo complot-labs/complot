@@ -194,7 +194,7 @@ export function showKind(kindId: string): void {
  * A thread remembers whether its panel was open and how wide. The shell keeps
  * one open state and one width; this applies a thread's own when it comes on
  * screen and records what the person changes while it is there. A thread seen
- * for the first time takes the panel as it is.
+ * for the first time takes the panel as it is, and remembers that.
  */
 export function followThreads(): () => void {
   let current: string | null = activeThread.get()?.threadId ?? null;
@@ -202,11 +202,20 @@ export function followThreads(): () => void {
   const apply = (threadId: string): void => {
     void loadLayout(threadId).then((layout) => {
       if (current !== threadId || getSetting('workspace.section') !== 'code') return;
-      if (layout.open !== null && layout.open !== getSetting('workspace.panelOpen')) {
-        void setSetting('workspace.panelOpen', layout.open);
+      const open = layout.open ?? getSetting('workspace.panelOpen');
+      const width = layout.width ?? getSetting('workspace.panelWidth');
+      if (open !== getSetting('workspace.panelOpen')) void setSetting('workspace.panelOpen', open);
+      if (width !== getSetting('workspace.panelWidth')) {
+        void setSetting('workspace.panelWidth', width);
       }
-      if (layout.width !== null && layout.width !== getSetting('workspace.panelWidth')) {
-        void setSetting('workspace.panelWidth', layout.width);
+      // Seen for the first time, it takes the panel as it is and keeps it: closing
+      // the panel in another thread later must not close it here.
+      if (layout.open === null || layout.width === null) {
+        changeLayout(threadId, (now) => ({
+          ...now,
+          open: now.open ?? open,
+          width: now.width ?? width,
+        }));
       }
     });
   };
