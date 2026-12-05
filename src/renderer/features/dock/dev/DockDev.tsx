@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Attachment } from '../../../../shared/sessions';
 import { host, useHostStatus } from '../../../lib/host';
 import { Button, Input, Segmented } from '../../../ui';
+import { coverBrowserViews } from '../../browser/views';
 import {
   activeThread,
   getPanelHost,
@@ -20,6 +21,9 @@ import { registerDock } from '../register';
  * folder, so what a thread remembers can be checked by switching; the left
  * side lists what "Add to message" received. Developer text, not translated.
  */
+
+/** The path separator of this computer, as the host writes paths. */
+const sep = '\\';
 
 const FOLDER_KEY = 'dev.dock.folder';
 type ThreadName = 'a' | 'b';
@@ -51,6 +55,29 @@ export function DockDev() {
   const [received, setReceived] = useState<readonly Received[]>([]);
   const [file, setFile] = useState('');
   const [url, setUrl] = useState('');
+  /** Pages as stills: what a capture of this window can show of them (a page is a native view). */
+  const [still, setStill] = useState(false);
+  useEffect(() => (still ? coverBrowserViews() : undefined), [still]);
+  /** Shells of the two stand-in threads still open; null until asked. */
+  const [shells, setShells] = useState<number | null>(null);
+
+  /**
+   * Ends every shell of the stand-in threads through the terminal domain. A
+   * script presses it before it quits the app: the app asks before quitting
+   * while a command runs, and nobody is there to answer.
+   */
+  const endShells = async (): Promise<void> => {
+    const owned = (await host.call('terminal.list', {})).filter((info) =>
+      info.owner?.startsWith('dev-dock-'),
+    );
+    await Promise.all(
+      owned.map((info) => host.call('terminal.close', { id: info.id }).catch(() => undefined)),
+    );
+    const left = (await host.call('terminal.list', {})).filter((info) =>
+      info.owner?.startsWith('dev-dock-'),
+    );
+    setShells(left.length);
+  };
 
   // The app registers the dock when the Code section loads; this page does it when nobody has.
   useEffect(() => (getPanelHost() === null ? registerDock() : undefined), []);
@@ -58,7 +85,12 @@ export function DockDev() {
   const use = async (path: string): Promise<void> => {
     setError(null);
     try {
-      const added = await host.call('projects.add', { path: path.trim(), name: null });
+      // A folder used before (an earlier run on the same data) is the project it already is.
+      const wanted = path.trim().replaceAll('/', sep).toLowerCase();
+      const known = (await host.call('projects.list')).find(
+        (item) => item.path.replaceAll('/', sep).toLowerCase() === wanted,
+      );
+      const added = known ?? (await host.call('projects.add', { path: path.trim(), name: null }));
       const listing = await host.call('files.list', { path: added.path });
       sessionStorage.setItem(FOLDER_KEY, added.path);
       setProject({ id: added.id, path: added.path, repository: listing.repository });
@@ -211,6 +243,22 @@ export function DockDev() {
             <Button size={28} variant="outline" onClick={() => panel.open({ kind: 'files' })}>
               Open files
             </Button>
+            <Button size={28} variant="outline" onClick={() => void endShells()}>
+              End shells
+            </Button>
+            {shells !== null && (
+              <span data-testid="shells" className="text-ink-3 text-meta">
+                {shells} left
+              </span>
+            )}
+            <label className="flex items-center gap-6 text-ink-3 text-meta">
+              <input
+                type="checkbox"
+                checked={still}
+                onChange={(event) => setStill(event.target.checked)}
+              />
+              Still
+            </label>
           </div>
           <section aria-label="Received" className="flex min-h-0 flex-col gap-4">
             <h2 className="text-ink-3 text-meta">Added to the message</h2>
