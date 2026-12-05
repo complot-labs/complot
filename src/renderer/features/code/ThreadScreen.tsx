@@ -27,6 +27,7 @@ import {
   type ComposerDraft,
   type ComposerHandle,
   type ComposerMessage,
+  type ComposerProps,
   type ContextStripProps,
   type FileSearch,
 } from '../composer';
@@ -35,6 +36,9 @@ import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion, Timeline } from '../thread';
+import { MicButton } from '../voice/MicButton';
+import { RecorderStrip } from '../voice/RecorderStrip';
+import { useDictation } from '../voice/useDictation';
 import {
   addProject,
   archiveThreads,
@@ -47,7 +51,7 @@ import {
   startThread,
 } from './actions';
 import { loadControls, useControls } from './controls';
-import { folderOf, projectIdOf } from './derive';
+import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { imageSource } from './images';
 import { currentItems, loadOlder, useThreadItems } from './items';
 import { PrepStatus } from './PrepStatus';
@@ -55,7 +59,6 @@ import {
   choices,
   draftOf,
   NEW_DRAFT,
-  orderedProjects,
   resolveChoices,
   screenControls,
   setDraft,
@@ -105,6 +108,27 @@ const attachSource: AttachSource = {
   storeImage: async (image, name) =>
     host.call('code.storeImage', { name, data: await toBase64(image) }),
 };
+
+interface DictatingComposerProps extends Omit<ComposerProps, 'ref' | 'microphone' | 'recording'> {
+  readonly handle: RefObject<ComposerHandle | null>;
+}
+
+/**
+ * The composer with dictation in its two slots. The microphone is the voice
+ * feature's: it is absent while dictation is off. Levels arrive many times a
+ * second while recording, so only this part draws again then.
+ */
+function DictatingComposer({ handle, ...props }: DictatingComposerProps) {
+  const dictation = useDictation({ onText: (text) => handle.current?.insertText(text) });
+  return (
+    <Composer
+      ref={handle}
+      {...props}
+      microphone={<MicButton dictation={dictation} />}
+      recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
+    />
+  );
+}
 
 /** The branch checked out in a folder, read when the thread opens and when a turn ends. */
 function useFolderBranch(folder: string | null, mark: unknown): string | null {
@@ -870,8 +894,8 @@ export function ThreadScreen() {
               )
             }
             composer={
-              <Composer
-                ref={composer}
+              <DictatingComposer
+                handle={composer}
                 threadId={key}
                 providers={data.providers}
                 providerId={provider?.id ?? null}
@@ -892,7 +916,7 @@ export function ThreadScreen() {
                   }, report);
                 }}
                 loadControls={loadControls}
-                onOpenProviderSettings={() => openSettings()}
+                onOpenProviderSettings={() => openSettings('accounts')}
                 state={preparing ? 'running' : state}
                 started={thread !== undefined && items.length > 0}
                 context={thread?.context ?? null}
