@@ -3,6 +3,7 @@ import { useStrings } from '../../../lib/i18n';
 import { FACE_COLORS, type FaceColorId } from '../colors';
 import { motifStrings } from '../strings';
 import { Face } from './Face';
+import '../motif.css';
 
 /** What the picker chooses: a seed, and a color unless the face follows the ink. */
 export interface FaceChoice {

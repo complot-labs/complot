@@ -4,6 +4,7 @@ import { toRgb } from '../rgb';
 import { cellAlpha, makeStipple } from './math';
 import { makePicture, type PictureId } from './pictures';
 import { type LuminanceMap, REST, type Scene } from './scene';
+import '../motif.css';
 
 export interface BackdropThumbProps {
   readonly variant: BackdropVariant;

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useOffscreenMark } from '../on-screen';
 import { shimmerRegistry } from './shimmer-registry';
+import '../motif.css';
 
 interface ShimmerProps {
   readonly children: ReactNode;

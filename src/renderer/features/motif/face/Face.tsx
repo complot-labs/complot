@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useRef } from 'react';
 import { FaceInstance } from './engine';
 import type { FaceState } from './poses';
+import '../motif.css';
 
 export interface FaceProps {
   /** Any text: the same seed always gives the same face. */

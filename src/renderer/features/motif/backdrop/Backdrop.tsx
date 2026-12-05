@@ -9,6 +9,7 @@ import type { BackdropConfig, Renderer } from './protocol';
 import { cellSize, cellsFor, type DrawnVariant, type LuminanceMap, MAX_ZONES } from './scene';
 import { BackdropSession } from './session';
 import { type Conditions, shouldRun, stopReasons } from './stop';
+import '../motif.css';
 
 /** A rectangle in CSS pixels, measured from the top left corner of the backdrop. */
 export interface BackdropZone {
@@ -56,6 +57,21 @@ const INTERACTIVE =
   'a, button, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="textbox"], [role="menuitem"], [role="option"], [tabindex]';
 
 type Phase = 'waiting' | 'shown' | 'settled' | 'leaving' | 'gone';
+
+/** Where the sentinel is sampled, along each side: a grid of five by five points. */
+const SAMPLES = [0.1, 0.3, 0.5, 0.7, 0.9] as const;
+
+/** True when something that does not belong to the container is drawn over the sentinel. */
+function coveredAt(sentinel: Element, container: Element): boolean {
+  const rect = sentinel.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return false;
+  return SAMPLES.some((v) =>
+    SAMPLES.some((u) => {
+      const top = document.elementFromPoint(rect.left + rect.width * u, rect.top + rect.height * v);
+      return top !== null && !container.contains(top);
+    }),
+  );
+}
 
 /**
  * The dotted background of the empty thread. Mount it inside a positioned
@@ -311,8 +327,25 @@ function DrawnBackdrop({
       settled: phase === 'settled',
     };
     let disposed = false;
+    /** The observer reports the sentinel as not visible. */
+    let veiled = false;
+    let watch: ReturnType<typeof setInterval> | undefined;
+    const look = (): void => {
+      const covered = coveredAt(sentinel, container);
+      if (covered === state.covered) return;
+      state.covered = covered;
+      apply();
+    };
     const apply = (): void => {
       if (disposed) return;
+      // A transformed or translucent ancestor veils the sentinel for good, and the observer then
+      // has nothing more to say: while that lasts, and someone is looking, look again every second.
+      const watching = veiled && state.windowVisible && state.windowFocused;
+      if (watching && watch === undefined) watch = setInterval(look, 1000);
+      if (!watching && watch !== undefined) {
+        clearInterval(watch);
+        watch = undefined;
+      }
       const run = shouldRun(state);
       element.setAttribute('data-running', String(run));
       element.setAttribute('data-stopped-by', stopReasons(state).join(' '));
@@ -345,13 +378,16 @@ function DrawnBackdrop({
     };
     motion.addEventListener('change', reduce);
     // Anything drawn over the center of the backdrop (a dialog, a menu) hides the sentinel.
+    // The observer says when its visibility changes; sampling a few points says by what.
+    const container = element.parentElement ?? element;
     const cover = new IntersectionObserver(
       (entries) => {
         const entry = entries.at(-1) as
           | (IntersectionObserverEntry & { isVisible?: boolean })
           | undefined;
         if (entry === undefined || entry.isVisible === undefined) return;
-        state.covered = entry.isIntersecting && !entry.isVisible;
+        veiled = entry.isIntersecting && !entry.isVisible;
+        state.covered = veiled && coveredAt(sentinel, container);
         apply();
       },
       { trackVisibility: true, delay: 200 } as IntersectionObserverInit,
@@ -381,6 +417,7 @@ function DrawnBackdrop({
       offScreen();
       motion.removeEventListener('change', reduce);
       cover.disconnect();
+      if (watch !== undefined) clearInterval(watch);
       battery?.removeEventListener('chargingchange', charge);
     };
   }, [phase, paused, opened]);

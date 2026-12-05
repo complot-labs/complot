@@ -9,6 +9,7 @@ import {
 } from '../grid';
 import { MARK } from './definition';
 import { MARK_MIN_DOT } from './raster';
+import '../motif.css';
 
 const FIGURE = cropRows(MARK);
 const DOTS = readDots(FIGURE);

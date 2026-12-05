@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { useOffscreenMark } from '../on-screen';
+import '../motif.css';
 
 export const INDICATOR_PATTERNS = ['orbit', 'wave', 'pulse', 'scan'] as const;
 export type IndicatorPattern = (typeof INDICATOR_PATTERNS)[number];
