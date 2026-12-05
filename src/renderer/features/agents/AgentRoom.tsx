@@ -34,9 +34,11 @@ import {
   type ProviderPick,
   type RowLevel,
 } from '../composer';
+import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
 import { shell, useSectionVisible } from '../shell';
-import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion, Timeline } from '../thread';
+import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
+import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -49,6 +51,7 @@ import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
 import { type Suggestion, suggestionsFor } from './model';
 import { type Room, RoomContext } from './room-context';
+import { AgentTimeline, useAgentOnScreen } from './services';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
@@ -248,6 +251,7 @@ function RoomHeader({
           />
         </span>
       )}
+      {provider !== null && <UsageIndicator providerId={provider.id} />}
       <ConversationSwitcher agent={agent} shown={shown} />
       <IconButton
         label={s.showComputer}
@@ -603,6 +607,7 @@ function AgentConversationView({
           <>
             {asked !== null && <TakeOverCard agent={agent} tab={asked} />}
             <ActivityLine agent={agent} status={status} working={working} held={held} />
+            {threadId !== null && <ContinuingLine threadId={threadId} />}
             {queued.length > 0 && threadId !== null && (
               <StatusLine
                 state="idle"
@@ -673,7 +678,7 @@ function AgentConversationView({
         }
       >
         {conversation.phase === 'ready' && threadId !== null && (
-          <Timeline
+          <AgentTimeline
             className="ag-thread"
             threadId={threadId}
             items={items}
@@ -702,6 +707,7 @@ export function AgentRoom({ agent }: { readonly agent: Agent }) {
   const thread = shown?.thread ?? null;
   const busy = thread?.state === 'running' || thread?.state === 'waiting';
   const key = `${agent.id}:${shown === null || shown.main ? 'main' : shown.thread.id}`;
+  useAgentOnScreen(agent.id);
   return (
     <div
       className="ag-room"
