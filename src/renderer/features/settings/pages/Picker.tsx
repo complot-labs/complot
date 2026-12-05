@@ -15,6 +15,8 @@ export interface PickerProps<T extends string> {
   readonly labelledBy: string;
   /** `swatch` draws small round choices without names (colors). */
   readonly look?: 'card' | 'swatch';
+  /** The choices share the row's width in equal parts. */
+  readonly fill?: boolean;
   /** Something after the choices that belongs to the group (a custom color). */
   readonly children?: ReactNode;
 }
@@ -26,6 +28,7 @@ export function Picker<T extends string>({
   onChange,
   labelledBy,
   look = 'card',
+  fill = false,
   children,
 }: PickerProps<T>) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -47,6 +50,7 @@ export function Picker<T extends string>({
       aria-labelledby={labelledBy}
       className="settings-picker"
       data-look={look}
+      data-fill={fill ? '' : undefined}
       onKeyDown={onKeyDown}
     >
       {options.map((option, index) => {

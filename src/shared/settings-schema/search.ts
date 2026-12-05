@@ -85,7 +85,11 @@ export function queryWords(query: string): string[] {
 const isWordChar = (char: string | undefined): boolean =>
   char !== undefined && /[\p{L}\p{N}]/u.test(char);
 
-/** 0 exact · 1 at the start · 2 at the start of a word · 3 inside a word · null no match. */
+/**
+ * 0 exact · 1 at the start · 2 at the start of a word · 3 inside a word · null no match.
+ * A single letter is found at the start of a word only: inside one it says nothing
+ * (`b` is the B of `Ctrl+B`, not a letter of every other name).
+ */
 export function matchClass(text: string, word: string): 0 | 1 | 2 | 3 | null {
   if (word === '') return null;
   if (text === word) return 0;
@@ -97,7 +101,7 @@ export function matchClass(text: string, word: string): 0 | 1 | 2 | 3 | null {
     inside = true;
     from = text.indexOf(word, from + 1);
   }
-  return inside ? 3 : null;
+  return inside && word.length > 1 ? 3 : null;
 }
 
 /** Where `word` sits in `text`, preferring the start of a word. */
@@ -109,7 +113,7 @@ function locate(text: string, word: string): number {
     if (inside === -1) inside = from;
     from = text.indexOf(word, from + 1);
   }
-  return inside;
+  return word.length > 1 ? inside : -1;
 }
 
 /** The ranges of `original` that the words cover, merged and in order. */

@@ -157,10 +157,12 @@
       color: var(--text);
     }
   }
+  /* One line per result: the name, then what matched when the name did not. */
   .settings-result-text {
     display: flex;
     flex: 1;
-    flex-direction: column;
+    align-items: baseline;
+    gap: var(--space-6);
     min-width: 0;
   }
   .settings-result-title,
@@ -169,7 +171,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .settings-result-title {
+    flex: 0 1 auto;
+  }
   .settings-result-via {
+    flex: 1 1 0;
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);

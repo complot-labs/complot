@@ -100,7 +100,7 @@ export function SearchResults({ query, groups, active, onHover, onOpen }: Search
                 <span className="settings-result-title">
                   <Marked text={hit.title} ranges={hit.ranges} />
                 </span>
-                {hit.via !== null && (
+                {hit.via !== null && (hit.entry.keys ?? '') === '' && (
                   <span className="settings-result-via">
                     <Marked text={hit.via.text} ranges={hit.via.ranges} />
                   </span>

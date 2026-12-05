@@ -72,6 +72,7 @@ export function ThemeControl({ labelId }: RowProps) {
   };
   return (
     <Picker
+      fill
       labelledBy={labelId}
       value={value}
       onChange={(next) => void setSetting('appearance.theme', next)}

@@ -284,12 +284,21 @@ interface TextControlProps {
   readonly value: string;
   readonly labelId: string;
   readonly mono: boolean;
+  /** Room for a path. */
+  readonly wide?: boolean;
   readonly placeholder?: string;
   readonly onCommit: (value: string) => void;
 }
 
 /** Writes when the field is left or Enter is pressed; Escape puts the text back first. */
-export function TextControl({ value, labelId, mono, placeholder, onCommit }: TextControlProps) {
+export function TextControl({
+  value,
+  labelId,
+  mono,
+  wide,
+  placeholder,
+  onCommit,
+}: TextControlProps) {
   const [draft, setDraft] = useState(value);
   const dirty = draft !== value;
   const latest = useRef(value);
@@ -310,7 +319,7 @@ export function TextControl({ value, labelId, mono, placeholder, onCommit }: Tex
       aria-labelledby={labelId}
       value={draft}
       placeholder={placeholder}
-      fieldClassName="settings-field"
+      fieldClassName={wide ? 'settings-field-wide' : 'settings-field'}
       className={mono ? 'font-code' : undefined}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}

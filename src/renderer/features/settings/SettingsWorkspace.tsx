@@ -192,9 +192,18 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
     if (next !== undefined) showSettingsPage(next.spec.id);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+  // The dialog's own keys. They are read at the document, because the focus
+  // can be on the dialog itself (a page changed under the control that had it);
+  // a menu or a popover opened from a row keeps its keys to itself.
+  const keys = useRef<(event: globalThis.KeyboardEvent) => void>(() => undefined);
+  keys.current = (event) => {
     if (event.defaultPrevented) return;
-    const target = event.target as HTMLElement;
+    const target = event.target instanceof HTMLElement ? event.target : document.body;
+    const own =
+      target === document.body ||
+      root.current?.contains(target) === true ||
+      target.contains(root.current);
+    if (!own) return;
     if (event.ctrlKey && !event.altKey && (event.key === 'PageDown' || event.key === 'PageUp')) {
       event.preventDefault();
       step(event.key === 'PageDown' ? 1 : -1);
@@ -208,6 +217,11 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
       focusSearch();
     }
   };
+  useEffect(() => {
+    const listener = (event: globalThis.KeyboardEvent): void => keys.current(event);
+    document.addEventListener('keydown', listener);
+    return () => document.removeEventListener('keydown', listener);
+  }, []);
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -239,13 +253,11 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
   const expanded = !rail || searchOpen || searching;
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the workspace carries the keys that work anywhere inside it
     <div
       ref={root}
       className="settings"
       data-rail={rail ? '' : undefined}
       data-expanded={rail && expanded ? '' : undefined}
-      onKeyDown={onKeyDown}
     >
       <Navigation
         pages={pages}

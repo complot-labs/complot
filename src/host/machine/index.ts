@@ -23,7 +23,10 @@ function fileManager(): string {
 function identityText(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || value.length > MAX_IDENTITY || /[\0\r\n]/.test(value)) {
-    throw new RpcError('invalid_params', `${name} must be one line of at most ${MAX_IDENTITY} characters`);
+    throw new RpcError(
+      'invalid_params',
+      `${name} must be one line of at most ${MAX_IDENTITY} characters`,
+    );
   }
   return value.trim();
 }
@@ -98,7 +101,9 @@ export default defineDomain('machine', {
         const path = folders[folder as KnownFolder];
         mkdirSync(path, { recursive: true });
         const child = spawn(fileManager(), [path], { detached: true, stdio: 'ignore' });
-        child.on('error', (error) => ctx.log.warn('could not open a folder', { error: String(error) }));
+        child.on('error', (error) =>
+          ctx.log.warn('could not open a folder', { error: String(error) }),
+        );
         child.unref();
         return undefined;
       },

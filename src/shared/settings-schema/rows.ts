@@ -585,7 +585,7 @@ const systemRows: readonly RowSpec[] = [
     page: 'about',
     card: 'app',
     label: t('runtime'),
-    control: { kind: 'custom', component: 'about.runtime' },
+    control: { kind: 'custom', component: 'about.runtime', layout: 'stack' },
     keywords: { en: ['electron', 'chromium', 'node', 'sqlite'], es: ['electron', 'chromium'] },
   },
   {
