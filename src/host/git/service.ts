@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type {
@@ -58,7 +58,7 @@ import { locateGit } from './locate';
 import type { OsBridge } from './os-bridge';
 import { parseRawNumstat } from './parse';
 import { decide } from './plan';
-import { existingRefs, inspectRepo, type RepoPaths, requirePaths } from './repo';
+import { existingRefs, inspectRepo, type RepoPaths, repoPaths, requirePaths } from './repo';
 import { GitRunner } from './runner';
 import { captureWorkingTree, pruneSnapshots, restoreSnapshot, takeSnapshot } from './snapshots';
 import { readStatus } from './status';
@@ -161,6 +161,7 @@ interface Operation {
 }
 
 const INSPECT_TTL_MS = 3000;
+const PATHS_TTL_MS = 60_000;
 
 export class GitService {
   readonly #options: GitServiceOptions;
@@ -170,6 +171,8 @@ export class GitService {
   #runner: GitRunner | null = null;
   #watcher: TreeWatcher | null = null;
   readonly #inspectCache = new Map<string, { at: number; info: Promise<RepoInfo> }>();
+  readonly #pathsCache = new Map<string, { at: number; paths: RepoPaths }>();
+  readonly #refWrites = new Map<string, Promise<void>>();
   readonly #locks = new Map<string, string>();
   readonly #operations = new Map<string, Operation>();
   readonly #holds = new Map<number, { folder: string; label: string }>();
@@ -209,13 +212,32 @@ export class GitService {
     return join(this.#options.dataDir, 'tmp', 'git');
   }
 
-  async #paths(folder: string): Promise<RepoPaths> {
-    return requirePaths(await this.git(), folder);
+  /**
+   * Where a folder's repository lives. Kept for a minute (each git start costs
+   * tens of milliseconds on Windows) and dropped as soon as its folders vanish.
+   */
+  async #paths(folder: string, fresh = false): Promise<RepoPaths> {
+    const key = folder.toLowerCase();
+    const hit = this.#pathsCache.get(key);
+    if (
+      !fresh &&
+      hit !== undefined &&
+      Date.now() - hit.at < PATHS_TTL_MS &&
+      existsSync(hit.paths.gitDir) &&
+      existsSync(hit.paths.root)
+    ) {
+      return hit.paths;
+    }
+    this.#pathsCache.delete(key);
+    const paths = await requirePaths(await this.git(), folder);
+    if (this.#pathsCache.size > 256) this.#pathsCache.clear();
+    this.#pathsCache.set(key, { at: Date.now(), paths });
+    return paths;
   }
 
   async #context(folder: string): Promise<{ git: GitRunner; paths: RepoPaths }> {
     const git = await this.git();
-    return { git, paths: await requirePaths(git, folder) };
+    return { git, paths: await this.#paths(folder) };
   }
 
   /** Runs `work` as the only app action in this working tree, holding the quit prompt. */
@@ -236,15 +258,46 @@ export class GitService {
     const release = this.#options.busy(`git: ${label}`);
     const controller = new AbortController();
     const id = operationId ?? randomUUID();
+    const startedAt = Date.now();
+    let cancelledAt = 0;
+    controller.signal.addEventListener('abort', () => {
+      cancelledAt = Date.now();
+    });
     this.#operations.set(id, { root, controller });
     try {
       return await work(controller.signal);
+    } catch (error) {
+      if (cancelledAt > 0) await this.#clearCancelledLock(root, startedAt, cancelledAt);
+      throw error;
     } finally {
       this.#operations.delete(id);
       this.#locks.delete(key);
       release();
       this.#invalidate(root);
       void this.#refresh(root);
+    }
+  }
+
+  /**
+   * A git process stopped mid-write (a commit whose hook was running) cannot
+   * remove its `index.lock`. The lock is removed only when it appeared while
+   * this cancelled action ran; a lock from any other time is left alone.
+   */
+  async #clearCancelledLock(root: string, startedAt: number, cancelledAt: number): Promise<void> {
+    try {
+      const paths = await repoPaths(await this.git(), root);
+      if (paths === null) return;
+      const lock = join(paths.gitDir, 'index.lock');
+      const info = await stat(lock).catch(() => null);
+      if (info === null) return;
+      if (info.mtimeMs < startedAt - 1000 || info.mtimeMs > cancelledAt + 1000) return;
+      await rm(lock, { force: true });
+      this.#log.info('removed the index lock a cancelled git action left', { root });
+    } catch (error) {
+      this.#log.warn('could not check the index lock after a cancel', {
+        root,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 
@@ -295,7 +348,16 @@ export class GitService {
     const key = folder.toLowerCase();
     const cached = this.#inspectCache.get(key);
     if (!fresh && cached && Date.now() - cached.at < INSPECT_TTL_MS) return cached.info;
-    const info = (async () => inspectRepo(await this.git(), folder))();
+    const info = (async () => {
+      const git = await this.git();
+      const recent = this.#pathsCache.get(key);
+      const reuse = recent !== undefined && Date.now() - recent.at < 1000;
+      const paths = await this.#paths(folder, fresh && !reuse).catch((error: unknown) => {
+        if (error instanceof RpcError && error.code === 'git.not_repository') return null;
+        throw error;
+      });
+      return paths === null ? inspectRepo(git, folder) : inspectRepo(git, folder, paths);
+    })();
     this.#inspectCache.set(key, { at: Date.now(), info });
     info.catch(() => this.#inspectCache.delete(key));
     return info;
@@ -312,7 +374,9 @@ export class GitService {
   }
 
   async diff(folder: string, scope: DiffScope): Promise<DiffSummary> {
-    return diffSummary(await this.#diffContext(folder), scope);
+    const context = await this.#diffContext(folder);
+    if (scope.kind === 'snapshots') await this.#snapshotRefs(context.paths.root);
+    return diffSummary(context, scope);
   }
 
   async fileDiff(
@@ -321,7 +385,9 @@ export class GitService {
     path: string,
     options: { force: boolean; context: number; ignoreWhitespace: boolean },
   ): Promise<FileDiff> {
-    return fileDiff(await this.#diffContext(folder), scope, path, options);
+    const context = await this.#diffContext(folder);
+    if (scope.kind === 'snapshots') await this.#snapshotRefs(context.paths.root);
+    return fileDiff(context, scope, path, options);
   }
 
   async fileContent(
@@ -331,6 +397,7 @@ export class GitService {
     force: boolean,
   ): Promise<FileContent> {
     const { git, paths } = await this.#context(folder);
+    if (ref?.startsWith('refs/complot/')) await this.#snapshotRefs(paths.root);
     return fileContent(git, paths.root, ref, path, force);
   }
 
@@ -373,7 +440,11 @@ export class GitService {
   }
 
   /** The ref this branch is compared with: its worktree base, the project base, the remote default. */
-  async #baseRef(folder: string, paths: RepoPaths): Promise<string | null> {
+  async #baseRef(
+    folder: string,
+    paths: RepoPaths,
+    known?: { branch: string | null },
+  ): Promise<string | null> {
     const git = await this.git();
     const record = this.#store.find(paths.root);
     const info = await this.inspect(folder);
@@ -389,19 +460,30 @@ export class GitService {
       if (remote) candidates.push(`${remote}/${info.defaultBranch}`);
       candidates.push(info.defaultBranch);
     }
-    const branch = (await git.text(paths.root, ['branch', '--show-current'])).trim();
-    for (const candidate of candidates) {
-      if (candidate === branch) continue;
-      if (
-        await git.ok(paths.root, [
+    const branch =
+      known !== undefined
+        ? (known.branch ?? '')
+        : (await git.text(paths.root, ['branch', '--show-current'])).trim();
+    const wanted = candidates.filter((candidate) => candidate !== branch);
+    if (wanted.length === 0) return null;
+    const refs = wanted.flatMap((candidate) => [
+      `refs/heads/${candidate}`,
+      `refs/remotes/${candidate}`,
+    ]);
+    const found = await existingRefs(git, paths.root, refs);
+    for (const candidate of wanted) {
+      if (found.has(`refs/heads/${candidate}`) || found.has(`refs/remotes/${candidate}`))
+        return candidate;
+      // A recorded base can be any revision (a commit id): check that one directly.
+      if (candidate === record?.baseRef) {
+        const ok = await git.ok(paths.root, [
           'rev-parse',
           '--verify',
           '--quiet',
           '--end-of-options',
           `${candidate}^{commit}`,
-        ])
-      ) {
-        return candidate;
+        ]);
+        if (ok) return candidate;
       }
     }
     return null;
@@ -535,7 +617,28 @@ export class GitService {
 
   async snapshot(folder: string, threadId: string): Promise<Snapshot> {
     const { git, paths } = await this.#context(folder);
-    return takeSnapshot(git, paths, threadId, this.#tempDir);
+    const { snapshot, refWritten } = await takeSnapshot(git, paths, threadId, this.#tempDir);
+    const key = paths.root.toLowerCase();
+    const before = this.#refWrites.get(key) ?? Promise.resolve();
+    const pending = Promise.all([before, refWritten]).then(
+      () => undefined,
+      (error: unknown) => {
+        this.#log.warn('a snapshot ref was not written', {
+          root: paths.root,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      },
+    );
+    this.#refWrites.set(key, pending);
+    void pending.then(() => {
+      if (this.#refWrites.get(key) === pending) this.#refWrites.delete(key);
+    });
+    return snapshot;
+  }
+
+  /** Waits for snapshot refs still being written in this repository. */
+  async #snapshotRefs(root: string): Promise<void> {
+    await this.#refWrites.get(root.toLowerCase());
   }
 
   async restoreSnapshot(
@@ -544,6 +647,7 @@ export class GitService {
     only: readonly string[] | null,
   ): Promise<RestoreResult> {
     const { git, paths } = await this.#context(folder);
+    await this.#snapshotRefs(paths.root);
     return this.#exclusive(paths.root, 'restore', null, () =>
       restoreSnapshot(git, paths, snapshot, only, this.#tempDir, async (files) => {
         await this.#trash(paths.root, files);
@@ -553,6 +657,7 @@ export class GitService {
 
   async pruneSnapshots(folder: string, threadIds: readonly string[]): Promise<number> {
     const { git, paths } = await this.#context(folder);
+    await this.#snapshotRefs(paths.root);
     return pruneSnapshots(git, paths.root, threadIds);
   }
 
@@ -1092,12 +1197,21 @@ export class GitService {
 
   async nextStep(folder: string): Promise<ShipPlan> {
     const now = Date.now();
-    const info = await this.inspect(folder, true);
-    if (!info.isRepository || info.root === null) {
-      return decide({ folder, isRepository: false, busy: false, facts: emptyFacts(), now });
+    const git = await this.git();
+    let paths: RepoPaths;
+    try {
+      paths = await this.#paths(folder, true);
+    } catch (error) {
+      if (error instanceof RpcError && error.code === 'git.not_repository') {
+        return decide({ folder, isRepository: false, busy: false, facts: emptyFacts(), now });
+      }
+      throw error;
     }
-    const { git, paths } = await this.#context(folder);
-    const status = await readStatus(git, folder, paths);
+    // The repository and its status are read side by side.
+    const [info, status] = await Promise.all([
+      this.inspect(folder, true),
+      readStatus(git, folder, paths),
+    ]);
     const facts = await this.#facts(git, folder, paths, info, status);
     return decide({ folder, isRepository: true, busy: this.isBusy(paths.root), facts, now });
   }
@@ -1110,8 +1224,35 @@ export class GitService {
     status: GitStatus,
   ): Promise<ShipFacts> {
     const remote = info.primaryRemote;
-    const baseRef = status.head === null ? null : await this.#baseRef(folder, paths);
-    const [aheadOfBase, unpublished] = await Promise.all([
+    // The hosting lookup runs while git counts commits.
+    const hosting = this.#options.hosting();
+    const lookup = (async (): Promise<{
+      pullRequest: PullRequestSummary | null;
+      known: boolean;
+    }> => {
+      if (
+        info.repo === null ||
+        status.branch === null ||
+        hosting === null ||
+        !hosting.isConnected()
+      ) {
+        return { pullRequest: null, known: false };
+      }
+      try {
+        return {
+          pullRequest: await hosting.pullRequestForBranch(info.repo, status.branch),
+          known: true,
+        };
+      } catch (error) {
+        this.#log.debug('pull request lookup failed', {
+          code: error instanceof RpcError ? error.code : 'unknown',
+        });
+        return { pullRequest: null, known: false };
+      }
+    })();
+    const baseRef =
+      status.head === null ? null : await this.#baseRef(folder, paths, { branch: status.branch });
+    const [aheadOfBase, unpublished, { pullRequest, known }] = await Promise.all([
       baseRef === null || status.head === null
         ? Promise.resolve(null)
         : git
@@ -1122,20 +1263,8 @@ export class GitService {
         : git
             .text(paths.root, ['rev-list', '--count', 'HEAD', '--not', '--remotes'])
             .then((text) => Number(text.trim()) || 0),
+      lookup,
     ]);
-    const hosting = this.#options.hosting();
-    let pullRequest: PullRequestSummary | null = null;
-    let known = false;
-    if (info.repo !== null && status.branch !== null && hosting !== null) {
-      try {
-        pullRequest = await hosting.pullRequestForBranch(info.repo, status.branch);
-        known = true;
-      } catch (error) {
-        this.#log.debug('pull request lookup failed', {
-          code: error instanceof RpcError ? error.code : 'unknown',
-        });
-      }
-    }
     return {
       root: paths.root,
       branch: status.branch,

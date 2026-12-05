@@ -104,25 +104,36 @@ async function oversized(root: string, untracked: readonly string[]): Promise<st
   return skipped.sort();
 }
 
+/**
+ * Takes a snapshot. The tree exists as soon as this returns; the ref that keeps
+ * it is written right after (`refWritten`), off the caller's path: a fresh
+ * object is safe from garbage collection for weeks, and every reader of
+ * snapshot refs in this app waits for pending ref writes first.
+ */
 export async function takeSnapshot(
   git: GitRunner,
   paths: RepoPaths,
   threadId: string,
   tempDir: string,
-): Promise<Snapshot> {
+): Promise<{ snapshot: Snapshot; refWritten: Promise<void> }> {
   const at = Date.now();
   const capture = await captureWorkingTree(git, paths, tempDir);
   const id = `${SNAPSHOT_NAMESPACE}/${threadId}/${at.toString(36)}-${randomBytes(2).toString('hex')}`;
-  await git.run({ cwd: paths.root, args: ['update-ref', id, capture.tree] });
+  const refWritten = git
+    .run({ cwd: paths.root, args: ['update-ref', id, capture.tree] })
+    .then(() => undefined);
   return {
-    id,
-    tree: capture.tree,
-    threadId,
-    root: paths.root,
-    at,
-    ms: Math.round(Date.now() - at),
-    partial: capture.partial,
-    skipped: capture.skipped,
+    snapshot: {
+      id,
+      tree: capture.tree,
+      threadId,
+      root: paths.root,
+      at,
+      ms: Math.round(Date.now() - at),
+      partial: capture.partial,
+      skipped: capture.skipped,
+    },
+    refWritten,
   };
 }
 

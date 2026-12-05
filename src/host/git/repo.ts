@@ -47,25 +47,49 @@ export async function requirePaths(git: GitRunner, folder: string): Promise<Repo
   return paths;
 }
 
-export async function readRemotes(git: GitRunner, root: string): Promise<GitRemote[]> {
+/** Every config entry that applies in this repository, read with one git call. */
+export async function readConfig(git: GitRunner, root: string): Promise<Map<string, string[]>> {
   const output = await git.run({
     cwd: root,
-    args: ['config', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'],
+    args: ['config', '--null', '--list'],
     okCodes: [0, 1],
+    noOptionalLocks: true,
   });
-  const byName = new Map<string, { fetchUrl: string | null; pushUrl: string | null }>();
+  const config = new Map<string, string[]>();
   for (const entry of output.stdout.toString('utf8').split('\0')) {
     if (entry === '') continue;
     const newline = entry.indexOf('\n');
-    if (newline < 0) continue;
-    const key = entry.slice(0, newline);
-    const value = entry.slice(newline + 1);
-    const match = /^remote\.(.+)\.(url|pushurl)$/i.exec(key);
+    // Section and variable names are case-insensitive; subsection names are not.
+    const rawKey = newline < 0 ? entry : entry.slice(0, newline);
+    const value = newline < 0 ? 'true' : entry.slice(newline + 1);
+    const first = rawKey.indexOf('.');
+    const last = rawKey.lastIndexOf('.');
+    const key =
+      first === last
+        ? rawKey.toLowerCase()
+        : `${rawKey.slice(0, first).toLowerCase()}${rawKey.slice(first, last)}${rawKey.slice(last).toLowerCase()}`;
+    const list = config.get(key) ?? [];
+    list.push(value);
+    config.set(key, list);
+  }
+  return config;
+}
+
+/** The last value of a key (git's "last one wins"), `null` when unset or empty. */
+function lastValue(config: Map<string, string[]>, key: string): string | null {
+  const value = config.get(key)?.at(-1)?.trim() ?? '';
+  return value === '' ? null : value;
+}
+
+export function remotesFrom(config: Map<string, string[]>): GitRemote[] {
+  const byName = new Map<string, { fetchUrl: string | null; pushUrl: string | null }>();
+  for (const [key, values] of config) {
+    const match = /^remote\.(.+)\.(url|pushurl)$/.exec(key);
     if (!match) continue;
     const name = match[1] ?? '';
     const current = byName.get(name) ?? { fetchUrl: null, pushUrl: null };
-    if (match[2]?.toLowerCase() === 'url') current.fetchUrl ??= value;
-    else current.pushUrl ??= value;
+    if (match[2] === 'url') current.fetchUrl ??= values[0] ?? null;
+    else current.pushUrl ??= values[0] ?? null;
     byName.set(name, current);
   }
   const remotes: GitRemote[] = [];
@@ -80,6 +104,10 @@ export async function readRemotes(git: GitRunner, root: string): Promise<GitRemo
     });
   }
   return remotes;
+}
+
+export async function readRemotes(git: GitRunner, root: string): Promise<GitRemote[]> {
+  return remotesFrom(await readConfig(git, root));
 }
 
 export async function currentBranch(git: GitRunner, root: string): Promise<string | null> {
@@ -102,24 +130,22 @@ export async function configValue(
   return output.code === 0 && value !== '' ? value : null;
 }
 
-/** The remote the app pushes to: the branch's remote, then `origin`, then the only one. */
-export async function primaryRemote(
-  git: GitRunner,
-  root: string,
+/** The remote the app pushes to: the branch's push remote, the default push remote, the branch's remote, `origin`, the only one. */
+export function primaryRemoteFrom(
+  config: Map<string, string[]>,
   remotes: readonly GitRemote[],
   branch: string | null,
-): Promise<string | null> {
+): string | null {
   if (remotes.length === 0) return null;
   const names = new Set(remotes.map((remote) => remote.name));
-  if (branch !== null) {
-    for (const key of [
-      `branch.${branch}.pushRemote`,
-      'remote.pushDefault',
-      `branch.${branch}.remote`,
-    ]) {
-      const value = await configValue(git, root, key);
-      if (value !== null && names.has(value)) return value;
-    }
+  const keys = [
+    ...(branch === null ? [] : [`branch.${branch}.pushremote`]),
+    'remote.pushdefault',
+    ...(branch === null ? [] : [`branch.${branch}.remote`]),
+  ];
+  for (const key of keys) {
+    const value = lastValue(config, key);
+    if (value !== null && names.has(value)) return value;
   }
   if (names.has('origin')) return 'origin';
   return remotes[0]?.name ?? null;
@@ -136,39 +162,53 @@ export async function existingRefs(
   return new Set(text.split(/\r?\n/).filter((line) => line !== ''));
 }
 
+const CONVENTIONAL = ['main', 'master', 'trunk', 'develop'];
+
 /**
  * The repository's default branch: the remote's HEAD, then a conventional
- * name that exists, then `init.defaultBranch`.
+ * name that exists (on the remote first), then `init.defaultBranch`. One git call.
  */
-export async function defaultBranch(
+export async function defaultBranchFrom(
   git: GitRunner,
   root: string,
   remote: string | null,
+  config: Map<string, string[]>,
 ): Promise<string | null> {
-  if (remote !== null) {
-    const output = await git.run({
-      cwd: root,
-      args: ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`],
-      okCodes: [0, 1, 128],
-    });
-    const value = output.stdout.toString('utf8').trim();
-    if (output.code === 0 && value.startsWith(`${remote}/`)) return value.slice(remote.length + 1);
-  }
-  const conventional = ['main', 'master', 'trunk', 'develop'];
+  const remoteHead = remote === null ? [] : [`refs/remotes/${remote}/HEAD`];
   const candidates = [
-    ...(remote === null ? [] : conventional.map((name) => `refs/remotes/${remote}/${name}`)),
-    ...conventional.map((name) => `refs/heads/${name}`),
+    ...remoteHead,
+    ...(remote === null ? [] : CONVENTIONAL.map((name) => `refs/remotes/${remote}/${name}`)),
+    ...CONVENTIONAL.map((name) => `refs/heads/${name}`),
   ];
-  const found = await existingRefs(git, root, candidates);
-  for (const name of conventional) {
-    if (remote !== null && found.has(`refs/remotes/${remote}/${name}`)) return name;
+  const text = await git.text(
+    root,
+    ['for-each-ref', '--format=%(refname)%00%(symref)', ...candidates],
+    {
+      noOptionalLocks: true,
+    },
+  );
+  const found = new Map<string, string>();
+  for (const line of text.split(/\r?\n/)) {
+    if (line === '') continue;
+    const [ref = '', target = ''] = line.split('\0');
+    found.set(ref, target);
   }
-  for (const name of conventional) if (found.has(`refs/heads/${name}`)) return name;
-  return configValue(git, root, 'init.defaultBranch');
+  if (remote !== null) {
+    const target = found.get(`refs/remotes/${remote}/HEAD`) ?? '';
+    const prefix = `refs/remotes/${remote}/`;
+    if (target.startsWith(prefix)) return target.slice(prefix.length);
+    for (const name of CONVENTIONAL) if (found.has(`${prefix}${name}`)) return name;
+  }
+  for (const name of CONVENTIONAL) if (found.has(`refs/heads/${name}`)) return name;
+  return lastValue(config, 'init.defaultbranch');
 }
 
-export async function inspectRepo(git: GitRunner, folder: string): Promise<RepoInfo> {
-  const paths = await repoPaths(git, folder);
+export async function inspectRepo(
+  git: GitRunner,
+  folder: string,
+  known: RepoPaths | null = null,
+): Promise<RepoInfo> {
+  const paths = known ?? (await repoPaths(git, folder));
   if (paths === null) {
     return {
       folder,
@@ -183,13 +223,14 @@ export async function inspectRepo(git: GitRunner, folder: string): Promise<RepoI
       repo: null,
     };
   }
-  const [remotes, branch] = await Promise.all([
-    readRemotes(git, paths.root),
-    currentBranch(git, paths.root),
-  ]);
-  const primary = await primaryRemote(git, paths.root, remotes, branch);
   const isWorktree = !samePath(paths.gitDir, paths.commonDir);
-  const mainRoot = isWorktree ? await mainWorktreeRoot(git, paths) : paths.root;
+  const [config, branch, mainRoot] = await Promise.all([
+    readConfig(git, paths.root),
+    currentBranch(git, paths.root),
+    isWorktree ? mainWorktreeRoot(git, paths) : Promise.resolve(paths.root),
+  ]);
+  const remotes = remotesFrom(config);
+  const primary = primaryRemoteFrom(config, remotes, branch);
   return {
     folder,
     isRepository: true,
@@ -197,7 +238,7 @@ export async function inspectRepo(git: GitRunner, folder: string): Promise<RepoI
     isSubfolder: !samePath(paths.root, folder),
     isWorktree,
     mainRoot,
-    defaultBranch: await defaultBranch(git, paths.root, primary),
+    defaultBranch: await defaultBranchFrom(git, paths.root, primary, config),
     remotes,
     primaryRemote: primary,
     repo: remotes.find((remote) => remote.name === primary)?.repo ?? null,
