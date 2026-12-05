@@ -12,7 +12,7 @@
 import { shell } from '../shell';
 import type { Verb } from './model';
 import { verbOf } from './model';
-import { agentsStore, chooseThread, needsYouCount, selectAgent } from './store';
+import { agentsStore, chooseThread, needsYouCount, selectAgent, wireAgents } from './store';
 
 export interface NeedsPerson {
   readonly agentId: string;
@@ -52,6 +52,8 @@ function watch(): void {
 export const agentSeams = {
   /** The taskbar badge: called now and on every change with how many agents wait for the person. */
   onNeedsYouCount(listener: (count: number) => void): () => void {
+    // The count has to be right before the section was ever opened.
+    wireAgents();
     let last = needsYouCount(agentsStore.get());
     listener(last);
     return agentsStore.subscribe(() => {
@@ -65,6 +67,7 @@ export const agentSeams = {
   /** Notifications: an agent started waiting for the person and the window is not focused. */
   onNeedsPerson(listener: (event: NeedsPerson) => void): () => void {
     needsPerson.add(listener);
+    wireAgents();
     watch();
     return () => needsPerson.delete(listener);
   },
