@@ -86,6 +86,23 @@ test('the side panel keeps its tabs per thread and shows files, a large file, ed
       await expect(front(p)).toHaveAttribute('data-kind', 'files');
     });
 
+    await test.step('a tab is dragged to a new place and the order stays', async () => {
+      const p = page as Page;
+      const from = await tab(p, 'files').boundingBox();
+      const to = await tab(p, 'browser').boundingBox();
+      if (from === null || to === null) throw new Error('the tabs have no box');
+      const y = from.y + from.height / 2;
+      await p.mouse.move(from.x + from.width / 2, y);
+      await p.mouse.down();
+      await p.mouse.move(to.x + to.width - 2, y, { steps: 10 });
+      await p.mouse.up();
+      await expect(p.locator('.dock-tab').last()).toHaveAttribute('data-kind', 'files');
+      await expect(p.locator('.dock-tab').first()).toHaveAttribute('data-kind', 'terminal');
+      // The press that ended the drag did not start anything, and the tab in front is the same.
+      await expect(front(p)).toHaveAttribute('data-kind', 'files');
+      await expect(body(p).getByRole('tree')).toBeVisible();
+    });
+
     await test.step('the tree opens folders and marks what git reports', async () => {
       const p = page as Page;
       const tree = body(p).getByRole('tree');

@@ -221,7 +221,7 @@ try {
   await state('Files tab');
 
   await page.getByLabel('File request').fill('data/large.ts:25000');
-  await page.getByRole('button', { name: 'Open file' }).click();
+  await page.getByRole('button', { name: 'Open file', exact: true }).click();
   await tab('file').waitFor();
   await page.locator('.dock-body').getByText('value25000', { exact: false }).first().waitFor();
   await blur();
@@ -269,7 +269,7 @@ try {
     );
   }
 } finally {
-  await quitDockApp(app, page);
+  await quitDockApp(app, page, join(work, 'data'));
   await site.close();
   removeDir(work);
 }

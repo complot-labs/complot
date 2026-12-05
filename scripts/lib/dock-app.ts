@@ -20,7 +20,7 @@ function childrenOf(pid: number): string {
       .split('\n')
       .filter((row) => row.trim() !== '')
       .map((row) => {
-        const type = /--type=([a-z-]+)/.exec(row)?.[1] ?? 'other';
+        const type = /--type=([a-z-]+)/.exec(row)?.[1] ?? row.trim().split(' ')[0] ?? 'other';
         const sub = /--utility-sub-type=([a-z_.]+)/i.exec(row)?.[1];
         return sub === undefined ? type : `${type}:${sub}`;
       });
