@@ -23,4 +23,5 @@ export const hostDomains: {
   agents: () => import('./agents'),
   voice: () => import('./voice'),
   machine: () => import('./machine'),
+  ship: () => import('./ship'),
 };

@@ -8,6 +8,7 @@ import { gitSettings } from './git';
 import { hostingSettings } from './hosting';
 import { sessionsSettings } from './sessions';
 import type { SettingSpec } from './setting';
+import { shipSettings } from './ship';
 import { shortcutsSettings } from './shortcuts';
 import { terminalSettings } from './terminal';
 import { voiceSettings } from './voice';
@@ -31,4 +32,5 @@ export const settingsRegistry = {
   agents: agentsSettings,
   voice: voiceSettings,
   shortcuts: shortcutsSettings,
+  ship: shipSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;
