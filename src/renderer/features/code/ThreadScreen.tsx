@@ -1,0 +1,932 @@
+import {
+  type KeyboardEvent,
+  type RefObject,
+  type UIEvent,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { Suggestion } from '../../../shared/code';
+import type { Attachment, Item, RequestAnswer } from '../../../shared/sessions';
+import { bridge } from '../../lib/bridge';
+import { host } from '../../lib/host';
+import { useStrings } from '../../lib/i18n';
+import { setSetting, useSetting } from '../../lib/settings';
+import { useStore } from '../../lib/store';
+import { Chip } from '../../ui/Badge';
+import { confirm } from '../../ui/ConfirmDialog';
+import { copyText } from '../../ui/CopyButton';
+import { toast } from '../../ui/Toast';
+import {
+  type AttachSource,
+  type BranchOption,
+  Composer,
+  type ComposerCommand,
+  type ComposerDraft,
+  type ComposerHandle,
+  type ComposerMessage,
+  type ContextStripProps,
+  type FileSearch,
+} from '../composer';
+import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
+import { useBackdropSettings } from '../motif/backdrop/settings';
+import { openSettings } from '../settings/dialog-store';
+import { SidePanelFrame, useSectionVisible } from '../shell';
+import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion, Timeline } from '../thread';
+import {
+  addProject,
+  archiveThreads,
+  forkThread,
+  openNew,
+  openThread,
+  rememberControls,
+  report,
+  setUnread,
+  startThread,
+} from './actions';
+import { loadControls, useControls } from './controls';
+import { folderOf, projectIdOf } from './derive';
+import { imageSource } from './images';
+import { currentItems, loadOlder, useThreadItems } from './items';
+import { PrepStatus } from './PrepStatus';
+import {
+  choices,
+  draftOf,
+  NEW_DRAFT,
+  orderedProjects,
+  resolveChoices,
+  screenControls,
+  setDraft,
+  setView,
+  useCodeData,
+  useView,
+} from './state';
+import { codeStrings } from './strings';
+import { ThreadHeader } from './ThreadHeader';
+import { showTurnChanges } from './TurnChangesDialog';
+import {
+  activeThread,
+  panel,
+  registerMessageTarget,
+  type ThreadContext,
+  usePanelHost,
+} from './workbench';
+
+const NO_ITEMS: readonly Item[] = [];
+const NO_ATTACHMENTS: readonly Attachment[] = [];
+/** One U+FFFC stands for each chip in a draft's text. */
+const CHIP = String.fromCharCode(0xfffc);
+
+const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
+
+async function toBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  const step = 0x8000;
+  for (let at = 0; at < bytes.length; at += step) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + step));
+  }
+  return btoa(binary);
+}
+
+async function sendToThread(
+  threadId: string,
+  text: string,
+  attachments: readonly Attachment[],
+  whenBusy: 'auto' | 'queue' | 'steer',
+): Promise<void> {
+  await host.call('sessions.send', { threadId, text, attachments: [...attachments], whenBusy });
+}
+
+const attachSource: AttachSource = {
+  pathOf: (file) => bridge.files.pathOf(file),
+  storeImage: async (image, name) =>
+    host.call('code.storeImage', { name, data: await toBase64(image) }),
+};
+
+/** The branch checked out in a folder, read when the thread opens and when a turn ends. */
+function useFolderBranch(folder: string | null, mark: unknown): string | null {
+  const [found, setFound] = useState<{ folder: string; branch: string | null } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `mark` asks for another reading
+  useEffect(() => {
+    if (folder === null) return;
+    let live = true;
+    host.call('git.status', { folder }).then(
+      (status) => {
+        if (live) setFound({ folder, branch: status.branch });
+      },
+      () => {
+        if (live) setFound({ folder, branch: null });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [folder, mark]);
+  return found !== null && found.folder === folder ? found.branch : null;
+}
+
+/** Where the backdrop must stay clear: the greeting, then the composer. */
+function useClearZones(
+  stage: RefObject<HTMLDivElement | null>,
+  empty: boolean,
+): readonly BackdropZone[] {
+  const [zones, setZones] = useState<readonly BackdropZone[]>([]);
+  useLayoutEffect(() => {
+    const box = stage.current;
+    if (box === null || !empty) return;
+    const measure = (): void => {
+      const origin = box.getBoundingClientRect();
+      const parts = [box.querySelector('.th-greeting'), box.querySelector('.composer')];
+      setZones(
+        parts.flatMap((element) => {
+          if (element === null) return [];
+          const rect = element.getBoundingClientRect();
+          return [
+            {
+              x: rect.left - origin.left,
+              y: rect.top - origin.top,
+              width: rect.width,
+              height: rect.height,
+            },
+          ];
+        }),
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    const composer = box.querySelector('.composer');
+    if (composer !== null) observer.observe(composer);
+    measure();
+    return () => observer.disconnect();
+  }, [stage, empty]);
+  return zones;
+}
+
+function selectionLabel(attachment: Extract<Attachment, { kind: 'selection' }>): string {
+  const lines =
+    attachment.startLine === attachment.endLine
+      ? `${attachment.startLine}`
+      : `${attachment.startLine}–${attachment.endLine}`;
+  return `${baseName(attachment.path)}:${lines}`;
+}
+
+/**
+ * The thread screen: the header, the conversation and the composer of the
+ * thread on screen, or the empty thread that starts the next one. It is one
+ * stage for both, so the composer travels down on the first message.
+ */
+export function ThreadScreen() {
+  const s = useStrings(codeStrings);
+  const data = useCodeData();
+  const current = useView();
+  const visible = useSectionVisible('code');
+  const chosen = useStore(choices);
+  const lastProject = useSetting('code.lastProject');
+  const lastProvider = useSetting('code.lastProvider');
+  const lastControls = useSetting('code.lastControls');
+  const backdrop = useBackdropSettings();
+  const PanelHost = usePanelHost();
+
+  const threadId = current.kind === 'thread' ? current.threadId : null;
+  const thread = threadId === null ? undefined : data.threads.get(threadId);
+  const workspace = thread === undefined ? undefined : data.workspaces.get(thread.id);
+  const key = thread?.id ?? NEW_DRAFT;
+  const empty = thread === undefined;
+  const loaded = useThreadItems(thread?.id ?? null);
+
+  // A thread that no longer exists leaves the screen.
+  useEffect(() => {
+    if (data.ready && threadId !== null && thread === undefined) setView(null);
+  }, [data.ready, threadId, thread]);
+
+  const resolved = useMemo(
+    () => resolveChoices(data, chosen, lastProject, lastProvider),
+    [data, chosen, lastProject, lastProvider],
+  );
+  const provider =
+    thread === undefined
+      ? resolved.provider
+      : (data.providers.find((entry) => entry.id === thread.providerId) ?? null);
+  const folder =
+    thread === undefined ? (resolved.project?.path ?? null) : folderOf(thread, workspace);
+  const preparing = workspace?.state === 'preparing';
+  const undecided = workspace?.state === 'failed';
+
+  // ------------------------------------------------------------ controls
+
+  // A value the person just chose shows at once; the host's answer replaces it.
+  const [picked, setPicked] = useState<{ key: string; values: Record<string, string> }>({
+    key,
+    values: {},
+  });
+  const threadControls = thread?.controls;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the host's values arriving is what ends the wait
+  useEffect(() => {
+    setPicked({ key, values: {} });
+  }, [key, threadControls]);
+  const remembered = provider === null ? undefined : lastControls[provider.id];
+  const values = useMemo(
+    () =>
+      thread === undefined
+        ? (chosen.controls ?? remembered ?? {})
+        : { ...thread.controls, ...(picked.key === key ? picked.values : {}) },
+    [thread, chosen.controls, remembered, picked, key],
+  );
+  const controls = useControls(
+    provider?.id ?? null,
+    values,
+    `${provider?.state ?? ''}:${provider?.version ?? ''}`,
+  );
+  // What the composer shows is what a new thread starts with, value by value.
+  const shown = useMemo(() => {
+    const all: Record<string, string> = { ...values };
+    for (const control of controls) all[control.id] = control.value;
+    return all;
+  }, [values, controls]);
+  const onControlChange = (controlId: string, value: string): void => {
+    if (thread === undefined) {
+      choices.set((now) => ({ ...now, controls: { ...values, [controlId]: value } }));
+      return;
+    }
+    rememberControls(thread.providerId, { [controlId]: value });
+    setPicked((now) => ({
+      key,
+      values: { ...(now.key === key ? now.values : {}), [controlId]: value },
+    }));
+    host
+      .call('sessions.updateThread', {
+        id: thread.id,
+        controls: { [controlId]: value },
+        title: null,
+        cwd: null,
+        archived: null,
+        unread: null,
+      })
+      .catch((error: unknown) => {
+        setPicked({ key, values: {} });
+        report(error);
+      });
+  };
+
+  // The same controls are reachable from the command palette.
+  const changeControl = useRef(onControlChange);
+  changeControl.current = onControlChange;
+  useEffect(() => {
+    screenControls.set({
+      controls,
+      change: (controlId, value) => changeControl.current(controlId, value),
+    });
+    return () => screenControls.set(null);
+  }, [controls]);
+
+  // ------------------------------------------------------------ composer
+
+  const composer = useRef<ComposerHandle>(null);
+  const background = useRef(false);
+  const [hasText, setHasText] = useState(false);
+  useEffect(() => setHasText(draftOf(key) !== undefined), [key]);
+  const [extras, setExtras] = useState<{ key: string; list: readonly Attachment[] }>({
+    key,
+    list: NO_ATTACHMENTS,
+  });
+  const attached = extras.key === key ? extras.list : NO_ATTACHMENTS;
+
+  const onSend = async (message: ComposerMessage): Promise<void> => {
+    if (thread === undefined) {
+      const quiet = background.current;
+      background.current = false;
+      await startThread({ text: message.text, attachments: message.attachments }, shown, quiet);
+      return;
+    }
+    if (preparing) throw new Error(s.waitForWorkspace);
+    if (undecided) throw new Error(s.chooseWorkspaceFirst);
+    await sendToThread(
+      thread.id,
+      message.text,
+      [...attached, ...message.attachments],
+      message.whenBusy,
+    );
+    setExtras({ key, list: NO_ATTACHMENTS });
+  };
+
+  const onStop = async (): Promise<void> => {
+    if (thread === undefined) return;
+    if (preparing)
+      await host.call('code.stopPreparation', { threadId: thread.id, startNow: false });
+    else await host.call('sessions.interrupt', { threadId: thread.id });
+  };
+
+  const files = useMemo<FileSearch | undefined>(() => {
+    if (folder === null) return undefined;
+    return async (query, signal) => {
+      const found = await host.call('files.search', {
+        root: folder,
+        query,
+        limit: 50,
+        token: `mention:${key}`,
+      });
+      if (signal.aborted || found.cancelled) return [];
+      return found.results.map((result) => ({
+        path: result.path,
+        name: baseName(result.path),
+        folder: false,
+      }));
+    };
+  }, [folder, key]);
+
+  const canFork =
+    thread !== undefined &&
+    provider?.capabilities.includes('fork') === true &&
+    workspace?.state !== 'preparing' &&
+    workspace?.state !== 'failed';
+  const commands = useMemo<readonly ComposerCommand[]>(() => {
+    const list: ComposerCommand[] = [
+      {
+        id: 'code.new',
+        name: 'new',
+        source: 'app',
+        title: s.newThread,
+        icon: 'square-pen',
+        run: () => openNew(),
+      },
+    ];
+    if (thread !== undefined) {
+      const id = thread.id;
+      if (canFork) {
+        list.push({
+          id: 'code.fork',
+          name: 'fork',
+          source: 'app',
+          title: s.forkThread,
+          icon: 'git-fork',
+          run: () => void forkThread(id),
+        });
+      }
+      list.push({
+        id: 'code.archive',
+        name: 'archive',
+        source: 'app',
+        title: s.archiveThread,
+        icon: 'archive',
+        run: () => void archiveThreads([id], true),
+      });
+    }
+    return list;
+  }, [thread, canFork, s]);
+
+  const recall = useMemo(
+    () =>
+      loaded.items
+        .filter((item) => item.kind === 'user')
+        .map((item) => item.text)
+        .reverse(),
+    [loaded.items],
+  );
+
+  // ---------------------------------------------------------------- seam
+
+  // Four facts make the context: it is a new one only when one of them changes.
+  const contextId = thread?.id ?? null;
+  const contextProject = thread === undefined ? null : projectIdOf(thread, workspace);
+  const repository = workspace?.repository ?? false;
+  const context = useMemo<ThreadContext | null>(
+    () =>
+      contextId === null
+        ? null
+        : { threadId: contextId, cwd: folder, projectId: contextProject, repository },
+    [contextId, folder, contextProject, repository],
+  );
+  useEffect(() => {
+    activeThread.set(context);
+  }, [context]);
+  useEffect(() => () => activeThread.set(null), []);
+
+  const live = useRef({ thread, workspace, shown });
+  live.current = { thread, workspace, shown };
+
+  useEffect(
+    () =>
+      registerMessageTarget(key, {
+        add: (attachment) => {
+          if (attachment.kind === 'selection') {
+            setExtras((now) => ({
+              key,
+              list: [...(now.key === key ? now.list : NO_ATTACHMENTS), attachment],
+            }));
+            return;
+          }
+          const handle = composer.current;
+          if (handle === null) return;
+          const draft = handle.getDraft();
+          const id = `seam-${Date.now().toString(36)}-${draft.chips.length}`;
+          const chip =
+            attachment.kind === 'image'
+              ? ({
+                  kind: 'image',
+                  id,
+                  path: attachment.path,
+                  name: attachment.name,
+                  thumb: null,
+                } as const)
+              : ({
+                  kind: 'file',
+                  id,
+                  path: attachment.path,
+                  name: attachment.name,
+                  folder: false,
+                } as const);
+          const next: ComposerDraft = {
+            text: `${draft.text}${draft.text === '' || /\s$/.test(draft.text) ? '' : ' '}${CHIP} `,
+            chips: [...draft.chips, chip],
+          };
+          handle.setDraft(next);
+          handle.focus();
+        },
+        insertText: (text) => composer.current?.insertText(text),
+        send: (text) => {
+          const now = live.current;
+          const work =
+            now.thread === undefined
+              ? startThread({ text, attachments: [] }, now.shown, false)
+              : sendToThread(now.thread.id, text, [], 'queue');
+          work.catch(report);
+        },
+        focus: () => composer.current?.focus(),
+      }),
+    [key],
+  );
+
+  // -------------------------------------------------------------- unread
+
+  // Opening a thread reads it; so does a turn that ends while the thread is on screen.
+  const threadUnread = thread?.unread === true;
+  const busy = thread?.state === 'running' || thread?.state === 'waiting';
+  const seen = useRef<{ id: string | null; busy: boolean; visible: boolean }>({
+    id: null,
+    busy: false,
+    visible: false,
+  });
+  useEffect(() => {
+    const before = seen.current;
+    const id = thread?.id ?? null;
+    seen.current = { id, busy, visible };
+    if (id === null || !threadUnread || !visible) return;
+    const opened = before.id !== id || !before.visible;
+    const ended = before.id === id && before.busy && !busy;
+    if (opened || ended) void setUnread(id, false);
+  }, [thread?.id, threadUnread, busy, visible]);
+
+  // ------------------------------------------------------- the timeline
+
+  const lastPending = useRef<{ id: string; item: Item } | null>(null);
+  const items = useMemo(() => {
+    if (thread === undefined) return NO_ITEMS;
+    if (loaded.items.length > 0 || !loaded.loaded) {
+      if (loaded.items.length > 0) lastPending.current = null;
+      return loaded.items;
+    }
+    // The first message waits for the worktree: it is shown where it will be.
+    const pending = workspace?.pending ?? null;
+    if (pending !== null) {
+      lastPending.current = {
+        id: thread.id,
+        item: {
+          id: `pending:${thread.id}`,
+          seq: 0,
+          turnId: null,
+          at: workspace?.activeAt ?? thread.createdAt,
+          kind: 'user',
+          text: pending.text,
+          attachments: pending.attachments,
+        },
+      };
+    }
+    const kept = lastPending.current;
+    return kept !== null && kept.id === thread.id ? [kept.item] : NO_ITEMS;
+  }, [thread, workspace, loaded.items, loaded.loaded]);
+
+  const since = useMemo(() => {
+    for (let at = items.length - 1; at >= 0; at--) {
+      const item = items[at];
+      if (item?.kind === 'user') return item.at;
+    }
+    return null;
+  }, [items]);
+
+  const lastTurnId = useMemo(() => {
+    for (let at = items.length - 1; at >= 0; at--) {
+      const turnId = items[at]?.turnId;
+      if (turnId !== null && turnId !== undefined) return turnId;
+    }
+    return null;
+  }, [items]);
+
+  const openFile = async (file: FileRef, turn?: { turnId: string | null }): Promise<void> => {
+    const base = live.current.workspace?.folder ?? live.current.thread?.cwd ?? '';
+    const found = await host.call('files.resolve', { base, path: file.path }).catch(() => null);
+    if (found === null) {
+      toast(s.fileNotFound(file.path));
+      return;
+    }
+    const line = file.line ?? found.line;
+    const column = file.column ?? found.column;
+    const where = {
+      path: found.entry.path,
+      ...(line === null ? {} : { line }),
+      ...(column === null ? {} : { column }),
+    };
+    if (turn !== undefined && turn.turnId !== null) {
+      if (panel.open({ kind: 'changes', scope: 'turn', turnId: turn.turnId, path: where.path })) {
+        return;
+      }
+    } else if (panel.open({ kind: 'file', ...where })) {
+      return;
+    }
+    host.call('files.open', where).catch(report);
+  };
+
+  const userItemOf = (turnId: string): Extract<Item, { kind: 'user' }> | undefined => {
+    if (thread === undefined) return undefined;
+    for (const item of currentItems(thread.id)) {
+      if (item.kind === 'user' && item.turnId === turnId) return item;
+    }
+    return undefined;
+  };
+
+  /** After a message went back to the composer: the files changed since it can go back too. */
+  const offerRestore = async (id: string, fromTurn: string): Promise<void> => {
+    const turns = await host.call('code.turns', { threadId: id });
+    const start = turns.findIndex((turn) => turn.turnId === fromTurn);
+    if (start < 0) return;
+    const later = turns.slice(start).filter((turn) => turn.after !== null);
+    const paths = new Set<string>();
+    for (const turn of later) {
+      const changes = await host.call('code.turnChanges', { threadId: id, turnId: turn.turnId });
+      for (const file of changes?.files ?? []) paths.add(file.path);
+    }
+    if (paths.size === 0) return;
+    const restore = await confirm({
+      title: s.restoreFilesTitle,
+      body: s.restoreFilesBody(paths.size),
+      confirmLabel: s.restoreFiles,
+      cancelLabel: s.keepFiles,
+    });
+    if (!restore) return;
+    let count = 0;
+    // Newest first, so each turn finds the files as it left them.
+    for (const turn of [...later].reverse()) {
+      const result = await host.call('code.undoTurn', { threadId: id, turnId: turn.turnId });
+      count += result.restored.length + result.removed.length;
+    }
+    toast(s.filesPutBack(count));
+  };
+
+  const timeline =
+    thread === undefined
+      ? null
+      : {
+          onOpenLink: (url: string) => {
+            if (!panel.open({ kind: 'browser', url })) window.open(url, '_blank', 'noopener');
+          },
+          onOpenFile: (file: FileRef) => void openFile(file),
+          onOpenChanges: (turnId: string) => {
+            if (!panel.open({ kind: 'changes', scope: 'turn', turnId })) {
+              showTurnChanges(thread.id, turnId);
+            }
+          },
+          onOpenEdit: (itemId: string, path: string) => {
+            const item = currentItems(thread.id).find((entry) => entry.id === itemId);
+            void openFile({ path, line: null, column: null }, { turnId: item?.turnId ?? null });
+          },
+          onAnswer: (requestId: string, answer: RequestAnswer) => {
+            host.call('sessions.answer', { threadId: thread.id, requestId, answer }).catch(report);
+          },
+          onRetry: (turnId: string) => {
+            const message = userItemOf(turnId);
+            if (message === undefined) return;
+            sendToThread(thread.id, message.text, message.attachments, 'auto').catch(report);
+          },
+          ...(canFork
+            ? {
+                onFork: () => void forkThread(thread.id),
+                // The whole thread is forked: only its end is a place to fork from.
+                canFork: (turnId: string) => turnId === lastTurnId && !busy,
+              }
+            : {}),
+          onEditMessage: (itemId: string) => {
+            const item = currentItems(thread.id).find((entry) => entry.id === itemId);
+            if (item === undefined || item.kind !== 'user') return;
+            composer.current?.setDraft({ text: item.text, chips: [] });
+            composer.current?.focus();
+            const turnId = item.turnId;
+            if (turnId !== null && !busy && workspace?.repository === true) {
+              offerRestore(thread.id, turnId).catch(report);
+            }
+          },
+          onNoticeAction: (_itemId: string, action: { readonly command: string }) => {
+            if (panel.open({ kind: 'terminal', command: action.command })) return;
+            void copyText(action.command).then((copied) => {
+              if (copied) toast(s.commandCopied);
+            });
+          },
+          loadOutput: async (itemId: string) =>
+            (await host.call('sessions.toolOutput', { threadId: thread.id, itemId }))?.text ?? null,
+          imageSrc: (path: string) =>
+            imageSource(live.current.workspace?.folder ?? live.current.thread?.cwd ?? null, path),
+        };
+
+  const [scrolled, setScrolled] = useState(false);
+  const onScroll = (event: UIEvent<HTMLDivElement>): void => {
+    const target = event.target as HTMLElement;
+    if (target.classList.contains('th-scroll')) setScrolled(target.scrollTop > 0);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another thread starts unscrolled
+  useEffect(() => setScrolled(false), [key]);
+
+  const branch = useFolderBranch(
+    thread !== undefined && workspace?.repository === true && workspace.branch === null
+      ? workspace.folder
+      : null,
+    busy,
+  );
+
+  // ----------------------------------------------------- the new thread
+
+  const stage = useRef<HTMLDivElement>(null);
+  const zones = useClearZones(stage, empty);
+  const project = resolved.project;
+  const [suggested, setSuggested] = useState<{
+    projectId: string;
+    list: readonly Suggestion[];
+  } | null>(null);
+  const projectId = project?.id ?? null;
+  useEffect(() => {
+    if (!empty || projectId === null || !visible) return;
+    let fresh = true;
+    host.call('code.suggestions', { projectId }).then(
+      (list) => {
+        if (fresh) setSuggested({ projectId, list });
+      },
+      () => undefined,
+    );
+    return () => {
+      fresh = false;
+    };
+  }, [empty, projectId, visible]);
+
+  const suggestions = useMemo<readonly ThreadSuggestion[]>(() => {
+    if (suggested === null || suggested.projectId !== projectId || project === null) return [];
+    return suggested.list.map((entry): ThreadSuggestion => {
+      if (entry.kind === 'continue') {
+        return {
+          id: `continue:${entry.threadId}`,
+          text: s.continueBranch(entry.branch),
+          icon: 'git-branch',
+        };
+      }
+      if (entry.kind === 'review') {
+        return { id: 'review', text: s.reviewChanges(project.name), icon: 'file-diff' };
+      }
+      return {
+        id: `checks:${entry.threadId}:${entry.number}`,
+        text: s.fixChecks(entry.number),
+        icon: 'circle-x',
+      };
+    });
+  }, [suggested, projectId, project, s]);
+
+  const onSuggestion = (suggestion: ThreadSuggestion): void => {
+    const [kind, id, number] = suggestion.id.split(':');
+    if (kind === 'continue' && id !== undefined) {
+      openThread(id);
+    } else if (kind === 'review' && project !== null) {
+      if (provider === null || provider.state !== 'ready') {
+        toast(s.noTool);
+        return;
+      }
+      // A review reads the project folder as it is: it never starts in a fresh worktree.
+      host
+        .call('code.startThread', {
+          projectId: project.id,
+          workspace: 'root',
+          baseRef: null,
+          providerId: provider.id,
+          controls: shown,
+          firstMessage: s.reviewPrompt,
+          attachments: [],
+        })
+        .then((started) => setView(started.thread.id), report);
+    } else if (kind === 'checks' && id !== undefined) {
+      openThread(id);
+      sendToThread(id, s.checksPrompt(Number(number)), [], 'queue').catch(report);
+    }
+  };
+
+  const strip = useMemo<ContextStripProps | undefined>(() => {
+    if (!empty) return undefined;
+    const update = (settings: { defaultWorkspace?: 'root' | 'worktree'; baseBranch?: string }) => {
+      if (project === null) return;
+      host.call('projects.updateSettings', { id: project.id, settings }).catch(report);
+    };
+    return {
+      project: {
+        value: project?.id ?? null,
+        options: orderedProjects(data.projects)
+          .filter((entry) => entry.exists)
+          .map((entry) => ({ id: entry.id, name: entry.name, path: entry.path })),
+        onChange: (id) => {
+          choices.set((now) => ({ ...now, projectId: id }));
+          void setSetting('code.lastProject', id);
+        },
+        onAdd: () => void addProject(),
+      },
+      ...(project !== null && resolved.canWorktree
+        ? {
+            workspace: {
+              value: resolved.workspace,
+              onChange: (value: 'root' | 'worktree') => update({ defaultWorkspace: value }),
+            },
+          }
+        : {}),
+      ...(project !== null && resolved.canWorktree && resolved.workspace === 'worktree'
+        ? {
+            branch: {
+              value: resolved.baseRef ?? project.git.defaultBranch,
+              options: async (): Promise<readonly BranchOption[]> => {
+                const list = await host.call('git.branches', { folder: project.path });
+                const names = new Set<string>();
+                for (const entry of list.branches) {
+                  const name =
+                    entry.kind === 'remote' && entry.remote !== null
+                      ? entry.name.slice(entry.remote.length + 1)
+                      : entry.name;
+                  if (name !== '' && name !== 'HEAD') names.add(name);
+                }
+                return [...names].map((name) => ({ name, isDefault: name === list.defaultBranch }));
+              },
+              onChange: (name: string) => update({ baseBranch: name }),
+            },
+          }
+        : {}),
+    };
+  }, [empty, project, resolved, data.projects]);
+
+  // -------------------------------------------------------------- render
+
+  const hasPanel = PanelHost !== null && context !== null;
+  const state = thread?.state ?? 'idle';
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
+    // Ctrl+Enter on the empty thread starts it and stays here for the next one.
+    if (event.key === 'Enter') background.current = empty && (event.ctrlKey || event.metaKey);
+  };
+
+  return (
+    <div className="code-main" onScrollCapture={onScroll}>
+      {thread !== undefined && context !== null && (
+        <ThreadHeader
+          thread={thread}
+          workspace={workspace}
+          context={context}
+          branch={workspace?.branch ?? branch}
+          hasPanel={hasPanel}
+          scrolled={scrolled}
+        />
+      )}
+      <SidePanelFrame
+        disabled={!hasPanel}
+        panel={PanelHost !== null && context !== null ? <PanelHost context={context} /> : null}
+      >
+        <div ref={stage} className="code-stage" onKeyDownCapture={onKeyDownCapture}>
+          <ThreadStage
+            empty={empty}
+            suggestions={suggestions}
+            onSuggestion={onSuggestion}
+            background={
+              <Backdrop
+                {...backdrop}
+                clearZones={zones}
+                calm={hasText}
+                leaving={!empty}
+                paused={!visible}
+              />
+            }
+            status={
+              thread !== undefined && (
+                <>
+                  {workspace !== undefined && workspace.state !== 'ready' ? (
+                    <PrepStatus workspace={workspace} />
+                  ) : (
+                    <StatusLine
+                      state={state}
+                      since={since}
+                      queued={thread.queued}
+                      onStop={() => void onStop().catch(report)}
+                      onEditQueued={(queuedId, text) => {
+                        host
+                          .call('sessions.editQueued', { threadId: thread.id, queuedId, text })
+                          .catch(report);
+                      }}
+                      onRemoveQueued={(queuedId) => {
+                        host
+                          .call('sessions.editQueued', {
+                            threadId: thread.id,
+                            queuedId,
+                            text: null,
+                          })
+                          .catch(report);
+                      }}
+                      onSendQueuedNow={(queuedId) => {
+                        host
+                          .call('sessions.sendQueued', { threadId: thread.id, queuedId })
+                          .catch(report);
+                      }}
+                    />
+                  )}
+                  {attached.length > 0 && (
+                    <div className="code-extras">
+                      {attached.map((attachment, index) =>
+                        attachment.kind === 'selection' ? (
+                          <Chip
+                            // biome-ignore lint/suspicious/noArrayIndexKey: the same lines can be added twice
+                            key={index}
+                            icon="file-code"
+                            onRemove={() =>
+                              setExtras({
+                                key,
+                                list: attached.filter((other) => other !== attachment),
+                              })
+                            }
+                          >
+                            {selectionLabel(attachment)}
+                          </Chip>
+                        ) : null,
+                      )}
+                    </div>
+                  )}
+                </>
+              )
+            }
+            composer={
+              <Composer
+                ref={composer}
+                threadId={key}
+                providers={data.providers}
+                providerId={provider?.id ?? null}
+                controls={controls}
+                onControlChange={onControlChange}
+                canSwitchProvider={empty}
+                onProviderChange={({ providerId, modelId }) => {
+                  loadControls(providerId).then((list) => {
+                    const model = list.find((control) => control.role === 'model');
+                    choices.set((now) => ({
+                      ...now,
+                      providerId,
+                      controls: {
+                        ...lastControls[providerId],
+                        ...(model === undefined ? {} : { [model.id]: modelId }),
+                      },
+                    }));
+                  }, report);
+                }}
+                loadControls={loadControls}
+                onOpenProviderSettings={() => openSettings()}
+                state={preparing ? 'running' : state}
+                started={thread !== undefined && items.length > 0}
+                context={thread?.context ?? null}
+                {...(files === undefined ? {} : { files })}
+                commands={commands}
+                attach={attachSource}
+                recall={recall}
+                initialDraft={draftOf(key)}
+                onDraftChange={(draft, owner) => {
+                  setDraft(owner, draft);
+                  if (owner === key) setHasText(draft !== null);
+                }}
+                onSend={onSend}
+                onStop={onStop}
+                {...(strip === undefined ? {} : { contextStrip: strip })}
+                autoFocus
+              />
+            }
+          >
+            {thread !== undefined && timeline !== null && (
+              <Timeline
+                key={thread.id}
+                threadId={thread.id}
+                items={items}
+                running={busy}
+                hasOlder={loaded.hasOlder}
+                loadingOlder={loaded.loadingOlder}
+                onLoadOlder={() => loadOlder(thread.id)}
+                {...timeline}
+              />
+            )}
+          </ThreadStage>
+        </div>
+      </SidePanelFrame>
+    </div>
+  );
+}
