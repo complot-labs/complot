@@ -74,9 +74,9 @@ export class FakeClock implements SchedulerClock {
 
 import type { AgentsDomain } from '../../shared/agents';
 import { runMigrations } from '../kernel/migrations';
-import { serviceOf } from '../sessions';
-import { createDemoDriver } from '../sessions/drivers/demo';
-import type { TurnOutcome } from '../sessions/engine/service';
+import { createDemoDriver } from '../sessions/drivers/demo/index';
+import type { SessionEngine } from '../sessions/engine/engine';
+import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import { makeHarness, silent } from '../sessions/engine/testing';
 import { testHub } from '../tools/testing';
 import type { SecretBox } from './apps';
@@ -206,6 +206,36 @@ export async function makeCore(
       await tools.stop();
       await harness.dispose();
     },
+  };
+}
+
+/** The engine as other domains see it (the sessions domain's own adapter, for tests and scripts). */
+function serviceOf(engine: SessionEngine): SessionsService {
+  return {
+    providers: () => engine.providers(),
+    refreshProviders: () => engine.refreshProviders(),
+    controls: (params) => engine.controls(params),
+    threads: (params) => engine.threads(params),
+    thread: (params) => engine.thread(params),
+    createThread: (params) => engine.createThread(params),
+    updateThread: (params) => engine.updateThread(params),
+    removeThread: (params) => engine.removeThread(params),
+    forkThread: (params) => engine.forkThread(params),
+    items: (params) => engine.items(params),
+    send: (params) => engine.send(params),
+    sendAndWait: (params) => engine.sendAndWait(params),
+    sendQueued: (params) => engine.sendQueued(params),
+    interrupt: (params) => engine.interrupt(params),
+    answer: (params) => engine.answer(params),
+    editQueued: (params) => engine.editQueued(params),
+    limits: () => engine.limits(),
+    generate: (request) => engine.generate(request),
+    addContributor: (contributor) => engine.addContributor(contributor),
+    ask: (threadId, request, signal) => engine.ask(threadId, request, signal),
+    subscribe: (listener, filter) => engine.subscribe(listener, filter),
+    isReady: (providerId) => engine.isReady(providerId),
+    note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
+    restartSession: (threadId) => engine.restartSession(threadId),
   };
 }
 

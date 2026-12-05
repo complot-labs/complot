@@ -486,8 +486,8 @@ export async function toolAppsListing(provider: ProviderStatus | null): Promise<
     output: null,
     unavailable,
   });
+  if (provider?.id === 'demo') return none('The demo tool keeps no apps of its own');
   if (provider === null || provider.path === null) return none('The tool is not installed');
-  if (provider.id === 'demo') return none('The demo tool keeps no apps of its own');
   if (extname(provider.path).toLowerCase() !== '.exe' && process.platform === 'win32') {
     return none('This tool starts through a launcher; run its own "mcp list" in a terminal');
   }
