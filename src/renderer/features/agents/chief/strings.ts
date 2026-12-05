@@ -41,6 +41,7 @@ export const chiefStrings = defineStrings({
     createChiefLine: 'It starts with the team tools, memory and routines, and with careful access',
     briefDaily: 'Brief me every day at',
     briefDailyNote: 'A day with nothing new spends no turn',
+    briefTurnOn: 'Turn on',
 
     // Delegations
     asked: (name: string) => `Asked ${name}`,
@@ -180,6 +181,7 @@ export const chiefStrings = defineStrings({
       'Empieza con las herramientas del equipo, memoria y rutinas, y con acceso prudente',
     briefDaily: 'Informe diario a las',
     briefDailyNote: 'Un día sin novedades no gasta ningún turno',
+    briefTurnOn: 'Activar',
 
     asked: (name: string) => `Encargo para ${name}`,
     askedBy: (name: string) => `Encargo de ${name}`,

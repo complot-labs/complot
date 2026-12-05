@@ -1562,6 +1562,28 @@
   .ag-routine-last[data-outcome="failed"] {
     color: var(--bad);
   }
+  /* The routine that is the chief's daily briefing says so before its name. */
+  .ag-routine-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin-inline-end: var(--space-6);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    font-weight: var(--weight-regular);
+    vertical-align: 1px;
+  }
+  .ag-briefing-offer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: var(--space-6) 0;
+    border-bottom: var(--hair) solid var(--line);
+  }
+  .ag-briefing-label {
+    color: var(--text);
+    font-size: var(--type-ui);
+  }
   .ag-routine[data-running] .ag-routine-when-words {
     color: var(--busy);
   }
