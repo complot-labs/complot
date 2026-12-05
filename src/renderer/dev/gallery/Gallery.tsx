@@ -5,6 +5,7 @@ import { Controls } from './pages/Controls';
 import { Floating } from './pages/Floating';
 import { Icons } from './pages/Icons';
 import { Lists } from './pages/Lists';
+import { Material } from './pages/Material';
 import { ShellPage } from './pages/Shell';
 import { Tokens } from './pages/Tokens';
 import { Type } from './pages/Type';
@@ -16,6 +17,7 @@ const PAGES: Readonly<Record<GalleryPageId, ComponentType>> = {
   icons: Icons,
   controls: Controls,
   floating: Floating,
+  material: Material,
   lists: Lists,
   shell: ShellPage,
 };
@@ -80,6 +82,9 @@ export function GalleryFloating() {
 }
 export function GalleryLists() {
   return <GalleryFrame page="lists" />;
+}
+export function GalleryMaterial() {
+  return <GalleryFrame page="material" />;
 }
 export function GalleryShell() {
   return <GalleryFrame page="shell" />;

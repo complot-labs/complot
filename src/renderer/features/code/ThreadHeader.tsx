@@ -41,7 +41,11 @@ export function ThreadHeader({
   const [editing, setEditing] = useState<string | null>(null);
   const title = titleOf(thread, workspace, s.newThread);
   return (
-    <header className="code-head" data-scrolled={scrolled ? '' : undefined}>
+    <header
+      className="code-head ui-glass"
+      data-weight="bar"
+      data-scrolled={scrolled ? '' : undefined}
+    >
       <div className="code-head-title">
         {editing === thread.id ? (
           <InlineEdit

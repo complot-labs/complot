@@ -79,12 +79,47 @@
     overscroll-behavior: contain;
     scrollbar-gutter: stable both-edges;
     outline-offset: calc(-1 * var(--focus-w));
+    /* What is brought into view lands clear of what floats over the thread's ends. */
+    scroll-padding-block: calc(var(--th-head-h, 0px) + var(--space-8))
+      calc(var(--th-dock-h, 0px) + var(--space-8));
   }
+  /*
+   * The thread runs to the edges of its box and scrolls under what floats over its ends: a bar
+   * at the top (`--th-head-h`, set by the screen that has one) and the dock at the bottom
+   * (`--th-dock-h`, measured by the stage). The column pads itself by both, so the first and
+   * the last message always clear them.
+   */
   .th-col {
     width: 100%;
     max-width: calc(var(--column-w) + 2 * var(--th-gutter));
     margin-inline: auto;
-    padding: var(--space-24) var(--th-gutter) var(--space-32);
+    padding: calc(var(--th-head-h, 0px) + var(--space-24)) var(--th-gutter)
+      calc(var(--th-dock-h, 0px) + var(--space-24));
+  }
+  /*
+   * Where the thread goes under the dock it dissolves into the surface. With the glass on it
+   * thins out under the pill, which blurs what is left; with the glass off it is gone before it
+   * reaches the dock. A gradient over the scroller, never a mask on it: the rows keep their
+   * layers.
+   */
+  .th-root::after {
+    content: "";
+    position: absolute;
+    inset: auto var(--scrollbar) 0;
+    height: calc(var(--th-dock-h, 0px) + var(--space-32));
+    background: var(--th-veil);
+    pointer-events: none;
+  }
+  .th-root {
+    --th-veil: linear-gradient(to bottom, transparent, var(--bg-surface) var(--space-32));
+  }
+  :root[data-glass="on"] .th-root {
+    --th-veil: linear-gradient(
+      to bottom,
+      transparent calc(100% - var(--th-pill-h, 0px)),
+      var(--dock-veil) calc(100% - var(--th-pill-h, 0px) * 0.45),
+      var(--bg-surface) calc(100% - var(--space-12))
+    );
   }
   /*
    * The app's regions keep their scroll to themselves. Inside the thread it is the other way
@@ -140,10 +175,15 @@
     overflow-anchor: none;
   }
 
-  /* "Jump to latest": the only thing that floats over the thread. */
+  /*
+   * "Jump to latest": a chip of the material, just above the dock. It appears the moment the
+   * person starts to scroll, over text that is moving, so it is its own layer from the start,
+   * shown and hidden by opacity alone, under the smallest shadow there is.
+   */
   .th-jump {
+    --glass-drop: var(--drop-chip);
     position: absolute;
-    bottom: var(--space-12);
+    bottom: calc(var(--th-dock-h, 0px) + var(--space-12));
     left: 50%;
     z-index: 1;
     display: inline-flex;
@@ -152,17 +192,6 @@
     height: var(--h-control-sm);
     padding-inline: var(--space-8) var(--space-12);
     border-radius: var(--r-full);
-    /*
-     * A solid surface, a hairline and the smallest shadow there is; never the blurred material
-     * or the wide shadow of a menu. It appears the moment the person starts to scroll, over
-     * text that is moving: measured on this app, the blur cost that scroll 160 ms of frames
-     * and the wide shadow 70 ms more. It is also its own layer from the start, shown and
-     * hidden by opacity alone.
-     */
-    background: var(--bg-raised);
-    box-shadow:
-      0 0 0 var(--hair) var(--line),
-      var(--shadow-thumb);
     color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -1127,12 +1156,45 @@
     }
   }
 
-  /* The plan: a compact checklist that updates in place. */
+  /*
+   * The plan: one numbered list in a quiet card, updated in place. Done is checked, struck
+   * through and quiet; the step being worked on is the only line at full strength; what has
+   * not started is a dotted circle.
+   */
   .th-plan {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 0 0 var(--space-4) var(--th-indent);
+    margin: var(--space-2) 0 var(--space-6) var(--th-indent);
+    padding: var(--space-8) var(--space-12) var(--space-8);
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    /* Inside a surface that already is one (the popover of the tasks chip): no edge of its own. */
+    &[data-bare] {
+      margin: 0;
+      padding: var(--space-4) var(--space-8) var(--space-4);
+      box-shadow: none;
+    }
+  }
+  /* Open, the card says how far the plan is and which step is the current one: the row above it does not repeat them. */
+  .th-row[data-kind="plan"][data-panel-open] > :is(.th-row-target, .th-row-result) {
+    display: none;
+  }
+  .th-plan-count {
+    margin: 0;
+    padding-block: calc((var(--th-row-h) - var(--type-meta-line)) / 2);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+  }
+  .th-plan-steps {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
   .th-plan-step {
     display: flex;
@@ -1144,16 +1206,31 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     white-space: normal;
-    & > span:first-child {
-      display: inline-grid;
-      flex: none;
-      place-items: center;
-      width: var(--icon);
-      height: var(--type-ui-line);
-    }
     &[data-status="active"] {
       color: var(--text);
     }
+    &[data-status="done"] > .th-plan-text {
+      text-decoration: line-through;
+      text-decoration-color: var(--text-4);
+    }
+  }
+  .th-plan-mark {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--icon);
+    height: var(--type-ui-line);
+  }
+  .th-plan-n {
+    flex: none;
+    min-width: 2ch;
+    color: var(--text-3);
+    text-align: end;
+  }
+  .th-plan-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   /* ── Requests: the thread needs the person ────────────────────────────── */
@@ -1500,12 +1577,12 @@
     }
   }
 
-  /* ── The status line above the composer ───────────────────────────────── */
+  /* ── The status line above the composer: a chip of the dock ───────────── */
   .th-status {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     user-select: none;
@@ -1516,7 +1593,7 @@
     gap: var(--space-6);
     min-width: 0;
     height: var(--h-control-sm);
-    padding-inline: var(--space-8);
+    padding-inline: var(--space-12);
     & > i {
       color: var(--text-4);
       font-style: normal;
@@ -1559,20 +1636,18 @@
     }
     &[data-action] {
       margin-inline-start: auto;
-      color: var(--text-2);
-      font-size: var(--type-ui);
-      line-height: var(--type-ui-line);
+      padding-inline-start: var(--space-6);
+      color: var(--text);
       font-weight: var(--weight-medium);
-      &:hover {
-        color: var(--text);
-      }
     }
   }
   .th-queue {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    padding-bottom: var(--space-2);
+    margin: 0;
+    padding: var(--space-4) var(--space-4) 0;
+    list-style: none;
   }
   .th-queued {
     display: flex;
@@ -1581,7 +1656,8 @@
     min-width: 0;
     min-height: var(--h-control-sm);
     padding-inline: var(--space-8) var(--space-2);
-    border-radius: var(--r-md);
+    /* The tray's radius less its padding. */
+    border-radius: calc(var(--r-xl) - var(--space-4));
     color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -1619,7 +1695,7 @@
     }
   }
 
-  /* ── The stage: an empty thread, and the composer that travels ────────── */
+  /* ── The stage: the thread, the dock over its end, and the composer that travels ── */
   .th-stage {
     position: relative;
     display: flex;
@@ -1647,27 +1723,124 @@
     flex-direction: column;
     min-height: 0;
   }
+  /*
+   * The dock floats over the end of the thread: the pill, and above it a row of small pieces
+   * (the plan under way, the status line). Only its pieces take the pointer; between them the
+   * thread stays within reach.
+   */
   .th-dock {
-    position: relative;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 2;
-    flex: none;
-    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
     max-width: calc(var(--column-w) + 2 * var(--th-gutter));
     margin-inline: auto;
     padding: 0 var(--th-gutter) var(--space-12);
+    pointer-events: none;
+  }
+  .th-dock-pill,
+  .th-furniture > *,
+  .th-suggestions {
+    pointer-events: auto;
+  }
+  .th-dock-pill {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
   }
   /* Empty: the composer's middle sits at 38 % of the height, the greeting above it, suggestions below. */
   .th-stage[data-empty] > .th-dock {
-    position: absolute;
     top: max(38%, calc(var(--type-hero-line) * 2 + var(--space-48) * 2));
-    left: 0;
-    right: 0;
+    bottom: auto;
     padding-bottom: 0;
     translate: 0 -50%;
+  }
+  /*
+   * Behind an empty thread something moves (the dot field): glass never sits over motion, so
+   * there the pill is the material without its blur. The field keeps its clear zone under it.
+   */
+  .th-stage[data-empty] > .th-dock .ui-glass {
+    backdrop-filter: none;
   }
   .th-dock[data-travel] {
     transition: transform var(--th-dock-dur) var(--ease-move);
     will-change: transform;
+  }
+  /* What floats above the pill: chips of the material, from the left, wrapping when they must. */
+  .th-furniture {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-6);
+    min-width: 0;
+    &:not(:has(> :not(:empty))) {
+      display: none;
+    }
+  }
+  /* One piece: 28 px tall it is a capsule; taller (a list opened in it) the same radius is its corner. */
+  .th-furn,
+  .th-tasks {
+    --glass-drop: var(--drop-chip);
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    border-radius: var(--r-xl);
+  }
+  /* A plain line of words gets the chip's own room; a piece with rows of its own lays itself out. */
+  .th-furn {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--h-control-sm);
+    padding-inline: var(--space-12);
+    &:has(> :is(.th-status, [data-chip="own"])) {
+      padding-inline: 0;
+    }
+    & > p {
+      margin: 0;
+    }
+  }
+  .th-furn:empty {
+    display: none;
+  }
+  /* A piece that holds a list takes the row. */
+  .th-furn:has(.th-queue, [data-chip-wide]) {
+    flex-basis: 100%;
+  }
+  .th-tasks {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8) var(--space-12);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    user-select: none;
+    cursor: default;
+    transition:
+      color var(--dur-2) var(--ease-out),
+      scale var(--dur-1) var(--ease-out);
+    & > .motif-ind {
+      color: var(--text);
+    }
+    &:is(:hover, [data-popup-open]) {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+    &:active {
+      scale: calc(1 - 0.03 * var(--move));
+    }
+  }
+  .ui-popover.th-tasks-list {
+    min-width: 240px;
+    max-height: min(50vh, 420px);
+    overflow-y: auto;
   }
   .th-greeting {
     position: absolute;

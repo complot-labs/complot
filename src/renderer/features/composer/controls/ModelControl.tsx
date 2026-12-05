@@ -65,6 +65,7 @@ export function ModelControl(props: ModelControlProps) {
       initialFocus={search}
       trigger={
         <TipControl
+          text="meta"
           className="composer-model"
           tip={said}
           tipOff={open}

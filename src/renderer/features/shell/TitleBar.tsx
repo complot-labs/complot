@@ -30,6 +30,7 @@ export function TitleBar() {
   return (
     <header className="shell-titlebar app-drag caption-safe">
       <IconButton
+        className="ui-glass"
         label={s.toggleSidebar}
         icon="panel-left"
         shortcut="shell.toggleSidebar"
@@ -47,7 +48,7 @@ export function TitleBar() {
         {mounted && TitleTools !== undefined && <TitleTools />}
         {!sidebarShown && (
           <IconButton
-            className="shell-gear"
+            className="shell-gear ui-glass"
             label={s.settings}
             icon="settings"
             shortcut="settings.open"

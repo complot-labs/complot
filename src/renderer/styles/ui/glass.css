@@ -1,0 +1,44 @@
+/*
+ * Glass: the material of everything that floats (docs/design.md §2.6).
+ *
+ * One class, two weights and one flush form. A surface takes the class and
+ * says how far it floats with `--glass-drop`; it never paints a background, a
+ * filter or an edge of its own. With the material off (Appearance → Glass, or
+ * the system asking for less transparency) every value below is the solid one
+ * and there is no filter at all.
+ *
+ *   .ui-glass                        regular: floats over content and holds a few controls
+ *   .ui-glass[data-weight="thick"]   thick: it is read (menus, popovers, dialogs, toasts, tooltips)
+ *   .ui-glass[data-weight="bar"]     a bar flush with its card: the surface's own color, no rim
+ *
+ * Never glass on glass: what sits inside a glass surface is flat and shows a
+ * fill only under the pointer.
+ */
+
+/*
+ * A surface's two knobs. They are its own: nothing inside it inherits them, and a surface that
+ * sets neither gets the regular body and the shadow of a menu, whatever order the sheets load in.
+ */
+@property --glass-paint {
+  syntax: "*";
+  inherits: false;
+}
+@property --glass-drop {
+  syntax: "*";
+  inherits: false;
+}
+
+@layer components {
+  .ui-glass {
+    background: var(--glass-sheen), var(--glass-paint, var(--glass-body));
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-rim), var(--glass-drop, var(--drop-pop));
+  }
+  .ui-glass[data-weight="thick"] {
+    --glass-paint: var(--glass-body-thick);
+  }
+  .ui-glass[data-weight="bar"] {
+    background: var(--glass-body-bar);
+    box-shadow: none;
+  }
+}

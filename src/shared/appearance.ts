@@ -88,7 +88,8 @@ export const appearanceSettings = {
   fontFamily: familyName(''),
   textSize: integer(100, TEXT_SIZE_RANGE),
   reducedMotion: choice(MOTION_PREFERENCES, 'system'),
-  translucentMenus: flag(true),
+  /** The material of everything that floats. Off is the solid look; the system can also turn it off. */
+  glass: flag(true),
   diffPalette: choice(DIFF_PALETTES, 'standard'),
   backdrop: choice(BACKDROPS, 'field'),
   backdropIntensity: integer(60, BACKDROP_INTENSITY),

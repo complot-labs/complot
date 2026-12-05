@@ -189,13 +189,17 @@ const appearanceRows: readonly RowSpec[] = [
     },
   },
   {
-    id: 'translucent-menus',
+    id: 'glass',
     page: 'appearance',
     card: 'window',
-    label: t('translucentMenus'),
-    setting: 'appearance.translucentMenus',
+    label: t('glass'),
+    setting: 'appearance.glass',
+    tooltip: t('glassTip'),
     control: { kind: 'toggle' },
-    keywords: { en: ['blur', 'popover'], es: ['desenfoque', 'transparencia'] },
+    keywords: {
+      en: ['liquid', 'glass', 'blur', 'translucent', 'transparency', 'frosted', 'menus'],
+      es: ['líquido', 'cristal', 'vidrio', 'desenfoque', 'translúcido', 'transparencia', 'menús'],
+    },
   },
   {
     id: 'reduced-motion',

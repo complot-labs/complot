@@ -1,5 +1,4 @@
 import './composer.css';
-import './pill.css';
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -146,10 +145,11 @@ export interface ComposerProps {
   /** Project, workspace and base branch of a thread that has not started. */
   readonly contextStrip?: ContextStripProps;
   /**
-   * `pill` (an agent's conversation): one line at rest — add, the text, the
-   * microphone, Send — that grows into the card when the text wraps. The
-   * model and access controls are not drawn here: that screen has them in
-   * its header. Default `card`.
+   * The field row is the same in both: add, the text, the microphone, Send —
+   * a capsule on one line, a rounded card once the text wraps. `card` (the
+   * default) adds the foot under it, inside the same glass: the access mode,
+   * the model and the context. `pill` (an agent's conversation) has no foot:
+   * that screen has the model in its header.
    */
   readonly presentation?: 'card' | 'pill';
   readonly autoFocus?: boolean;
@@ -235,8 +235,6 @@ export function Composer(props: ComposerProps) {
   const menuId = useId();
 
   const [blank, setBlank] = useState(true);
-  /** The pill grew into the card: the text wrapped. It is a pill again once the text is gone. */
-  const [grown, setGrown] = useState(false);
   const pill = props.presentation === 'pill';
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const triggerNow = useRef<Trigger | null>(null);
@@ -322,7 +320,6 @@ export function Composer(props: ComposerProps) {
       change(next) {
         docNow.current = next.doc;
         setBlank(isBlankDoc(next.doc));
-        if (next.doc.text === '') setGrown(false);
         setListing(false);
         if (recall.current.expect !== next.doc) recall.current = NOT_RECALLING;
         if (loading.current) return;
@@ -366,22 +363,6 @@ export function Composer(props: ComposerProps) {
     if (live.current.autoFocus === true) editor.focus();
     return () => flushDraft(threadId);
   }, [threadId, ready]);
-
-  // The pill: when the text no longer fits one line, it becomes the card.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the editor element is new when the tool becomes ready
-  useEffect(() => {
-    const root = core.current?.root;
-    if (!pill || root === undefined) return;
-    const check = (): void => {
-      const style = getComputedStyle(root);
-      const line = Number.parseFloat(style.lineHeight);
-      const pad = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
-      if (Number.isFinite(line) && root.scrollHeight - pad > line * 1.5) setGrown(true);
-    };
-    const observer = new ResizeObserver(check);
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [pill, ready]);
 
   // ------------------------------------------------------------- the @ menu
 
@@ -854,7 +835,7 @@ export function Composer(props: ComposerProps) {
           : s.openSettings;
     return (
       <div className={cx('composer', className)} data-state="blocked">
-        <div className="composer-card">
+        <div className="composer-card ui-glass">
           <div className="composer-blocked" role="status">
             <span>{reason}</span>
             {onOpenSettings !== undefined && (
@@ -869,8 +850,9 @@ export function Composer(props: ComposerProps) {
             )}
           </div>
           {scope !== null && canSwitchProvider && providers.length > 1 && (
-            <div className="composer-row">
-              <div className="composer-left">
+            <div className="composer-foot">
+              <div className="composer-left" />
+              <div className="composer-foot-end">
                 <ModelControl
                   sets={splitControls(controls)}
                   level={0}
@@ -913,13 +895,12 @@ export function Composer(props: ComposerProps) {
     <div
       className={cx('composer', className)}
       data-state={sending ? 'sending' : state}
-      data-presentation={pill ? 'pill' : undefined}
-      data-grown={pill && grown ? '' : undefined}
+      data-presentation={pill ? 'pill' : 'card'}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the card takes drops; everything a drop does is also in the + menu */}
       <div
         ref={card}
-        className="composer-card"
+        className="composer-card ui-glass"
         data-drop={dropping ? '' : undefined}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}

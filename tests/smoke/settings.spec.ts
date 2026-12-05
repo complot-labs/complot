@@ -119,8 +119,8 @@ test('the search finds rows by name, by another language, by an option and by ke
   // Spanish words find the row while the interface is in English, accents or not.
   await page.keyboard.press('/');
   await expect(search()).toBeFocused();
-  await search().fill('TRANSLUCIDOS');
-  await expect(results().first()).toContainText('Translucent menus');
+  await search().fill('LIQUIDO');
+  await expect(results().first()).toContainText('Glass');
   // An option's own label finds its row.
   await search().fill('oscuro');
   await expect(results().filter({ hasText: 'Theme' })).toHaveCount(1);

@@ -1,7 +1,10 @@
 /*
- * The composer: docs/design.md §5.5. One card, two rows: the text, then the
- * controls. Every value is a token; widths respond to the composer's own
- * container, never to the window.
+ * The composer: docs/design.md §5.5. One pill of glass. The field row is the
+ * same wherever a message is written: add, the text, the microphone, Send. A
+ * thread that drives a coding tool adds a quiet foot under it, inside the same
+ * glass: the access mode on the left, the model and the context on the right.
+ * Every value is a token; widths respond to the composer's own container,
+ * never to the window.
  */
 
 /* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
@@ -19,39 +22,61 @@
     container: composer / inline-size;
   }
 
-  /* ── The card: the composer's one surface ─────────────────────────────── */
+  /*
+   * ── The pill: the composer's one surface ────────────────────────────────
+   * The material paints it (`ui-glass`). On one line it is a capsule: the
+   * radius is larger than half its height. Taller — the text wrapped, or the
+   * foot is there — the same radius is its round corner. The caret says where
+   * the focus is; the glass does not change.
+   */
   .composer-card {
+    --glass-drop: var(--drop-pill);
     position: relative;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: end;
     min-width: 0;
-    border-radius: var(--r-3xl-smooth);
-    corner-shape: squircle;
-    background: var(--fill-1);
-    box-shadow:
-      inset 0 0 0 var(--hair) var(--line),
-      var(--shadow-composer);
+    border-radius: var(--r-3xl);
     -webkit-app-region: no-drag;
 
-    /* The caret says where the focus is; the hairline only firms up. */
-    &:has(.composer-editor:focus) {
-      box-shadow:
-        inset 0 0 0 var(--hair) var(--line-strong),
-        var(--shadow-composer);
-    }
     /* Something is being dragged over it. */
     &[data-drop] {
       box-shadow:
-        inset 0 0 0 var(--hair) var(--text-3),
-        var(--shadow-composer);
+        inset 0 0 0 var(--focus-w) var(--text-3),
+        var(--glass-rim),
+        var(--glass-drop);
     }
   }
 
-  /* ── Row one: the editor ──────────────────────────────────────────────── */
+  /* ── The field row: add · the text · microphone, Send ─────────────────── */
+  /* The controls' wrapper dissolves: its parts take their places in the pill's grid. */
+  .composer-row {
+    display: contents;
+  }
+  /* The round controls sit concentric with the capsule's ends, and stay at the last line as the text grows. */
+  .composer-add {
+    display: flex;
+    grid-area: 1 / 1;
+    padding: var(--pill-inset) 0 var(--pill-inset) var(--pill-inset);
+    /* Nothing to add in this thread: the text starts where the glyph would. */
+    &:empty {
+      padding: 0 0 0 var(--space-12);
+    }
+  }
+  .composer-right {
+    display: flex;
+    grid-area: 1 / 3;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) 0;
+  }
   .composer-editor {
     position: relative;
+    grid-area: 1 / 2;
+    align-self: stretch;
+    min-width: 0;
     max-height: 40vh;
-    padding: var(--space-12) var(--space-16) var(--space-4);
+    padding: var(--space-12) var(--space-6);
     overflow-y: auto;
     color: var(--text);
     font-size: var(--type-prose);
@@ -64,7 +89,7 @@
 
     &[data-empty]::before {
       position: absolute;
-      inset-inline: var(--space-16);
+      inset-inline: var(--space-6);
       overflow: hidden;
       color: var(--text-3);
       content: attr(data-placeholder);
@@ -77,11 +102,12 @@
   /* A reason in place of the editor: what is missing, and the one action that fixes it. */
   .composer-blocked {
     display: flex;
+    grid-column: 1 / -1;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2) var(--space-12);
-    min-height: calc(var(--type-prose-line) + var(--space-12) + var(--space-4));
-    padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
+    min-height: var(--pill-h);
+    padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) var(--space-20);
     color: var(--text-3);
     font-size: var(--type-prose);
     line-height: var(--type-prose-line);
@@ -201,47 +227,56 @@
 
   /* Why something was not taken: one quiet line between the text and the controls. */
   .composer-note {
+    grid-column: 1 / -1;
     margin: 0;
-    padding: var(--space-2) var(--space-16) var(--space-4);
+    padding: 0 var(--space-20) var(--space-8);
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     text-wrap: pretty;
   }
 
-  /* ── Row two: the controls, 28 px, words and glyphs ───────────────────── */
-  .composer-row {
+  /*
+   * ── The foot: 28 px, meta type, words and glyphs, no line above it ──────
+   * Left: the access controls in the tool's own words. Right: the model — mark,
+   * exact name, the effort in the quiet color — and the context ring. Their
+   * glyphs stand under the centers of add and Send.
+   */
+  .composer-foot {
     display: flex;
+    grid-column: 1 / -1;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-8);
     min-width: 0;
-    padding: var(--space-4) var(--space-8) var(--space-8);
+    padding: 0 var(--pill-inset) var(--space-8);
   }
-  .composer-left {
+  .composer-left,
+  .composer-foot-end {
     display: flex;
-    flex: 1;
+    /* Words keep their width while the foot decides what to shed… */
+    flex: none;
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
 
-    /* Words keep their width while the row decides what to shed… */
     & > * {
       flex: none;
     }
-    /* …and once the access controls are glyphs, the model's name gives way before anything leaves. */
-    &[data-level="2"] > .composer-model {
+  }
+  .composer-foot-end {
+    justify-content: flex-end;
+  }
+  /* …and once the access controls are glyphs, the model's name gives way before anything leaves. */
+  .composer-foot[data-level="2"] {
+    & > .composer-foot-end {
+      flex: 1 1 0;
+    }
+    & .composer-model {
       flex: 0 1 auto;
       min-width: 0;
     }
   }
-  .composer-right {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-4);
-    margin-inline-start: auto;
-  }
-  /* A glyph that only informs (the context ring, a note): the size of a control, nothing to press. */
   /* A tool with nothing to choose: its mark and name, drawn like a control that does not open. */
   .composer-tool {
     display: inline-flex;
@@ -251,18 +286,19 @@
     min-width: 0;
     padding-inline: var(--space-6);
     color: var(--text-2);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
     white-space: nowrap;
     user-select: none;
   }
+  /* A glyph that only informs (the context ring, a note): the size of a control, nothing to press. */
   .composer-glyph {
     display: inline-grid;
     flex: none;
     place-items: center;
     width: var(--h-control-sm);
     height: var(--h-control-sm);
-    border-radius: var(--r-md);
+    border-radius: var(--r-full);
     color: var(--text-3);
 
     &[data-tone="warn"] {

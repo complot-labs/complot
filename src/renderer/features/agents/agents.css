@@ -454,15 +454,31 @@
     );
     pointer-events: none;
   }
+  /* A bar of the material over the top of the conversation, which scrolls under it. */
   .ag-head {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 3;
     display: flex;
-    flex: none;
     align-items: center;
     gap: var(--space-8);
     min-width: 0;
     height: var(--h-header);
     padding-inline: var(--space-16) var(--space-8);
     border-bottom: var(--hair) solid var(--line);
+  }
+  /* The bar covers the top of the room's light, so it carries the same light: the color falls from the top with Glass off too. */
+  .ag-head::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--ag-color, transparent) 9%, transparent),
+      color-mix(in srgb, var(--ag-color, transparent) 7.35%, transparent)
+    );
+    pointer-events: none;
   }
   .ag-head-who {
     display: flex;
@@ -529,6 +545,7 @@
   }
 
   .ag-stage {
+    --th-head-h: var(--h-header);
     flex: 1;
     min-height: 0;
   }
@@ -563,10 +580,10 @@
     align-items: center;
     gap: var(--space-8);
     min-width: 0;
-    padding: 0 var(--space-4) var(--space-8);
-    color: var(--text-3);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
+    /* A chip of the dock: the dock gives it its room and its surface. */
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
     animation: ag-word var(--dur-2) var(--ease-out) both;
   }
   .ag-activity-words {
@@ -587,12 +604,11 @@
     gap: var(--space-12);
     width: 100%;
     max-width: var(--column-w);
-    min-height: var(--h-header);
-    padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
-    border-radius: var(--r-3xl-smooth);
-    corner-shape: squircle;
-    background: var(--fill-1);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    min-height: var(--pill-h);
+    padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) var(--space-20);
+    /* The pill's shape and material (`ui-glass`), with a line in place of the field. */
+    --glass-drop: var(--drop-pill);
+    border-radius: var(--r-3xl);
     color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -608,13 +624,14 @@
     display: flex;
     gap: var(--space-12);
     min-width: 0;
-    margin-bottom: var(--space-8);
+    /* A piece of the dock, which paints it: it takes the row, with the corner of a card. */
     padding: var(--space-8);
-    border-radius: var(--r-2xl-smooth);
-    corner-shape: squircle;
-    background: var(--fill-1);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
     animation: ag-rise var(--dur-3) var(--ease-out) both;
+  }
+  .th-furn:has(> .ag-takeover) {
+    flex-basis: 100%;
+    padding-inline: 0;
+    border-radius: var(--r-2xl);
   }
   .ag-takeover-page {
     position: relative;

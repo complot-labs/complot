@@ -16,10 +16,10 @@ const defaults: AppearanceSettings = {
   fontFamily: '',
   textSize: 100,
   reducedMotion: 'system',
-  translucentMenus: true,
+  glass: true,
   diffPalette: 'standard',
 };
-const system = { dark: true, reducedMotion: false, active: true };
+const system = { dark: true, reducedMotion: false, reducedTransparency: false, active: true };
 
 describe('resolveAppearance', () => {
   it('follows the system for theme and motion, and leaves every override off by default', () => {
@@ -29,7 +29,7 @@ describe('resolveAppearance', () => {
       material: 'none',
       accent: 'mono',
       font: 'default',
-      menus: 'translucent',
+      glass: 'on',
       motion: 'full',
       diff: 'standard',
       active: 'true',
@@ -43,16 +43,31 @@ describe('resolveAppearance', () => {
 
   it('lets the person override the system', () => {
     const resolved = resolveAppearance(
-      { ...defaults, theme: 'light', reducedMotion: 'off', translucentMenus: false },
-      { dark: true, reducedMotion: true, active: false },
+      { ...defaults, theme: 'light', reducedMotion: 'off', glass: false },
+      { dark: true, reducedMotion: true, reducedTransparency: false, active: false },
     );
     expect(resolved.attributes.theme).toBe('light');
     expect(resolved.attributes.motion).toBe('full');
-    expect(resolved.attributes.menus).toBe('solid');
+    expect(resolved.attributes.glass).toBe('off');
     expect(resolved.attributes.active).toBe('false');
     expect(resolveAppearance({ ...defaults, reducedMotion: 'on' }, system).attributes.motion).toBe(
       'reduce',
     );
+  });
+
+  it('turns the glass off when the system asks for less transparency, whatever is stored', () => {
+    const less = { ...system, reducedTransparency: true };
+    expect(resolveAppearance(defaults, less).attributes.glass).toBe('off');
+    expect(resolveAppearance({ ...defaults, glass: false }, less).attributes.glass).toBe('off');
+    // The setting is only read: asking again without the system's wish gives the glass back.
+    expect(resolveAppearance(defaults, system).attributes.glass).toBe('on');
+    // A window in the background, a reduced motion or a system backdrop change nothing here.
+    expect(
+      resolveAppearance(
+        { ...defaults, material: 'mica', reducedMotion: 'on' },
+        { ...system, active: false },
+      ).attributes.glass,
+    ).toBe('on');
   });
 
   it('scales contrast by 1.12 per step and the root by the text size', () => {

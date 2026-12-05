@@ -6,7 +6,7 @@
  * (theme.ts) only flips attributes and a few custom properties on <html>:
  *
  *   data-theme     dark | light          data-accent    mono | blue | … | custom
- *   data-material  none | mica | acrylic  data-menus     translucent | solid
+ *   data-material  none | mica | acrylic  data-glass     on | off
  *   data-font      default | inter | system | custom
  *   data-motion    full | reduce         data-input     pointer | key
  *   data-active    true | false          data-diff      standard | colorblind
@@ -95,16 +95,16 @@
   --space-40: 40px;
   --space-48: 48px;
 
-  /* ── Shape ─────────────────────────────────────────────────────────── */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 10px;
-  --r-xl: 12px;
-  --r-2xl: 16px;
-  --r-3xl: 20px;
-  --r-bubble: 18px; /* a message bubble in an agent's conversation */
-  --r-full: 9999px;
+  /* ── Shape: the accentuated round (docs/design.md §2.3) ────────────── */
+  --r-xs: 5px; /* keycaps, inline code, checkboxes */
+  --r-sm: 8px; /* thumbnails, the small parts inside a control */
+  --r-md: 10px; /* rows, inputs, menu items */
+  --r-lg: 12px; /* cards, code blocks */
+  --r-xl: 14px; /* menus, popovers, the content card */
+  --r-2xl: 22px; /* dialogs, the palette */
+  --r-3xl: 26px; /* the message pill once it is taller than a capsule */
+  --r-bubble: 20px; /* a message bubble: a capsule on one line */
+  --r-full: 9999px; /* buttons, chips, search fields, the pill at rest */
   /*
    * Smoothed corners. A squircle hugs its corner more than an arc of the same
    * radius, so it reads smaller; surfaces that use one take the radius times
@@ -164,6 +164,9 @@
   --settings-column-w: 640px;
   --settings-row-h: var(--h-settings-row);
   --control-h: var(--h-control-sm);
+  /* The message pill: one line of prose and its padding; its round controls sit concentric with its ends. */
+  --pill-h: calc(var(--type-prose-line) + 2 * var(--space-12));
+  --pill-inset: calc((var(--pill-h) - var(--h-control-sm)) / 2);
 
   /* ── Motion ────────────────────────────────────────────────────────── */
   --dur-0: 0ms;
@@ -237,7 +240,8 @@
    * it, and reduced motion removes movement but keeps short fades.
    */
   --move: 1; /* multiplies every distance and scale delta */
-  --dur-open: var(--dur-2); /* menu, popover open */
+  --dur-open: var(--dur-2); /* menu, popover open: the fade */
+  --dur-grow: var(--spring-snap-dur); /* …and the growth from the trigger, on the snap spring */
   --dur-exit: var(--dur-1); /* menu, popover close */
   --dur-tip: 120ms; /* tooltip fade; main-area crossfade */
   --dur-dialog: var(--dur-3);
@@ -300,12 +304,22 @@
   --agent-ink: 0%;
   --scrim: rgb(0 0 0 / 0.5);
   --material-tint: 72%;
-  --shadow-pop:
-    0 0 0 var(--hair) var(--line), 0 10px 28px -10px rgb(0 0 0 / 0.55),
-    0 3px 8px -3px rgb(0 0 0 / 0.4);
-  --shadow-dialog: 0 0 0 var(--hair) var(--line), 0 28px 72px -20px rgb(0 0 0 / 0.65);
-  --shadow-composer: 0 8px 24px -12px rgb(0 0 0 / 0.35);
+  /* Depth: one soft shadow under a floating surface, by how far it floats. */
+  --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.5);
+  --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.5);
+  --drop-pop: 0 14px 36px -12px rgb(0 0 0 / 0.6);
+  --drop-dialog: 0 28px 72px -20px rgb(0 0 0 / 0.65);
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.4);
+  /* Glass: how much of the raised color is in the body, and the light on its rim. */
+  --glass-tint: 58%;
+  --glass-tint-thick: 78%;
+  --glass-tint-bar: 64%;
+  --glass-lip: rgb(255 255 255 / 0.17);
+  --glass-ring: rgb(255 255 255 / 0.065);
+  --glass-heel: rgb(0 0 0 / 0.22);
+  --glass-outline: rgb(0 0 0 / 0.42);
+  --glass-sheen-top: rgb(255 255 255 / 0.045);
+  --dock-fade: 62%;
   --knob: var(--text-2);
   --on-bad: #000000;
 }
@@ -332,12 +346,20 @@
   --agent-ink: 5%;
   --scrim: rgb(0 0 0 / 0.28);
   --material-tint: 65%;
-  --shadow-pop:
-    0 0 0 var(--hair) var(--line), 0 10px 28px -10px rgb(0 0 0 / 0.16),
-    0 3px 8px -3px rgb(0 0 0 / 0.08);
-  --shadow-dialog: 0 0 0 var(--hair) var(--line), 0 28px 72px -20px rgb(0 0 0 / 0.22);
-  --shadow-composer: 0 6px 20px -10px rgb(0 0 0 / 0.1);
+  --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.14);
+  --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.16);
+  --drop-pop: 0 14px 36px -12px rgb(0 0 0 / 0.2);
+  --drop-dialog: 0 28px 72px -20px rgb(0 0 0 / 0.24);
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.14);
+  --glass-tint: 62%;
+  --glass-tint-thick: 82%;
+  --glass-tint-bar: 68%;
+  --glass-lip: rgb(255 255 255 / 0.95);
+  --glass-ring: rgb(255 255 255 / 0.55);
+  --glass-heel: rgb(0 0 0 / 0.03);
+  --glass-outline: rgb(0 0 0 / 0.1);
+  --glass-sheen-top: rgb(255 255 255 / 0.5);
+  --dock-fade: 70%;
   --knob: #ffffff;
   --on-bad: #ffffff;
 }
@@ -397,11 +419,27 @@
   --diff-add-word: color-mix(in srgb, var(--diff-add) 26%, transparent);
   --diff-del-word: color-mix(in srgb, var(--diff-del) 26%, transparent);
 
-  /* Raised surfaces: menus, popovers, the palette and toasts may be translucent. */
-  --raised-tint: 82%;
-  --raised-blur: 16px;
-  --raised-paint: var(--bg-raised);
-  --raised-backdrop: none;
+  /* The layers with a hairline around them, for surfaces that are not glass. */
+  --shadow-pop: 0 0 0 var(--hair) var(--line), var(--drop-pop);
+  --shadow-dialog: 0 0 0 var(--hair) var(--line), var(--drop-dialog);
+  --shadow-composer: var(--drop-pill);
+  --drop-none: 0 0 transparent;
+
+  /*
+   * Glass (docs/design.md §2.6): the material of everything that floats. These are
+   * its values with the material off, which is the solid look: an opaque body, a
+   * plain hairline, and no filter at all. `data-glass="on"` swaps them below.
+   */
+  --glass-blur: 22px;
+  --glass-saturate: 1.7;
+  --glass-filter: none;
+  --glass-body: var(--bg-raised);
+  --glass-body-thick: var(--bg-raised);
+  --glass-body-bar: var(--bg-surface);
+  --glass-sheen: none;
+  --glass-rim: 0 0 0 var(--hair) var(--line);
+  /* The thread passes under the dock: with the material off it fades into the surface first. */
+  --dock-veil: var(--bg-surface);
 
   /* Native colors, resolved and sent to main (caption buttons, window background). */
   --native-caption-bg: var(--bg-window);
@@ -456,9 +494,22 @@
   --font-mono: "Cascadia Mono", Consolas, monospace;
 }
 
-:root[data-menus="translucent"] {
-  --raised-paint: color-mix(in srgb, var(--bg-raised) var(--raised-tint), transparent);
-  --raised-backdrop: blur(var(--raised-blur)) saturate(1.4);
+/*
+ * Glass on. The body lets the blurred backdrop through; the rim is what makes
+ * it read as glass: one device pixel inside the edge, brighter along the top
+ * lip than anywhere else, a darker heel at the bottom, and a hairline outside
+ * so the piece never dissolves into what is behind it.
+ */
+:root[data-glass="on"] {
+  --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  --glass-body: color-mix(in srgb, var(--bg-raised) var(--glass-tint), transparent);
+  --glass-body-thick: color-mix(in srgb, var(--bg-raised) var(--glass-tint-thick), transparent);
+  --glass-body-bar: color-mix(in srgb, var(--bg-surface) var(--glass-tint-bar), transparent);
+  --glass-sheen: linear-gradient(to bottom, var(--glass-sheen-top), transparent 34%);
+  --glass-rim:
+    inset 0 var(--hair) 0 0 var(--glass-lip), inset 0 calc(-1 * var(--hair)) 0 0 var(--glass-heel),
+    inset 0 0 0 var(--hair) var(--glass-ring), 0 0 0 var(--hair) var(--glass-outline);
+  --dock-veil: color-mix(in srgb, var(--bg-surface) var(--dock-fade), transparent);
 }
 
 /*
@@ -481,6 +532,7 @@
 :root[data-input="key"] {
   --move: 0;
   --dur-open: 0ms;
+  --dur-grow: 0ms;
   --dur-exit: var(--dur-key-exit);
   --dur-slide: 0ms;
   --dur-shift: 0ms;
