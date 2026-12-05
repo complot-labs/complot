@@ -1,0 +1,855 @@
+import '../ship.css';
+import '../../thread/thread.css';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { DiffFile, DiffLine, DiffScope, FileChange } from '../../../../shared/git';
+import { host } from '../../../lib/host';
+import { useStrings } from '../../../lib/i18n';
+import { setSetting, useSetting } from '../../../lib/settings';
+import {
+  Button,
+  confirm,
+  copyText,
+  EmptyState,
+  IconButton,
+  Input,
+  MenuItem,
+  MenuSeparator,
+  RelativeTime,
+  Segmented,
+  type SegmentedOption,
+  Skeleton,
+  toast,
+} from '../../../ui';
+import {
+  messageTarget,
+  type PanelRequest,
+  type ThreadContext,
+  type TurnSnapshots,
+  turnSnapshots,
+} from '../../code/workbench';
+import { useFolder } from '../store';
+import { shipStrings } from '../strings';
+import { type DiffHandle, DiffView } from './DiffView';
+import { FileList } from './FileList';
+import {
+  buildRows,
+  type FileModel,
+  findMatches,
+  type Layout,
+  type Metrics,
+  noteTarget,
+  type Row,
+} from './rows';
+import { filterFiles, treeOrder } from './tree';
+import { useDiff } from './useDiff';
+
+export interface ChangesPanelProps {
+  readonly context: ThreadContext;
+  /** False while another tab is in front: nothing is read then. */
+  readonly active: boolean;
+  /** `{ kind: 'changes', scope?, turnId?, path? }`: what to show, when something asked. */
+  readonly request: PanelRequest | null;
+}
+
+type ScopeId = 'turn' | 'uncommitted' | 'branch' | 'commits';
+
+interface LogEntry {
+  readonly sha: string;
+  readonly subject: string;
+  readonly author: string;
+  readonly at: number;
+}
+
+/** Under this width the file list is behind a button instead of beside the diff. */
+const WIDE = 720;
+const TREE = 248;
+/** The diff area needs this much for two columns to be worth it. */
+const SPLIT_MIN = 620;
+
+const NO_LINES: ReadonlyMap<number, readonly DiffLine[]> = new Map();
+
+/** What was marked as looked at, per thread and scope: a file stays marked until it changes. */
+const viewedStore = new Map<string, Map<string, string>>();
+const signature = (file: DiffFile): string => `${file.status}:${file.added}:${file.removed}`;
+
+/**
+ * The Changes tab of the side panel: what changed, at the scope the person
+ * picks, as a file list and one continuous diff. Lines can be noted for the
+ * coding tool; files and hunks can be staged or discarded where that applies.
+ */
+export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
+  if (!context.repository || context.cwd === null) return null;
+  return (
+    <Changes
+      key={context.cwd}
+      threadId={context.threadId}
+      folder={context.cwd}
+      active={active}
+      request={request}
+    />
+  );
+}
+
+interface ChangesProps {
+  readonly threadId: string;
+  readonly folder: string;
+  readonly active: boolean;
+  readonly request: PanelRequest | null;
+}
+
+function Changes({ threadId, folder, active, request }: ChangesProps) {
+  const s = useStrings(shipStrings);
+  const state = useFolder(folder);
+  const plan = state?.plan ?? null;
+  const status = state?.status ?? null;
+  const facts = plan?.facts ?? null;
+  const wantSplit = useSetting('ship.diffSplit');
+  const ignoreWhitespace = useSetting('ship.diffIgnoreWhitespace');
+
+  const root = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const handle = useRef<DiffHandle | null>(null);
+  const [width, setWidth] = useState(0);
+  const [cell, setCell] = useState({ line: 19, char: 7.5 });
+
+  useLayoutEffect(() => {
+    const element = root.current;
+    const sample = probe.current;
+    if (element === null || sample === null) return;
+    const measure = (): void => {
+      setWidth(element.clientWidth);
+      const box = sample.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) {
+        const line = Math.round(box.height);
+        const char = box.width / 10;
+        setCell((previous) =>
+          previous.line === line && Math.abs(previous.char - char) < 0.01
+            ? previous
+            : { line, char },
+        );
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(sample);
+    return () => observer.disconnect();
+  }, []);
+
+  // ------------------------------------------------------------------ scope
+
+  const [turns, setTurns] = useState<readonly TurnSnapshots[]>([]);
+  useEffect(() => {
+    const source = active ? turnSnapshots() : null;
+    if (source === null) return;
+    let live = true;
+    const load = (): void => {
+      void source
+        .list(threadId)
+        .then((list) => {
+          if (live) setTurns(list);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const off = source.subscribe((id) => {
+      if (id === threadId) load();
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [threadId, active]);
+
+  const [picked, setPicked] = useState<ScopeId | null>(null);
+  const [turnId, setTurnId] = useState<string | null>(null);
+  const [commit, setCommit] = useState<LogEntry | null>(null);
+  const [wanted, setWanted] = useState<string | null>(null);
+  const seen = useRef<PanelRequest | null>(null);
+  useEffect(() => {
+    if (request === null || request === seen.current) return;
+    seen.current = request;
+    const scope = request.scope;
+    if (scope === 'turn' || scope === 'uncommitted' || scope === 'branch') setPicked(scope);
+    if (typeof request.turnId === 'string') setTurnId(request.turnId);
+    if (typeof request.path === 'string') setWanted(request.path);
+  }, [request]);
+
+  const hasTurn = turns.length > 0;
+  const hasBranch =
+    facts !== null &&
+    facts.branch !== null &&
+    !facts.onDefault &&
+    facts.baseRef !== null &&
+    facts.head !== null;
+  const hasCommits = facts !== null && facts.head !== null;
+  const branchHasCommits = hasBranch && (facts?.aheadOfBase ?? 0) > 0;
+  const available: ScopeId[] = [];
+  if (hasTurn) available.push('turn');
+  available.push('uncommitted');
+  if (hasBranch) available.push('branch');
+  if (hasCommits) available.push('commits');
+  const fallback: ScopeId = branchHasCommits ? 'branch' : 'uncommitted';
+  const scopeId: ScopeId = picked !== null && available.includes(picked) ? picked : fallback;
+  const turn = turns.find((item) => item.turnId === turnId) ?? turns.at(-1) ?? null;
+  const ready = plan !== null || state?.planError != null;
+
+  const diffScope = useMemo<DiffScope | null>(() => {
+    if (!ready) return null;
+    if (scopeId === 'turn') {
+      return turn === null ? null : { kind: 'snapshots', from: turn.before, to: turn.after };
+    }
+    if (scopeId === 'branch') return { kind: 'branch', base: null };
+    if (scopeId === 'commits') return commit === null ? null : { kind: 'commit', ref: commit.sha };
+    return { kind: 'uncommitted' };
+  }, [ready, scopeId, turn, commit]);
+  const scopeKey = diffScope === null ? scopeId : JSON.stringify(diffScope);
+
+  // What makes the compared trees change: the working tree for the scopes that read it, the
+  // branch's head for the others.
+  const readsTree = scopeId === 'uncommitted' || (scopeId === 'turn' && turn?.after === null);
+  const stamp = readsTree ? `tree:${status?.updatedAt ?? 0}` : `head:${facts?.head ?? ''}`;
+  const data = useDiff(folder, diffScope, ignoreWhitespace, stamp, active);
+
+  // ---------------------------------------------------------------- commits
+
+  const [commits, setCommits] = useState<readonly LogEntry[] | null>(null);
+  const head = facts?.head ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new head means a new list
+  useEffect(() => {
+    if (!active || scopeId !== 'commits') return;
+    let live = true;
+    host
+      .call('git.log', { folder, ref: null, onlyBranch: branchHasCommits, limit: 100 })
+      .then((list) => {
+        if (live) setCommits(list);
+      })
+      .catch(() => {
+        if (live) setCommits([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [active, scopeId, folder, branchHasCommits, head]);
+
+  // ------------------------------------------------------------------ files
+
+  const [filter, setFilter] = useState('');
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [marks, setMarks] = useState(0);
+  const [showFiles, setShowFiles] = useState(false);
+  const [topFile, setTopFile] = useState<string | null>(null);
+  const viewKey = `${threadId}|${scopeKey}`;
+  useEffect(() => {
+    const kept = viewedStore.get(viewKey);
+    setCollapsed(new Set(kept === undefined ? [] : kept.keys()));
+    setFilter('');
+  }, [viewKey]);
+
+  const allFiles = data.summary?.files ?? NO_FILES;
+  const files = useMemo(() => treeOrder(filterFiles(allFiles, filter)), [allFiles, filter]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `marks` counts the changes of the store
+  const viewed = useMemo(() => {
+    const kept = viewedStore.get(viewKey);
+    const set = new Set<string>();
+    if (kept !== undefined) {
+      for (const file of allFiles) if (kept.get(file.path) === signature(file)) set.add(file.path);
+    }
+    return set;
+  }, [viewKey, allFiles, marks]);
+
+  const onViewed = useCallback(
+    (path: string, value: boolean): void => {
+      const file = allFiles.find((item) => item.path === path);
+      if (file === undefined) return;
+      let kept = viewedStore.get(viewKey);
+      if (kept === undefined) {
+        kept = new Map();
+        viewedStore.set(viewKey, kept);
+      }
+      if (value) kept.set(path, signature(file));
+      else kept.delete(path);
+      setMarks((count) => count + 1);
+      // What was looked at folds away; taking the mark back opens it again.
+      setCollapsed((previous) => {
+        const next = new Set(previous);
+        if (value) next.add(path);
+        else next.delete(path);
+        return next;
+      });
+    },
+    [allFiles, viewKey],
+  );
+
+  const onToggleFile = useCallback((path: string): void => {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+
+  const models = useMemo<FileModel[]>(
+    () =>
+      files.map((file) => {
+        const entry = data.entries.get(file.path);
+        return {
+          file,
+          state: entry?.state ?? 'loading',
+          diff: entry?.diff ?? null,
+          collapsed: collapsed.has(file.path),
+          expanded: entry?.expanded ?? NO_LINES,
+        };
+      }),
+    [files, data.entries, collapsed],
+  );
+
+  // ----------------------------------------------------------------- layout
+
+  const wide = width >= WIDE;
+  const canSplit = (wide ? width - TREE : width) >= SPLIT_MIN;
+  const layout: Layout = wantSplit && canSplit ? 'split' : 'unified';
+  const metrics = useMemo<Metrics>(
+    () => ({ line: cell.line, file: 36, hunk: 28, note: 40, space: 12 }),
+    [cell.line],
+  );
+  const model = useMemo(() => buildRows(models, layout, metrics), [models, layout, metrics]);
+
+  // A file asked for by name: opened if it was folded, then brought to the top.
+  useEffect(() => {
+    if (wanted === null || !model.fileRows.has(wanted)) return;
+    if (collapsed.has(wanted)) {
+      onToggleFile(wanted);
+      return;
+    }
+    handle.current?.scrollToFile(wanted);
+    setWanted(null);
+  }, [wanted, model, collapsed, onToggleFile]);
+
+  // ------------------------------------------------------------------- find
+
+  const [find, setFind] = useState({ open: false, query: '', at: 0 });
+  const findField = useRef<HTMLInputElement>(null);
+  const query = useDeferredValue(find.query);
+  const matches = useMemo(
+    () => (find.open ? findMatches(model.rows, query) : []),
+    [find.open, model.rows, query],
+  );
+  const matchIndex = matches.length === 0 ? -1 : Math.min(find.at, matches.length - 1);
+  const matchRow = matches[matchIndex]?.row ?? -1;
+  useEffect(() => {
+    if (matchRow >= 0) handle.current?.revealRow(matchRow);
+  }, [matchRow]);
+  const moveFind = (by: 1 | -1): void => {
+    if (matches.length === 0) return;
+    setFind((previous) => ({
+      ...previous,
+      at: (Math.min(previous.at, matches.length - 1) + by + matches.length) % matches.length,
+    }));
+  };
+  const openFind = (): void => {
+    setFind((previous) => ({ ...previous, open: true }));
+    requestAnimationFrame(() => {
+      findField.current?.focus();
+      findField.current?.select();
+    });
+  };
+  const closeFind = (): void => {
+    setFind({ open: false, query: '', at: 0 });
+    handle.current?.scroller()?.focus({ preventScroll: true });
+  };
+
+  const onKeys = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      event.stopPropagation();
+      openFind();
+    }
+  };
+
+  // ---------------------------------------------------------------- actions
+
+  const changes = useMemo(() => {
+    const map = new Map<string, FileChange>();
+    for (const file of status?.files ?? []) map.set(file.path, file);
+    return map;
+  }, [status]);
+  const staged = useMemo(() => {
+    const set = new Set<string>();
+    if (scopeId !== 'uncommitted') return set;
+    for (const file of status?.files ?? []) {
+      if (file.staged !== null && file.unstaged === null) set.add(file.path);
+    }
+    return set;
+  }, [status, scopeId]);
+
+  const fail = (error: unknown): void => {
+    const code = (error as { code?: unknown } | null)?.code;
+    toast({ text: code === 'git.stale_hunk' ? s.failStale : s.couldNot, tone: 'error' });
+    data.reload();
+  };
+  const absolute = (path: string): string =>
+    `${(data.summary?.root ?? folder).replace(/\\/g, '/').replace(/\/+$/, '')}/${path}`;
+
+  const fileMenu = (file: FileModel): ReactNode => {
+    const { path, status: kind } = file.file;
+    const change = scopeId === 'uncommitted' ? changes.get(path) : undefined;
+    return (
+      <>
+        {change !== undefined && change.unstaged !== null && (
+          <MenuItem
+            icon="plus"
+            onSelect={() =>
+              void host.call('git.stage', { folder, paths: [path], hunk: null }).catch(fail)
+            }
+          >
+            {s.stage}
+          </MenuItem>
+        )}
+        {change !== undefined && change.staged !== null && (
+          <MenuItem
+            icon="minus"
+            onSelect={() =>
+              void host.call('git.unstage', { folder, paths: [path], hunk: null }).catch(fail)
+            }
+          >
+            {s.unstage}
+          </MenuItem>
+        )}
+        {kind !== 'deleted' && (
+          <MenuItem
+            icon="square-pen"
+            onSelect={() =>
+              void host
+                .call('files.open', { path: absolute(path) })
+                .catch(() => toast({ text: s.openFailed, tone: 'error' }))
+            }
+          >
+            {s.openInEditor}
+          </MenuItem>
+        )}
+        <MenuItem
+          icon="copy"
+          onSelect={() => void copyText(path).then((ok) => ok && toast({ text: s.pathCopied }))}
+        >
+          {s.copyPath}
+        </MenuItem>
+        {scopeId === 'uncommitted' && (
+          <>
+            <MenuSeparator />
+            <MenuItem
+              icon="trash"
+              tone="danger"
+              onSelect={() => {
+                const created = change?.unstaged === 'untracked' || kind === 'added';
+                void confirm({
+                  title: s.discardFileTitle(path),
+                  body: created
+                    ? s.discardNewFileBody
+                    : s.discardFileBody(file.file.added ?? 0, file.file.removed ?? 0),
+                  confirmLabel: s.discard,
+                  danger: true,
+                }).then((yes) => {
+                  if (!yes) return;
+                  host
+                    .call('git.discard', { folder, paths: [path], hunk: null })
+                    .then(() => toast({ text: s.discarded }))
+                    .catch(fail);
+                });
+              }}
+            >
+              {s.discardFile}
+            </MenuItem>
+          </>
+        )}
+      </>
+    );
+  };
+
+  const hunkMenu =
+    scopeId !== 'uncommitted'
+      ? null
+      : (row: Extract<Row, { kind: 'hunk' }>): ReactNode => {
+          const change = changes.get(row.path);
+          // A new file is one hunk: the file's own actions are the ones that apply.
+          if (change === undefined || change.unstaged === 'untracked') return null;
+          const hunk = { path: row.path, header: row.hunk.header };
+          const canStage = change.unstaged !== null && change.staged === null;
+          const canUnstage = change.staged !== null && change.unstaged === null;
+          const added = row.hunk.lines.filter((line) => line.kind === 'add').length;
+          const removed = row.hunk.lines.filter((line) => line.kind === 'del').length;
+          return (
+            <>
+              {canStage && (
+                <MenuItem
+                  icon="plus"
+                  onSelect={() =>
+                    void host.call('git.stage', { folder, paths: null, hunk }).catch(fail)
+                  }
+                >
+                  {s.stageHunk}
+                </MenuItem>
+              )}
+              {canUnstage && (
+                <MenuItem
+                  icon="minus"
+                  onSelect={() =>
+                    void host.call('git.unstage', { folder, paths: null, hunk }).catch(fail)
+                  }
+                >
+                  {s.unstageHunk}
+                </MenuItem>
+              )}
+              <MenuItem
+                icon="trash"
+                tone="danger"
+                onSelect={() => {
+                  void confirm({
+                    title: s.discardHunkTitle(row.path),
+                    body: s.discardHunkBody(added, removed),
+                    confirmLabel: s.discard,
+                    danger: true,
+                  }).then((yes) => {
+                    if (!yes) return;
+                    host
+                      .call('git.discard', { folder, paths: [row.path], hunk })
+                      .then(() => toast({ text: s.discarded }))
+                      .catch(fail);
+                  });
+                }}
+              >
+                {s.discardHunk}
+              </MenuItem>
+            </>
+          );
+        };
+
+  const [canNote, setCanNote] = useState(() => messageTarget(threadId) !== null);
+  const checkTarget = (): void => setCanNote(messageTarget(threadId) !== null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again whenever the tab comes to the front
+  useEffect(checkTarget, [threadId, active]);
+
+  const onNote = (path: string, lines: readonly DiffLine[], note: string): void => {
+    const target = messageTarget(threadId);
+    const where = noteTarget(lines);
+    if (target === null || where === null) {
+      toast({ text: s.couldNot, tone: 'error' });
+      return;
+    }
+    target.add({ kind: 'selection', path, ...where, note });
+    toast({ text: s.noteAdded, tone: 'ok', id: 'ship.note' });
+  };
+
+  const undoTurn = (): void => {
+    if (turn === null || allFiles.length === 0) return;
+    void confirm({
+      title: s.undoTurnTitle,
+      body: s.undoTurnBody(allFiles.length),
+      confirmLabel: s.undo,
+      danger: true,
+    }).then((yes) => {
+      if (!yes) return;
+      host
+        .call('git.restoreSnapshot', {
+          folder,
+          snapshot: turn.before,
+          paths: allFiles.map((file) => file.path),
+        })
+        .then((result) =>
+          toast({ text: s.turnUndone(result.restored.length + result.removed.length) }),
+        )
+        .catch(fail);
+    });
+  };
+
+  // ----------------------------------------------------------------- render
+
+  const labels: Record<ScopeId, string> = {
+    turn: s.scopeTurn,
+    uncommitted: s.scopeUncommitted,
+    branch: s.scopeBranch,
+    commits: s.scopeCommits,
+  };
+  const options: SegmentedOption<ScopeId>[] = available.map((value) => ({
+    value,
+    label: labels[value],
+  }));
+  const totals = data.summary?.totals ?? null;
+  const picking = scopeId === 'commits' && commit === null;
+  const none: Record<ScopeId, string> = {
+    turn: s.noChangesTurn,
+    uncommitted: s.noChangesUncommitted,
+    branch: s.noChangesBranch,
+    commits: s.noChangesCommit,
+  };
+
+  const fileList = (
+    <FileList
+      files={files}
+      total={allFiles.length}
+      filter={filter}
+      onFilter={setFilter}
+      current={topFile}
+      viewed={viewed}
+      words={s}
+      onPick={(path) => {
+        setShowFiles(false);
+        setWanted(path);
+      }}
+      onViewed={onViewed}
+    />
+  );
+
+  let main: ReactNode;
+  if (!ready) {
+    main = <Loading />;
+  } else if (picking) {
+    main =
+      commits === null ? (
+        <Loading />
+      ) : commits.length === 0 ? (
+        <EmptyState icon="git-commit" line={s.noCommits} />
+      ) : (
+        <ul className="ship-commits" data-ship="commits">
+          {commits.map((entry) => (
+            <li key={entry.sha}>
+              <button type="button" className="ship-commit-row" onClick={() => setCommit(entry)}>
+                <span className="ship-commit-subject">{entry.subject}</span>
+                <span className="ship-commit-meta">
+                  <span className="ship-sha">{entry.sha.slice(0, 7)}</span>
+                  <span>{entry.author}</span>
+                  <RelativeTime date={entry.at} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      );
+  } else if (data.error !== null && data.summary === null) {
+    main = (
+      <EmptyState
+        icon="circle-alert"
+        line={s.loadFailed}
+        action={
+          <Button variant="outline" size={28} onClick={data.reload}>
+            {s.retry}
+          </Button>
+        }
+      />
+    );
+  } else if (data.summary === null) {
+    main = <Loading />;
+  } else if (allFiles.length === 0) {
+    main = <EmptyState icon="check" line={none[scopeId]} />;
+  } else if (!wide && showFiles) {
+    main = fileList;
+  } else {
+    main = (
+      <>
+        {wide && fileList}
+        <DiffView
+          handle={handle}
+          model={model}
+          files={models}
+          layout={layout}
+          metrics={metrics}
+          charWidth={cell.char}
+          words={s}
+          matches={matches}
+          matchIndex={matchIndex}
+          canNote={canNote}
+          viewed={viewed}
+          staged={staged}
+          fileMenu={fileMenu}
+          hunkMenu={hunkMenu}
+          onToggleFile={onToggleFile}
+          onViewed={onViewed}
+          onExpand={(path, hunkIndex) =>
+            void data.expand(path, hunkIndex).then((ok) => {
+              if (!ok) toast({ text: s.couldNot, tone: 'error' });
+            })
+          }
+          onLoad={data.load}
+          onNote={onNote}
+          onTopFile={setTopFile}
+        />
+      </>
+    );
+  }
+
+  const showTools = ready && !picking && data.summary !== null && allFiles.length > 0;
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Ctrl+F anywhere in the panel opens its find
+    <div
+      ref={root}
+      className="ship-changes"
+      data-wide={wide ? '' : undefined}
+      data-ship="changes"
+      data-scope={scopeId}
+      onKeyDown={onKeys}
+      onPointerEnter={checkTarget}
+    >
+      <span ref={probe} className="ship-probe" aria-hidden>
+        0000000000
+      </span>
+      {ready && options.length > 1 && (
+        <div className="ship-bar">
+          <Segmented
+            label={s.scopeLabel}
+            value={scopeId}
+            onValueChange={(value) => {
+              setPicked(value);
+              setCommit(null);
+              setShowFiles(false);
+            }}
+            options={options}
+            block
+          />
+        </div>
+      )}
+      {scopeId === 'commits' && commit !== null && (
+        <div className="ship-bar ship-bar-commit">
+          <Button variant="quiet" size={28} icon="arrow-left" onClick={() => setCommit(null)}>
+            {s.backToCommits}
+          </Button>
+          <span className="ship-commit-subject" title={commit.subject}>
+            {commit.subject}
+          </span>
+          <span className="ship-sha">{commit.sha.slice(0, 7)}</span>
+        </div>
+      )}
+      {showTools && (
+        <div className="ship-bar ship-tools">
+          {!wide && (
+            <Button
+              variant="quiet"
+              size={28}
+              icon="list-tree"
+              aria-pressed={showFiles}
+              data-ship="files-toggle"
+              onClick={() => setShowFiles((shown) => !shown)}
+            >
+              {s.filesChip(allFiles.length)}
+            </Button>
+          )}
+          {wide && <span className="ship-totals">{s.filesChip(allFiles.length)}</span>}
+          {totals !== null && (
+            <span className="ship-counts">
+              <span className="ship-plus">+{totals.added}</span>
+              <span className="ship-minus">−{totals.removed}</span>
+            </span>
+          )}
+          {viewed.size > 0 && (
+            <span className="ship-totals">{s.viewedCount(viewed.size, allFiles.length)}</span>
+          )}
+          <span className="ship-grow" />
+          {scopeId === 'turn' && (
+            <IconButton
+              label={s.undoTurn}
+              icon="undo"
+              size={28}
+              data-ship="undo-turn"
+              onClick={undoTurn}
+            />
+          )}
+          <IconButton
+            label={s.findInDiff}
+            icon="search"
+            keys="Ctrl+F"
+            size={28}
+            pressed={find.open}
+            onClick={() => (find.open ? closeFind() : openFind())}
+          />
+          <IconButton
+            label={s.ignoreWhitespace}
+            icon="eraser"
+            size={28}
+            pressed={ignoreWhitespace}
+            onClick={() => void setSetting('ship.diffIgnoreWhitespace', !ignoreWhitespace)}
+          />
+          {canSplit && (
+            <IconButton
+              label={wantSplit ? s.unified : s.split}
+              icon={wantSplit ? 'rows' : 'columns'}
+              size={28}
+              data-ship="layout"
+              onClick={() => void setSetting('ship.diffSplit', !wantSplit)}
+            />
+          )}
+        </div>
+      )}
+      {showTools && find.open && (
+        <div className="ship-bar ship-find-bar" data-ship="find">
+          <Input
+            ref={findField}
+            size={28}
+            icon="search"
+            fieldClassName="ship-find-field"
+            aria-label={s.findInDiff}
+            placeholder={s.findPlaceholder}
+            value={find.query}
+            onChange={(event) => setFind({ open: true, query: event.target.value, at: 0 })}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                moveFind(event.shiftKey ? -1 : 1);
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeFind();
+              }
+            }}
+          />
+          <span className="ship-totals" data-ship="find-count">
+            {find.query === ''
+              ? ''
+              : matches.length === 0
+                ? s.findNone
+                : s.findCount(matchIndex + 1, matches.length)}
+          </span>
+          <IconButton
+            label={s.findPrevious}
+            icon="chevron-up"
+            size={24}
+            disabled={matches.length === 0}
+            onClick={() => moveFind(-1)}
+          />
+          <IconButton
+            label={s.findNext}
+            icon="chevron-down"
+            size={24}
+            disabled={matches.length === 0}
+            onClick={() => moveFind(1)}
+          />
+          <IconButton label={s.closeFind} icon="x" size={24} onClick={closeFind} />
+        </div>
+      )}
+      <div className="ship-body">{main}</div>
+    </div>
+  );
+}
+
+const NO_FILES: readonly DiffFile[] = [];
+
+function Loading() {
+  return (
+    <div className="ship-loading" aria-busy>
+      <Skeleton width="42%" />
+      <Skeleton width="78%" />
+      <Skeleton width="64%" />
+      <Skeleton width="70%" />
+    </div>
+  );
+}
