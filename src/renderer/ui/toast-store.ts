@@ -1,0 +1,168 @@
+import { MOTION, TOAST_LIMIT } from '../styles/motion';
+
+export type ToastTone = 'neutral' | 'ok' | 'error';
+
+export interface ToastAction {
+  /** One word: "Undo", "Retry", "Open". */
+  readonly label: string;
+  readonly run: () => void;
+}
+
+export interface ToastInput {
+  /** One line. */
+  readonly text: string;
+  readonly tone?: ToastTone;
+  readonly action?: ToastAction;
+  /** A toast with the id of one already shown replaces it instead of stacking. */
+  readonly id?: string;
+  /** Stays until dismissed. Errors do by default. */
+  readonly sticky?: boolean;
+}
+
+export interface ToastEntry {
+  readonly id: string;
+  readonly text: string;
+  readonly tone: ToastTone;
+  readonly action: ToastAction | undefined;
+  readonly sticky: boolean;
+  /** Fading out; it is removed when the fade ends. */
+  readonly leaving: boolean;
+}
+
+export interface ToastQueue {
+  get(): readonly ToastEntry[];
+  subscribe(listener: () => void): () => void;
+  push(input: ToastInput): string;
+  dismiss(id: string): void;
+  /** Stops the clocks for a reason (`hover`, `focus`, `blur`); they resume when every reason is gone. */
+  pause(reason: string): void;
+  resume(reason: string): void;
+}
+
+interface Live {
+  entry: ToastEntry;
+  remaining: number;
+  startedAt: number;
+  timer: ReturnType<typeof setTimeout> | undefined;
+}
+
+export interface ToastQueueOptions {
+  readonly limit?: number;
+  readonly life?: number;
+  readonly exit?: number;
+}
+
+/**
+ * At most `limit` toasts are shown; the rest wait their turn. A toast lives
+ * `life` ms of unpaused time, then fades for `exit` ms and makes room.
+ */
+export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
+  const limit = options.limit ?? TOAST_LIMIT;
+  const life = options.life ?? MOTION.toastLife;
+  const exit = options.exit ?? MOTION.toastExit;
+  const shown: Live[] = [];
+  const waiting: ToastEntry[] = [];
+  const pauses = new Set<string>();
+  const listeners = new Set<() => void>();
+  let snapshot: readonly ToastEntry[] = [];
+  let serial = 0;
+
+  const emit = (): void => {
+    snapshot = shown.map((live) => live.entry);
+    for (const listener of [...listeners]) listener();
+  };
+
+  const arm = (live: Live): void => {
+    if (live.entry.sticky || live.entry.leaving || pauses.size > 0 || live.timer !== undefined) {
+      return;
+    }
+    live.startedAt = Date.now();
+    live.timer = setTimeout(() => {
+      live.timer = undefined;
+      dismiss(live.entry.id);
+    }, live.remaining);
+  };
+
+  const disarm = (live: Live): void => {
+    if (live.timer === undefined) return;
+    clearTimeout(live.timer);
+    live.timer = undefined;
+    live.remaining = Math.max(0, live.remaining - (Date.now() - live.startedAt));
+  };
+
+  const show = (entry: ToastEntry): void => {
+    const live: Live = { entry, remaining: life, startedAt: 0, timer: undefined };
+    shown.push(live);
+    arm(live);
+  };
+
+  const dismiss = (id: string): void => {
+    const queued = waiting.findIndex((entry) => entry.id === id);
+    if (queued >= 0) {
+      waiting.splice(queued, 1);
+      return;
+    }
+    const live = shown.find((item) => item.entry.id === id);
+    if (live === undefined || live.entry.leaving) return;
+    disarm(live);
+    live.entry = { ...live.entry, leaving: true };
+    emit();
+    setTimeout(() => {
+      const index = shown.indexOf(live);
+      if (index >= 0) shown.splice(index, 1);
+      while (shown.length < limit) {
+        const next = waiting.shift();
+        if (next === undefined) break;
+        show(next);
+      }
+      emit();
+    }, exit);
+  };
+
+  return {
+    get: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    push: (input) => {
+      const tone = input.tone ?? 'neutral';
+      const entry: ToastEntry = {
+        id: input.id ?? `toast-${++serial}`,
+        text: input.text,
+        tone,
+        action: input.action,
+        sticky: input.sticky ?? tone === 'error',
+        leaving: false,
+      };
+      const live = shown.find((item) => item.entry.id === entry.id && !item.entry.leaving);
+      const queued = waiting.findIndex((item) => item.id === entry.id);
+      if (live !== undefined) {
+        // The same subject again: new words, a fresh clock, the same place.
+        disarm(live);
+        live.entry = entry;
+        live.remaining = life;
+        arm(live);
+      } else if (queued >= 0) {
+        waiting[queued] = entry;
+        return entry.id;
+      } else if (shown.length < limit) {
+        show(entry);
+      } else {
+        waiting.push(entry);
+        return entry.id;
+      }
+      emit();
+      return entry.id;
+    },
+    dismiss,
+    pause: (reason) => {
+      if (pauses.size === 0) for (const live of shown) disarm(live);
+      pauses.add(reason);
+    },
+    resume: (reason) => {
+      if (!pauses.delete(reason) || pauses.size > 0) return;
+      for (const live of shown) arm(live);
+    },
+  };
+}

@@ -1,0 +1,311 @@
+/**
+ * The OpenCode driver: the installed `opencode` CLI as an Agent Client
+ * Protocol agent (`opencode acp`), one process per session.
+ *
+ * OpenCode's agents allow edits and commands unless its settings say
+ * otherwise, so the careful default adds rules that ask, through
+ * `OPENCODE_PERMISSION` (merged over the person's settings, last rule wins:
+ * checked with `opencode agent list`). A permission the chosen agent already
+ * refuses is left alone. "As configured" runs OpenCode's settings untouched.
+ * Because the rules are fixed for a process, a change of agent or of
+ * permissions that changes them restarts the session.
+ */
+
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Capability, SessionControl } from '../../../../shared/sessions.ts';
+import type {
+  DriverContext,
+  DriverFactory,
+  DriverSession,
+  ProviderDriver,
+  ProviderProbe,
+  SessionOptions,
+} from '../../driver.ts';
+import { npmShimDirs, onPath, resolveExecutable } from '../acp/executable.ts';
+import { handshake } from '../acp/handshake.ts';
+import { RpcFailure } from '../acp/jsonrpc.ts';
+import {
+  type CommandRunner,
+  type ProcessStarter,
+  runCommand,
+  startProcess,
+} from '../acp/process.ts';
+import { type AcpHooks, AcpSession } from '../acp/session.ts';
+import { acpWords } from '../acp/strings.ts';
+import { carefulRules, parseAgents, parseModels } from './catalog.ts';
+import {
+  buildControls,
+  CONFIG_IDS,
+  CONTROL,
+  isPermissionMode,
+  learnFromOptions,
+  type OpenCodeCatalog,
+  resolveValues,
+} from './controls.ts';
+import { openCodeWords } from './strings.ts';
+import { openCodeToolHooks } from './tools.ts';
+
+export const OPENCODE_ARGS = ['acp'] as const;
+const CATALOG_TTL_MS = 10 * 60 * 1000;
+/** Models and agents are listed a while after a probe, never in the startup burst. */
+const WARM_DELAY_MS = 5_000;
+const AUTH_REQUIRED = -32000;
+
+export interface OpenCodeDeps {
+  readonly start?: ProcessStarter;
+  readonly run?: CommandRunner;
+  readonly onWire?: (direction: 'in' | 'out', line: string) => void;
+  readonly candidates?: () => readonly string[];
+  readonly clientVersion?: string;
+  readonly now?: () => number;
+}
+
+export function openCodeCandidates(): string[] {
+  const appData = process.env.APPDATA;
+  const npm = appData
+    ? [join(appData, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe')]
+    : [];
+  // An npm install elsewhere leaves its shim on PATH, beside node_modules.
+  const shims = npmShimDirs('opencode').map((dir) =>
+    join(dir, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+  );
+  return [...npm, ...onPath('opencode'), ...shims];
+}
+
+function isAuthError(error: unknown): boolean {
+  return error instanceof RpcFailure && error.code === AUTH_REQUIRED;
+}
+
+/** The environment that makes a session ask first, for one agent. */
+export function permissionEnv(
+  catalog: OpenCodeCatalog | null,
+  mode: string | undefined,
+  agentName: string | undefined,
+): Record<string, string> {
+  if (isPermissionMode(mode) && mode === 'config') return {};
+  const agent = catalog?.agents.find((entry) => entry.name === agentName) ?? null;
+  return { OPENCODE_PERMISSION: JSON.stringify(carefulRules(agent)) };
+}
+
+export class OpenCodeDriver implements ProviderDriver {
+  readonly id = 'opencode';
+  readonly name = 'OpenCode';
+  readonly #context: DriverContext;
+  readonly #deps: OpenCodeDeps;
+  #catalog: OpenCodeCatalog | null = null;
+  #catalogAt = 0;
+  #loading: Promise<OpenCodeCatalog | null> | null = null;
+  #looking: Promise<ProviderProbe> | null = null;
+  #warm: ReturnType<typeof setTimeout> | null = null;
+  #abort = new AbortController();
+
+  constructor(context: DriverContext, deps: OpenCodeDeps = {}) {
+    this.#context = context;
+    this.#deps = deps;
+  }
+
+  #words() {
+    return openCodeWords(this.#context.language);
+  }
+
+  #now(): number {
+    return this.#deps.now?.() ?? Date.now();
+  }
+
+  #start(): ProcessStarter {
+    return (
+      this.#deps.start ??
+      ((spec) =>
+        startProcess(spec, {
+          log: this.#context.log,
+          ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
+        }))
+    );
+  }
+
+  #locate() {
+    return resolveExecutable(
+      this.#context.executableOverride,
+      this.#deps.candidates?.() ?? openCodeCandidates(),
+    );
+  }
+
+  /** Models and agents from OpenCode's own commands, at most every ten minutes. */
+  #load(path: string): Promise<OpenCodeCatalog | null> {
+    if (this.#catalog && this.#now() - this.#catalogAt < CATALOG_TTL_MS) {
+      return Promise.resolve(this.#catalog);
+    }
+    this.#loading ??= (async () => {
+      const run = this.#deps.run ?? runCommand;
+      const cwd = this.#context.cacheDir;
+      mkdirSync(cwd, { recursive: true });
+      const [models, agents] = await Promise.all([
+        run({ path, args: ['models', '--verbose'], cwd, env: {} }, 60_000, this.#abort.signal),
+        run({ path, args: ['agent', 'list'], cwd, env: {} }, 60_000, this.#abort.signal),
+      ]);
+      // A stopped or failed listing may be partial: it never replaces a whole one.
+      const parsed = models.code === 0 && agents.code === 0 ? parseModels(models.stdout) : [];
+      if (parsed.length === 0) return this.#catalog;
+      const previous = this.#catalog;
+      this.#catalog = {
+        models: parsed,
+        agents: parseAgents(agents.stdout),
+        currentModel: previous?.currentModel ?? null,
+        providers: previous?.providers ?? {},
+        agentHints: previous?.agentHints ?? {},
+        offeredAgents: previous?.offeredAgents ?? null,
+      };
+      this.#catalogAt = this.#now();
+      return this.#catalog;
+    })().finally(() => {
+      this.#loading = null;
+    });
+    return this.#loading;
+  }
+
+  probe(): Promise<ProviderProbe> {
+    this.#looking ??= this.#probe().finally(() => {
+      this.#looking = null;
+    });
+    return this.#looking;
+  }
+
+  async #probe(): Promise<ProviderProbe> {
+    const words = this.#words();
+    const base = { version: null, account: null, capabilities: [], missing: {} };
+    const located = this.#locate();
+    if (located.kind === 'overrideMissing') {
+      return {
+        ...base,
+        state: 'notInstalled',
+        reason: words.overrideMissing(located.path),
+        path: null,
+      };
+    }
+    if (located.kind === 'notFound') {
+      return { ...base, state: 'notInstalled', reason: words.notInstalled, path: null };
+    }
+    const path = located.path;
+    mkdirSync(this.#context.cacheDir, { recursive: true });
+    let result: Awaited<ReturnType<typeof handshake>>['result'];
+    try {
+      const shaken = await handshake({
+        spec: { path, args: OPENCODE_ARGS, cwd: this.#context.cacheDir, env: {} },
+        start: this.#start(),
+        clientVersion: this.#deps.clientVersion ?? '0.0.0',
+        timeoutMs: 30_000,
+        listenMs: 0,
+        signal: this.#abort.signal,
+        log: this.#context.log,
+      });
+      result = shaken.result;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return {
+        ...base,
+        state: isAuthError(error) ? 'signedOut' : 'error',
+        reason: isAuthError(error) ? words.signedOut : words.probeFailed(detail),
+        path,
+      };
+    }
+    if (this.#warm === null && this.#catalog === null) {
+      this.#warm = setTimeout(() => {
+        this.#warm = null;
+        void this.#load(path).catch(() => null);
+      }, WARM_DELAY_MS);
+      this.#warm.unref?.();
+    }
+    const caps = result.agentCapabilities ?? {};
+    const capabilities: Capability[] = ['approvals', 'interrupt'];
+    if (caps.promptCapabilities?.image) capabilities.push('images');
+    if (caps.sessionCapabilities?.resume || caps.loadSession) capabilities.push('resume');
+    if (caps.sessionCapabilities?.fork) capabilities.push('fork');
+    if (caps.mcpCapabilities?.http) capabilities.push('tools');
+    return {
+      state: 'ready',
+      reason: null,
+      version: result.agentInfo?.version ?? null,
+      path,
+      account: null,
+      capabilities,
+      missing: {
+        questions: words.questions,
+        steer: words.steer,
+        limits: words.limits,
+        instructions: words.instructions,
+        sandbox: words.sandbox,
+      },
+    };
+  }
+
+  async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
+      const located = this.#locate();
+      if (located.kind === 'found') await this.#load(located.path).catch(() => null);
+    }
+    return buildControls(this.#catalog, values, this.#words());
+  }
+
+  #hooks(env: Readonly<Record<string, string>>, mode: string): AcpHooks {
+    return {
+      ...openCodeToolHooks,
+      configIds: CONFIG_IDS,
+      localControls: [CONTROL.permissionMode],
+      // The rules are part of the process: new ones need a new process.
+      setLocalControl: async (session, _id, value) => {
+        const next = permissionEnv(this.#catalog, value, session.values[CONTROL.agent]);
+        return JSON.stringify(next) === JSON.stringify(env) ? 'applied' : 'restartNeeded';
+      },
+      needsRestart: (id, value) =>
+        id === CONTROL.agent &&
+        JSON.stringify(permissionEnv(this.#catalog, mode, value)) !== JSON.stringify(env),
+      describeStartError: (error) => (isAuthError(error) ? this.#words().signedOut : null),
+    };
+  }
+
+  async open(options: SessionOptions): Promise<DriverSession> {
+    const words = this.#words();
+    const located = this.#locate();
+    if (located.kind === 'overrideMissing') throw new Error(words.overrideMissing(located.path));
+    if (located.kind === 'notFound') throw new Error(words.notInstalled);
+    const catalog = await this.#load(located.path).catch(() => this.#catalog);
+    const controls = resolveValues(catalog, options.controls);
+    const mode = controls[CONTROL.permissionMode] ?? 'ask';
+    const env = permissionEnv(catalog, mode, controls[CONTROL.agent]);
+    const session = await AcpSession.open({
+      launch: {
+        path: located.path,
+        args: OPENCODE_ARGS,
+        cwd: options.cwd,
+        env: { ...options.env, ...env },
+      },
+      start: this.#start(),
+      hooks: this.#hooks(env, mode),
+      words: () => acpWords('OpenCode', this.#context.language),
+      session: { ...options, controls },
+      clientVersion: this.#deps.clientVersion ?? '0.0.0',
+      graceMs: 2_000,
+      log: this.#context.log,
+      ...(this.#deps.now ? { now: this.#deps.now } : {}),
+    });
+    if (this.#catalog && session.setup.configOptions) {
+      this.#catalog = learnFromOptions(this.#catalog, session.setup.configOptions);
+    }
+    return session;
+  }
+
+  async dispose(): Promise<void> {
+    // Probes and list commands still running are stopped, not waited for.
+    if (this.#warm !== null) clearTimeout(this.#warm);
+    this.#warm = null;
+    this.#abort.abort();
+    await this.#looking?.catch(() => undefined);
+    await this.#loading?.catch(() => undefined);
+    this.#abort = new AbortController();
+  }
+}
+
+export const createOpenCodeDriver: DriverFactory = (context) => new OpenCodeDriver(context);
+
+export default createOpenCodeDriver;

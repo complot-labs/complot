@@ -1,0 +1,655 @@
+/* Lists, rows and layout primitives: docs/design.md §5.3 and §5.9. */
+
+@layer components {
+  /* ── Row: leading slot, a title that truncates, one trailing slot ─────── */
+  .ui-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .ui-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    width: 100%;
+    min-width: 0;
+    height: var(--h-row);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    white-space: nowrap;
+    user-select: none;
+    cursor: default;
+    -webkit-app-region: no-drag;
+    transition:
+      background-color var(--dur-2) var(--ease-out),
+      color var(--dur-2) var(--ease-out);
+
+    &:is([aria-selected="true"], [aria-current], [data-selected]) {
+      background: var(--fill-2);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+    &:is(button, a, [role="option"], [data-interactive]):active {
+      background: var(--fill-2);
+    }
+    /* The whole row shows the ring of the button inside it. */
+    &:has(> .ui-row-hit:focus-visible) {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+    &:is([aria-selected="true"], [aria-current], [data-selected]):active {
+      background: var(--fill-3);
+    }
+    &[data-dragging] {
+      background: var(--fill-3);
+    }
+    &:is(:disabled, [aria-disabled="true"]) {
+      color: var(--text-4);
+      pointer-events: none;
+    }
+    &[data-size="30"] {
+      height: var(--h-item);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ui-row:is(button, a, [role="option"], [data-interactive]):hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+    .ui-row:is([aria-selected="true"], [aria-current], [data-selected]):hover {
+      background: var(--fill-2);
+    }
+    /* Trailing actions of a row appear with the pointer or with focus inside. */
+    .ui-row:not(:hover, :focus-within) .ui-row-reveal {
+      opacity: 0;
+    }
+  }
+  .ui-row-hit {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    height: 100%;
+    color: inherit;
+    text-align: start;
+    cursor: default;
+    outline: none;
+  }
+  .ui-row-lead {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--icon);
+    height: var(--icon);
+    color: var(--text-3);
+    [aria-selected="true"] > &,
+    [aria-current] > &,
+    [data-selected] > .ui-row-hit > & {
+      color: var(--text);
+    }
+  }
+  .ui-row-title {
+    flex: 1;
+    min-width: 0;
+    overflow-x: clip;
+    text-overflow: ellipsis;
+    text-box: trim-both cap alphabetic;
+  }
+  .ui-row-trail {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Group labels: meta type in the quiet gray, never uppercase. */
+  .ui-group-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    height: var(--h-control-xs);
+    padding-inline: var(--space-8);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+    & > span:first-child {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  /* Long paths, branch and model names keep both ends. */
+  .ui-mid {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    white-space: pre;
+  }
+  .ui-mid-head {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ui-mid-tail {
+    flex: none;
+  }
+
+  /* ── Empty state: one quiet line that says what to do next ────────────── */
+  .ui-empty {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-6);
+    min-width: 0;
+    padding: var(--space-24);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: center;
+    text-wrap: balance;
+
+    & > .ui-icon {
+      margin-bottom: var(--space-6);
+    }
+    & > .ui-btn {
+      margin-top: var(--space-12);
+    }
+    &[data-size="sm"] {
+      align-items: flex-start;
+      justify-content: flex-start;
+      padding: var(--space-8);
+      text-align: start;
+    }
+  }
+  .ui-empty-title {
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .ui-empty-line {
+    max-width: 40ch;
+  }
+
+  /* ── Settings: label left, control right, hairlines between rows ──────── */
+  .ui-settings-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    container-type: inline-size;
+  }
+  .ui-settings-label {
+    padding-inline: var(--space-2);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ui-settings-card {
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .ui-settings-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+    min-height: var(--h-settings-row);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+    &[data-pulse] {
+      animation: ui-pulse 400ms steps(4, end) 2;
+    }
+  }
+  @keyframes ui-pulse {
+    50% {
+      background: var(--fill-2);
+    }
+  }
+  .ui-settings-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .ui-settings-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: var(--h-control-xs);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .ui-settings-helper {
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+  }
+  .ui-settings-control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-8);
+    min-width: 0;
+    max-width: 60%;
+  }
+  /* Narrow: the control moves under its label. */
+  @container (width < 420px) {
+    .ui-settings-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-8);
+      padding-block: var(--space-12);
+    }
+    .ui-settings-control {
+      justify-content: flex-start;
+      max-width: none;
+    }
+  }
+
+  /* ── Tabs ─────────────────────────────────────────────────────────────── */
+  .ui-tabs {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .ui-tablist {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    -webkit-app-region: no-drag;
+  }
+  .ui-tab {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: nowrap;
+    text-decoration: none;
+    user-select: none;
+    cursor: default;
+    transition:
+      background-color var(--dur-2) var(--ease-out),
+      color var(--dur-2) var(--ease-out);
+
+    &:is([data-active], [aria-selected="true"], [aria-current="page"]) {
+      background: var(--fill-2);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+    &:is(:disabled, [data-disabled]) {
+      color: var(--text-4);
+      pointer-events: none;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ui-tab:not([data-active], [aria-selected="true"], [aria-current="page"]):hover {
+      background: var(--fill-1);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .ui-tabpanel {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    outline-offset: calc(-1 * var(--focus-w));
+  }
+
+  /* ── Collapsible: the height animates, the content fades ──────────────── */
+  .ui-collapse-trigger {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    width: 100%;
+    min-width: 0;
+    min-height: var(--h-control-xs);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    user-select: none;
+    cursor: default;
+    transition: color var(--dur-2) var(--ease-out);
+
+    & > .ui-icon:first-child {
+      transition: rotate var(--dur-shift) var(--ease-out);
+    }
+    &[data-panel-open] > .ui-icon:first-child {
+      rotate: 90deg;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ui-collapse-trigger:hover {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .ui-collapse-panel {
+    height: var(--collapsible-panel-height);
+    overflow: clip;
+    contain: layout;
+    transition:
+      height var(--dur-slide) var(--ease-move),
+      opacity var(--dur-2) var(--ease-out);
+    &[data-starting-style],
+    &[data-ending-style] {
+      height: 0;
+      opacity: 0;
+    }
+  }
+
+  /* ── Scroll area: thin bars, fading edges ─────────────────────────────── */
+  .ui-scroll {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+  .ui-scroll-view {
+    --fade: var(--space-16);
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overscroll-behavior: contain;
+    outline-offset: calc(-1 * var(--focus-w));
+    &[data-fade] {
+      mask-image: linear-gradient(
+        to bottom,
+        transparent,
+        black min(var(--fade), var(--scroll-area-overflow-y-start, 0px)),
+        black calc(100% - min(var(--fade), var(--scroll-area-overflow-y-end, 0px))),
+        transparent
+      );
+    }
+    &[data-fade="x"] {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black min(var(--fade), var(--scroll-area-overflow-x-start, 0px)),
+        black calc(100% - min(var(--fade), var(--scroll-area-overflow-x-end, 0px))),
+        transparent
+      );
+    }
+  }
+  .ui-scrollbar {
+    display: flex;
+    justify-content: center;
+    padding: var(--hair);
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease-out);
+    touch-action: none;
+    user-select: none;
+    &[data-orientation="vertical"] {
+      width: var(--scrollbar);
+    }
+    &[data-orientation="horizontal"] {
+      flex-direction: column;
+      height: var(--scrollbar);
+    }
+    &:is([data-hovering], [data-scrolling]) {
+      opacity: 1;
+      transition-duration: var(--dur-0);
+    }
+  }
+  .ui-scrollthumb {
+    border-radius: var(--r-full);
+    background: var(--fill-3);
+    [data-orientation="vertical"] > & {
+      width: 100%;
+    }
+    [data-orientation="horizontal"] > & {
+      height: 100%;
+    }
+    &:is(:hover, :active) {
+      background: var(--line-strong);
+    }
+  }
+
+  /* ── Splitter: a hairline you can grab ────────────────────────────────── */
+  .ui-splitter {
+    --grab: var(--space-8);
+    position: relative;
+    z-index: 1;
+    flex: none;
+    align-self: stretch;
+    touch-action: none;
+    -webkit-app-region: no-drag;
+
+    &[aria-orientation="vertical"] {
+      width: 0;
+      cursor: col-resize;
+      &::before {
+        inset: 0 calc(-0.5 * var(--grab));
+      }
+      &::after {
+        inset: 0 calc(-0.5 * var(--hair));
+        width: var(--hair);
+      }
+    }
+    &[aria-orientation="horizontal"] {
+      height: 0;
+      cursor: row-resize;
+      &::before {
+        inset: calc(-0.5 * var(--grab)) 0;
+      }
+      &::after {
+        inset: calc(-0.5 * var(--hair)) 0;
+        height: var(--hair);
+      }
+    }
+    /* The hit area is wider than the line. */
+    &::before {
+      position: absolute;
+      content: "";
+    }
+    &::after {
+      position: absolute;
+      background: var(--splitter-line, transparent);
+      content: "";
+      transition: background-color var(--dur-2) var(--ease-out);
+    }
+    &[data-line]::after {
+      background: var(--line);
+    }
+    &:is(:hover, [data-dragging], :focus-visible)::after {
+      background: var(--line-strong);
+    }
+    &[data-dragging]::after {
+      background: var(--text-3);
+    }
+    &:focus-visible {
+      outline: none;
+      &::after {
+        background: var(--focus);
+      }
+    }
+  }
+  /* While a splitter is dragged nothing else reacts to the pointer and the cursor stays. */
+  :root[data-resizing] {
+    user-select: none;
+    & * {
+      /* biome-ignore lint/complexity/noImportantStyles: the drag cursor must win over every control under the pointer */
+      cursor: var(--resizing-cursor, col-resize) !important;
+    }
+  }
+
+  /* ── Skeleton: static, shown late, kept long enough to be read ────────── */
+  .ui-skeleton {
+    display: block;
+    height: var(--space-12);
+    border-radius: var(--r-xs);
+    background: var(--fill-2);
+    &[data-shape="circle"] {
+      border-radius: var(--r-full);
+    }
+  }
+
+  /* ── Meter: a thin bar with a pace tick ───────────────────────────────── */
+  .ui-meter {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-width: var(--space-40);
+    height: var(--space-4);
+  }
+  .ui-meter-track {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--r-full);
+    background: var(--fill-3);
+  }
+  .ui-meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--r-full);
+    background: var(--text);
+    [data-tone="warn"] > .ui-meter-track > & {
+      background: var(--warn);
+    }
+    [data-tone="bad"] > .ui-meter-track > & {
+      background: var(--bad);
+    }
+    [data-tone="ok"] > .ui-meter-track > & {
+      background: var(--ok);
+    }
+    [data-tone="accent"] > .ui-meter-track > & {
+      background: var(--accent);
+    }
+  }
+  .ui-meter-tick {
+    position: absolute;
+    top: calc(-1 * var(--space-2));
+    bottom: calc(-1 * var(--space-2));
+    left: var(--pace);
+    width: var(--space-2);
+    margin-left: calc(-0.5 * var(--space-2));
+    border-radius: var(--r-full);
+    background: var(--text-2);
+    box-shadow: 0 0 0 var(--hair) var(--bg-surface);
+  }
+
+  /* ── Progress ring: 14 px ─────────────────────────────────────────────── */
+  .ui-ring {
+    flex: none;
+    width: var(--ring);
+    height: var(--ring);
+    rotate: -90deg;
+    color: var(--text-2);
+    &[data-tone="warn"] {
+      color: var(--warn);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+    &[data-tone="ok"] {
+      color: var(--ok);
+    }
+    &[data-tone="accent"] {
+      color: var(--accent);
+    }
+    & > circle:first-child {
+      stroke: var(--fill-3);
+    }
+    & > circle:last-child {
+      stroke: currentColor;
+    }
+  }
+
+  /* ── Avatar slot ──────────────────────────────────────────────────────── */
+  .ui-avatar {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--avatar, var(--space-24));
+    height: var(--avatar, var(--space-24));
+    overflow: hidden;
+    border-radius: var(--r-full);
+    corner-shape: squircle;
+    background: var(--fill-2);
+    color: var(--text-2);
+    font-size: calc(var(--avatar, var(--space-24)) * 0.42);
+    line-height: 1;
+    font-weight: var(--weight-medium);
+    user-select: none;
+    & > img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    &[data-shape="circle"] {
+      corner-shape: round;
+    }
+  }
+
+  /* ── Provider mark: 14 px inside a 16 px slot ─────────────────────────── */
+  .ui-mark {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--mark-slot, var(--icon));
+    height: var(--mark-slot, var(--icon));
+    & > svg {
+      display: block;
+    }
+    &[data-brand][data-mark="claude"] {
+      color: var(--mark-claude);
+    }
+  }
+
+  /* ── Breadcrumb ───────────────────────────────────────────────────────── */
+  .ui-crumbs {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: nowrap;
+    user-select: none;
+    & > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & > span:last-child {
+      color: var(--text-2);
+    }
+    & > i {
+      flex: none;
+      color: var(--text-4);
+      font-style: normal;
+    }
+  }
+}

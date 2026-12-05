@@ -1,0 +1,327 @@
+/**
+ * The Antigravity driver against recorded conversations with the installed
+ * `agy` (1.4.4, gemini-4-neon-low, sanitized). Its help and model list come
+ * from `help.txt` and `models.txt` (`agy --help`, and a part of `agy models`).
+ */
+
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DriverContext } from '../../driver.ts';
+import type { CommandRunner, ProcessStarter } from '../acp/process.ts';
+import { loadRecording, type Matcher, type Recorded, type Replay, replay } from '../acp/replay.ts';
+import { driverContract, recorder } from '../contract.test-suite.ts';
+import { families, parseHelp, parseModels } from './catalog.ts';
+import { AgyDriver } from './index.ts';
+import { freshLines } from './session.ts';
+import { agyStrings } from './strings.ts';
+
+const here = (name: string) => join(import.meta.dirname, 'fixtures', name);
+const fixture = (name: string) => loadRecording(here(`${name}.jsonl`));
+const HELP = readFileSync(here('help.txt'), 'utf8');
+const MODELS = readFileSync(here('models.txt'), 'utf8');
+
+/** Lines are matched by their event; there are no request ids to map. */
+const byEvent: Matcher = (recorded, written) => recorded.event === written.event;
+const play = (recording: readonly Recorded[], only?: number[]) =>
+  replay(recording, { match: byEvent, ids: false, ...(only ? { only } : {}) });
+
+/** Antigravity's short commands, as recorded; nothing is started. */
+const run: CommandRunner = async (spec) => ({
+  code: 0,
+  stdout:
+    spec.args[0] === '--version'
+      ? '1.4.4\n'
+      : spec.args[0] === '--help'
+        ? HELP
+        : spec.args[0] === 'models'
+          ? MODELS
+          : '',
+  stderr: '',
+  timedOut: false,
+});
+
+const SCENARIOS = {
+  tiny: () => play(fixture('tiny-resume'), [1]),
+  interrupt: () => play(fixture('interrupt-send'), [1]),
+  resume: () => play(fixture('tiny-resume')),
+};
+
+const CWD = 'C:\\work\\project';
+const CONTROLS = { model: 'gemini-4-neon-low' };
+
+function deps(start: ProcessStarter) {
+  return { start, run, candidates: () => [process.execPath], initTimeoutMs: 5_000 };
+}
+
+driverContract({
+  name: 'antigravity (recorded)',
+  create: (context, scenario) => new AgyDriver(context, deps(SCENARIOS[scenario]().start)),
+  cwd: CWD,
+  controls: CONTROLS,
+  prompts: {
+    tiny: 'Reply with the single word: ok',
+    long: 'Write the numbers from 1 to 300, one per line, and nothing else.',
+    resume: 'Which single word did you reply with before? Reply with that word only.',
+  },
+});
+
+const cleanup: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const task of cleanup.splice(0).reverse()) await task();
+});
+
+function setup(played: Replay, start: ProcessStarter = played.start): AgyDriver {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-antigravity-test-'));
+  const context: DriverContext = {
+    cacheDir,
+    executableOverride: null,
+    language: 'en',
+    log: {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: () => undefined,
+      error: () => undefined,
+    },
+  };
+  const driver = new AgyDriver(context, deps(start));
+  cleanup.push(async () => {
+    await driver.dispose();
+    rmSync(cacheDir, { recursive: true, force: true });
+    for (const process of played.processes) expect(process.unexpected).toEqual([]);
+  });
+  return driver;
+}
+
+const words = agyStrings.en;
+
+describe('antigravity catalog', () => {
+  it('reads flags from the help and models with their efforts', () => {
+    const help = parseHelp(HELP, '1.4.4');
+    expect(help).toMatchObject({
+      modes: ['accept-edits', 'auto', 'plan'],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      streamJson: true,
+      conversation: true,
+      addDir: true,
+      skipPermissions: 'Auto-approve all tool permission requests without prompting',
+    });
+    const models = parseModels(MODELS);
+    expect(models).toHaveLength(7);
+    expect(models[3]).toEqual({
+      id: 'gemini-4-neon-low',
+      label: 'Gemini 4 Neon (Low)',
+      family: 'gemini-4-neon',
+      familyLabel: 'Gemini 4 Neon',
+      effort: 'low',
+      effortLabel: 'Low',
+    });
+    const [neon, sonnet] = families(models, help.efforts);
+    expect(neon?.efforts.map((entry) => [entry.id, entry.label, entry.model])).toEqual([
+      ['low', 'Low', 'gemini-4-neon-low'],
+      ['medium', 'Medium', 'gemini-4-neon-medium'],
+      ['high', 'High', 'gemini-4-neon-high'],
+      ['xhigh', 'XHigh', 'gemini-4-neon-xhigh'],
+    ]);
+    expect(neon?.firstEffort).toBe('high');
+    expect(sonnet).toMatchObject({ id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' });
+  });
+
+  it('finds what a rolling stderr tail added', () => {
+    expect(freshLines([], ['a'])).toEqual(['a']);
+    expect(freshLines(['a', 'b'], ['a', 'b', 'c'])).toEqual(['c']);
+    expect(freshLines(['a', 'b', 'c'], ['b', 'c', 'd'])).toEqual(['d']);
+    expect(freshLines(['a'], ['a'])).toEqual([]);
+  });
+});
+
+describe('antigravity driver, replayed', () => {
+  it('probes the version and says what Antigravity cannot do when the app drives it', async () => {
+    const probe = await setup(SCENARIOS.tiny()).probe();
+    expect(probe).toMatchObject({ state: 'ready', version: '1.4.4', account: null });
+    expect(probe.capabilities).toEqual(['interrupt', 'resume']);
+    expect(probe.missing).toMatchObject({ approvals: words.approvals, images: words.images });
+  });
+
+  it('offers models with the efforts each lists, and modes in its own names', async () => {
+    const driver = setup(SCENARIOS.tiny());
+    const controls = await driver.controls(CONTROLS);
+    const model = controls.find((control) => control.id === 'model');
+    expect(model?.options.map((option) => [option.id, option.label])).toEqual([
+      ['gemini-4-neon', 'Gemini 4 Neon'],
+      ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
+    ]);
+    expect(model?.value).toBe('gemini-4-neon');
+    const effort = controls.find((control) => control.id === 'effort');
+    expect(effort).toMatchObject({ label: 'Effort', value: 'low', defaultValue: 'high' });
+    const mode = controls.find((control) => control.id === 'permissionMode');
+    expect(mode).toMatchObject({
+      label: 'Mode',
+      value: 'request-review',
+      defaultValue: 'request-review',
+    });
+    expect(mode?.options.map((option) => [option.id, option.risk])).toEqual([
+      ['request-review', 'none'],
+      ['accept-edits', 'elevated'],
+      ['auto', 'elevated'],
+      ['plan', 'none'],
+      ['dangerously-skip-permissions', 'unrestricted'],
+    ]);
+    const sonnet = await driver.controls({ model: 'claude-sonnet-5-5' });
+    expect(
+      sonnet.find((control) => control.id === 'effort')?.options.map((option) => option.label),
+    ).toEqual(['Low', 'Medium', 'High']);
+  });
+
+  it('starts the careful mode with the exact model id and the updater off', async () => {
+    const played = SCENARIOS.tiny();
+    const driver = setup(played);
+    await driver.probe();
+    const session = await driver.open(recorder(CWD, CONTROLS).options());
+    cleanup.push(() => session.close());
+    const spec = played.processes[0]?.spec;
+    expect(spec?.args).toEqual([
+      '--input-format',
+      'stream-json',
+      '--output-format',
+      'stream-json',
+      '--model',
+      'gemini-4-neon-low',
+      '-p=',
+    ]);
+    expect(spec?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
+  });
+
+  it('shows a refused command as refused, with a notice', async () => {
+    const played = play(fixture('refused'));
+    const driver = setup(played);
+    await driver.probe();
+    const rec = recorder(CWD, CONTROLS);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    await session.send({
+      text: 'Use your read_file tool to read note.txt, then use your run_command tool to run exactly this command: echo hi > out.txt',
+      attachments: [],
+    });
+    expect((await rec.next('turnEnded')).status).toBe('completed');
+    const last = new Map<string, unknown>();
+    for (const event of rec.events) if (event.type === 'tool') last.set(event.id, event.tool);
+    expect([...last.values()]).toMatchObject([
+      { name: 'read_file', category: 'read', status: 'done', detail: { type: 'read' } },
+      {
+        name: 'run_command',
+        category: 'command',
+        status: 'denied',
+        title: 'echo hi > out.txt',
+        detail: { type: 'command', command: 'echo hi > out.txt' },
+      },
+    ]);
+    const notice = rec.events.find((event) => event.type === 'notice');
+    expect(notice).toMatchObject({ code: 'refused', text: words.refused('RunCommand') });
+  });
+
+  it('interrupts by stopping the process, then resumes the conversation on the next message', async () => {
+    const played = play(fixture('interrupt-send'));
+    const driver = setup(played);
+    await driver.probe();
+    const rec = recorder(CWD, CONTROLS);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    const id = (await rec.next('session')).providerSessionId;
+    await session.send({
+      text: 'Write the numbers from 1 to 300, one per line, and nothing else.',
+      attachments: [],
+    });
+    await rec.next('text');
+    await session.interrupt();
+    expect((await rec.next('turnEnded')).status).toBe('interrupted');
+    expect(played.processes[0]?.ending).toBe('killed');
+    const from = rec.events.length;
+    await session.send({ text: 'Reply with the single word: ok', attachments: [] });
+    const ended = await rec.next('turnEnded', from);
+    expect(ended.status).toBe('completed');
+    expect(played.processes[1]?.spec.args).toEqual(
+      expect.arrayContaining(['--conversation', id, '--model', 'gemini-4-neon-low']),
+    );
+    expect((await rec.next('textDone', from)).text.trim()).toBe('ok');
+    expect(rec.events.some((event) => event.type === 'closed')).toBe(false);
+  });
+
+  it('applies a mode from the next message, in a process that resumes (fixture only)', async () => {
+    const played = SCENARIOS.resume();
+    const driver = setup(played);
+    await driver.probe();
+    const rec = recorder(CWD, CONTROLS);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    const id = (await rec.next('session')).providerSessionId;
+    await session.send({ text: 'Reply with the single word: ok', attachments: [] });
+    await rec.next('turnEnded');
+    await expect(session.setControl('permissionMode', 'nope')).rejects.toThrow();
+    await expect(session.setControl('effort', 'max')).rejects.toThrow();
+    expect(await session.setControl('permissionMode', 'dangerously-skip-permissions')).toBe(
+      'nextTurn',
+    );
+    const from = rec.events.length;
+    await session.send({
+      text: 'Which single word did you reply with before? Reply with that word only.',
+      attachments: [],
+    });
+    await rec.next('turnEnded', from);
+    expect(played.processes[0]?.ending).toBe('ended');
+    expect(played.processes[1]?.spec.args).toEqual([
+      '--input-format',
+      'stream-json',
+      '--output-format',
+      'stream-json',
+      '--model',
+      'gemini-4-neon-low',
+      '--dangerously-skip-permissions',
+      '--conversation',
+      id,
+      '-p=',
+    ]);
+  });
+
+  it('passes a mode refused for the account on in its words, and falls back', async () => {
+    // Antigravity's own warning, as it printed it for `--mode auto` on this machine.
+    const warning =
+      'warning: --mode auto is not available for this account; continuing in the default mode.';
+    const played = SCENARIOS.tiny();
+    const start: ProcessStarter = (spec) => ({ ...played.start(spec), stderrTail: () => warning });
+    const driver = setup(played, start);
+    await driver.probe();
+    const rec = recorder(CWD, { ...CONTROLS, permissionMode: 'auto' });
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    expect(played.processes[0]?.spec.args).toEqual(expect.arrayContaining(['--mode', 'auto']));
+    expect(rec.events).toEqual(
+      expect.arrayContaining([
+        { type: 'notice', level: 'warn', code: 'warning', text: warning, resetsAt: null },
+        { type: 'control', id: 'permissionMode', value: 'request-review' },
+      ]),
+    );
+    const mode = (await driver.controls({})).find((control) => control.id === 'permissionMode');
+    expect(mode?.options.find((option) => option.id === 'auto')?.unavailable).toBe(warning);
+  });
+
+  it('fails to open with Antigravity words when it refuses its flags', async () => {
+    const error =
+      'invalid model selection (--model "nonexistent-model-x" --effort ""): model nonexistent-model-x is not recognized as a known model or custom model in settings';
+    const recording: Recorded[] = [
+      {
+        conn: 1,
+        dir: 'in',
+        msg: {
+          event: 'result',
+          result: { conversation_id: '', status: 'ERROR', response: '', error },
+        },
+      },
+    ];
+    const played = replay(recording, { match: byEvent, ids: false, afterLast: 'exit' });
+    const driver = setup(played);
+    await driver.probe();
+    await expect(driver.open(recorder(CWD, CONTROLS).options())).rejects.toThrow(error);
+  });
+});

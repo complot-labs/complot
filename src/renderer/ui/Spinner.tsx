@@ -1,0 +1,42 @@
+import { cx } from './cx';
+
+const SPOKES = Array.from({ length: 12 }, (_, index) => index);
+
+export interface SpinnerProps {
+  readonly size?: number;
+  readonly className?: string;
+  /** Read by assistive technology; omit when a label next to it already says what is loading. */
+  readonly label?: string;
+}
+
+/**
+ * Generic loading only: twelve spokes that turn one step every 100 ms. It is
+ * frozen under reduced motion and while the window is hidden or in the
+ * background (`--loop-state`). The working indicator of a thread is not this.
+ */
+export function Spinner({ size = 16, className, label }: SpinnerProps) {
+  return (
+    <svg
+      className={cx('ui-spinner', className)}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      role={label === undefined ? undefined : 'img'}
+      aria-label={label}
+      aria-hidden={label === undefined ? true : undefined}
+    >
+      {SPOKES.map((index) => (
+        <path
+          key={index}
+          d="M8 1.75v2.5"
+          opacity={0.14 + (0.86 * index) / 11}
+          transform={`rotate(${index * 30} 8 8)`}
+        />
+      ))}
+    </svg>
+  );
+}

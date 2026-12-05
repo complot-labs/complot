@@ -1,0 +1,362 @@
+/**
+ * The Grok driver: the installed `grok` CLI as an Agent Client Protocol agent
+ * (`grok agent --no-leader stdio`). `--no-leader` keeps it from attaching to
+ * or starting its shared background service, so nothing outlives the app.
+ *
+ * One agent process per session. Controls come from what Grok reports at run
+ * time. The permission mode goes out as both of Grok's `_meta` flags on every
+ * open, so always-approve is never on unless chosen. The flags cannot turn
+ * Auto-review off when Grok's own settings start a session in it (Grok 1.0.96
+ * seeds it from another tool's default mode); a call Grok then approves
+ * without asking is reported once per session as a notice.
+ */
+
+import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { Capability, SessionControl } from '../../../../shared/sessions.ts';
+import type {
+  DriverContext,
+  DriverFactory,
+  DriverSession,
+  ProviderDriver,
+  ProviderProbe,
+  SessionOptions,
+} from '../../driver.ts';
+import { onPath, resolveExecutable } from '../acp/executable.ts';
+import { handshake } from '../acp/handshake.ts';
+import { RpcFailure } from '../acp/jsonrpc.ts';
+import { type ProcessStarter, startProcess } from '../acp/process.ts';
+import { type ConfigOption, isRecord } from '../acp/protocol.ts';
+import { type AcpHooks, AcpSession } from '../acp/session.ts';
+import { acpWords } from '../acp/strings.ts';
+import {
+  buildControls,
+  CONFIG_IDS,
+  CONTROL,
+  type GrokCatalog,
+  isPermissionMode,
+  modeMeta,
+  parseModelState,
+  resolveValues,
+} from './controls.ts';
+import { grokWords } from './strings.ts';
+import { grokToolHooks } from './tools.ts';
+
+export const GROK_ARGS = ['agent', '--no-leader', 'stdio'] as const;
+const CATALOG_TTL_MS = 10 * 60 * 1000;
+/** ACP's "authentication required" error code. */
+const AUTH_REQUIRED = -32000;
+
+export interface GrokDeps {
+  /** Starts the agent process; tests replay recordings instead. */
+  readonly start?: ProcessStarter;
+  /** Every wire line, for recording fixtures. Never set in the product. */
+  readonly onWire?: (direction: 'in' | 'out', line: string) => void;
+  /** Where to look for the executable, in order, when no override is set. */
+  readonly candidates?: () => readonly string[];
+  readonly clientVersion?: string;
+  readonly now?: () => number;
+  /** How long a probe listens for the late model list and plan; replays need none. */
+  readonly probeListenMs?: number;
+}
+
+export function grokCandidates(): string[] {
+  return [join(homedir(), '.grok', 'bin', 'grok.exe'), ...onPath('grok')];
+}
+
+function isAuthError(error: unknown): boolean {
+  if (error instanceof RpcFailure && error.code === AUTH_REQUIRED) return true;
+  return (
+    error instanceof Error &&
+    /auth(entication)? required|not signed in|not logged in/i.test(error.message)
+  );
+}
+
+export class GrokDriver implements ProviderDriver {
+  readonly id = 'grok';
+  readonly name = 'Grok';
+  readonly #context: DriverContext;
+  readonly #deps: GrokDeps;
+  #catalog: GrokCatalog | null = null;
+  #catalogAt = 0;
+  #labels: Record<string, string> = {};
+  #plan: string | null = null;
+  #version: string | null = null;
+  #looking: Promise<ProviderProbe> | null = null;
+  #abort = new AbortController();
+
+  constructor(context: DriverContext, deps: GrokDeps = {}) {
+    this.#context = context;
+    this.#deps = deps;
+  }
+
+  #words() {
+    return grokWords(this.#context.language);
+  }
+
+  #now(): number {
+    return this.#deps.now?.() ?? Date.now();
+  }
+
+  #start(): ProcessStarter {
+    return (
+      this.#deps.start ??
+      ((spec) =>
+        startProcess(spec, {
+          log: this.#context.log,
+          ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
+        }))
+    );
+  }
+
+  #locate() {
+    return resolveExecutable(
+      this.#context.executableOverride,
+      this.#deps.candidates?.() ?? grokCandidates(),
+    );
+  }
+
+  probe(): Promise<ProviderProbe> {
+    this.#looking ??= this.#probe().finally(() => {
+      this.#looking = null;
+    });
+    return this.#looking;
+  }
+
+  async #probe(): Promise<ProviderProbe> {
+    const words = this.#words();
+    const absent = (reason: string): ProviderProbe => ({
+      state: 'notInstalled',
+      reason,
+      version: null,
+      path: null,
+      account: null,
+      capabilities: [],
+      missing: {},
+    });
+    const located = this.#locate();
+    if (located.kind === 'overrideMissing') return absent(words.overrideMissing(located.path));
+    if (located.kind === 'notFound') return absent(words.notInstalled);
+    const path = located.path;
+    mkdirSync(this.#context.cacheDir, { recursive: true });
+    let looked: Awaited<ReturnType<typeof handshake>>;
+    try {
+      looked = await handshake({
+        spec: { path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: {} },
+        start: this.#start(),
+        clientVersion: this.#deps.clientVersion ?? '0.0.0',
+        timeoutMs: 30_000,
+        // The fresh model list and the plan arrive after the reply when the
+        // network is quick; the list in the reply is Grok's cached one.
+        listenMs: this.#deps.probeListenMs ?? 2_500,
+        signal: this.#abort.signal,
+        enough: (notes) =>
+          notes.some((note) => note.method === '_x.ai/settings/update') &&
+          notes.some((note) => note.method === '_x.ai/models/update'),
+        log: this.#context.log,
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return {
+        state: isAuthError(error) ? 'signedOut' : 'error',
+        reason: isAuthError(error) ? words.signedOut : words.probeFailed(detail),
+        version: null,
+        path,
+        account: null,
+        capabilities: [],
+        missing: {},
+      };
+    }
+    const { result, notifications } = looked;
+    const meta = isRecord(result._meta) ? result._meta : {};
+    const version =
+      (typeof meta.agentVersion === 'string' ? meta.agentVersion : null) ??
+      result.agentInfo?.version ??
+      null;
+    this.#version = version;
+
+    let state = parseModelState(meta.modelState);
+    for (const note of notifications) {
+      if (note.method === '_x.ai/models/update') state = parseModelState(note.params) ?? state;
+      if (note.method === '_x.ai/settings/update' && isRecord(note.params)) {
+        const tier = note.params.subscription_tier_display;
+        this.#plan = typeof tier === 'string' && tier.trim() !== '' ? tier : this.#plan;
+      }
+    }
+    if (state) {
+      this.#catalog = { ...state, labels: this.#labels };
+      this.#catalogAt = this.#now();
+    }
+
+    const caps = result.agentCapabilities ?? {};
+    const capabilities: Capability[] = ['approvals', 'interrupt'];
+    const missing: Record<string, string> = {
+      questions: words.questions,
+      steer: words.steer,
+      fork: words.fork,
+      limits: words.limits,
+      sandbox: words.sandbox,
+    };
+    if (caps.promptCapabilities?.image) capabilities.push('images');
+    if (caps.sessionCapabilities?.resume || caps.loadSession) capabilities.push('resume');
+    if (caps.mcpCapabilities?.http) capabilities.push('tools');
+    capabilities.push('instructions');
+    return {
+      state: 'ready',
+      reason: null,
+      version,
+      path,
+      account: this.#plan ? { label: null, plan: this.#plan } : null,
+      capabilities,
+      missing,
+    };
+  }
+
+  async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
+      await this.probe();
+    }
+    return buildControls(this.#catalog, values);
+  }
+
+  /** Keeps what a live session reported: the newest model list and the option labels. */
+  #learn(options: readonly ConfigOption[], models: unknown): void {
+    for (const option of options) {
+      if (option.id === CONFIG_IDS.model || option.id === CONFIG_IDS.effort) {
+        this.#labels[option.id] = option.name;
+      }
+    }
+    const state = parseModelState(models);
+    if (state) {
+      this.#catalog = { ...state, labels: { ...this.#labels } };
+      this.#catalogAt = this.#now();
+    } else if (this.#catalog) this.#catalog = { ...this.#catalog, labels: { ...this.#labels } };
+  }
+
+  #hooks(options: SessionOptions): AcpHooks {
+    const words = () => this.#words();
+    const ours = new Set(options.toolServers.map((server) => server.name));
+    const chosen = options.controls[CONTROL.permissionMode];
+    const asks = !isPermissionMode(chosen) || chosen === 'ask';
+    // Calls Grok raised a permission card for; a card it closes without having
+    // asked the app was decided by its own settings.
+    const carded = new Set<string>();
+    let told = false;
+    return {
+      ...grokToolHooks,
+      configIds: CONFIG_IDS,
+      localControls: [CONTROL.permissionMode],
+      sessionMeta: (controls, instructions) => {
+        const mode = controls[CONTROL.permissionMode];
+        return {
+          ...modeMeta(isPermissionMode(mode) ? mode : 'ask'),
+          ...(instructions !== null && instructions.trim() !== '' ? { rules: instructions } : {}),
+        };
+      },
+      // A mode is fixed when Grok loads the session: the engine restarts it with the new one.
+      setLocalControl: async () => 'restartNeeded',
+      extension: (method, params, session) => {
+        if (
+          method === '_x.ai/session_notification' &&
+          isRecord(params) &&
+          isRecord(params.update)
+        ) {
+          const update = params.update;
+          const id = typeof update.tool_call_id === 'string' ? update.tool_call_id : null;
+          if (params.sessionId !== session.sessionId || id === null) return;
+          if (update.sessionUpdate === 'pending_interaction' && update.kind === 'permission') {
+            carded.add(id);
+          } else if (update.sessionUpdate === 'interaction_resolved' && carded.delete(id)) {
+            if (asks && !told && !session.asked(id)) {
+              told = true;
+              session.emit({
+                type: 'notice',
+                level: 'warn',
+                code: 'decidedAlone',
+                text: words().decidedAlone,
+                resetsAt: null,
+              });
+            }
+          }
+          return;
+        }
+        if (method === '_x.ai/models/update') {
+          const state = parseModelState(params);
+          if (state) {
+            this.#catalog = { ...state, labels: { ...this.#labels } };
+            this.#catalogAt = this.#now();
+          }
+          return;
+        }
+        if (method === '_x.ai/mcp/server_status' && isRecord(params)) {
+          const name = typeof params.name === 'string' ? params.name : null;
+          const status = typeof params.status === 'string' ? params.status : null;
+          if (params.sessionId !== session.sessionId || name === null || !ours.has(name)) return;
+          if (status === 'failed' || status === 'error') {
+            const reason = typeof params.reason === 'string' ? params.reason : status;
+            session.emit({
+              type: 'notice',
+              level: 'warn',
+              code: 'toolServerFailed',
+              text: words().toolServerFailed(name, reason),
+              resetsAt: null,
+            });
+          }
+        }
+      },
+      describeStartError: (error) => (isAuthError(error) ? words().signedOut : null),
+      // Grok reports the context it used in the prompt reply's `_meta`.
+      promptResult: (result, session) => {
+        const meta = isRecord(result._meta) ? result._meta : {};
+        const used = meta.totalTokens;
+        if (typeof used !== 'number' || used <= 0) return;
+        const model = this.#catalog?.models.find((entry) => entry.id === session.values.model);
+        session.emit({
+          type: 'context',
+          usedTokens: used,
+          windowTokens: model?.contextTokens ?? null,
+        });
+      },
+    };
+  }
+
+  async open(options: SessionOptions): Promise<DriverSession> {
+    const words = this.#words();
+    const located = this.#locate();
+    if (located.kind === 'overrideMissing') throw new Error(words.overrideMissing(located.path));
+    if (located.kind === 'notFound') throw new Error(words.notInstalled);
+    const controls = resolveValues(this.#catalog, options.controls);
+    const session = await AcpSession.open({
+      launch: { path: located.path, args: GROK_ARGS, cwd: options.cwd, env: { ...options.env } },
+      start: this.#start(),
+      hooks: this.#hooks(options),
+      words: () => acpWords('Grok', this.#context.language),
+      session: { ...options, controls },
+      clientVersion: this.#deps.clientVersion ?? '0.0.0',
+      // Grok keeps its sessions on disk as it goes, and may hold MCP servers it
+      // started: stop the whole tree at once rather than wait for it.
+      graceMs: 0,
+      log: this.#context.log,
+      ...(this.#deps.now ? { now: this.#deps.now } : {}),
+    });
+    this.#learn(session.config, session.setup.models);
+    return session;
+  }
+
+  /** The version the last probe saw. */
+  get version(): string | null {
+    return this.#version;
+  }
+
+  async dispose(): Promise<void> {
+    // Probes and list commands still running are stopped, not waited for.
+    this.#abort.abort();
+    await this.#looking?.catch(() => undefined);
+    this.#abort = new AbortController();
+  }
+}
+
+export const createGrokDriver: DriverFactory = (context) => new GrokDriver(context);
+
+export default createGrokDriver;

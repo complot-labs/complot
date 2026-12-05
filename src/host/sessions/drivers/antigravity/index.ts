@@ -1,0 +1,326 @@
+/**
+ * The Antigravity driver: the installed `agy` CLI in print mode, reading one
+ * message per line and writing one event per line (`stream-json`), one
+ * process for many turns. Every spawn, including the short list commands,
+ * carries `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
+ *
+ * What it can do is read from `agy --help` (modes, efforts, stream format,
+ * `--conversation`) and its models from `agy models`, never assumed. It
+ * cannot ask for approval when driven this way: see `session.ts` for how its
+ * refusals are shown.
+ */
+
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Capability, SessionControl } from '../../../../shared/sessions.ts';
+import type {
+  DriverContext,
+  DriverFactory,
+  DriverSession,
+  ProviderDriver,
+  ProviderProbe,
+  SessionOptions,
+} from '../../driver.ts';
+import { onPath, resolveExecutable } from '../acp/executable.ts';
+import {
+  type CommandRunner,
+  type ProcessStarter,
+  runCommand,
+  startProcess,
+} from '../acp/process.ts';
+import { acpWords } from '../acp/strings.ts';
+import { type AgyFeatures, type AgyModel, parseHelp, parseModels } from './catalog.ts';
+import { type AgyCatalog, buildControls, launchArgs, modelId, resolveValues } from './controls.ts';
+import { AGY_ENV, type AgyControlSource, AgySession } from './session.ts';
+import { agyWords } from './strings.ts';
+
+const MODELS_TTL_MS = 10 * 60 * 1000;
+const MODELS_FILE = 'models.txt';
+/** The model list is read a while after a probe, never in the startup burst. */
+const WARM_DELAY_MS = 5_000;
+
+export interface AgyDeps {
+  readonly start?: ProcessStarter;
+  readonly run?: CommandRunner;
+  readonly onWire?: (direction: 'in' | 'out', line: string) => void;
+  readonly candidates?: () => readonly string[];
+  readonly now?: () => number;
+  readonly initTimeoutMs?: number;
+}
+
+export function agyCandidates(): string[] {
+  const local = process.env.LOCALAPPDATA;
+  return [...(local ? [join(local, 'agy', 'bin', 'agy.exe')] : []), ...onPath('agy')];
+}
+
+function firstVersion(text: string): string | null {
+  return /\d+\.\d+(\.\d+)*/.exec(text)?.[0] ?? null;
+}
+
+export class AgyDriver implements ProviderDriver {
+  readonly id = 'antigravity';
+  readonly name = 'Antigravity';
+  readonly #context: DriverContext;
+  readonly #deps: AgyDeps;
+  #features: AgyFeatures | null = null;
+  #featuresFor: string | null = null;
+  #models: AgyModel[] | null = null;
+  #modelsAt = 0;
+  #loading: Promise<AgyModel[] | null> | null = null;
+  #looking: Promise<ProviderProbe> | null = null;
+  #warm: ReturnType<typeof setTimeout> | null = null;
+  #abort = new AbortController();
+  readonly #unavailable: Record<string, string> = {};
+
+  constructor(context: DriverContext, deps: AgyDeps = {}) {
+    this.#context = context;
+    this.#deps = deps;
+  }
+
+  #words() {
+    return agyWords(this.#context.language);
+  }
+
+  #now(): number {
+    return this.#deps.now?.() ?? Date.now();
+  }
+
+  #run(): CommandRunner {
+    return this.#deps.run ?? runCommand;
+  }
+
+  #start(): ProcessStarter {
+    return (
+      this.#deps.start ??
+      ((spec) =>
+        startProcess(spec, {
+          log: this.#context.log,
+          ...(this.#deps.onWire ? { onWire: this.#deps.onWire } : {}),
+        }))
+    );
+  }
+
+  #locate() {
+    return resolveExecutable(
+      this.#context.executableOverride,
+      this.#deps.candidates?.() ?? agyCandidates(),
+    );
+  }
+
+  #command(path: string, args: readonly string[]) {
+    mkdirSync(this.#context.cacheDir, { recursive: true });
+    return this.#run()(
+      { path, args, cwd: this.#context.cacheDir, env: AGY_ENV },
+      60_000,
+      this.#abort.signal,
+    );
+  }
+
+  /** The flags this version takes, from its own help. */
+  async #learn(path: string): Promise<AgyFeatures> {
+    if (this.#features && this.#featuresFor === path) return this.#features;
+    const [version, help] = await Promise.all([
+      this.#command(path, ['--version']),
+      this.#command(path, ['--help']),
+    ]);
+    const text = `${help.stdout}\n${help.stderr}`;
+    // A stopped or failed help may be partial: it is never taken as the flag list.
+    if (help.code !== 0 || text.trim() === '') {
+      throw new Error(help.timedOut ? 'timed out' : `exit code ${help.code ?? 'none'}`);
+    }
+    this.#features = parseHelp(text, firstVersion(`${version.stdout}\n${version.stderr}`));
+    this.#featuresFor = path;
+    return this.#features;
+  }
+
+  /** Models from `agy models` (slow: it asks the service), kept in memory and on disk. */
+  #loadModels(path: string): Promise<AgyModel[] | null> {
+    if (this.#models && this.#now() - this.#modelsAt < MODELS_TTL_MS) {
+      return Promise.resolve(this.#models);
+    }
+    const file = join(this.#context.cacheDir, MODELS_FILE);
+    if (!this.#models) {
+      try {
+        const saved = parseModels(readFileSync(file, 'utf8'));
+        if (saved.length > 0) {
+          this.#models = saved;
+          this.#modelsAt = statSync(file).mtimeMs;
+        }
+      } catch {
+        // Nothing saved yet.
+      }
+    }
+    this.#loading ??= (async () => {
+      const result = await this.#command(path, ['models']);
+      // A stopped or failed listing may be partial: it never replaces a whole one.
+      const models = result.code === 0 ? parseModels(result.stdout) : [];
+      if (models.length > 0) {
+        this.#models = models;
+        this.#modelsAt = this.#now();
+        try {
+          writeFileSync(file, result.stdout);
+        } catch {
+          // A cache that cannot be written only costs a slower start.
+        }
+      } else if (result.stderr.trim() !== '') {
+        this.#context.log.warn('antigravity: models listed none', { code: result.code });
+      }
+      return this.#models;
+    })().finally(() => {
+      this.#loading = null;
+    });
+    // A saved list answers now; the fresh one replaces it when it arrives.
+    return this.#models ? Promise.resolve(this.#models) : this.#loading;
+  }
+
+  #catalog(): AgyCatalog | null {
+    if (!this.#features) return null;
+    return { features: this.#features, models: this.#models ?? [], unavailable: this.#unavailable };
+  }
+
+  probe(): Promise<ProviderProbe> {
+    this.#looking ??= this.#probe().finally(() => {
+      this.#looking = null;
+    });
+    return this.#looking;
+  }
+
+  async #probe(): Promise<ProviderProbe> {
+    const words = this.#words();
+    const base = { version: null, account: null, capabilities: [], missing: {} };
+    const located = this.#locate();
+    if (located.kind === 'overrideMissing') {
+      return {
+        ...base,
+        state: 'notInstalled',
+        reason: words.overrideMissing(located.path),
+        path: null,
+      };
+    }
+    if (located.kind === 'notFound') {
+      return { ...base, state: 'notInstalled', reason: words.notInstalled, path: null };
+    }
+    const path = located.path;
+    let features: AgyFeatures;
+    try {
+      this.#features = null;
+      features = await this.#learn(path);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return { ...base, state: 'error', reason: words.probeFailed(detail), path };
+    }
+    if (!features.streamJson) {
+      return {
+        ...base,
+        version: features.version,
+        state: 'unsupported',
+        reason: words.unsupported,
+        path,
+      };
+    }
+    // Warm the slow model list for the first controls request, once startup is over.
+    if (this.#warm === null && this.#models === null) {
+      this.#warm = setTimeout(() => {
+        this.#warm = null;
+        void this.#loadModels(path).catch(() => null);
+      }, WARM_DELAY_MS);
+      this.#warm.unref?.();
+    }
+    const capabilities: Capability[] = ['interrupt'];
+    const missing: Record<string, string> = {
+      approvals: words.approvals,
+      questions: words.questions,
+      steer: words.steer,
+      images: words.images,
+      fork: words.fork,
+      limits: words.limits,
+      instructions: words.instructions,
+      tools: words.tools,
+    };
+    if (features.conversation) capabilities.push('resume');
+    return {
+      state: 'ready',
+      reason: null,
+      version: features.version,
+      path,
+      account: null,
+      capabilities,
+      missing,
+    };
+  }
+
+  async #ready(path: string): Promise<AgyCatalog | null> {
+    await this.#learn(path).catch(() => null);
+    await this.#loadModels(path).catch(() => null);
+    return this.#catalog();
+  }
+
+  async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
+    const located = this.#locate();
+    const catalog = located.kind === 'found' ? await this.#ready(located.path) : null;
+    return buildControls(catalog, values, this.#words());
+  }
+
+  #source(): AgyControlSource {
+    const generic = acpWords('Antigravity', this.#context.language);
+    return {
+      resolve: (values) => resolveValues(this.#catalog(), values),
+      args: (resolved) => launchArgs(this.#catalog(), resolved),
+      model: (resolved) => modelId(this.#catalog(), resolved),
+      check: (id, value, current) => {
+        const control = buildControls(this.#catalog(), current, this.#words()).find(
+          (entry) => entry.id === id,
+        );
+        if (!control) return generic.unknownControl(id);
+        const option = control.options.find((entry) => entry.id === value);
+        if (!option || option.unavailable) return generic.unknownOption(control.label, value);
+        return null;
+      },
+      refusedMode: (mode, text) => {
+        this.#unavailable[mode] = text;
+      },
+    };
+  }
+
+  async open(options: SessionOptions): Promise<DriverSession> {
+    const words = this.#words();
+    const located = this.#locate();
+    if (located.kind === 'overrideMissing') throw new Error(words.overrideMissing(located.path));
+    if (located.kind === 'notFound') throw new Error(words.notInstalled);
+    const features = await this.#learn(located.path);
+    if (!features.streamJson) throw new Error(words.unsupported);
+    if (options.fork) throw new Error(words.fork);
+    await this.#loadModels(located.path).catch(() => null);
+    const extraArgs = features.addDir
+      ? options.additionalDirectories.flatMap((dir) => ['--add-dir', dir])
+      : [];
+    const session = new AgySession({
+      path: located.path,
+      options,
+      extraArgs,
+      controls: this.#source(),
+      start: this.#start(),
+      words: acpWords('Antigravity', this.#context.language),
+      agyWords: words,
+      now: () => this.#now(),
+      initTimeoutMs: this.#deps.initTimeoutMs ?? 90_000,
+      graceMs: 2_000,
+    });
+    await session.start();
+    return session;
+  }
+
+  async dispose(): Promise<void> {
+    // Probes and list commands still running are stopped, not waited for.
+    if (this.#warm !== null) clearTimeout(this.#warm);
+    this.#warm = null;
+    this.#abort.abort();
+    await this.#looking?.catch(() => undefined);
+    await this.#loading?.catch(() => undefined);
+    this.#abort = new AbortController();
+  }
+}
+
+export const createAgyDriver: DriverFactory = (context) => new AgyDriver(context);
+
+export default createAgyDriver;

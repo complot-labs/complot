@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Logger } from '../../node/log';
 import type { Contract } from '../../shared/contract';
 import { RpcClient } from '../../shared/rpc/client';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
 import type { SettingChange } from '../../shared/settings';
+import { setDriverLoadersForTests } from '../sessions';
 import { type Kernel, startKernel } from './kernel';
 
 const silent: Logger = {
@@ -16,6 +17,10 @@ const silent: Logger = {
   error: () => undefined,
   child: () => silent,
 };
+
+// The kernel is tested without starting the coding tools installed on the machine.
+beforeAll(() => setDriverLoadersForTests({}));
+afterAll(() => setDriverLoadersForTests(null));
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {

@@ -1,0 +1,236 @@
+/**
+ * The shared body of each driver's standalone harness: drives an installed
+ * tool through its driver, without the engine, and prints every `DriverEvent`
+ * as one JSON line. A real turn spends the person's plan: keep prompts to one
+ * line.
+ *
+ *   probe
+ *   controls [--model m] [--effort e]
+ *   turn --cwd <dir> --prompt "Reply with: ok" [--model m] [--effort e] [--mode m] [--agent a]
+ *        [--answer <role or choice id>,…] [--interrupt-on-text] [--interrupt-after <ms>]
+ *        [--next <prompt>] [--resume <id>] [--fork] [--image <path>] [--instructions <text>]
+ *        [--record <file.jsonl>]
+ *   session --cwd <dir> [--hold <ms>]
+ *
+ * `--next` closes the session after the first turn and resumes it in a new
+ * process for a second one. `--record` writes the wire, sanitized, for replay
+ * tests. Every process started is listed on stderr with its PID.
+ */
+
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir, hostname, tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import type { Attachment, PersonRequest, RequestAnswer } from '../../../../shared/sessions.ts';
+import type { DriverContext, DriverEvent, ProviderDriver, SessionOptions } from '../../driver.ts';
+import { type ProcessStarter, startProcess } from './process.ts';
+import { maskSecrets, type SanitizeRules, sanitizeMessage } from './sanitize.ts';
+
+export interface HarnessTarget {
+  readonly name: string;
+  /** Builds the driver with this starter (it records and lists processes). */
+  create(context: DriverContext, start: ProcessStarter): ProviderDriver;
+  /** What to drop or mask from this tool's wire before it is kept as a fixture. */
+  readonly rules: (paths: SanitizeRules['paths']) => SanitizeRules;
+  /** Wire lines are JSON-RPC (`rpc`) or one event per line (`events`). */
+  readonly wire: 'rpc' | 'events';
+}
+
+export async function runHarness(target: HarnessTarget, argv: readonly string[]): Promise<void> {
+  const command = argv[0] ?? 'probe';
+  const { values } = parseArgs({
+    args: argv.slice(1),
+    options: {
+      cwd: { type: 'string' },
+      prompt: { type: 'string' },
+      next: { type: 'string' },
+      model: { type: 'string' },
+      effort: { type: 'string' },
+      mode: { type: 'string' },
+      agent: { type: 'string' },
+      answer: { type: 'string', default: '' },
+      'interrupt-on-text': { type: 'boolean', default: false },
+      'interrupt-after': { type: 'string' },
+      resume: { type: 'string' },
+      fork: { type: 'boolean', default: false },
+      image: { type: 'string' },
+      instructions: { type: 'string' },
+      record: { type: 'string' },
+      hold: { type: 'string', default: '0' },
+      language: { type: 'string', default: 'en' },
+    },
+  });
+
+  const started = Date.now();
+  const print = (value: object) =>
+    process.stdout.write(`${maskSecrets(JSON.stringify({ t: Date.now() - started, ...value }))}\n`);
+  const log = (level: string) => (message: string, fields?: Record<string, unknown>) =>
+    process.stderr.write(
+      `${maskSecrets(`[${level}] ${message} ${fields ? JSON.stringify(fields) : ''}`)}\n`,
+    );
+
+  const cwd = resolve(values.cwd ?? process.cwd());
+  const record = values.record ? resolve(values.record) : null;
+  if (record) {
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, '');
+  }
+  const rules = target.rules({
+    replace: [
+      [cwd, 'C:\\work\\project'],
+      [homedir(), 'C:\\Users\\person'],
+      [tmpdir(), 'C:\\Temp'],
+    ],
+    // Whole words only: an account named like a common word must not rewrite tool vocabulary.
+    words: [
+      [hostname(), 'machine'],
+      [basename(homedir()), 'person'],
+    ],
+  });
+
+  let conn = 0;
+  const pids: number[] = [];
+  const start: ProcessStarter = (spec) => {
+    const id = ++conn;
+    const child = startProcess(spec, {
+      log: { warn: log('warn') },
+      onWire: (direction, line) => {
+        if (!record) return;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          return;
+        }
+        const msg = sanitizeMessage(parsed, rules);
+        if (msg) appendFileSync(record, `${JSON.stringify({ conn: id, dir: direction, msg })}\n`);
+      },
+    });
+    if (child.pid !== null) pids.push(child.pid);
+    process.stderr.write(`[process] conn ${id} pid ${child.pid} args ${spec.args.join(' ')}\n`);
+    return child;
+  };
+
+  const cacheDir = join(tmpdir(), `complot-${target.name}-harness`);
+  mkdirSync(cacheDir, { recursive: true });
+  const context: DriverContext = {
+    cacheDir,
+    executableOverride: process.env.COMPLOT_HARNESS_EXECUTABLE ?? null,
+    language: values.language === 'es' ? 'es' : 'en',
+    log: { debug: () => undefined, info: log('info'), warn: log('warn'), error: log('error') },
+  };
+  const driver = target.create(context, start);
+
+  const controls: Record<string, string> = {};
+  if (values.model) controls.model = values.model;
+  if (values.effort) controls.effort = values.effort;
+  if (values.mode) controls.permissionMode = values.mode;
+  if (values.agent) controls.agent = values.agent;
+
+  const answers = values.answer.split(',').filter(Boolean);
+  const onRequest = async (request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer> => {
+    print({ request });
+    const wanted = answers.shift() ?? 'deny';
+    const choice =
+      request.choices.find((entry) => entry.id === wanted) ??
+      request.choices.find((entry) => entry.role === wanted) ??
+      null;
+    await new Promise((done) => setTimeout(done, 300));
+    if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    print({ answered: choice?.id ?? null });
+    return { choiceId: choice?.id ?? null, text: null, picks: {} };
+  };
+
+  const attachments: Attachment[] = values.image
+    ? [{ kind: 'image', path: resolve(values.image), name: basename(values.image) }]
+    : [];
+
+  try {
+    if (command === 'probe') {
+      print({ probe: await driver.probe() });
+    } else if (command === 'controls') {
+      await driver.probe();
+      print({ controls: await driver.controls(controls) });
+    } else if (command === 'session') {
+      await driver.probe();
+      const session = await driver.open(options(null, false));
+      await new Promise((done) => setTimeout(done, Number(values.hold)));
+      await session.close();
+    } else if (command === 'turn') {
+      await driver.probe();
+      const first = await runTurn(
+        values.prompt ?? 'Reply with the single word: ok',
+        values.resume ?? null,
+        values.fork,
+      );
+      if (values.next && first) {
+        await runTurn(values.next, first, false);
+      }
+    } else {
+      process.stderr.write(`Unknown command ${command}\n`);
+      process.exitCode = 2;
+    }
+  } catch (error) {
+    print({ error: error instanceof Error ? error.message : String(error) });
+    process.exitCode = 1;
+  } finally {
+    await driver.dispose();
+    process.stderr.write(`[process] started ${pids.join(', ') || 'none'}\n`);
+  }
+
+  function options(
+    resume: string | null,
+    fork: boolean,
+    onEvent?: (event: DriverEvent) => void,
+  ): SessionOptions {
+    return {
+      cwd,
+      env: {},
+      controls,
+      resume,
+      fork,
+      instructions: values.instructions ?? null,
+      toolServers: [],
+      additionalDirectories: [],
+      onEvent: (event) => {
+        print({ event });
+        onEvent?.(event);
+      },
+      onRequest,
+    };
+  }
+
+  async function runTurn(
+    prompt: string,
+    resume: string | null,
+    fork: boolean,
+  ): Promise<string | null> {
+    let id: string | null = null;
+    let ended: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      ended = resolve;
+    });
+    let interrupted = false;
+    let session: Awaited<ReturnType<ProviderDriver['open']>> | null = null;
+    const interrupt = () => {
+      if (interrupted || !session) return;
+      interrupted = true;
+      print({ action: 'interrupt' });
+      void session.interrupt();
+    };
+    session = await driver.open(
+      options(resume, fork, (event) => {
+        if (event.type === 'session') id = event.providerSessionId;
+        if (event.type === 'turnEnded' || event.type === 'closed') ended();
+        if (event.type === 'text' && values['interrupt-on-text']) interrupt();
+      }),
+    );
+    await session.send({ text: prompt, attachments });
+    if (values['interrupt-after']) setTimeout(interrupt, Number(values['interrupt-after']));
+    const guard = setTimeout(ended, 180_000);
+    await done;
+    clearTimeout(guard);
+    await session.close();
+    return id;
+  }
+}
