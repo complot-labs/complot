@@ -21,10 +21,10 @@ export const threadStrings = defineStrings({
     stepDone: 'Done',
     stepActive: 'In progress',
     stepPending: 'Not started',
-    denied: 'denied',
-    failed: 'failed',
-    stopped: 'stopped',
-    exitCode: (code: number) => `exit ${code}`,
+    denied: 'Denied',
+    failed: 'Failed',
+    stopped: 'Stopped',
+    exitCode: (code: number) => `Exit ${code}`,
     matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
     noOutput: 'No output',
     copyOutput: 'Copy output',
@@ -36,7 +36,7 @@ export const threadStrings = defineStrings({
     noPatch: 'The tool gave no diff for this edit',
     input: 'Input',
     output: 'Output',
-    inFolder: (path: string) => `in ${path}`,
+    inFolder: (path: string) => `In ${path}`,
     tookTime: (time: string) => `Took ${time}`,
     stillRunning: 'Still running',
     openFile: 'Open file',
@@ -54,7 +54,7 @@ export const threadStrings = defineStrings({
     copyMessage: 'Copy message',
     editMessage: 'Edit message',
     lineRange: (start: number, end: number) =>
-      start === end ? `line ${start}` : `lines ${start}\u2013${end}`,
+      start === end ? `Line ${start}` : `Lines ${start}\u2013${end}`,
 
     requestAllowed: 'Allowed',
     requestDenied: 'Denied',
@@ -78,7 +78,7 @@ export const threadStrings = defineStrings({
     retry: 'Retry',
 
     notices: (count: number) => (count === 1 ? '1 notice' : `${count} notices`),
-    resets: (time: string) => `resets ${time}`,
+    resets: (time: string) => `Resets ${time}`,
     youRunIt: (command: string) => `You run it in a terminal: ${command}`,
 
     statusWaiting: 'Waiting for you',
@@ -109,10 +109,10 @@ export const threadStrings = defineStrings({
     stepDone: 'Hecho',
     stepActive: 'En curso',
     stepPending: 'Sin empezar',
-    denied: 'denegado',
-    failed: 'falló',
-    stopped: 'detenido',
-    exitCode: (code: number) => `salida ${code}`,
+    denied: 'Denegado',
+    failed: 'Falló',
+    stopped: 'Detenido',
+    exitCode: (code: number) => `Salida ${code}`,
     matches: (count: number) => (count === 1 ? '1 coincidencia' : `${count} coincidencias`),
     noOutput: 'Sin salida',
     copyOutput: 'Copiar salida',
@@ -125,7 +125,7 @@ export const threadStrings = defineStrings({
     noPatch: 'La herramienta no entregó el diff de esta edición',
     input: 'Entrada',
     output: 'Salida',
-    inFolder: (path: string) => `en ${path}`,
+    inFolder: (path: string) => `En ${path}`,
     tookTime: (time: string) => `Tardó ${time}`,
     stillRunning: 'Sigue en curso',
     openFile: 'Abrir archivo',
@@ -143,7 +143,7 @@ export const threadStrings = defineStrings({
     copyMessage: 'Copiar mensaje',
     editMessage: 'Editar mensaje',
     lineRange: (start: number, end: number) =>
-      start === end ? `línea ${start}` : `líneas ${start}\u2013${end}`,
+      start === end ? `Línea ${start}` : `Líneas ${start}\u2013${end}`,
 
     requestAllowed: 'Permitido',
     requestDenied: 'Denegado',
@@ -167,7 +167,7 @@ export const threadStrings = defineStrings({
     retry: 'Reintentar',
 
     notices: (count: number) => (count === 1 ? '1 aviso' : `${count} avisos`),
-    resets: (time: string) => `se restablece ${time}`,
+    resets: (time: string) => `Se restablece ${time}`,
     youRunIt: (command: string) => `Lo ejecutas tú en una terminal: ${command}`,
 
     statusWaiting: 'Esperando tu respuesta',

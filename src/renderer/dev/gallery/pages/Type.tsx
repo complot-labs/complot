@@ -13,7 +13,7 @@ const WEIGHTS = [400, 500, 600] as const;
 /** Real interface strings, the kind that fill the app. */
 const LINES: Readonly<Record<(typeof SIZES)[number], string>> = {
   11: 'Review · 3 files changed',
-  12: '6 steps · 1m 12s · resets 3:45 pm',
+  12: '6 steps · 1 min 12 s · resets 3:45 pm',
   13: 'Fix the login redirect after sign-in',
   14: 'The redirect now keeps the query string, so deep links survive.',
 };
@@ -118,7 +118,7 @@ export function Type() {
                   0123456789 · +40 −12 · 62 %
                 </span>
                 <span className="text-ink" style={px(13)} data-numeric="">
-                  1111111111 · 1m 12s · 3:45 pm
+                  1111111111 · 1 min 12 s · 3:45 pm
                 </span>
                 <span className="text-ink" style={px(12)} data-numeric="">
                   4.1 s · 128k / 200k · v2.14.0

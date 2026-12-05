@@ -403,26 +403,26 @@ test('each thread keeps its own draft, chips included', async () => {
 test('the row is built from what each tool reports, in the tool’s own words', async () => {
   // One access control and an effort control.
   await expect(control('tool-claude', 'model')).toContainText('Fable 5.2');
-  await expect(control('tool-claude', 'model')).toContainText('high');
-  await expect(control('tool-claude', 'permissionMode')).toHaveText('default');
+  await expect(control('tool-claude', 'model')).toContainText('High');
+  await expect(control('tool-claude', 'permissionMode')).toHaveText('Manual');
   await expect(control('tool-claude', 'context')).toBeVisible();
   await expect(control('tool-claude', 'more')).toHaveCount(0);
 
   // Two access controls.
-  await expect(control('tool-codex', 'model')).toContainText('gpt-5.3-codex');
-  await expect(control('tool-codex', 'approvalPolicy')).toHaveText('untrusted');
-  await expect(control('tool-codex', 'sandbox')).toHaveText('workspace-write');
+  await expect(control('tool-codex', 'model')).toContainText('GPT-5.3-Codex');
+  await expect(control('tool-codex', 'approvalPolicy')).toHaveText('Untrusted');
+  await expect(control('tool-codex', 'sandbox')).toHaveText('Workspace write');
 
   // Its own noun in place of effort, and one more control in the overflow.
   await expect(control('tool-opencode', 'model')).toContainText('Atlas Medium');
-  await expect(control('tool-opencode', 'permission')).toHaveText('ask');
+  await expect(control('tool-opencode', 'permission')).toHaveText('Ask');
   await expect(control('tool-opencode', 'context')).toHaveCount(0);
   await control('tool-opencode', 'more').click();
   await expect(page.getByRole('menuitem', { name: 'Agent' })).toBeVisible();
   await page.keyboard.press('Escape');
 
   // No effort levels, and it cannot ask before it acts.
-  await expect(control('tool-grok', 'model')).toHaveText('grok-code-fast-1');
+  await expect(control('tool-grok', 'model')).toHaveText('Grok Code Fast 1');
   await expect(control('tool-grok', 'no-approvals')).toBeVisible();
 
   // The value says how careful it is.
@@ -433,33 +433,33 @@ test('the row is built from what each tool reports, in the tool’s own words', 
 
   // A value that cannot be picked says why under the pointer, and stays unpicked.
   await control('unavailable', 'permissionMode').click();
-  const off = page.getByRole('menuitemradio', { name: 'auto', exact: true });
+  const off = page.getByRole('menuitemradio', { name: 'Auto', exact: true });
   await expect(off).toHaveAttribute('aria-disabled', 'true');
   await off.hover();
   await expect(page.locator('.ui-tip')).toContainText(
-    'Auto mode is turned off in the settings of this tool.',
+    'Auto mode is turned off in the settings of this tool',
   );
   await page.keyboard.press('Escape');
-  await expect(control('unavailable', 'permissionMode')).toHaveText('default');
+  await expect(control('unavailable', 'permissionMode')).toHaveText('Manual');
 
   // The picker: the tool's models, the current one checked, its effort under its own noun.
   await control('tool-codex', 'model').click();
   const picker = page.locator('.composer-picker');
   await expect(picker.getByRole('combobox')).toBeFocused();
-  await expect(picker.locator('[data-option][aria-selected="true"]')).toHaveText('gpt-5.3-codex');
+  await expect(picker.locator('[data-option][aria-selected="true"]')).toHaveText('GPT-5.3-Codex');
   await expect(picker).toContainText('Reasoning effort');
   await picker.locator('[data-value="high"]').click();
-  await expect(control('tool-codex', 'model')).toContainText('high');
+  await expect(control('tool-codex', 'model')).toContainText('High');
   await picker.getByRole('combobox').fill('mini');
   await expect(picker.locator('[data-option]')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(picker).toBeHidden();
-  await expect(control('tool-codex', 'model')).toContainText('gpt-5.3-codex-mini');
+  await expect(control('tool-codex', 'model')).toContainText('GPT-5.3-Codex-Mini');
 
   // Narrow: marks and glyphs, the words gone.
   await expect(control('w360-codex', 'model')).toHaveText('');
   await expect(control('w360-codex', 'sandbox')).toHaveText('');
-  await expect(control('w560-codex', 'sandbox')).toHaveText('workspace-write');
+  await expect(control('w560-codex', 'sandbox')).toHaveText('Workspace write');
 });
 
 test('an unrestricted value asks first, once per thread', async () => {
@@ -469,32 +469,32 @@ test('an unrestricted value asks first, once per thread', async () => {
     await page.getByRole('menuitemradio', { name: value, exact: true }).click();
   };
 
-  await pick('tool-codex', 'sandbox', 'danger-full-access');
-  await expect(dialog).toContainText('Set Sandbox to “danger-full-access”?');
+  await pick('tool-codex', 'sandbox', 'Full access');
+  await expect(dialog).toContainText('Sandbox: use “Full access”?');
   await expect(dialog).toContainText('Codex will be able to run any command');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
-  await expect(control('tool-codex', 'sandbox')).toHaveText('workspace-write');
+  await expect(control('tool-codex', 'sandbox')).toHaveText('Workspace write');
 
-  await pick('tool-codex', 'sandbox', 'danger-full-access');
-  await dialog.getByRole('button', { name: 'Use danger-full-access' }).click();
+  await pick('tool-codex', 'sandbox', 'Full access');
+  await dialog.getByRole('button', { name: 'Use “Full access”' }).click();
   await expect(dialog).toBeHidden();
-  await expect(control('tool-codex', 'sandbox')).toHaveText('danger-full-access');
+  await expect(control('tool-codex', 'sandbox')).toHaveText('Full access');
   await expect(control('tool-codex', 'sandbox')).toHaveAttribute('data-tone', 'bad');
 
   // The same thread was asked already.
-  await pick('tool-codex', 'approvalPolicy', 'never');
+  await pick('tool-codex', 'approvalPolicy', 'Never');
   await expect(dialog).toBeHidden();
-  await expect(control('tool-codex', 'approvalPolicy')).toHaveText('never');
+  await expect(control('tool-codex', 'approvalPolicy')).toHaveText('Never');
 
   // An elevated value never asks; another thread is asked again.
-  await pick('tool-claude', 'permissionMode', 'acceptEdits');
+  await pick('tool-claude', 'permissionMode', 'Accept edits');
   await expect(dialog).toBeHidden();
-  await expect(control('tool-claude', 'permissionMode')).toHaveText('acceptEdits');
-  await pick('tool-claude', 'permissionMode', 'bypassPermissions');
-  await expect(dialog).toContainText('Set Permission mode to “bypassPermissions”?');
+  await expect(control('tool-claude', 'permissionMode')).toHaveText('Accept edits');
+  await pick('tool-claude', 'permissionMode', 'Bypass permissions');
+  await expect(dialog).toContainText('Permission mode: use “Bypass permissions”?');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(control('tool-claude', 'permissionMode')).toHaveText('acceptEdits');
+  await expect(control('tool-claude', 'permissionMode')).toHaveText('Accept edits');
 });
 
 test('while a turn runs: Stop when empty, queue or steer with text', async () => {

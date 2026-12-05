@@ -146,7 +146,7 @@ export function usageLine(window: LimitWindow, now: number, language: Language):
   if (window.resetsAt !== null && window.resetsAt > now) {
     const clock = clockText(window.resetsAt, now, language);
     const left = durationText(window.resetsAt - now, language);
-    parts.push(language === 'es' ? `se reinicia ${clock}` : `resets ${clock}`);
+    parts.push(language === 'es' ? `se restablece ${clock}` : `resets ${clock}`);
     parts.push(language === 'es' ? `en ${left}` : `in ${left}`);
   }
   return parts.join(' · ');

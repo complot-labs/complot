@@ -109,13 +109,13 @@ describe('codex driver, replayed', () => {
     // Exactly the tool's list, in its order: under `untrusted` it offers no
     // `decline`, so `cancel` is the way to refuse.
     expect(first?.choices.map((choice) => [choice.id, choice.label, choice.role])).toEqual([
-      ['accept', 'Accept', 'allow'],
+      ['accept', 'Allow', 'allow'],
       [
         'acceptWithExecpolicyAmendment',
-        'Accept with execpolicy amendment: Set-Content -Path note.txt -Value hi',
+        'Always allow Set-Content -Path note.txt -Value hi',
         'allowAlways',
       ],
-      ['cancel', 'Cancel', 'deny'],
+      ['cancel', 'Deny and stop', 'deny'],
     ]);
     const replies = replay.connections[1]?.written.filter(
       (message) => message.method === undefined,

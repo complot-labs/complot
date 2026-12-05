@@ -381,7 +381,7 @@ export function ComposerPage() {
                     CONTROLS.claude,
                     'permissionMode',
                     'auto',
-                    'Auto mode is turned off in the settings of this tool.',
+                    'Auto mode is turned off in the settings of this tool',
                   )}
                 />
               </Case>

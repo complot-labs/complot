@@ -1,10 +1,11 @@
 /**
  * Which plan window speaks for a tool, and in which tone. Everything is read
- * from what the tool reported (`sessions.limits`): a window's name is the
- * tool's own, or its id when the tool sends no name; a tool that reports
- * nothing has no indicator at all.
+ * from what the tool reported (`sessions.limits`): a window's name is read
+ * from the tool's label or id and written in the app's words; a tool that
+ * reports nothing has no indicator at all.
  */
 import type { LimitWindow, ProviderLimits } from '../../../shared/sessions';
+import { planWindowName } from '../../../shared/wording';
 
 export type UsageTone = 'neutral' | 'warn' | 'bad';
 
@@ -13,9 +14,55 @@ export function reported(limits: ProviderLimits | undefined): limits is Provider
   return limits !== undefined && limits.unavailable === null && limits.windows.length > 0;
 }
 
-/** A window's name: the tool's own, or its id when the tool sends no name. */
-export function windowName(window: LimitWindow): string {
-  return window.label.trim() !== '' ? window.label : window.id.replaceAll('_', ' ');
+/** The words a window's name is made of, in one language (the usage strings hold them). */
+export interface WindowWords {
+  readonly windowMinutes: (count: number) => string;
+  readonly windowHours: (count: number) => string;
+  readonly windowDays: (count: number) => string;
+  readonly windowDaily: string;
+  readonly windowWeekly: string;
+  readonly windowMonthly: string;
+  readonly windowAnnual: string;
+  readonly windowFor: (window: string, scope: string) => string;
+  readonly limitOf: (window: string) => string;
+  readonly limitFor: (window: string, scope: string) => string;
+}
+
+function spanAndScope(window: LimitWindow, s: WindowWords): { span: string; scope: string | null } {
+  const name = planWindowName(window);
+  if (name.span === null) return { span: name.plain, scope: null };
+  const span = name.span;
+  switch (span.unit) {
+    case 'minute':
+      return { span: s.windowMinutes(span.count), scope: name.scope };
+    case 'hour':
+      return { span: s.windowHours(span.count), scope: name.scope };
+    case 'day':
+      return { span: s.windowDays(span.count), scope: name.scope };
+    case 'daily':
+      return { span: s.windowDaily, scope: name.scope };
+    case 'weekly':
+      return { span: s.windowWeekly, scope: name.scope };
+    case 'monthly':
+      return { span: s.windowMonthly, scope: name.scope };
+    case 'annual':
+      return { span: s.windowAnnual, scope: name.scope };
+  }
+}
+
+/**
+ * A window's name as a label: "5-hour", "Weekly", "Weekly · Opus". Read from
+ * what the tool sent (`five_hour`, `5h`, `seven_day_opus`), never the id itself.
+ */
+export function windowName(window: LimitWindow, s: WindowWords): string {
+  const { span, scope } = spanAndScope(window, s);
+  return scope === null ? span : s.windowFor(span, scope);
+}
+
+/** The same window inside a sentence: "5-hour limit", "Weekly limit for Opus". */
+export function limitName(window: LimitWindow, s: WindowWords): string {
+  const { span, scope } = spanAndScope(window, s);
+  return scope === null ? s.limitOf(span) : s.limitFor(span, scope);
 }
 
 export interface Constrained {

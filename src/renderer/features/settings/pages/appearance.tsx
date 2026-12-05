@@ -6,7 +6,6 @@ import type {
   ThemePreference,
 } from '../../../../shared/appearance';
 import { ACCENTS, BACKDROPS, THEMES } from '../../../../shared/appearance';
-import { defineStrings } from '../../../../shared/i18n';
 import { schemaStrings } from '../../../../shared/settings-schema';
 import { useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
@@ -18,23 +17,7 @@ import { chooseOwnPicture } from '../../motif/backdrop/settings';
 import { motifStrings } from '../../motif/strings';
 import { TextControl } from '../RowView';
 import { Picker } from './Picker';
-
-const strings = defineStrings({
-  en: {
-    sampleProse: 'Threads, diffs and terminals read like this.',
-    sampleCode: 'const total = items.reduce((sum, item) => sum + item.price, 0);',
-    fontMissing: 'That font is not installed on this computer.',
-    customColor: 'Custom color',
-    pictureReplace: 'Choose another image',
-  },
-  es: {
-    sampleProse: 'Así se leen los hilos, los diffs y las terminales.',
-    sampleCode: 'const total = items.reduce((sum, item) => sum + item.price, 0);',
-    fontMissing: 'Esa fuente no está instalada en este equipo.',
-    customColor: 'Color personalizado',
-    pictureReplace: 'Elegir otra imagen',
-  },
-});
+import { appearancePageStrings as strings } from './strings';
 
 interface RowProps {
   readonly labelId: string;

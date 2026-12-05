@@ -4,10 +4,10 @@ import { defineStrings } from '../../shared/i18n';
 export const limitsStrings = defineStrings({
   en: {
     continueText: 'The usage limit has reset. Continue where you left off.',
-    continued: 'Sent on after the limit reset.',
+    continued: 'Sent on after the limit reset',
     continueFailed: (error: string) => `Could not continue after the limit reset: ${error}`,
-    threadGone: 'The thread no longer exists.',
-    handedOff: (tool: string) => `Handed off to ${tool} in a new thread.`,
+    threadGone: 'The thread no longer exists',
+    handedOff: (tool: string) => `Handed off to ${tool} in a new thread`,
     briefIntro: (from: string) =>
       `I am taking over a task from ${from}, which stopped on its plan limit. Continue the work in this folder.`,
     briefTask: 'The task',
@@ -24,11 +24,11 @@ export const limitsStrings = defineStrings({
     unknownTool: 'another tool',
   },
   es: {
-    continueText: 'El límite de uso se reinició. Sigue donde lo dejaste.',
-    continued: 'Se envió al reiniciarse el límite.',
-    continueFailed: (error: string) => `No se pudo seguir al reiniciarse el límite: ${error}`,
-    threadGone: 'El hilo ya no existe.',
-    handedOff: (tool: string) => `Se pasó a ${tool} en un hilo nuevo.`,
+    continueText: 'El límite de uso se restableció. Sigue donde lo dejaste.',
+    continued: 'Se envió al restablecerse el límite',
+    continueFailed: (error: string) => `No se pudo seguir al restablecerse el límite: ${error}`,
+    threadGone: 'El hilo ya no existe',
+    handedOff: (tool: string) => `Se pasó a ${tool} en un hilo nuevo`,
     briefIntro: (from: string) =>
       `Retomo una tarea de ${from}, que se detuvo en el límite de su plan. Sigue el trabajo en esta carpeta.`,
     briefTask: 'La tarea',

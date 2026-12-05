@@ -50,8 +50,8 @@ export const notifyStrings = defineStrings({
       error === '' ? `${name} falló` : `${name} falló: ${error}`,
     aRoutine: 'Una rutina',
     pullRequest: (number: number, title: string) => `#${number} ${title}`,
-    checksFailed: (names: string) => `Fallaron las comprobaciones: ${names}`,
-    checksPassed: 'Las comprobaciones pasaron',
+    checksFailed: (names: string) => `Fallaron las verificaciones: ${names}`,
+    checksPassed: 'Las verificaciones pasaron',
     changesRequested: (who: string) =>
       who === '' ? 'Se pidieron cambios' : `${who} pidió cambios`,
     approved: (who: string) => (who === '' ? 'Aprobado' : `${who} lo aprobó`),
@@ -60,7 +60,7 @@ export const notifyStrings = defineStrings({
     conflicts: 'Tiene conflictos con su rama base',
     merged: 'Fusionado',
     closed: 'Cerrado',
-    continued: 'Siguió tras reiniciarse el límite',
+    continued: 'Siguió tras restablecerse el límite',
     continueFailed: (error: string) => `No pudo seguir: ${error}`,
   },
 });

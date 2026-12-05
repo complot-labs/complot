@@ -141,7 +141,7 @@ describe('agents domain over RPC', () => {
         attachments: [],
         whenBusy: 'auto',
       }),
-    ).rejects.toMatchObject({ code: 'agents.paused', message: 'Planner is paused.' });
+    ).rejects.toMatchObject({ code: 'agents.paused', message: 'Planner is paused' });
     await client.call('agents.remove', { id: agent.id, workspace: 'keep', clearBrowser: false });
     expect((await client.call('agents.list')).map((a) => a.id)).toEqual([copy.id]);
   });

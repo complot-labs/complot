@@ -353,9 +353,9 @@ class DemoSession implements DriverSession {
           choices:
             step.decisions === true
               ? [
-                  { id: 'accept', label: 'Accept', role: 'allow' },
-                  { id: 'acceptForSession', label: 'Accept for this session', role: 'allowAlways' },
-                  { id: 'cancel', label: 'Cancel', role: 'other', dismisses: true },
+                  { id: 'accept', label: 'Allow', role: 'allow' },
+                  { id: 'acceptForSession', label: 'Allow for this session', role: 'allowAlways' },
+                  { id: 'cancel', label: 'Deny and stop', role: 'other', dismisses: true },
                 ]
               : [
                   { id: 'allow', label: 'Allow', role: 'allow' },

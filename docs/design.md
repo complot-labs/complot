@@ -71,10 +71,10 @@ State colors. Each has a solid (text, icons, dots) and a soft (14 % over the bas
 
 | Token | Meaning | Dark | Light |
 |---|---|---|---|
-| `--ok` | added, passed, done | `#46b96e` | `#1a7f43` |
-| `--bad` | removed, failed, destructive | `#ee625c` | `#cb2f2a` |
-| `--warn` | needs you, limit close | `#e3a33e` | `#a8650a` |
-| `--busy` | working, connecting | `#62a8f2` | `#1f6fd1` |
+| `--ok` | added, passed, done | `#46b96e` | `#19713d` |
+| `--bad` | removed, failed, destructive | `#ee6d67` | `#b72c27` |
+| `--warn` | needs you, limit close | `#e3a33e` | `#8e560b` |
+| `--busy` | working, connecting | `#62a8f2` | `#1d62b6` |
 
 Accent. Default is monochrome: `--accent` = ink, `--on-accent` = surface. A primary button is therefore the inverse of the page. Appearance offers presets — Mono, Blue `#4c8dff`, Violet `#8f7cf7`, Green `#3fcf8e`, Amber `#f2a52b`, Coral `#f26d4f`, Rose `#ee5d8f`, Teal `#2fc4bd` — and a custom color. With a chromatic accent: `--on-accent` is black or white by contrast, links and focus use the accent, selection is accent 26 %. In Mono: links are underlined ink, focus is ink 60 %, selection is ink 18 %.
 

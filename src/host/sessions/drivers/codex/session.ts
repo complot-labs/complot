@@ -906,7 +906,7 @@ export class CodexSession implements DriverSession {
     if (typeof params !== 'object' || params === null) return null;
     switch (method) {
       case 'item/commandExecution/requestApproval':
-        return commandApproval(key, params as CommandApprovalParams);
+        return commandApproval(key, params as CommandApprovalParams, this.deps.strings);
       case 'item/fileChange/requestApproval': {
         const request = params as FileChangeApprovalParams;
         const tracked = this.tracked.get(request.itemId);
@@ -923,6 +923,7 @@ export class CodexSession implements DriverSession {
           request,
           detail,
           changes.map((change) => change.path),
+          this.deps.strings,
         );
       }
       case 'item/permissions/requestApproval':
@@ -931,7 +932,9 @@ export class CodexSession implements DriverSession {
         return userInput(key, params as UserInputParams);
       case 'mcpServer/elicitation/request': {
         const request = params as ElicitationParams;
-        return request.mode === 'form' || request.mode === 'url' ? elicitation(key, request) : null;
+        return request.mode === 'form' || request.mode === 'url'
+          ? elicitation(key, request, this.deps.strings)
+          : null;
       }
       default:
         return null;

@@ -432,9 +432,9 @@ export function decision(id: string, command: string): PersonRequest {
     detail: { type: 'command', command, cwd: CWD, output: '', truncated: false, exitCode: null },
     questions: [],
     choices: [
-      { id: 'accept', label: 'Accept', role: 'allow' },
-      { id: 'acceptForSession', label: 'Accept for this session', role: 'allowAlways' },
-      { id: 'cancel', label: 'Cancel', role: 'other', dismisses: true },
+      { id: 'accept', label: 'Allow', role: 'allow' },
+      { id: 'acceptForSession', label: 'Allow for this session', role: 'allowAlways' },
+      { id: 'cancel', label: 'Deny and stop', role: 'other', dismisses: true },
     ],
     state: 'pending',
     answeredWith: null,

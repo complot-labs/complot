@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { TurnSummary } from '../../../shared/sessions';
+import { modelLabel } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { CopyButton } from '../../ui/CopyButton';
 import { Icon } from '../../ui/Icon';
@@ -64,7 +65,9 @@ export const TurnFooter = memo(function TurnFooter({
       </span>
     ),
     summary.durationMs >= 1000 && <span key="time">{formatDuration(summary.durationMs)}</span>,
-    summary.model !== null && summary.model !== '' && <span key="model">{summary.model}</span>,
+    summary.model !== null && summary.model !== '' && (
+      <span key="model">{modelLabel(summary.model)}</span>
+    ),
     files !== false &&
       (openChanges !== undefined && turnId !== null ? (
         <Tooltip key="files" label={s.openTurnChanges} side="top">

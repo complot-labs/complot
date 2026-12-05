@@ -14,16 +14,16 @@ export const openCodeStrings = defineStrings({
     signedOut:
       'OpenCode has no model it can use. Run opencode auth login in a terminal, then refresh.',
     probeFailed: (detail: string) => `OpenCode did not answer: ${detail}`,
-    questions: 'OpenCode asks for approvals over its agent protocol, but not open questions.',
-    steer: 'OpenCode takes a new message only between turns over its agent protocol.',
-    limits: 'OpenCode reports no plan usage over its agent protocol.',
+    questions: 'OpenCode asks for approvals over its agent protocol, but not open questions',
+    steer: 'OpenCode takes a new message only between turns over its agent protocol',
+    limits: 'OpenCode reports no plan usage over its agent protocol',
     instructions:
-      'OpenCode takes extra instructions only from its own rule files, not per session over its agent protocol.',
+      'OpenCode takes extra instructions only from its own rule files, not per session over its agent protocol',
     sandbox:
-      'OpenCode has no sandbox on Windows: commands it runs can reach everything your account can.',
+      'OpenCode has no sandbox on Windows: commands it runs can reach everything your account can',
     permissions: 'Permissions',
     askFirst: 'Ask first',
-    askFirstHint: 'edit, bash and external_directory ask before they run',
+    askFirstHint: 'Asks before edits, commands and work outside the project',
     asConfigured: 'As configured',
     asConfiguredHint: "OpenCode's own permission settings, unchanged",
     free: 'Free',
@@ -33,21 +33,21 @@ export const openCodeStrings = defineStrings({
   es: {
     notInstalled: 'OpenCode no está instalado. Instálalo y actualiza.',
     overrideMissing: (path: string) =>
-      `No hay un ejecutable de OpenCode en ${path}. Corrige la ruta en los ajustes y actualiza.`,
+      `No hay un ejecutable de OpenCode en ${path}. Corrige la ruta en la configuración y actualiza.`,
     signedOut:
       'OpenCode no tiene ningún modelo que pueda usar. Ejecuta opencode auth login en una terminal y actualiza.',
     probeFailed: (detail: string) => `OpenCode no respondió: ${detail}`,
     questions:
-      'OpenCode pide aprobaciones por su protocolo de agentes, pero no hace preguntas abiertas.',
-    steer: 'OpenCode acepta un mensaje nuevo solo entre turnos por su protocolo de agentes.',
-    limits: 'OpenCode no informa del uso del plan por su protocolo de agentes.',
+      'OpenCode pide aprobaciones por su protocolo de agentes, pero no hace preguntas abiertas',
+    steer: 'OpenCode acepta un mensaje nuevo solo entre turnos por su protocolo de agentes',
+    limits: 'OpenCode no informa del uso del plan por su protocolo de agentes',
     instructions:
-      'OpenCode toma instrucciones extra solo de sus propios archivos de reglas, no por sesión en su protocolo de agentes.',
+      'OpenCode toma instrucciones extra solo de sus propios archivos de reglas, no por sesión en su protocolo de agentes',
     sandbox:
-      'OpenCode no tiene sandbox en Windows: los comandos que ejecuta llegan a todo lo que llega tu cuenta.',
+      'OpenCode no tiene sandbox en Windows: los comandos que ejecuta llegan a todo lo que llega tu cuenta',
     permissions: 'Permisos',
     askFirst: 'Preguntar antes',
-    askFirstHint: 'edit, bash y external_directory preguntan antes de ejecutarse',
+    askFirstHint: 'Pregunta antes de editar, ejecutar comandos o salir del proyecto',
     asConfigured: 'Según su configuración',
     asConfiguredHint: 'Los permisos de OpenCode, sin cambios',
     free: 'Gratis',

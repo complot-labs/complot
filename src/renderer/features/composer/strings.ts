@@ -5,6 +5,10 @@ import { defineStrings } from '../../../shared/i18n';
  * nouns and values of its controls, its commands, its reasons) is shown as the
  * tool gives it and never appears here.
  */
+
+/** A note stands alone with its capital and follows a noun without it: "Model · from the next turn". */
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+
 export const composerStrings = defineStrings({
   en: {
     placeholder: 'Ask anything',
@@ -30,19 +34,19 @@ export const composerStrings = defineStrings({
     noModels: 'No models match',
     recent: 'Recent',
     tools: 'Tools',
-    nextTurn: 'from the next turn',
-    newSession: 'in a new session',
-    withNote: (noun: string, note: string) => `${noun} · ${note}`,
+    nextTurn: 'From the next turn',
+    newSession: 'In a new session',
+    withNote: (noun: string, note: string) => `${noun} · ${lowerFirst(note)}`,
     valueOf: (noun: string, value: string) => `${noun}: ${value}`,
 
     context: 'Context',
     contextDetail: (used: string, window: string, percent: number) =>
       `Context ${used} of ${window} tokens · ${percent} %`,
 
-    confirmTitle: (noun: string, value: string) => `Set ${noun} to “${value}”?`,
+    confirmTitle: (noun: string, value: string) => `${noun}: use “${value}”?`,
     confirmBody: (tool: string) =>
-      `${tool} will be able to run any command, change or delete any file and use the network without asking you first.`,
-    confirmAction: (value: string) => `Use ${value}`,
+      `${tool} will be able to run any command, change or delete any file and use the network without asking you first`,
+    confirmAction: (value: string) => `Use “${value}”`,
     noApprovals: (tool: string, reason: string) => `${tool} cannot ask before it acts. ${reason}`,
 
     noTool: 'No coding tool is set up',
@@ -102,12 +106,12 @@ export const composerStrings = defineStrings({
     placeholder: 'Pregunta lo que quieras',
     message: 'Mensaje',
 
-    add: 'Añadir',
+    add: 'Agregar',
     attachFiles: 'Adjuntar archivos',
     attachImage: 'Adjuntar imagen',
     mentionFile: 'Mencionar un archivo',
     commands: 'Comandos',
-    moreControls: 'Más ajustes',
+    moreControls: 'Más opciones',
 
     send: 'Enviar',
     stop: 'Detener',
@@ -122,19 +126,19 @@ export const composerStrings = defineStrings({
     noModels: 'Ningún modelo coincide',
     recent: 'Recientes',
     tools: 'Herramientas',
-    nextTurn: 'desde el próximo turno',
-    newSession: 'en una sesión nueva',
-    withNote: (noun: string, note: string) => `${noun} · ${note}`,
+    nextTurn: 'Desde el próximo turno',
+    newSession: 'En una sesión nueva',
+    withNote: (noun: string, note: string) => `${noun} · ${lowerFirst(note)}`,
     valueOf: (noun: string, value: string) => `${noun}: ${value}`,
 
     context: 'Contexto',
     contextDetail: (used: string, window: string, percent: number) =>
       `Contexto ${used} de ${window} tokens · ${percent} %`,
 
-    confirmTitle: (noun: string, value: string) => `¿Cambiar ${noun} a «${value}»?`,
+    confirmTitle: (noun: string, value: string) => `${noun}: ¿usar «${value}»?`,
     confirmBody: (tool: string) =>
-      `${tool} podrá ejecutar cualquier comando, cambiar o borrar cualquier archivo y usar la red sin preguntarte antes.`,
-    confirmAction: (value: string) => `Usar ${value}`,
+      `${tool} podrá ejecutar cualquier comando, cambiar o eliminar cualquier archivo y usar la red sin preguntarte antes`,
+    confirmAction: (value: string) => `Usar «${value}»`,
     noApprovals: (tool: string, reason: string) =>
       `${tool} no puede preguntar antes de actuar. ${reason}`,
 
@@ -145,7 +149,7 @@ export const composerStrings = defineStrings({
     toolError: (tool: string) => `${tool} no pudo iniciarse`,
     signIn: 'Iniciar sesión',
     setUp: 'Configurar',
-    openSettings: 'Abrir ajustes',
+    openSettings: 'Abrir configuración',
 
     files: 'Archivos y carpetas',
     searching: 'Buscando',
@@ -174,7 +178,7 @@ export const composerStrings = defineStrings({
 
     project: 'Proyecto',
     chooseProject: 'Elige un proyecto',
-    addFolder: 'Añadir una carpeta',
+    addFolder: 'Agregar una carpeta',
     filterProjects: 'Filtrar proyectos',
     workspace: 'Espacio de trabajo',
     workspaceRoot: 'Carpeta del proyecto',

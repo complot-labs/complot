@@ -145,11 +145,13 @@ test('the thread follows a streaming answer, yields to the person, and keeps its
     await page.waitForTimeout(500);
     const card = page.locator('.th-request');
     await expect(card).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
     await page.locator('.th-scroll').focus();
-    // The demo tool offers no "deny": Esc takes "Cancel", the choice it marked as the way out.
+    // The demo tool offers no "deny": Esc takes "Deny and stop", the choice it marked as the way out.
     await page.keyboard.press('Escape');
-    await expect(page.locator('.th-row', { hasText: 'Run npm run dev?' })).toContainText('Cancel');
+    await expect(page.locator('.th-row', { hasText: 'Run npm run dev?' })).toContainText(
+      'Deny and stop',
+    );
     await expect(card).toHaveCount(0);
     await page.getByRole('radio', { name: 'Done' }).click();
     await page.getByRole('radio', { name: 'Waiting' }).click();

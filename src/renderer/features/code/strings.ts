@@ -14,7 +14,7 @@ export const codeStrings = defineStrings({
     newScratch: 'New thread without a project',
     search: 'Search',
     searchPlaceholder: 'Search threads and projects',
-    noResults: 'Nothing matches.',
+    noResults: 'Nothing matches',
     needsYou: 'Needs you',
     working: 'Working',
     projects: 'Projects',
@@ -23,7 +23,7 @@ export const codeStrings = defineStrings({
     filter: 'Filter',
     showArchived: 'Show archived',
     archived: 'Archived',
-    emptyProjects: 'Add a project folder to work on its code.',
+    emptyProjects: 'Add a project folder to work on its code',
     noThreadsHere: 'No threads yet',
     more: 'More',
     rename: 'Rename',
@@ -67,7 +67,7 @@ export const codeStrings = defineStrings({
       return `${what}${trees} ${threads === 1 && worktrees === 0 ? 'is' : 'are'} deleted${lost}. This cannot be undone.`;
     },
     removeProjectTitle: (name: string) => `Remove the project “${name}”?`,
-    removeProjectKeeps: 'The folder and its files stay where they are.',
+    removeProjectKeeps: 'The folder and its files stay where they are',
     removeProjectLost: (threads: number, worktrees: number, files: number) => {
       const count = threads === 1 ? 'Its thread is' : `Its ${threads} threads are`;
       const trees =
@@ -86,16 +86,15 @@ export const codeStrings = defineStrings({
     },
     remove: 'Remove',
 
-    notAFolder: 'That is not a folder.',
-    projectExists: 'That folder is already a project.',
+    notAFolder: 'That is not a folder',
+    projectExists: 'That folder is already a project',
     noTool: 'No coding tool is ready. Connect one in Settings.',
-    waitForWorkspace: 'The worktree is still being created.',
-    chooseWorkspaceFirst: 'Choose where this thread runs first.',
-    fileNotFound: (path: string) => `${path} was not found.`,
+    waitForWorkspace: 'The worktree is still being created',
+    chooseWorkspaceFirst: 'Choose where this thread runs first',
+    fileNotFound: (path: string) => `${path} was not found`,
     commandCopied: 'Command copied. Run it in a terminal.',
-    filesPutBack: (count: number) =>
-      count === 1 ? '1 file put back.' : `${count} files put back.`,
-    stopBeforeUndo: 'Stop the turn before undoing its changes.',
+    filesPutBack: (count: number) => (count === 1 ? '1 file put back' : `${count} files put back`),
+    stopBeforeUndo: 'Stop the turn before undoing its changes',
     couldNot: (reason: string) => `That did not work: ${reason}`,
 
     creatingWorktree: 'Creating worktree…',
@@ -105,12 +104,12 @@ export const codeStrings = defineStrings({
     stop: 'Stop',
     tryAgain: 'Try again',
     startInFolder: 'Start in the project folder',
-    prepInterrupted: 'The app closed while the worktree was being created.',
-    prepCancelled: 'The worktree was not created.',
-    prepFolderMissing: 'The worktree of this thread was removed.',
-    prepBaseMissing: 'The base branch was not found.',
-    prepBusy: 'The repository was busy with another action.',
-    prepNoRemote: 'The repository has no remote to fetch from.',
+    prepInterrupted: 'The app closed while the worktree was being created',
+    prepCancelled: 'The worktree was not created',
+    prepFolderMissing: 'The worktree of this thread was removed',
+    prepBaseMissing: 'The base branch was not found',
+    prepBusy: 'The repository was busy with another action',
+    prepNoRemote: 'The repository has no remote to fetch from',
     prepFailed: (reason: string) => `The worktree could not be created: ${reason}`,
 
     continueBranch: (branch: string) => `Continue ${branch}`,
@@ -125,13 +124,13 @@ export const codeStrings = defineStrings({
     archiveThread: 'Archive this thread',
 
     turnChanges: 'Changes in this turn',
-    noTurnChanges: 'This turn changed no files.',
+    noTurnChanges: 'This turn changed no files',
     undoChanges: 'Undo changes',
     undoTurnTitle: 'Undo the file changes of this turn?',
     undoTurnBody: (count: number) =>
       count === 1
-        ? '1 file goes back to how it was before the turn.'
-        : `${count} files go back to how they were before the turn.`,
+        ? '1 file goes back to how it was before the turn'
+        : `${count} files go back to how they were before the turn`,
     restoreFilesTitle: 'Put the files back too?',
     restoreFilesBody: (count: number) =>
       count === 1
@@ -160,7 +159,7 @@ export const codeStrings = defineStrings({
     newScratch: 'Nuevo hilo sin proyecto',
     search: 'Buscar',
     searchPlaceholder: 'Buscar hilos y proyectos',
-    noResults: 'Nada coincide.',
+    noResults: 'Nada coincide',
     needsYou: 'Te necesita',
     working: 'Trabajando',
     projects: 'Proyectos',
@@ -169,7 +168,7 @@ export const codeStrings = defineStrings({
     filter: 'Filtrar',
     showArchived: 'Mostrar archivados',
     archived: 'Archivado',
-    emptyProjects: 'Agrega la carpeta de un proyecto para trabajar en su código.',
+    emptyProjects: 'Agrega la carpeta de un proyecto para trabajar en su código',
     noThreadsHere: 'Todavía no hay hilos',
     more: 'Más',
     rename: 'Renombrar',
@@ -209,7 +208,7 @@ export const codeStrings = defineStrings({
       return `${what}${trees} se ${threads === 1 && worktrees === 0 ? 'elimina' : 'eliminan'}${lost}. No se puede deshacer.`;
     },
     removeProjectTitle: (name: string) => `¿Quitar el proyecto “${name}”?`,
-    removeProjectKeeps: 'La carpeta y sus archivos se quedan donde están.',
+    removeProjectKeeps: 'La carpeta y sus archivos se quedan donde están',
     removeProjectLost: (threads: number, worktrees: number, files: number) => {
       const count = threads === 1 ? 'Su hilo se elimina' : `Sus ${threads} hilos se eliminan`;
       const trees =
@@ -228,16 +227,16 @@ export const codeStrings = defineStrings({
     },
     remove: 'Quitar',
 
-    notAFolder: 'Eso no es una carpeta.',
-    projectExists: 'Esa carpeta ya es un proyecto.',
-    noTool: 'Ninguna herramienta de código está lista. Conecta una en Ajustes.',
-    waitForWorkspace: 'El worktree todavía se está creando.',
-    chooseWorkspaceFirst: 'Primero elige dónde se ejecuta este hilo.',
-    fileNotFound: (path: string) => `No se encontró ${path}.`,
+    notAFolder: 'Eso no es una carpeta',
+    projectExists: 'Esa carpeta ya es un proyecto',
+    noTool: 'Ninguna herramienta de código está lista. Conecta una en Configuración.',
+    waitForWorkspace: 'El worktree todavía se está creando',
+    chooseWorkspaceFirst: 'Primero elige dónde se ejecuta este hilo',
+    fileNotFound: (path: string) => `No se encontró ${path}`,
     commandCopied: 'Comando copiado. Ejecútalo en una terminal.',
     filesPutBack: (count: number) =>
-      count === 1 ? '1 archivo restaurado.' : `${count} archivos restaurados.`,
-    stopBeforeUndo: 'Detén el turno antes de deshacer sus cambios.',
+      count === 1 ? '1 archivo restaurado' : `${count} archivos restaurados`,
+    stopBeforeUndo: 'Detén el turno antes de deshacer sus cambios',
     couldNot: (reason: string) => `No funcionó: ${reason}`,
 
     creatingWorktree: 'Creando worktree…',
@@ -247,33 +246,33 @@ export const codeStrings = defineStrings({
     stop: 'Detener',
     tryAgain: 'Reintentar',
     startInFolder: 'Empezar en la carpeta del proyecto',
-    prepInterrupted: 'La app se cerró mientras se creaba el worktree.',
-    prepCancelled: 'El worktree no se creó.',
-    prepFolderMissing: 'El worktree de este hilo se eliminó.',
-    prepBaseMissing: 'No se encontró la rama base.',
-    prepBusy: 'El repositorio estaba ocupado con otra acción.',
-    prepNoRemote: 'El repositorio no tiene un remoto del que traer cambios.',
+    prepInterrupted: 'La app se cerró mientras se creaba el worktree',
+    prepCancelled: 'El worktree no se creó',
+    prepFolderMissing: 'El worktree de este hilo se eliminó',
+    prepBaseMissing: 'No se encontró la rama base',
+    prepBusy: 'El repositorio estaba ocupado con otra acción',
+    prepNoRemote: 'El repositorio no tiene un remoto del que traer cambios',
     prepFailed: (reason: string) => `No se pudo crear el worktree: ${reason}`,
 
     continueBranch: (branch: string) => `Continuar ${branch}`,
     reviewChanges: (project: string) => `Revisar los cambios en ${project}`,
-    fixChecks: (number: number) => `Arreglar las comprobaciones fallidas de #${number}`,
+    fixChecks: (number: number) => `Arreglar las verificaciones fallidas de #${number}`,
     reviewPrompt:
       'Revisa los cambios sin confirmar de este proyecto. Di qué hacen y señala lo que parezca incorrecto.',
     checksPrompt: (number: number) =>
-      `Las comprobaciones del pull request #${number} están fallando. Averigua por qué y arréglalas.`,
+      `Las verificaciones del pull request #${number} están fallando. Averigua por qué y arréglalas.`,
 
     forkThread: 'Bifurcar este hilo',
     archiveThread: 'Archivar este hilo',
 
     turnChanges: 'Cambios de este turno',
-    noTurnChanges: 'Este turno no cambió archivos.',
+    noTurnChanges: 'Este turno no cambió archivos',
     undoChanges: 'Deshacer cambios',
     undoTurnTitle: '¿Deshacer los cambios de archivos de este turno?',
     undoTurnBody: (count: number) =>
       count === 1
-        ? '1 archivo vuelve a como estaba antes del turno.'
-        : `${count} archivos vuelven a como estaban antes del turno.`,
+        ? '1 archivo vuelve a como estaba antes del turno'
+        : `${count} archivos vuelven a como estaban antes del turno`,
     restoreFilesTitle: '¿Restaurar también los archivos?',
     restoreFilesBody: (count: number) =>
       count === 1

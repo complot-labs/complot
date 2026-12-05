@@ -404,7 +404,7 @@ test('over fixtures: every state of an account, a project behind the scope switc
   await open('models');
   await expect(body).toContainText('New Claude Code threads start with');
   await expect(body).toContainText(
-    'bypassPermissions: chosen per thread, never kept as a default.',
+    'Bypass permissions: chosen per thread, never kept as a default',
   );
 
   // Code: the project's own settings, behind the scope switch of the title line.

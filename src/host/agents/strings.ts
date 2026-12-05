@@ -10,7 +10,7 @@ export const agentStrings = defineStrings({
     questionAnswered: (text: string, answer: string) => `${text} — you answered: ${answer}`,
     questionDismissed: (text: string) => `Not answered: ${text}`,
     answerLabel: 'Answer',
-    noReply: (name: string, minutes: number) => `${name} did not reply within ${minutes} min.`,
+    noReply: (name: string, minutes: number) => `${name} did not reply within ${minutes} min`,
     routinePaused: (name: string) =>
       `The routine “${name}” failed three times in a row and is paused. Resume it when it is fixed.`,
     routineStarted: (name: string) => `Routine: ${name}`,
@@ -23,7 +23,7 @@ export const agentStrings = defineStrings({
     allow: 'Allow',
     deny: 'Deny',
     notifyTitle: (name: string) => name,
-    paused: (name: string) => `${name} is paused.`,
+    paused: (name: string) => `${name} is paused`,
   },
   es: {
     remembered: (text: string) => `Recordado: ${text}`,
@@ -33,7 +33,7 @@ export const agentStrings = defineStrings({
     questionAnswered: (text: string, answer: string) => `${text} — respondiste: ${answer}`,
     questionDismissed: (text: string) => `Sin respuesta: ${text}`,
     answerLabel: 'Responder',
-    noReply: (name: string, minutes: number) => `${name} no respondió en ${minutes} min.`,
+    noReply: (name: string, minutes: number) => `${name} no respondió en ${minutes} min`,
     routinePaused: (name: string) =>
       `La rutina «${name}» falló tres veces seguidas y está en pausa. Reanúdala cuando esté arreglada.`,
     routineStarted: (name: string) => `Rutina: ${name}`,
@@ -44,6 +44,6 @@ export const agentStrings = defineStrings({
     allow: 'Permitir',
     deny: 'Denegar',
     notifyTitle: (name: string) => name,
-    paused: (name: string) => `${name} está en pausa.`,
+    paused: (name: string) => `${name} está en pausa`,
   },
 });
