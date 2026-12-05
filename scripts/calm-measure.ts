@@ -63,6 +63,8 @@ interface Row extends CpuRow {
   pictures?: number;
   /** Animations and transitions running on the page at the end, by the class of their element. */
   animations?: readonly string[];
+  /** Timer, interval and animation-frame callbacks the page ran during the reading. */
+  timers?: readonly string[];
 }
 const rows: Row[] = [];
 /** The processor time a reading took in all, in seconds: comparable when a run took longer under load. */
@@ -163,6 +165,62 @@ async function setShown(app: ElectronApplication, page: Page, shown: boolean): P
   }, shown);
   await page.waitForTimeout(2000);
 }
+
+/**
+ * Counts, from now on, every timer, interval and animation-frame callback the
+ * page runs (by delay), so a reading can say what the window still did while
+ * it was hidden. The wrappers keep the browser's own ids, so clearing works.
+ */
+async function countTimers(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    type Counts = { fired: Record<string, number> };
+    const state = window as unknown as { calmTimers?: Counts };
+    if (state.calmTimers !== undefined) {
+      state.calmTimers.fired = {};
+      return;
+    }
+    const counts: Counts = { fired: {} };
+    state.calmTimers = counts;
+    const note = (kind: string): void => {
+      counts.fired[kind] = (counts.fired[kind] ?? 0) + 1;
+    };
+    const timeout = window.setTimeout.bind(window);
+    const interval = window.setInterval.bind(window);
+    const frame = window.requestAnimationFrame.bind(window);
+    window.setTimeout = ((handler: TimerHandler, ms?: number, ...rest: unknown[]) =>
+      timeout(
+        (...args: unknown[]) => {
+          note(`timeout ${Math.round(ms ?? 0)} ms`);
+          if (typeof handler === 'function') handler(...args);
+        },
+        ms,
+        ...rest,
+      )) as typeof window.setTimeout;
+    window.setInterval = ((handler: TimerHandler, ms?: number, ...rest: unknown[]) =>
+      interval(
+        (...args: unknown[]) => {
+          note(`interval ${Math.round(ms ?? 0)} ms`);
+          if (typeof handler === 'function') handler(...args);
+        },
+        ms,
+        ...rest,
+      )) as typeof window.setInterval;
+    window.requestAnimationFrame = (callback: FrameRequestCallback) =>
+      frame((time) => {
+        note('animation frame');
+        callback(time);
+      });
+  });
+}
+
+/** What the page's timers did since `countTimers`, as "kind × count". */
+const firedTimers = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    Object.entries(
+      (window as unknown as { calmTimers?: { fired: Record<string, number> } }).calmTimers?.fired ??
+        {},
+    ).map(([kind, count]) => `${kind} × ${count}`),
+  );
 
 /** Takes the caret out of the composer: a blinking caret is a picture twice a second. */
 const blur = (page: Page): Promise<void> =>
@@ -294,15 +352,27 @@ async function codeSection(): Promise<void> {
     await measure(app, page, 'code: three threads working, caret in the composer');
 
     if (PARTS.has('hidden')) {
+      await countTimers(page);
       await setShown(app, page, false);
-      await measure(
+      const busyBefore = await page.locator('.code-side .motif-ind').count();
+      await countTimers(page);
+      const row = await measure(
         app,
         page,
         `hidden: three threads working, window hidden ${HIDDEN_SECONDS} s`,
         HIDDEN_SECONDS,
         true,
       );
+      // While still hidden: what the page ran, and how many pictures it presented.
+      const fired = await firedTimers(page);
+      row.timers = fired;
+      say(`    the page's timers while hidden: ${fired.join(', ') || 'none fired'}`);
+      row.pictures = await pictures(app, 5000);
+      say(`    ${row.pictures} pictures a second while hidden`);
       await setShown(app, page, true);
+      // The sessions went on: the same threads still work once the window is back.
+      const busyAfter = await page.locator('.code-side .motif-ind').count();
+      say(`    threads working before hiding ${busyBefore}, after showing again ${busyAfter}`);
       await page.waitForTimeout(1500);
       await blur(page);
       await measure(app, page, 'code: three working, shown again, caret out');
