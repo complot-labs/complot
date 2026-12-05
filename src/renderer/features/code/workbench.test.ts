@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   activeThread,
+  getPanelHost,
   listHeaderItems,
   listPanelTabs,
   type MessageTarget,
@@ -8,6 +9,7 @@ import {
   panel,
   registerHeaderItem,
   registerMessageTarget,
+  registerPanelHost,
   registerPanelTab,
   registerTurnSnapshots,
   type ThreadContext,
@@ -28,6 +30,10 @@ const target = (): MessageTarget => ({
 });
 
 function Component(): null {
+  return null;
+}
+
+function OtherComponent(): null {
   return null;
 }
 
@@ -92,5 +98,16 @@ describe('workbench seam', () => {
     ]);
     off();
     expect(turnSnapshots()).toBeNull();
+  });
+
+  it('holds one panel body, and a stale undo leaves the newer one in place', () => {
+    expect(getPanelHost()).toBeNull();
+    const offFirst = registerPanelHost(Component);
+    expect(getPanelHost()).toBe(Component);
+    const offSecond = registerPanelHost(OtherComponent);
+    offFirst();
+    expect(getPanelHost()).toBe(OtherComponent);
+    offSecond();
+    expect(getPanelHost()).toBeNull();
   });
 });

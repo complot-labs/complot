@@ -194,3 +194,29 @@ export function registerTurnSnapshots(source: TurnSnapshotsSource): () => void {
 export function turnSnapshots(): TurnSnapshotsSource | null {
   return snapshotsSource;
 }
+
+// ------------------------------------------------- the side panel's body
+
+/**
+ * The body of the side panel: the tab system that shows the registered kinds
+ * and answers `panel.open`. The thread screen mounts it inside the shell's
+ * side-panel frame and builds no tab strip of its own. With none registered
+ * the panel and its toggle do not exist.
+ */
+export type PanelHost = ComponentType<{ context: ThreadContext }>;
+
+const panelHost = createStore<PanelHost | null>(null);
+
+export function registerPanelHost(host: PanelHost): () => void {
+  // Wrapped: a store would call a bare function as an updater.
+  panelHost.set(() => host);
+  return () => panelHost.set((current: PanelHost | null) => (current === host ? null : current));
+}
+
+export function usePanelHost(): PanelHost | null {
+  return useStore(panelHost);
+}
+
+export function getPanelHost(): PanelHost | null {
+  return panelHost.get();
+}
