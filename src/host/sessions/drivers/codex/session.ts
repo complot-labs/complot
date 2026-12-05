@@ -235,6 +235,7 @@ export class CodexSession implements DriverSession {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pending = new Map<string, PendingRequest>();
   private readonly warned = new Set<string>();
+  private readingLimits = false;
   private closing: Promise<void> | null = null;
   private closedEmitted = false;
 
@@ -613,7 +614,7 @@ export class CodexSession implements DriverSession {
         if (!snapshot) return;
         this.deps.limits.applyUpdate(snapshot);
         this.emit({ type: 'limits', limits: this.deps.limits.toLimits(this.deps.account()) });
-        if (!this.deps.limits.hasFullRead) void this.readLimits();
+        if (!this.deps.limits.hasFullRead && !this.readingLimits) void this.readLimits();
         return;
       }
       case 'model/rerouted': {
@@ -711,6 +712,8 @@ export class CodexSession implements DriverSession {
   private async readLimits(): Promise<void> {
     const connection = this.connection;
     if (!connection || this.deps.missing.has('account/rateLimits/read')) return;
+    // Several sparse updates can arrive in one chunk before the read answers.
+    this.readingLimits = true;
     try {
       const read: RateLimitsRead = await connection.rpc.request('account/rateLimits/read', null);
       if (read?.rateLimits) {
@@ -719,6 +722,8 @@ export class CodexSession implements DriverSession {
       }
     } catch {
       // The sparse update already went out; a later read will complete it.
+    } finally {
+      this.readingLimits = false;
     }
   }
 

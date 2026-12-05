@@ -234,6 +234,11 @@ export function lineSplitter(
         dropping = 0;
         continue;
       }
+      if (buffer.length + piece.length > maxLine) {
+        onOversized(buffer.length + piece.length);
+        buffer = '';
+        continue;
+      }
       const line = buffer + piece;
       buffer = '';
       onLine(line.endsWith('\r') ? line.slice(0, -1) : line);
