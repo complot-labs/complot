@@ -12,6 +12,7 @@ import {
   GalleryFloating,
   GalleryIcons,
   GalleryLists,
+  GalleryMaterial,
   GalleryShell,
   GalleryTokens,
   GalleryType,
@@ -57,4 +58,5 @@ export const devPages = {
   settings: { title: 'Settings', Component: SettingsDev },
   services: { title: 'App services', Component: ServicesPage },
   'code/panel': { title: 'Code · Stand-in side panel', Component: PanelHostDev },
+  'gallery/material': { title: 'Gallery · Material', Component: GalleryMaterial },
 } satisfies Record<string, DevPage>;

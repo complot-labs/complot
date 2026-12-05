@@ -311,7 +311,7 @@
   /* Glass: how much of the raised color is in the body, and the light on its rim. */
   --glass-tint: 58%;
   --glass-tint-thick: 78%;
-  --glass-tint-bar: 72%;
+  --glass-tint-bar: 64%;
   --glass-lip: rgb(255 255 255 / 0.17);
   --glass-ring: rgb(255 255 255 / 0.065);
   --glass-heel: rgb(0 0 0 / 0.22);
@@ -351,7 +351,7 @@
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.14);
   --glass-tint: 62%;
   --glass-tint-thick: 82%;
-  --glass-tint-bar: 74%;
+  --glass-tint-bar: 68%;
   --glass-lip: rgb(255 255 255 / 0.95);
   --glass-ring: rgb(255 255 255 / 0.55);
   --glass-heel: rgb(0 0 0 / 0.03);
@@ -421,6 +421,7 @@
   --shadow-pop: 0 0 0 var(--hair) var(--line), var(--drop-pop);
   --shadow-dialog: 0 0 0 var(--hair) var(--line), var(--drop-dialog);
   --shadow-composer: var(--drop-pill);
+  --drop-none: 0 0 transparent;
 
   /*
    * Glass (docs/design.md §2.6): the material of everything that floats. These are

@@ -1790,11 +1790,25 @@
     max-width: 100%;
     border-radius: var(--r-xl);
   }
+  /* A plain line of words gets the chip's own room; a piece with rows of its own lays itself out. */
+  .th-furn {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--h-control-sm);
+    padding-inline: var(--space-12);
+    &:has(> :is(.th-status, [data-chip="own"])) {
+      padding-inline: 0;
+    }
+    & > p {
+      margin: 0;
+    }
+  }
   .th-furn:empty {
     display: none;
   }
   /* A piece that holds a list takes the row. */
-  .th-furn:has(.th-queue, [data-wide]) {
+  .th-furn:has(.th-queue, [data-chip-wide]) {
     flex-basis: 100%;
   }
   .th-tasks {

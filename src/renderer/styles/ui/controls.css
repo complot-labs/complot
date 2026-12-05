@@ -60,6 +60,17 @@
       width: 100%;
     }
 
+    /*
+     * A button that floats by itself (the title bar's tools): a circle of the material. The
+     * hover fill goes over the glass, never in its place.
+     */
+    &.ui-glass {
+      --glass-drop: var(--drop-none);
+      &:is(:hover, [data-popup-open], [aria-pressed="true"]) {
+        background:
+          linear-gradient(var(--fill-1), var(--fill-1)), var(--glass-sheen), var(--glass-body);
+      }
+    }
     /* Press: buttons scale; rows and menu items never do. */
     &:active {
       scale: calc(1 - 0.03 * var(--move));
@@ -409,8 +420,7 @@
 
     /* Floating (the section switch): the material draws its edge. */
     &.ui-glass {
-      --glass-drop: 0 0 #0000;
-      box-shadow: var(--glass-rim);
+      --glass-drop: var(--drop-none);
     }
     &[data-block] {
       display: grid;

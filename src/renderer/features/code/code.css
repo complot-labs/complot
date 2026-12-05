@@ -353,7 +353,10 @@
     gap: var(--space-4);
     padding: var(--space-4);
   }
-  /* The setup output open: the chip takes the dock's row. */
+  /* In the dock these lay themselves out, and the setup output open takes the dock's row. */
+  .th-furn:has(> :is(.code-prep-box, .code-prep, .code-extras)) {
+    padding-inline: 0;
+  }
   .th-furn:has(.code-prep-output) {
     flex-basis: 100%;
   }

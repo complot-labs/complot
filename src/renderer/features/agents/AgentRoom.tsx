@@ -214,7 +214,7 @@ function RoomHeader({
   };
 
   return (
-    <header ref={head} className="ag-head">
+    <header ref={head} className="ag-head ui-glass" data-weight="bar">
       <AgentFace agent={agent} status={status} size={24} />
       <div className="ag-head-who">
         <span className="ag-head-name">{agent.name}</span>
@@ -636,7 +636,7 @@ function AgentConversationView({
         }
         composer={
           agent.paused ? (
-            <div className="ag-paused" role="status">
+            <div className="ag-paused ui-glass" role="status">
               <span>{s.pausedLine(agent.name)}</span>
               <Button
                 size={28}

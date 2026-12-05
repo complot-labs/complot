@@ -15,13 +15,24 @@
  * fill only under the pointer.
  */
 
+/*
+ * A surface's two knobs. They are its own: nothing inside it inherits them, and a surface that
+ * sets neither gets the regular body and the shadow of a menu, whatever order the sheets load in.
+ */
+@property --glass-paint {
+  syntax: "*";
+  inherits: false;
+}
+@property --glass-drop {
+  syntax: "*";
+  inherits: false;
+}
+
 @layer components {
   .ui-glass {
-    --glass-paint: var(--glass-body);
-    --glass-drop: var(--drop-pop);
-    background: var(--glass-sheen), var(--glass-paint);
+    background: var(--glass-sheen), var(--glass-paint, var(--glass-body));
     backdrop-filter: var(--glass-filter);
-    box-shadow: var(--glass-rim), var(--glass-drop);
+    box-shadow: var(--glass-rim), var(--glass-drop, var(--drop-pop));
   }
   .ui-glass[data-weight="thick"] {
     --glass-paint: var(--glass-body-thick);

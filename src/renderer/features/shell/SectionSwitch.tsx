@@ -13,6 +13,7 @@ export function SectionSwitch() {
     <Segmented
       semantics="tabs"
       shape="pill"
+      className="ui-glass"
       label={s.sections}
       value={active}
       onValueChange={showSection}

@@ -187,6 +187,22 @@ async function run(theme: string, glass: boolean): Promise<boolean> {
           path: join(OUT, `${route.trim().replaceAll('/', '_')}-${suffix}.png`),
         });
         log(`shot ${route}-${suffix}`);
+        // A gallery page is taller than the window: its end too, with the backdrops scrolled.
+        const scrolled = await page.evaluate(() => {
+          const view = document.querySelector('[data-gallery-scroll]');
+          if (view === null || view.scrollHeight <= view.clientHeight + 40) return false;
+          view.scrollTop = view.scrollHeight;
+          for (const inner of document.querySelectorAll('[data-material-scroll]')) {
+            inner.scrollTop = 150;
+          }
+          return true;
+        });
+        if (scrolled) {
+          await page.waitForTimeout(400);
+          await page.screenshot({
+            path: join(OUT, `${route.trim().replaceAll('/', '_')}-end-${suffix}.png`),
+          });
+        }
       }
       return clean;
     }
@@ -270,8 +286,41 @@ async function run(theme: string, glass: boolean): Promise<boolean> {
     await page.getByRole('dialog').waitFor({ timeout: 10_000 });
     await page.getByRole('dialog').getByText('Appearance', { exact: true }).first().click();
     await page.waitForTimeout(400);
+    await page
+      .getByRole('dialog')
+      .getByText('Glass', { exact: true })
+      .evaluate((element) => element.scrollIntoView({ block: 'center' }));
     await shot('14-appearance');
     await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+
+    // The other section: an agent's conversation, the same pill without the foot.
+    await page.getByRole('tab', { name: 'Agents', exact: true }).click();
+    await page.waitForSelector('.ag-starts[data-ready]', { timeout: 30_000 });
+    await page.locator('.ag-start').first().click();
+    await page.waitForSelector('[data-form="create-agent"]');
+    await page.locator('[data-action="create"]').click();
+    await page.waitForSelector('.ag-room');
+    await page.waitForSelector('.ag-room[data-busy]', { timeout: 15_000 }).catch(() => undefined);
+    await page.waitForSelector('.ag-room[data-busy]', { state: 'detached', timeout: 90_000 });
+    const say = async (text: string): Promise<void> => {
+      await page.locator('.ag-room .composer-editor').click();
+      await page.keyboard.insertText(text);
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.ag-room[data-busy]', { timeout: 15_000 });
+    };
+    await say('Write a short answer');
+    await page.waitForSelector('.ag-room[data-busy]', { state: 'detached', timeout: 90_000 });
+    await say('Now follow the plan');
+    await page.getByText('Line 6 of a long answer').waitFor({ timeout: 30_000 });
+    await page.mouse.move(700, 300);
+    await shot('15-agents-running');
+    await page.waitForSelector('.ag-room[data-busy]', { state: 'detached', timeout: 90_000 });
+    await page.locator('.ag-room .th-scroll').evaluate((view) => {
+      view.scrollTop = Math.max(0, view.scrollHeight - view.clientHeight - 220);
+    });
+    await shot('16-agents-scrolled-under');
+    await crop('17-pill-rim-agents', page.locator('.ag-room .composer-card'));
   } catch (error) {
     clean = false;
     log(`FAILED: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);

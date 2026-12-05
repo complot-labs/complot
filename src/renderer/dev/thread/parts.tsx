@@ -134,7 +134,7 @@ export function MockComposer({
     onSend(value);
   };
   return (
-    <div className="flex items-end gap-4 smooth-2xl bg-inset p-6 hairline" data-composer="">
+    <div className="flex items-end gap-4 rounded-3xl ui-glass p-6" data-composer="">
       <Textarea
         className="min-w-0 flex-1 bg-transparent shadow-none"
         value={text}
