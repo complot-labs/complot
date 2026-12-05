@@ -129,7 +129,7 @@
     transition: background-color var(--dur-2) var(--ease-out);
   }
   @media (hover: hover) and (pointer: fine) {
-    .ship-chip:hover {
+    .ship-chip:not([data-static]):hover {
       background: var(--fill-1);
       transition-duration: var(--dur-0);
     }
@@ -1243,6 +1243,17 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
+  }
+  .ship-standin {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+    & > [role="tablist"] {
+      flex: none;
+      padding: var(--space-8);
+    }
   }
   .ship-dev-panel {
     display: flex;

@@ -20,7 +20,7 @@ import {
   Tooltip,
   toast,
 } from '../../ui';
-import { messageTarget, panel, type ThreadContext } from '../code/workbench';
+import { messageTarget, panel, type ThreadContext, usePanelHost } from '../code/workbench';
 import { openSettings } from '../settings/dialog-store';
 import { Archive } from './Archive';
 import { CommitDialog } from './CommitDialog';
@@ -93,7 +93,7 @@ function Finished({ threadId }: { readonly threadId: string }) {
           className="ship-quiet"
           data-tone="ok"
           data-ship="quiet"
-          onClick={() => panel.open({ kind: 'pull-request' })}
+          onClick={() => showPullRequest(pr.summary?.url)}
         >
           <Icon name="git-merge" size={14} />
           {s.merged}
@@ -102,6 +102,12 @@ function Finished({ threadId }: { readonly threadId: string }) {
       <Archive threadId={threadId} />
     </div>
   );
+}
+
+/** Shows the thread's pull request: in the side panel, or on its own page when no panel answers. */
+function showPullRequest(url: string | null | undefined): void {
+  if (panel.open({ kind: 'pull-request' })) return;
+  if (url != null) window.open(url, '_blank', 'noopener');
 }
 
 interface ActionProps {
@@ -115,6 +121,8 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const state = useFolder(folder);
   const choices = useSetting('ship.defaultBranch');
   const pr = useThreadPullRequest(threadId);
+  // Without a side panel the counts are only counts: there is nowhere to open them.
+  const hasPanel = usePanelHost() !== null;
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [failOpen, setFailOpen] = useState(false);
   const [showOutput, setShowOutput] = useState(false);
@@ -192,7 +200,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     if (plan === null || view === null || view.action === null || run !== null) return;
     const action = view.action;
     if (action === 'view') {
-      panel.open({ kind: 'pull-request' });
+      showPullRequest(pr.summary?.url);
       return;
     }
     if (needsHosting(action) && plan.needsConnection) {
@@ -314,7 +322,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
         </MenuItem>
       )}
       {menu.view && (
-        <MenuItem icon="git-pull-request" onSelect={() => panel.open({ kind: 'pull-request' })}>
+        <MenuItem icon="git-pull-request" onSelect={() => showPullRequest(pr.summary?.url)}>
           {s.view}
         </MenuItem>
       )}
@@ -350,9 +358,16 @@ function Action({ threadId, folder, projectId }: ActionProps) {
 
   const fix = failure?.fix ?? null;
 
+  const chipText =
+    totals.added + totals.removed === 0 ? (
+      <span>{s.filesChip(totals.files)}</span>
+    ) : (
+      <Counts added={totals.added} removed={totals.removed} bare />
+    );
+
   return (
     <div className="ship-head" data-ship="head">
-      {totals.files > 0 && (
+      {totals.files > 0 && hasPanel && (
         <Tooltip label={s.viewChanges}>
           <button
             type="button"
@@ -360,13 +375,14 @@ function Action({ threadId, folder, projectId }: ActionProps) {
             data-ship="chip"
             onClick={() => panel.open({ kind: 'changes', scope: 'uncommitted' })}
           >
-            {totals.added + totals.removed === 0 ? (
-              <span>{s.filesChip(totals.files)}</span>
-            ) : (
-              <Counts added={totals.added} removed={totals.removed} bare />
-            )}
+            {chipText}
           </button>
         </Tooltip>
+      )}
+      {totals.files > 0 && !hasPanel && (
+        <span className="ship-chip" data-static="" data-ship="chip">
+          {chipText}
+        </span>
       )}
 
       {said !== null && run === null && (
@@ -474,7 +490,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
                   size={28}
                   onClick={() => {
                     setFailOpen(false);
-                    panel.open({ kind: 'pull-request' });
+                    showPullRequest(pr.summary?.url);
                   }}
                 >
                   {s.view}

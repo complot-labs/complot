@@ -503,6 +503,16 @@ export function ensureSummary(threadId: string): void {
     .catch(() => undefined);
 }
 
+/**
+ * A pull request was just read in full (its tab came to the front, or was refreshed):
+ * the next step in the header is read again, so both say the same thing.
+ */
+export function pullRequestRead(pullRequest: PullRequestSummary): void {
+  for (const state of states.values()) {
+    if (sameRepo(state.plan, pullRequest) && state.run === null) refreshSoon(state.folder, 0);
+  }
+}
+
 /** What a call that changed the thread's pull request answered (merged, closed, marked ready). */
 export function setThreadSummary(threadId: string, summary: PullRequestSummary): void {
   const previous = threads.get(threadId) ?? UNKNOWN;

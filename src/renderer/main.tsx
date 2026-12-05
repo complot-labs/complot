@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { registerShip } from './features/ship';
 import { installErrorReporting } from './lib/errors';
 import { connectHost } from './lib/host';
 import { initSettings } from './lib/settings';
@@ -17,6 +18,9 @@ connectHost();
 await settingsLoaded;
 // The first frame the window shows is already in the stored theme and face.
 await prepareAppearance();
+
+// The git action of a thread, its Changes and Pull request tabs, and the palette command.
+registerShip();
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('#root is missing');

@@ -36,7 +36,7 @@ import { Prose, ThreadScope } from '../../thread';
 import { Archive } from '../Archive';
 import { ConnectDialog } from '../ConnectDialog';
 import { useConnection } from '../connection';
-import { refresh, setThreadSummary, useThreadPullRequest } from '../store';
+import { pullRequestRead, refresh, setThreadSummary, useThreadPullRequest } from '../store';
 import { type ShipWords, shipStrings } from '../strings';
 import { blockedWord, hostFailure, methodWord, orderChecks, timeline } from './model';
 
@@ -120,6 +120,7 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
         if (gen !== generation.current) return;
         setDetail(next);
         setError(null);
+        pullRequestRead(next);
       })
       .catch((failure: unknown) => {
         if (gen !== generation.current) return;
