@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { ComposerPage } from './composer/ComposerPage';
 import { Gallery } from './Gallery';
 import {
   GalleryControls,
@@ -29,4 +30,5 @@ export const devPages = {
   'gallery/floating': { title: 'Gallery · Floating', Component: GalleryFloating },
   'gallery/lists': { title: 'Gallery · Lists', Component: GalleryLists },
   'gallery/shell': { title: 'Gallery · Shell', Component: GalleryShell },
+  composer: { title: 'Composer', Component: ComposerPage },
 } satisfies Record<string, DevPage>;
