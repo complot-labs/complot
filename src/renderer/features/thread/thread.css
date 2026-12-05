@@ -1,0 +1,1657 @@
+/*
+ * The thread: the reading surface (docs/design.md §5.4, §5.6).
+ *
+ * Two levels of contrast: the answer is `--text`, everything about how it got
+ * there is the quiet gray. Nothing here paints a second surface over the card
+ * except the user message, code and wells. Every size responds to the width of
+ * the thread itself (`@container thread`), never to the window.
+ */
+
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+@layer components {
+  .th-root,
+  .th-stage,
+  .th-scope {
+    container: thread / inline-size;
+  }
+
+  /* Values the thread derives from tokens. */
+  .th-root,
+  .th-stage,
+  .th-scope {
+    --th-gutter: var(--space-24);
+    --th-indent: calc(var(--icon) + var(--space-6));
+    --th-row-h: var(--h-control-xs);
+    --th-well-max: calc(var(--type-code-line) * 16 + var(--space-16));
+    --th-dock-dur: calc(var(--dur-4) * 0.8);
+
+    /* Code colors: mixes of the state tokens with the ink, so they follow any theme. */
+    --syn-comment: var(--text-3);
+    --syn-keyword: color-mix(in srgb, var(--busy) 72%, var(--text));
+    --syn-string: color-mix(in srgb, var(--ok) 78%, var(--text));
+    --syn-number: color-mix(in srgb, var(--warn) 82%, var(--text));
+    --syn-type: color-mix(in srgb, color-mix(in srgb, var(--busy), var(--bad)) 58%, var(--text));
+    --syn-meta: var(--text-2);
+
+    --ansi-red: var(--bad);
+    --ansi-green: var(--ok);
+    --ansi-yellow: var(--warn);
+    --ansi-blue: var(--busy);
+    --ansi-magenta: color-mix(in srgb, var(--bad), var(--busy));
+    --ansi-cyan: color-mix(in srgb, var(--busy), var(--ok));
+  }
+  @container thread (width < 560px) {
+    .th-col,
+    .th-dock {
+      --th-gutter: var(--space-16);
+    }
+  }
+  :root[data-motion="reduce"] :is(.th-root, .th-stage),
+  :root[data-input="key"] :is(.th-root, .th-stage) {
+    --th-dock-dur: 0ms;
+  }
+
+  /* ── The timeline: one scroller, one centered column ──────────────────── */
+  .th-root {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+  .th-scroll {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    /* The timeline keeps the view still itself; the browser must not also try. */
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable both-edges;
+    outline-offset: calc(-1 * var(--focus-w));
+  }
+  .th-col {
+    width: 100%;
+    max-width: calc(var(--column-w) + 2 * var(--th-gutter));
+    margin-inline: auto;
+    padding: var(--space-24) var(--th-gutter) var(--space-32);
+  }
+  .th-spacer {
+    flex: none;
+    pointer-events: none;
+  }
+  /* Where the first row would start: the timeline measures from here. */
+  .th-origin {
+    height: 0;
+  }
+  .th-item {
+    display: flow-root;
+    min-width: 0;
+    &[data-gap="4"] {
+      padding-top: var(--space-4);
+    }
+    &[data-gap="8"] {
+      padding-top: var(--space-8);
+    }
+    &[data-gap="12"] {
+      padding-top: var(--space-12);
+    }
+    &[data-gap="16"] {
+      padding-top: var(--space-16);
+    }
+    &[data-gap="32"] {
+      padding-top: var(--space-32);
+    }
+    /* A finished row costs nothing while it is off screen. */
+    &[data-settled] {
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto var(--th-size, 48px);
+    }
+  }
+  .th-older {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-8);
+    height: var(--h-control);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
+  /* "Jump to latest": the only thing that floats over the thread. */
+  .th-jump {
+    position: absolute;
+    bottom: var(--space-12);
+    left: 50%;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8) var(--space-12);
+    border-radius: var(--r-full);
+    background: var(--raised-paint);
+    backdrop-filter: var(--raised-backdrop);
+    box-shadow: var(--shadow-pop);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: nowrap;
+    user-select: none;
+    cursor: default;
+    translate: -50% 0;
+    transition:
+      opacity var(--dur-2) var(--ease-out),
+      translate var(--dur-2) var(--ease-out),
+      color var(--dur-2) var(--ease-out);
+    &[data-hidden] {
+      opacity: 0;
+      translate: -50% calc(var(--space-6) * var(--move));
+      pointer-events: none;
+      visibility: hidden;
+      transition:
+        opacity var(--dur-1) var(--ease-out),
+        translate var(--dur-1) var(--ease-out),
+        visibility var(--dur-0) linear var(--dur-1);
+    }
+    &:hover {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+
+  /* ── Answer text ──────────────────────────────────────────────────────── */
+  .th-prose {
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+    overflow-wrap: break-word;
+    text-wrap: pretty;
+
+    & > * + * {
+      margin-top: var(--space-12);
+    }
+    & :is(h1, h2, h3, h4, h5, h6) {
+      font-weight: var(--weight-semibold);
+      letter-spacing: var(--type-title-track);
+      text-wrap: balance;
+    }
+    & h1 {
+      font-size: 1.25em;
+      line-height: 1.4;
+    }
+    & h2 {
+      font-size: 1.12em;
+      line-height: 1.45;
+    }
+    & :is(h3, h4, h5, h6) {
+      font-size: 1em;
+    }
+    & > :is(h1, h2) + * {
+      margin-top: var(--space-8);
+    }
+    & > :is(h3, h4, h5, h6) + * {
+      margin-top: var(--space-6);
+    }
+    & > * + :is(h1, h2) {
+      margin-top: var(--space-24);
+    }
+    & > * + :is(h3, h4, h5, h6) {
+      margin-top: var(--space-20);
+    }
+    & strong {
+      font-weight: var(--weight-semibold);
+    }
+    & em {
+      font-style: italic;
+      font-synthesis: style;
+    }
+    & del {
+      color: var(--text-3);
+    }
+    & :is(ul, ol) {
+      padding-inline-start: var(--space-20);
+    }
+    & ul {
+      list-style: disc;
+    }
+    & ul ul {
+      list-style: circle;
+    }
+    & ol {
+      list-style: decimal;
+      font-variant-numeric: tabular-nums;
+    }
+    & li::marker {
+      color: var(--text-3);
+    }
+    & li + li,
+    & li > :is(ul, ol),
+    & li > * + * {
+      margin-top: var(--space-4);
+    }
+    & li[data-task] {
+      list-style: none;
+      /* The box sits where the bullet would. */
+      margin-inline-start: calc(-1 * var(--space-20));
+      padding-inline-start: var(--space-20);
+      position: relative;
+    }
+    & blockquote {
+      padding-inline-start: var(--space-12);
+      border-inline-start: var(--space-2) solid var(--line-strong);
+      color: var(--text-2);
+      & > * + * {
+        margin-top: var(--space-8);
+      }
+    }
+    & hr {
+      height: 0;
+      border: 0;
+      border-top: var(--hair) solid var(--line);
+      margin-block: var(--space-16);
+    }
+    /* A link whose address has not arrived yet: it already reads as one, and does nothing. */
+    & .th-link-pending {
+      color: var(--link);
+      text-decoration-line: var(--link-decoration);
+      text-underline-offset: 0.2em;
+      text-decoration-thickness: from-font;
+    }
+    & img {
+      display: block;
+      max-width: 100%;
+      max-height: calc(var(--space-48) * 8);
+      border-radius: var(--r-md);
+      box-shadow: 0 0 0 var(--hair) var(--line);
+    }
+  }
+  .th-task {
+    position: absolute;
+    inset-inline-start: var(--space-2);
+    top: calc((var(--type-prose-line) - var(--icon-sm)) / 2);
+    display: grid;
+    place-items: center;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    border-radius: var(--r-xs);
+    box-shadow: inset 0 0 0 var(--hair) var(--text-3);
+    color: var(--text-2);
+    &[data-checked] {
+      box-shadow: none;
+      background: var(--fill-3);
+    }
+  }
+  .th-image-button {
+    display: block;
+    max-width: 100%;
+    border-radius: var(--r-md);
+    cursor: zoom-in;
+  }
+  .th-image-missing {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+
+  /* Inline code: radius 4 on the first fill. */
+  .th-prose :not(pre) > code,
+  .th-inline-code {
+    padding: var(--hair) var(--space-4);
+    border-radius: var(--r-xs);
+    background: var(--fill-1);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    overflow-wrap: anywhere;
+  }
+  /* A file reference is a link that keeps quiet until the pointer finds it. */
+  .th-file {
+    color: inherit;
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-decoration-color: var(--text-3);
+    text-decoration-thickness: from-font;
+    text-underline-offset: 0.22em;
+    cursor: pointer;
+    &:hover {
+      text-decoration-style: solid;
+      text-decoration-color: currentColor;
+    }
+  }
+
+  /* Words of the live block fade in; nothing else moves. */
+  .th-w {
+    animation: th-word var(--dur-2) var(--ease-out) both;
+  }
+  @keyframes th-word {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* Tables: hairlines only; a wide one scrolls by itself. */
+  .th-table {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    & table {
+      min-width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    & :is(th, td) {
+      padding: var(--space-6) var(--space-12);
+      border-bottom: var(--hair) solid var(--line);
+      text-align: start;
+      vertical-align: top;
+      &:first-child {
+        padding-inline-start: 0;
+      }
+      &:last-child {
+        padding-inline-end: 0;
+      }
+      &[data-align="center"] {
+        text-align: center;
+      }
+      &[data-align="right"] {
+        text-align: end;
+      }
+    }
+    & th {
+      color: var(--text-3);
+      font-weight: var(--weight-regular);
+      white-space: nowrap;
+    }
+    & tr:last-child > td {
+      border-bottom: 0;
+    }
+  }
+
+  /* ── Code blocks ──────────────────────────────────────────────────────── */
+  .th-code {
+    position: relative;
+    min-width: 0;
+    border-radius: var(--r-lg);
+    background: var(--fill-1);
+    color: var(--text);
+  }
+  .th-code-head {
+    display: flex;
+    align-items: center;
+    height: var(--h-control);
+    padding-inline: var(--space-12) var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+    & > span:first-child {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  .th-code-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .th-code:not(:hover, :focus-within)
+      .th-code-tools
+      > :not([data-copied], [aria-pressed="true"]) {
+      opacity: 0;
+    }
+  }
+  .th-code-body {
+    margin: 0;
+    padding: 0 var(--space-12) var(--space-12);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    white-space: pre;
+    tab-size: 2;
+    &[data-wrap] {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    &[data-clipped] {
+      max-height: calc(var(--type-code-line) * var(--th-code-lines, 24));
+      overflow: hidden;
+      padding-bottom: 0;
+      mask-image: linear-gradient(to bottom, black calc(100% - var(--space-40)), transparent);
+    }
+    & > code {
+      display: block;
+      width: max-content;
+      min-width: 100%;
+      font: inherit;
+    }
+    &[data-wrap] > code {
+      width: auto;
+    }
+  }
+  .th-code-more {
+    display: flex;
+    align-items: center;
+    height: var(--h-control);
+    padding-inline: var(--space-12);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    cursor: default;
+    transition: color var(--dur-2) var(--ease-out);
+    &:hover {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .syn-comment,
+  .syn-quote {
+    color: var(--syn-comment);
+  }
+  .syn-keyword,
+  .syn-selector-tag,
+  .syn-doctag,
+  .syn-name,
+  .syn-tag {
+    color: var(--syn-keyword);
+  }
+  .syn-string,
+  .syn-regexp,
+  .syn-addition,
+  .syn-selector-attr,
+  .syn-selector-pseudo {
+    color: var(--syn-string);
+  }
+  .syn-number,
+  .syn-literal,
+  .syn-symbol,
+  .syn-bullet,
+  .syn-link,
+  .syn-variable-constant {
+    color: var(--syn-number);
+  }
+  .syn-type,
+  .syn-built_in,
+  .syn-attr,
+  .syn-attribute,
+  .syn-property,
+  .syn-title-class,
+  .syn-selector-class,
+  .syn-selector-id,
+  .syn-section {
+    color: var(--syn-type);
+  }
+  .syn-meta,
+  .syn-punctuation,
+  .syn-operator {
+    color: var(--syn-meta);
+  }
+  .syn-deletion {
+    color: var(--bad);
+  }
+  .syn-strong,
+  .syn-section {
+    font-weight: var(--weight-semibold);
+  }
+
+  /* ── The person's message ─────────────────────────────────────────────── */
+  .th-user {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    min-width: 0;
+    &[data-enter] {
+      animation: th-rise var(--dur-3) var(--ease-out) both;
+    }
+  }
+  @keyframes th-rise {
+    from {
+      opacity: 0;
+      translate: 0 calc(var(--space-6) * var(--move));
+    }
+  }
+  .th-user-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-6);
+    max-width: 80%;
+    margin-bottom: var(--space-6);
+  }
+  /* The message and, on its left, what can be done with it. */
+  .th-user-line {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: flex-end;
+    gap: var(--space-6);
+    width: 100%;
+    min-width: 0;
+  }
+  .th-user-bubble {
+    position: relative;
+    flex: 0 1 auto;
+    max-width: 80%;
+    min-width: 0;
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-2xl-smooth);
+    corner-shape: squircle;
+    background: var(--fill-1);
+    color: var(--text);
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+  }
+  .th-user-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    &[data-clamped] {
+      max-height: calc(var(--type-prose-line) * 12);
+      overflow: hidden;
+      mask-image: linear-gradient(to bottom, black calc(100% - var(--space-32)), transparent);
+    }
+  }
+  .th-user-more {
+    display: block;
+    margin-top: var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+    cursor: default;
+    &:hover {
+      color: var(--text);
+    }
+  }
+  /*
+   * Time, copy, edit: beside the message, level with its last line, and only
+   * under the pointer. It takes no height, so a message and its answer stay close.
+   */
+  .th-user-meta {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--h-control-xs);
+    margin-bottom: calc(var(--space-8) + (var(--type-prose-line) - var(--h-control-xs)) / 2);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    user-select: none;
+    & > time {
+      margin-inline-end: var(--space-4);
+    }
+  }
+  /* Narrow: the message needs the width more than the clock does. */
+  @container thread (width < 560px) {
+    .th-user-meta > time {
+      display: none;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .th-user:not(:hover, :focus-within) .th-user-meta > :not([data-copied]) {
+      opacity: 0;
+    }
+  }
+  .th-thumb {
+    display: block;
+    width: var(--space-48);
+    height: var(--space-48);
+    overflow: hidden;
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    background: var(--fill-1);
+    color: var(--text-3);
+    cursor: zoom-in;
+    & > img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    & > span {
+      display: grid;
+      place-items: center;
+      width: 100%;
+      height: 100%;
+    }
+  }
+  .th-selection {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-width: 100%;
+    min-width: 0;
+    padding: var(--space-4) var(--space-8);
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: start;
+    cursor: default;
+    transition: color var(--dur-2) var(--ease-out);
+    &:hover {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .th-selection-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    height: var(--type-meta-line);
+    white-space: nowrap;
+    & > .ui-mid {
+      flex: 0 1 auto;
+    }
+    & > span:last-child {
+      flex: none;
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .th-selection-note {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow-wrap: anywhere;
+  }
+  .th-viewer {
+    display: grid;
+    place-items: center;
+    max-height: 100%;
+    & > img {
+      max-width: 100%;
+      max-height: min(72vh, 100%);
+      border-radius: var(--r-md);
+      object-fit: contain;
+    }
+  }
+
+  /* ── Work: one quiet line per action ──────────────────────────────────── */
+  .th-work {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .th-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    width: 100%;
+    min-width: 0;
+    min-height: var(--th-row-h);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    white-space: nowrap;
+    user-select: none;
+    cursor: default;
+    border-radius: var(--r-xs);
+    transition: color var(--dur-2) var(--ease-out);
+    &[data-panel-open] {
+      color: var(--text-2);
+    }
+    &[data-tone="bad"] .th-row-result {
+      color: var(--bad);
+    }
+    /* The dot between two parts of one line. */
+    & > i {
+      flex: none;
+      color: var(--text-4);
+      font-style: normal;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.th-row:hover {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  /* The leading slot: the glyph, the working indicator, or the chevron of a group. */
+  .th-row-lead {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--icon);
+    height: var(--icon);
+    & > * {
+      grid-area: 1 / 1;
+    }
+    & > .th-chevron {
+      transition: rotate var(--dur-shift) var(--ease-out);
+    }
+    [data-panel-open] > & > .th-chevron {
+      rotate: 90deg;
+    }
+    /* A row that opens shows its glyph at rest and its chevron under the pointer or when open. */
+    & > .th-glyph + .th-chevron {
+      opacity: 0;
+    }
+    [data-panel-open] > & > .th-glyph:has(+ .th-chevron) {
+      opacity: 0;
+    }
+    [data-panel-open] > & > .th-glyph + .th-chevron {
+      opacity: 1;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.th-row:hover > .th-row-lead > .th-glyph:has(+ .th-chevron) {
+      opacity: 0;
+    }
+    button.th-row:hover > .th-row-lead > .th-glyph + .th-chevron {
+      opacity: 1;
+    }
+  }
+  .th-row-name {
+    flex: none;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: var(--weight-medium);
+  }
+  .th-row-target {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    &[data-mono] {
+      font-family: var(--font-mono);
+      font-size: var(--type-code);
+    }
+    & > .ui-mid {
+      display: flex;
+    }
+  }
+  .th-row-fill {
+    flex: 1;
+    min-width: var(--space-8);
+  }
+  .th-row-result {
+    flex: none;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .th-add {
+    color: var(--diff-add);
+  }
+  .th-del {
+    color: var(--diff-del);
+  }
+  .th-row-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* A panel under a row: the height travels, the content fades. */
+  .th-panel {
+    height: var(--collapsible-panel-height);
+    overflow: clip;
+    transition:
+      height var(--dur-slide) var(--ease-move),
+      opacity var(--dur-2) var(--ease-out);
+    &[data-starting-style],
+    &[data-ending-style] {
+      height: 0;
+      opacity: 0;
+    }
+  }
+  .th-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+    padding: var(--space-4) 0 var(--space-8) var(--th-indent);
+  }
+  @container thread (width < 420px) {
+    .th-detail {
+      padding-inline-start: 0;
+    }
+  }
+  /* A sub-agent's calls sit under it, on a hairline. */
+  .th-nested {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-inline-start: calc(var(--icon) / 2);
+    padding-inline-start: calc(var(--th-indent) - var(--icon) / 2 - var(--hair));
+    border-inline-start: var(--hair) solid var(--line);
+  }
+  .th-detail-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-8);
+    min-width: 0;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+    & > :is(a, button) {
+      color: var(--text-2);
+      text-align: start;
+      cursor: pointer;
+      &:hover {
+        color: var(--text);
+      }
+    }
+  }
+  .th-reasoning {
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-prose-line);
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    user-select: text;
+  }
+
+  /* A well: the one inset surface, with its own scroll. */
+  .th-well {
+    position: relative;
+    min-width: 0;
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    color: var(--text-2);
+  }
+  .th-well-scroll {
+    max-height: var(--th-well-max);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-8) var(--space-12);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    white-space: pre;
+    tab-size: 2;
+    user-select: text;
+    &[data-wrap] {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    &[data-open] {
+      max-height: none;
+    }
+  }
+  .th-well-tools {
+    position: absolute;
+    top: var(--space-4);
+    right: var(--space-4);
+    display: flex;
+    gap: var(--space-2);
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .th-well:not(:hover, :focus-within) .th-well-tools:not(:has([data-copied])) {
+      opacity: 0;
+    }
+  }
+  .th-command {
+    color: var(--text);
+    &::before {
+      color: var(--text-3);
+      content: "$ ";
+    }
+  }
+  .th-well-note {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-12);
+    border-bottom: var(--hair) solid var(--line);
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: normal;
+    & > button {
+      color: var(--text-2);
+      cursor: default;
+      &:hover {
+        color: var(--text);
+      }
+    }
+  }
+  .th-well-label {
+    display: block;
+    margin-bottom: var(--space-2);
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+    * + & {
+      margin-top: var(--space-8);
+    }
+  }
+  .ansi-black {
+    color: var(--text-3);
+  }
+  .ansi-red {
+    color: var(--ansi-red);
+  }
+  .ansi-green {
+    color: var(--ansi-green);
+  }
+  .ansi-yellow {
+    color: var(--ansi-yellow);
+  }
+  .ansi-blue {
+    color: var(--ansi-blue);
+  }
+  .ansi-magenta {
+    color: var(--ansi-magenta);
+  }
+  .ansi-cyan {
+    color: var(--ansi-cyan);
+  }
+  .ansi-white {
+    color: var(--text);
+  }
+  .ansi-bold {
+    color: var(--text);
+    font-weight: var(--weight-semibold);
+    &:is(.ansi-red, .ansi-green, .ansi-yellow, .ansi-blue, .ansi-magenta, .ansi-cyan) {
+      color: revert-layer;
+    }
+  }
+  .ansi-dim {
+    color: var(--text-3);
+  }
+  .ansi-underline {
+    text-decoration: underline;
+  }
+
+  /* Diff: tints and gutter signs from the tokens. */
+  .th-diff {
+    display: grid;
+    grid-template-columns: max-content max-content max-content 1fr;
+    width: max-content;
+    min-width: 100%;
+  }
+  .th-diff-line {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    &[data-type="add"] {
+      background: var(--diff-add-bg);
+      color: var(--text);
+    }
+    &[data-type="del"] {
+      background: var(--diff-del-bg);
+      color: var(--text);
+    }
+    & > span:is(:nth-child(1), :nth-child(2)) {
+      padding-inline: var(--space-8) 0;
+      color: var(--text-4);
+      font-variant-numeric: tabular-nums;
+      text-align: end;
+      user-select: none;
+    }
+    & > span:nth-child(3) {
+      padding-inline: var(--space-8) var(--space-6);
+      color: var(--text-4);
+      user-select: none;
+    }
+    &[data-type="add"] > span:nth-child(3) {
+      color: var(--diff-add);
+    }
+    &[data-type="del"] > span:nth-child(3) {
+      color: var(--diff-del);
+    }
+    & > span:nth-child(4) {
+      padding-inline-end: var(--space-12);
+    }
+    & mark {
+      border-radius: var(--r-xs);
+      background: var(--diff-del-word);
+      color: inherit;
+    }
+    &[data-type="add"] mark {
+      background: var(--diff-add-word);
+    }
+  }
+  /* A hunk is only a grouping: its lines sit in the diff's own columns. */
+  .th-diff-part {
+    display: contents;
+  }
+  .th-diff-hunk {
+    grid-column: 1 / -1;
+    min-height: var(--space-4);
+    padding: var(--space-2) var(--space-12);
+    color: var(--text-3);
+    user-select: none;
+    .th-diff-part:not(:first-child) > & {
+      margin-top: var(--space-4);
+      border-top: var(--hair) solid var(--line);
+      padding-top: var(--space-6);
+    }
+  }
+  .th-well-scroll[data-flush] {
+    padding-inline: 0;
+  }
+  /* Narrow: one column of numbers is enough. */
+  @container thread (width < 560px) {
+    .th-diff-line > span:nth-child(1) {
+      display: none;
+    }
+    .th-diff {
+      grid-template-columns: max-content max-content 1fr;
+    }
+  }
+
+  /* The plan: a compact checklist that updates in place. */
+  .th-plan {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0 0 var(--space-4) var(--th-indent);
+  }
+  .th-plan-step {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    min-width: 0;
+    padding-block: calc((var(--th-row-h) - var(--type-ui-line)) / 2);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: normal;
+    & > span:first-child {
+      display: inline-grid;
+      flex: none;
+      place-items: center;
+      width: var(--icon);
+      height: var(--type-ui-line);
+    }
+    &[data-status="active"] {
+      color: var(--text);
+    }
+  }
+
+  /* ── Requests: the thread needs the person ────────────────────────────── */
+  .th-request {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-width: 0;
+    padding: var(--space-12) var(--space-16) var(--space-16);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    outline-offset: var(--focus-off);
+  }
+  @container thread (width < 420px) {
+    .th-request {
+      padding: var(--space-12);
+    }
+  }
+  .th-request-head {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-8);
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    & > .ui-icon {
+      flex: none;
+      margin-top: var(--hair);
+      color: var(--warn);
+    }
+    & > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      text-wrap: pretty;
+    }
+  }
+  .th-request-plan {
+    max-height: calc(var(--type-prose-line) * 14);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-12);
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .th-request-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    & > .ui-btn {
+      max-width: 100%;
+    }
+  }
+  /* "Or say what to do instead": it takes the room the buttons leave, or a line of its own. */
+  .th-request-note {
+    flex: 1 1 calc(var(--space-48) * 4);
+    min-width: 0;
+  }
+  @container thread (width < 420px) {
+    .th-request-actions {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .th-request-note {
+      flex: none;
+    }
+  }
+  /* What an "always" choice will allow, said on the button itself. */
+  .th-scope-text {
+    margin-inline-start: var(--space-6);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    font-weight: var(--weight-regular);
+    opacity: 0.72;
+  }
+  .th-question {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+    border: 0;
+    & > legend {
+      margin-bottom: var(--space-6);
+      padding: 0;
+      color: var(--text);
+      font-size: var(--type-prose);
+      line-height: var(--type-prose-line);
+      text-wrap: pretty;
+    }
+  }
+  .th-option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-8);
+    min-width: 0;
+    min-height: var(--h-control-sm);
+    padding: calc((var(--h-control-sm) - var(--type-ui-line)) / 2) var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    user-select: none;
+    cursor: default;
+    transition:
+      background-color var(--dur-2) var(--ease-out),
+      color var(--dur-2) var(--ease-out);
+    &:hover {
+      background: var(--fill-1);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+    &[aria-checked="true"] {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+  }
+  .th-option-key {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-keycap);
+    height: var(--h-keycap);
+    border-radius: var(--r-xs);
+    background: var(--fill-2);
+    color: var(--text-3);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    /* Digits go to one question at a time; the others keep their numbers, without the key. */
+    &[data-quiet] {
+      background: none;
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+    }
+    [aria-checked="true"] > & {
+      background: var(--accent);
+      box-shadow: none;
+      color: var(--on-accent);
+    }
+  }
+  .th-option-text {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 var(--space-8);
+    min-width: 0;
+    & > span:last-child:not(:first-child) {
+      color: var(--text-3);
+    }
+  }
+  .th-request-field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    & > .ui-input {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  /* ── Notices, the turn footer, errors ─────────────────────────────────── */
+  .th-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    min-width: 0;
+    min-height: var(--th-row-h);
+    padding-block: calc((var(--th-row-h) - var(--type-ui-line)) / 2);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    & > .th-row-lead {
+      height: var(--type-ui-line);
+    }
+    &[data-tone="warn"] > .th-row-lead {
+      color: var(--warn);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+  .th-notice-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    user-select: text;
+    & > span[data-quiet] {
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+  }
+  .th-notice-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    /* The buttons are taller than the line; they must not push it apart. */
+    margin-block: calc((var(--type-ui-line) - var(--h-control-xs)) / 2);
+  }
+  @container thread (width < 420px) {
+    .th-notice {
+      flex-wrap: wrap;
+    }
+    .th-notice-text {
+      flex: 1 1 0;
+    }
+    .th-notice-actions {
+      flex-basis: 100%;
+      padding-inline-start: var(--th-indent);
+      margin-block: var(--space-2) 0;
+    }
+  }
+  .th-notices-list {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: var(--space-4);
+  }
+  /* Compaction and the like: a line across the column, said once. */
+  .th-rule {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-height: var(--th-row-h);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    &::before,
+    &::after {
+      flex: 1;
+      height: 0;
+      border-top: var(--hair) solid var(--line);
+      content: "";
+    }
+    & > span {
+      flex: 0 1 auto;
+      min-width: 0;
+      text-align: center;
+      text-wrap: balance;
+    }
+  }
+
+  .th-footer {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    min-height: var(--h-control-xs);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    /* Only what went wrong is in the failure color; the rest of the line stays quiet. */
+    &[data-tone="bad"] :is([data-status], [data-reason]) {
+      color: var(--bad);
+    }
+  }
+  .th-footer-text {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-6);
+    min-width: 0;
+    & button {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-6);
+      color: inherit;
+      white-space: nowrap;
+      cursor: default;
+      transition: color var(--dur-2) var(--ease-out);
+      &:hover {
+        color: var(--text);
+        transition-duration: var(--dur-0);
+      }
+    }
+  }
+  /* One part of the line, with the dot that separates it from the part before. */
+  .th-footer-part {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    & > i {
+      color: var(--text-4);
+      font-style: normal;
+    }
+    & > span,
+    & > button {
+      display: inline-flex;
+      gap: var(--space-6);
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    & > span[data-reason] {
+      user-select: text;
+    }
+  }
+  .th-footer-retry {
+    margin-inline-start: var(--space-6);
+    color: var(--text-2);
+    font-weight: var(--weight-medium);
+  }
+  .th-footer-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: var(--space-4);
+  }
+  /* Older turns show their actions when the pointer is on the footer or on the answer right above it. */
+  @media (hover: hover) and (pointer: fine) {
+    .th-item:not(:hover, :focus-within, .th-item:hover + .th-item)
+      .th-footer:not([data-latest])
+      .th-footer-tools
+      > :not([data-copied]) {
+      opacity: 0;
+    }
+  }
+
+  /* ── The status line above the composer ───────────────────────────────── */
+  .th-status {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+  }
+  .th-status-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8);
+    & > i {
+      color: var(--text-4);
+      font-style: normal;
+    }
+  }
+  .th-status-state {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    &[data-tone="warn"] {
+      color: var(--warn);
+    }
+  }
+  .th-status-time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .th-status-word {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--h-control-xs);
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: default;
+    transition: color var(--dur-2) var(--ease-out);
+    & > .ui-icon {
+      transition: rotate var(--dur-shift) var(--ease-out);
+    }
+    &[aria-expanded="true"] > .ui-icon {
+      rotate: 180deg;
+    }
+    &:hover {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+    &[data-action] {
+      margin-inline-start: auto;
+      color: var(--text-2);
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+      font-weight: var(--weight-medium);
+      &:hover {
+        color: var(--text);
+      }
+    }
+  }
+  .th-queue {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+  .th-queued {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    min-height: var(--h-control-sm);
+    padding-inline: var(--space-8) var(--space-2);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    & > .ui-icon {
+      flex: none;
+      color: var(--text-3);
+    }
+    & > span:not(.th-queued-tools) {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      user-select: text;
+    }
+    & > .ui-input {
+      flex: 1;
+      min-width: 0;
+    }
+    &:hover {
+      background: var(--fill-1);
+    }
+    &[data-editing] {
+      background: none;
+    }
+  }
+  .th-queued-tools {
+    display: flex;
+    flex: none;
+    gap: var(--space-2);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .th-queued:not(:hover, :focus-within, [data-editing]) .th-queued-tools {
+      opacity: 0;
+    }
+  }
+
+  /* ── The stage: an empty thread, and the composer that travels ────────── */
+  .th-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+  .th-stage-back {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    transition: opacity var(--dur-4) var(--ease-out);
+    &[data-leaving] {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+  .th-stage-body {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .th-dock {
+    position: relative;
+    z-index: 2;
+    flex: none;
+    width: 100%;
+    max-width: calc(var(--column-w) + 2 * var(--th-gutter));
+    margin-inline: auto;
+    padding: 0 var(--th-gutter) var(--space-12);
+  }
+  /* Empty: the composer's middle sits at 38 % of the height, the greeting above it, suggestions below. */
+  .th-stage[data-empty] > .th-dock {
+    position: absolute;
+    top: max(38%, calc(var(--type-hero-line) * 2 + var(--space-48) * 2));
+    left: 0;
+    right: 0;
+    padding-bottom: 0;
+    translate: 0 -50%;
+  }
+  .th-dock[data-travel] {
+    transition: transform var(--th-dock-dur) var(--ease-move);
+    will-change: transform;
+  }
+  .th-greeting {
+    position: absolute;
+    right: var(--th-gutter);
+    bottom: calc(100% + var(--space-24));
+    left: var(--th-gutter);
+    color: var(--text);
+    font-size: var(--type-hero);
+    line-height: var(--type-hero-line);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--type-hero-track);
+    text-align: center;
+    text-wrap: balance;
+    user-select: none;
+  }
+  .th-suggestions {
+    position: absolute;
+    top: calc(100% + var(--space-12));
+    right: var(--th-gutter);
+    left: var(--th-gutter);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .th-suggestion {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    width: 100%;
+    min-width: 0;
+    height: var(--h-control);
+    padding-inline: var(--space-12);
+    border-radius: var(--r-md);
+    color: var(--text-3);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    white-space: nowrap;
+    user-select: none;
+    cursor: default;
+    transition:
+      background-color var(--dur-2) var(--ease-out),
+      color var(--dur-2) var(--ease-out);
+    & > .ui-icon {
+      flex: none;
+    }
+    & > span {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    &:hover {
+      background: var(--fill-1);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .th-greeting,
+  .th-suggestions {
+    animation: th-word var(--dur-3) var(--ease-out) both;
+  }
+}

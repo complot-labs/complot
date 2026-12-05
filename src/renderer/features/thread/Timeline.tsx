@@ -1,0 +1,753 @@
+/**
+ * The conversation: turns of a thread, top to bottom, in one centered column.
+ *
+ * Only the rows near the view are on the page; everything else is a spacer of
+ * the right height, so a thread of thousands of items scrolls like a short
+ * one. The view follows the newest content until the person moves up, and
+ * then stays exactly where they put it: whatever changes size above, below or
+ * inside the view, the row they are reading does not move.
+ */
+import {
+  type CSSProperties,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { Item } from '../../../shared/sessions';
+import { useStrings } from '../../lib/i18n';
+import { MOTION } from '../../styles/motion';
+import { cx } from '../../ui/cx';
+import { Icon } from '../../ui/Icon';
+import { Spinner } from '../../ui/Spinner';
+import {
+  type ThreadActions,
+  ThreadContext,
+  type ThreadContextValue,
+  useStableActions,
+} from './context';
+import { buildRows, gapBefore, shareRows, type TimelineRow } from './model';
+import { NoticeGroup, NoticeLine } from './Notice';
+import { Prose } from './Prose';
+import {
+  layoutRows,
+  mountedRows,
+  nextPinned,
+  type RowLayout,
+  type RowRange,
+  visibleRange,
+} from './pinning';
+import { RequestCard, SettledRequest } from './RequestCard';
+import { threadStrings } from './strings';
+import { TurnFooter } from './TurnFooter';
+import { UserMessage } from './UserMessage';
+import { WorkGroup, WorkingRow } from './Work';
+
+export interface TimelineProps extends ThreadActions {
+  /** Which thread this is: its scroll position is remembered under this id. */
+  readonly threadId: string;
+  /** Every loaded item of the thread, in order. */
+  readonly items: readonly Item[];
+  /** A turn is running. */
+  readonly running: boolean;
+  /** What the tool says it is doing right now, in its own words. */
+  readonly activity?: string | null;
+  /** Whether the text of the tool's thinking can be opened. */
+  readonly showReasoning?: boolean;
+  /** There are earlier items that are not loaded yet. */
+  readonly hasOlder?: boolean;
+  readonly loadingOlder?: boolean;
+  /** Asked once each time the view comes near the first loaded item. */
+  readonly onLoadOlder?: () => void;
+  readonly className?: string;
+}
+
+/** Pixels of rows kept on the page above and below the view. */
+const OVERSCAN = 800;
+/** The view is this close to the first loaded item: time to ask for earlier ones. */
+const LOAD_NEAR = 600;
+/** Further than this from the end, "Jump to latest" shows. */
+const AWAY = 160;
+/** The view's height before it was measured. */
+const VIEW_GUESS = 1200;
+/** After the person moves up, the view does not follow for this long, so the two never fight. */
+const YIELD_MS = 160;
+/** A row the person just pressed that grows within this time is being read: the view stays on it. */
+const PRESS_MS = 2 * MOTION.slide;
+/** Threads whose scroll position and row heights are remembered. */
+const REMEMBERED = 24;
+
+interface Anchor {
+  /** The first row in view… */
+  readonly key: string;
+  /** …how far its top is from the top of the view… */
+  readonly offset: number;
+  /** …and where the view was scrolled when that was read. */
+  readonly top: number;
+}
+
+interface Memory {
+  /** Measured height of each row, its gap included. */
+  readonly heights: Map<string, number>;
+  pinned: boolean;
+  anchor: { readonly key: string; readonly offset: number } | null;
+}
+
+const memories = new Map<string, Memory>();
+
+function memoryOf(threadId: string): Memory {
+  let memory = memories.get(threadId);
+  if (memory === undefined) memory = { heights: new Map(), pinned: true, anchor: null };
+  memories.delete(threadId);
+  memories.set(threadId, memory);
+  if (memories.size > REMEMBERED) {
+    const oldest = memories.keys().next();
+    if (oldest.done !== true) memories.delete(oldest.value);
+  }
+  return memory;
+}
+
+/** Forgets where a thread was scrolled (when it is deleted, or in tests). */
+export function forgetThreadScroll(threadId?: string): void {
+  if (threadId === undefined) memories.clear();
+  else memories.delete(threadId);
+}
+
+/** A row's height before it was ever measured. Close is enough: the view never depends on it. */
+function estimate(row: TimelineRow): number {
+  switch (row.kind) {
+    case 'user': {
+      const lines = Math.min(12, Math.max(1, Math.ceil(row.item.text.length / 48)));
+      return 42 + lines * 22 + (row.item.attachments.length > 0 ? 54 : 0);
+    }
+    case 'text':
+      return Math.max(22, Math.ceil(row.item.text.length / 84) * 26);
+    case 'work':
+      return row.live ? row.nodes.length * 24 : 24;
+    case 'request':
+      return row.item.request.state === 'pending' ? 168 : 24;
+    default:
+      return 24;
+  }
+}
+
+function isSettled(row: TimelineRow): boolean {
+  switch (row.kind) {
+    case 'text':
+      return !row.item.streaming;
+    case 'work':
+      return !row.live;
+    case 'request':
+      return row.item.request.state !== 'pending';
+    case 'working':
+      return false;
+    default:
+      return true;
+  }
+}
+
+interface RowViewProps {
+  readonly row: TimelineRow;
+  readonly activity: string | null;
+  readonly keyboard: boolean;
+  readonly entering: boolean;
+  readonly latest: boolean;
+  readonly actions: ThreadActions;
+}
+
+const RowView = memo(function RowView({
+  row,
+  activity,
+  keyboard,
+  entering,
+  latest,
+  actions,
+}: RowViewProps) {
+  switch (row.kind) {
+    case 'user': {
+      const edit = actions.onEditMessage;
+      const { item } = row;
+      return (
+        <UserMessage
+          text={item.text}
+          attachments={item.attachments}
+          at={item.at}
+          entering={entering}
+          {...(edit === undefined ? {} : { onEdit: () => edit(item.id) })}
+        />
+      );
+    }
+    case 'text':
+      return <Prose text={row.item.text} streaming={row.item.streaming} />;
+    case 'work':
+      return (
+        <WorkGroup
+          nodes={row.nodes}
+          live={row.live}
+          activeId={row.activeId}
+          durationMs={row.durationMs}
+          activity={activity}
+          groupKey={row.key}
+        />
+      );
+    case 'request': {
+      const answer = actions.onAnswer;
+      const { request } = row.item;
+      if (request.state !== 'pending') return <SettledRequest item={row.item} />;
+      return (
+        <RequestCard
+          request={request}
+          keyboard={keyboard}
+          {...(answer === undefined ? {} : { onAnswer: (value) => answer(request.id, value) })}
+        />
+      );
+    }
+    case 'notice':
+      return <NoticeLine item={row.item} />;
+    case 'notices':
+      return <NoticeGroup items={row.items} groupKey={row.key} />;
+    case 'footer': {
+      const { texts } = row;
+      return (
+        <TurnFooter
+          summary={row.item.summary}
+          turnId={row.item.turnId}
+          reason={row.reason}
+          latest={latest}
+          {...(texts.length === 0
+            ? {}
+            : { answer: () => texts.map((text) => text.text.trim()).join('\n\n') })}
+        />
+      );
+    }
+    case 'working':
+      return <WorkingRow since={row.since} activity={activity} />;
+  }
+});
+
+interface SlotProps extends RowViewProps {
+  readonly gap: number;
+  /** The height the row is expected to have, until it is drawn. */
+  readonly size: number;
+  readonly attach: (element: HTMLDivElement | null) => undefined | (() => void);
+}
+
+/** One row of the list: the element that is measured, and the gap above it. */
+const Slot = memo(
+  function Slot({ gap, size, attach, ...view }: SlotProps) {
+    const { row } = view;
+    return (
+      <div
+        ref={attach}
+        className="th-item"
+        data-key={row.key}
+        data-kind={row.kind}
+        data-gap={gap === 0 ? undefined : gap}
+        data-settled={isSettled(row) ? '' : undefined}
+        style={{ '--th-size': `${Math.max(0, Math.round(size - gap))}px` } as CSSProperties}
+      >
+        <RowView {...view} />
+      </div>
+    );
+  },
+  // The expected height matters only until the row is drawn: a new one is no reason to draw again.
+  (before, after) =>
+    before.row === after.row &&
+    before.gap === after.gap &&
+    before.activity === after.activity &&
+    before.keyboard === after.keyboard &&
+    before.entering === after.entering &&
+    before.latest === after.latest &&
+    before.actions === after.actions,
+);
+
+interface RowWindow {
+  readonly start: number;
+  readonly end: number;
+  /** The first row when this was computed: rows added before it move the window with them. */
+  readonly origin: string | null;
+}
+
+function TimelineView({
+  threadId,
+  items,
+  running,
+  activity = null,
+  showReasoning = true,
+  hasOlder = false,
+  loadingOlder = false,
+  onLoadOlder,
+  className,
+  ...callbacks
+}: TimelineProps) {
+  const s = useStrings(threadStrings);
+  const actions = useStableActions(callbacks);
+  const context = useMemo<ThreadContextValue>(
+    () => ({ actions, showReasoning }),
+    [actions, showReasoning],
+  );
+  const memory = useMemo(() => memoryOf(threadId), [threadId]);
+
+  const shared = useRef<readonly TimelineRow[]>([]);
+  const rows = useMemo(() => {
+    const next = shareRows(shared.current, buildRows(items, { running }));
+    shared.current = next;
+    return next;
+  }, [items, running]);
+  const indexOf = useMemo(() => {
+    const map = new Map<string, number>();
+    rows.forEach((row, index) => {
+      map.set(row.key, index);
+    });
+    return map;
+  }, [rows]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const origin = useRef<HTMLDivElement>(null);
+  const elements = useRef(new Map<string, HTMLElement>());
+  const state = useRef({
+    pinned: true,
+    /** A pointer is down in the thread: nothing moves under it. */
+    holding: false,
+    yieldUntil: 0,
+    previousTop: 0,
+    /** A position the timeline set itself; the scroll event that reports it is not the person's. */
+    expected: Number.NaN,
+    anchor: null as Anchor | null,
+    pressedKey: null as string | null,
+    pressedAt: 0,
+    viewport: VIEW_GUESS,
+    askedOlderFor: null as string | null,
+    started: false,
+  });
+
+  // The model: every row's height (measured, or a guess), and where that puts it.
+  const model = useRef<{ rows: readonly TimelineRow[] | null; layout: RowLayout; stale: boolean }>({
+    rows: null,
+    layout: layoutRows([]),
+    stale: true,
+  });
+  const layoutNow = (): RowLayout => {
+    const current = model.current;
+    if (current.rows === rows && !current.stale) return current.layout;
+    const sizes = new Float64Array(rows.length);
+    let previous: TimelineRow['kind'] | null = null;
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index] as TimelineRow;
+      sizes[index] = memory.heights.get(row.key) ?? estimate(row) + gapBefore(previous, row.kind);
+      previous = row.kind;
+    }
+    current.rows = rows;
+    current.layout = layoutRows(sizes);
+    current.stale = false;
+    return current.layout;
+  };
+  const layout = layoutNow();
+
+  const [range, setRange] = useState<RowWindow>(() => {
+    const saved = memory.anchor;
+    const at = saved === null || memory.pinned ? undefined : indexOf.get(saved.key);
+    const first = rows[0]?.key ?? null;
+    if (saved !== null && at !== undefined) {
+      const top = (layout.tops[at] as number) - saved.offset;
+      return { ...visibleRange(layout, top, VIEW_GUESS, OVERSCAN), origin: first };
+    }
+    const from = Math.max(0, layout.total - VIEW_GUESS - OVERSCAN);
+    return { ...visibleRange(layout, from, VIEW_GUESS + OVERSCAN, 0), origin: first };
+  });
+  const [selected, setSelected] = useState<{ from: string; to: string } | null>(null);
+  const [away, setAway] = useState(false);
+
+  // Latest values for the listeners, which are attached once.
+  const live = useRef({ rows, indexOf, hasOlder, loadingOlder, onLoadOlder, layoutNow });
+  live.current = { rows, indexOf, hasOlder, loadingOlder, onLoadOlder, layoutNow };
+
+  const captureAnchor = useCallback((): void => {
+    const view = scroller.current;
+    if (view === null) return;
+    const edge = view.getBoundingClientRect().top;
+    const { rows: list } = live.current;
+    const first = list[0];
+    if (first === undefined) {
+      state.current.anchor = null;
+      return;
+    }
+    // The first mounted row that reaches into the view.
+    let found: Anchor | null = null;
+    for (const [key, element] of elements.current) {
+      const box = element.getBoundingClientRect();
+      if (box.bottom <= edge + 1) continue;
+      const offset = box.top - edge;
+      if (found === null || offset < found.offset) found = { key, offset, top: view.scrollTop };
+    }
+    state.current.anchor = found;
+  }, []);
+
+  const moveTo = useCallback((top: number): void => {
+    const view = scroller.current;
+    if (view === null) return;
+    view.scrollTop = top;
+    state.current.expected = view.scrollTop;
+    state.current.previousTop = view.scrollTop;
+  }, []);
+
+  const syncWindow = useCallback((): void => {
+    const view = scroller.current;
+    if (view === null) return;
+    const { rows: list, layoutNow: measure } = live.current;
+    const base = origin.current?.offsetTop ?? 0;
+    const next = visibleRange(measure(), view.scrollTop - base, view.clientHeight, OVERSCAN);
+    const first = list[0]?.key ?? null;
+    setRange((current) =>
+      current.start === next.start && current.end === next.end && current.origin === first
+        ? current
+        : { ...next, origin: first },
+    );
+    const distance = view.scrollHeight - view.clientHeight - view.scrollTop;
+    const far = !state.current.pinned && distance > AWAY;
+    setAway((current) => (current === far ? current : far));
+  }, []);
+
+  const askForOlder = useCallback((): void => {
+    const view = scroller.current;
+    const now = live.current;
+    const first = now.rows[0]?.key ?? null;
+    if (view === null || !now.hasOlder || now.loadingOlder || now.onLoadOlder === undefined) return;
+    if (first === null || state.current.askedOlderFor === first) return;
+    if (view.scrollTop > LOAD_NEAR) return;
+    state.current.askedOlderFor = first;
+    now.onLoadOlder();
+  }, []);
+
+  /** After anything changed size: follow the end when pinned, otherwise keep the row in view still. */
+  const settle = useCallback((): void => {
+    const view = scroller.current;
+    if (view === null) return;
+    const current = state.current;
+    current.viewport = view.clientHeight;
+    const follow = current.pinned && !current.holding && performance.now() >= current.yieldUntil;
+    if (follow) {
+      const end = view.scrollHeight - view.clientHeight;
+      if (Math.abs(view.scrollTop - end) > 0.5) moveTo(end);
+    } else if (current.anchor !== null) {
+      const element = elements.current.get(current.anchor.key);
+      if (element !== undefined) {
+        const offset = element.getBoundingClientRect().top - view.getBoundingClientRect().top;
+        // Where the row would be if only the person's own scrolling had moved it.
+        const expected = current.anchor.offset - (view.scrollTop - current.anchor.top);
+        const drift = offset - expected;
+        if (Math.abs(drift) > 0.5) moveTo(view.scrollTop + drift);
+      }
+    }
+    captureAnchor();
+    syncWindow();
+    askForOlder();
+  }, [askForOlder, captureAnchor, moveTo, syncWindow]);
+
+  // One observer measures every row on the page.
+  const onResize = useRef<(entries: readonly ResizeObserverEntry[]) => void>(() => undefined);
+  onResize.current = (entries) => {
+    const current = state.current;
+    for (const entry of entries) {
+      const element = entry.target as HTMLElement;
+      const key = element.dataset.key;
+      if (key === undefined) continue;
+      const height = entry.borderBoxSize[0]?.blockSize ?? element.offsetHeight;
+      const before = memory.heights.get(key);
+      if (before !== undefined && Math.abs(before - height) <= 0.5) continue;
+      memory.heights.set(key, height);
+      model.current.stale = true;
+      // The person opened something in this row: they are reading it, so the view stops following.
+      if (
+        current.pinned &&
+        key === current.pressedKey &&
+        before !== undefined &&
+        height > before &&
+        performance.now() - current.pressedAt < PRESS_MS
+      ) {
+        current.pinned = false;
+      }
+    }
+    settle();
+  };
+  const [observer] = useState(() => new ResizeObserver((entries) => onResize.current(entries)));
+  useEffect(() => () => observer.disconnect(), [observer]);
+
+  const attach = useCallback(
+    (element: HTMLDivElement | null): undefined | (() => void) => {
+      if (element === null) return undefined;
+      const key = element.dataset.key ?? '';
+      elements.current.set(key, element);
+      observer.observe(element);
+      return () => {
+        if (elements.current.get(key) === element) elements.current.delete(key);
+        observer.unobserve(element);
+      };
+    },
+    [observer],
+  );
+
+  // Where the view starts: where it was left, or at the end.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the thread appears
+  useLayoutEffect(() => {
+    const view = scroller.current;
+    if (view === null) return;
+    const current = state.current;
+    const saved = memory.anchor;
+    const at = saved === null || memory.pinned ? undefined : indexOf.get(saved.key);
+    if (saved !== null && at !== undefined) {
+      const base = origin.current?.offsetTop ?? 0;
+      current.pinned = false;
+      moveTo(base + (layoutNow().tops[at] as number) - saved.offset);
+      current.anchor = { key: saved.key, offset: saved.offset, top: view.scrollTop };
+    } else {
+      current.pinned = true;
+      moveTo(view.scrollHeight);
+    }
+    current.started = true;
+    observer.observe(view);
+    return () => {
+      observer.unobserve(view);
+      memory.pinned = current.pinned;
+      memory.anchor =
+        current.anchor === null ? null : { key: current.anchor.key, offset: current.anchor.offset };
+    };
+  }, []);
+
+  // After every commit of the list itself.
+  useLayoutEffect(() => {
+    if (state.current.started) settle();
+  });
+
+  useEffect(() => {
+    const view = scroller.current;
+    if (view === null) return;
+    const current = state.current;
+    const onScroll = (): void => {
+      const top = view.scrollTop;
+      const distance = view.scrollHeight - view.clientHeight - top;
+      const programmatic = Math.abs(top - current.expected) < 1;
+      current.expected = Number.NaN;
+      current.pinned = nextPinned(current.pinned, {
+        previousTop: current.previousTop,
+        top,
+        distance,
+        programmatic,
+      });
+      current.previousTop = top;
+      captureAnchor();
+      syncWindow();
+      askForOlder();
+    };
+    let yielding: ReturnType<typeof setTimeout> | undefined;
+    const yieldToPerson = (): void => {
+      // The person is moving up: the view stops following at once, before the scroll event says so.
+      current.yieldUntil = performance.now() + YIELD_MS;
+      clearTimeout(yielding);
+      yielding = setTimeout(settle, YIELD_MS + 10);
+    };
+    const onWheel = (event: WheelEvent): void => {
+      if (event.deltaY < 0) yieldToPerson();
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') {
+        yieldToPerson();
+      }
+    };
+    const onDown = (event: PointerEvent): void => {
+      current.holding = true;
+      const row = event.target instanceof Element ? event.target.closest('.th-item') : null;
+      current.pressedKey = row instanceof HTMLElement ? (row.dataset.key ?? null) : null;
+      current.pressedAt = performance.now();
+    };
+    const onUp = (): void => {
+      if (!current.holding) return;
+      current.holding = false;
+      // A press that opens something starts counting when it ends.
+      current.pressedAt = performance.now();
+      settle();
+    };
+    const onSelection = (): void => {
+      const selection = document.getSelection();
+      const keyOf = (node: Node | null): string | null => {
+        const element = node instanceof Element ? node : (node?.parentElement ?? null);
+        const row = element?.closest('.th-item') ?? null;
+        if (!(row instanceof HTMLElement) || !view.contains(row)) return null;
+        return row.dataset.key ?? null;
+      };
+      const from = selection === null || selection.isCollapsed ? null : keyOf(selection.anchorNode);
+      const to = selection === null || selection.isCollapsed ? null : keyOf(selection.focusNode);
+      const next =
+        from === null && to === null ? null : { from: from ?? to ?? '', to: to ?? from ?? '' };
+      setSelected((before) =>
+        before?.from === next?.from && before?.to === next?.to ? before : next,
+      );
+    };
+    view.addEventListener('scroll', onScroll, { passive: true });
+    view.addEventListener('wheel', onWheel, { passive: true });
+    view.addEventListener('keydown', onKey);
+    view.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    document.addEventListener('selectionchange', onSelection);
+    return () => {
+      clearTimeout(yielding);
+      view.removeEventListener('scroll', onScroll);
+      view.removeEventListener('wheel', onWheel);
+      view.removeEventListener('keydown', onKey);
+      view.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.removeEventListener('selectionchange', onSelection);
+    };
+  }, [askForOlder, captureAnchor, settle, syncWindow]);
+
+  const jump = (): void => {
+    const view = scroller.current;
+    if (view === null) return;
+    state.current.pinned = true;
+    state.current.yieldUntil = 0;
+    moveTo(view.scrollHeight);
+    settle();
+  };
+
+  // ── Which rows are on the page ──────────────────────────────────────────
+  const count = rows.length;
+  const moved = range.origin === null ? 0 : (indexOf.get(range.origin) ?? 0);
+  const windowed: RowRange = {
+    start: Math.min(count, range.start + moved),
+    end: state.current.pinned && state.current.started ? count : Math.min(count, range.end + moved),
+  };
+  let chosen: RowRange | null = null;
+  if (selected !== null) {
+    const from = indexOf.get(selected.from);
+    const to = indexOf.get(selected.to);
+    if (from !== undefined && to !== undefined) {
+      chosen = { start: Math.min(from, to), end: Math.max(from, to) + 1 };
+    }
+  }
+  const mounted = new Set(mountedRows(windowed, chosen, count));
+  // The row the view is anchored to, and every request that waits, stay on the page.
+  const anchorAt =
+    state.current.anchor === null ? undefined : indexOf.get(state.current.anchor.key);
+  if (anchorAt !== undefined) mounted.add(anchorAt);
+  let waiting: string | null = null;
+  let lastFooter: string | null = null;
+  rows.forEach((row, index) => {
+    if (row.kind === 'request' && row.item.request.state === 'pending') {
+      mounted.add(index);
+      waiting = row.key;
+    } else if (row.kind === 'footer') {
+      lastFooter = row.key;
+    }
+  });
+  const order = [...mounted].sort((a, b) => a - b);
+
+  // A message the person just sent rises into place; one that was already there does not.
+  const sent = useRef<{ seen: number; fresh: Map<string, number> } | null>(null);
+  if (sent.current === null) sent.current = { seen: items.at(-1)?.seq ?? -1, fresh: new Map() };
+  const arrivals = sent.current;
+  const stamp = performance.now();
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index] as Item;
+    if (item.seq <= arrivals.seen) break;
+    if (item.kind === 'user') arrivals.fresh.set(item.id, stamp + PRESS_MS);
+  }
+  arrivals.seen = Math.max(arrivals.seen, items.at(-1)?.seq ?? -1);
+  for (const [id, until] of arrivals.fresh) if (until < stamp) arrivals.fresh.delete(id);
+
+  const list: ReactNode[] = [];
+  let cursor = 0;
+  for (const index of order) {
+    const row = rows[index] as TimelineRow;
+    if (index > cursor) {
+      const height = (layout.tops[index] as number) - (layout.tops[cursor] as number);
+      list.push(
+        <div
+          key={cursor === 0 ? 'space-top' : `space-${(rows[cursor] as TimelineRow).key}`}
+          className="th-spacer"
+          style={{ height }}
+        />,
+      );
+    }
+    const ahead = index === 0 ? null : (rows[index - 1] as TimelineRow).kind;
+    const lively = row.kind === 'working' || (row.kind === 'work' && row.live);
+    list.push(
+      <Slot
+        key={row.key}
+        row={row}
+        gap={gapBefore(ahead, row.kind)}
+        size={(layout.tops[index + 1] as number) - (layout.tops[index] as number)}
+        attach={attach}
+        activity={lively ? activity : null}
+        keyboard={row.key === waiting}
+        entering={row.kind === 'user' && arrivals.fresh.has(row.item.id)}
+        latest={row.key === lastFooter && index === count - 1}
+        actions={actions}
+      />,
+    );
+    cursor = index + 1;
+  }
+  if (cursor < count) {
+    list.push(
+      <div
+        key="space-end"
+        className="th-spacer"
+        style={{ height: layout.total - (layout.tops[cursor] as number) }}
+      />,
+    );
+  }
+
+  return (
+    <div className={cx('th-root', className)}>
+      <div
+        ref={scroller}
+        className="th-scroll"
+        role="log"
+        aria-label={s.conversation}
+        aria-relevant="additions"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard
+        tabIndex={0}
+      >
+        <div className="th-col">
+          {(hasOlder || loadingOlder) && (
+            <div className="th-older" role="status">
+              {loadingOlder && (
+                <>
+                  <Spinner size={14} />
+                  <span>{s.loadingEarlier}</span>
+                </>
+              )}
+            </div>
+          )}
+          <div ref={origin} className="th-origin" />
+          <ThreadContext.Provider value={context}>{list}</ThreadContext.Provider>
+        </div>
+      </div>
+      <button
+        type="button"
+        className="th-jump"
+        data-hidden={away ? undefined : ''}
+        tabIndex={away ? 0 : -1}
+        aria-hidden={!away}
+        onClick={jump}
+      >
+        <Icon name="arrow-down" size={14} />
+        {s.jumpToLatest}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A thread's items as a conversation. Give it the items and the callbacks; it
+ * groups them into turns and work, keeps the scroll where the person wants it,
+ * and remembers that place per thread.
+ */
+export function Timeline(props: TimelineProps) {
+  return <TimelineView key={props.threadId} {...props} />;
+}

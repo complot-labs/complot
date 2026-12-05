@@ -397,12 +397,16 @@ function repairTable(lines: readonly string[]): string | null {
   return [...before, head, `|${' --- |'.repeat(cells)}`, ''].join('\n');
 }
 
-export function repairTail(source: string): string {
-  if (source === '') return source;
-  const lines = source.split('\n');
+interface OpenFence {
+  readonly char: string;
+  readonly size: number;
+  /** The line the fence opens on. */
+  readonly line: number;
+}
 
-  // Fences first: inside one, nothing is markdown.
-  let open: { char: string; size: number; line: number } | null = null;
+/** The fence that is still open at the end of these lines, if any. */
+function openFence(lines: readonly string[]): OpenFence | null {
+  let open: OpenFence | null = null;
   for (let index = 0; index < lines.length; index++) {
     const match = FENCE.exec(lines[index] as string);
     if (match === null) continue;
@@ -415,6 +419,20 @@ export function repairTail(source: string): string {
       open = null;
     }
   }
+  return open;
+}
+
+/** A code block of this text is still being written: its closing fence has not arrived. */
+export function isFenceOpen(source: string): boolean {
+  return openFence(source.split('\n')) !== null;
+}
+
+export function repairTail(source: string): string {
+  if (source === '') return source;
+  const lines = source.split('\n');
+
+  // Fences first: inside one, nothing is markdown.
+  const open = openFence(lines);
   if (open !== null) {
     const last = lines.length - 1;
     if (open.line === last) {
@@ -425,7 +443,7 @@ export function repairTail(source: string): string {
     }
     // Half a closing fence is not code.
     const tail = (lines[last] as string).replace(/^\s*(?:>\s?)*/, '');
-    if (tail !== '' && tail.split('').every((char) => char === open?.char)) {
+    if (tail !== '' && tail.split('').every((char) => char === open.char)) {
       lines[last] = '';
       return lines.join('\n');
     }
