@@ -101,10 +101,6 @@ export class HubServer {
     }
     if (req.method !== 'POST') return refuse(405, 'Method not allowed', { allow: 'POST' });
 
-    const version = req.headers['mcp-protocol-version'];
-    if (typeof version === 'string' && !PROTOCOL_VERSIONS.includes(version)) {
-      return refuse(400, `Unsupported protocol version ${version}`);
-    }
     const type = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
     if (type !== 'application/json') return refuse(415, 'Expected application/json');
 
@@ -133,6 +129,15 @@ export class HubServer {
         id: null,
         error: { code: -32600, message: 'Empty batch' },
       });
+    }
+    // The version header names the negotiated version, so it is checked after
+    // initialize only: a newer client may send its own on the initialize itself.
+    const version = req.headers['mcp-protocol-version'];
+    const initializing = messages.some(
+      (message) => (message as { method?: unknown } | null)?.method === 'initialize',
+    );
+    if (!initializing && typeof version === 'string' && !PROTOCOL_VERSIONS.includes(version)) {
+      return refuse(400, `Unsupported protocol version ${version}`);
     }
     const answers = (
       await Promise.all(

@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ToolServerRef } from '../sessions/driver';
-import { TEXT_LIMIT_BYTES } from './hub';
+import { PROTOCOL_VERSIONS, TEXT_LIMIT_BYTES } from './hub';
 import { type TestHub, testHub } from './testing';
 import { type ApprovalRequest, ToolError, type ToolsetDefinition } from './types';
 
@@ -271,6 +271,22 @@ describe('tool hub', { timeout: 30_000 }, () => {
         })
       ).status,
     ).toBe(400);
+    // A newer client may name its own version on initialize: it is answered with ours.
+    const init = await raw(server.url, {
+      headers: { ...json, authorization: auth, 'mcp-protocol-version': '2099-01-01' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2099-01-01',
+          capabilities: {},
+          clientInfo: { name: 't', version: '1' },
+        },
+      }),
+    });
+    expect(init.status).toBe(200);
+    expect(JSON.parse(init.body).result.protocolVersion).toBe(PROTOCOL_VERSIONS[0]);
 
     const ok = await raw(server.url, { headers: { ...json, authorization: auth }, body: LIST });
     expect(ok.status).toBe(200);

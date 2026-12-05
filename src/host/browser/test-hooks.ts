@@ -105,6 +105,7 @@ export async function liveTurnHook(sessions: SessionsService, log: Logger): Prom
       title: 'Browser live check',
       instructions: null,
     });
+    const answered = new Set<string>();
     const off = sessions.subscribe(
       (event) => {
         if (event.type !== 'itemsChanged') return;
@@ -112,6 +113,8 @@ export async function liveTurnHook(sessions: SessionsService, log: Logger): Prom
           if (op.op === 'append') continue;
           const item = op.item;
           if (item?.kind !== 'request' || item.request.state !== 'pending') continue;
+          if (answered.has(item.request.id)) continue;
+          answered.add(item.request.id);
           const browserCall = /browser/i.test(
             `${item.request.title} ${JSON.stringify(item.request.detail)}`,
           );
