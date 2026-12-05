@@ -76,6 +76,61 @@ export type Step =
 const CALL =
   /^\s*call\s+([a-z][a-z0-9-]*)\.([a-z][a-z0-9_]*)\s*(\{.*\})?\s*(?:within\s+(\d+))?\s*$/;
 
+/**
+ * What the demo agent says after a tool call, in a sentence of its own, as a
+ * model would. It never repeats the tool's result: that is written for the
+ * model and stays in the tool's card.
+ */
+export function saidAfterCall(
+  tool: string,
+  args: Readonly<Record<string, unknown>>,
+  ok: boolean,
+): string {
+  const named = (key: string): string | null => {
+    const value = args[key];
+    return typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 80) : null;
+  };
+  if (!ok) return 'That did not work. I will try another way.';
+  switch (tool) {
+    case 'assign': {
+      const agent = named('agent');
+      return agent === null ? 'I handed that on.' : `I asked ${agent} to take this on.`;
+    }
+    case 'send_message': {
+      const to = named('to');
+      return to === null ? 'I sent the message.' : `I wrote to ${to}.`;
+    }
+    case 'mention': {
+      const agent = named('agent');
+      return agent === null ? 'I brought someone in.' : `I brought ${agent} in.`;
+    }
+    case 'propose_agent': {
+      const name = named('name');
+      return name === null ? 'I suggested a new agent.' : `I suggested a new agent, ${name}.`;
+    }
+    case 'propose_team':
+      return 'I suggested a team for you to look at.';
+    case 'suggest_routine': {
+      const name = named('name');
+      return name === null ? 'I suggested a routine.' : `I suggested a routine, ${name}.`;
+    }
+    case 'create_routine': {
+      const name = named('name');
+      return name === null ? 'I set up a routine.' : `I set up a routine, ${name}.`;
+    }
+    case 'remember':
+      return 'I will remember that.';
+    case 'forget':
+      return 'I forgot that.';
+    case 'ask':
+      return 'I asked you.';
+    case 'notify':
+      return 'I let you know.';
+    default:
+      return 'Done.';
+  }
+}
+
 /** The `call` lines of a prompt, as steps. */
 export function callSteps(prompt: string): Step[] {
   const steps: Step[] = [];

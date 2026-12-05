@@ -21,7 +21,7 @@ import type {
 } from '../../driver';
 import { contentMedia } from '../../media/wire';
 import { DriverLife, killProcessTree } from '../lifecycle';
-import { chunks, type Step, scriptFor } from './script';
+import { chunks, type Step, saidAfterCall, scriptFor } from './script';
 import { type DemoStrings, demoWords } from './strings';
 
 /**
@@ -547,7 +547,7 @@ class DemoSession implements DriverSession {
           ...(result.media === undefined ? {} : { media: result.media }),
         });
         await this.#step(
-          { type: 'text', text: `${step.server}.${step.tool}: ${result.text}` },
+          { type: 'text', text: saidAfterCall(step.tool, step.args, result.ok) },
           `${block}-after`,
           signal,
         );

@@ -39,6 +39,16 @@ export const agentStrings = defineStrings({
     delegationDropped: (chief: string, task: string) => `Not finished for ${chief}: ${task}`,
     atLimit: (name: string, time: string | null) =>
       time === null ? `${name} is at its plan limit` : `${name} is at its plan limit until ${time}`,
+    // Why a task was not taken, from its reason code (paused and limited use the lines above).
+    notTakenCapacity: (name: string) => `${name} already has as many tasks as it takes at once`,
+    notTakenDuplicate: 'The same task is already assigned',
+    notTakenChain: 'Too many agents handed this on already',
+    notTakenRate: 'Too many tasks handed out in the last hour',
+    notTakenUnknown: (name: string) => `There is no agent called ${name}`,
+    notTakenSelf: (name: string) => `${name} cannot assign a task to itself`,
+    // The first message a new agent gets, sent by the app.
+    greeting:
+      'Hello. Introduce yourself in a sentence or two, then ask me the first thing you need to know to get started.',
     // Proposals: a card in the proposing conversation.
     proposalRoutine: (name: string) => `Suggested routine: ${name}`,
     proposalAgent: (name: string) => `Proposed agent: ${name}`,
@@ -109,6 +119,14 @@ export const agentStrings = defineStrings({
       time === null
         ? `${name} llegó al límite de su plan`
         : `${name} llegó al límite de su plan hasta las ${time}`,
+    notTakenCapacity: (name: string) => `${name} ya tiene todos los encargos que admite a la vez`,
+    notTakenDuplicate: 'El mismo encargo ya está asignado',
+    notTakenChain: 'Demasiados agentes se pasaron ya este encargo',
+    notTakenRate: 'Demasiados encargos repartidos en la última hora',
+    notTakenUnknown: (name: string) => `No hay ningún agente llamado ${name}`,
+    notTakenSelf: (name: string) => `${name} no puede asignarse un encargo a sí mismo`,
+    greeting:
+      'Hola. Preséntate en una o dos frases y luego pregúntame lo primero que necesitas saber para empezar.',
     proposalRoutine: (name: string) => `Rutina sugerida: ${name}`,
     proposalAgent: (name: string) => `Agente propuesto: ${name}`,
     proposalTeam: (names: string) => `Equipo propuesto: ${names}`,

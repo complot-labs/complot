@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentDraft, AgentStatus, Delegation, Proposal } from '../../shared/agents';
 import type { Item } from '../../shared/sessions';
 import { refusalOf } from './delegations';
-import { FakeClock, makeCore, until } from './testing';
+import { FakeClock, makeCore, results, until } from './testing';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -97,7 +97,7 @@ describe('team tools', () => {
     await core.pause(scout.id);
     await say(chief.id, call('team_status', {}));
     const thread = core.require(chief.id).mainThreadId as string;
-    const status = texts(items(thread)).at(-1) ?? '';
+    const status = results(items(thread)).at(-1) ?? '';
     expect(status).toMatch(/^complot-agents\.team_status: /);
     expect(status).toContain(
       '- Writer (drafts posts): waiting for the person to answer a question',
@@ -113,7 +113,7 @@ describe('team tools', () => {
     const { core, say, items, events, writer, chief, settled } = await team();
     await say(chief.id, call('assign', { agent: 'Writer', task: 'Draft the launch note.' }));
     const chiefThread = core.require(chief.id).mainThreadId as string;
-    const result = texts(items(chiefThread)).at(-1) ?? '';
+    const result = results(items(chiefThread)).at(-1) ?? '';
     expect(result).toMatch(
       /^complot-agents\.assign: Assigned to Writer \(delegation [0-9a-f-]{36}\)/,
     );
@@ -144,8 +144,16 @@ describe('team tools', () => {
     const taken = notices(items(writerThread)).find((n) => n.code === 'delegation');
     expect(taken).toMatchObject({ id: delegation?.toItemId, subject });
     const task = users(items(writerThread)).at(-1);
-    expect(task?.origin).toMatchObject({ kind: 'agent', agentId: chief.id, name: 'Lead' });
+    expect(task?.origin).toEqual({
+      kind: 'agent',
+      agentId: chief.id,
+      name: 'Lead',
+      about: { kind: 'delegation', id: delegation?.id, direction: 'task' },
+      said: 'Draft the launch note.',
+    });
     expect(task?.text).toContain('Draft the launch note.');
+    // The chief's own words after handing it on are its own sentence, never the tool's result.
+    expect(texts(items(chiefThread))).toContain('I asked Writer to take this on.');
 
     // The answer arrives as the chief's next message, without polling.
     await until(() =>
@@ -156,10 +164,17 @@ describe('team tools', () => {
     const answer = users(items(chiefThread)).at(-1);
     expect(answer?.text).toContain(`(delegation ${delegation?.id})`);
     expect(answer?.text).toContain('Here is a short answer');
+    expect(answer?.origin).toMatchObject({
+      kind: 'agent',
+      agentId: writer.id,
+      name: 'Writer',
+      about: { kind: 'delegation', id: delegation?.id, direction: 'answer' },
+      said: delegation?.reply,
+    });
 
     await settled(chiefThread);
     await say(chief.id, call('delegations', {}));
-    expect(texts(items(chiefThread)).at(-1)).toContain(`[${delegation?.id}] Writer: replied`);
+    expect(results(items(chiefThread)).at(-1)).toContain(`[${delegation?.id}] Writer: replied`);
   }, 30_000);
 
   // Each of these runs several turns of three agents: seconds on a loaded machine, hence the timeouts.
@@ -172,10 +187,21 @@ describe('team tools', () => {
 
     await say(chief.id, call('assign', { agent: 'Scout', task: 'fail on purpose' }));
     await until(() => core.delegations.list(scout.id)[0]?.state === 'failed');
-    expect(core.delegations.list(scout.id)[0]?.error).toBe('The demo tool failed on purpose.');
-    await until(() =>
-      users(items(chiefThread)).some((u) => u.text.includes('could not finish the task')),
-    );
+    expect(core.delegations.list(scout.id)[0]).toMatchObject({
+      reason: 'failed',
+      error: 'The demo tool failed on purpose.',
+      toolError: 'The demo tool failed on purpose.',
+    });
+    const about = (u: Item, direction: string) =>
+      u.kind === 'user' &&
+      u.origin?.kind === 'agent' &&
+      u.origin.about?.kind === 'delegation' &&
+      u.origin.about.direction === direction;
+    await until(() => users(items(chiefThread)).some((u) => about(u, 'failure')));
+    expect(users(items(chiefThread)).find((u) => about(u, 'failure'))?.origin).toMatchObject({
+      name: 'Scout',
+      said: 'The demo tool failed on purpose.',
+    });
 
     await settled(chiefThread);
 
@@ -188,30 +214,61 @@ describe('team tools', () => {
         call('assign', { agent: 'Writer', task: 'Another thing' }),
       ].join('\n'),
     );
-    const said = texts(items(chiefThread)).slice(-3);
+    const said = results(items(chiefThread)).slice(-3);
     expect(said[0]).toContain('Assigned to Writer');
     expect(said[1]).toContain('That task is already with Writer');
     expect(said[2]).toContain('Writer already has 1 open task from you');
-    await until(() => core.delegations.list(writer.id)[0]?.state === 'replied');
-    await until(() =>
-      users(items(chiefThread)).some((u) => u.text.includes('answered the task you assigned')),
+    // Each refusal is kept with its code; the interface words it from that.
+    const refused = core.delegations
+      .list(null)
+      .filter((d) => d.state === 'refused')
+      .map((d) => [d.toName, d.reason]);
+    expect(refused).toEqual(
+      expect.arrayContaining([
+        ['Scout', 'duplicate'],
+        ['Writer', 'capacity'],
+      ]),
     );
+    await until(
+      () =>
+        core.delegations.list(writer.id).find((d) => d.task === 'slow summary of the week')
+          ?.state === 'replied',
+    );
+    await until(() => users(items(chiefThread)).some((u) => about(u, 'answer')));
     await settled(chiefThread);
 
     // A paused specialist refuses, and the refusal is recorded with its reason.
     await core.pause(writer.id);
     await say(chief.id, call('assign', { agent: 'Writer', task: 'Polish it.' }));
-    expect(texts(items(chiefThread)).at(-1)).toContain('Refused: Writer is paused.');
+    expect(results(items(chiefThread)).at(-1)).toContain('Refused: Writer is paused.');
     expect(core.delegations.list(writer.id)[0]).toMatchObject({
       state: 'refused',
+      reason: 'paused',
       error: 'Writer is paused.',
     });
+    const mark = notices(items(chiefThread)).at(-1);
+    expect(mark).toMatchObject({
+      code: 'delegation',
+      subject: { kind: 'delegation', id: core.delegations.list(writer.id)[0]?.id },
+    });
     await core.resume(writer.id);
+
+    // An agent that does not exist, and the chief itself, are refused with their codes.
+    await say(chief.id, call('assign', { agent: 'Nobody', task: 'Anything.' }));
+    await say(chief.id, call('assign', { agent: 'Lead', task: 'Anything else.' }));
+    const latest = core.delegations.list(null).filter((d) => d.state === 'refused');
+    expect(latest.map((d) => [d.toAgentId, d.toName, d.reason])).toEqual(
+      expect.arrayContaining([
+        ['', 'Nobody', 'unknownAgent'],
+        [chief.id, 'Lead', 'self'],
+      ]),
+    );
 
     // The hourly cap counts delegations with messages.
     settings.perHour = 2;
     await say(chief.id, call('assign', { agent: 'Writer', task: 'One more.' }));
-    expect(texts(items(chiefThread)).at(-1)).toContain('in the last hour');
+    expect(results(items(chiefThread)).at(-1)).toContain('in the last hour');
+    expect(core.delegations.list(writer.id)[0]?.reason).toBe('rate');
     await expect(
       core.toolHost().assign({
         agentId: writer.id,
@@ -227,10 +284,14 @@ describe('team tools', () => {
       ({ state, resetsAt }) as AgentStatus;
     const reset = Date.parse('2026-12-05T18:00:00Z');
     expect(refusalOf('Writer', false, status('limited', reset))).toEqual({
+      reason: 'limited',
       error: 'Writer is at its plan limit until 2026-12-05T18:00:00.000Z.',
       resetsAt: reset,
     });
-    expect(refusalOf('Writer', true, status('idle', null))?.error).toBe('Writer is paused.');
+    expect(refusalOf('Writer', true, status('idle', null))).toMatchObject({
+      reason: 'paused',
+      error: 'Writer is paused.',
+    });
     expect(refusalOf('Writer', false, status('working', null))).toBeNull();
   });
 
@@ -255,7 +316,7 @@ describe('team tools', () => {
 
     await say(chief.id, call('team_digest', { since: new Date(since).toISOString() }));
     const thread = core.require(chief.id).mainThreadId as string;
-    const text = texts(items(thread)).at(-1) ?? '';
+    const text = results(items(thread)).at(-1) ?? '';
     expect(text).toContain('## Writer');
     expect(text).toContain('- Conversation: hello there');
     expect(text).toContain('- File: draft.md');
@@ -294,7 +355,7 @@ describe('proposals', () => {
       }).replace('complot-agents', 'complot-routines'),
     );
     const thread = core.require(writer.id).mainThreadId as string;
-    expect(texts(items(thread)).at(-1)).toContain('The person will see it as a card');
+    expect(results(items(thread)).at(-1)).toContain('The person will see it as a card');
     const [proposal] = core.proposals.list(writer.id) as Proposal[];
     expect(proposal).toMatchObject({
       kind: 'routine',

@@ -375,6 +375,7 @@ export default defineDomain('agents', {
           ),
         );
       },
+      greet: (params) => guard(() => core.greet(id(obj(params).agentId))),
       instructions: (params) =>
         guard(() => ({ text: core.instructionsOf(core.require(id(obj(params).agentId)), null) })),
 

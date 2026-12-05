@@ -521,16 +521,53 @@ export interface Briefing {
 export type DelegationState = 'sent' | 'working' | 'replied' | 'failed' | 'refused';
 
 /**
+ * Why a task was not taken (`refused`) or did not finish (`failed`), for an
+ * interface to word in its own language:
+ *
+ *   refused  `paused` (the specialist is paused), `limited` (at its plan limit;
+ *            `resetsAt` says until when), `capacity` (it already has as many
+ *            open tasks from this assigner as the setting allows), `duplicate`
+ *            (the same task is open with another agent), `chain` (too long a
+ *            chain of agents handing work on), `rate` (too many tasks and
+ *            messages this hour), `unknownAgent` (no agent has that name),
+ *            `self` (the assigner named itself);
+ *   failed   `stopped` (its turn was stopped), `cancelled` (taken off the queue
+ *            before it started), `failed` (the turn failed: `toolError` has the
+ *            tool's words when it gave some), `appStopped` (Complot closed
+ *            before the answer came).
+ */
+export const DELEGATION_REASONS = [
+  'paused',
+  'limited',
+  'capacity',
+  'duplicate',
+  'chain',
+  'rate',
+  'unknownAgent',
+  'self',
+  'stopped',
+  'cancelled',
+  'failed',
+  'appStopped',
+] as const;
+export type DelegationReason = (typeof DELEGATION_REASONS)[number];
+
+/**
  * A task the chief of staff handed to another agent with `assign`. Both
  * conversations carry a notice for it with the subject
  * `{ kind: 'delegation', id }` (render it as a centred event); the items
- * below are those notices, so the interface can jump to either side.
+ * below are those notices, so the interface can jump to either side. A task
+ * that was not taken is kept too, `refused` with its reason, and only the
+ * assigning conversation carries its notice.
  */
 export interface Delegation {
   readonly id: string;
   /** The agent that assigned it (the chief, or the chief it was when it assigned). */
   readonly fromAgentId: string;
+  /** Empty when no agent has the name the assigner gave (`reason: 'unknownAgent'`). */
   readonly toAgentId: string;
+  /** The specialist's name when it was assigned, or the name the assigner gave. */
+  readonly toName: string;
   readonly task: string;
   readonly state: DelegationState;
   /** The assigning conversation and the notice there. */
@@ -542,8 +579,12 @@ export interface Delegation {
   readonly toTurnId: string | null;
   /** The specialist's answer (its last text), delivered to the assigner as its next message. */
   readonly reply: string | null;
-  /** Why it failed or was refused. */
+  /** Why it failed or was refused, as a code (see `DelegationReason`); `null` while it is open or once replied. */
+  readonly reason: DelegationReason | null;
+  /** Why it failed or was refused, in the sentence written for the assigning agent. Not for the person. */
   readonly error: string | null;
+  /** `reason: 'failed'`: the coding tool's own words for the failure, when it gave some. */
+  readonly toolError: string | null;
   /** `refused` at a plan limit: when the limit resets, when known. */
   readonly resetsAt: number | null;
   readonly createdAt: number;
@@ -731,6 +772,8 @@ export interface RoomMessage {
   readonly itemId: string | null;
   readonly turnId: string | null;
   readonly code: RoomNoticeCode | null;
+  /** A `limited` notice: when the member's plan limit resets, when known. */
+  readonly resetsAt: number | null;
   readonly at: number;
 }
 
@@ -978,6 +1021,15 @@ export interface AgentsDomain {
         readonly replyTo?: string | null;
       };
       result: { readonly message: RoomMessage; readonly woken: number };
+    };
+    /**
+     * The app's first message to a new agent, in the person's language: it
+     * introduces itself and asks what it needs to know. Marked as the app's
+     * (origin `greeting`), so a conversation draws it as where the agent starts.
+     */
+    greet: {
+      params: { readonly agentId: string };
+      result: { readonly threadId: string; readonly turnId: string | null };
     };
   };
   events: {

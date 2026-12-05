@@ -73,6 +73,7 @@ export class FakeClock implements SchedulerClock {
 // ------------------------------------------------------------ a core to test
 
 import type { AgentsDomain } from '../../shared/agents';
+import type { Item } from '../../shared/sessions';
 import type { BrowserService } from '../browser/service';
 import { runMigrations } from '../kernel/migrations';
 import { createDemoDriver } from '../sessions/drivers/demo/index';
@@ -211,6 +212,13 @@ export async function makeCore(
     say,
     nextTurn,
     items,
+    /** Stops everything but keeps the data folder: `makeCore({ dir })` starts on it again. */
+    close: async () => {
+      core.stop();
+      for (const off of offs) off();
+      await tools.stop();
+      await harness.close();
+    },
     dispose: async () => {
       core.stop();
       for (const off of offs) off();
@@ -248,6 +256,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     isReady: (providerId) => engine.isReady(providerId),
     note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
     restartSession: (threadId) => engine.restartSession(threadId),
+    setOrigin: (threadId, itemId, origin) => engine.setOrigin(threadId, itemId, origin),
   };
 }
 
@@ -258,4 +267,17 @@ export async function until(check: () => boolean, ms = 5000): Promise<void> {
     if (Date.now() > end) throw new Error('timed out waiting');
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+}
+
+/**
+ * What the tools returned in a conversation, as `server.tool: result`: the
+ * words written for the model, kept in each tool's card. The agent's own
+ * bubbles never carry them (the demo tool answers in a sentence of its own).
+ */
+export function results(items: readonly Item[]): string[] {
+  return items.flatMap((i) =>
+    i.kind === 'tool' && i.tool.detail.type === 'generic'
+      ? [`${i.tool.name}: ${i.tool.detail.output ?? ''}`]
+      : [],
+  );
 }

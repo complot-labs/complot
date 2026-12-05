@@ -290,4 +290,34 @@ export const agentsMigrations: readonly Migration[] = [
       CREATE INDEX agents_room_threads_thread ON agents_room_threads(thread_id);
     `,
   },
+  {
+    // Why a task was not taken or did not finish, as a code beside the sentence for the
+    // assigning agent; the specialist's name as it was; the tool's own words for a failure.
+    // Older rows get their code from the sentences the engine wrote then.
+    name: 'delegation-reasons',
+    up: `
+      ALTER TABLE agents_delegations ADD COLUMN to_name TEXT NOT NULL DEFAULT '';
+      ALTER TABLE agents_delegations ADD COLUMN reason TEXT;
+      ALTER TABLE agents_delegations ADD COLUMN tool_error TEXT;
+      UPDATE agents_delegations SET to_name = COALESCE(
+        (SELECT name FROM agents_agents WHERE agents_agents.id = agents_delegations.to_agent_id),
+        to_agent_id);
+      UPDATE agents_delegations SET reason = 'paused'
+        WHERE state = 'refused' AND error LIKE '% is paused.';
+      UPDATE agents_delegations SET reason = 'limited'
+        WHERE state = 'refused' AND error LIKE '% is at its plan limit%';
+      UPDATE agents_delegations SET reason = 'stopped'
+        WHERE state = 'failed' AND error = 'The turn was stopped before it finished';
+      UPDATE agents_delegations SET reason = 'cancelled'
+        WHERE state = 'failed' AND error = 'The task was taken off the queue before it started';
+      UPDATE agents_delegations SET reason = 'appStopped'
+        WHERE state = 'failed' AND error = 'Complot stopped before the answer came';
+      UPDATE agents_delegations SET reason = 'failed'
+        WHERE state = 'failed' AND reason IS NULL;
+      UPDATE agents_delegations SET tool_error = error
+        WHERE reason = 'failed' AND error IS NOT NULL AND error != 'The turn failed';
+
+      ALTER TABLE agents_room_messages ADD COLUMN resets_at INTEGER;
+    `,
+  },
 ];
