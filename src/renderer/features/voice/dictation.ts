@@ -411,6 +411,8 @@ class DictationController {
     } else if (notice === 'silence') {
       notice = null;
     }
+    // Nobody sees the level while the window is hidden: no renders for it.
+    if (document.hidden && notice === this.state.notice) return;
     this.store.set((s) => ({
       ...s,
       levels: [...s.levels.slice(-(LEVEL_HISTORY - 1)), Math.min(1, frame.rms * 4)],
