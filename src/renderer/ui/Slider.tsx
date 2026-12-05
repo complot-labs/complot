@@ -43,6 +43,8 @@ export function Slider({
       max={max}
       step={step}
       disabled={disabled}
+      // The thumb stays inside the track at both ends, so it never rides over a neighbor.
+      thumbAlignment="edge-client-only"
       className={cx('ui-slider', className)}
     >
       <Base.Control className="ui-slider-control">
