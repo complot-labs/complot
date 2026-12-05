@@ -8,7 +8,9 @@
  * captures only (the page a person controls is a native view and is never part
  * of one); throwaway data in `.tmp/`; local pages only.
  *
- *   node scripts/agents-shots.ts --out <folder> [--no-build] [--theme dark|light] [--until <step>]
+ *   node scripts/agents-shots.ts --out <folder> [--no-build] [--theme dark|light] [--until <step>] [--language en|es]
+ *
+ * In Spanish the pictures are named `<name>-<theme>-es.png`.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -24,6 +26,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     theme: { type: 'string' },
     until: { type: 'string' },
+    language: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -37,6 +40,38 @@ if (!values['no-build']) buildApp();
 mkdirSync(join(ROOT, '.tmp'), { recursive: true });
 const site = await serveTestSite();
 const say = (text: string) => process.stdout.write(`${text}\n`);
+const language = values.language === 'es' ? 'es' : 'en';
+/** The few words the script finds controls by, in the app's language. */
+const WORDS = {
+  en: {
+    name: 'Name',
+    role: 'Role',
+    instructions: 'What should it do?',
+    colors: { Blue: 'Blue', Green: 'Green', Pink: 'Pink', Violet: 'Violet' },
+    steps: 'steps',
+    more: 'More for',
+    runNow: 'Run now',
+    pause: 'Pause',
+    pin: 'Pin',
+    newSide: 'New side conversation',
+    settings: 'Settings',
+    code: 'Code',
+  },
+  es: {
+    name: 'Nombre',
+    role: 'Rol',
+    instructions: '¿Qué debe hacer?',
+    colors: { Blue: 'Azul', Green: 'Verde', Pink: 'Rosa', Violet: 'Violeta' },
+    steps: 'pasos',
+    more: 'Más de',
+    runNow: 'Ejecutar ahora',
+    pause: 'Pausar',
+    pin: 'Fijar',
+    newSide: 'Nueva conversación aparte',
+    settings: 'Configuración',
+    code: 'Código',
+  },
+}[language];
 
 class Done extends Error {}
 
@@ -83,14 +118,19 @@ async function sendAndWait(page: Page, text: string): Promise<void> {
 }
 
 /** Creates an agent through the dialog and waits for its first turn to end. */
-async function create(page: Page, name: string, role: string, color: string): Promise<void> {
+async function create(
+  page: Page,
+  name: string,
+  role: string,
+  color: keyof typeof WORDS.colors,
+): Promise<void> {
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel('Name').fill(name);
-  await form.getByLabel('Role').fill(role);
-  await form.getByLabel('What should it do?').fill(`You are ${name}: ${role}. Be brief.`);
-  await form.getByRole('button', { name: color, exact: true }).click();
+  await form.getByLabel(WORDS.name, { exact: true }).fill(name);
+  await form.getByLabel(WORDS.role, { exact: true }).fill(role);
+  await form.getByLabel(WORDS.instructions).fill(`You are ${name}: ${role}. Be brief.`);
+  await form.getByRole('button', { name: WORDS.colors[color], exact: true }).click();
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
@@ -113,12 +153,17 @@ for (const theme of ['dark', 'light'] as const) {
   const work = mkdtempSync(join(ROOT, '.tmp', 'agents-shots-'));
   const { app, page } = await launchApp({
     dataDir: join(work, 'data'),
-    settings: { 'appearance.theme': theme, 'workspace.section': 'agents' },
+    settings: {
+      'appearance.theme': theme,
+      'workspace.section': 'agents',
+      'general.language': language,
+    },
   });
+  const suffix = language === 'es' ? `${theme}-es` : theme;
   const shot = async (name: string): Promise<void> => {
     await settle(page);
-    await page.screenshot({ path: join(out, `${name}-${theme}.png`) });
-    say(`  ${name}-${theme}.png`);
+    await page.screenshot({ path: join(out, `${name}-${suffix}.png`) });
+    say(`  ${name}-${suffix}.png`);
     if (values.until !== undefined && name.startsWith(values.until)) throw new Done();
   };
   /**
@@ -146,8 +191,8 @@ for (const theme of ['dark', 'light'] as const) {
       await shot(name);
       return;
     }
-    writeFileSync(join(out, `${name}-${theme}.png`), Buffer.from(png, 'base64'));
-    say(`  ${name}-${theme}.png (window)`);
+    writeFileSync(join(out, `${name}-${suffix}.png`), Buffer.from(png, 'base64'));
+    say(`  ${name}-${suffix}.png (window)`);
   };
   page.on('console', (message) => {
     if (message.type() === 'error') say(`  [console] ${message.text()}`);
@@ -183,9 +228,9 @@ for (const theme of ['dark', 'light'] as const) {
     writeFileSync(join(source, 'greet.ts'), 'export const greet = (name: string) => name;');
     await sendAndWait(page, 'Use your tools on this.');
     await shot('04-steps');
-    await page.locator('.ab-work button', { hasText: 'steps' }).click();
+    await page.locator('.ab-work button', { hasText: WORDS.steps }).click();
     await shot('04-steps-open');
-    await page.locator('.ab-work button', { hasText: 'steps' }).click();
+    await page.locator('.ab-work button', { hasText: WORDS.steps }).click();
 
     // A question from the tool, and an approval.
     await send(page, 'I have a question for you.');
@@ -256,9 +301,9 @@ for (const theme of ['dark', 'light'] as const) {
     await page.waitForSelector('.ag-routine');
     await page
       .locator('.ag-routine')
-      .getByRole('button', { name: 'More for Morning summary' })
+      .getByRole('button', { name: `${WORDS.more} Morning summary` })
       .click();
-    await page.getByRole('menuitem', { name: 'Run now' }).click();
+    await page.getByRole('menuitem', { name: WORDS.runNow }).click();
     await page.waitForSelector('.ab-marker');
     await idle(page);
     await shot('12-routine-ran');
@@ -299,8 +344,8 @@ for (const theme of ['dark', 'light'] as const) {
     await create(page, 'Guide', 'Knows the project', 'Green');
     await create(page, 'Clerk', 'Files the paperwork', 'Pink');
     await create(page, 'Night owl', 'Watches the builds', 'Violet');
-    await rowMenu(page, 'Clerk', 'Pause');
-    await rowMenu(page, 'Scout', 'Pin');
+    await rowMenu(page, 'Clerk', WORDS.pause);
+    await rowMenu(page, 'Scout', WORDS.pin);
     await page.locator('.ag-row', { hasText: 'Guide' }).click();
     await send(page, 'I have a question for you.');
     await page.waitForSelector('.th-request');
@@ -319,7 +364,7 @@ for (const theme of ['dark', 'light'] as const) {
 
     // An empty conversation: the agent greets with what it can do.
     await page.locator('[data-control="conversations"]').click();
-    await page.getByRole('menuitem', { name: 'New side conversation' }).click();
+    await page.getByRole('menuitem', { name: WORDS.newSide }).click();
     await page.waitForSelector('.ag-hello');
     await shot('22-empty-conversation');
 
@@ -329,7 +374,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('23-activity-line');
 
     // Settings: the Agents and Apps pages.
-    await page.getByRole('button', { name: 'Settings' }).first().click();
+    await page.getByRole('button', { name: WORDS.settings }).first().click();
     await page.locator('.settings-nav-item[data-page="agents"]').click();
     await shot('30-settings-agents');
     await page.locator('.settings-nav-item[data-page="apps"]').click();
@@ -338,11 +383,11 @@ for (const theme of ['dark', 'light'] as const) {
     await page.getByRole('dialog').waitFor({ state: 'detached' });
 
     // A section this lane did not build, after its stylesheets joined the app.
-    await page.getByRole('tab', { name: 'Code', exact: true }).click();
+    await page.getByRole('tab', { name: WORDS.code, exact: true }).click();
     await shot('40-code-section');
   } catch (error) {
     if (!(error instanceof Done)) {
-      await page.screenshot({ path: join(out, `zz-failed-${theme}.png`) }).catch(() => undefined);
+      await page.screenshot({ path: join(out, `zz-failed-${suffix}.png`) }).catch(() => undefined);
       throw error;
     }
   } finally {
