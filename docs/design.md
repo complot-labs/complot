@@ -16,7 +16,7 @@ Calm, exact, fast. A quiet room where the work is the only loud thing.
 8. **Every width is designed.** A surface is correct at 420 px and at 2560 px. Controls degrade from label, to glyph, to an overflow menu. Use container queries, not window breakpoints.
 9. **Optional layers stay outside the reading column.** Textured backgrounds and window translucency are opt-in, and never sit behind text someone is reading.
 
-The Agents section uses the same chrome and tokens, but its content is livelier: agents have a face, a color and bubbles on both sides.
+The Agents section uses the same chrome and tokens, but its content is livelier: agents have a character, a color and bubbles on both sides.
 
 ## 2. Tokens
 
@@ -139,7 +139,7 @@ Buttons are flat. Shadows never animate.
 | `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | enter and exit: opacity and scale |
 | `--ease-move` | `cubic-bezier(0.2, 0, 0, 1)` | things that travel |
 | `--spring-snap` | CSS `linear()` curve, stiffness 438.6, damping 41.9, 405 ms | drops, snaps |
-| `--spring-soft` | CSS `linear()` curve, stiffness 195, damping 23.7, 578 ms | composer height, avatar pose changes |
+| `--spring-soft` | CSS `linear()` curve, stiffness 195, damping 23.7, 578 ms | composer height |
 
 Choreography:
 
@@ -162,7 +162,7 @@ Choreography:
 | Skeleton | shown only after 200 ms, kept at least 400 ms, static |
 | Window geometry | never animated |
 
-Loops (spinners, shimmers, pulses, avatar idles) are sampled with `steps()` at 8 – 30 fps, pause when not visible or the window is hidden or blurred, and never run under a blurred surface. At most one shimmer is on screen. Reduced motion removes movement and scaling, keeps short fades, and freezes loops on their rest frame.
+Loops (spinners, shimmers, pulses) are sampled with `steps()` at 8 – 30 fps, pause when not visible or the window is hidden or blurred, and never run under a blurred surface. An agent's character has no loop of its own at all: nothing of it moves between two events, and its work steps on one shared beat, about three times a second, below this range on purpose (§5.10). At most one shimmer is on screen. Reduced motion removes movement and scaling, keeps short fades, and freezes loops on their rest frame.
 
 How the rules above are carried out:
 
@@ -178,7 +178,7 @@ How the rules above are carried out:
   The line is one pixel: stroke 1.5 on the 24-unit grid at 16 px. Below 16 px the stroke is raised in proportion so the line does not thin into a blur (12 px draws stroke 2); above 16 px it stays 1.5.
 - Provider and model marks identify the tool a person picked. They are unmodified in shape, monochrome (`currentColor`) inside rows and menus, in their own color only where the provider is the subject (its account card, the model picker's header). They are never animated and never decorative. 14 px inside a 16 px slot.
   The marks are `<ProviderMark id size />` (claude, codex, grok, opencode, antigravity, github; any other id draws a generic terminal glyph). A mark takes the neutral text ink only, never the accent or a state color. Two source files carry their own clear space, so their view is fitted to the ink and every mark reads at the same size. Sources and terms: `docs/assets.md`.
-- The app's own mark is a dot-matrix glyph. Dots are the product's motif: the empty-state background, the agent faces and the working indicator all speak the same language.
+- The app's own mark is a dot-matrix glyph. Dots are the product's motif: the empty-state background and the working indicator are made of them, and the agents' characters borrow them for what they do (three dots while thinking, a dot in orbit while working, a burst when done).
 
 ## 4. The window
 
@@ -291,13 +291,16 @@ A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left nav
 
 ### 5.10 Agents
 
-- **Roster row.** 52 px: a 32 px face, the name (ui type, 500) with the role in `--text-3`, a second line with the last message in meta type, and a trailing slot: the time, an unread dot, or — when the agent waits for the person — a verb chip in `--warn` soft: Answer, Review, Take over.
-- **Faces.** Each agent has a generated dot-matrix face: a symmetric pattern of round dots on a 7 × 7 grid (5 × 5 under 24 px, 9 × 9 above 72 px) in the agent's color on a tinted disc. The face is the status light. Idle: a slow breath every few seconds. Working: a wave travels through the dots. Waiting for you: the dots gather and blink. Done: a brief bloom, then rest. Failed: the pattern dims and drops one dot. Asleep: one row of dots, dim. Poses change with `--spring-soft`; loops are sampled at 12 fps and stop when not visible.
-- **Conversation.** Bubbles on both sides, radius 18, padding 8 × 12, max `min(78 %, 640px)`. The agent's bubbles use `--fill-1`; the person's bubbles are tinted with the agent's color (22 % over the surface). Runs of messages from the same author within five minutes share one face and one time. Work collapses into a "3 steps" row above the answer exactly as in Code.
-- **Header.** The face, name, role; the model chevron control; toggles for the agent's computer and its details.
-- **The agent's computer.** Three levels: a lit indicator on the face and header while the browser is in use; a live preview in the side panel with the agent's cursor and the current action; and **Take over**, which hands the real page to the person until they press **Hand back**.
+- **Roster row.** 52 px: a 32 px character, the name (ui type, 500) with the role in `--text-3`, a second line with the last message in meta type, and a trailing slot: the time, an unread dot, or — when the agent waits for the person — a verb chip in `--warn` soft: Answer, Review, Take over.
+- **Characters.** Each agent is a character: one flat body in the agent's color (no outline, no gradient, no shadow, no disc behind it) and two eyes, short thick strokes with round ends in `--agent-eye`, small against the body, a little high, resting on a corner of their own and not straight ahead. There are twelve bodies (stone, tile, drop, comb, cloud, pill, fin, bean, kite, clover, star, arch), told apart by silhouette alone at 20 px. The stored recipe is `<body>:<variation>`: the variation moves the eyes' spacing, size and height and leans the body a few degrees, so two agents with the same body and color still differ; a seed from before the bodies maps to one by its hash. Under 20 px the eyes are two crisp 2 px dots that only blink; under 44 px every measure of the eyes is a whole pixel.
+  The character is the status light, and the body takes part. _Idle_ stands still, blinks or looks elsewhere now and then, and turns its eyes to the pointer while it moves inside the window. _Listening_, the moment work arrives, widens the eyes and stands taller. _Thinking_ gives the body way to three dots lit in turn. _Working_ reads with upright eyes while one small dot goes round the silhouette, two when it is in its browser. _Waiting_ looks straight at the person with flat eyes inside a quiet ring in `--warn` and swells a little every few seconds. _Done_ hops once, a burst of dots flies off, and it rests with pleased arcs until read. _Failed_ gives way to an exclamation mark in `--bad`. _Asleep_ (paused) shuts its eyes and dims; _limited_ (out of quota) dims less and sags onto its base, its eyes two heavy dashes riding low. The ten expressions (soft, open, wide, keen, focus, flat, worry, drowsy, glad, shut) are turns, lengths and openings of the two strokes; the last two are arcs.
+  Nothing moves between events, and what moves is counted in pictures. Each picture the window draws costs the same few milliseconds of one core (about 5 on the machine this is measured on), however little changed in it, and an animation or a transition asks for one at every refresh of the display, however coarse its steps. So the page animates nothing of a character: no transition, no keyframes. One scheduler steps every character on screen from one timer, a picture a step. A gesture at rest is one picture (the eyes find another place to rest) or two (a blink: shut for 110 ms, open again). A picture drawn after seconds of nothing costs two to three times one in a run of them, so a crowd at rest shares one budget: about one gesture every twenty-four seconds for all of it together. Work steps on one beat, every 320 ms: the dot moves a twelfth of the way round, the next thinking dot lights, and the eyes jump to the next word in the same picture. Characters that wait swell at the same moment, so three cost what one costs. A change of state is a moment of four to nine held pictures, twelve a second: a perk when work arrives, a hop and the dots flying off when it is done, a sag before the mark of a failure. The eyes turn to the pointer at most every 180 ms, and at roster size they have a handful of whole-pixel places, so most moves of the pointer draw nothing. A character that is not on screen, and every character while the window is hidden or in the background or motion is reduced, gets no events: its pose alone shows the state. Measured on the bench of the development page (`scripts/agents-measure.ts`, page and graphics processes over an empty page): five characters at rest under 0.1 % of a core, one at work 1.6 %, one waiting 0.3 %, thirty at work behind a hidden window nothing. Hovering a character shows one line: what the agent is doing, what it waits for, or its role. A past message carries a still portrait.
+- **The picker.** A large live character, the twelve bodies, the ten colors and Shuffle (a whole new character). The large one shows the choice under the pointer before it is taken, and looks back when hovered.
+- **Conversation.** Bubbles on both sides, radius 18, padding 8 × 12, max `min(78 %, 640px)`. The agent's bubbles use `--fill-1`; the person's bubbles are tinted with the agent's color (22 % over the surface). Runs of messages from the same author within five minutes share one portrait and one time. Work collapses into a "3 steps" row above the answer exactly as in Code.
+- **Header.** The character, name, role; the model chevron control; toggles for the agent's computer and its details.
+- **The agent's computer.** Three levels: two dots in orbit round the character while it works in its browser, and the indicator in the header while a page is open; a live preview in the side panel with the agent's cursor and the current action; and **Take over**, which hands the real page to the person until they press **Hand back**.
 - **Composer.** A pill at rest: `+` · "Message {name}" · microphone · Send. It grows into the card of §5.5 when the text wraps.
-- **Tokens.** `--agent-<name>` are the ten colors an agent can wear (slate, red, orange, amber, green, teal, blue, indigo, violet, pink); the light theme mixes each toward the ink (`--agent-ink`) so it holds on a light surface. `--r-bubble` is the bubble radius, 18. An agent's room carries a breath of its color from the top (9 %, fading out over 240 px): light on the card, never a second surface.
+- **Tokens.** `--agent-<name>` are the ten colors an agent can wear (slate, red, orange, amber, green, teal, blue, indigo, violet, pink); the light theme mixes each 5 % toward the ink (`--agent-ink`) so it holds on a light surface and stays saturated. `--agent-eye` is the ink of a character's eyes, the same in both themes; A character has no motion tokens: its timing is the scheduler's (`src/renderer/features/motif/face/looks.ts`). `--r-bubble` is the bubble radius, 18. An agent's room carries a breath of its color from the top (9 %, fading out over 240 px): light on the card, never a second surface.
 
 ## 6. Responsive rules
 
