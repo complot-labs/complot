@@ -257,6 +257,11 @@ export default defineDomain('agents', {
       tools.register(agentsToolset(host)),
     ];
     const offContributor = sessions.addContributor((thread) => core.contribute(thread));
+    // Every agent's workspace is a files root: the interface lists, reads, reveals
+    // and opens what is inside it; paths outside stay refused by the files service.
+    const offRoots = ctx
+      .service('files')
+      .addRootSource(() => core.list().map((agent) => agent.workspace));
     ctx.provide('agents', {
       list: () => core.list(),
       get: (agentId) => core.get(agentId),
@@ -268,6 +273,7 @@ export default defineDomain('agents', {
     void agentsTestHooks(core, sessions, ctx.log);
     ctx.onShutdown(() => {
       offContributor();
+      offRoots();
       for (const off of offToolsets) off();
       core.stop();
     });
