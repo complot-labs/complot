@@ -231,6 +231,29 @@ const firedTimers = (page: Page): Promise<string[]> =>
     ).map(([kind, count]) => `${kind} × ${count}`),
   );
 
+/**
+ * Starts counting the page's own work as the browser keeps it (tasks, script,
+ * style, layout); the returned function says how much there was since. One
+ * session for both readings: the counts start when it is enabled.
+ */
+async function watchWork(page: Page): Promise<() => Promise<string>> {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Performance.enable');
+  const read = async (): Promise<Record<string, number>> => {
+    const { metrics } = await session.send('Performance.getMetrics');
+    return Object.fromEntries(metrics.map((metric) => [metric.name, metric.value]));
+  };
+  const before = await read();
+  return async () => {
+    const after = await read();
+    await session.detach().catch(() => undefined);
+    const ms = (name: string): number =>
+      Math.round(((after[name] ?? 0) - (before[name] ?? 0)) * 1000);
+    const count = (name: string): number => (after[name] ?? 0) - (before[name] ?? 0);
+    return `tasks ${ms('TaskDuration')} ms, script ${ms('ScriptDuration')} ms, style ${ms('RecalcStyleDuration')} ms (${count('RecalcStyleCount')}), layout ${ms('LayoutDuration')} ms (${count('LayoutCount')})`;
+  };
+}
+
 /** Takes the caret out of the composer: a blinking caret is a picture twice a second. */
 const blur = (page: Page): Promise<void> =>
   page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -361,10 +384,15 @@ async function codeSection(): Promise<void> {
     await measure(app, page, 'code: three threads working, caret in the composer');
 
     if (PARTS.has('hidden')) {
+      // Hidden to the tray, the window loses focus and its caret stops; the test driver keeps
+      // the page focused and on screen (it holds the page as captured), so the script takes the
+      // caret out itself.
+      await blur(page);
       await countTimers(page);
       await setShown(app, page, false);
       const busyBefore = await page.locator('.code-side .motif-ind').count();
       await countTimers(page);
+      const work = await watchWork(page);
       const row = await measure(
         app,
         page,
@@ -376,6 +404,18 @@ async function codeSection(): Promise<void> {
       const fired = await firedTimers(page);
       row.timers = fired;
       say(`    the page's timers while hidden: ${fired.join(', ') || 'none fired'}`);
+      say(`    the page's work while hidden: ${await work()}`);
+      const seen = await page.evaluate(() => ({
+        visibility: document.visibilityState,
+        window: document.documentElement.dataset.window ?? '?',
+        caret:
+          document.activeElement?.getAttribute('role') ?? document.activeElement?.tagName ?? '?',
+        moving: document.getAnimations().filter((animation) => animation.playState === 'running')
+          .length,
+      }));
+      say(
+        `    while hidden the page says: visibility ${seen.visibility}, window ${seen.window}, focus on ${seen.caret}, ${seen.moving} animations running`,
+      );
       row.pictures = await pictures(app, 5000);
       say(`    ${row.pictures} pictures a second while hidden`);
       await setShown(app, page, true);
