@@ -1,0 +1,141 @@
+import { join } from 'node:path';
+import type { Logger } from '../../node/log';
+import type { DomainName } from '../../shared/contract';
+import type { MethodHandler } from '../../shared/rpc/server';
+import { RpcServer } from '../../shared/rpc/server';
+import type { PeerInfo } from '../../shared/rpc/spec';
+import type { Transport } from '../../shared/rpc/transport';
+import { hostDomains } from '../domains';
+import { SettingsStore } from '../settings/store';
+import { BusyTracker } from './busy';
+import { type Database, openDatabase } from './database';
+import type { HostContext, HostDomain } from './domain';
+import { runMigrations } from './migrations';
+import { ServiceRegistry } from './services';
+
+export interface KernelOptions {
+  readonly dataDir: string;
+  readonly log: Logger;
+  /** Database file; defaults to `<dataDir>/complot.db`. */
+  readonly databaseFile?: string;
+  readonly onBusyChange?: (count: number) => void;
+}
+
+export interface Kernel {
+  readonly db: Database;
+  readonly busy: BusyTracker;
+  readonly settings: SettingsStore;
+  accept(transport: Transport, peer: PeerInfo): void;
+  stop(): Promise<void>;
+}
+
+/**
+ * The domain registry erased to one shape so the kernel can loop over it.
+ * Each domain is fully typed against its own contract where it is defined.
+ */
+type ErasedDomain = {
+  readonly migrations?: HostDomain<DomainName>['migrations'];
+  setup(
+    ctx: HostContext<DomainName>,
+  ): Record<string, MethodHandler> | Promise<Record<string, MethodHandler>>;
+};
+
+export async function startKernel(options: KernelOptions): Promise<Kernel> {
+  const { dataDir, log } = options;
+  const started = performance.now();
+  const db = openDatabase(options.databaseFile ?? join(dataDir, 'complot.db'));
+
+  const names = Object.keys(hostDomains) as DomainName[];
+  const modules = await Promise.all(
+    names.map(async (name) => {
+      const module = await hostDomains[name]();
+      return [name, module.default as unknown as ErasedDomain] as const;
+    }),
+  );
+
+  runMigrations(
+    db,
+    modules.map(([domain, module]) => ({ domain, migrations: module.migrations ?? [] })),
+    log.child('migrations'),
+  );
+
+  const settings = new SettingsStore(db, log.child('settings'));
+  const busy = new BusyTracker();
+  const services = new ServiceRegistry();
+  const handlers = new Map<string, MethodHandler>();
+  const shutdownTasks: (() => void | Promise<void>)[] = [];
+  const server = new RpcServer({
+    resolve: (method) => handlers.get(method),
+    onInternalError: (error, method, peer) =>
+      log.error('handler failed', { method, peer: peer.id, error }),
+  });
+  if (options.onBusyChange) busy.onChange(options.onBusyChange);
+
+  for (const [domain, module] of modules) {
+    const ctx: HostContext<DomainName> = {
+      domain,
+      dataDir,
+      db,
+      log: log.child(domain),
+      settings,
+      busy,
+      emit: (event, payload) => server.publish(`${domain}.${event}`, payload),
+      onShutdown: (task) => {
+        shutdownTasks.push(task);
+      },
+      provide: (name, api) => services.provide(name, api, domain),
+      service: (name) => services.resolve(name, domain),
+    };
+    const domainHandlers = await module.setup(ctx);
+    for (const [method, handler] of Object.entries(domainHandlers)) {
+      handlers.set(`${domain}.${method}`, handler);
+    }
+  }
+
+  services.sealSetup();
+  applyTestSettings(settings, log);
+
+  log.info('kernel ready', {
+    domains: names,
+    methods: handlers.size,
+    ms: Math.round(performance.now() - started),
+  });
+
+  return {
+    db,
+    busy,
+    settings,
+    accept: (transport, peer) => {
+      server.accept(transport, peer);
+      log.info('peer connected', { peer: peer.id });
+    },
+    stop: async () => {
+      for (const task of shutdownTasks.reverse()) {
+        try {
+          await task();
+        } catch (error) {
+          log.error('shutdown task failed', { error });
+        }
+      }
+      server.closeAll();
+      db.close();
+    },
+  };
+}
+
+/**
+ * Test hook: `COMPLOT_TEST_SETTINGS` (a JSON object of `key: value`) is written
+ * through the normal validation at startup. Main never forwards `COMPLOT_TEST_*`
+ * variables to a packaged build.
+ */
+function applyTestSettings(settings: SettingsStore, log: Logger): void {
+  const raw = process.env.COMPLOT_TEST_SETTINGS;
+  if (raw === undefined || raw === '') return;
+  try {
+    const values = JSON.parse(raw) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(values)) settings.set({ key, value });
+    log.info('test settings applied', { keys: Object.keys(values) });
+  } catch (error) {
+    log.error('invalid COMPLOT_TEST_SETTINGS', { error });
+  }
+}

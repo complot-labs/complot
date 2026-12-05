@@ -1,0 +1,11 @@
+/**
+ * The host's RPC contract: every domain, by name. APPEND-ONLY: add one line
+ * for your domain, keep the others as they are. Methods are called as
+ * `domain.method` and events are published as `domain.event`.
+ */
+export type Contract = {
+  system: import('./system').SystemDomain;
+  settings: import('./settings').SettingsDomain;
+};
+
+export type DomainName = keyof Contract;

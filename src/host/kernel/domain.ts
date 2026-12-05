@@ -1,0 +1,44 @@
+import type { Logger } from '../../node/log';
+import type { Contract, DomainName } from '../../shared/contract';
+import type { DomainHandlers } from '../../shared/rpc/spec';
+import type { HostServices, ServiceName } from '../services';
+import type { SettingsStore } from '../settings/store';
+import type { BusyTracker } from './busy';
+import type { Database } from './database';
+import type { Migration } from './migrations';
+
+type EventsOf<D extends DomainName> = Contract[D]['events'];
+
+/** Everything the kernel hands a domain at startup. */
+export interface HostContext<D extends DomainName> {
+  readonly domain: D;
+  readonly dataDir: string;
+  readonly db: Database;
+  readonly log: Logger;
+  readonly settings: SettingsStore;
+  readonly busy: BusyTracker;
+  /** Publishes `domain.event` to every subscribed peer. */
+  emit<E extends keyof EventsOf<D> & string>(event: E, payload: EventsOf<D>[E]): void;
+  /** Runs when the host stops, in reverse registration order. */
+  onShutdown(task: () => void | Promise<void>): void;
+  /** Offers an in-process API to other domains (declare it in `src/host/services.ts`). */
+  provide<K extends ServiceName>(name: K, api: HostServices[K]): void;
+  /**
+   * Another domain's in-process API. Resolves lazily: it may be taken during
+   * setup and used later; using it throws a clear error if nobody provided it.
+   */
+  service<K extends ServiceName>(name: K): HostServices[K];
+}
+
+/** A domain's host-side implementation. */
+export interface HostDomain<D extends DomainName> {
+  /** Append-only list of this domain's schema steps. */
+  readonly migrations?: readonly Migration[];
+  /** Called once, after every migration ran. Returns the RPC handlers. */
+  setup(ctx: HostContext<D>): DomainHandlers<Contract[D]> | Promise<DomainHandlers<Contract[D]>>;
+}
+
+/** Types a domain module against its contract. `name` only drives inference. */
+export function defineDomain<D extends DomainName>(_name: D, domain: HostDomain<D>): HostDomain<D> {
+  return domain;
+}

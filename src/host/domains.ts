@@ -1,0 +1,15 @@
+import type { DomainName } from '../shared/contract';
+import type { HostDomain } from './kernel/domain';
+
+/**
+ * Every host domain, in startup order. APPEND-ONLY: add one line for your
+ * domain, keep the others as they are. The compiler checks this against
+ * `src/shared/contract.ts`: a domain in the contract without an implementation
+ * here, or with handlers that do not match, does not build.
+ */
+export const hostDomains: {
+  readonly [D in DomainName]: () => Promise<{ readonly default: HostDomain<D> }>;
+} = {
+  system: () => import('./system'),
+  settings: () => import('./settings'),
+};
