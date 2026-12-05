@@ -17,6 +17,8 @@ import { createMemoryTransportPair } from '../../shared/rpc/transport';
 import { silent } from '../git/testing/sandbox';
 import { openDatabase } from '../kernel/database';
 import { startKernel } from '../kernel/kernel';
+import { setDriverLoadersForTests } from '../sessions';
+import { createDemoDriver } from '../sessions/drivers/demo';
 import { bareAddress, History } from './store';
 
 const cleanup: (() => Promise<void> | void)[] = [];
@@ -194,4 +196,51 @@ describe('parseLayout', () => {
     expect(parseLayout('x')).toBeNull();
     expect(parseLayout({ tabs: 'x' })).toBeNull();
   });
+});
+
+describe('a removed thread', () => {
+  it('takes its panel with it: the layout goes and its shells end, other threads keep theirs', async () => {
+    const root = tempDir();
+    const dataDir = join(root, 'data');
+    mkdirSync(dataDir);
+    // A thread needs a tool to belong to: the built-in demo, which starts nothing.
+    setDriverLoadersForTests({
+      demo: async () => ({ default: (context) => createDemoDriver(context, { delayMs: 1 }) }),
+    });
+    cleanup.push(() => setDriverLoadersForTests(null));
+    const { kernel, client } = await boot(dataDir);
+    cleanup.push(() => kernel.stop());
+    await client.call('sessions.refreshProviders');
+    const make = () =>
+      client.call('sessions.createThread', {
+        scope: { kind: 'project', projectId: 'p1' },
+        cwd: root,
+        providerId: 'demo',
+        controls: {},
+        title: null,
+        instructions: null,
+      });
+    const gone = await make();
+    const kept = await make();
+    await client.call('dock.saveLayout', { threadId: gone.id, layout });
+    await client.call('dock.saveLayout', { threadId: kept.id, layout });
+    const shell = await client.call('terminal.create', { cwd: root, owner: gone.id });
+    const other = await client.call('terminal.create', { cwd: root, owner: kept.id });
+    cleanup.push(() => client.call('terminal.close', { id: other.id }).catch(() => undefined));
+
+    const closed = new Promise<void>((resolve) => {
+      client.on('terminal.removed', (event) => {
+        if (event.id === shell.id) resolve();
+      });
+    });
+    await client.call('sessions.removeThread', { id: gone.id });
+    await closed;
+
+    expect(await client.call('dock.layout', { threadId: gone.id })).toBeNull();
+    expect(await client.call('terminal.list', { owner: gone.id })).toEqual([]);
+    expect(await client.call('dock.layout', { threadId: kept.id })).toEqual(layout);
+    expect((await client.call('terminal.list', { owner: kept.id })).map((t) => t.id)).toEqual([
+      other.id,
+    ]);
+  }, 60_000);
 });
