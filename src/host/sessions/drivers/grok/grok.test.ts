@@ -1,0 +1,188 @@
+/**
+ * The Grok driver against recorded conversations with the installed tool
+ * (Grok 1.0.96, grok-4.5 at low effort, sanitized): what the driver writes
+ * must match the recording, and what it reports must be what the run showed.
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DriverContext } from '../../driver.ts';
+import { loadRecording, type Replay, replay } from '../acp/replay.ts';
+import { driverContract, recorder } from '../contract.test-suite.ts';
+import { GrokDriver } from './index.ts';
+import { grokStrings } from './strings.ts';
+
+function fixture(name: string) {
+  return loadRecording(join(import.meta.dirname, 'fixtures', `${name}.jsonl`));
+}
+
+const SCENARIOS = {
+  tiny: () => replay(fixture('tiny-resume'), { only: [1, 2] }),
+  interrupt: () => replay(fixture('interrupt')),
+  resume: () => replay(fixture('tiny-resume')),
+};
+
+const CONTROLS = { model: 'grok-4.5', effort: 'low' };
+const SESSION_ID = '01a24508-b795-7693-89e0-db8940e06dc1';
+
+function deps(played: Replay) {
+  // Any file that exists stands in for the executable; nothing is started.
+  return { start: played.start, candidates: () => [process.execPath], probeListenMs: 0 };
+}
+
+driverContract({
+  name: 'grok (recorded)',
+  create: (context, scenario) => new GrokDriver(context, deps(SCENARIOS[scenario]())),
+  cwd: 'C:\\work\\project',
+  controls: CONTROLS,
+  prompts: {
+    tiny: 'Reply with the single word: ok',
+    long: 'Write the numbers from 1 to 300, one per line, and nothing else.',
+    resume: 'Which single word did you reply with before? Reply with that word only.',
+  },
+});
+
+const cleanup: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const task of cleanup.splice(0).reverse()) await task();
+});
+
+function setup(played: Replay): GrokDriver {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-grok-test-'));
+  const context: DriverContext = {
+    cacheDir,
+    executableOverride: null,
+    language: 'en',
+    log: {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: () => undefined,
+      error: () => undefined,
+    },
+  };
+  const driver = new GrokDriver(context, deps(played));
+  cleanup.push(async () => {
+    await driver.dispose();
+    rmSync(cacheDir, { recursive: true, force: true });
+    for (const process of played.processes) expect(process.unexpected).toEqual([]);
+  });
+  return driver;
+}
+
+function written(played: Replay, method: string) {
+  return played.processes.flatMap((process) => process.written).filter((m) => m.method === method);
+}
+
+describe('grok driver, replayed', () => {
+  it('probes the version and says what Grok cannot do here, in its terms', async () => {
+    const driver = setup(SCENARIOS.tiny());
+    const probe = await driver.probe();
+    expect(probe).toMatchObject({ state: 'ready', version: '1.0.96' });
+    expect(probe.capabilities).toEqual(
+      expect.arrayContaining(['approvals', 'interrupt', 'resume', 'images', 'tools']),
+    );
+    expect(probe.missing).toMatchObject({
+      limits: grokStrings.en.limits,
+      sandbox: grokStrings.en.sandbox,
+      steer: grokStrings.en.steer,
+    });
+    expect(JSON.stringify(probe)).not.toContain('@');
+  });
+
+  it('offers models, efforts and permission modes with the names Grok uses', async () => {
+    const driver = setup(SCENARIOS.tiny());
+    const controls = await driver.controls({ model: 'grok-4.5' });
+    const model = controls.find((control) => control.id === 'model');
+    expect(model?.options.map((option) => option.label)).toContain('Grok 4.5');
+    const effort = controls.find((control) => control.id === 'effort');
+    expect(effort?.options.map((option) => option.id)).toEqual(
+      expect.arrayContaining(['low', 'medium', 'high']),
+    );
+    const mode = controls.find((control) => control.id === 'permissionMode');
+    expect(mode?.defaultValue).toBe('ask');
+    expect(mode?.options.map((option) => [option.label, option.risk])).toEqual([
+      ['Ask', 'none'],
+      ['Auto-review', 'elevated'],
+      ['Always-approve', 'unrestricted'],
+    ]);
+  });
+
+  it('opens in ask unless chosen otherwise, and asks for always-approve only when chosen', async () => {
+    const careful = SCENARIOS.tiny();
+    const driver = setup(careful);
+    await driver.probe();
+    const rec = recorder('C:\\work\\project', CONTROLS);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    expect(written(careful, 'session/new')[0]?.params).toMatchObject({
+      _meta: { yoloMode: false, autoMode: false },
+    });
+
+    // Fixture only: an unrestricted mode is never tried against the live tool.
+    const wide = SCENARIOS.tiny();
+    const second = setup(wide);
+    await second.probe();
+    const open = await second.open(
+      recorder('C:\\work\\project', { ...CONTROLS, permissionMode: 'always-approve' }).options(),
+    );
+    cleanup.push(() => open.close());
+    expect(written(wide, 'session/new')[0]?.params).toMatchObject({
+      _meta: { yoloMode: true, autoMode: false },
+    });
+  });
+
+  it('restarts the session to change the permission mode', async () => {
+    const driver = setup(SCENARIOS.tiny());
+    await driver.probe();
+    const session = await driver.open(recorder('C:\\work\\project', CONTROLS).options());
+    cleanup.push(() => session.close());
+    expect(await session.setControl('permissionMode', 'auto')).toBe('restartNeeded');
+  });
+
+  it('runs a tiny turn and reports the context Grok used', async () => {
+    const played = SCENARIOS.tiny();
+    const driver = setup(played);
+    await driver.probe();
+    const rec = recorder('C:\\work\\project', CONTROLS);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    expect((await rec.next('session')).providerSessionId).toBe(SESSION_ID);
+    await session.send({ text: 'Reply with the single word: ok', attachments: [] });
+    const ended = await rec.next('turnEnded');
+    expect(ended).toMatchObject({ status: 'completed', model: 'grok-4.5' });
+    expect(rec.events.find((event) => event.type === 'textDone')).toMatchObject({ text: 'ok' });
+    expect(rec.events.find((event) => event.type === 'context')).toMatchObject({
+      windowTokens: 256000,
+    });
+    expect(written(played, 'session/set_config_option').map((m) => m.params)).toEqual([
+      { sessionId: SESSION_ID, configId: 'model', value: 'grok-4.5' },
+      { sessionId: SESSION_ID, configId: 'reasoning_effort', value: 'low' },
+    ]);
+  });
+
+  it('says once when Grok decided a call itself instead of asking', async () => {
+    const driver = setup(replay(fixture('decided-alone')));
+    await driver.probe();
+    const rec = recorder('C:\\work\\project', CONTROLS);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    await session.send({
+      text: 'Use your shell tool to run exactly this command: rm note.txt',
+      attachments: [],
+    });
+    await rec.next('turnEnded');
+    const notices = rec.events.filter((event) => event.type === 'notice');
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ code: 'decidedAlone', text: grokStrings.en.decidedAlone });
+    expect(rec.requests).toEqual([]);
+    const tools = rec.events.flatMap((event) => (event.type === 'tool' ? [event.tool] : []));
+    expect(tools[0]).toMatchObject({ name: 'run_terminal_command', category: 'command' });
+    const last = tools.at(-1);
+    expect(last?.status).toBe('failed');
+    expect(last?.detail).toMatchObject({ type: 'command', command: 'rm note.txt' });
+    // Grok's own refusal, in its words.
+    expect(last?.detail?.type === 'command' && last.detail.output).toContain('Auto mode blocked');
+  });
+});
