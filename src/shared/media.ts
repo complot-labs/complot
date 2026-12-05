@@ -214,6 +214,8 @@ export interface MediaAccess {
   readonly kind: MediaKind;
   readonly bytes: number;
   readonly mtime: number;
+  /** A picture's width in pixels, read from its header; null when it cannot be read. */
+  readonly width?: number | null;
 }
 
 /** RPC contract of the media domain. Every method checks the path against the thread. */

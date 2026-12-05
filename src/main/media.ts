@@ -176,7 +176,12 @@ export function serveMedia(options: MediaServerOptions): void {
     if (found === null) return new Response(null, { status: 404 });
     try {
       if (asked.width !== null && THUMBABLE.has(found.mime)) {
-        const big = found.kind === 'video' || found.bytes > THUMB_FROM_BYTES;
+        // Scaled down whenever the picture is wider than the box asks for: a 30 kB
+        // screenshot is still 960 pixels wide, and 2 MB once decoded.
+        const big =
+          found.kind === 'video' ||
+          (found.width ?? 0) > asked.width ||
+          (found.width == null && found.bytes > THUMB_FROM_BYTES);
         if (big) {
           const key = `${found.path}|${found.mtime}|${found.bytes}|${asked.width}`;
           let body = thumbs.get(key);

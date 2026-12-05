@@ -263,7 +263,8 @@ describe('which files a thread may show', () => {
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'a.png'), red());
     const found = checkAccess(threadOf(cwd, []), join(cwd, 'a.png'), true);
-    expect(found).toMatchObject({ mime: 'image/png', kind: 'image' });
+    // Its width from its header decides whether a thumbnail is scaled down.
+    expect(found).toMatchObject({ mime: 'image/png', kind: 'image', width: 40 });
   });
 
   it('refuses a picture outside the folder that no item names', () => {

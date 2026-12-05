@@ -2,6 +2,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { type MediaAccess, mediaKindOf, mediaMime } from '../../../shared/media';
 import type { Item } from '../../../shared/sessions';
+import { pictureSizeOf } from './probe';
 import { absoluteIn, pathKey } from './resolve';
 
 /**
@@ -146,6 +147,8 @@ export function checkAccess(
     kind,
     bytes: info.size,
     mtime: Math.round(info.mtimeMs),
+    // What decides whether a thumbnail is scaled down: a small file can hold a big picture.
+    ...(kind === 'image' ? { width: pictureSizeOf(path, info.size)?.width ?? null } : {}),
   };
 }
 

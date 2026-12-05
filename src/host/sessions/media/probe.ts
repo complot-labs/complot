@@ -124,6 +124,15 @@ function head(path: string, size: number): Uint8Array {
   }
 }
 
+/** A picture's size from the first bytes of its file; null when they do not say. */
+export function pictureSizeOf(path: string, size: number): Dimensions | null {
+  try {
+    return pictureSize(head(path, size));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The media entry of a file on disk; `null` when it is not there, is not a
  * file, or is text. `kind` overrides the extension (an unknown binary file).
