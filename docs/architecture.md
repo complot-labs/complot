@@ -110,6 +110,8 @@ What the app may cost, read on the development machine (4 cores, shared with oth
 
 The test driver holds the page focused and as if on screen even when its window is hidden; the hidden reading takes the caret out first, as hiding to the tray does, and says what the page believed.
 
+These are the development build. The packaged app, as `pnpm package:check` read it: a start of 3.6 s the first time and 1.9 s after, and 328 MB private (564 MB working set) after 20 s at rest.
+
 ## Security baseline
 
 `contextIsolation`, `sandbox` (also `app.enableSandbox()`), no `nodeIntegration`; renderer served from `app://complot` with a strict CSP header (dev server gets a relaxed one); navigation and new windows blocked (http/https open in the system browser); webviews refused; permissions default-deny in `src/main/security.ts` (`PERMISSIONS`, with the line to add for the microphone); IPC accepted only from the app's top frame; packaged builds flip the Electron fuses (no run-as-node, no `NODE_OPTIONS`, no inspector, asar-only with integrity check).
