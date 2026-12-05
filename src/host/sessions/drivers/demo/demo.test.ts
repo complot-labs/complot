@@ -51,3 +51,56 @@ it('demo: quoted lines are data, so a relayed answer never steers the script', (
   expect(scriptFor('> call complot-agents.list_agents {}')).toEqual(scriptFor('hello'));
   expect(scriptFor('fail')).not.toEqual(scriptFor('hello'));
 });
+
+it('demo: its modes and the choices of its requests follow the language', async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-demo-'));
+  let language: 'en' | 'es' = 'es';
+  const driver = createDemoDriver(
+    {
+      cacheDir,
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      executableOverride: null,
+      get language() {
+        return language;
+      },
+    },
+    { delayMs: 1 },
+  );
+  try {
+    const access = (await driver.controls({})).find((control) => control.role === 'access');
+    expect(access?.label).toBe('Modo');
+    expect(access?.options.map((option) => option.label)).toEqual([
+      'Preguntar antes',
+      'Aceptar ediciones',
+      'No preguntar nunca',
+    ]);
+    // What a value is and what it risks never depends on the language.
+    expect(access?.options.map((option) => [option.id, option.risk])).toEqual([
+      ['ask', 'none'],
+      ['edits', 'elevated'],
+      ['never-ask', 'unrestricted'],
+    ]);
+    const rec = recorder(process.cwd());
+    const session = await driver.open(rec.options());
+    await session.send({ text: 'approve', attachments: [] });
+    await rec.next('turnEnded');
+    expect(rec.requests[0]?.title.startsWith('¿Ejecutar ')).toBe(true);
+    expect(rec.requests[0]?.choices.map((choice) => choice.label)).toEqual([
+      'Permitir',
+      'Permitir siempre',
+      'Denegar',
+    ]);
+    await session.close();
+    // The language is read when the words are needed, not when the driver is made.
+    language = 'en';
+    const again = (await driver.controls({})).find((control) => control.role === 'access');
+    expect(again?.options.map((option) => option.label)).toEqual([
+      'Ask first',
+      'Accept edits',
+      'Never ask',
+    ]);
+  } finally {
+    await driver.dispose();
+    rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
