@@ -7,7 +7,7 @@ import { RpcError } from '../../../shared/rpc/errors';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { toast } from '../../ui/Toast';
-import { agentsStore, chooseThread, selectAgent } from './store';
+import { agentsStore, chooseThread, closeCreate, selectAgent } from './store';
 import { agentsStrings } from './strings';
 
 export const messageOf = (error: unknown): string =>
@@ -103,6 +103,8 @@ export function importAgent(): void {
       .text()
       .then((content) => host.call('agents.importAgent', { content }))
       .then((agent) => {
+        // The dialog it was asked from has nothing left to do.
+        closeCreate();
         selectAgent(agent.id);
         toast(currentStrings(agentsStrings).imported(agent.name));
       })

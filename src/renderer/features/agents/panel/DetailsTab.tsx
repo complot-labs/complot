@@ -398,13 +398,6 @@ function ToolsSection({
           {apps.phase === 'ready' && apps.apps.length === 0 && (
             <p className="ag-detail-note">{s.appsEmpty}</p>
           )}
-          {apps.phase === 'ready' && (
-            <div className="ag-detail-block ag-detail-start">
-              <Button size={24} icon="settings" onClick={() => openSettings('apps')}>
-                {apps.apps.length === 0 ? s.appsConnect : s.appsManage}
-              </Button>
-            </div>
-          )}
           {apps.apps.map((app) => (
             <SettingsRow key={app.id} label={app.name}>
               {(labelId) => (
@@ -424,6 +417,13 @@ function ToolsSection({
               )}
             </SettingsRow>
           ))}
+          {apps.phase === 'ready' && (
+            <div className="ag-detail-block ag-detail-start">
+              <Button size={24} icon="settings" onClick={() => openSettings('apps')}>
+                {apps.apps.length === 0 ? s.appsConnect : s.appsManage}
+              </Button>
+            </div>
+          )}
         </SettingsCard>
       )}
       <Folders agent={agent} />
