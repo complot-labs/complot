@@ -187,7 +187,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Manage | Administrar | Gestionar |
 | Allow / Deny / Block | Permitir / Denegar / Bloquear | |
 | a request | una solicitud | una petición |
-| Needs you | Requiere atención | Te necesita |
+| Needs you | Requiere atención (over a list of several: Requieren atención) | Te necesita |
 | Waiting for you | Espera respuesta | Te espera |
 | Stop / Stopped | Detener / Detenido | Interrumpido |
 | Failed | Falló | Se detuvo por un error |
