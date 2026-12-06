@@ -99,7 +99,8 @@ export const TurnFooter = memo(function TurnFooter({
             {part}
           </span>
         ))}
-        {stopped && retry !== undefined && turnId !== null && (
+        {/* Only the last turn offers a retry: the thread has moved on past an older one. */}
+        {stopped && latest && retry !== undefined && turnId !== null && (
           <button type="button" className="th-footer-retry" onClick={() => retry(turnId)}>
             <Icon name="rotate-ccw" size={12} />
             {s.retry}
