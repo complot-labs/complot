@@ -6,7 +6,6 @@ import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
 import { confirm } from '../../ui/ConfirmDialog';
-import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { Segmented } from '../../ui/Segmented';
 import { Textarea } from '../../ui/Textarea';
@@ -74,7 +73,9 @@ function AppRow({ app }: { readonly app: ConnectedApp }) {
       <Button size={28} variant="outline" loading={testing} onClick={test}>
         {s.appTest}
       </Button>
-      <IconButton label={s.appRemove} icon="trash" size={28} onClick={remove} />
+      <Button size={28} variant="danger" onClick={remove}>
+        {s.appRemove}
+      </Button>
     </li>
   );
 }
