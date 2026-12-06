@@ -59,20 +59,16 @@ function UpdateControl() {
       >
         {line}
       </span>
+      {/* While it checks or downloads there is nothing to press: the line says what it does. */}
       {state.kind === 'ready' ? (
         <Button size={28} variant="primary" onClick={restart} title={s.restartTip}>
           {s.restart}
         </Button>
-      ) : (
-        <Button
-          size={28}
-          variant="outline"
-          disabled={state.kind === 'checking' || state.kind === 'downloading'}
-          onClick={check}
-        >
-          {s.check}
+      ) : state.kind === 'idle' || state.kind === 'error' ? (
+        <Button size={28} variant="outline" onClick={check}>
+          {state.kind === 'error' ? s.retry : s.check}
         </Button>
-      )}
+      ) : null}
     </span>
   );
 }

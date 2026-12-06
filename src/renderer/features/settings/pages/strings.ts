@@ -1,4 +1,4 @@
-import { defineStrings } from '../../../../shared/i18n';
+import { aLaHora, defineStrings } from '../../../../shared/i18n';
 
 /**
  * The words of the Settings pages that draw themselves (accounts, appearance,
@@ -32,7 +32,7 @@ export const accountsPageStrings = defineStrings({
     updatedAgo: (text: string) => `Actualizado hace ${text}`,
     updatedNow: 'Actualizado ahora',
     refresh: 'Volver a verificar',
-    forecast: (clock: string) => `A este ritmo el límite se alcanza hacia ${clock}`,
+    forecast: (clock: string) => `A este ritmo el límite se alcanza ${aLaHora(clock)}`,
     reached: 'Límite alcanzado',
     noTools: 'No se encontró ninguna herramienta en este equipo',
     readFailed: 'No se pudieron leer las herramientas',

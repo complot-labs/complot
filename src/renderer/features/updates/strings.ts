@@ -1,4 +1,4 @@
-import { defineStrings } from '../../../shared/i18n';
+import { aLaHora, defineStrings } from '../../../shared/i18n';
 
 export const updateStrings = defineStrings({
   en: {
@@ -8,13 +8,14 @@ export const updateStrings = defineStrings({
     notSetUp: 'Not set up in this build',
     notSetUpTip: 'This copy never looks for updates. A newer version is installed by hand.',
     checkedAt: (when: string) => `Up to date · checked ${when}`,
-    checking: 'Looking for an update…',
+    checking: 'Checking for updates…',
     downloading: (version: string) => `Downloading ${version}…`,
     downloadingPercent: (version: string, percent: number) =>
       `Downloading ${version} · ${percent} %`,
     ready: (version: string) => `Version ${version} is ready`,
-    failed: 'The last check did not work',
+    failed: 'Could not update',
     check: 'Check now',
+    retry: 'Try again',
     restart: 'Restart to update',
     restartTip: 'Asks first when something is still working',
     welcome: 'Welcome screen',
@@ -24,17 +25,18 @@ export const updateStrings = defineStrings({
   es: {
     section: 'App',
     updates: 'Actualizaciones',
-    notChecked: 'Aún sin verificar',
+    notChecked: 'Aún sin buscar',
     notSetUp: 'No configuradas en esta compilación',
     notSetUpTip: 'Esta copia nunca busca actualizaciones. Una versión nueva se instala a mano.',
-    checkedAt: (when: string) => `Al día · verificado ${when}`,
-    checking: 'Buscando una actualización…',
+    checkedAt: (when: string) => `Al día · última búsqueda ${aLaHora(when)}`,
+    checking: 'Buscando actualizaciones…',
     downloading: (version: string) => `Descargando ${version}…`,
     downloadingPercent: (version: string, percent: number) =>
       `Descargando ${version} · ${percent} %`,
     ready: (version: string) => `La versión ${version} está lista`,
-    failed: 'La última verificación no funcionó',
+    failed: 'No se pudo actualizar',
     check: 'Buscar ahora',
+    retry: 'Reintentar',
     restart: 'Reiniciar para actualizar',
     restartTip: 'Pregunta antes si algo sigue en marcha',
     welcome: 'Primeros pasos',

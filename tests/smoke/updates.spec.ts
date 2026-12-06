@@ -137,7 +137,7 @@ test('a download that does not match the feed is thrown away', async () => {
       await about(page);
       const row = updatesRow(page);
       await row.getByRole('button', { name: 'Check now' }).click();
-      await expect(row).toContainText('The last check did not work');
+      await expect(row).toContainText('Could not update');
       await expect(row.getByRole('button', { name: 'Restart to update' })).toHaveCount(0);
       expect(readdirSync(join(dataDir, 'updates'))).toEqual([]);
     },
