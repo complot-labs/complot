@@ -602,7 +602,9 @@ try {
     await away();
     await shot('d10-question-answered');
     // The person's own message under the pointer: its time and what can be done with it.
-    await page.locator('.ab-person').last().hover();
+    // An answer to a question is only what was said; a typed message carries the time and the copy.
+    await page.locator('.ab-person:not(:has(.ab-caption)) .th-user-bubble').last().hover();
+    await page.waitForTimeout(250);
     await shot('d11-message-hover');
     await send('Take it slow.');
     await page.waitForSelector('.ag-activity', { timeout: 20_000 }).catch(() => undefined);

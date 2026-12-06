@@ -404,7 +404,8 @@ await act('new', async () => {
   await opened(
     main.locator('[data-control="branch"]'),
     'b09-branch-menu',
-    '[role="menu"], [role="listbox"], .ui-menu',
+    // The branches are read when the menu opens: the picture waits for the list, not its loading mark.
+    '[role="menuitemradio"]',
   );
   // The value that stops asking: its row is the warning one, and choosing it asks first.
   await main.locator('[data-control="access"]').click();
