@@ -269,10 +269,13 @@ export function sendKind(input: {
   readonly empty: boolean;
   readonly canSteer: boolean;
   readonly canInterrupt: boolean;
+  /** A message goes out at once whoever is answering (a room): there is no turn to wait behind. */
+  readonly atOnce?: boolean;
 }): SendKind {
   const busy = input.state === 'running' || input.state === 'waiting';
   if (!busy) return input.empty ? 'none' : 'send';
   if (input.empty) return input.canInterrupt ? 'stop' : 'none';
+  if (input.atOnce === true) return 'send';
   // A turn that waits for an answer cannot be steered: the message queues.
   return input.state === 'running' && input.canSteer ? 'split' : 'queue';
 }

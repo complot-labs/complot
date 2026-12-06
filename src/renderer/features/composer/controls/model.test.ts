@@ -229,6 +229,13 @@ describe('the row', () => {
     expect(sendKind({ state: 'waiting', empty: true, ...tool })).toBe('stop');
     expect(sendKind({ state: 'running', empty: true, ...tool, canInterrupt: false })).toBe('none');
   });
+
+  it('keeps Send where a message goes out at once, and still offers Stop', () => {
+    const room = { canSteer: true, canInterrupt: true, atOnce: true };
+    expect(sendKind({ state: 'running', empty: false, ...room })).toBe('send');
+    expect(sendKind({ state: 'running', empty: true, ...room })).toBe('stop');
+    expect(sendKind({ state: 'idle', empty: true, ...room })).toBe('none');
+  });
 });
 
 describe('what a tool can do', () => {
