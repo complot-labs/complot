@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
 import { activityWords, faceLine } from './activity';
 import { agentsStrings } from './strings';
-import { actionWords, bareCall, callWords, ownCall, siteOf, withoutCallName } from './tool-words';
+import { actionWords, bareCall, callWords, ownCall, siteOf } from './tool-words';
 
 const s = agentsStrings.en;
 const es = agentsStrings.es;
@@ -184,18 +184,6 @@ describe('a step in plain words', () => {
 });
 
 describe('words that reach the roster and the bubbles', () => {
-  it('drops an identifier in front of what the agent says', () => {
-    expect(withoutCallName('complot-browser.navigate: Loaded. Example Domain')).toBe(
-      'Loaded. Example Domain',
-    );
-    expect(withoutCallName('mcp__complot-person__ask: The person answered: Gray')).toBe(
-      'The person answered: Gray',
-    );
-    expect(withoutCallName('Note: this stays')).toBe('Note: this stays');
-    expect(withoutCallName('No colon here')).toBe('No colon here');
-    expect(withoutCallName('git: complot-browser.navigate')).toBe('git: complot-browser.navigate');
-  });
-
   it('says what a working agent does with its own tools without their names', () => {
     expect(
       activityWords(status({ activity: 'complot-browser.navigate', activityKind: 'browser' }), s),

@@ -9,7 +9,7 @@ import { host } from '../../lib/host';
 import { getSetting } from '../../lib/settings';
 import { onWindowVisibility } from '../../lib/visibility';
 import { activeThread } from '../code/workbench';
-import { visibleAgent } from './seams';
+import { visibleAgent, visibleRoom } from './seams';
 
 /** A keystroke reports the time again only after this long. */
 const TYPING_REPORT_MS = 2000;
@@ -38,6 +38,7 @@ export function startPresence(): () => void {
       visible,
       threadId: section === 'code' ? (activeThread.get()?.threadId ?? null) : null,
       agentId: section === 'agents' ? visibleAgent.get() : null,
+      roomId: section === 'agents' ? visibleRoom.get() : null,
       typedAt,
     };
   };
@@ -79,6 +80,7 @@ export function startPresence(): () => void {
     }),
     activeThread.subscribe(soon),
     visibleAgent.subscribe(soon),
+    visibleRoom.subscribe(soon),
     host.on('settings.changed', (change) => {
       if (change.key === 'workspace.section') soon();
     }),

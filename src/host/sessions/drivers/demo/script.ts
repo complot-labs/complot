@@ -12,7 +12,9 @@ import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
  *   decide    an approval whose list has no decline (accept, for the session, cancel)
  *   secret    a question whose answer is a secret
  *   setup     a warning that commands cannot run yet, with the fix the tool names
- *   limit     a plan usage notice and a limits report
+ *   limit     a plan usage notice and a limits report; with `reached`, the
+ *             plan's limit reached (every session of the demo tool is at it
+ *             until a later report says otherwise)
  *   fail      a turn that fails
  *   slow      a long answer, streamed slowly (for interrupt and steer)
  *   plan      a plan one step in, the slow answer under it, then the plan done
@@ -60,7 +62,7 @@ export type Step =
   | { readonly type: 'question' }
   | { readonly type: 'secret' }
   | { readonly type: 'setup' }
-  | { readonly type: 'limit' }
+  | { readonly type: 'limit'; readonly reached?: boolean }
   | { readonly type: 'fail'; readonly error: string }
   | { readonly type: 'pause'; readonly ms: number }
   | { readonly type: 'whoami' }
@@ -75,6 +77,61 @@ export type Step =
 
 const CALL =
   /^\s*call\s+([a-z][a-z0-9-]*)\.([a-z][a-z0-9_]*)\s*(\{.*\})?\s*(?:within\s+(\d+))?\s*$/;
+
+/**
+ * What the demo agent says after a tool call, in a sentence of its own, as a
+ * model would. It never repeats the tool's result: that is written for the
+ * model and stays in the tool's card.
+ */
+export function saidAfterCall(
+  tool: string,
+  args: Readonly<Record<string, unknown>>,
+  ok: boolean,
+): string {
+  const named = (key: string): string | null => {
+    const value = args[key];
+    return typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 80) : null;
+  };
+  if (!ok) return 'That did not work. I will try another way.';
+  switch (tool) {
+    case 'assign': {
+      const agent = named('agent');
+      return agent === null ? 'I handed that on.' : `I asked ${agent} to take this on.`;
+    }
+    case 'send_message': {
+      const to = named('to');
+      return to === null ? 'I sent the message.' : `I wrote to ${to}.`;
+    }
+    case 'mention': {
+      const agent = named('agent');
+      return agent === null ? 'I brought someone in.' : `I brought ${agent} in.`;
+    }
+    case 'propose_agent': {
+      const name = named('name');
+      return name === null ? 'I suggested a new agent.' : `I suggested a new agent, ${name}.`;
+    }
+    case 'propose_team':
+      return 'I suggested a team for you to look at.';
+    case 'suggest_routine': {
+      const name = named('name');
+      return name === null ? 'I suggested a routine.' : `I suggested a routine, ${name}.`;
+    }
+    case 'create_routine': {
+      const name = named('name');
+      return name === null ? 'I set up a routine.' : `I set up a routine, ${name}.`;
+    }
+    case 'remember':
+      return 'I will remember that.';
+    case 'forget':
+      return 'I forgot that.';
+    case 'ask':
+      return 'I asked you.';
+    case 'notify':
+      return 'I let you know.';
+    default:
+      return 'Done.';
+  }
+}
 
 /** The `call` lines of a prompt, as steps. */
 export function callSteps(prompt: string): Step[] {
@@ -395,7 +452,12 @@ export function scriptFor(prompt: string): Step[] {
   if (has('setup')) {
     return [{ type: 'setup' }, { type: 'text', text: 'I could not run the command.' }];
   }
-  if (has('limit')) return [{ type: 'limit' }, { type: 'text', text: 'Noted.' }];
+  if (has('limit')) {
+    return [
+      { type: 'limit', ...(has('reached') ? { reached: true } : {}) },
+      { type: 'text', text: 'Noted.' },
+    ];
+  }
   // After every other keyword: a prompt that names one of those plays as it always did.
   if (has('plan')) {
     return [

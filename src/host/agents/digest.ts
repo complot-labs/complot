@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Agent, AttentionItem, Delegation, RoutineRun } from '../../shared/agents';
-import type { Item, Thread } from '../../shared/sessions';
+import type { Item, MessageOrigin, Thread } from '../../shared/sessions';
 import { taskLine } from './delegations';
 import type { RoutineRecord } from './routines';
 
@@ -129,14 +129,37 @@ function turnsOf(
     turns.push({
       threadId: thread.id,
       turnId: item.turnId,
-      firstLine: taskLine(item.text),
-      from: origin === null || origin.kind === 'answer' ? null : origin.name,
+      firstLine: taskLine(saidIn(item)),
+      from: senderOf(origin),
       at: item.at,
       status,
     });
     if (status === 'failed') failures.push(end?.summary.error ?? 'A turn failed');
   }
   return { turns, failures };
+}
+
+/** The words a message carries for a person: its origin's, else its own text. */
+export function saidIn(item: Extract<Item, { kind: 'user' }>): string {
+  const origin = item.origin ?? null;
+  if (origin === null) return item.text;
+  switch (origin.kind) {
+    case 'agent':
+    case 'answer':
+      return origin.said ?? item.text;
+    case 'room':
+      return origin.said;
+    default:
+      return item.text;
+  }
+}
+
+/** Who a message came from, when not the person. */
+function senderOf(origin: MessageOrigin | null): string | null {
+  if (origin === null) return null;
+  if (origin.kind === 'agent' || origin.kind === 'routine') return origin.name;
+  if (origin.kind === 'room') return origin.name;
+  return null;
 }
 
 /** What every agent did since a time, and what waits for the person. */

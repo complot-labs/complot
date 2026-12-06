@@ -164,4 +164,11 @@ export interface SessionsService {
    * files already listed are left out. Optional: test doubles of the service leave it out.
    */
   addTurnMedia?(threadId: string, turnId: string, paths: readonly string[]): void;
+  /**
+   * Marks a message the person did not type with where it came from: a domain
+   * giving its own older messages the origin they were stored without. Only a
+   * user message changes (never its text); false when there is none.
+   * Optional: test doubles of the service leave it out.
+   */
+  setOrigin?(threadId: string, itemId: string, origin: MessageOrigin): boolean;
 }

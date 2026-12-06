@@ -1,10 +1,16 @@
-import type { AgentStatus, Delegation, DelegationState } from '../../shared/agents';
+import type {
+  AgentStatus,
+  Delegation,
+  DelegationReason,
+  DelegationState,
+} from '../../shared/agents';
 import type { Database } from '../kernel/database';
 
 interface Row {
   id: string;
   from_agent_id: string;
   to_agent_id: string;
+  to_name: string;
   task: string;
   task_key: string;
   depth: number;
@@ -15,7 +21,9 @@ interface Row {
   to_item_id: string | null;
   to_turn_id: string | null;
   reply: string | null;
+  reason: string | null;
   error: string | null;
+  tool_error: string | null;
   resets_at: number | null;
   created_at: number;
   updated_at: number;
@@ -27,6 +35,7 @@ function toDelegation(row: Row): Delegation {
     id: row.id,
     fromAgentId: row.from_agent_id,
     toAgentId: row.to_agent_id,
+    toName: row.to_name,
     task: row.task,
     state: row.state as DelegationState,
     fromThreadId: row.from_thread_id,
@@ -35,7 +44,9 @@ function toDelegation(row: Row): Delegation {
     toItemId: row.to_item_id,
     toTurnId: row.to_turn_id,
     reply: row.reply,
+    reason: row.reason as DelegationReason | null,
     error: row.error,
+    toolError: row.tool_error,
     resetsAt: row.resets_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -64,18 +75,27 @@ export function taskLine(task: string, limit = 120): string {
   return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
 }
 
+/** Why a task was not taken or did not finish: the code, and the sentence for the assigning agent. */
+export interface Refusal {
+  readonly reason: DelegationReason;
+  readonly error: string;
+  readonly resetsAt: number | null;
+}
+
 /**
- * Why a specialist cannot take a task now, in words for the assigning agent:
- * it is paused, or its tool's plan limit is reached (with when it resets).
+ * Why a specialist cannot take a task now: it is paused, or its tool's plan
+ * limit is reached (with when it resets). The sentence is for the assigning
+ * agent; the person reads the reason from the code.
  */
 export function refusalOf(
   name: string,
   paused: boolean,
   status: Pick<AgentStatus, 'state' | 'resetsAt'> | null,
-): { readonly error: string; readonly resetsAt: number | null } | null {
-  if (paused) return { error: `${name} is paused.`, resetsAt: null };
+): Refusal | null {
+  if (paused) return { reason: 'paused', error: `${name} is paused.`, resetsAt: null };
   if (status?.state === 'limited') {
     return {
+      reason: 'limited',
       error:
         status.resetsAt === null
           ? `${name} is at its plan limit.`
@@ -85,6 +105,32 @@ export function refusalOf(
   }
   return null;
 }
+
+/** How a turn that ended without an answer reads, for the assigning agent and as a code. */
+export function failureOf(
+  status: 'interrupted' | 'cancelled' | 'failed',
+  toolError: string | null,
+): {
+  readonly reason: DelegationReason;
+  readonly error: string;
+  readonly toolError: string | null;
+} {
+  if (status === 'interrupted') {
+    return { reason: 'stopped', error: 'The turn was stopped before it finished', toolError: null };
+  }
+  if (status === 'cancelled') {
+    return {
+      reason: 'cancelled',
+      error: 'The task was taken off the queue before it started',
+      toolError: null,
+    };
+  }
+  const own = toolError === null || toolError.trim() === '' ? null : toolError;
+  return { reason: 'failed', error: own ?? 'The turn failed', toolError: own };
+}
+
+/** The sentence for tasks a previous host was waiting on when the app closed. */
+export const APP_STOPPED = 'Complot stopped before the answer came';
 
 /** A delegation as stored: the contract's shape plus what the limits need. */
 export interface DelegationRecord extends Delegation {
@@ -179,15 +225,16 @@ export class DelegationStore {
   insert(record: DelegationRecord): void {
     this.#db
       .prepare(
-        `INSERT INTO agents_delegations (id, from_agent_id, to_agent_id, task, task_key, depth,
-           state, from_thread_id, from_item_id, to_thread_id, to_item_id, to_turn_id, reply,
-           error, resets_at, created_at, updated_at, ended_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agents_delegations (id, from_agent_id, to_agent_id, to_name, task, task_key,
+           depth, state, from_thread_id, from_item_id, to_thread_id, to_item_id, to_turn_id,
+           reply, reason, error, tool_error, resets_at, created_at, updated_at, ended_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
         record.fromAgentId,
         record.toAgentId,
+        record.toName,
         record.task,
         record.taskKey,
         record.depth,
@@ -198,7 +245,9 @@ export class DelegationStore {
         record.toItemId,
         record.toTurnId,
         record.reply,
+        record.reason,
         record.error,
+        record.toolError,
         record.resetsAt,
         record.createdAt,
         record.updatedAt,
@@ -210,8 +259,8 @@ export class DelegationStore {
     this.#db
       .prepare(
         `UPDATE agents_delegations SET state = ?, from_thread_id = ?, from_item_id = ?,
-           to_thread_id = ?, to_item_id = ?, to_turn_id = ?, reply = ?, error = ?, resets_at = ?,
-           updated_at = ?, ended_at = ? WHERE id = ?`,
+           to_thread_id = ?, to_item_id = ?, to_turn_id = ?, reply = ?, reason = ?, error = ?,
+           tool_error = ?, resets_at = ?, updated_at = ?, ended_at = ? WHERE id = ?`,
       )
       .run(
         delegation.state,
@@ -221,7 +270,9 @@ export class DelegationStore {
         delegation.toItemId,
         delegation.toTurnId,
         delegation.reply,
+        delegation.reason,
         delegation.error,
+        delegation.toolError,
         delegation.resetsAt,
         delegation.updatedAt,
         delegation.endedAt,
@@ -230,20 +281,21 @@ export class DelegationStore {
   }
 
   /** At startup: the turns a previous host waited on are gone; their tasks failed. */
-  abandon(now: number, error: string): Delegation[] {
+  abandon(now: number): Delegation[] {
     const rows = this.#db
       .prepare("SELECT * FROM agents_delegations WHERE state IN ('sent', 'working')")
       .all() as unknown as Row[];
     this.#db
       .prepare(
-        `UPDATE agents_delegations SET state = 'failed', error = ?, updated_at = ?, ended_at = ?
-         WHERE state IN ('sent', 'working')`,
+        `UPDATE agents_delegations SET state = 'failed', reason = 'appStopped', error = ?,
+           updated_at = ?, ended_at = ? WHERE state IN ('sent', 'working')`,
       )
-      .run(error, now, now);
+      .run(APP_STOPPED, now, now);
     return rows.map((row) => ({
       ...toDelegation(row),
       state: 'failed',
-      error,
+      reason: 'appStopped',
+      error: APP_STOPPED,
       updatedAt: now,
       endedAt: now,
     }));

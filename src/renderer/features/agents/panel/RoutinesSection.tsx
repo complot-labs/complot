@@ -3,6 +3,7 @@ import { type FormEvent, type ReactElement, useEffect, useId, useState } from 'r
 import type {
   Agent,
   Routine,
+  RoutineRun,
   RoutineSchedule,
   RunOutcome,
   Weekday,
@@ -12,6 +13,7 @@ import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { confirm } from '../../../ui/ConfirmDialog';
+import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
 import { Menu, MenuItem, MenuSeparator } from '../../../ui/Menu';
@@ -22,7 +24,9 @@ import { SettingsCard } from '../../../ui/Settings';
 import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
+import { Tooltip } from '../../../ui/Tooltip';
 import { fail, messageOf } from '../actions';
+import { chiefStrings } from '../chief/strings';
 import { scheduleWords, weekdayName, whenWords } from '../format';
 import { useRoutines, useScheduler } from '../routines';
 import { chooseThread, useAgents } from '../store';
@@ -461,6 +465,7 @@ function RoutineRow({
   readonly focused: boolean;
 }) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(chiefStrings);
   const language = useLanguage();
   const { conversations } = useAgents();
   const [editing, setEditing] = useState(false);
@@ -468,6 +473,23 @@ function RoutineRow({
   // "next in 12 min" is read again when the routine changes; nothing ticks.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a changed routine is the moment to read the clock again
   useEffect(() => setNow(Date.now()), [routine]);
+
+  // A briefing's last run may have found nothing new: then it says so quietly, with nothing to open.
+  const [lastRun, setLastRun] = useState<RoutineRun | null>(null);
+  useEffect(() => {
+    if (!routine.briefing || routine.lastRunAt === null) return;
+    let live = true;
+    host
+      .call('agents.runs', { routineId: routine.id, limit: 1 })
+      .then((runs) => {
+        if (live) setLastRun(runs[0] ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [routine.briefing, routine.id, routine.lastRunAt]);
+  const quiet = routine.briefing && lastRun?.nothingNew === true;
 
   const openRun = (): void => {
     host
@@ -497,13 +519,34 @@ function RoutineRow({
       data-routine={routine.id}
       data-focused={focused ? '' : undefined}
       data-running={routine.running ? '' : undefined}
+      data-briefing={routine.briefing ? '' : undefined}
     >
       <div className="ag-routine-text">
-        <span className="ag-routine-name">{routine.name}</span>
+        <span className="ag-routine-name">
+          {/* Its name says what it does; the mark says it is the chief's briefing. */}
+          {routine.briefing && (
+            <Tooltip label={c.briefing} side="top">
+              <span
+                className="ag-routine-mark"
+                data-mark="briefing"
+                role="img"
+                aria-label={c.briefing}
+              >
+                <Icon name="calendar-clock" size={12} />
+              </span>
+            </Tooltip>
+          )}
+          {routine.name}
+        </span>
         <span className="ag-routine-when-words">
           {stateWords(routine, agent, now, language, s)}
         </span>
-        {routine.lastRunAt !== null && routine.lastOutcome !== null && (
+        {quiet && routine.lastRunAt !== null && (
+          <span className="ag-routine-last" data-outcome="nothingNew">
+            {s.routineLast(s.outcomeNothingNew, whenWords(routine.lastRunAt, now, language, s))}
+          </span>
+        )}
+        {!quiet && routine.lastRunAt !== null && routine.lastOutcome !== null && (
           <span className="ag-routine-last" data-outcome={routine.lastOutcome}>
             {s.routineLast(
               s[OUTCOME_WORDS[routine.lastOutcome]],
@@ -552,6 +595,42 @@ function RoutineRow({
   );
 }
 
+/**
+ * The chief of staff's daily briefing, turned on here once the chief exists:
+ * the person picks the time. It is never on unless they do (a routine spends
+ * their plan on a timer).
+ */
+function BriefingOffer() {
+  const c = useStrings(chiefStrings);
+  const [at, setAt] = useState('09:00');
+  const [busy, setBusy] = useState(false);
+  const turnOn = (): void => {
+    setBusy(true);
+    host
+      .call('agents.briefingPreset', { time: at, timeZone: null })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="ag-briefing-offer" data-offer="briefing">
+      <div className="ch-brief-pick">
+        <span className="ag-briefing-label">{c.briefDaily}</span>
+        <Input
+          size={28}
+          type="time"
+          value={at}
+          aria-label={c.briefDaily}
+          onChange={(event) => setAt(event.currentTarget.value || '09:00')}
+        />
+        <Button size={28} loading={busy} data-action="briefing-on" onClick={turnOn}>
+          {c.briefTurnOn}
+        </Button>
+      </div>
+      <p className="ag-detail-quiet">{c.briefDailyNote}</p>
+    </div>
+  );
+}
+
 export function RoutinesSection({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
   const routines = useRoutines(agent.id);
@@ -567,7 +646,10 @@ export function RoutinesSection({ agent }: { readonly agent: Agent }) {
     <SettingsCard label={s.routines}>
       <div className="ag-detail-block">
         {routines.phase === 'error' && <p className="ag-detail-note">{routines.error}</p>}
-        {routines.phase === 'ready' && routines.list.length === 0 && (
+        {routines.phase === 'ready' &&
+          agent.primary &&
+          !routines.list.some((routine) => routine.briefing) && <BriefingOffer />}
+        {routines.phase === 'ready' && routines.list.length === 0 && !agent.primary && (
           <p className="ag-detail-note">{s.routineEmpty}</p>
         )}
         {routines.list.length > 0 && (

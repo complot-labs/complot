@@ -128,6 +128,12 @@ export async function sendToAgent(
   void sent;
 }
 
+/** The app's first message to a new agent, which then introduces itself in its main conversation. */
+export async function greetAgent(agentId: string): Promise<void> {
+  await host.call('agents.greet', { agentId });
+  if (agentsStore.get().chosenThread[agentId] !== undefined) chooseThread(agentId, null);
+}
+
 /** The conversation was seen: it is not unread any more. */
 export function markRead(threadId: string): void {
   void host

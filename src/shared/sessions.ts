@@ -121,14 +121,67 @@ export interface QueuedMessage {
 
 /**
  * Where a message came from when the person did not type it in this thread:
- * another agent, a routine on its schedule, or the person's answer to a
- * question asked earlier (delivered as a message because the call that asked
- * had already ended).
+ * another agent, a routine on its schedule, the person's answer to a question
+ * asked earlier (delivered as a message because the call that asked had
+ * already ended), a room, a briefing, or the app's greeting. An interface
+ * draws such a message from its origin alone: the text is what the tool got,
+ * often wrapped in sentences written for a model.
  */
 export type MessageOrigin =
-  | { readonly kind: 'agent'; readonly agentId: string; readonly name: string }
+  | {
+      readonly kind: 'agent';
+      readonly agentId: string;
+      readonly name: string;
+      /**
+       * What the engine delivered, when it wrapped the agent's words in
+       * sentences for the receiving model: a task handed over, the answer to
+       * one, a message between agents or its reply. Absent: the agent's own
+       * words, as they are.
+       */
+      readonly about?: MessageAbout | null;
+      /** The words a person reads for it (the text the tool got wraps them); `null` when there are none. */
+      readonly said?: string | null;
+    }
   | { readonly kind: 'routine'; readonly routineId: string; readonly name: string }
-  | { readonly kind: 'answer'; readonly questionId: string };
+  | {
+      readonly kind: 'answer';
+      readonly questionId: string;
+      /** The person's answer, as they gave it (the text the tool got wraps it). */
+      readonly said?: string | null;
+    }
+  | {
+      /** A room woke this member: what was said there, and by whom (`agentId: null`, the person). */
+      readonly kind: 'room';
+      readonly roomId: string;
+      /** The room's name when it was said. */
+      readonly room: string;
+      /** The room's message that woke it, when known. */
+      readonly messageId: string | null;
+      readonly agentId: string | null;
+      readonly name: string | null;
+      readonly said: string;
+    }
+  /** The request for a briefing, with the facts the engine gathered: the briefing's mark speaks for it. */
+  | { readonly kind: 'briefing'; readonly briefingId: string; readonly routineId: string | null }
+  /** The app's first message to a new agent, sent for the person. */
+  | { readonly kind: 'greeting' };
+
+/** What an agent's message delivered by the engine is (see `MessageOrigin`). */
+export type MessageAbout =
+  | {
+      readonly kind: 'delegation';
+      /** The delegation's id. */
+      readonly id: string;
+      /** `task`: handed to this agent; `answer`, `failure`: how it went, back to the assigner. */
+      readonly direction: 'task' | 'answer' | 'failure';
+    }
+  | {
+      readonly kind: 'message';
+      /** The message's id, when known. */
+      readonly id: string | null;
+      /** `message`: sent to this agent; `reply`, `failure`: back to the sender. */
+      readonly direction: 'message' | 'reply' | 'failure';
+    };
 
 export interface ContextUsage {
   readonly usedTokens: number;

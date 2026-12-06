@@ -6,6 +6,7 @@ export {
   openThing,
   registerOpener,
   setVisibleAgent,
+  setVisibleRoom,
   useVisibleAgent,
 } from './seams';
 export { notifySection, notifySoundsSection } from './settings-section';

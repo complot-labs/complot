@@ -8,7 +8,9 @@
  * computer's wallpaper at several hours, and a narrow window. Both themes;
  * the demo tool; throwaway data in `.tmp/`.
  *
- *   node scripts/chief-shots.ts --out <folder> [--no-build] [--theme dark|light] [--until <step>]
+ *   node scripts/chief-shots.ts --out <folder> [--no-build] [--theme dark|light] [--until <step>] [--language en|es]
+ *
+ * In Spanish the pictures are named `<name>-<theme>-es.png`.
  */
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -23,6 +25,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     theme: { type: 'string' },
     until: { type: 'string' },
+    language: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -35,6 +38,22 @@ mkdirSync(out, { recursive: true });
 if (!values['no-build']) buildApp();
 mkdirSync(join(ROOT, '.tmp'), { recursive: true });
 const say = (text: string) => process.stdout.write(`${text}\n`);
+const language = values.language === 'es' ? 'es' : 'en';
+/** The few words the script finds controls by, in the app's language. */
+const WORDS = {
+  en: {
+    name: 'Name',
+    role: 'Role',
+    instructions: 'What should it do?',
+    replaceChief: 'Replace with another agent…',
+  },
+  es: {
+    name: 'Nombre',
+    role: 'Rol',
+    instructions: '¿Qué debe hacer?',
+    replaceChief: 'Sustituir por otro agente…',
+  },
+}[language];
 
 /** The steps, in order; `--until <step>` stops after one. */
 const STEPS = [
@@ -110,9 +129,9 @@ async function create(
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel('Name').fill(name);
-  await form.getByLabel('Role').fill(role);
-  await form.getByLabel('What should it do?').fill(`You are ${name}: ${role}. Be brief.`);
+  await form.getByLabel(WORDS.name, { exact: true }).fill(name);
+  await form.getByLabel(WORDS.role, { exact: true }).fill(role);
+  await form.getByLabel(WORDS.instructions).fill(`You are ${name}: ${role}. Be brief.`);
   await form.locator(`button[data-body="${body}"]`).click();
   await form.locator(`button[data-color="${color}"]`).click();
   await form.locator('[data-action="create"]').click();
@@ -141,14 +160,19 @@ for (const theme of ['dark', 'light'] as const) {
   const work = mkdtempSync(join(ROOT, '.tmp', 'chief-shots-'));
   const { app, page } = await launchApp({
     dataDir: join(work, 'data'),
-    settings: { 'appearance.theme': theme, 'workspace.section': 'agents' },
+    settings: {
+      'appearance.theme': theme,
+      'workspace.section': 'agents',
+      'general.language': language,
+    },
   });
-  const file = (name: string): string => join(out, `${name}-${theme}.png`);
+  const suffix = language === 'es' ? `${theme}-es` : theme;
+  const file = (name: string): string => join(out, `${name}-${suffix}.png`);
   const shot = async (name: string, part?: Locator): Promise<void> => {
     await settle(page);
     if (part === undefined) await page.screenshot({ path: file(name) });
     else await part.screenshot({ path: file(name) });
-    say(`  ${name}-${theme}.png`);
+    say(`  ${name}-${suffix}.png`);
   };
   page.on('console', (message) => {
     if (message.type() === 'error') say(`  [console] ${message.text()}`);
@@ -188,7 +212,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('.ch-tile').click({ button: 'right' });
     await page.getByRole('menuitem').first().waitFor();
     await shot('chief-menu');
-    await page.getByRole('menuitem', { name: 'Replace with another agent…' }).click();
+    await page.getByRole('menuitem', { name: WORDS.replaceChief }).click();
     await page.locator('[data-list="lead"]').waitFor();
     await away();
     await shot('replace-chief');
@@ -214,7 +238,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('[data-presence]').hover();
     await page.waitForTimeout(900);
     await page.screenshot({ path: file('presence-hover-code') });
-    say(`  presence-hover-code-${theme}.png`);
+    say(`  presence-hover-code-${suffix}.png`);
     await page.locator('[data-presence]').click();
     await page.waitForSelector('.ag-head-name .ch-mark');
     await away();
@@ -381,7 +405,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('[data-action="new-room"]').click();
     const roomForm = page.locator('[data-form="room"]');
     await roomForm.waitFor();
-    await roomForm.getByLabel('Name').fill('Launch');
+    await roomForm.locator('input').first().fill('Launch');
     await away();
     await shot('room-dialog');
     await roomForm.locator('[data-action="save-room"]').click();
