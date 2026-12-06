@@ -52,12 +52,15 @@
     min-width: 0;
     margin: var(--space-4) var(--space-8) var(--space-8);
     border-radius: var(--r-xl);
-    background: var(--fill-1);
+    /* A tile, drawn by its edge: a fill at rest read as the selected row below it. Open,
+       it takes the selected fill as a row does. */
+    box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
     color: var(--text-2);
     user-select: none;
     -webkit-app-region: no-drag;
     &[data-selected] {
       background: var(--fill-2);
+      box-shadow: none;
     }
     &:has(> .ch-tile-hit:focus-visible) {
       outline: var(--focus-w) solid var(--focus);
