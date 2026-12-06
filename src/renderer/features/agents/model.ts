@@ -15,6 +15,7 @@ import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
 import { withoutFinalPeriod } from '../../../shared/wording';
 import type { FaceState } from '../motif/face/looks';
 import type { TimelineRow } from '../thread';
+import type { DetailsSection } from './store';
 
 // -------------------------------------------------------------------- state
 
@@ -397,6 +398,25 @@ export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[
     const said = lacking.map((capability) => entry.missing[capability]).find(Boolean);
     return { ...entry, state: 'unsupported', reason: said ?? entry.reason };
   });
+}
+
+const SECTIONS: readonly DetailsSection[] = [
+  'about',
+  'model',
+  'memory',
+  'routines',
+  'computer',
+  'tools',
+  'danger',
+];
+
+/**
+ * The sections of an agent's details, in order. How it browses (its mode, its
+ * site rules, clearing what it stored) is there only while it may use its
+ * browser: with the switch off none of it applies.
+ */
+export function detailSections(agent: Pick<Agent, 'tools'>): readonly DetailsSection[] {
+  return agent.tools.browser ? SECTIONS : SECTIONS.filter((section) => section !== 'computer');
 }
 
 // ------------------------------------------------------- questions that moved

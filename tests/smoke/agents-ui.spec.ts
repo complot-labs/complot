@@ -143,6 +143,21 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await expect(page.locator('[data-mode="free"]')).toBeChecked();
     });
 
+    await test.step('with its browser off, its details hold no browser settings', async () => {
+      const computer = page.locator('[data-section="computer"]');
+      const browser = page
+        .locator('[data-section="tools"]')
+        .getByRole('switch', { name: 'Browser' });
+      await section(page, 'tools');
+      await browser.click();
+      await expect(browser).not.toBeChecked();
+      await expect(computer).toHaveCount(0);
+      await browser.click();
+      await expect(browser).toBeChecked();
+      await expect(computer).toHaveCount(1);
+      await expect(page.locator('[data-mode="free"]')).toBeChecked();
+    });
+
     await test.step('the Computer tab shows the page its browser opened', async () => {
       await page.locator('[data-control="computer"]').click();
       await send(page, `call complot-browser.navigate {"url":"${site?.origin}/forms.html"}`);

@@ -22,7 +22,7 @@ import { useApps } from '../apps';
 import { loadControls, useControls } from '../controls';
 import { openAgentDialog } from '../dialogs';
 import { FaceChooser } from '../FaceChooser';
-import { reasonOf } from '../model';
+import { detailSections, reasonOf } from '../model';
 import { clearDetailsFocus, type DetailsSection, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { RiskNotes, ToolControls } from '../ToolControls';
@@ -491,27 +491,17 @@ export function DetailsTab({ agent }: { readonly agent: Agent }) {
   return (
     <ScrollArea className="ag-details" viewportRef={view} label={s.details}>
       <div className="ag-details-body">
-        <Section id="about">
-          <AboutSection agent={agent} />
-        </Section>
-        <Section id="model">
-          <ModelSection agent={agent} busy={busy} />
-        </Section>
-        <Section id="memory">
-          <MemorySection agent={agent} />
-        </Section>
-        <Section id="routines">
-          <RoutinesSection agent={agent} />
-        </Section>
-        <Section id="computer">
-          <ComputerSection agent={agent} />
-        </Section>
-        <Section id="tools">
-          <ToolsSection agent={agent} status={status} />
-        </Section>
-        <Section id="danger">
-          <DangerSection agent={agent} />
-        </Section>
+        {detailSections(agent).map((id) => (
+          <Section key={id} id={id}>
+            {id === 'about' && <AboutSection agent={agent} />}
+            {id === 'model' && <ModelSection agent={agent} busy={busy} />}
+            {id === 'memory' && <MemorySection agent={agent} />}
+            {id === 'routines' && <RoutinesSection agent={agent} />}
+            {id === 'computer' && <ComputerSection agent={agent} />}
+            {id === 'tools' && <ToolsSection agent={agent} status={status} />}
+            {id === 'danger' && <DangerSection agent={agent} />}
+          </Section>
+        ))}
       </div>
     </ScrollArea>
   );

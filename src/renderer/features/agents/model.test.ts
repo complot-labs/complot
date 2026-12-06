@@ -5,6 +5,7 @@ import type { TimelineRow } from '../thread';
 import {
   applyOps,
   authorOf,
+  detailSections,
   faceStateOf,
   firstSentence,
   forAgents,
@@ -473,5 +474,32 @@ describe('a turn that stopped offers to send the same message again', () => {
 
   it('never for a message with no words', () => {
     expect(retryOf([said('t1', '  '), ended('t1', 'failed')])).toBeNull();
+  });
+});
+
+describe("an agent's details", () => {
+  const tools = (browser: boolean) =>
+    agent('a', {
+      tools: { browser, memory: true, routines: true, agents: true, apps: true },
+    } as Partial<Agent>);
+
+  it('hold its browser settings only while it may use its browser', () => {
+    expect(detailSections(tools(true))).toEqual([
+      'about',
+      'model',
+      'memory',
+      'routines',
+      'computer',
+      'tools',
+      'danger',
+    ]);
+    expect(detailSections(tools(false))).toEqual([
+      'about',
+      'model',
+      'memory',
+      'routines',
+      'tools',
+      'danger',
+    ]);
   });
 });
