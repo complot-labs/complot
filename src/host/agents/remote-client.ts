@@ -66,8 +66,11 @@ export class RemoteClient {
     this.#tools = null;
   }
 
-  async tools(signal: AbortSignal): Promise<readonly RemoteTool[]> {
-    if (this.#tools !== null && this.#now() - this.#tools.at < TOOLS_MS) return this.#tools.list;
+  /** The server's tools, kept for a while; `fresh` asks the server again (a person's Test). */
+  async tools(signal: AbortSignal, fresh = false): Promise<readonly RemoteTool[]> {
+    if (!fresh && this.#tools !== null && this.#now() - this.#tools.at < TOOLS_MS) {
+      return this.#tools.list;
+    }
     const result = (await this.#request('tools/list', {}, signal)) as { tools?: unknown } | null;
     const list = (Array.isArray(result?.tools) ? result.tools : [])
       .map(toolOf)

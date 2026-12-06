@@ -117,8 +117,12 @@ export class Accounts {
   }
 
   /** The app's tools, for a test from the Apps page. */
-  async tools(app: ConnectedApp, signal: AbortSignal): Promise<readonly RemoteTool[]> {
-    return this.#guard(app, () => this.#client(app).tools(signal));
+  async tools(
+    app: ConnectedApp,
+    signal: AbortSignal,
+    fresh = false,
+  ): Promise<readonly RemoteTool[]> {
+    return this.#guard(app, () => this.#client(app).tools(signal, fresh));
   }
 
   async call(

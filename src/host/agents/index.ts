@@ -551,7 +551,10 @@ export default defineDomain('agents', {
       testApp: (params) =>
         guard(async () => {
           const result = await core.apps.test(id(obj(params).id), Date.now, async (app) =>
-            (await core.accounts.tools(app, AbortSignal.timeout(20_000))).map((tool) => tool.name),
+            // A person's Test asks the service again, never the list kept from before.
+            (await core.accounts.tools(app, AbortSignal.timeout(20_000), true)).map(
+              (tool) => tool.name,
+            ),
           );
           appsChanged();
           return result;
