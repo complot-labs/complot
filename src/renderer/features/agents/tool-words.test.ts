@@ -11,6 +11,7 @@ import {
   ownCall,
   siteOf,
   withoutSaidTwice,
+  withoutStandingRequest,
 } from './tool-words';
 
 const s = agentsStrings.en;
@@ -462,5 +463,31 @@ describe('a call that left its own line under itself', () => {
     }
     const alone = [step('mcp__complot-agents__send_message'), text];
     expect(withoutSaidTwice(alone)).toBe(alone);
+  });
+});
+
+describe('a request to take over a page, standing', () => {
+  const step = (name: string, state: 'running' | 'done' | 'failed' = 'running') =>
+    ({ id: `t-${name}-${state}`, kind: 'tool', tool: { name, status: state } }) as never;
+  const text = { id: 'x', kind: 'text' } as never;
+
+  it('is drawn once, as its card, not also as the step that is still asking', () => {
+    const asking = [text, step('mcp__complot-browser__ask_person')];
+    expect(withoutStandingRequest(asking, true)).toEqual([text]);
+    const spelled = [step('complot-browser.ask_person'), text];
+    expect(withoutStandingRequest(spelled, true)).toEqual([text]);
+  });
+
+  it('keeps the step when no card stands, and once the request ended', () => {
+    const asking = [text, step('complot-browser.ask_person')];
+    expect(withoutStandingRequest(asking, false)).toBe(asking);
+    // Handed back or refused: the step is the record of what was asked.
+    const ended = [step('complot-browser.ask_person', 'done'), text];
+    expect(withoutStandingRequest(ended, true)).toBe(ended);
+    const failed = [step('complot-browser.ask_person', 'failed'), text];
+    expect(withoutStandingRequest(failed, true)).toBe(failed);
+    // Another tool of the browser, or a question to the person, is not that request.
+    const other = [step('complot-browser.navigate'), step('complot-person.ask')];
+    expect(withoutStandingRequest(other, true)).toBe(other);
   });
 });

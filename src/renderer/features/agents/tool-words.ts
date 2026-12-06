@@ -426,6 +426,23 @@ export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
   return items.some(twice) ? items.filter((item, index) => !twice(item, index)) : items;
 }
 
+/**
+ * A request to take over a page is one act, drawn once: while it stands, its card (in the
+ * dock, or the banner beside the page while the agent's computer is open) says who asks,
+ * why and the one thing to do, so the step still asking ("Asking you · Please sign in…") is
+ * not drawn above it as well. Once the request ended (handed back, refused) the step is the
+ * record of it, "Asked you to take over".
+ */
+export function withoutStandingRequest(items: readonly Item[], standing: boolean): readonly Item[] {
+  if (!standing) return items;
+  const asking = (item: Item): boolean => {
+    if (item.kind !== 'tool' || item.tool.status !== 'running') return false;
+    const own = ownCall(item.tool.name);
+    return own !== null && own.toolset === 'browser' && own.tool === 'ask_person';
+  };
+  return items.some(asking) ? items.filter((item) => !asking(item)) : items;
+}
+
 /** Words without the mark that leads to a target ("Asked you:" → "Asked you"). */
 function unmarked(name: string): string {
   const text = name.trim();
