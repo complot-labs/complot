@@ -3,6 +3,7 @@ import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { useStrings } from '../../lib/i18n';
 import { Anchored } from '../../ui/Anchored';
 import { Icon } from '../../ui/Icon';
+import { useOpenSide } from '../../ui/open-side';
 import { MiddleTruncate } from '../../ui/Row';
 import { folderOf } from './attachments';
 import { WorkingMark } from './motif';
@@ -52,6 +53,7 @@ export function TriggerMenu({
   onClose,
 }: TriggerMenuProps) {
   const s = useStrings(composerStrings);
+  const side = useOpenSide('top');
   const list = useRef<HTMLDivElement>(null);
   const count = itemCount(items);
 
@@ -81,7 +83,13 @@ export function TriggerMenu({
   );
 
   return (
-    <Anchored open={items !== null} anchor={anchor} onClose={onClose} className="composer-trigger">
+    <Anchored
+      open={items !== null}
+      anchor={anchor}
+      side={side}
+      onClose={onClose}
+      className="composer-trigger"
+    >
       <div
         ref={list}
         id={id}

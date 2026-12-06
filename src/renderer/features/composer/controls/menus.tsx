@@ -3,6 +3,7 @@ import type { SessionControl } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { IconButton } from '../../../ui/IconButton';
 import { Menu, MenuItem, MenuSub } from '../../../ui/Menu';
+import { useOpenSide } from '../../../ui/open-side';
 import { composerStrings } from '../strings';
 import { accessGlyph } from './model';
 import { type ControlScope, OptionRows, usePick } from './parts';
@@ -29,6 +30,7 @@ export function PlusMenu({
   anchor,
 }: PlusMenuProps) {
   const s = useStrings(composerStrings);
+  const side = useOpenSide('top');
   if (
     onAttachFiles === undefined &&
     onAttachImage === undefined &&
@@ -39,7 +41,7 @@ export function PlusMenu({
   }
   return (
     <Menu
-      side="top"
+      side={side}
       align="start"
       anchor={anchor}
       className="composer-add-menu"
@@ -81,11 +83,12 @@ export interface OverflowMenuProps {
 /** The controls that have no place of their own in the row, each under the tool's own noun. */
 export function OverflowMenu({ access, other, scope }: OverflowMenuProps) {
   const s = useStrings(composerStrings);
+  const side = useOpenSide('top');
   const pick = usePick(scope);
   if (access.length === 0 && other.length === 0) return null;
   return (
     <Menu
-      side="top"
+      side={side}
       align="start"
       trigger={
         <IconButton label={s.moreControls} icon="ellipsis" tooltipSide="top" data-control="more" />
