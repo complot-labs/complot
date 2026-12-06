@@ -396,11 +396,17 @@ const LEAVES: Readonly<Record<string, string>> = {
 const CARD_FROM_THE_START: ReadonlySet<string> = new Set(['agents.send_message']);
 
 /**
+ * Calls whose event stands under them once they end, refused too: a task handed over is its
+ * event, which says "Not taken · …" when the other agent could not take it.
+ */
+const EVENT_ONCE_ENDED: ReadonlySet<string> = new Set(['agents.assign']);
+
+/**
  * A call that left its own line or card right under itself is drawn once, as that: "Saved to
  * its memory" above "Remembered: …", or "Proposed an agent" above the card "Proposed agent",
  * is one act said twice. The step stays while it runs, when it failed (nothing stands under
- * it then) and whenever what follows it is not what it left; a message's card is there in
- * every state.
+ * it then, save a refused task's event) and whenever what follows it is not what it left; a
+ * message's card is there in every state.
  */
 export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
   const twice = (item: Item, index: number): boolean => {
@@ -408,7 +414,9 @@ export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
     const own = ownCall(item.tool.name);
     if (own === null) return false;
     const key = `${own.toolset}.${own.tool}`;
-    if (item.tool.status !== 'done' && !CARD_FROM_THE_START.has(key)) return false;
+    const ended =
+      item.tool.status === 'done' || (item.tool.status === 'failed' && EVENT_ONCE_ENDED.has(key));
+    if (!ended && !CARD_FROM_THE_START.has(key)) return false;
     const subject = LEAVES[key];
     const next = items[index + 1];
     return (

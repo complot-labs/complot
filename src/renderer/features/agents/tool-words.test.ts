@@ -437,6 +437,9 @@ describe('a call that left its own line under itself', () => {
     // A task handed over is its event ("Asked Writer · …"), not also a step above it.
     const assigned = [step('complot-agents.assign'), note('delegation'), text];
     expect(withoutSaidTwice(assigned)).toEqual([assigned[1], text]);
+    // Refused (the agent was paused or at its limit), the event still stands under it and says so.
+    const refused = [step('complot-agents.assign', 'failed'), note('delegation'), text];
+    expect(withoutSaidTwice(refused)).toEqual([refused[1], text]);
   });
 
   it('keeps the step while it runs, when it failed, and when something else follows it', () => {
