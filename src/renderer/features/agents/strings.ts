@@ -66,7 +66,7 @@ export const agentsStrings = defineStrings({
     deleteWorkspace: 'Its workspace folder',
     deleteKeep: 'Keep its folder',
     deleteTrash: 'Move it to the recycle bin',
-    deleteBrowser: 'Also delete its browser sign-ins and site data',
+    deleteBrowser: 'Also delete its browser data',
     deleteConfirm: 'Delete',
 
     // First run
@@ -535,7 +535,7 @@ export const agentsStrings = defineStrings({
     duplicate: 'Duplicar',
     exportAgent: 'Exportar',
     deleteAgent: 'Eliminar',
-    renameTitle: (name: string) => `Renombrar a ${name}`,
+    renameTitle: (name: string) => `Cambiar el nombre de ${name}`,
     renameSave: 'Renombrar',
     cancel: 'Cancelar',
     duplicated: (name: string) => `Se creó ${name}`,
@@ -557,7 +557,7 @@ export const agentsStrings = defineStrings({
     deleteWorkspace: 'Su carpeta de trabajo',
     deleteKeep: 'Conservar su carpeta',
     deleteTrash: 'Moverla a la papelera',
-    deleteBrowser: 'Eliminar también sus inicios de sesión y datos de sitios',
+    deleteBrowser: 'Eliminar también los datos de su navegador',
     deleteConfirm: 'Eliminar',
 
     startWatcher: (repo: string) => `Vigilar ${repo}`,
@@ -579,7 +579,7 @@ export const agentsStrings = defineStrings({
     startResearchDo:
       'Investigas temas para mí en la web con tu propio navegador. Compara fuentes, guarda los enlaces y dame un resumen breve con lo que es seguro y lo que no.',
     startNotes: 'Un guardián de notas',
-    startNotesLine: 'Guarda lo que se le dice y lo recuerda con un horario',
+    startNotesLine: 'Guarda lo que se le dice y avisa según un horario',
     startNotesName: 'Guardián',
     startNotesRole: 'Recuerda cosas por mí',
     startNotesDo:
