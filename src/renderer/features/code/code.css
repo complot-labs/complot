@@ -145,6 +145,9 @@
     &[data-tone="accent"] {
       background: var(--accent);
     }
+    &[data-tone="bad"] {
+      background: var(--bad);
+    }
   }
   .code-none {
     padding: var(--space-4) var(--space-8) var(--space-4)
@@ -154,6 +157,20 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     user-select: none;
+    &:is(button) {
+      display: block;
+      width: 100%;
+      border-radius: var(--r-md);
+      text-align: start;
+      cursor: pointer;
+      &:hover {
+        color: var(--text);
+      }
+      &:focus-visible {
+        outline: var(--focus-w) solid var(--focus);
+        outline-offset: var(--focus-off);
+      }
+    }
   }
   /* A name edited where it stands: the kit's field (a well, a hairline, the offset ring) at a row's size. */
   .code-inline-edit {

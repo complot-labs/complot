@@ -37,7 +37,16 @@ export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   const attention = attentionOf(thread, workspace);
   if (attention === 'working') return <WorkingIndicator size={12} label={s.working} />;
   if (attention === 'needs') {
-    return <span className="code-dot" data-tone="warn" role="img" aria-label={s.needsYou} />;
+    // A failure needs the person too, but it is not a question: it reads in the tone of what failed.
+    const failed = thread.state === 'failed' || workspace?.state === 'failed';
+    return (
+      <span
+        className="code-dot"
+        data-tone={failed ? 'bad' : 'warn'}
+        role="img"
+        aria-label={failed ? s.failed : s.needsYou}
+      />
+    );
   }
   if (thread.unread && thread.archivedAt === null) {
     return <span className="code-dot" data-tone="accent" role="img" aria-label={s.unread} />;

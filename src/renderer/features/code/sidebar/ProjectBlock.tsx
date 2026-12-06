@@ -1,6 +1,7 @@
 import { type DragEvent, type MouseEvent, memo } from 'react';
 import type { ThreadWorkspace } from '../../../../shared/code';
 import { useStrings } from '../../../lib/i18n';
+import { setSetting } from '../../../lib/settings';
 import { ContextMenu } from '../../../ui/ContextMenu';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
@@ -120,7 +121,18 @@ export const ProjectBlock = memo(function ProjectBlock({
       )}
       {!collapsed &&
         (threads.length === 0 ? (
-          <p className="code-none">{group.hidden > 0 ? s.onlyArchived : s.noThreadsHere}</p>
+          group.hidden > 0 ? (
+            // Every thread here is archived: the line is the way to see them.
+            <button
+              type="button"
+              className="code-none"
+              onClick={() => void setSetting('code.showArchived', true)}
+            >
+              {s.onlyArchived}
+            </button>
+          ) : (
+            <p className="code-none">{s.noThreadsHere}</p>
+          )
         ) : (
           threads.map((thread) => (
             <ThreadRow
