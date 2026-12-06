@@ -650,12 +650,20 @@
     overflow: hidden;
     border-radius: var(--r-lg);
     background: var(--bg-inset);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
     & > * {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
+    }
+    /* The hairline stands over the picture: under it a white page had no edge on a white card. */
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+      pointer-events: none;
     }
   }
   .ag-takeover-text {
@@ -695,12 +703,14 @@
     margin-top: auto;
     padding-top: var(--space-8);
   }
+  /* In a narrow column the page stays a thumbnail beside the words: stacked at the column's
+     width it stood 240 px tall and left the conversation one row. */
   @container thread (width < 480px) {
-    .ag-takeover {
-      flex-direction: column;
-    }
     .ag-takeover-page {
-      width: 100%;
+      width: 120px;
+    }
+    .ag-takeover-actions {
+      flex-wrap: wrap;
     }
   }
 
@@ -859,6 +869,13 @@
       max-width: var(--ab-max);
     }
   }
+  /* In a narrow column a card with answers takes the whole of it: at a bubble's share its
+     choices broke onto three rows beside empty room. */
+  @container thread (width < 560px) {
+    .ab-aside-body > .th-request {
+      max-width: none;
+    }
+  }
   /* Notices, requests, footers: the timeline's own rows, in line with the bubbles. */
   .ab-inset {
     padding-inline-start: var(--ab-gutter);
@@ -950,7 +967,7 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     text-align: center;
-    text-wrap: pretty;
+    text-wrap: balance;
     overflow-wrap: anywhere;
   }
 
