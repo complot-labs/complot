@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { type MouseEvent, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { useStrings } from '../lib/i18n';
 import { Button } from './Button';
 import { Icon } from './Icon';
@@ -14,9 +14,11 @@ const queue = createToastQueue();
  * `toast({ text, tone: 'error', action })`. Not for confirming a copy (the glyph does that)
  * and not for explanations.
  *
- * Where it stands: in the middle of the title bar, the one place of the window with nothing
- * to press; a second and a third stand under it. How it leaves: by itself, every one (a
- * failure after a longer while), and at once through its close glyph, which every toast has.
+ * Where it stands: alone, in the free middle of the title bar, the one place of the window
+ * with nothing to press. There is one toast at a time and nothing is drawn under the bar: the
+ * others wait their turn, and the one on screen leaves sooner while they do. How it leaves:
+ * by itself, every one (a failure after a longer while), and at once through its close glyph,
+ * which every toast has; closing it or pressing its action brings the next.
  *
  * A toast never draws over a dialog: it stands under the scrim, and one raised while a dialog
  * is open waits until it closes. So what a dialog's own controls have to say is said inside
@@ -31,8 +33,8 @@ export function dismissToast(id: string): void {
 }
 
 /**
- * Mounted once by `UiProvider`. Clocks stop under the pointer, with focus inside, and while the
- * window is in the background; the whole queue holds while a dialog is open.
+ * Mounted once by `UiProvider`. The clock stops under the pointer, with focus inside, and while
+ * the window is in the background; the whole line holds while a dialog is open.
  */
 export function ToastViewport() {
   const s = useStrings(uiStrings);
@@ -62,8 +64,44 @@ export function ToastViewport() {
     };
   }, []);
 
+  // The pointer over a toast and focus inside it hold that toast's clock, not the next one's.
+  // A toast that is closed is removed with the pointer or the focus still on it, and nothing
+  // says they left; so with every new toast (and with none) both are let go. The pointer that
+  // closed the last one and rests where the next is drawn holds that one too, until it moves
+  // off: nothing says it arrived either.
+  const layer = useRef<HTMLElement>(null);
+  const pressedAt = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const pressed = (event: MouseEvent): void => {
+    // A press from the keyboard has no place.
+    pressedAt.current = event.detail > 0 ? { x: event.clientX, y: event.clientY } : null;
+  };
+  const shown = items[0]?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each toast that takes the place
+  useLayoutEffect(() => {
+    queue.resume('hover');
+    queue.resume('focus');
+    const point = pressedAt.current;
+    pressedAt.current = null;
+    const band = layer.current?.getBoundingClientRect();
+    const box = layer.current?.querySelector('.ui-toast')?.getBoundingClientRect();
+    if (point === null || band === undefined || box === undefined) return;
+    // Across, the toast itself; down, the whole bar: the toast is still sliding in.
+    const under =
+      point.x >= box.left && point.x <= box.right && point.y >= band.top && point.y <= band.bottom;
+    if (!under) return;
+    queue.pause('hover');
+    const moved = (event: PointerEvent): void => {
+      window.removeEventListener('pointermove', moved);
+      const inside = event.target instanceof Node && layer.current?.contains(event.target);
+      if (inside !== true) queue.resume('hover');
+    };
+    window.addEventListener('pointermove', moved);
+    return () => window.removeEventListener('pointermove', moved);
+  }, [shown]);
+
   return (
     <section
+      ref={layer}
       className="ui-toasts"
       aria-label={s.notifications}
       onPointerEnter={() => queue.pause('hover')}
@@ -83,6 +121,8 @@ export function ToastViewport() {
         >
           {item.tone === 'error' && <Icon name="circle-alert" />}
           {item.tone === 'ok' && <Icon name="check" />}
+          {/* A plain line has no glyph, except where there is room for nothing else. */}
+          {item.tone === 'neutral' && <Icon name="bell" className="ui-toast-mark" />}
           {item.about === undefined ? (
             <span className="ui-toast-text">{item.text}</span>
           ) : (
@@ -94,7 +134,8 @@ export function ToastViewport() {
           {item.action !== undefined && (
             <Button
               size={24}
-              onClick={() => {
+              onClick={(event) => {
+                pressed(event);
                 item.action?.run();
                 queue.dismiss(item.id);
               }}
@@ -109,7 +150,10 @@ export function ToastViewport() {
             size={24}
             tooltipSide="bottom"
             className="ui-toast-close"
-            onClick={() => queue.dismiss(item.id)}
+            onClick={(event) => {
+              pressed(event);
+              queue.dismiss(item.id);
+            }}
           />
         </div>
       ))}

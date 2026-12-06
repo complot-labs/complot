@@ -660,3 +660,156 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     removeDir(box.dir);
   }
 });
+
+/** Where the toast on screen is, against what it must keep clear of in the title bar. */
+interface ToastPlace {
+  readonly toast: { left: number; right: number; top: number; bottom: number };
+  /** The right edge of the section switch. */
+  readonly switchEnd: number;
+  /** The left edge of whatever stands at the other end: a tool of the bar, else the caption buttons. */
+  readonly endStart: number;
+  readonly barBottom: number;
+  readonly width: number;
+  readonly layerDrag: string;
+  readonly toastDrag: string;
+}
+
+const toastPlace = (page: Page): Promise<ToastPlace | null> =>
+  page.evaluate(() => {
+    const bar = document.querySelector('.shell-titlebar');
+    const layer = document.querySelector('.ui-toasts');
+    const toast = layer?.querySelector('.ui-toast');
+    const seg = bar?.querySelector('.ui-seg');
+    if (bar == null || layer == null || toast == null || seg == null) return null;
+    const box = toast.getBoundingClientRect();
+    const whole = bar.getBoundingClientRect();
+    const tool = bar.querySelector('.shell-tools')?.firstElementChild;
+    const drag = (element: Element): string =>
+      getComputedStyle(element).getPropertyValue('-webkit-app-region') ||
+      getComputedStyle(element).getPropertyValue('app-region');
+    return {
+      toast: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
+      switchEnd: seg.getBoundingClientRect().right,
+      endStart:
+        tool == null
+          ? whole.right - Number.parseFloat(getComputedStyle(bar).paddingRight)
+          : tool.getBoundingClientRect().left,
+      barBottom: whole.bottom,
+      width: window.innerWidth,
+      layerDrag: drag(layer),
+      toastDrag: drag(toast),
+    };
+  });
+
+test('a toast stands alone in the free middle of the title bar, at every width', async () => {
+  const dataDir = tempDataDir();
+  const box = gitBox();
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    // A finished thread says so with a line in the app, wherever the window is.
+    ({ app, page } = await launchApp({
+      dataDir,
+      env: box.env,
+      settings: { 'notify.done': 'inApp' },
+    }));
+    const running = app;
+    await addProject(app, page, box.repo('billing'));
+    await expect(projectBlock(page, 'billing')).toBeVisible();
+
+    // The window goes to the background: the clock of a toast stands still, so each one is
+    // there to be measured for as long as this case needs. Every toast that is ever in the
+    // layer is counted from here on.
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      const layer = document.querySelector('.ui-toasts');
+      const seen = { most: 0, names: [] as string[] };
+      (window as unknown as { toastsSeen: typeof seen }).toastsSeen = seen;
+      if (layer === null) return;
+      new MutationObserver(() => {
+        const now = [...layer.querySelectorAll('.ui-toast')];
+        seen.most = Math.max(seen.most, now.length);
+        for (const toast of now) {
+          const name = toast.querySelector('.ui-toast-about')?.textContent ?? '';
+          if (seen.names.at(-1) !== name) seen.names.push(name);
+        }
+      }).observe(layer, { childList: true, subtree: true });
+    });
+
+    // Three threads finish in the background: three lines, and one place for them.
+    const asked = ['Explain the retry policy', 'Write the invoice export', 'Describe the gateway'];
+    for (const text of asked) {
+      await send(page, text, 'Control+Enter');
+      await expect(threadRow(page, text)).toBeVisible();
+    }
+    await expect(projectBlock(page, 'billing').getByRole('img', { name: 'Unread' })).toHaveCount(
+      3,
+      { timeout: 60_000 },
+    );
+    const toasts = page.locator('.ui-toasts .ui-toast');
+    await expect(toasts).toHaveCount(1);
+    const first = (await toasts.locator('.ui-toast-about').textContent()) ?? '';
+    expect(first).not.toBe('');
+
+    // At the size the window opens with, at 720, and at the narrowest the app allows: inside
+    // the bar, a gap away from the section switch and from what stands at the other end.
+    const size = await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      return { now: win?.getSize() ?? [1280, 800], least: win?.getMinimumSize() ?? [420, 520] };
+    });
+    const widths = [size.now[0] ?? 1280, 720, size.least[0] ?? 420];
+    for (const width of widths) {
+      await running.evaluate(
+        ({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]?.setSize(s.width, s.height),
+        { width, height: Math.max(size.least[1] ?? 520, 600) },
+      );
+      await expect.poll(async () => (await toastPlace(page))?.width).toBe(width);
+      // The box follows the bar a frame after the window's size.
+      await expect
+        .poll(async () => {
+          const place = await toastPlace(page);
+          return place !== null && place.toast.right <= place.endStart - 8 + 0.5;
+        })
+        .toBe(true);
+      const place = await toastPlace(page);
+      if (place === null) throw new Error(`no toast at ${width}`);
+      expect(place.toast.left).toBeGreaterThanOrEqual(place.switchEnd + 8 - 0.5);
+      expect(place.toast.right).toBeLessThanOrEqual(place.endStart - 8 + 0.5);
+      expect(place.toast.right).toBeGreaterThan(place.toast.left);
+      expect(place.toast.top).toBeGreaterThanOrEqual(0);
+      expect(place.toast.bottom).toBeLessThanOrEqual(place.barBottom);
+      // The window is dragged by the bar all around the toast: only the toast is taken out.
+      expect(place.toastDrag).toBe('no-drag');
+      expect(place.layerDrag).not.toBe('no-drag');
+      await expect(toasts).toHaveCount(1);
+    }
+    await running.evaluate(
+      ({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]?.setSize(s.width, s.height),
+      { width: size.now[0] ?? 1280, height: size.now[1] ?? 800 },
+    );
+    await expect.poll(async () => (await toastPlace(page))?.width).toBe(size.now[0] ?? 1280);
+
+    // Closing the one on screen brings the next, in the same place, until none is left.
+    const names = [first];
+    for (let turn = 0; turn < 2; turn++) {
+      await toasts.getByRole('button', { name: 'Close' }).click();
+      await expect(toasts.locator('.ui-toast-about')).not.toHaveText(names.at(-1) ?? '');
+      await expect(toasts).toHaveCount(1);
+      names.push((await toasts.locator('.ui-toast-about').textContent()) ?? '');
+    }
+    await toasts.getByRole('button', { name: 'Close' }).click();
+    await expect(toasts).toHaveCount(0);
+
+    // Each thread had its line, one at a time: never two in the layer.
+    const seen = await page.evaluate(
+      () => (window as unknown as { toastsSeen: { most: number; names: string[] } }).toastsSeen,
+    );
+    expect(seen.most).toBe(1);
+    expect(seen.names).toEqual(names);
+    for (const text of asked) expect(names.some((name) => name.includes(text))).toBe(true);
+  } finally {
+    await app?.close();
+    removeDir(dataDir);
+    removeDir(box.dir);
+  }
+});

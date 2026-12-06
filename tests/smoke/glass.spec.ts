@@ -102,20 +102,30 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
       timeout: 60_000,
     });
     await expect(page.locator('.code-main .th-footer')).toHaveCount(1, { timeout: 30_000 });
-    // Toasts stand in the middle of the title bar, over nothing that is pressed: clear of the
-    // pill, the panel and both ends of the bar.
+    // The one toast stands in the free middle of the title bar, over nothing that is pressed:
+    // its layer is inside the bar, a gap away from the section switch and from what stands at
+    // the other end (a tool of the bar, else the caption buttons).
     const stack = await edges(page, '.ui-toasts');
-    const bar = await page.evaluate(() => ({
-      height: Number.parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue('--titlebar-h'),
-      ),
-      width: window.innerWidth,
-    }));
+    const bar = await page.evaluate(() => {
+      const header = document.querySelector('.shell-titlebar');
+      const seg = header?.querySelector('.ui-seg');
+      if (header == null || seg == null) throw new Error('no title bar');
+      const whole = header.getBoundingClientRect();
+      const tool = header.querySelector('.shell-tools')?.firstElementChild;
+      return {
+        bottom: whole.bottom,
+        switchEnd: seg.getBoundingClientRect().right,
+        endStart:
+          tool == null
+            ? whole.right - Number.parseFloat(getComputedStyle(header).paddingRight)
+            : tool.getBoundingClientRect().left,
+      };
+    });
     expect(stack.top).toBeGreaterThanOrEqual(0);
-    expect(stack.top).toBeLessThan(bar.height / 2);
-    expect(Math.abs((stack.left + stack.right) / 2 - bar.width / 2)).toBeLessThanOrEqual(1);
-    expect(stack.left).toBeGreaterThanOrEqual(200);
-    expect(stack.right).toBeLessThanOrEqual(bar.width - 200);
+    expect(stack.bottom).toBeLessThanOrEqual(bar.bottom);
+    expect(stack.left).toBeGreaterThanOrEqual(bar.switchEnd + 8 - 0.5);
+    expect(stack.right).toBeLessThanOrEqual(bar.endStart - 8 + 0.5);
+    expect(stack.right - stack.left).toBeGreaterThan(200);
 
     await test.step('on blurs what floats, off is solid and declares no filter, and nothing moves', async () => {
       expect(await behind(page, PILL)).toContain('blur(');
