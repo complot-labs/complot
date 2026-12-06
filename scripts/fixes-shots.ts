@@ -367,13 +367,14 @@ async function findAct(): Promise<void> {
     await inShell('1..30 | ForEach-Object { "line $_ of the app" }');
     await page.getByRole('button', { name: t.find }).click();
     // What each key costs while the search runs over the whole scrollback.
+    // Each key's work (its handlers, the search among them) and every long task of the page.
     await page.evaluate(() => {
-      const seen: number[] = [];
-      (window as unknown as { __keys: number[] }).__keys = seen;
+      const seen = { keys: [] as number[], long: [] as number[] };
+      (window as unknown as { __cost: typeof seen }).__cost = seen;
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries() as PerformanceEventTiming[]) {
-          if (entry.name === 'keydown' || entry.name === 'input') {
-            seen.push(Math.round(entry.processingEnd - entry.processingStart));
+          if (entry.name === 'keydown' || entry.name === 'input' || entry.name === 'keypress') {
+            seen.keys.push(Math.round(entry.processingEnd - entry.processingStart));
           }
         }
       }).observe({
@@ -381,7 +382,22 @@ async function findAct(): Promise<void> {
         durationThreshold: 16,
         buffered: false,
       } as PerformanceObserverInit);
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) seen.long.push(Math.round(entry.duration));
+      }).observe({ type: 'longtask', buffered: false });
     });
+    const cost = async (what: string): Promise<void> => {
+      const seen = await page.evaluate(() => {
+        const all = (window as unknown as { __cost: { keys: number[]; long: number[] } }).__cost;
+        const out = { keys: [...all.keys], long: [...all.long] };
+        all.keys.length = 0;
+        all.long.length = 0;
+        return out;
+      });
+      log(
+        `  cost, ${what}: key handlers max ${Math.max(0, ...seen.keys)} ms over ${seen.keys.length} slow keys; long tasks ${JSON.stringify(seen.long)}`,
+      );
+    };
     await page.keyboard.type('app');
     await settle(page, 600);
     log(`  count for "app": ${await count.textContent().catch(() => '(none)')}`);
@@ -398,12 +414,29 @@ async function findAct(): Promise<void> {
     await page.keyboard.press('Escape');
     await inShell('1..1200 | ForEach-Object { "app $_" }');
     await page.getByRole('button', { name: t.find }).click();
+    await cost('thirty lines, then a command of 1200');
     await page.keyboard.type('app');
     await settle(page, 800);
     log(`  count past the cap: ${await count.textContent().catch(() => '(none)')}`);
     await shot('past-the-cap');
-    const keys = await page.evaluate(() => (window as unknown as { __keys: number[] }).__keys);
-    log(`  keys over 16 ms while searching: ${JSON.stringify(keys)}`);
+    await cost('typing over 1200 lines');
+    // Back from the first match: the last one, past what was counted.
+    await page.keyboard.press('Shift+Enter');
+    await settle(page, 400);
+    log(`  the last match: ${await count.textContent().catch(() => '(none)')}`);
+    await shot('past-the-cap-last');
+    // Output that goes on arriving while the row is open: the count follows it.
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('tick');
+    await settle(page, 400);
+    log(`  before the ticks: ${await count.textContent().catch(() => '(none)')}`);
+    await cost('typing "tick"');
+    await inShell('1..150 | ForEach-Object { "tick $_"; Start-Sleep -Milliseconds 20 }');
+    await settle(page, 600);
+    log(`  after 150 ticks: ${await count.textContent().catch(() => '(none)')}`);
+    await shot('count-follows-output');
+    await cost('150 lines arriving with the row open');
+    await page.getByRole('button', { name: t.find }).click();
     await page.keyboard.press('Escape');
   } catch (error) {
     failed = true;
