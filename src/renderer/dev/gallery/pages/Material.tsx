@@ -186,7 +186,7 @@ export function Material() {
           </div>
           <div
             className="ui-dialog ui-glass pointer-events-auto"
-            data-weight="thick"
+            data-weight="dialog"
             data-specimen="dialog"
             style={{ position: 'relative', width: 300 }}
           >

@@ -39,7 +39,7 @@ function Still({
   return (
     <div
       className={cx(className, 'ui-glass')}
-      data-weight="thick"
+      data-weight={className.includes('ui-dialog') ? 'dialog' : 'thick'}
       style={{ position: 'relative', zIndex: 0 }}
       inert
     >
@@ -359,7 +359,7 @@ export function Floating() {
 
       <Section
         title="Dialog"
-        note="Radius 16 over a scrim. Quiet Cancel, then the primary. A destructive one names what is lost."
+        note="Radius 22 over a scrim, its body nearly solid: nothing behind it shows through as patches. Quiet Cancel, then the primary. A destructive one names what is lost. A toast never draws over it: one raised meanwhile waits until it closes."
       >
         <Grid min={360}>
           <Specimen label="Confirm, destructive" column>
@@ -431,7 +431,7 @@ export function Floating() {
             </>
           }
         >
-          <Input aria-label="Branch name" defaultValue="feature/login-redirect" />
+          <Input size={32} aria-label="Branch name" defaultValue="feature/login-redirect" />
         </Dialog>
         <ConfirmDialog
           open={destroy}

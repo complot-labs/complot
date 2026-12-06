@@ -278,7 +278,7 @@
     inset: 0;
     display: grid;
     place-items: center;
-    padding: var(--space-24);
+    padding: var(--dialog-gap-y) var(--space-24);
     pointer-events: none;
     &[data-placement="top"] {
       align-items: start;

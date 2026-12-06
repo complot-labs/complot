@@ -325,9 +325,10 @@
       scale: calc(1 - 0.03 * var(--move));
       background: color-mix(in srgb, var(--accent) 78%, var(--on-accent));
     }
+    /* Nothing to send yet: a quiet fill, and a glyph that still reads on it (see the kit's filled button). */
     &:disabled {
       background: var(--fill-2);
-      color: var(--text-4);
+      color: var(--text-3);
       scale: none;
       pointer-events: none;
     }

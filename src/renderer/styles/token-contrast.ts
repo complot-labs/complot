@@ -414,7 +414,7 @@ export function worst(measurements: readonly Measurement[]): Measurement {
 // --------------------------------------------------------------------- glass
 
 /** The weights of the glass material (docs/design.md §2.6). */
-export const GLASS_WEIGHTS = ['regular', 'thick', 'bar'] as const;
+export const GLASS_WEIGHTS = ['regular', 'thick', 'dialog', 'bar'] as const;
 export type GlassWeight = (typeof GLASS_WEIGHTS)[number];
 
 const GLASS_BODY: Readonly<
@@ -422,6 +422,7 @@ const GLASS_BODY: Readonly<
 > = {
   regular: { layer: '--bg-raised', tint: '--glass-tint', sheen: true },
   thick: { layer: '--bg-raised', tint: '--glass-tint-thick', sheen: true },
+  dialog: { layer: '--bg-raised', tint: '--glass-tint-dialog', sheen: true },
   bar: { layer: '--bg-surface', tint: '--glass-tint-bar', sheen: false },
 };
 
