@@ -12,12 +12,14 @@
  * played aloud. The model is one already on this computer, put in the run's data
  * folder; nothing is downloaded.
  *
- * The `global` step is the only one that reaches outside the app: it sends
- * Ctrl+Alt+Space to the system, and only when the app reports the shortcut
- * registered (a registered hot key goes to the program that holds it and
- * never to the window in front). It sends the chord at most four times in a
- * run and no other key. When the shortcut is held by another program it sends
- * nothing and pictures what Settings says instead.
+ * The `global` step is the only one that reaches outside the app. When
+ * another program holds the shortcut's keys it pictures what Settings says,
+ * then chooses other keys in that same row (inside the app's window:
+ * Ctrl+Alt+Shift+F9, else F10, else F11). It sends the chord the app holds to
+ * the system only when the app reports it registered (a registered hot key
+ * goes to the program that holds it and never to the window in front), at
+ * most four times in a run, and no other key. Registered nowhere: nothing is
+ * sent.
  */
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -90,6 +92,8 @@ async function start(): Promise<void> {
       'appearance.theme': 'dark',
       'voice.enabled': true,
       'voice.globalShortcut': true,
+      // Every run starts from the default keys, whatever an earlier run chose.
+      'voice.globalKeys': 'Ctrl+Alt+Space',
       'voice.model': MODEL,
       'voice.languages': ['en'],
       // The stand-in file plays once per opened stream: open it only for a take.
@@ -99,6 +103,7 @@ async function start(): Promise<void> {
     env: { COMPLOT_PROVIDERS: 'demo', COMPLOT_TEST_FAKE_MIC: wav },
   }));
   page.on('pageerror', (error) => say(`PAGE ERROR: ${error.message}`));
+  mainPid = await app.evaluate(() => process.pid);
   await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
     win?.unmaximize();
@@ -158,9 +163,15 @@ function win(...args: string[]): string {
 /** The process id of the window in front of everything. */
 const frontPid = (): number => Number(win('front'));
 
+/**
+ * The app's main process, which owns its window. The process the test driver
+ * launched is not it (measured: another id, owning no window).
+ */
+let mainPid = 0;
+
 /** Where the app's window is on the screen, in physical pixels. */
 function windowRect(): { x: number; y: number; width: number; height: number } | null {
-  const text = win('rects', String(app.process().pid));
+  const text = win('rects', String(mainPid));
   const list = text === '' ? [] : (JSON.parse(text) as Record<string, unknown>[]);
   const main = list
     .filter((w) => w.class === 'Chrome_WidgetWin_1')
@@ -185,22 +196,36 @@ function grabWindow(name: string): void {
 
 const CHORD_LIMIT = 4;
 let chords = 0;
+
+/** Virtual-key code and scan code of each key a chord here may hold. */
+const KEYS: Readonly<Record<string, readonly [number, number]>> = {
+  Ctrl: [0x11, 0x1d],
+  Alt: [0x12, 0x38],
+  Shift: [0x10, 0x2a],
+  Space: [0x20, 0x39],
+  F9: [0x78, 0x43],
+  F10: [0x79, 0x44],
+  F11: [0x7a, 0x57],
+};
+
 /**
- * Ctrl+Alt+Space as operating-system input. Alt is let go before Ctrl, so the
- * window in front never sees a lone Alt release (which would open its menu).
+ * A chord (`Ctrl+Alt+Shift+F9`) as operating-system input: modifiers down,
+ * the key down and up, then the modifiers up with Ctrl last, so the window in
+ * front never sees a lone Alt release (which would open its menu).
  */
-function sendChord(): void {
+function sendChord(chord: string): void {
   if (chords >= CHORD_LIMIT) throw new Error('the chord was already sent four times');
+  const parts = chord.split('+');
+  const codes = parts.map((part) => KEYS[part]);
+  if (codes.some((code) => code === undefined)) throw new Error(`not a chord this sends: ${chord}`);
   chords++;
+  const event = (code: readonly [number, number] | undefined, up: boolean): string =>
+    `[VoiceReal.Keys]::keybd_event(${code?.[0]}, ${code?.[1]}, ${up ? 2 : 0}, [UIntPtr]::Zero)`;
   const script = [
     'Add-Type -Namespace VoiceReal -Name Keys -MemberDefinition \'[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);\'',
-    '[VoiceReal.Keys]::keybd_event(0x11, 0x1D, 0, [UIntPtr]::Zero)',
-    '[VoiceReal.Keys]::keybd_event(0x12, 0x38, 0, [UIntPtr]::Zero)',
-    '[VoiceReal.Keys]::keybd_event(0x20, 0x39, 0, [UIntPtr]::Zero)',
+    ...codes.map((code) => event(code, false)),
     'Start-Sleep -Milliseconds 40',
-    '[VoiceReal.Keys]::keybd_event(0x20, 0x39, 2, [UIntPtr]::Zero)',
-    '[VoiceReal.Keys]::keybd_event(0x12, 0x38, 2, [UIntPtr]::Zero)',
-    '[VoiceReal.Keys]::keybd_event(0x11, 0x1D, 2, [UIntPtr]::Zero)',
+    ...[...codes].reverse().map((code) => event(code, true)),
   ].join('; ');
   const result = spawnSync(
     'powershell.exe',
@@ -212,7 +237,7 @@ function sendChord(): void {
     },
   );
   if (result.status !== 0) throw new Error(`the chord was not sent: ${result.stderr}`);
-  say(`  sent Ctrl+Alt+Space (${chords} of at most ${CHORD_LIMIT})`);
+  say(`  sent ${chord} (${chords} of at most ${CHORD_LIMIT})`);
 }
 
 // ------------------------------------------------------------- app readings
@@ -433,20 +458,56 @@ async function mouse(): Promise<void> {
   await cdp.detach();
 }
 
+/** Keys nothing on this computer is expected to hold, tried in order. */
+const FREE_CHORDS = ['Ctrl+Alt+Shift+F9', 'Ctrl+Alt+Shift+F10', 'Ctrl+Alt+Shift+F11'];
+
+/** Chooses keys in Settings › Voice, the way a person does, and says what main reports. */
+async function chooseKeys(chord: string): Promise<string> {
+  const dialog = await openVoiceSettings();
+  const row = dialog.locator('[id="settings-row-voice-global-shortcut"]');
+  await row.locator('.settings-recorder').click();
+  // Keys pressed in the app's own window (the test driver's input), not the system's.
+  await page.keyboard.press(chord.replace('Ctrl', 'Control'));
+  await until(
+    'the keys are shown',
+    async () => ((await row.textContent()) ?? '').includes(chord.split('+').at(-1) ?? ''),
+    5000,
+  );
+  // The new keys reach main through the settings: its answer can take a moment.
+  let said = await shortcutStatus();
+  const end = Date.now() + 4000;
+  while (said !== 'registered' && Date.now() < end) {
+    await page.waitForTimeout(400);
+    said = await shortcutStatus();
+  }
+  say(
+    `  chose ${chord}: ${said} · the row says: ${((await row.textContent()) ?? '').replace(/\s+/g, ' ').trim()}`,
+  );
+  return said;
+}
+
 async function global(): Promise<void> {
-  const said = await shortcutStatus();
+  let said = await shortcutStatus();
   say(`the system-wide shortcut: ${said}`);
+  let chord = 'Ctrl+Alt+Space';
   if (said !== 'registered') {
-    say('  not registered: nothing is sent');
     const dialog = await openVoiceSettings();
-    const row = dialog.locator('.ui-settings-row', { hasText: 'Shortcut outside Complot' });
+    const row = dialog.locator('[id="settings-row-voice-global-shortcut"]');
     say(`  Settings says: ${((await row.textContent()) ?? '').replace(/\s+/g, ' ').trim()}`);
-    await row.locator('[role="status"]').hover();
-    const tip = page.locator('.ui-tip');
-    await tip.waitFor({ timeout: 5000 });
-    say(`  its tooltip: ${((await tip.textContent()) ?? '').trim()}`);
     await shot('08-global-taken');
+    for (const next of FREE_CHORDS) {
+      said = await chooseKeys(next);
+      if (said === 'registered') {
+        chord = next;
+        break;
+      }
+    }
+    await shot('08-global-chosen');
     await page.keyboard.press('Escape');
+  }
+  if (said !== 'registered') {
+    say('  no keys registered: nothing is sent');
+    check('keys the app holds were found', false);
     return;
   }
   await ensureProject();
@@ -454,11 +515,11 @@ async function global(): Promise<void> {
   // Close hides to the tray.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
   await until('the window hides', async () => !(await windowState()).visible, 10_000);
-  const pid = app.process().pid;
+  const pid = mainPid;
   const before = frontPid();
   check('hidden to the tray, another window is in front', before !== pid, `front ${before}`);
 
-  sendChord();
+  sendChord(chord);
   await until(
     'the window comes back and takes the focus',
     async () => {
@@ -476,7 +537,7 @@ async function global(): Promise<void> {
   await shot('09-global-recording');
   await page.waitForTimeout(9000);
 
-  sendChord();
+  sendChord(chord);
   const text = await until(
     'the text lands in the message box',
     async () => {
