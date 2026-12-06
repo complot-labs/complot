@@ -234,7 +234,7 @@ function RosterRow({ agent, state, group, before, after, drag, onDrag, onDropped
             shell.closeSidebarSheet();
           }}
         >
-          <AgentFace agent={agent} status={status} size={32} />
+          <AgentFace agent={agent} status={status} size={32} hint="role" />
           <span className="ag-row-text">
             <span className="ag-row-line">
               <span className="ag-row-name">{agent.name}</span>

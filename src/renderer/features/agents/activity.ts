@@ -42,6 +42,21 @@ export function activityWords(status: AgentStatus, s: AgentsStrings): string {
   }
 }
 
+/** At rest: nothing to say about what the agent is doing, so a character says its role. */
+export function isResting(status: AgentStatus | undefined): boolean {
+  switch (status?.state) {
+    case 'working':
+    case 'waiting':
+    case 'paused':
+    case 'limited':
+    case 'failed':
+    case 'doneUnread':
+      return false;
+    default:
+      return true;
+  }
+}
+
 /** The one line a character shows on hover: what it is doing, what it waits for, or its role at rest. */
 export function faceLine(
   agent: Pick<Agent, 'role'>,

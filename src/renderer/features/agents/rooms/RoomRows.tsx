@@ -55,6 +55,7 @@ export function MemberStack({
           size={size}
           still={!live}
           hint={live}
+          {...(live ? { who: agent.name } : {})}
         />
       ))}
     </span>

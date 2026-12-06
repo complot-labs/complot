@@ -3,7 +3,7 @@ import { useLanguage, useStrings } from '../../lib/i18n';
 import { cx } from '../../ui/cx';
 import { Tooltip } from '../../ui/Tooltip';
 import { Face } from '../motif/face/Face';
-import { faceLine } from './activity';
+import { faceLine, isResting } from './activity';
 import { agentColor } from './colors';
 import { faceStateOf } from './model';
 import { agentsStrings } from './strings';
@@ -16,8 +16,15 @@ export interface AgentFaceProps {
   readonly size?: number;
   /** A portrait: it never moves and says nothing on hover (the start of a past message). */
   readonly still?: boolean;
-  /** One line on hover: what the agent is doing, what it waits for, or its role. Default: shown. */
-  readonly hint?: boolean;
+  /**
+   * One line on hover: what the agent is doing, what it waits for, or its role at rest.
+   * Default: shown. A hint never repeats what stands beside the character: `'role'` speaks
+   * only at rest (the state is written next to it, as in a roster row), `'state'` only when
+   * there is a state to say (the role is written next to it, as in a header).
+   */
+  readonly hint?: boolean | 'role' | 'state';
+  /** Whose character it is, where no name stands beside it (a room's members): the hint leads with it. */
+  readonly who?: string;
   readonly label?: string;
   readonly className?: string;
 }
@@ -32,6 +39,7 @@ export function AgentFace({
   size = 32,
   still = false,
   hint = true,
+  who,
   label,
   className,
 }: AgentFaceProps) {
@@ -49,7 +57,13 @@ export function AgentFace({
       />
     </span>
   );
-  const line = still || !hint ? '' : faceLine(agent, status, s, language);
+  const resting = isResting(status);
+  const says =
+    still || hint === false || (hint === 'role' && !resting) || (hint === 'state' && resting)
+      ? ''
+      : faceLine(agent, status, s, language);
+  // With a name to lead with, a resting character says only whose it is.
+  const line = who === undefined ? says : resting || says === '' ? who : `${who} · ${says}`;
   if (line === '') return face;
   return (
     <Tooltip label={line} side="bottom" align="start">

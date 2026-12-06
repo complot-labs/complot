@@ -74,9 +74,12 @@ function conversationName(entry: AgentConversation, s: AgentsStrings): string {
 function ConversationSwitcher({
   agent,
   shown,
+  named,
 }: {
   readonly agent: Agent;
   readonly shown: AgentConversation | null;
+  /** The header has room to name a conversation that is not the main one. */
+  readonly named: boolean;
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
@@ -124,7 +127,7 @@ function ConversationSwitcher({
           icon="messages-square"
           aria-label={s.conversations}
           data-control="conversations"
-          {...(shown === null || shown.main ? {} : { label: nameOf(shown) })}
+          {...(shown === null || shown.main || !named ? {} : { label: nameOf(shown) })}
         />
       }
     >
@@ -165,6 +168,14 @@ function ConversationSwitcher({
     </Menu>
   );
 }
+
+/**
+ * What gives way as the header narrows, in this order: the role (a line that helps, not one
+ * that tells things apart; the style sheet drops it whole when it has no room for a few
+ * words), then the name of a side conversation (its menu still says which), then the words
+ * of the controls. The agent's name is the last thing to be cut.
+ */
+const NAMED_FROM = 600;
 
 function levelFor(width: number): RowLevel {
   if (width >= 680) return 0;
@@ -242,13 +253,13 @@ function RoomHeader({
 
   return (
     <header ref={head} className="ag-head ui-glass" data-weight="bar">
-      <AgentFace agent={agent} status={status} size={24} />
+      <AgentFace agent={agent} status={status} size={24} hint="state" />
       <div className="ag-head-who">
         <span className="ag-head-name">
           {agent.name}
           {agent.primary && <LeadMark label={c.chiefOfStaff} />}
         </span>
-        {agent.role !== '' && width >= 460 && <span className="ag-head-role">{agent.role}</span>}
+        {agent.role !== '' && <span className="ag-head-role">{agent.role}</span>}
       </div>
       {status?.browserInUse === true && width >= 600 && (
         <button
@@ -263,7 +274,7 @@ function RoomHeader({
           {s.browserInUse}
         </button>
       )}
-      <span className="ag-head-gap" />
+
       {agent.primary &&
         !agent.paused &&
         (width >= 720 ? (
@@ -303,7 +314,7 @@ function RoomHeader({
         </span>
       )}
       {provider !== null && <UsageIndicator providerId={provider.id} />}
-      <ConversationSwitcher agent={agent} shown={shown} />
+      <ConversationSwitcher agent={agent} shown={shown} named={width >= NAMED_FROM} />
       <IconButton
         label={s.showComputer}
         icon="monitor"

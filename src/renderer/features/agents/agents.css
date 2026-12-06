@@ -481,17 +481,24 @@
     );
     pointer-events: none;
   }
+  /* The name and the role take what the controls leave. One line is shown: the role needs
+     room for a few words, and without it it wraps to a second line that is never seen, so
+     it is there whole or cut at its end, never as two letters; the name is cut last. */
   .ag-head-who {
     display: flex;
-    flex: 0 1 auto;
+    flex: 1 1 0;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-8);
+    column-gap: var(--space-8);
     min-width: 0;
+    height: var(--type-ui-line);
+    overflow: hidden;
     white-space: nowrap;
   }
   .ag-head-name {
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
@@ -500,7 +507,7 @@
     text-overflow: ellipsis;
   }
   .ag-head-role {
-    flex: 1 10 0;
+    flex: 1 0 200px;
     min-width: 0;
     overflow: hidden;
     color: var(--text-2);
@@ -508,8 +515,12 @@
     line-height: var(--type-ui-line);
     text-overflow: ellipsis;
   }
-  .ag-head-gap {
-    flex: 1;
+  /* A side conversation's name is cut at its own end and only past a title's length. */
+  .ag-head [data-control="conversations"] {
+    flex: none;
+    & > .ui-chev-label {
+      max-width: 22ch;
+    }
   }
   .ag-head-model {
     display: inline-flex;
@@ -1837,9 +1848,10 @@
     gap: var(--space-12);
     min-width: 0;
   }
+  /* The page's own boxes start on the settings rows' left edge (16). */
   .ag-apps-note {
     margin: 0;
-    padding: var(--space-12);
+    padding: var(--space-12) var(--space-16);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
@@ -1860,7 +1872,7 @@
     align-items: center;
     gap: var(--space-6);
     min-width: 0;
-    padding: var(--space-8) var(--space-12);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
     & + & {
       border-top: var(--hair) solid var(--line);
     }
@@ -1899,6 +1911,6 @@
     flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
-    padding: var(--space-12);
+    padding: var(--space-12) var(--space-16);
   }
 }
