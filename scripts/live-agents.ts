@@ -588,14 +588,13 @@ try {
           await closed.first().click();
           await page.waitForTimeout(400);
         }
-        const rows = await page
-          .locator('.ag-room .th-item')
-          .evaluateAll((items) =>
-            items.map(
-              (item) =>
-                `[${item.getAttribute('data-kind')}] ${(item as HTMLElement).innerText.replace(/\s+/g, ' ').trim()}`,
-            ),
-          );
+        const rows = await page.locator('.ag-room .th-item').evaluateAll((items) =>
+          items.map(
+            (item) =>
+              // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
+              `[${item.getAttribute('data-kind')}] ${(item as HTMLElement).innerText.replace(/\s+/g, ' ').trim()}`,
+          ),
+        );
         say(`— ${label}`);
         for (const row of rows) say(`  ${row.slice(0, 700)}`);
         await shot(`30-${label}`);
