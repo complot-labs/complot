@@ -347,18 +347,27 @@ export function ToolDetailView({
       );
     case 'edit': {
       const open = actions.onOpenEdit;
+      const shown = detail.patch !== null && detail.patch.trim() !== '';
+      const canOpen = open !== undefined && itemId !== undefined;
       return (
         <>
-          {detail.patch !== null && detail.patch.trim() !== '' && <DiffView patch={detail.patch} />}
-          <div className="th-detail-line">
-            <FileLink path={detail.path} />
-            {(detail.patch === null || detail.patch.trim() === '') && <span>{s.noPatch}</span>}
-            {open !== undefined && itemId !== undefined && (
-              <button type="button" onClick={() => open(itemId, detail.path)}>
-                {s.openInChanges}
-              </button>
-            )}
-          </div>
+          {shown && <DiffView patch={detail.patch ?? ''} />}
+          {/* Under a diff the step's own row already names the file: the line says what to do. */}
+          {(!shown || canOpen) && (
+            <div className="th-detail-line">
+              {!shown && (
+                <>
+                  <FileLink path={detail.path} />
+                  <span>{s.noPatch}</span>
+                </>
+              )}
+              {canOpen && (
+                <button type="button" onClick={() => open?.(itemId, detail.path)}>
+                  {s.openInChanges}
+                </button>
+              )}
+            </div>
+          )}
         </>
       );
     }
