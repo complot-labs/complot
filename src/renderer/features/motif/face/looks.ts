@@ -68,7 +68,10 @@ export type Look = (typeof LOOKS)[number];
 /** Looks drawn with arcs instead of the two strokes. */
 export const ARC_LOOKS: readonly Look[] = ['glad', 'shut'];
 
-/** What stands where the body stands. */
+/**
+ * What stands where the body stands: the body itself, or the three dots of a thought. `bang`
+ * is the body with the mark of failure at its corner: a failed character keeps its face.
+ */
 export type Form = 'body' | 'dots' | 'bang';
 
 /** A passing posture of the whole character. */
