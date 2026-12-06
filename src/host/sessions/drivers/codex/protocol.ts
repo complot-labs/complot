@@ -257,6 +257,8 @@ export interface CommandApprovalParams {
   readonly reason?: string | null;
   readonly command?: string | null;
   readonly cwd?: string | null;
+  /** What the tool parsed the command into (present in the versions recorded). */
+  readonly commandActions?: readonly CommandAction[] | null;
   readonly proposedExecpolicyAmendment?: readonly string[] | null;
   readonly proposedNetworkPolicyAmendments?: readonly NetworkPolicyAmendment[] | null;
   readonly networkApprovalContext?: { readonly host: string; readonly protocol: string } | null;
