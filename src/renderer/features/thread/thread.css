@@ -1947,6 +1947,15 @@
     max-height: min(50vh, 420px);
     overflow-y: auto;
   }
+  /* Above the pill of an empty thread: a plain line, its glyph over the column of the pill's own. */
+  .th-stage-note {
+    min-width: 0;
+    padding-inline: var(--space-12);
+    pointer-events: auto;
+    &:empty {
+      display: none;
+    }
+  }
   .th-greeting {
     position: absolute;
     right: var(--th-gutter);

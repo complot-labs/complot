@@ -162,7 +162,7 @@ function useFolderBranch(folder: string | null, mark: unknown): string | null {
   return found !== null && found.folder === folder ? found.branch : null;
 }
 
-/** Where the backdrop must stay clear: the greeting, then the composer. */
+/** Where the backdrop must stay clear: the greeting, the line above the composer, the composer. */
 function useClearZones(
   stage: RefObject<HTMLDivElement | null>,
   empty: boolean,
@@ -173,7 +173,11 @@ function useClearZones(
     if (box === null || !empty) return;
     const measure = (): void => {
       const origin = box.getBoundingClientRect();
-      const parts = [box.querySelector('.th-greeting'), box.querySelector('.composer')];
+      const parts = [
+        box.querySelector('.th-greeting'),
+        box.querySelector('.th-stage-note'),
+        box.querySelector('.composer'),
+      ];
       setZones(
         parts.flatMap((element) => {
           if (element === null) return [];
@@ -193,6 +197,9 @@ function useClearZones(
     observer.observe(box);
     const composer = box.querySelector('.composer');
     if (composer !== null) observer.observe(composer);
+    // The line above the composer comes and goes: the dock changes size, and everything moves.
+    const dock = box.querySelector('.th-dock');
+    if (dock !== null) observer.observe(dock);
     measure();
     return () => observer.disconnect();
   }, [stage, empty]);
@@ -859,6 +866,9 @@ function Screen() {
           <ThreadStage
             empty={empty}
             suggestions={suggestions}
+            // The tool chosen for the new thread near or at its plan's limit: said before the
+            // first message, in the words of the line a thread shows above its pill.
+            note={<UsageWarning providerId={provider?.id ?? null} />}
             onSuggestion={onSuggestion}
             background={
               <Backdrop
