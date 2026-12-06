@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PersonRequest, RequestChoice } from '../../../shared/sessions';
-import { settledLine } from './request-line';
+import { askedOf, settledLine } from './request-line';
 import { threadStrings } from './strings';
 
 const en = threadStrings.en;
@@ -122,5 +122,32 @@ describe('a settled request', () => {
       ],
     };
     expect(settledLine(secret, en).answer).toBeNull();
+  });
+});
+
+describe('what a settled question was', () => {
+  const asked = (questions: object[], more: object = {}): PersonRequest =>
+    ({
+      id: 'q',
+      type: 'question',
+      title: 'A question',
+      detail: null,
+      questions,
+      choices: [],
+      state: 'answered',
+      answeredWith: 'Blue',
+      ...more,
+    }) as unknown as PersonRequest;
+  const one = { id: 'color', prompt: ' Which color? ', options: [], multiple: false };
+
+  it('is the question itself, never the name the tool gave the request', () => {
+    expect(askedOf(asked([one]))).toBe('Which color?');
+  });
+
+  it('keeps the name of a secret, of several questions and of anything that is not a question', () => {
+    expect(askedOf(asked([{ ...one, secret: true }]))).toBeNull();
+    expect(askedOf(asked([one, { ...one, id: 'size' }]))).toBeNull();
+    expect(askedOf(asked([{ ...one, prompt: ' ' }]))).toBeNull();
+    expect(askedOf(asked([one], { type: 'approval' }))).toBeNull();
   });
 });

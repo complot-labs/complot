@@ -18,7 +18,7 @@ import { stepCount, type WorkItem, type WorkNode } from './model';
 import { WorkingIndicator } from './motif';
 import { useToggle } from './open-state';
 import { PlanList } from './Plan';
-import { settledLine } from './request-line';
+import { askedOf, settledLine } from './request-line';
 import { type ThreadStrings, threadStrings } from './strings';
 
 const GLYPH: Readonly<Record<ToolCategory, IconName>> = {
@@ -147,18 +147,14 @@ function describe(
     }
     case 'request': {
       const line = settledLine(item.request, s);
-      // A question that was answered: the answer says what it was about. The tool's name for
-      // the request ("A question") between the two is one thing said twice.
-      const answer =
-        line.outcome === 'answered' && item.request.questions.length > 0 ? line.answer : null;
       return {
         icon: line.outcome === 'allowed' || line.outcome === 'answered' ? 'check' : 'x',
         name: line.verdict,
-        target: answer ?? item.request.title,
+        target: askedOf(item.request) ?? item.request.title,
         mono: false,
         result: null,
         bad: false,
-        said: answer === null ? line.answer : null,
+        said: line.answer,
       };
     }
   }

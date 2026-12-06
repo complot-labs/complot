@@ -59,3 +59,17 @@ export function settledLine(request: PersonRequest, words: SettledWords): Settle
     answer: secret ? null : request.answeredWith,
   };
 }
+
+/**
+ * What a settled question was: the question itself, so the row reads "Answered · Which
+ * color? · Blue". The tool's name for the request ("A question") is not the question and is
+ * not drawn in its place. A secret keeps its name ("Access token"), and so does a request
+ * that asked several things at once.
+ */
+export function askedOf(request: PersonRequest): string | null {
+  if (request.type !== 'question' || request.questions.length !== 1) return null;
+  const question = request.questions[0];
+  if (question === undefined || question.secret === true) return null;
+  const prompt = question.prompt.trim();
+  return prompt === '' ? null : prompt;
+}
