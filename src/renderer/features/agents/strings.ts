@@ -860,7 +860,7 @@ export const agentsStrings = defineStrings({
     whenAgoMinutes: (count: number) => (count <= 1 ? 'ahora mismo' : `hace ${count} min`),
 
     browserMode: 'En su navegador',
-    modeAsk: 'Preguntar primero',
+    modeAsk: 'Preguntar antes',
     modeAskLine: 'Pregunta antes de escribir, enviar o abrir un sitio nuevo',
     modeGuided: 'Guiado',
     modeGuidedLine: 'Pregunta antes de iniciar sesión, pagar o enviar',
