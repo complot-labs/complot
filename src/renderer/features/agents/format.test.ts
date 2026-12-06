@@ -105,6 +105,16 @@ describe('a schedule as a sentence', () => {
     );
     expect(daily).toBe('Cada día a las 9:00');
   });
+
+  it('says one o’clock in the singular in Spanish', () => {
+    const at = (time: string): string =>
+      plain(scheduleWords({ kind: 'daily', time } as RoutineSchedule, 'es', es));
+    expect(at('01:30')).toBe('Cada día a la 1:30');
+    expect(at('13:30')).toBe('Cada día a las 13:30');
+    expect(at('10:00')).toBe('Cada día a las 10:00');
+    expect(es.stateLimitedUntil('1:00')).toBe('Límite hasta la 1:00');
+    expect(es.stateLimitedUntil('5:00')).toBe('Límite hasta las 5:00');
+  });
 });
 
 describe('sizes', () => {

@@ -1,4 +1,4 @@
-import { defineStrings } from '../../../shared/i18n';
+import { defineStrings, laHora } from '../../../shared/i18n';
 
 export const agentsStrings = defineStrings({
   en: {
@@ -30,7 +30,7 @@ export const agentsStrings = defineStrings({
     retry: 'Try again',
 
     // Row menu
-    rename: 'Rename…',
+    rename: 'Rename',
     pin: 'Pin',
     unpin: 'Unpin',
     moveUp: 'Move up',
@@ -38,8 +38,8 @@ export const agentsStrings = defineStrings({
     pause: 'Pause',
     resume: 'Resume',
     duplicate: 'Duplicate',
-    exportAgent: 'Export…',
-    deleteAgent: 'Delete…',
+    exportAgent: 'Export',
+    deleteAgent: 'Delete',
     renameTitle: (name: string) => `Rename ${name}`,
     renameSave: 'Rename',
     cancel: 'Cancel',
@@ -54,7 +54,7 @@ export const agentsStrings = defineStrings({
     exportFiles: 'The files in its workspace',
     exportSave: 'Export',
     exported: (file: string) => `Exported as ${file}`,
-    importAgent: 'Import from a file…',
+    importAgent: 'Import from a file',
     imported: (name: string) => `${name} was imported with careful access`,
 
     // Delete
@@ -128,7 +128,7 @@ export const agentsStrings = defineStrings({
     conversationSide: 'Side conversation',
     conversationRoutine: (name: string) => `Routine · ${name}`,
     newSide: 'New side conversation',
-    newMain: 'New main conversation…',
+    newMain: 'New main conversation',
     newMainTitle: (name: string) => `Start a new main conversation with ${name}?`,
     newMainBody: 'The current one is archived. What it remembers and its files stay.',
     newMainConfirm: 'Start',
@@ -485,7 +485,7 @@ export const agentsStrings = defineStrings({
     appNone: 'No apps yet',
 
     // Commands
-    cmdImport: 'Import an agent from a file',
+    cmdImport: 'Import an agent',
     cmdPause: 'Pause or resume this agent',
     cmdNextAgent: 'Next agent',
     cmdPreviousAgent: 'Previous agent',
@@ -508,8 +508,7 @@ export const agentsStrings = defineStrings({
     noMessages: 'Sin mensajes todavía',
     statePaused: 'En pausa',
     stateLimited: 'Límite del plan alcanzado',
-    stateLimitedUntil: (time: string) =>
-      `Límite hasta ${time.startsWith('1:') ? 'la' : 'las'} ${time}`,
+    stateLimitedUntil: (time: string) => `Límite hasta ${laHora(time)} ${time}`,
     stateFailed: 'Falló',
     asksTakeOver: 'Pide que se tome el control',
     asksReview: 'Espera una revisión',
@@ -518,7 +517,7 @@ export const agentsStrings = defineStrings({
     loadFailed: 'No se pudieron leer los agentes',
     retry: 'Reintentar',
 
-    rename: 'Cambiar nombre…',
+    rename: 'Cambiar nombre',
     pin: 'Fijar',
     unpin: 'Dejar de fijar',
     moveUp: 'Subir',
@@ -526,8 +525,8 @@ export const agentsStrings = defineStrings({
     pause: 'Pausar',
     resume: 'Reanudar',
     duplicate: 'Duplicar',
-    exportAgent: 'Exportar…',
-    deleteAgent: 'Eliminar…',
+    exportAgent: 'Exportar',
+    deleteAgent: 'Eliminar',
     renameTitle: (name: string) => `Cambiar el nombre de ${name}`,
     renameSave: 'Cambiar',
     cancel: 'Cancelar',
@@ -541,7 +540,7 @@ export const agentsStrings = defineStrings({
     exportFiles: 'Los archivos de su espacio de trabajo',
     exportSave: 'Exportar',
     exported: (file: string) => `Exportado como ${file}`,
-    importAgent: 'Importar desde un archivo…',
+    importAgent: 'Importar desde un archivo',
     imported: (name: string) => `${name} se importó con acceso cuidadoso`,
 
     deleteTitle: (name: string) => `¿Eliminar a ${name}?`,
@@ -612,7 +611,7 @@ export const agentsStrings = defineStrings({
     conversationSide: 'Conversación aparte',
     conversationRoutine: (name: string) => `Rutina · ${name}`,
     newSide: 'Nueva conversación aparte',
-    newMain: 'Nueva conversación principal…',
+    newMain: 'Nueva conversación principal',
     newMainTitle: (name: string) => `¿Empezar una nueva conversación principal con ${name}?`,
     newMainBody: 'La actual se archiva. Lo que recuerda y sus archivos se conservan.',
     newMainConfirm: 'Empezar',
@@ -842,19 +841,20 @@ export const agentsStrings = defineStrings({
     schedEveryHours: (count: number) => (count === 1 ? 'Cada hora' : `Cada ${count} horas`),
     schedEveryMinutes: (count: number) => (count === 1 ? 'Cada minuto' : `Cada ${count} minutos`),
     schedBetween: (from: string, to: string) => `de ${from} a ${to}`,
-    schedDaily: (time: string) => `Cada día a las ${time}`,
-    schedWeekdays: (time: string) => `De lunes a viernes a las ${time}`,
-    schedWeekends: (time: string) => `Fines de semana a las ${time}`,
-    schedWeekly: (days: string, time: string) => `Cada ${days} a las ${time}`,
-    schedMonthly: (day: number, time: string) => `El día ${day} de cada mes a las ${time}`,
+    schedDaily: (time: string) => `Cada día a ${laHora(time)} ${time}`,
+    schedWeekdays: (time: string) => `De lunes a viernes a ${laHora(time)} ${time}`,
+    schedWeekends: (time: string) => `Fines de semana a ${laHora(time)} ${time}`,
+    schedWeekly: (days: string, time: string) => `Cada ${days} a ${laHora(time)} ${time}`,
+    schedMonthly: (day: number, time: string) =>
+      `El día ${day} de cada mes a ${laHora(time)} ${time}`,
     schedCron: (expression: string) => `A medida: ${expression}`,
     schedOn: (days: string) => `los ${days}`,
     whenNow: 'ahora',
     whenInMinutes: (count: number) => (count === 1 ? 'en 1 min' : `en ${count} min`),
-    whenToday: (time: string) => `hoy a las ${time}`,
-    whenTomorrow: (time: string) => `mañana a las ${time}`,
-    whenYesterday: (time: string) => `ayer a las ${time}`,
-    whenDay: (day: string, time: string) => `${day} a las ${time}`,
+    whenToday: (time: string) => `hoy a ${laHora(time)} ${time}`,
+    whenTomorrow: (time: string) => `mañana a ${laHora(time)} ${time}`,
+    whenYesterday: (time: string) => `ayer a ${laHora(time)} ${time}`,
+    whenDay: (day: string, time: string) => `${day} a ${laHora(time)} ${time}`,
     whenAgoMinutes: (count: number) => (count <= 1 ? 'ahora mismo' : `hace ${count} min`),
 
     browserMode: 'En su navegador',
@@ -958,7 +958,7 @@ export const agentsStrings = defineStrings({
     appRemoveBody: 'Los agentes ya no pueden usarla. Se eliminan sus valores secretos guardados.',
     appNone: 'Aún no hay aplicaciones',
 
-    cmdImport: 'Importar un agente desde un archivo',
+    cmdImport: 'Importar un agente',
     cmdPause: 'Pausar o reanudar este agente',
     cmdNextAgent: 'Agente siguiente',
     cmdPreviousAgent: 'Agente anterior',

@@ -45,13 +45,13 @@ const WORDS = {
     name: 'Name',
     role: 'Role',
     instructions: 'Instructions',
-    replaceChief: 'Replace with another agent…',
+    replaceChief: 'Choose who leads',
   },
   es: {
     name: 'Nombre',
     role: 'Rol',
     instructions: 'Instrucciones',
-    replaceChief: 'Sustituir por otro agente…',
+    replaceChief: 'Elegir quién dirige',
   },
 }[language];
 
