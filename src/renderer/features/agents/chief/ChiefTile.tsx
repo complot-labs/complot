@@ -49,7 +49,7 @@ export function teamWords(
     parts.length > 0
       ? parts.slice(0, 2).join(' · ')
       : count.needsYou > 0
-        ? s.briefNeedsYou
+        ? s.teamWaits(count.needsYou)
         : s.teamQuiet;
   return { line, needsYou: count.needsYou };
 }

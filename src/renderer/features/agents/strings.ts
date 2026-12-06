@@ -510,7 +510,7 @@ export const agentsStrings = defineStrings({
     statePaused: 'En pausa',
     stateLimited: 'Límite del plan alcanzado',
     stateLimitedUntil: (time: string) =>
-      `Límite del plan hasta ${time.startsWith('1:') ? 'la' : 'las'} ${time}`,
+      `Límite hasta ${time.startsWith('1:') ? 'la' : 'las'} ${time}`,
     stateFailed: 'Falló',
     asksTakeOver: 'Pide tomar el control de la página',
     asksReview: 'Espera una revisión',
