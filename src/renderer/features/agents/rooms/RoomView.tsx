@@ -4,15 +4,7 @@
  * at a glance; every message says who wrote it; a notice about a member
  * points to that member's own conversation, where requests are answered.
  */
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, AttentionItem, Room, RoomMessage } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
@@ -34,7 +26,7 @@ import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
 import { fail, markRead } from '../actions';
 import { chiefStrings } from '../chief/strings';
-import { agentColor } from '../colors';
+import { agentPaint } from '../colors';
 import { clock } from '../format';
 import { useRoomOnScreen } from '../services';
 import { type AgentsState, agentOf, useAgents } from '../store';
@@ -207,9 +199,7 @@ function MessageRow({
       className="ab-row ab-agent rm-said"
       data-message={message.id}
       data-author={message.agentId}
-      style={
-        agent === null ? undefined : ({ '--ag-color': agentColor(agent.color) } as CSSProperties)
-      }
+      style={agent === null ? undefined : agentPaint(agent.color)}
       {...marks}
     >
       <span className="ab-gutter">

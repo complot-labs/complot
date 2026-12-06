@@ -19,7 +19,7 @@
     display: inline-block;
     flex: none;
     fill: currentColor;
-    color: var(--ag-color, var(--text-2));
+    color: var(--ag-text, var(--text-2));
   }
   .ag-head-name > .ch-mark {
     margin-inline-start: var(--space-6);
@@ -696,8 +696,8 @@
   /* Who wrote it: the name in the agent's own color, the one place a room tints. */
   .rm-author {
     padding: 0 var(--space-12) var(--space-2);
-    /* 55 % of the color: at 70 % amber and green fell under 4.5:1 on a light surface. */
-    color: color-mix(in srgb, var(--ag-color, var(--text-2)) 55%, var(--text));
+    /* The color's step for words: each color of the palette reads as small text on every layer. */
+    color: var(--ag-text, var(--text-2));
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
     font-weight: var(--weight-medium);
