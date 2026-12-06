@@ -236,6 +236,11 @@
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
     white-space: nowrap;
+    /* Its parts are words of different kinds (what, who, when): a dot tells them apart. */
+    & > :is(span, time) + :is(span, time)::before {
+      content: "·";
+      margin-inline-end: var(--space-6);
+    }
   }
   .ch-jump-tag {
     flex: none;
@@ -663,7 +668,7 @@
     flex-direction: column;
     align-items: flex-start;
     min-width: 0;
-    max-width: var(--ab-max);
+    max-width: 100%;
     & > :is(.ab-bubble, .rm-quote) {
       max-width: 100%;
     }
