@@ -45,6 +45,9 @@ export function DefaultBranchDialog({
       initialFocus={primary}
       actions={
         <>
+          <Button variant="quiet" onClick={() => onOpenChange(false)}>
+            {s.cancel}
+          </Button>
           <Button variant="outline" data-ship="default-direct" onClick={() => choose('direct')}>
             {s.commitTo(branch)}
           </Button>
