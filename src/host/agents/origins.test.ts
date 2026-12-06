@@ -295,6 +295,35 @@ describe('older messages', () => {
 });
 
 describe('every message the engine writes', () => {
+  it('gives the receiver of a message what the sender said, attributed to the sender, never the wrapper', async () => {
+    // The path a real tool took: the chief wrote to a specialist with send_message.
+    const test = await makeCore({ waitMs: 1 });
+    cleanup.push(test.dispose);
+    const { core, items, say } = test;
+    const research = await core.create(draft('Research', { role: 'finds sources' }));
+    const chief = await core.createPrimary({ providerId: 'demo', controls: {}, name: 'Vera' });
+    const said = 'Check the second source before noon.';
+    await say(chief.id, call('send_message', { to: 'Research', text: said }));
+    await until(() => core.messages.list(chief.id, 10)[0]?.state === 'replied', 15_000);
+    const received = core.require(research.id).mainThreadId as string;
+    const delivered = items(received).flatMap((i) =>
+      i.kind === 'user' && i.origin?.kind === 'agent' ? [i] : [],
+    );
+    expect(delivered).toHaveLength(1);
+    const item = delivered[0] as Extract<Item, { kind: 'user' }>;
+    // The receiving model gets the wrapper; the person gets the origin.
+    expect(item.text).toContain('(another agent here) sends you this');
+    expect(engineWordsIn(item.text)).not.toEqual([]);
+    expect(item.origin).toEqual({
+      kind: 'agent',
+      agentId: chief.id,
+      name: 'Vera',
+      about: { kind: 'message', id: core.messages.list(chief.id, 10)[0]?.id, direction: 'message' },
+      said,
+    });
+    expect(engineWordsIn(said)).toEqual([]);
+  }, 30_000);
+
   it('carries a structured origin, and the agents say nothing written for a model', async () => {
     const test = await makeCore({ waitMs: 1 });
     cleanup.push(test.dispose);

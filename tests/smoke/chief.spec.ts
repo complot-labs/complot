@@ -159,6 +159,23 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
     });
 
+    await test.step('a message to a specialist reads, on its side, as what the chief said and nothing around it', async () => {
+      const said = 'Check the second source before noon';
+      await send(page, call('complot-agents.send_message', { to: 'Research', text: said }));
+      await idle(page);
+      await page.locator('.ag-row[data-agent]', { hasText: 'Research' }).first().click();
+      await expect(page.locator('.ag-head-name')).toContainText('Research');
+      await idle(page);
+      const peer = page.locator(`${room} .ab-peer`, { hasText: said });
+      await expect(peer).toHaveCount(1);
+      await expect(peer.locator('.ab-caption')).toHaveText('From Vera');
+      await expect(peer.locator('.ab-bubble')).toHaveText(said);
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+      await page.locator('.ch-tile-hit').click();
+      await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
+      await idle(page);
+    });
+
     await test.step('it offers an agent as a card, and accepting makes it', async () => {
       await send(
         page,
