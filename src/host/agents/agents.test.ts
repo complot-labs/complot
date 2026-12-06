@@ -477,8 +477,8 @@ describe('agents', () => {
     await core.create(draft('Planner', { tools: { routines: false } }));
     const routines = () =>
       (
-        events.filter((e) => e.event === 'statusChanged').at(-1)?.payload as AgentStatus
-      ).abilities.find((a) => a.id === 'routines')?.reason;
+        events.filter((e) => e.event === 'statusChanged').at(-1)?.payload as AgentStatus | undefined
+      )?.abilities.find((a) => a.id === 'routines')?.reason;
     await until(() => routines() === 'Turned off for this agent');
     settings.language = 'es';
     core.languageChanged();
