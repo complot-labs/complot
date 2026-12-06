@@ -10,6 +10,7 @@ import {
   modeLabel,
   modelLabel,
   modelNameFromId,
+  planName,
   planWindowName,
   presentControls,
   repeatsAction,
@@ -309,9 +310,41 @@ describe('plan windows', () => {
     });
   });
 
+  it('reads what a window counts when the tool says it counts credits', () => {
+    expect(name('primary', 'Monthly credits')).toEqual({
+      span: { unit: 'monthly' },
+      scope: null,
+      plain: 'Monthly credits',
+      measure: 'credits',
+    });
+    expect(name('x', 'Monthly credit limit')).toMatchObject({
+      span: { unit: 'monthly' },
+      scope: null,
+      measure: 'credits',
+    });
+    expect(name('primary', 'Monthly')).not.toHaveProperty('measure');
+    // Without a length there is nothing to count against: the name stays plain words.
+    expect(name('credits')).toEqual({ span: null, scope: null, plain: 'Credits' });
+  });
+
   it('still reads as words when nothing says how long it lasts', () => {
     expect(name('overage_pool')).toEqual({ span: null, scope: null, plain: 'Overage pool' });
     expect(name('x', 'Spend cap')).toEqual({ span: null, scope: null, plain: 'Spend cap' });
+  });
+});
+
+describe('plan names', () => {
+  it('keeps a plan the tool names and writes an id as words', () => {
+    expect(planName('X Premium')).toBe('X Premium');
+    expect(planName('Pro')).toBe('Pro');
+    expect(planName('free')).toBe('Free');
+    expect(planName('edu_plus')).toBe('Edu plus');
+    expect(planName('  ')).toBe('');
+  });
+
+  it("uses the tool's own name for an id when it has one", () => {
+    expect(planName('edu_plus', { edu_plus: 'Edu Plus' })).toBe('Edu Plus');
+    expect(planName('FREE', { free: 'Free' })).toBe('Free');
   });
 });
 

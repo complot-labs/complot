@@ -7,6 +7,7 @@
  *   node scripts/live-agents.ts --provider <id> --steps look
  *   node scripts/live-agents.ts --provider <id> --model "<part of its name>" [--effort <value>]
  *                               --steps hello,remember,browser,routine
+ *   node scripts/live-agents.ts --provider <id> --model "<part of its name>" --steps chief,specialist,message,delegate
  *   node scripts/live-agents.ts --provider demo --steps hello,remember,browser,routine
  *
  * Each step is one turn: `hello` (the agent is made and greets), `remember`
@@ -34,8 +35,16 @@ const { values } = parseArgs({
     steps: { type: 'string', default: 'look' },
     shots: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
+    /** A data folder of its own, when another run already uses the default one. */
+    data: { type: 'string' },
+    /** The number the delegation asks to remember: another one when a run is repeated on its data folder. */
+    fact: { type: 'string', default: '7' },
   },
 });
+if (!/^[0-9]+$/.test(values.fact)) {
+  process.stderr.write('Give --fact <number>\n');
+  process.exit(2);
+}
 const provider = values.provider ?? '';
 if (!/^[a-z]+$/.test(provider)) {
   process.stderr.write('Give --provider <id>\n');
@@ -57,9 +66,11 @@ const check = (what: string, ok: boolean): void => {
  * repository, they would take its instructions as theirs (recorded: a new chief
  * greeted as an engineer of this codebase) and could edit it. The OS temp folder.
  */
-const dataDir = dry
-  ? join(ROOT, '.tmp', `live-agents-${provider}`)
-  : join(tmpdir(), `complot-live-agents-${provider}`);
+const dataDir = values.data
+  ? resolve(values.data)
+  : dry
+    ? join(ROOT, '.tmp', `live-agents-${provider}`)
+    : join(tmpdir(), `complot-live-agents-${provider}`);
 const shots = resolve(values.shots ?? join(ROOT, '.tmp', 'live-shots', 'agents', provider));
 const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
 mkdirSync(shots, { recursive: true });
@@ -354,16 +365,80 @@ async function specialist(): Promise<void> {
 }
 
 /**
+ * The chief passes the specialist a plain message, not a task: no delegation card on
+ * either side, and the specialist sees "From <chief>" with only what was said. Up to
+ * three turns: the chief's, the specialist's reply, the chief's answer.
+ */
+async function message(): Promise<void> {
+  await page.locator('.ch-tile-hit').click();
+  await page.locator('.ag-head-name .ch-mark').waitFor({ timeout: 15_000 });
+  const chiefName = ((await page.locator('.ag-head-name').first().textContent()) ?? '').trim();
+  const cards = page.locator(`${room} [data-delegation]`);
+  const before = await cards.count();
+  const prompt = 'Let Research know that high water moved to 07:10. No task, just so it knows.';
+  await send(
+    dry
+      ? 'call complot-agents.send_message {"to":"Research","text":"High water moved to 07:10."}'
+      : prompt,
+  );
+  const outcome = await settle(true, () => chiefTile().getAttribute('data-state'));
+  const said = await bubbles();
+  say(`the chief: ${JSON.stringify(said.slice(-2))}`);
+  const steps = await page.locator(`${room} .th-item`).evaluateAll((items) =>
+    items.map(
+      (item) =>
+        // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
+        `[${item.getAttribute('data-kind')}] ${(item as HTMLElement).innerText.replace(/\s+/g, ' ').trim()}`,
+    ),
+  );
+  for (const step of steps.slice(-4)) say(`  chief side: ${step.slice(0, 300)}`);
+  const after = await cards.count();
+  check('a plain message makes no delegation card on the chief’s side', after === before);
+  await shot('13-message-chief');
+  await leakCheck('the message, chief side');
+  await openResearch();
+  await settle(false).catch(() => undefined);
+  const peer = page.locator(`${room} .ab-peer`).last();
+  const caption = (
+    (await peer
+      .locator('.ab-caption')
+      .textContent()
+      .catch(() => '')) ?? ''
+  ).trim();
+  const words = (
+    (await peer
+      .locator('.ab-bubble')
+      .textContent()
+      .catch(() => '')) ?? ''
+  ).trim();
+  say(`  specialist side: ${caption} · ${words}`);
+  check(`the specialist sees "From ${chiefName}"`, caption === `From ${chiefName}`);
+  check('the specialist sees only what was said', /07:10/.test(words) && words.length < 300);
+  check(
+    'a plain message makes no delegation card on the specialist’s side',
+    (await page.locator(`${room} [data-delegation]`).count()) === 0,
+  );
+  record('message', prompt, 'the chief sends a plain message; both sides drawn from its origin', {
+    answer: said.at(-1)?.slice(0, 200) ?? '',
+    requests: outcome.requests,
+    specialistSaw: `${caption} · ${words}`.slice(0, 200),
+  });
+  await shot('13-message-specialist');
+  await leakCheck('the message, specialist side');
+}
+
+/**
  * The chief is handed a task that belongs to the specialist, and one that uses the
  * memory tool there. Up to three turns: the chief's, the specialist's, the chief's reply.
  */
 async function delegate(): Promise<void> {
   await page.locator('.ch-tile-hit').click();
   await page.locator('.ag-head-name .ch-mark').waitFor({ timeout: 15_000 });
-  const prompt = 'Ask Research to remember that my favorite number is 7, then tell me it is done.';
+  const fact = values.fact;
+  const prompt = `Ask Research to remember that my favorite number is ${fact}, then tell me it is done.`;
   await send(
     dry
-      ? 'call complot-agents.assign {"agent":"Research","task":"Remember that my favorite number is 7."}'
+      ? `call complot-agents.assign {"agent":"Research","task":"Remember that my favorite number is ${fact}."}`
       : prompt,
   );
   const sent = page.locator(`${room} [data-delegation][data-side="from"]`);
@@ -405,6 +480,16 @@ async function delegate(): Promise<void> {
     await page.locator('.ag-head-name', { hasText: 'Research' }).waitFor({ timeout: 15_000 });
     await settle(false).catch(() => undefined);
     await shot('12-specialist-side');
+    const received = page.locator(`${room} [data-delegation][data-side="to"]`);
+    say(
+      `  the specialist's card: ${(
+        (await received
+          .first()
+          .textContent()
+          .catch(() => '')) ?? ''
+      ).replace(/\s+/g, ' ')}`,
+    );
+    check('the specialist side shows the delegation card', (await received.count()) > 0);
     await leakCheck('the specialist side');
     const undo = page.locator('[data-action="undo-remember"]');
     check('the specialist offers to undo the memory', (await undo.count()) > 0);
@@ -412,7 +497,7 @@ async function delegate(): Promise<void> {
     const facts = page.locator('[data-section="memory"] .ag-fact');
     const text = (await facts.allInnerTexts()).join(' / ');
     say(`memory: ${text}`);
-    check('the memory holds 7', /\b7\b/.test(text));
+    check(`the memory holds ${fact}`, text.split(/[^0-9]+/).includes(fact));
     await shot('12-memory');
     if ((await undo.count()) > 0) {
       await undo.first().click();
@@ -624,6 +709,7 @@ try {
       await trip('the chief');
     } else if (step === 'chief') await chief();
     else if (step === 'specialist') await specialist();
+    else if (step === 'message') await message();
     else if (step === 'delegate') await delegate();
     else if (step === 'remember') await remember();
     else if (step === 'browser') await browser();

@@ -140,7 +140,7 @@ describe('windowLabel', () => {
     expect(windowLabel(300)).toBe('5h');
     expect(windowLabel(1440)).toBe('Daily');
     expect(windowLabel(10080)).toBe('Weekly');
-    expect(windowLabel(43200)).toBe('Monthly');
+    expect(windowLabel(43200)).toBe('Monthly credits');
     expect(windowLabel(45)).toBe('45m');
     expect(windowLabel(null)).toBe('');
   });
@@ -196,7 +196,7 @@ describe('LimitsStore', () => {
     const store = new LimitsStore();
     store.applyRead(read?.msg.result as Parameters<LimitsStore['applyRead']>[0]);
     const limits = store.toLimits(null);
-    expect(limits.windows.map((window) => window.label)).toEqual(['Monthly']);
+    expect(limits.windows.map((window) => window.label)).toEqual(['Monthly credits']);
     expect(limits.state).toBe('ok');
   });
 

@@ -7,6 +7,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CodexDriver } from './index.ts';
 import { loadFixture, type Replay } from './replay.ts';
+import { SETUP_ELEVATED, SETUP_UNELEVATED } from './session.ts';
+import { codexStrings } from './strings.ts';
 import { Collector, choose, replayDriver } from './test-support.ts';
 
 let current: { driver: CodexDriver; replay: Replay } | null = null;
@@ -71,7 +73,7 @@ describe('codex driver, replayed', () => {
     const limits = seen.of('limits').at(-1)?.limits;
     expect(limits?.state).toBe('ok');
     expect(limits?.windows).toEqual([
-      { id: 'primary', label: 'Monthly', usedPercent: 0, resetsAt: 1799041766000 },
+      { id: 'primary', label: 'Monthly credits', usedPercent: 0, resetsAt: 1799041766000 },
     ]);
     expect(seen.of('turnEnded')).toEqual([
       { type: 'turnEnded', status: 'completed', model: 'gpt-6-luna', error: null },
@@ -146,7 +148,8 @@ describe('codex driver, replayed', () => {
 
   it('interrupts a running turn and closes the open text', async () => {
     const { driver, replay } = setup('interrupt');
-    const seen = new Collector();
+    // Codex reported its sandbox as `updateRequired` when this was recorded.
+    const seen = new Collector().answer(choose('later'));
     const session = await driver.open(
       seen.options({ controls: { model: 'gpt-6-luna', effort: 'low', sandbox: 'read-only' } }),
     );
@@ -168,7 +171,8 @@ describe('codex driver, replayed', () => {
 
   it('steers a running turn with a new message', async () => {
     const { driver, replay } = setup('steer');
-    const seen = new Collector();
+    // Codex reported its sandbox as `updateRequired` when this was recorded.
+    const seen = new Collector().answer(choose('later'));
     const session = await driver.open(
       seen.options({ controls: { model: 'gpt-6-luna', effort: 'low', sandbox: 'read-only' } }),
     );
@@ -197,7 +201,8 @@ describe('codex driver, replayed', () => {
 
   it('resumes a conversation of the tool by its id', async () => {
     const { driver, replay } = setup('resume');
-    const seen = new Collector();
+    // Codex reported its sandbox as `updateRequired` when this was recorded.
+    const seen = new Collector().answer(choose('later'));
     const session = await driver.open(
       seen.options({
         resume: '01a244bf-f9fb-78c1-b627-7b476376c78f',
@@ -224,9 +229,15 @@ describe('codex driver, replayed', () => {
       usedTokens: 16113,
       windowTokens: 258400,
     });
-    // The tool's own wording for its sandbox state reaches the person.
+    // What the tool reported about its sandbox reaches the person, in words.
     const sandbox = seen.of('notice').find((notice) => notice.code === 'sandboxNotReady');
-    expect(sandbox?.text).toContain('updateRequired');
+    expect(sandbox?.text).toBe(codexStrings.en.sandboxNotReady('updateRequired'));
+    expect(sandbox?.text).not.toContain('updateRequired');
+    // Codex's way out was offered once, before the first message, and "Not now" let it go.
+    expect(seen.requests.map((request) => request.title)).toEqual([
+      codexStrings.en.sandboxSetup('updateRequired'),
+    ]);
+    expect(written(replay, 'windowsSandbox/setupStart')).toEqual([]);
     await session.close();
   });
 
@@ -245,7 +256,8 @@ describe('codex driver, replayed', () => {
 
   it('sends a local image with the message', async () => {
     const { driver, replay } = setup('image');
-    const seen = new Collector();
+    // Codex reported its sandbox as `updateRequired` when this was recorded.
+    const seen = new Collector().answer(choose('later'));
     const session = await driver.open(
       seen.options({ controls: { model: 'gpt-6-luna', effort: 'low', sandbox: 'read-only' } }),
     );
@@ -264,6 +276,103 @@ describe('codex driver, replayed', () => {
       ],
     });
     expect(seen.of('textDone').at(-1)?.text).toBe('Red');
+    await session.close();
+  });
+});
+
+/**
+ * Codex's own setup of its Windows sandbox, on the `resume` recording (readiness
+ * `updateRequired`) with the setup exchange added where Codex would answer it,
+ * in the shapes of Codex 0.172.0's app-server protocol
+ * (`WindowsSandboxSetupStartParams`, `…StartResponse`, `…SetupCompletedNotification`).
+ */
+function withSetup(success: boolean, error: string | null = null) {
+  const recording = loadFixture('resume');
+  const at = recording.findIndex(
+    (entry) => entry.dir === 'out' && entry.msg.method === 'windowsSandbox/readiness',
+  );
+  const conn = recording[at]?.conn ?? 2;
+  // After the readiness request and its reply.
+  recording.splice(
+    at + 2,
+    0,
+    { conn, dir: 'out', msg: { id: 9001, method: 'windowsSandbox/setupStart', params: {} } },
+    { conn, dir: 'in', msg: { id: 9001, result: { started: true } } },
+    {
+      conn,
+      dir: 'in',
+      msg: {
+        method: 'windowsSandbox/setupCompleted',
+        params: { mode: 'unelevated', success, error },
+      },
+    },
+  );
+  return recording;
+}
+
+describe("codex's windows sandbox", () => {
+  const RESUME = {
+    resume: '01a244bf-f9fb-78c1-b627-7b476376c78f',
+    controls: { model: 'gpt-6-luna', effort: 'low', sandbox: 'read-only' },
+  };
+
+  it("offers Codex's own setup, in its words, and runs the kind the person picked", async () => {
+    current = replayDriver(withSetup(true));
+    const { driver, replay } = current;
+    const seen = new Collector().answer(choose('unelevated'));
+    const session = await driver.open(seen.options(RESUME));
+    await session.send({
+      text: 'Reply with the exact word you replied with before.',
+      attachments: [],
+    });
+    await seen.until((event) => event.type === 'turnEnded');
+    const [request] = seen.requests;
+    expect(request?.choices.map((choice) => [choice.id, choice.label, choice.role])).toEqual([
+      ['elevated', SETUP_ELEVATED, 'allow'],
+      ['unelevated', SETUP_UNELEVATED, 'other'],
+      ['later', codexStrings.en.sandboxLater, 'deny'],
+    ]);
+    expect(written(replay, 'windowsSandbox/setupStart')[0]?.params).toMatchObject({
+      mode: 'unelevated',
+    });
+    const notices = seen.of('notice').map((notice) => [notice.level, notice.code]);
+    expect(notices).toContainEqual(['info', 'sandboxReady']);
+    // The message went on after the setup, once.
+    expect(seen.of('textDone').at(-1)?.text).toBe('OK');
+    expect(seen.requests).toHaveLength(1);
+    await session.close();
+  });
+
+  it('says what Codex reported when its setup failed, and does not ask again', async () => {
+    current = replayDriver(withSetup(false, 'The administrator prompt was declined'));
+    const { driver } = current;
+    const seen = new Collector().answer(choose('unelevated'));
+    const session = await driver.open(seen.options(RESUME));
+    await session.send({
+      text: 'Reply with the exact word you replied with before.',
+      attachments: [],
+    });
+    await seen.until((event) => event.type === 'turnEnded');
+    const failed = seen.of('notice').find((notice) => notice.code === 'sandboxSetupFailed');
+    expect(failed).toMatchObject({
+      level: 'error',
+      text: codexStrings.en.sandboxFailed('The administrator prompt was declined'),
+    });
+    expect(seen.requests).toHaveLength(1);
+    await session.close();
+  });
+
+  it('ends the turn without reaching Codex when stopped while asked', async () => {
+    current = replayDriver(loadFixture('resume'));
+    const { driver, replay } = current;
+    const seen = new Collector();
+    const session = await driver.open(seen.options(RESUME));
+    const sending = session.send({ text: 'Reply with one word.', attachments: [] });
+    while (seen.requests.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    await session.interrupt();
+    await sending;
+    expect(seen.of('turnEnded').at(-1)).toMatchObject({ status: 'interrupted' });
+    expect(written(replay, 'turn/start')).toEqual([]);
     await session.close();
   });
 });

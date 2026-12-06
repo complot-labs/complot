@@ -74,7 +74,10 @@ function teamSection(team: TeamInput): string[] {
   if (team.tools) {
     const server = appServerName('agents');
     rules.push(
-      `- Your team tools (${server}): assign hands a task to an agent and returns at once; its answer arrives later as your next message, naming the delegation, so never poll for it. delegations lists the open and recent ones. team_status shows every agent's state now. team_digest gives the facts for a briefing.`,
+      `- Your team tools (${server}): assign (agent, task) hands a task to an agent and returns at once; its answer arrives later as your next message, naming the delegation, so never poll for it. delegations lists the open and recent ones. team_status shows every agent's state now. team_digest gives the facts for a briefing.`,
+      // Recorded with a real model: told only the line above, a chief asked to have
+      // something remembered sent it with send_message, and no delegation existed.
+      '- Anything you want an agent to do, however small (look something up, make something, remember something), is a task: hand it over with assign. Use send_message only to pass on news or a question that needs no work.',
       '- You offer, the person decides: propose_agent proposes one new agent, propose_team a small team (up to five), suggest_routine a routine. Each becomes a card the person accepts or dismisses; nothing is created until they do.',
     );
   }
@@ -157,8 +160,12 @@ export function composeInstructions(input: InstructionInput): string {
     );
   }
   if (tools.agents) {
+    // A chief asks for work with assign (see "How you lead"): its send_message only talks.
+    const leads = input.team?.tools === true;
     how.push(
-      `- Other agents (${appServerName('agents')}): list_agents shows who else works here; send_message asks one of them for something and returns its reply (or, when it takes longer, the reply arrives as your next message). Send only what they need.`,
+      leads
+        ? `- Other agents (${appServerName('agents')}): list_agents shows who else works here. Anything you want one of them to do goes through assign (agent, task); send_message (to, text) only passes on news or a question that needs no work, and returns the reply. Send only what they need.`
+        : `- Other agents (${appServerName('agents')}): list_agents shows who else works here; send_message (to, text) asks one of them for something and returns its reply (or, when it takes longer, the reply arrives as your next message). Send only what they need.`,
     );
   }
   if (tools.apps.length > 0) {

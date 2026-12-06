@@ -17,4 +17,5 @@ export const driverLoaders: Readonly<Record<string, DriverLoader>> = {
   grok: () => import('./grok'),
   opencode: () => import('./opencode'),
   antigravity: () => import('./antigravity'),
+  cursor: () => import('./cursor'),
 };

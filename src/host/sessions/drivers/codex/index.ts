@@ -36,7 +36,7 @@ import { buildControls, resolveValues, type ToolDefaults } from './controls.ts';
 import { type Executable, readVersion, resolveExecutable } from './executable.ts';
 import { runGenerate } from './generate.ts';
 import { RpcFailure } from './jsonrpc.ts';
-import { LimitsStore } from './limits.ts';
+import { LimitsStore, planNameOf } from './limits.ts';
 import type { Model, RateLimitsRead } from './protocol.ts';
 import { maskSecrets } from './sanitize.ts';
 import { CodexSession, type CodexSessionOptions } from './session.ts';
@@ -55,6 +55,7 @@ const OPTIONAL = [
   'thread/fork',
   'account/rateLimits/read',
   'windowsSandbox/readiness',
+  'windowsSandbox/setupStart',
 ] as const;
 
 const SERVICE_IDLE_MS = 30_000;
@@ -288,7 +289,7 @@ export class CodexDriver implements ProviderDriver {
         this.account = {
           kind,
           label: typeof account.email === 'string' ? account.email : kind,
-          plan: typeof account.planType === 'string' ? account.planType : null,
+          plan: typeof account.planType === 'string' ? planNameOf(account.planType) : null,
         };
         return result({
           state: 'ready',

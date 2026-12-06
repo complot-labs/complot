@@ -146,6 +146,26 @@ describe('antigravity catalog', () => {
     expect(sonnet).toMatchObject({ id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' });
   });
 
+  it('offers Max exactly where Antigravity lists it for a model', () => {
+    // agy 1.4.4 takes `--effort max`, but `agy models` on this machine lists no
+    // model with a Max effort (Gemini 4 Neon and Hydrogen stop at XHigh; Carbon,
+    // Opus and Sonnet at High): an effort a model does not list is refused, so
+    // none is offered. A model that lists it gets it, in Antigravity's words.
+    const help = parseHelp(HELP, '1.4.4');
+    expect(help.efforts).toContain('max');
+    const listed = families(parseModels(MODELS), help.efforts);
+    for (const family of listed) {
+      expect(family.efforts.map((entry) => entry.id)).not.toContain('max');
+    }
+    const withMax = families(
+      parseModels(`${MODELS}\ngemini-4-neon-max\tGemini 4 Neon (Max)\n`),
+      help.efforts,
+    );
+    expect(withMax[0]?.efforts.map((entry) => [entry.id, entry.label, entry.model]).at(-1)).toEqual(
+      ['max', 'Max', 'gemini-4-neon-max'],
+    );
+  });
+
   it('finds what a rolling stderr tail added', () => {
     expect(freshLines([], ['a'])).toEqual(['a']);
     expect(freshLines(['a', 'b'], ['a', 'b', 'c'])).toEqual(['c']);

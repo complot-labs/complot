@@ -68,7 +68,8 @@ describe('agents', () => {
     const agent = await core.create(draft('Planner'));
     await say(agent.id, 'call complot-memory.remember {"text":"The deploy word is kiwi."}');
     const first = core.require(agent.id).mainThreadId as string;
-    expect(results(items(first)).at(-1)).toMatch(/^complot-memory\.remember: Remembered \[/);
+    // No id for the model to quote back at the person; recall gives ids to forget by.
+    expect(results(items(first)).at(-1)).toBe('complot-memory.remember: Remembered.');
     const remembered = notices(items(first)).find((n) => n.code === 'agentRemembered');
     expect(remembered?.text).toBe('Remembered: The deploy word is kiwi.');
     const [fact] = core.memories.list(agent.id, null, 10, 0).memories;

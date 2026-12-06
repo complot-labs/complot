@@ -5,7 +5,7 @@ import type {
   ProviderStatus,
   SessionControl,
 } from '../../../shared/sessions';
-import { presentControls } from '../../../shared/wording';
+import { planName, presentControls } from '../../../shared/wording';
 import type { DriverContext, DriverFactory, ProviderDriver } from '../driver';
 import { DISPOSE_LIMIT_MS, settlesWithin } from '../drivers/lifecycle';
 import type { SessionStrings } from '../strings';
@@ -221,7 +221,12 @@ export class ProviderRegistry {
         driver.probe(),
         this.#options.probeTimeoutMs ?? PROBE_TIMEOUT_MS,
       );
-      entry.status = { id: entry.id, name: driver.name, ...probe };
+      // A plan a tool reports by id (`free`, `edu_plus`) reaches the screen as words.
+      const account =
+        probe.account?.plan != null
+          ? { ...probe.account, plan: planName(probe.account.plan) }
+          : probe.account;
+      entry.status = { id: entry.id, name: driver.name, ...probe, account };
     } catch (error) {
       if (this.#disposed !== null) return;
       this.#options.log.warn('probe failed', { provider: entry.id, error });
