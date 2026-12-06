@@ -176,6 +176,10 @@
   .settings-results-group:first-child > .settings-nav-group {
     padding-block-start: var(--space-4);
   }
+  /* A page that matched heads its group as a line of its own, with the air a group's name has. */
+  .settings-results-group:not(:first-child) > .settings-result[data-head] {
+    margin-block-start: var(--space-8);
+  }
   .settings-result {
     display: flex;
     align-items: center;

@@ -13,6 +13,7 @@ import {
   parseSettingsLink,
   parseSettingsRoute,
   ROWS,
+  resultLines,
   rowEntry,
   type SearchEntry,
   search,
@@ -215,6 +216,31 @@ describe('search', () => {
     for (const group of groups) {
       expect(group.hits.every((hit) => hit.entry.page === group.page)).toBe(true);
     }
+  });
+
+  it('lists a page that matches once: it heads its group, never a line under it', () => {
+    // "color" finds rows of Appearance and Appearance itself (by its keyword "colors").
+    const groups = groupHits(search(index, 'color', 'en'));
+    const appearance = groups.find((group) => group.page === 'appearance');
+    expect(appearance?.head?.entry.key).toBe('appearance');
+    expect(appearance?.hits.length).toBeGreaterThan(0);
+    // The keys walk the lines as they are drawn: the head first, then what is under it.
+    const lines = resultLines(groups).map((hit) => hit.entry.key);
+    expect(lines.indexOf('appearance')).toBeLessThan(lines.indexOf('appearance/accent'));
+    for (const group of groups) {
+      expect(group.hits.some((hit) => hit.entry.kind === 'page')).toBe(false);
+    }
+    // The page alone: one line, the head, with nothing under it.
+    const alone = groupHits(search(index, 'appearance', 'en')).find(
+      (group) => group.page === 'appearance',
+    );
+    expect(alone?.head?.entry.key).toBe('appearance');
+    expect(alone?.hits).toEqual([]);
+    // A group whose page did not match keeps the page's name as a plain label.
+    const shortcutsOnly = groupHits(search(index, 'ctrl+b', 'en')).find(
+      (group) => group.page === 'shortcuts',
+    );
+    expect(shortcutsOnly?.head).toBeNull();
   });
 
   it('keeps one entry per key', () => {

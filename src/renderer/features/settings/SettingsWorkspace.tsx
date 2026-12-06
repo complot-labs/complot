@@ -7,7 +7,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { groupHits, type PageId, type SearchHit, search } from '../../../shared/settings-schema';
+import {
+  groupHits,
+  type PageId,
+  resultLines,
+  type SearchHit,
+  search,
+} from '../../../shared/settings-schema';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSettings } from '../../lib/settings';
 import { useStore } from '../../lib/store';
@@ -99,7 +105,7 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
     [index, query, language, searching],
   );
   const groups = useMemo(() => groupHits(hits), [hits]);
-  const ordered = useMemo(() => groups.flatMap((group) => group.hits), [groups]);
+  const ordered = useMemo(() => resultLines(groups), [groups]);
   const current = Math.min(active, Math.max(0, ordered.length - 1));
 
   // The navigation becomes a rail when the dialog is narrow.
