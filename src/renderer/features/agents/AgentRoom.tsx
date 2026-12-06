@@ -60,7 +60,7 @@ import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs } from './tabs';
 import { useTeam } from './team';
-import { callWords } from './tool-words';
+import { callWords, outcomeIsDrawn } from './tool-words';
 
 // ------------------------------------------------------------------ header
 
@@ -513,7 +513,20 @@ function AgentConversationView({
   itemsRef.current = items;
   useJump(agent.id, threadId, items);
   // A step done with one of the app's own tools reads in plain words; its identifier stays in its detail.
-  const toolWords = useCallback((tool: ToolCall) => callWords(tool, s), [s]);
+  // A call whose outcome stands right under it (a task not taken, a question still open)
+  // does not also end its row with "Failed".
+  const { delegations } = useTeam();
+  const questions = state.questions;
+  const toolWords = useCallback(
+    (tool: ToolCall) => {
+      const words = callWords(tool, s);
+      if (words === null) return null;
+      return outcomeIsDrawn(tool, threadId, delegations, questions)
+        ? { ...words, result: null }
+        : words;
+    },
+    [s, threadId, delegations, questions],
+  );
   const agentsRef = useRef(state.agents);
   agentsRef.current = state.agents;
   const room = useMemo<Room>(

@@ -8,6 +8,7 @@
  * anything else (the coding tool's own tools, a connected app) keeps the words
  * its tool gave it.
  */
+import type { AgentQuestion, Delegation } from '../../../shared/agents';
 import { appServerName } from '../../../shared/tools';
 import { actionName } from '../../../shared/wording';
 import type { AgentsStrings } from './strings';
@@ -286,4 +287,54 @@ export function actionWords(tool: string, s: AgentsStrings): string {
   if (own === null) return actionName(tool);
   const name = didWords(own, {}, s).name.trim();
   return name.endsWith('·') || name.endsWith(':') ? name.slice(0, -1).trimEnd() : name;
+}
+
+/** A call with the times it ran between, as the thread holds it. */
+export interface TimedCall extends CallLike {
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+}
+
+/**
+ * A call that ended as failed and whose outcome the conversation draws itself, right under
+ * its row: a task the engine did not hand over (the event says "Not taken" and why), a
+ * question whose wait ended while it stays open for the person (its card stands under it).
+ * The row then says nothing at its end: a red "Failed" above the real reason is the wrong
+ * word said twice. Matched on what the call carried and when it ran, never on a sentence.
+ */
+export function outcomeIsDrawn(
+  call: TimedCall,
+  threadId: string | null,
+  delegations: Readonly<Record<string, Delegation>>,
+  questions: Readonly<Record<string, AgentQuestion>>,
+): boolean {
+  if (call.status !== 'failed' || threadId === null) return false;
+  const own = ownCall(call.name);
+  if (own === null) return false;
+  const input = inputOf(call.detail?.type === 'generic' ? call.detail.input : null);
+  const from = call.startedAt - 1000;
+  const until = (call.endedAt ?? Number.POSITIVE_INFINITY) + 1000;
+  const within = (at: number): boolean => at >= from && at <= until;
+  const same = (text: string, value: unknown): boolean =>
+    typeof value === 'string' && value.trim() === text.trim();
+  switch (`${own.toolset}.${own.tool}`) {
+    case 'agents.assign':
+      return Object.values(delegations).some(
+        (entry) =>
+          entry.state === 'refused' &&
+          entry.fromThreadId === threadId &&
+          same(entry.task, input.task) &&
+          within(entry.createdAt),
+      );
+    case 'person.ask':
+      return Object.values(questions).some(
+        (entry) =>
+          entry.threadId === threadId &&
+          entry.state !== 'cancelled' &&
+          same(entry.text, input.question) &&
+          within(entry.askedAt),
+      );
+    default:
+      return false;
+  }
 }

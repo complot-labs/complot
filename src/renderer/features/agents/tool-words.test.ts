@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
 import { activityWords, faceLine } from './activity';
 import { agentsStrings } from './strings';
-import { actionWords, bareCall, callWords, ownCall, siteOf } from './tool-words';
+import { actionWords, bareCall, callWords, outcomeIsDrawn, ownCall, siteOf } from './tool-words';
 
 const s = agentsStrings.en;
 const es = agentsStrings.es;
@@ -233,5 +233,61 @@ describe('words that reach the roster and the bubbles', () => {
     expect(faceLine(agent, status({ state: 'doneUnread' }), s, 'en')).toBe(
       'Finished · new messages',
     );
+  });
+});
+
+describe('a failed call whose outcome is drawn under it', () => {
+  const timed = (name: string, input: unknown, state: 'done' | 'failed' = 'failed') => ({
+    ...call(name, input, state),
+    startedAt: 1000,
+    endedAt: 2000,
+  });
+  const delegation = (more: Record<string, unknown> = {}) =>
+    ({
+      d1: {
+        id: 'd1',
+        state: 'refused',
+        fromThreadId: 't1',
+        task: 'Write the note',
+        createdAt: 1500,
+        ...more,
+      },
+    }) as never;
+  const question = (more: Record<string, unknown> = {}) =>
+    ({
+      q1: { id: 'q1', threadId: 't1', state: 'open', text: 'Which color?', askedAt: 1200, ...more },
+    }) as never;
+  const assign = timed('complot-agents.assign', { agent: 'Writer', task: 'Write the note' });
+  const ask = timed('complot-person.ask', { question: 'Which color?' });
+
+  it('is a task the engine did not hand over', () => {
+    expect(outcomeIsDrawn(assign, 't1', delegation(), {})).toBe(true);
+  });
+
+  it('is a question that stays open after its wait ended', () => {
+    expect(outcomeIsDrawn(ask, 't1', {}, question())).toBe(true);
+    expect(outcomeIsDrawn(ask, 't1', {}, question({ state: 'answered' }))).toBe(true);
+  });
+
+  it('is nothing else: the row keeps its own "Failed"', () => {
+    // A task that was taken and failed later is another fact, said by its own line.
+    expect(outcomeIsDrawn(assign, 't1', delegation({ state: 'failed' }), {})).toBe(false);
+    // Another conversation, another task, another time.
+    expect(outcomeIsDrawn(assign, 't2', delegation(), {})).toBe(false);
+    expect(outcomeIsDrawn(assign, 't1', delegation({ task: 'Other' }), {})).toBe(false);
+    expect(outcomeIsDrawn(assign, 't1', delegation({ createdAt: 9000 }), {})).toBe(false);
+    expect(outcomeIsDrawn(assign, null, delegation(), {})).toBe(false);
+    // A question the person will never see again has no card under it.
+    expect(outcomeIsDrawn(ask, 't1', {}, question({ state: 'cancelled' }))).toBe(false);
+    // A call that did not fail has nothing to replace.
+    const fine = timed(
+      'complot-agents.assign',
+      { agent: 'Writer', task: 'Write the note' },
+      'done',
+    );
+    expect(outcomeIsDrawn(fine, 't1', delegation(), {})).toBe(false);
+    // Any other tool.
+    const other = timed('complot-memory.remember', { text: 'Write the note' });
+    expect(outcomeIsDrawn(other, 't1', delegation(), question())).toBe(false);
   });
 });

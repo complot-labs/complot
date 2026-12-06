@@ -103,7 +103,9 @@ function describe(
           name: words.name,
           target: words.target,
           mono: false,
-          ...toolResult(tool, s, stopped),
+          ...(words.result === undefined
+            ? toolResult(tool, s, stopped)
+            : { result: words.result, bad: false }),
         };
       }
       const path = tool.detail?.type === 'edit' || tool.detail?.type === 'read';
