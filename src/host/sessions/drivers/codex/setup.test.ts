@@ -44,7 +44,8 @@ describe('probe', () => {
       state: 'ready',
       reason: null,
       version: '0.172.0',
-      account: { label: 'masked', plan: 'free' },
+      // Codex reports the plan as `free`; the tool's own name for it is "Free".
+      account: { label: 'masked', plan: 'Free' },
     });
     expect([...status.capabilities].sort()).toEqual(
       [
