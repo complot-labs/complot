@@ -42,7 +42,9 @@ export function Tooltip({
           side={side}
           align={align}
           sideOffset={6}
-          collisionPadding={8}
+          // Clear of the card that fills the window, whose edge stands 8 px in: at 8 a tooltip
+          // pushed in from the window's edge drew its rim on the card's.
+          collisionPadding={12}
         >
           <Base.Popup className="ui-tip ui-glass" data-weight="thick">
             <span>{label}</span>

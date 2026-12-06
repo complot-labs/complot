@@ -140,7 +140,7 @@
     height: var(--space-6);
     border-radius: var(--r-full);
     &[data-tone="warn"] {
-      background: var(--warn);
+      background: var(--warn-mark);
     }
     &[data-tone="accent"] {
       background: var(--accent);

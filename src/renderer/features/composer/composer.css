@@ -455,7 +455,7 @@
       width: var(--space-6);
       height: var(--space-6);
       border-radius: var(--r-full);
-      background: var(--warn);
+      background: var(--warn-mark);
       box-shadow: 0 0 0 var(--space-2) var(--bg-raised);
       content: "";
     }

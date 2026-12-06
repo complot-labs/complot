@@ -151,6 +151,10 @@
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+    /* The check is the one mark of the chosen value: it carries meaning, so it is not metadata. */
+    & > .ui-icon {
+      color: var(--text-2);
+    }
     [data-highlighted] > & > .ui-icon {
       color: var(--text);
     }

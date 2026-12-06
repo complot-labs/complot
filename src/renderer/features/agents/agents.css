@@ -219,7 +219,9 @@
     height: var(--h-chip);
     padding-inline: var(--space-8);
     border-radius: var(--r-full);
-    background: var(--warn-soft);
+    /* Over the window's own ground, not over the row's fill: on a selected row the soft tone
+       came out darker and the word fell under its floor. */
+    background: color-mix(in srgb, var(--warn) 14%, var(--bg-window-solid));
     color: var(--warn);
     font-size: var(--type-micro);
     font-weight: var(--weight-medium);
@@ -526,6 +528,12 @@
     display: inline-flex;
     flex: none;
     min-width: 0;
+    /* Among the header's controls the tool's control takes their type, not the foot's: one
+       row held two sizes of label. */
+    & .ui-chev[data-text="meta"] {
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+    }
   }
   .ag-head-lit {
     display: inline-flex;
