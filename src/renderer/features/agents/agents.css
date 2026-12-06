@@ -1375,12 +1375,13 @@
     min-width: 0;
     scroll-margin-top: var(--space-12);
   }
+  /* What the panel adds to a card starts on the kit rows' own left edge (16). */
   .ag-detail-block {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
-    padding: var(--space-12);
+    padding: var(--space-12) var(--space-16);
     & + .ui-settings-row,
     .ui-settings-row + &,
     & + & {
@@ -1403,18 +1404,56 @@
   }
   .ui-settings-card > .ag-detail-note,
   .ui-settings-card > .ag-risk {
-    margin: 0 var(--space-12) var(--space-12);
+    margin: 0 var(--space-16) var(--space-12);
   }
   .ui-settings-card > .ag-detail-note:first-child {
     margin-top: var(--space-12);
   }
+  /* A block is a column: its one action keeps its own width, at the start or the end. */
   .ag-detail-start {
     display: flex;
+    align-items: flex-start;
     justify-content: flex-start;
   }
   .ag-detail-end {
     display: flex;
+    align-items: flex-end;
     justify-content: flex-end;
+  }
+  /* The side panel's cards are narrower than the 420 px under which a kit row stacks; a switch
+     or one short button still fits beside its label, so those rows stay on one line. */
+  .ui-settings-row.ag-row-inline {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-16);
+    padding-block: var(--space-8);
+    & > .ui-settings-control {
+      justify-content: flex-end;
+      max-width: 60%;
+    }
+  }
+  /* One grey size under a name in the panel: the radio lines, the notes and these. */
+  .ag-section .ui-settings-helper {
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ag-danger {
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+    min-height: var(--h-settings-row);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+  .ag-danger-line {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-wrap: pretty;
   }
   .ag-detail-tool {
     display: inline-flex;
@@ -1570,7 +1609,7 @@
   .ag-routine-mark {
     display: inline-flex;
     align-items: center;
-    margin-inline-end: var(--space-6);
+    margin-inline-start: var(--space-6);
     color: var(--text-2);
     vertical-align: -1px;
   }

@@ -52,7 +52,7 @@ import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
-import { faceStateOf, type Suggestion, suggestionsFor } from './model';
+import { faceStateOf, type Suggestion, suggestionsFor, withoutMovedQuestions } from './model';
 import { type Room, RoomContext } from './room-context';
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
@@ -517,6 +517,11 @@ function AgentConversationView({
   // does not also end its row with "Failed".
   const { delegations } = useTeam();
   const questions = state.questions;
+  // A question that outlived its request is drawn once, as its card.
+  const shownItems = useMemo(
+    () => withoutMovedQuestions(items, questions, threadId),
+    [items, questions, threadId],
+  );
   const toolWords = useCallback(
     (tool: ToolCall) => {
       const words = callWords(tool, s);
@@ -749,7 +754,7 @@ function AgentConversationView({
           <AgentTimeline
             className="ag-thread"
             threadId={threadId}
-            items={items}
+            items={shownItems}
             running={running}
             activity={null}
             hasOlder={conversation.hasOlder}

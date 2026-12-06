@@ -274,7 +274,26 @@ export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
   if (own === null) return null;
   const did = didWords(own, inputOf(call.detail?.type === 'generic' ? call.detail.input : null), s);
   // While it runs it has not happened yet: the row says what is being done, and to what.
-  return call.status === 'running' ? { name: doingWords(own, s), target: did.target } : did;
+  const said = call.status === 'running' ? { name: doingWords(own, s), target: did.target } : did;
+  // What these are about stands right under the row, in the card or the line the call
+  // leaves (the question, what was remembered, the offer): the row says the act alone.
+  return SAID_BELOW.has(`${own.toolset}.${own.tool}`)
+    ? { name: unmarked(said.name), target: null }
+    : said;
+}
+
+const SAID_BELOW: ReadonlySet<string> = new Set([
+  'person.ask',
+  'memory.remember',
+  'agents.propose_agent',
+  'agents.propose_team',
+  'routines.suggest_routine',
+]);
+
+/** Words without the mark that leads to a target ("Asked you:" → "Asked you"). */
+function unmarked(name: string): string {
+  const text = name.trim();
+  return text.endsWith('·') || text.endsWith(':') ? text.slice(0, -1).trimEnd() : text;
 }
 
 /**
@@ -285,8 +304,7 @@ export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
 export function actionWords(tool: string, s: AgentsStrings): string {
   const own = ownCall(tool) ?? bareCall(tool);
   if (own === null) return actionName(tool);
-  const name = didWords(own, {}, s).name.trim();
-  return name.endsWith('·') || name.endsWith(':') ? name.slice(0, -1).trimEnd() : name;
+  return unmarked(didWords(own, {}, s).name);
 }
 
 /** A call with the times it ran between, as the thread holds it. */

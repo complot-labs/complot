@@ -13,7 +13,7 @@ import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions
 import { chiefStrings } from './chief/strings';
 import { useControls } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
-import { forAgents } from './model';
+import { forAgents, reasonOf } from './model';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
 import { agentsStrings } from './strings';
 import { RiskNotes, ToolControls } from './ToolControls';
@@ -250,7 +250,7 @@ function CreateForm({ preset }: FormProps) {
         )}
         {provider !== null && !usable && (
           <p className="ag-form-reason" role="status">
-            {s.toolNotReady(provider.name, provider.reason ?? reading.error ?? '')}
+            {reasonOf(provider) ?? reading.error ?? s.toolNotReady(provider.name)}
           </p>
         )}
         {usable && reading.error !== null && (

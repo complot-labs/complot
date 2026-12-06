@@ -441,9 +441,7 @@ export function AgentsSidebar() {
           <div ref={list} className="ag-roster-list" onKeyDown={onKeyDown}>
             {groups.needsYou.length > 0 && (
               <section className="ag-group" aria-label={s.groupNeedsYou}>
-                <GroupLabel>
-                  {s.groupNeedsYou}
-                </GroupLabel>
+                <GroupLabel>{s.groupNeedsYou}</GroupLabel>
                 {rows(groups.needsYou, 'needsYou')}
               </section>
             )}

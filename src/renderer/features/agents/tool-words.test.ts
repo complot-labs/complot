@@ -72,10 +72,10 @@ describe('a step in plain words', () => {
     ).toEqual({ name: 'Opened', target: 'example.com' });
     expect(
       callWords(call('complot-person.ask', { question: 'Which color?', options: ['a'] }), s),
-    ).toEqual({ name: 'Asked you:', target: 'Which color?' });
+    ).toEqual({ name: 'Asked you', target: null });
     expect(callWords(call('complot-memory.remember', { text: 'Likes gray.' }), s)).toEqual({
-      name: 'Remembered',
-      target: 'Likes gray.',
+      name: 'Saved to its memory',
+      target: null,
     });
     expect(
       callWords(call('complot-routines.create_routine', { name: 'Morning summary' }), s),
@@ -105,9 +105,10 @@ describe('a step in plain words', () => {
       name: 'Looked at the tasks it handed out',
       target: null,
     });
+    // What an offer is about is on its card, right under the row.
     expect(callWords(call('complot-agents.propose_agent', { name: 'Editor' }), s)).toEqual({
-      name: 'Proposed an agent ·',
-      target: 'Editor',
+      name: 'Proposed an agent',
+      target: null,
     });
     expect(callWords(call('complot-agents.propose_team', { members: [] }), es)).toEqual({
       name: 'Propuso un equipo',
@@ -115,10 +116,10 @@ describe('a step in plain words', () => {
     });
     expect(
       callWords(call('complot-routines.suggest_routine', { name: 'Morning inbox' }), s),
-    ).toEqual({ name: 'Suggested a routine ·', target: 'Morning inbox' });
+    ).toEqual({ name: 'Suggested a routine', target: null });
     expect(
       callWords(call('complot-routines.suggest_routine', { name: 'x' }, 'running'), s),
-    ).toEqual({ name: 'Preparing a proposal', target: 'x' });
+    ).toEqual({ name: 'Preparing a proposal', target: null });
   });
 
   it('names a tool in a list of what was done', () => {
@@ -140,14 +141,15 @@ describe('a step in plain words', () => {
     expect(
       callWords(call('complot-browser.navigate', { url: 'localhost:5173' }, 'running'), s),
     ).toEqual({ name: 'Using the browser', target: 'localhost:5173' });
+    // The question itself is on the request under the row.
     expect(callWords(call('complot-person.ask', { question: 'Ready?' }, 'running'), s)).toEqual({
       name: 'Asking you',
-      target: 'Ready?',
+      target: null,
     });
   });
 
   it('keeps a long target short and on one line', () => {
-    const words = callWords(call('complot-person.ask', { question: `A\n${'b'.repeat(300)}` }), s);
+    const words = callWords(call('complot-person.notify', { text: `A\n${'b'.repeat(300)}` }), s);
     expect(words?.target?.length).toBe(120);
     expect(words?.target).not.toContain('\n');
     expect(words?.target?.endsWith('…')).toBe(true);
@@ -159,7 +161,7 @@ describe('a step in plain words', () => {
       target: null,
     });
     expect(callWords({ name: 'complot-person.ask', status: 'done', detail: null }, s)).toEqual({
-      name: 'Asked you:',
+      name: 'Asked you',
       target: null,
     });
     expect(
@@ -167,7 +169,7 @@ describe('a step in plain words', () => {
         { name: 'complot-person.ask', status: 'done', detail: { type: 'generic', input: '{' } },
         s,
       ),
-    ).toEqual({ name: 'Asked you:', target: null });
+    ).toEqual({ name: 'Asked you', target: null });
   });
 
   it('leaves the words of every other tool to the tool', () => {

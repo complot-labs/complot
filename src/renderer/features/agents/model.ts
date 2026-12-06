@@ -4,8 +4,15 @@
  * ends, how a thread's item changes are applied, and what an empty
  * conversation can start from.
  */
-import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
+import type {
+  Agent,
+  AgentConversation,
+  AgentQuestion,
+  AgentStatus,
+  AgentTool,
+} from '../../../shared/agents';
 import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
+import { withoutFinalPeriod } from '../../../shared/wording';
 import type { FaceState } from '../motif/face/looks';
 import type { TimelineRow } from '../thread';
 
@@ -361,4 +368,47 @@ export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[
     if (lacking === undefined) return entry;
     return { ...entry, state: 'unsupported', reason: entry.missing[lacking] ?? entry.reason };
   });
+}
+
+// ------------------------------------------------------- questions that moved
+
+const ASKED_TOGETHER_MS = 5000;
+
+/**
+ * A question an agent asks is a request while its turn runs. When the turn ends first, the
+ * engine closes that request and the question goes on as its own card, right under it. The
+ * closed request would read "Cancelled" above a question that still stands (or that was
+ * answered or dismissed since, which its card says): the conversation leaves it out. Matched
+ * on the question the request carried and when it was asked, never on a sentence. A question
+ * that went away with a stopped turn has no card: its request keeps its line.
+ */
+export function withoutMovedQuestions(
+  items: readonly Item[],
+  questions: Readonly<Record<string, AgentQuestion>>,
+  threadId: string | null,
+): readonly Item[] {
+  if (threadId === null) return items;
+  const asked = Object.values(questions).filter(
+    (question) => question.threadId === threadId && question.state !== 'cancelled',
+  );
+  if (asked.length === 0) return items;
+  const moved = (item: Item): boolean =>
+    item.kind === 'request' &&
+    item.request.type === 'question' &&
+    item.request.state === 'cancelled' &&
+    asked.some(
+      (question) =>
+        question.text === item.request.title &&
+        Math.abs(question.askedAt - item.at) <= ASKED_TOGETHER_MS,
+    );
+  return items.some(moved) ? items.filter((item) => !moved(item)) : items;
+}
+
+/**
+ * Why a tool cannot be used: its own sentence, which already names it, as a line of the app
+ * (one sentence loses its final period); `null` when it gave none.
+ */
+export function reasonOf(provider: Pick<ProviderStatus, 'reason'>): string | null {
+  const reason = provider.reason?.trim() ?? '';
+  return reason === '' ? null : withoutFinalPeriod(reason);
 }

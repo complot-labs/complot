@@ -16,7 +16,7 @@ import { Checkbox } from '../../../ui/Checkbox';
 import { Icon } from '../../../ui/Icon';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
-import { scheduleWords, whenWords } from '../format';
+import { clock, scheduleWords, whenWords } from '../format';
 import { useRoom } from '../room-context';
 import { agentOf, focusDetails, selectAgent, useAgents } from '../store';
 import { agentsStrings } from '../strings';
@@ -261,7 +261,7 @@ export function ProposalCard({
         <span className="ch-card-kind">{s[PROPOSAL_WORDS[proposal.kind]]}</span>
         {proposal.state !== 'open' && (
           <span className="ch-card-state" data-state={proposal.state}>
-            {s[CLOSED_WORDS[proposal.state]]}
+            {s[CLOSED_WORDS[proposal.state]](proposal.kind)}
           </span>
         )}
       </div>
@@ -381,7 +381,12 @@ export function BriefingMark({
       <span className="ch-event">
         <Icon name="calendar-clock" size={12} />
         <span className="ch-event-name">{s.briefing}</span>
-        <span>{s.briefSince(whenWords(briefing.since, Date.now(), language, a))}</span>
+        {/* Under an hour "since 5 min ago" reads oddly: the hour says it. */}
+        <span>
+          {Date.now() - briefing.since < 3_600_000
+            ? s.briefSinceClock(clock(briefing.since, language))
+            : s.briefSince(whenWords(briefing.since, Date.now(), language, a))}
+        </span>
       </span>
       {briefing.state === 'writing' && <span className="ab-marker-note">{s.briefWriting}</span>}
       {briefing.state === 'failed' && (

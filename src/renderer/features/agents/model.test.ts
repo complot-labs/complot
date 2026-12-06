@@ -17,6 +17,7 @@ import {
   suggestionsFor,
   TIME_GAP_MS,
   verbOf,
+  withoutMovedQuestions,
 } from './model';
 
 const agent = (id: string, more: Partial<Agent> = {}): Agent =>
@@ -319,5 +320,52 @@ describe('the tools an agent is offered', () => {
       tool('d', { capabilities: ['instructions'], missing: { tools: 'D takes no tool servers' } }),
     ]);
     expect(onlyText).toMatchObject({ state: 'unsupported', reason: 'D takes no tool servers' });
+  });
+});
+
+describe('a question that outlived its request', () => {
+  const request = (state: 'pending' | 'answered' | 'cancelled', more: object = {}): Item =>
+    ({
+      id: 'r1',
+      kind: 'request',
+      at: 1000,
+      request: { type: 'question', title: 'Which color?', state },
+      ...more,
+    }) as unknown as Item;
+  const other = { id: 't1', kind: 'text', at: 900 } as unknown as Item;
+  const question = (more: object = {}) =>
+    ({
+      q1: { id: 'q1', threadId: 'th', text: 'Which color?', state: 'open', askedAt: 1000, ...more },
+    }) as never;
+
+  it('is drawn once, as its card: the closed request is left out', () => {
+    const items = [other, request('cancelled')];
+    expect(withoutMovedQuestions(items, question(), 'th')).toEqual([other]);
+    // Answered or dismissed since: its card says so.
+    expect(withoutMovedQuestions(items, question({ state: 'answered' }), 'th')).toEqual([other]);
+  });
+
+  it('keeps every other request, and the same list when nothing moved', () => {
+    // Stopped with its turn: there is no card, the line is the only record.
+    const stopped = [other, request('cancelled')];
+    expect(withoutMovedQuestions(stopped, question({ state: 'cancelled' }), 'th')).toBe(stopped);
+    // Still pending, or answered in place.
+    const pending = [request('pending')];
+    expect(withoutMovedQuestions(pending, question({ state: 'waiting' }), 'th')).toBe(pending);
+    const answered = [request('answered')];
+    expect(withoutMovedQuestions(answered, question({ state: 'answered' }), 'th')).toBe(answered);
+    // Another conversation, another question, another time, an approval.
+    const closed = [request('cancelled')];
+    expect(withoutMovedQuestions(closed, question(), 'other')).toBe(closed);
+    expect(withoutMovedQuestions(closed, question({ text: 'Which size?' }), 'th')).toBe(closed);
+    expect(withoutMovedQuestions(closed, question({ askedAt: 90_000 }), 'th')).toBe(closed);
+    expect(withoutMovedQuestions(closed, {}, 'th')).toBe(closed);
+    expect(withoutMovedQuestions(closed, question(), null)).toBe(closed);
+    const approval = [
+      request('cancelled', {
+        request: { type: 'approval', title: 'Which color?', state: 'cancelled' },
+      }),
+    ];
+    expect(withoutMovedQuestions(approval, question(), 'th')).toBe(approval);
   });
 });

@@ -4,10 +4,10 @@ import { defineStrings } from '../../shared/i18n';
 export const agentStrings = defineStrings({
   en: {
     remembered: (text: string) => `Remembered: ${text}`,
-    rememberUndone: (text: string) => `Forgot again: ${text}`,
+    rememberUndone: (text: string) => `Forgot: ${text}`,
     forgot: (text: string) => `Forgot: ${text}`,
     questionOpen: (text: string) => `Waiting for your answer: ${text}`,
-    questionAnswered: (text: string, answer: string) => `${text} — you answered: ${answer}`,
+    questionAnswered: (text: string, answer: string) => `${text} · ${answer}`,
     questionDismissed: (text: string) => `Not answered: ${text}`,
     answerLabel: 'Answer',
     noReply: (name: string, minutes: number) => `${name} did not reply within ${minutes} min`,
@@ -38,7 +38,9 @@ export const agentStrings = defineStrings({
     delegationDone: (chief: string, task: string) => `Answered for ${chief}: ${task}`,
     delegationDropped: (chief: string, task: string) => `Not finished for ${chief}: ${task}`,
     atLimit: (name: string, time: string | null) =>
-      time === null ? `${name} is at its plan limit` : `${name} is at its plan limit until ${time}`,
+      time === null
+        ? `${name} reached its plan limit`
+        : `${name} reached its plan limit · resets at ${time}`,
     // Why a task was not taken, from its reason code (paused and limited use the lines above).
     notTakenCapacity: (name: string) => `${name} already has as many tasks as it takes at once`,
     notTakenDuplicate: 'The same task is already assigned',
@@ -86,15 +88,15 @@ export const agentStrings = defineStrings({
   },
   es: {
     remembered: (text: string) => `Recordado: ${text}`,
-    rememberUndone: (text: string) => `Olvidado de nuevo: ${text}`,
+    rememberUndone: (text: string) => `Olvidado: ${text}`,
     forgot: (text: string) => `Olvidado: ${text}`,
     questionOpen: (text: string) => `Esperando respuesta: ${text}`,
-    questionAnswered: (text: string, answer: string) => `${text} — respuesta: ${answer}`,
+    questionAnswered: (text: string, answer: string) => `${text} · ${answer}`,
     questionDismissed: (text: string) => `Sin respuesta: ${text}`,
     answerLabel: 'Responder',
     noReply: (name: string, minutes: number) => `${name} no respondió en ${minutes} min`,
     routinePaused: (name: string) =>
-      `La rutina «${name}» falló tres veces seguidas y está en pausa. Reanúdala cuando esté arreglada.`,
+      `La rutina «${name}» falló tres veces seguidas y está en pausa. Se puede reanudar cuando esté arreglada.`,
     routineStarted: (name: string) => `Rutina: ${name}`,
     routineCreate: (agent: string, name: string) => `${agent} quiere crear la rutina «${name}»`,
     routineChange: (agent: string, name: string) => `${agent} quiere cambiar la rutina «${name}»`,
@@ -117,8 +119,8 @@ export const agentStrings = defineStrings({
     delegationDropped: (chief: string, task: string) => `Sin terminar para ${chief}: ${task}`,
     atLimit: (name: string, time: string | null) =>
       time === null
-        ? `${name} llegó al límite de su plan`
-        : `${name} llegó al límite de su plan hasta las ${time}`,
+        ? `${name} alcanzó el límite de su plan`
+        : `${name} alcanzó el límite de su plan · se restablece a ${time.startsWith('1:') ? 'la' : 'las'} ${time}`,
     notTakenCapacity: (name: string) => `${name} ya tiene todos los encargos que admite a la vez`,
     notTakenDuplicate: 'El mismo encargo ya está asignado',
     notTakenChain: 'Demasiados agentes se pasaron ya este encargo',
@@ -137,18 +139,18 @@ export const agentStrings = defineStrings({
     waitRoutine: (name: string) => `La rutina «${name}» está en pausa tras tres fallos`,
     waitSignedOut: (tool: string, names: string) =>
       `${tool} no tiene la sesión iniciada; la necesitan ${names}`,
-    briefingName: 'Resumen diario',
+    briefingName: 'Informe diario',
     briefingInstruction:
-      'Hazme un resumen: qué hicieron mis agentes, qué me necesita y qué viene después.',
+      'Hazme un informe: qué hicieron mis agentes, qué me necesita y qué viene después.',
     briefingQuiet: (since: string) => `Nada nuevo desde ${since}`,
-    briefingWriting: (since: string) => `Resumen: lo ocurrido desde ${since}`,
+    briefingWriting: (since: string) => `Informe: lo ocurrido desde ${since}`,
     briefingDone: (count: number) =>
       count === 0
-        ? 'Resumen: nada requiere atención'
+        ? 'Informe: nada requiere atención'
         : count === 1
-          ? 'Resumen: 1 cosa requiere atención'
-          : `Resumen: ${count} cosas requieren atención`,
-    briefingFailed: (error: string) => `No se pudo escribir el resumen: ${error}`,
+          ? 'Informe: 1 cosa requiere atención'
+          : `Informe: ${count} cosas requieren atención`,
+    briefingFailed: (error: string) => `No se pudo escribir el informe: ${error}`,
     checkInWaiting: (name: string, minutes: number, text: string) =>
       `${name} lleva ${minutes} min esperando respuesta: ${text}`,
     checkInFailed: (name: string, error: string) => `${name} falló: ${error}`,
