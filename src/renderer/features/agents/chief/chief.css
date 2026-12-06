@@ -646,11 +646,16 @@
   .rm-said {
     align-items: end;
   }
+  /* As wide as a bubble alone would be; what is inside fills it (see .ab-peer-body). */
   .rm-said-body {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     min-width: 0;
+    max-width: var(--ab-max);
+    & > :is(.ab-bubble, .rm-quote) {
+      max-width: 100%;
+    }
   }
   /* Who wrote it: the name in the agent's own color, the one place a room tints. */
   .rm-author {

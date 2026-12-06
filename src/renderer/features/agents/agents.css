@@ -79,10 +79,6 @@
       background: var(--fill-1);
     }
   }
-  .ag-count {
-    color: var(--text-3);
-    font-variant-numeric: tabular-nums;
-  }
   .ag-dropzone {
     margin: 0;
     padding: var(--space-12) var(--space-8);
@@ -809,11 +805,18 @@
       display: none;
     }
   }
+  /* A label over a bubble. The pair takes the width a bubble alone would take, and the
+     bubble fills it: a share of a box that is itself as wide as its words would squeeze
+     a short sentence onto two lines. */
   .ab-peer-body {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     min-width: 0;
+    max-width: var(--ab-max);
+    & > .ab-bubble {
+      max-width: 100%;
+    }
   }
 
   /* Work: the "3 steps" row, indented under the face like the words around it. */
