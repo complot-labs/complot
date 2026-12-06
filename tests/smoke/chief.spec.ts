@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
-import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { engineWordsIn } from '../../src/host/agents/framing.ts';
 
@@ -50,6 +50,31 @@ async function wordsOnScreen(page: Page): Promise<string[]> {
       ].join(', '),
     )
     .allInnerTexts();
+}
+
+/**
+ * How wide a bubble is drawn, and how wide its words ask it to be (up to a share of the
+ * column every bubble is allowed). A bubble under a label, or under its author's name, must
+ * get what it asks: a limit written as a share of a box that is itself as wide as the words
+ * draws a short sentence on two lines.
+ */
+async function widthOf(bubble: Locator): Promise<{ drawn: number; asked: number }> {
+  return bubble.evaluate((element) => {
+    const copy = element.cloneNode(true) as HTMLElement;
+    copy.style.position = 'absolute';
+    copy.style.visibility = 'hidden';
+    copy.style.maxWidth = 'none';
+    copy.style.width = 'max-content';
+    element.parentElement?.append(copy);
+    const natural = copy.getBoundingClientRect().width;
+    copy.remove();
+    const row = element.closest('.ab-agent');
+    const column = row?.parentElement?.getBoundingClientRect().width ?? 0;
+    return {
+      drawn: element.getBoundingClientRect().width,
+      asked: Math.min(natural, column * 0.6, 600),
+    };
+  });
 }
 
 /** What in those words was written for a model, or names the engine's insides. */
@@ -170,6 +195,10 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(peer).toHaveCount(1);
       await expect(peer.locator('.ab-caption')).toHaveText('From Vera');
       await expect(peer.locator('.ab-bubble')).toHaveText(said);
+      // Under its label the bubble is as wide as its words, not a share of them.
+      const labelled = await widthOf(peer.locator('.ab-bubble'));
+      expect(labelled.asked).toBeGreaterThan(100);
+      expect(labelled.drawn).toBeGreaterThanOrEqual(labelled.asked - 1);
       expect(await engineWordsOnScreen(page)).toEqual([]);
       await page.locator('.ch-tile-hit').click();
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
@@ -226,6 +255,12 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(view.locator('.rm-mention')).toContainText('@Research');
       await expect(said).toHaveCount(2, { timeout: 90_000 });
       await expect(said.nth(1).locator('.rm-author')).toContainText('Research');
+      // Under its author's name too.
+      for (const index of [0, 1]) {
+        const named = await widthOf(said.nth(index).locator('.ab-bubble'));
+        expect(named.asked).toBeGreaterThan(40);
+        expect(named.drawn).toBeGreaterThanOrEqual(named.asked - 1);
+      }
       expect(await engineWordsOnScreen(page)).toEqual([]);
     });
 

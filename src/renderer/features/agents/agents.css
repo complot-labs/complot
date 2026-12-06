@@ -816,15 +816,15 @@
       display: none;
     }
   }
-  /* A label over a bubble. The pair takes the width a bubble alone would take, and the
-     bubble fills it: a share of a box that is itself as wide as its words would squeeze
-     a short sentence onto two lines. */
+  /* A label over a bubble. The pair is a cell of the row like a bubble alone, and the row
+     already holds the limit: a share written here would be a share of a cell that is itself
+     as wide as its words, and would squeeze a short sentence onto two lines. */
   .ab-peer-body {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     min-width: 0;
-    max-width: var(--ab-max);
+    max-width: 100%;
     & > .ab-bubble {
       max-width: 100%;
     }
