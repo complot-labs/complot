@@ -40,6 +40,8 @@ export const codexStrings = defineStrings({
     // After "Not now": what happens without the sandbox, and where the setup comes back.
     sandboxSkipped:
       "Codex's edits and commands fail until its sandbox is set up · a new thread offers the setup again",
+    // After "Ask again" on the line above.
+    sandboxAgain: 'The next message offers the setup again',
     sandboxReady: 'The Windows sandbox of Codex is set up',
     sandboxFailed: (error: string) => `Codex could not set up its Windows sandbox: ${error}`,
     sandboxNoAnswer: 'Codex did not say whether its Windows sandbox was set up',
@@ -100,6 +102,7 @@ export const codexStrings = defineStrings({
     sandboxLater: 'Ahora no',
     sandboxSkipped:
       'Las ediciones y los comandos de Codex fallan hasta configurar su sandbox · un hilo nuevo vuelve a ofrecer la configuración',
+    sandboxAgain: 'El próximo mensaje vuelve a ofrecer la configuración',
     sandboxReady: 'El sandbox de Windows de Codex está configurado',
     sandboxFailed: (error: string) => `Codex no pudo configurar su sandbox de Windows: ${error}`,
     sandboxNoAnswer: 'Codex no dijo si su sandbox de Windows quedó configurado',

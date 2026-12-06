@@ -23,6 +23,7 @@ export {
   pageEntry,
   queryWords,
   type Range,
+  resultLines,
   rowEntry,
   type SearchEntry,
   type SearchGroup,

@@ -242,6 +242,7 @@ function handlers(engine: SessionEngine): Handlers {
       });
     },
     interrupt: (raw) => engine.interrupt({ threadId: v.id(v.record(raw).threadId, 'threadId') }),
+    offerSetup: (raw) => engine.offerSetup({ threadId: v.id(v.record(raw).threadId, 'threadId') }),
     answer: (raw) => {
       const p = v.record(raw);
       engine.answer({

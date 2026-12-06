@@ -15,7 +15,7 @@ import {
   type SearchEntry,
   type Words,
 } from '../../../shared/settings-schema';
-import type { SettingsRow, SettingsSection } from './section';
+import type { RowReset, SettingsRow, SettingsSection } from './section';
 
 /**
  * The dialog's model: the schema's pages, cards and rows together with what
@@ -34,6 +34,8 @@ export interface ModelRow {
   readonly Custom: CustomComponent | null;
   /** Writes a choice of a row registered through `choiceRow` (it converts the value itself). */
   readonly applyChoice: ((value: OptionValue) => void) | null;
+  /** The reset of a custom row whose value is more than one setting (`SettingsRow.useReset`). */
+  readonly useReset?: () => RowReset | null;
 }
 
 export interface ModelCard {
@@ -100,6 +102,7 @@ function adaptRow(section: SettingsSection, page: PageId, row: SettingsRow): Mod
     ...(row.tooltip === undefined ? {} : { tooltip: row.tooltip }),
     ...(row.helper === undefined ? {} : { helper: row.helper }),
     ...(row.visible === undefined ? {} : { visible: row.visible }),
+    ...(row.defaultText === undefined ? {} : { defaultText: row.defaultText }),
   };
   const { control } = row;
   if (isLegacyChoice(control)) {
@@ -132,6 +135,7 @@ function adaptRow(section: SettingsSection, page: PageId, row: SettingsRow): Mod
       },
       Custom: control.Component,
       applyChoice: null,
+      ...(row.useReset === undefined ? {} : { useReset: row.useReset }),
     };
   }
   return {

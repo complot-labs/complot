@@ -48,6 +48,12 @@ export interface SearchHit {
 
 export interface SearchGroup {
   readonly page: PageId;
+  /**
+   * The page's own hit, when the page itself matched: it is the group's heading, so the page is
+   * listed once. `null`: the heading is the page's name, a label and not a result.
+   */
+  readonly head: SearchHit | null;
+  /** The rest of what matched on the page: rows, shortcuts, live entries. */
   readonly hits: readonly SearchHit[];
 }
 
@@ -346,15 +352,29 @@ export function search(index: SearchIndex, query: string, language: Language): S
   return hits.map((item) => item.hit);
 }
 
-/** The hits by page; pages in the order of their best hit, so the first hit overall comes first. */
+/**
+ * The hits by page; pages in the order of their best hit, so the first hit overall comes first.
+ * A page that matched heads its own group instead of standing as a line under its own name.
+ */
 export function groupHits(hits: readonly SearchHit[]): SearchGroup[] {
-  const groups = new Map<PageId, SearchHit[]>();
+  const groups = new Map<PageId, { head: SearchHit | null; hits: SearchHit[] }>();
   for (const hit of hits) {
-    const list = groups.get(hit.entry.page);
-    if (list === undefined) groups.set(hit.entry.page, [hit]);
-    else list.push(hit);
+    let group = groups.get(hit.entry.page);
+    if (group === undefined) {
+      group = { head: null, hits: [] };
+      groups.set(hit.entry.page, group);
+    }
+    if (hit.entry.kind === 'page' && group.head === null) group.head = hit;
+    else group.hits.push(hit);
   }
-  return [...groups].map(([page, list]) => ({ page, hits: list }));
+  return [...groups].map(([page, group]) => ({ page, head: group.head, hits: group.hits }));
+}
+
+/** The lines of the results in the order they are drawn: each group's head, then its hits. */
+export function resultLines(groups: readonly SearchGroup[]): SearchHit[] {
+  return groups.flatMap((group) =>
+    group.head === null ? group.hits : [group.head, ...group.hits],
+  );
 }
 
 // ------------------------------------------------------- entries of the schema

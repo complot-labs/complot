@@ -613,8 +613,10 @@ export class CodexSession implements DriverSession {
       }
       const result = await this.setUpSandbox(mode, wait.signal);
       if (result === null) return !wait.signal.aborted;
-      if (result.success) this.notice('info', 'sandboxReady', strings.sandboxReady);
-      else this.notice('error', 'sandboxSetupFailed', strings.sandboxFailed(result.error ?? ''));
+      if (result.success) {
+        this.sandboxStatus = Promise.resolve('ready');
+        this.notice('info', 'sandboxReady', strings.sandboxReady);
+      } else this.notice('error', 'sandboxSetupFailed', strings.sandboxFailed(result.error ?? ''));
       return true;
     } catch (error) {
       if (wait.signal.aborted) return false;
@@ -626,6 +628,21 @@ export class CodexSession implements DriverSession {
       this.sandboxWait = null;
       this.sandboxDone = null;
     }
+  }
+
+  /**
+   * "Ask again" after "Not now": the same question comes back before the next message, from the
+   * readiness this session knows (a setup it ran makes it ready). Runs nothing itself.
+   */
+  async offerSetupAgain(): Promise<boolean> {
+    if (this.sandboxWait !== null) return false;
+    if (this.deps.missing.has('windowsSandbox/setupStart')) return false;
+    if (this.wanted?.sandbox === 'danger-full-access') return false;
+    const status = await this.sandboxStatus;
+    if (status === null || status === 'ready') return false;
+    this.sandboxOffered = false;
+    this.notice('info', 'sandboxOfferedAgain', this.deps.strings.sandboxAgain);
+    return true;
   }
 
   /**

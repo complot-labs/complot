@@ -102,6 +102,9 @@ export const codeStrings = defineStrings({
     nothingToUndo: 'The files are already as before the turn',
     stopBeforeUndo: 'Stop the turn before undoing its changes',
     couldNot: (reason: string) => `That did not work: ${reason}`,
+    /** On the line of a tool's setup left for later: the tool asks again before the next message. */
+    setupAgain: 'Ask again',
+    setupNothing: 'Nothing to set up now',
 
     creatingWorktree: 'Creating worktree…',
     runningSetup: 'Running the setup script…',
@@ -248,6 +251,8 @@ export const codeStrings = defineStrings({
     nothingToUndo: 'Los archivos ya están como antes del turno',
     stopBeforeUndo: 'Detener el turno antes de deshacer sus cambios',
     couldNot: (reason: string) => `No funcionó: ${reason}`,
+    setupAgain: 'Volver a preguntar',
+    setupNothing: 'No hay nada que configurar ahora',
 
     creatingWorktree: 'Creando worktree…',
     runningSetup: 'Ejecutando el script de preparación…',

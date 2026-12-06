@@ -12,6 +12,7 @@ import { resetSetting, setSetting, useSetting } from '../../lib/settings';
 import { Input, Segmented, Select, SettingsRow, Slider, Stepper, Switch } from '../../ui';
 import type { ModelRow } from './model';
 import { pushEscapeLayer } from './runtime';
+import type { RowReset } from './section';
 import { settingsStrings } from './strings';
 
 /** The DOM id of a row: what `openSettings(page, row)` scrolls to, focuses and pulses. */
@@ -73,14 +74,23 @@ export interface RowViewProps {
 /** One row of the schema: its label, its control, the reset glyph, the tooltip and the helper. */
 export function RowView({ row }: RowViewProps) {
   const { spec } = row;
-  return spec.setting === undefined ? (
-    <PlainRow row={row} />
+  if (spec.setting !== undefined) return <SettingRow row={row} setting={spec.setting} />;
+  return row.useReset === undefined ? (
+    <PlainRow row={row} reset={null} />
   ) : (
-    <SettingRow row={row} setting={spec.setting} />
+    <OwnResetRow row={row} useReset={row.useReset} />
   );
 }
 
-function PlainRow({ row }: RowViewProps) {
+/** A custom row whose value is more than one setting: its own reset, drawn like any other. */
+function OwnResetRow({
+  row,
+  useReset,
+}: RowViewProps & { readonly useReset: NonNullable<ModelRow['useReset']> }) {
+  return <PlainRow row={row} reset={useReset()} />;
+}
+
+function PlainRow({ row, reset }: RowViewProps & { readonly reset: RowReset | null }) {
   const language = useLanguage();
   const { spec } = row;
   if (row.Custom === null) return null;
@@ -91,6 +101,7 @@ function PlainRow({ row }: RowViewProps) {
       label={spec.label(language)}
       {...(spec.tooltip === undefined ? {} : { tip: spec.tooltip(language) })}
       {...(spec.helper === undefined ? {} : { helper: spec.helper(language) })}
+      {...(reset === null ? {} : { onReset: reset.reset, defaultText: reset.defaultText })}
       {...(spec.control.kind === 'custom' && spec.control.layout === 'stack'
         ? { layout: 'stack' as const }
         : {})}

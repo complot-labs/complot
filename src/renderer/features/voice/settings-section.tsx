@@ -1,5 +1,10 @@
+import { GLOBAL_TOGGLE_ACCELERATOR } from '../../../shared/voice';
+import { useStrings } from '../../lib/i18n';
+import { setSetting, useSetting } from '../../lib/settings';
 import { SettingsCard } from '../../ui';
-import type { SettingsSection } from '../settings/section';
+import type { RowReset, SettingsSection } from '../settings/section';
+import { DICTATE_SHORTCUT, dictationReset } from './row-reset';
+import { voiceShortcuts } from './shortcuts';
 import { voiceStrings } from './strings';
 import {
   DictationSwitch,
@@ -36,6 +41,27 @@ function ModelsFolderRow() {
   return <ModelsFolderControl state={useVoiceState()} />;
 }
 
+/**
+ * The Shortcut row's reset: its keys are the in-app shortcut (set on the Shortcuts page) and its
+ * segments say how they act. Once either was chosen, the row offers the reset every row has.
+ */
+function useShortcutReset(): RowReset | null {
+  const s = useStrings(voiceStrings);
+  const mode = useSetting('voice.mode');
+  const overrides = useSetting('shortcuts.bindings');
+  const keys = voiceShortcuts[DICTATE_SHORTCUT].binding;
+  const next = dictationReset(mode, overrides, keys);
+  if (next === null) return null;
+  const modes = { auto: s.modeAuto, hold: s.modeHold, toggle: s.modeToggle };
+  return {
+    defaultText: `${keys} · ${modes[next.mode]}`,
+    reset: () => {
+      void setSetting('voice.mode', next.mode);
+      void setSetting('shortcuts.bindings', next.overrides);
+    },
+  };
+}
+
 /** The models to download and choose from, with what each one costs and gives. */
 function ModelsBlock() {
   return (
@@ -59,16 +85,22 @@ export const voiceSection: SettingsSection = {
       id: 'shortcut',
       label: (l) => voiceStrings[l].shortcut,
       keywords: (l) => [voiceStrings[l].mode, voiceStrings[l].dictate],
+      useReset: useShortcutReset,
       control: { kind: 'custom', Component: ShortcutControl },
     },
     {
       id: 'mouse-button',
       label: (l) => voiceStrings[l].mouseButton,
+      setting: 'voice.mouseButton',
+      defaultText: (l) => voiceStrings[l].mouseNone,
       control: { kind: 'custom', Component: MouseButtonControl },
     },
     {
       id: 'global-shortcut',
       label: (l) => voiceStrings[l].globalShortcut,
+      // The chord is the row's choice; the switch beside it says whether it is in use.
+      setting: 'voice.globalKeys',
+      defaultText: () => GLOBAL_TOGGLE_ACCELERATOR,
       control: { kind: 'custom', Component: GlobalShortcutControl },
     },
   ],

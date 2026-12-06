@@ -20,7 +20,17 @@ export type UpdateState =
     }
   /** Downloaded and verified: "Restart to update". */
   | { readonly kind: 'ready'; readonly version: string }
-  | { readonly kind: 'error'; readonly message: string; readonly checkedAt: number | null };
+  | {
+      readonly kind: 'error';
+      /** The updater's reason; may be empty when it gave none. */
+      readonly message: string;
+      readonly checkedAt: number | null;
+      /**
+       * Where the installer of the release it was getting is, to be had by hand; `null` when no
+       * release was read (the feed could not be reached or read).
+       */
+      readonly installer: string | null;
+    };
 
 export interface UpdatesDomain {
   methods: {
@@ -64,12 +74,26 @@ export function parseUpdateState(value: unknown): UpdateState | undefined {
       return { kind: 'downloading', version: v.version, percent: v.percent as number | null };
     case 'ready':
       return isVersion(v.version) ? { kind: 'ready', version: v.version } : undefined;
-    case 'error':
+    case 'error': {
+      const installer = v.installer ?? null;
+      if (installer !== null && !isWebAddress(installer)) return undefined;
       return typeof v.message === 'string' && time(v.checkedAt)
-        ? { kind: 'error', message: v.message.slice(0, 300), checkedAt: v.checkedAt }
+        ? { kind: 'error', message: v.message.slice(0, 300), checkedAt: v.checkedAt, installer }
         : undefined;
+    }
     default:
       return undefined;
+  }
+}
+
+/** An `http(s)` address of reasonable length: the only kind the window may open in the browser. */
+function isWebAddress(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
   }
 }
 

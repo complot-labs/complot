@@ -40,7 +40,7 @@ export interface SearchResultsProps {
   readonly onOpen: (hit: SearchHit) => void;
 }
 
-/** What the search found, grouped by page: one line per row. They replace the navigation. */
+/** What the search found, grouped by page: one line per result. They replace the navigation. */
 export function SearchResults({ groups, active, onHover, onOpen }: SearchResultsProps) {
   const s = useStrings(settingsStrings);
   const language = useLanguage();
@@ -60,6 +60,16 @@ export function SearchResults({ groups, active, onHover, onOpen }: SearchResults
       </div>
     );
   }
+  const line = (hit: SearchHit, head: boolean) => (
+    <ResultLine
+      key={hit.entry.key}
+      hit={hit}
+      head={head}
+      active={hit === active}
+      onHover={onHover}
+      onOpen={onOpen}
+    />
+  );
   return (
     <div
       id="settings-results"
@@ -76,41 +86,57 @@ export function SearchResults({ groups, active, onHover, onOpen }: SearchResults
           aria-label={pageOf(group.page).label(language)}
           className="settings-results-group"
         >
-          <div className="settings-nav-group" aria-hidden="true">
-            {pageOf(group.page).label(language)}
-          </div>
-          {group.hits.map((hit) => (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: the search field holds the focus and carries the keys
-            <div
-              key={hit.entry.key}
-              role="option"
-              tabIndex={-1}
-              aria-selected={hit === active}
-              className="settings-result"
-              onPointerMove={() => {
-                if (hit !== active) onHover(hit);
-              }}
-              // Keeps the focus in the search field, so typing goes on.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onOpen(hit)}
-            >
-              <span className="settings-result-text">
-                <span className="settings-result-title">
-                  <Marked text={hit.title} ranges={hit.ranges} />
-                </span>
-                {hit.via !== null && (hit.entry.keys ?? '') === '' && (
-                  <span className="settings-result-via">
-                    <Marked text={hit.via.text} ranges={hit.via.ranges} />
-                  </span>
-                )}
-              </span>
-              {hit.entry.keys !== undefined && hit.entry.keys !== '' && (
-                <Keycap keys={hit.entry.keys} />
-              )}
+          {/* A page that matched heads its group itself: its name is written once. */}
+          {group.head === null ? (
+            <div className="settings-nav-group" aria-hidden="true">
+              {pageOf(group.page).label(language)}
             </div>
-          ))}
+          ) : (
+            line(group.head, true)
+          )}
+          {group.hits.map((hit) => line(hit, false))}
         </div>
       ))}
+    </div>
+  );
+}
+
+interface ResultLineProps {
+  readonly hit: SearchHit;
+  /** The page itself, standing where its name would label the group. */
+  readonly head: boolean;
+  readonly active: boolean;
+  readonly onHover: (hit: SearchHit) => void;
+  readonly onOpen: (hit: SearchHit) => void;
+}
+
+function ResultLine({ hit, head, active, onHover, onOpen }: ResultLineProps) {
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the search field holds the focus and carries the keys
+    <div
+      role="option"
+      tabIndex={-1}
+      aria-selected={active}
+      className="settings-result"
+      data-head={head ? '' : undefined}
+      onPointerMove={() => {
+        if (!active) onHover(hit);
+      }}
+      // Keeps the focus in the search field, so typing goes on.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => onOpen(hit)}
+    >
+      <span className="settings-result-text">
+        <span className="settings-result-title">
+          <Marked text={hit.title} ranges={hit.ranges} />
+        </span>
+        {hit.via !== null && (hit.entry.keys ?? '') === '' && (
+          <span className="settings-result-via">
+            <Marked text={hit.via.text} ranges={hit.via.ranges} />
+          </span>
+        )}
+      </span>
+      {hit.entry.keys !== undefined && hit.entry.keys !== '' && <Keycap keys={hit.entry.keys} />}
     </div>
   );
 }

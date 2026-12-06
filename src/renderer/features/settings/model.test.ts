@@ -17,6 +17,7 @@ import type { SettingsSection } from './section';
 
 const Control: CustomComponent = () => null;
 const Block: BlockComponent = () => null;
+const useNoReset = () => null;
 const words = (text: string) => () => text;
 
 /** The real schema, with a stand-in for every component it names. */
@@ -151,6 +152,34 @@ describe('what a feature registers', () => {
     ];
     const model = buildModel(schemaInput([{ ...voice, entries }]));
     expect(model.sectionEntries.flatMap((source) => [...source()])).toHaveLength(1);
+  });
+
+  it('gives a custom row the reset other rows have: by the setting it names, or its own', () => {
+    const section: SettingsSection = {
+      ...voice,
+      rows: [
+        {
+          id: 'mouse',
+          label: words('Mouse button'),
+          setting: 'voice.mouseButton',
+          defaultText: words('None'),
+          control: { kind: 'custom', Component: Control },
+        },
+        {
+          id: 'keys',
+          label: words('Shortcut'),
+          useReset: useNoReset,
+          control: { kind: 'custom', Component: Control },
+        },
+      ],
+    };
+    const rows = buildModel(schemaInput([section]))
+      .pages.flatMap((page) => page.cards.flatMap((card) => card.rows))
+      .filter((row) => row.spec.page === 'voice');
+    const mouse = rows.find((row) => row.spec.id === 'mouse');
+    expect(mouse?.spec.setting).toBe('voice.mouseButton');
+    expect(mouse?.spec.defaultText?.('en')).toBe('None');
+    expect(rows.find((row) => row.spec.id === 'keys')?.useReset).toBe(useNoReset);
   });
 });
 

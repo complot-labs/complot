@@ -5,7 +5,7 @@
  */
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { Button } from '../../ui';
+import { Button, Tooltip } from '../../ui';
 import { openWelcome } from '../onboarding/store';
 import { clockText } from '../settings/data/usage-model';
 import { closeSettings } from '../settings/dialog-store';
@@ -47,16 +47,11 @@ function UpdateControl() {
       line = s.ready(state.version);
       break;
     case 'error':
-      line = s.failed;
-      break;
+      return <FailedUpdate message={state.message} installer={state.installer} onRetry={check} />;
   }
   return (
     <span className="flex items-center gap-8">
-      <span
-        className="settings-value"
-        data-numeric=""
-        title={state.kind === 'error' ? state.message : undefined}
-      >
+      <span className="settings-value" data-numeric="">
         {line}
       </span>
       {/* While it checks or downloads there is nothing to press: the line says what it does. */}
@@ -64,11 +59,59 @@ function UpdateControl() {
         <Button size={28} variant="primary" onClick={restart} title={s.restartTip}>
           {s.restart}
         </Button>
-      ) : state.kind === 'idle' || state.kind === 'error' ? (
+      ) : state.kind === 'idle' ? (
         <Button size={28} variant="outline" onClick={check}>
-          {state.kind === 'error' ? s.retry : s.check}
+          {s.check}
         </Button>
       ) : null}
+    </span>
+  );
+}
+
+/**
+ * An update that failed says so, gives the updater's reason on hover when it gave one, and
+ * offers what can be done next whatever the reason: try again, and, once the release was read,
+ * get its installer by hand from where it is (the address is the button's tooltip).
+ */
+function FailedUpdate({
+  message,
+  installer,
+  onRetry,
+}: {
+  readonly message: string;
+  readonly installer: string | null;
+  readonly onRetry: () => void;
+}) {
+  const s = useStrings(updateStrings);
+  const line = (
+    <span className="settings-value text-bad" tabIndex={message === '' ? undefined : 0}>
+      {s.failed}
+    </span>
+  );
+  return (
+    <span className="flex items-center gap-8">
+      {message === '' ? (
+        line
+      ) : (
+        <Tooltip label={message} side="top">
+          {line}
+        </Tooltip>
+      )}
+      {installer !== null && (
+        <Tooltip label={installer} side="top">
+          <Button
+            size={28}
+            variant="quiet"
+            icon="external-link"
+            onClick={() => window.open(installer, '_blank', 'noopener')}
+          >
+            {s.installer}
+          </Button>
+        </Tooltip>
+      )}
+      <Button size={28} variant="outline" onClick={onRetry}>
+        {s.retry}
+      </Button>
     </span>
   );
 }

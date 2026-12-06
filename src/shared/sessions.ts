@@ -567,6 +567,11 @@ export interface SessionsDomain {
       result: { readonly turnId: string | null; readonly queuedId: string | null };
     };
     interrupt: { params: { readonly threadId: string }; result: void };
+    /**
+     * Offers again, before the thread's next message, a tool's one-time setup the person left
+     * for later. The setup still runs only from the person's answer. False: nothing to offer.
+     */
+    offerSetup: { params: { readonly threadId: string }; result: boolean };
     answer: {
       params: {
         readonly threadId: string;
