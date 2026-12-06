@@ -11,6 +11,8 @@ export interface PopoverProps {
   readonly children: ReactNode;
   readonly side?: Side;
   readonly align?: Align;
+  /** What the popover is placed against, when its trigger sits inside a surface it must clear. */
+  readonly anchor?: RefObject<Element | null>;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   /** What takes the focus when it opens (a search field); the first control otherwise. */
@@ -26,6 +28,7 @@ export function Popover({
   children,
   side = 'bottom',
   align = 'start',
+  anchor,
   open,
   onOpenChange,
   initialFocus,
@@ -46,6 +49,7 @@ export function Popover({
           align={align}
           sideOffset={6}
           collisionPadding={8}
+          {...(anchor === undefined ? {} : { anchor })}
         >
           <Base.Popup
             className={cx('ui-popover ui-glass', className)}

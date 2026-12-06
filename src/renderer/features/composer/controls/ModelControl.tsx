@@ -37,6 +37,8 @@ export interface ModelControlProps {
     | ((providerId: ProviderId) => Promise<readonly SessionControl[]>)
     | undefined;
   readonly onOpenProviderSettings: ((providerId: ProviderId) => void) | undefined;
+  /** The pill: the picker opens clear of it, against its end. */
+  readonly anchor?: RefObject<Element | null>;
 }
 
 /**
@@ -68,7 +70,8 @@ export function ModelControl(props: ModelControlProps) {
   return (
     <Popover
       side={side}
-      align="start"
+      align={props.anchor === undefined ? 'start' : 'end'}
+      {...(props.anchor === undefined ? {} : { anchor: props.anchor })}
       open={open}
       onOpenChange={setOpen}
       title={sets.model?.label ?? s.tools}
