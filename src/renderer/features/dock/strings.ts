@@ -33,7 +33,7 @@ export const dockStrings = defineStrings({
     followAgentHint: 'The file viewer shows the file the agent is editing',
     addressBar: 'Address bar',
     searchEngine: 'Search engine',
-    wrapLines: 'Wrap long lines in files',
+    wrapLines: 'Wrap long lines',
   },
   es: {
     tabs: 'Pestañas del panel lateral',
@@ -66,6 +66,6 @@ export const dockStrings = defineStrings({
     followAgentHint: 'El visor muestra el archivo que el agente está editando',
     addressBar: 'Barra de direcciones',
     searchEngine: 'Buscador',
-    wrapLines: 'Ajustar las líneas largas en los archivos',
+    wrapLines: 'Ajustar las líneas largas',
   },
 });

@@ -58,10 +58,12 @@
     text-overflow: ellipsis;
   }
 
-  /* A value at the end of a menu row (the zoom level), where a keycap would be. */
+  /*
+   * A value beside a menu row's name (the zoom level), quiet. It stays in the label's own line:
+   * a float would take the label out of the kit's trimmed box and off the row's rhythm.
+   */
   .db-menu-note {
-    float: inline-end;
-    margin-inline-start: var(--space-12);
+    margin-inline-start: var(--space-8);
     color: var(--text-2);
     font-size: var(--type-meta);
     font-variant-numeric: tabular-nums;
