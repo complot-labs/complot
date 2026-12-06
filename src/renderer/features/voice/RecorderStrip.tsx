@@ -197,6 +197,7 @@ function errorAction(
     };
   }
   if (
+    code === 'no_microphone' ||
     code === 'no_model' ||
     code === 'no_language' ||
     code === 'language_unsupported' ||

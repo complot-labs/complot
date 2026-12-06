@@ -12,9 +12,9 @@ export const voiceStrings = defineStrings({
     cancel: 'Cancel',
     elapsed: 'Recording time',
     level: 'Microphone level',
-    starting: 'Opening the microphone',
-    loadingModel: 'Loading the model',
-    finishing: 'Writing',
+    starting: 'Opening the microphone…',
+    loadingModel: 'Loading the speech model…',
+    finishing: 'Transcribing…',
     dismiss: 'Dismiss',
 
     // Errors: one line each, at most one action.
@@ -151,9 +151,9 @@ export const voiceStrings = defineStrings({
     cancel: 'Cancelar',
     elapsed: 'Tiempo de grabación',
     level: 'Nivel del micrófono',
-    starting: 'Abriendo el micrófono',
-    loadingModel: 'Cargando el modelo',
-    finishing: 'Escribiendo',
+    starting: 'Abriendo el micrófono…',
+    loadingModel: 'Cargando el modelo de voz…',
+    finishing: 'Transcribiendo…',
     dismiss: 'Descartar',
 
     noMicrophone: 'No hay micrófono',
