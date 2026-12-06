@@ -13,7 +13,7 @@
  *
  *   node scripts/perf-trace.ts [--no-build] [--scene working] [--seconds 8]
  *                              [--glass on|off] [--app <folder>] [--keep file.json]
- *                              [--css "<rule>"] [--profile] [--top 18]
+ *                              [--css "<rule>"] [--profile] [--more <categories>] [--top 18]
  *   node scripts/perf-trace.ts --analyze file.json   (a trace kept earlier)
  *
  * `--css "<rule>"` adds one style rule before the recording: an experiment
@@ -46,6 +46,7 @@ const { values } = parseArgs({
     analyze: { type: 'string' },
     css: { type: 'string' },
     profile: { type: 'boolean', default: false },
+    more: { type: 'string' },
   },
 });
 const APP = values.app === undefined ? undefined : resolve(values.app);
@@ -152,7 +153,8 @@ const CATEGORIES = [
  * process, the main process), as JSON events.
  */
 async function record(page: Page, ms: number, file: string): Promise<void> {
-  const categories = CATEGORIES;
+  const categories =
+    values.more === undefined ? CATEGORIES : [...CATEGORIES, ...values.more.split(',')];
   const session = await page.context().newCDPSession(page);
   const collected: unknown[] = [];
   session.on('Tracing.dataCollected', (event) => {
@@ -659,7 +661,6 @@ async function profile(page: Page, ms: number): Promise<void> {
 
 async function trace(_app: ElectronApplication, page: Page): Promise<void> {
   const front = await page.evaluate(() => document.hasFocus());
-  const file = values.keep ?? join(mkdtempSync(join(ROOT, '.tmp', 'trace-')), 'trace.json');
   if (values.css !== undefined) {
     // An experiment: one more style rule, through the style sheet interface (no inline styles here).
     await page.evaluate((rule) => {
@@ -676,9 +677,13 @@ async function trace(_app: ElectronApplication, page: Page): Promise<void> {
     return;
   }
   await mutations(page, 3000);
+  // Kept where asked; otherwise in a folder of its own, gone once read.
+  const folder = values.keep === undefined ? mkdtempSync(join(ROOT, '.tmp', 'trace-')) : undefined;
+  const file = values.keep ?? join(folder as string, 'trace.json');
   await record(page, SECONDS * 1000, file);
-  say(`trace written: ${file}`);
+  if (folder === undefined) say(`trace written: ${file}`);
   analyze(file, SECONDS);
+  if (folder !== undefined) removeDir(folder);
 }
 
 const scenes: Record<string, () => Promise<void>> = {
