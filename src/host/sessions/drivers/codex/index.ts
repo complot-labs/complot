@@ -33,6 +33,7 @@ import {
   type WireTap,
 } from './connection.ts';
 import { buildControls, resolveValues, type ToolDefaults } from './controls.ts';
+import { replayedDriver } from './dev-replay.ts';
 import { type Executable, readVersion, resolveExecutable } from './executable.ts';
 import { runGenerate } from './generate.ts';
 import { RpcFailure } from './jsonrpc.ts';
@@ -494,4 +495,11 @@ export class CodexDriver implements ProviderDriver {
   }
 }
 
-export const createCodexDriver: DriverFactory = (context) => new CodexDriver(context);
+export const createCodexDriver: DriverFactory = (context) => {
+  // Development builds only: a recorded conversation in place of the tool (see dev-replay.ts).
+  if (import.meta.env.MODE !== 'package') {
+    const recording = process.env.COMPLOT_TEST_CODEX_REPLAY;
+    if (recording) return replayedDriver(CodexDriver, context, recording);
+  }
+  return new CodexDriver(context);
+};
