@@ -99,6 +99,21 @@ describe('a step in plain words', () => {
     });
   });
 
+  it('a call that waits for the person says so, and only while it waits', () => {
+    const asking = callWords(call('complot-person.ask', { question: 'Which?' }, 'running'), s);
+    expect(asking?.waits).toBe(true);
+    const handing = callWords(
+      call('complot-browser.ask_person', { reason: 'Sign in' }, 'running'),
+      s,
+    );
+    expect(handing?.waits).toBe(true);
+    expect(callWords(call('complot-person.ask', { question: 'Which?' }), s)?.waits).toBeUndefined();
+    expect(
+      callWords(call('complot-browser.navigate', { url: 'https://a.example' }, 'running'), s)
+        ?.waits,
+    ).toBeUndefined();
+  });
+
   it('says what the chief of staff did for the team', () => {
     expect(
       callWords(call('complot-agents.assign', { agent: 'Research', task: 'Find it.' }), s),

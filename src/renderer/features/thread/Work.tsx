@@ -193,8 +193,8 @@ export const WorkRow = memo(function WorkRow({
   const { showReasoning, actions, cwd = null } = useThread();
   const { item } = node;
   const words = item.kind === 'tool' ? (actions.toolWords?.(item.tool) ?? null) : null;
-  const active = item.id === activeId;
-  const inside = activeId !== null && !active && holds(node, activeId);
+  const active = item.id === activeId && words?.waits !== true;
+  const inside = activeId !== null && item.id !== activeId && holds(node, activeId);
   const [chosen, setChosen] = useToggle(item.id);
   const view = describe(item, s, active, node.stopped === true, words, cwd);
 

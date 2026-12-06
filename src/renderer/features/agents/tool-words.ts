@@ -115,6 +115,8 @@ export interface CallWords {
   readonly name: string;
   /** What it was done to, when the call says it: a site, the question, a name. */
   readonly target: string | null;
+  /** It runs only to wait for the person: no working mark, no seconds. */
+  readonly waits?: boolean;
 }
 
 type Input = Readonly<Record<string, unknown>>;
@@ -357,10 +359,16 @@ export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
   const said = call.status === 'running' ? { name: doingWords(own, s), target: did.target } : did;
   // What these are about stands right under the row, in the card or the line the call
   // leaves (the question, what was remembered, the offer): the row says the act alone.
-  return SAID_BELOW.has(`${own.toolset}.${own.tool}`)
+  const row = SAID_BELOW.has(`${own.toolset}.${own.tool}`)
     ? { name: unmarked(said.name), target: null }
     : said;
+  // A call that waits for the person works on nothing while it waits.
+  return call.status === 'running' && WAITS_FOR_PERSON.has(`${own.toolset}.${own.tool}`)
+    ? { ...row, waits: true }
+    : row;
 }
+
+const WAITS_FOR_PERSON: ReadonlySet<string> = new Set(['person.ask', 'browser.ask_person']);
 
 const SAID_BELOW: ReadonlySet<string> = new Set([
   'person.ask',

@@ -33,6 +33,11 @@ export interface ToolWords {
    * detail (its identifier, its input as data). Empty or absent: the step does not open.
    */
   readonly said?: readonly { readonly label: string; readonly text: string }[];
+  /**
+   * The call runs only to wait for the person (a question, a page handed over): like a turn
+   * that waits on a request, it carries no working mark and counts no seconds.
+   */
+  readonly waits?: boolean;
 }
 
 export interface ThreadActions {
