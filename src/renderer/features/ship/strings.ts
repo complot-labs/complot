@@ -178,7 +178,7 @@ export const shipStrings = defineStrings({
     sourceGit: 'Use the sign-in Git already has for github.com',
     sourceToken: 'Paste a token',
     // Why a way to sign in is not offered on this computer.
-    ghMissing: 'gh is not installed',
+    ghMissing: 'The gh command line is not installed',
     gitMissing: 'Git is not installed',
     tokenField: 'Access token',
     tokenScopes:
@@ -580,7 +580,7 @@ export const shipStrings = defineStrings({
     sourceGh: 'Iniciar sesión con la línea de comandos gh',
     sourceGit: 'Usar la sesión que Git ya tiene para github.com',
     sourceToken: 'Pegar un token',
-    ghMissing: 'gh no está instalado',
+    ghMissing: 'La línea de comandos gh no está instalada',
     gitMissing: 'Git no está instalado',
     tokenField: 'Token de acceso',
     tokenScopes:
