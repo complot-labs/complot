@@ -11,7 +11,7 @@ export const codexStrings = defineStrings({
     notInstalled: 'Codex is not installed. Install it with npm, then check again.',
     overrideMissing: (path: string) =>
       `No Codex executable at ${path}. Fix the path in Settings, then check again.`,
-    signedOut: 'Codex is not signed in. Run codex login in a terminal, then check again.',
+    signedOut: 'Codex is not signed in. Run codex\u00a0login in a terminal, then check again.',
     unsupported: (version: string, method: string) =>
       `This Codex (${version}) has no ${method}. Update Codex, then check again.`,
     startFailed: (detail: string) => `Codex could not start: ${detail}`,
@@ -73,7 +73,7 @@ export const codexStrings = defineStrings({
     overrideMissing: (path: string) =>
       `No hay un ejecutable de Codex en ${path}. Corregir la ruta en Configuración y volver a verificar.`,
     signedOut:
-      'Codex no tiene sesión iniciada. Ejecutar codex login en una terminal y volver a verificar.',
+      'Codex no tiene sesión iniciada. Ejecutar codex\u00a0login en una terminal y volver a verificar.',
     unsupported: (version: string, method: string) =>
       `Este Codex (${version}) no tiene ${method}. Actualizar Codex y volver a verificar.`,
     startFailed: (detail: string) => `Codex no pudo arrancar: ${detail}`,
