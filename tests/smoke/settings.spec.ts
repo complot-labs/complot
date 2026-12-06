@@ -145,6 +145,22 @@ test('a change applies at once, shows its reset, and goes back with it', async (
   await show('#/settings/appearance');
   const theme = row('appearance', 'theme');
   await expect(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
+
+  // A choice made by picture shows its picture. A theme preview and an accent dot take their
+  // size from their frame: a frame that stops stretching leaves a strip, or nothing at all.
+  const pictures = (of: Locator) =>
+    of.locator('.settings-pick-frame').evaluateAll((frames) =>
+      frames.map((frame) => {
+        const box = (frame.firstElementChild ?? frame).getBoundingClientRect();
+        return { width: Math.round(box.width), height: Math.round(box.height) };
+      }),
+    );
+  const previews = await pictures(theme);
+  expect(previews).toHaveLength(3);
+  expect(previews.filter((box) => box.width < 96 || box.height < 60)).toEqual([]);
+  const dots = await pictures(row('appearance', 'accent'));
+  expect(dots.length).toBeGreaterThan(6);
+  expect(dots.filter((box) => box.width < 16 || box.height < 16)).toEqual([]);
   await theme.getByRole('radio', { name: 'Light' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
