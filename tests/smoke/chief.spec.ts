@@ -173,8 +173,8 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       expect(read).toContain('I asked Research');
       expect(read).toContain('Answer from Research');
       expect(await engineWordsOnScreen(page)).toEqual([]);
-      // No identifier of the tool or of the task reaches the step's row.
-      await expect(page.locator(`${room} .th-col`)).toContainText('Handed a task to');
+      // A task handed over is drawn once, as its event: no step row above it.
+      await expect(page.locator(`${room} .th-col`)).not.toContainText('Handed a task to');
       await sent.locator('.ch-deleg-chip').click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
       const taken = page.locator(`${room} [data-delegation][data-side="to"]`);
@@ -217,7 +217,7 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       expect(opened).not.toContain('mcp__');
       expect(opened).not.toMatch(/complot-[a-z]/);
       expect(opened).not.toContain('{"');
-      await expect(page.locator(`${room} .th-said`).first()).toContainText('Sent');
+      // The step that said what it sent was the hand-off, now drawn once as its event (above).
       await page.locator('.ag-row[data-agent]', { hasText: 'Research' }).first().click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
       await idle(page);
