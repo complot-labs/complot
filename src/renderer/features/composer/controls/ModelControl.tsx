@@ -39,6 +39,8 @@ export interface ModelControlProps {
   readonly onOpenProviderSettings: ((providerId: ProviderId) => void) | undefined;
   /** The pill: the picker opens clear of it, against its end. */
   readonly anchor?: RefObject<Element | null>;
+  /** The anchor's edge the picker lines up with, when not its end. */
+  readonly align?: 'start' | 'end';
 }
 
 /**
@@ -70,7 +72,7 @@ export function ModelControl(props: ModelControlProps) {
   return (
     <Popover
       side={side}
-      align={props.anchor === undefined ? 'start' : 'end'}
+      align={props.align ?? (props.anchor === undefined ? 'start' : 'end')}
       {...(props.anchor === undefined ? {} : { anchor: props.anchor })}
       open={open}
       onOpenChange={setOpen}

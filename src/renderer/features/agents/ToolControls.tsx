@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import type { ProviderId, ProviderStatus, SessionControl } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import {
@@ -30,6 +31,8 @@ export interface ToolControlsProps {
   readonly show?: 'model' | 'access';
   /** With `access`: only the control of this id (a row of its own in the details). */
   readonly only?: string;
+  /** The field the controls sit in: the model picker lines up with its start edge. */
+  readonly field?: RefObject<Element | null>;
 }
 
 const fromDefaults = (providerId: ProviderId): Promise<readonly SessionControl[]> =>
@@ -52,6 +55,7 @@ export function ToolControls({
   onProviderChange,
   show = 'model',
   only,
+  field,
 }: ToolControlsProps) {
   const sets = splitControls(controls);
   const scope: ControlScope = { provider, threadId: scopeKey, busy, started, onControlChange };
@@ -82,6 +86,7 @@ export function ToolControls({
       onProviderChange={onProviderChange}
       loadControls={fromDefaults}
       onOpenProviderSettings={undefined}
+      {...(field === undefined ? {} : { anchor: field, align: 'start' as const })}
     />
   );
 }

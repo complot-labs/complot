@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { AGENT_COLORS, type Agent, type AgentColor } from '../../../shared/agents';
 import type { ProviderStatus, SessionControl } from '../../../shared/sessions';
 import { host } from '../../lib/host';
@@ -71,6 +71,8 @@ function CreateForm({ preset }: FormProps) {
   // A tool that cannot take an agent's instructions or the app's tools is not offered here.
   const providers = forAgents(tools);
   const ids = useId();
+  // The model picker opens over the form, so it lines up with the field it belongs to.
+  const controlsField = useRef<HTMLDivElement>(null);
   // The chief of staff comes from the app's own template: its role, its instructions and its tools are set there.
   const chief = preset.chief === true;
   const [brief, setBrief] = useState(false);
@@ -235,7 +237,7 @@ function CreateForm({ preset }: FormProps) {
             {phase === 'loading' ? s.toolsLoading : s.noTool}
           </p>
         ) : (
-          <div className="ag-form-controls">
+          <div className="ag-form-controls" ref={controlsField}>
             <ToolControls
               scopeKey="agent:new"
               providers={providers}
@@ -243,6 +245,7 @@ function CreateForm({ preset }: FormProps) {
               controls={controls}
               onControlChange={change}
               onProviderChange={pickProvider}
+              field={controlsField}
             />
             {!chief && (
               <ToolControls
