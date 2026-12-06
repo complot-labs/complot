@@ -118,6 +118,11 @@
     gap: var(--space-8);
     padding: var(--space-12) var(--space-24) var(--space-16);
     border-top: var(--hair) solid var(--line);
+    /* Its own footer, so the dialogs' rule is said again: actions are 36 px. */
+    & .ui-btn {
+      --btn-h: var(--h-control-lg);
+      --btn-px: var(--space-20);
+    }
   }
 
   .welcome-foot-end {

@@ -351,7 +351,7 @@ export default function Welcome({ initialStep = 0 }: { readonly initialStep?: nu
       <footer className="welcome-foot">
         {/* Nothing is left to skip on the last step. The label stands on the column's left edge. */}
         {step < STEPS.length - 1 && (
-          <Button variant="quiet" className="-ml-16" onClick={() => finish(false)}>
+          <Button variant="quiet" className="-ml-20" onClick={() => finish(false)}>
             {s.skip}
           </Button>
         )}
