@@ -8,10 +8,11 @@ import {
 } from 'electron';
 import type { Logger } from '../../node/log';
 import { IPC } from '../../shared/bridge';
-import { ENGINE_VERSION, type SpeechDown } from '../../shared/voice';
+import type { SpeechDown } from '../../shared/voice';
 import speechEntry from '../../voice/index?modulePath';
 import {
   type GpuFailure,
+  gpuFailureOf,
   parseGpuFailure,
   readJson,
   statePath,
@@ -184,11 +185,7 @@ export class SpeechSupervisor {
     if (crashed) {
       log.error('speech process stopped unexpectedly', { code, device: this.#device });
       if (this.#device?.backend === 'gpu' && !this.#cpuOnly) {
-        const failure: GpuFailure = {
-          at: Date.now(),
-          engine: ENGINE_VERSION,
-          reason: `${this.#device.device} (exit code ${code})`,
-        };
+        const failure = gpuFailureOf(this.#device.device, Date.now());
         try {
           writeJson(statePath(voicePaths(this.#o.dataDir), 'gpuFailure'), failure);
           log.warn('speech engine moves to the processor after a graphics failure');

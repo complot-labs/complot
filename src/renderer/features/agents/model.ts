@@ -357,16 +357,19 @@ export function suggestionsFor(
 /**
  * The tools as an agent can use them: a tool that cannot take an agent's
  * instructions or the app's tools is not offered for an agent, and its reason,
- * in the tool's terms, says why where the tool is picked.
+ * in the tool's terms, says why where the tool is picked. When it lacks both,
+ * the tools' reason is the one said: instructions can reach a tool in more
+ * than one way, and without the app's tools there is no agent here.
  */
 export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[] {
   return providers.map((entry) => {
     if (entry.state !== 'ready') return entry;
-    const lacking = (['instructions', 'tools'] as const).find(
+    const lacking = (['tools', 'instructions'] as const).filter(
       (capability) => !entry.capabilities.includes(capability),
     );
-    if (lacking === undefined) return entry;
-    return { ...entry, state: 'unsupported', reason: entry.missing[lacking] ?? entry.reason };
+    if (lacking.length === 0) return entry;
+    const said = lacking.map((capability) => entry.missing[capability]).find(Boolean);
+    return { ...entry, state: 'unsupported', reason: said ?? entry.reason };
   });
 }
 

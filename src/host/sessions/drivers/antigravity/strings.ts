@@ -21,8 +21,11 @@ export const agyStrings = defineStrings({
     images: 'The app sends Antigravity text only: its message stream takes no pictures here',
     fork: 'Antigravity cannot branch a conversation from the command line',
     limits: 'Antigravity reports no plan usage to the app',
-    instructions: 'Antigravity reads instructions only from its own rule files, not per session',
-    tools: 'Antigravity takes tool servers only from its own settings, not per session',
+    // Seen with 1.4.4: a rule file in the session's folder is read; a tool server offered
+    // from that folder is listed, and each call to it waits for a permission nobody can give.
+    instructions: 'Antigravity reads instructions only from rule files, not per session',
+    tools:
+      "Antigravity asks before every call to the app's tools, and cannot ask when the app drives it",
     mode: 'Mode',
     effort: 'Effort',
     requestReviewHint: 'Refuses what needs approval: Antigravity cannot ask you here',
@@ -43,10 +46,9 @@ export const agyStrings = defineStrings({
     images: 'La app envía a Antigravity solo texto: su flujo de mensajes no lleva imágenes aquí',
     fork: 'Antigravity no puede ramificar una conversación desde la línea de comandos',
     limits: 'Antigravity no informa del uso del plan a la app',
-    instructions:
-      'Antigravity lee instrucciones solo de sus propios archivos de reglas, no por sesión',
+    instructions: 'Antigravity lee instrucciones solo de archivos de reglas, no por sesión',
     tools:
-      'Antigravity toma servidores de herramientas solo de su propia configuración, no por sesión',
+      'Antigravity pide permiso antes de cada llamada a las herramientas de la app, y no puede pedirlo cuando lo maneja la app',
     mode: 'Modo',
     effort: 'Esfuerzo',
     requestReviewHint: 'Rechaza lo que necesita aprobación: Antigravity no puede preguntarte aquí',

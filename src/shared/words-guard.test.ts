@@ -145,6 +145,7 @@ const CHOICES: Readonly<Record<string, readonly string[]>> = {
     'decline',
     'cancel',
     'dismiss',
+    'sandboxLater',
   ],
   'host/sessions/drivers/demo/strings.ts': [
     'allow',

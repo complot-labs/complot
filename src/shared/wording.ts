@@ -721,6 +721,7 @@ const CHOICE_VERBS: readonly (readonly [verb: string, past: string])[] = [
   ['Cancel', 'Cancelled'],
   ['Start', 'Started'],
   ['Keep planning', 'Kept planning'],
+  ['Not now', 'Left for later'],
   ['Permitir siempre', 'Permitido siempre'],
   ['Bloquear siempre', 'Bloqueado siempre'],
   ['Permitir y cambiar a', 'Permitido y cambiado a'],
@@ -730,6 +731,7 @@ const CHOICE_VERBS: readonly (readonly [verb: string, past: string])[] = [
   ['Cancelar', 'Cancelado'],
   ['Empezar', 'Empezado'],
   ['Seguir planificando', 'Se siguió planificando'],
+  ['Ahora no', 'Dejado para después'],
 ];
 
 /**
