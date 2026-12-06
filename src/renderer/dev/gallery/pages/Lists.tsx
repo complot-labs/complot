@@ -137,7 +137,7 @@ export function Lists() {
               </div>
             ))}
             <div className="flex w-[180px] max-w-full text-ui text-ink-2">
-              <MiddleTruncate text="feature/settings-search-jump-to-row" keep={10} />
+              <MiddleTruncate text="feature/settings-search-jump-to-row" />
             </div>
             {/* Cut by measure: the tail sits flush after the dots at every width, one pixel apart. */}
             {[230, 229, 228, 227, 226, 225, 224, 223].map((width) => (
