@@ -27,7 +27,7 @@ const FONT_NAMES: Readonly<Record<FontPreference, string>> = {
   default: 'Geist',
   inter: 'Inter',
   system: 'System',
-  custom: 'Installed…',
+  custom: 'Installed',
 };
 
 const MOTION_NAMES: Readonly<Record<MotionPreference, string>> = {

@@ -242,7 +242,7 @@ export function BackdropSection() {
             onChange={setPictureId}
           />
           <label className={`${BUTTON} flex items-center`}>
-            choose an image…
+            choose an image
             <input
               type="file"
               accept="image/*"

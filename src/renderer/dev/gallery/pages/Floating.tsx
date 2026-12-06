@@ -384,7 +384,7 @@ export function Floating() {
               Open a dialog
             </Button>
             <Button variant="danger" onClick={() => setDestroy(true)}>
-              Delete the thread…
+              Delete the thread
             </Button>
             <Button
               onClick={async () => {
