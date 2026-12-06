@@ -1492,7 +1492,6 @@
     & > span[data-quiet] {
       color: var(--text-2);
       font-variant-numeric: tabular-nums;
-      white-space: nowrap;
     }
   }
   .th-notice-actions {

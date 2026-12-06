@@ -121,7 +121,8 @@ export const NoticeLine = memo(function NoticeLine({ item }: NoticeLineProps) {
         {notice.resetsAt !== null ? withoutFinalPeriod(notice.text) : notice.text}
         {notice.resetsAt !== null && (
           <span data-quiet="">
-            {' · '}
+            {/* The dot stays with the sentence it closes; the time may take the next line. */}
+            {'\u00a0· '}
             {s.resets(formatReset(notice.resetsAt, Date.now(), language))}
           </span>
         )}
