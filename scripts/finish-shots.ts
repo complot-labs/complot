@@ -561,6 +561,23 @@ if (pageActs) {
     log(
       `gap between the dots and the tail, in px: ${(gaps as number[]).join(', ') || 'not measured by this build'}`,
     );
+    // The rows of a settings card: the actions at their ends, and the steppers' shared width.
+    const cards = page.locator('.ui-settings-card');
+    if ((await cards.count()) > 0) {
+      await cards.last().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      const first = await cards.first().boundingBox();
+      const last = await cards.last().boundingBox();
+      if (first !== null && last !== null) {
+        const top = Math.max(0, first.y - 28);
+        await shot('rows-gallery', {
+          x: first.x - 8,
+          y: top,
+          width: first.width + 16,
+          height: Math.min(720 - top, last.y + last.height - top + 8),
+        });
+      }
+    }
     // A real screen: the worktree folder of Settings › Git, at the smallest window.
     await size(720, 600);
     await go('#/settings/git');

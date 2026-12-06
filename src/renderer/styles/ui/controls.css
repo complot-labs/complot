@@ -124,6 +124,14 @@
         }
       }
     }
+    /*
+     * In a card of settings the actions at the end of the rows are one shape, the hairline
+     * capsule: a bare red word beside an outlined "Pause" or "Export" read as two kinds of
+     * button. The color still says what is lost.
+     */
+    .ui-settings-card &[data-variant="danger"]:not([data-fill]) {
+      box-shadow: inset 0 0 0 var(--hair) color-mix(in srgb, var(--bad) 46%, var(--line-strong));
+    }
     /* warn: the same in the warning color, for a step that removes a limit and loses nothing. */
     &[data-variant="warn"] {
       color: var(--warn);
