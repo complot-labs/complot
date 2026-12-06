@@ -169,6 +169,7 @@ describe('a step in plain words', () => {
     expect(callWords(call('complot-person.ask', { question: 'Ready?' }, 'running'), s)).toEqual({
       name: 'Asking you',
       target: null,
+      waits: true,
     });
   });
 
