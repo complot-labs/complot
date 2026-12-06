@@ -353,9 +353,12 @@
     line-height: var(--type-ui-line);
     text-wrap: pretty;
   }
+  /* The body scrolls, so it clips: the room a focus ring needs under the last field is kept
+     inside it and given back to what follows, so the rhythm does not change. */
   .ui-dialog-body {
     min-height: 0;
-    padding: var(--space-16) var(--space-20) 0;
+    margin-bottom: calc(-1 * var(--space-4));
+    padding: var(--space-16) var(--space-20) var(--space-4);
     overflow-y: auto;
   }
   .ui-dialog-foot {
