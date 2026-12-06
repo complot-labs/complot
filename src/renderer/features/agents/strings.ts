@@ -796,7 +796,7 @@ export const agentsStrings = defineStrings({
     memoryMore: 'Mostrar más',
 
     routineNew: 'Nueva rutina',
-    routineEmpty: 'Aún no hay rutinas',
+    routineEmpty: 'Todavía no hay rutinas',
     routineNote: 'Las rutinas se ejecutan mientras Complot está abierto o en la bandeja',
     routineNoteCatchUp:
       'Las rutinas se ejecutan mientras Complot está abierto o en la bandeja; las perdidas se ejecutan una vez, tarde',
@@ -878,7 +878,7 @@ export const agentsStrings = defineStrings({
     modeFreeTitle: (name: string) => `¿Dejar que ${name} navegue sin preguntar?`,
     modeFreeConfirm: 'Permitir',
     siteRules: 'Sitios',
-    siteRulesEmpty: 'Aún no hay reglas de sitios',
+    siteRulesEmpty: 'Todavía no hay reglas de sitios',
     siteAdd: 'Agregar',
     sitePlaceholder: 'https://example.com',
     siteAllow: 'Permitido',
@@ -967,7 +967,7 @@ export const agentsStrings = defineStrings({
     appRemove: 'Quitar',
     appRemoveTitle: (name: string) => `¿Quitar ${name}?`,
     appRemoveBody: 'Los agentes ya no pueden usarla. Se eliminan sus valores secretos guardados.',
-    appNone: 'Aún no hay aplicaciones',
+    appNone: 'Todavía no hay aplicaciones',
 
     cmdImport: 'Importar un agente',
     cmdPause: 'Pausar o reanudar este agente',
