@@ -344,6 +344,10 @@ export class CodeService {
         if (current === null || current.state !== 'preparing' || current.step === step) return;
         this.#save({ ...current, step });
       };
+      // With no setup script to wait for, the thread takes its worktree before git makes
+      // its branch: the tool starts at once, and the branch is made right after.
+      const early = !project.settings.setupScript?.trim();
+      let branching: SpareWorktree | null = null;
       for (let attempt = 0; created === null; attempt++) {
         const taken = await this.#spares.take(project, baseRef, signal, onStep);
         spare = taken.spare;
@@ -351,15 +355,16 @@ export class CodeService {
         timings.spareMs = since();
         try {
           const claimed = spare;
+          const claim = {
+            spare: claimed,
+            operationId: preparation.operationId,
+            text: subject,
+            threadId,
+          };
+          const now = early ? git.takeSpare(claim) : null;
+          if (now !== null) branching = claimed;
           // Not queued behind the app's work ahead of time: that steps aside for a thread.
-          created = await this.#whenFree(signal, () =>
-            git.claimSpare({
-              spare: claimed,
-              operationId: preparation.operationId,
-              text: subject,
-              threadId,
-            }),
-          );
+          created = now ?? (await this.#whenFree(signal, () => git.claimSpare(claim)));
           this.#spares.taken(spare);
         } catch (error) {
           if (signal.aborted || error instanceof Cancelled) throw error;
@@ -391,7 +396,14 @@ export class CodeService {
         baseRef: created.baseRef,
         step: created.setup === 'running' ? 'setup' : 'worktree',
       });
-      this.#renameLater(threadId, repoKey, path, created.branch, naming);
+      const branch =
+        branching === null
+          ? created.branch
+          : this.#branchLater(threadId, branching, subject, created.branch);
+      // The first turn's snapshot is of the folder once its branch stands (a base that
+      // moved brings files along): it waits for the branch, the tool does not.
+      if (typeof branch !== 'string') this.#chain(threadId, () => branch.then(() => undefined));
+      this.#renameLater(threadId, repoKey, path, branch, naming);
       if (created.setup === 'running') {
         const waiting = performance.now();
         const started = Promise.withResolvers<'now'>();
@@ -450,15 +462,52 @@ export class CodeService {
    * it is the same, the branch went to the remote meanwhile, or the thread
    * moved on. Never fails the thread: the branch keeps the first name.
    */
+  /**
+   * Makes the branch of a worktree a thread took before git made it. Resolves
+   * with the branch's name (another when that one was taken meanwhile), or null
+   * when it could not be made: the thread goes on, on the commit it started at.
+   */
+  #branchLater(
+    threadId: string,
+    spare: SpareWorktree,
+    text: string,
+    given: string,
+  ): Promise<string | null> {
+    const git = this.#o.git();
+    return this.#whenFree(null, () =>
+      git.branchSpare({ spare, operationId: null, text, threadId }),
+    ).then(
+      (branch) => {
+        const current = this.#store.workspace(threadId);
+        if (branch !== given && current !== null && current.folder === spare.path) {
+          this.#save({ ...current, branch });
+        }
+        return branch;
+      },
+      (error: unknown) => {
+        if (this.#stopped) return null;
+        this.#o.log.warn('the branch of a worktree made ahead was not made', {
+          threadId,
+          error: errorText(error),
+        });
+        const current = this.#store.workspace(threadId);
+        if (current !== null && current.folder === spare.path && current.branch === given) {
+          this.#save({ ...current, branch: null });
+        }
+        return null;
+      },
+    );
+  }
+
   #renameLater(
     threadId: string,
     repoKey: string,
     path: string,
-    branch: string,
+    made: string | Promise<string | null>,
     naming: Promise<string>,
   ): void {
-    void naming.then(async (name) => {
-      if (this.#stopped || name.trim() === '') return;
+    void Promise.all([naming, made]).then(async ([name, branch]) => {
+      if (this.#stopped || name.trim() === '' || branch === null) return;
       try {
         const git = this.#o.git();
         const renamed = await this.#inRepo(repoKey, () =>

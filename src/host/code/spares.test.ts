@@ -237,6 +237,58 @@ describe('spare worktrees', { timeout: 120_000 }, () => {
     expect(held).toEqual(['git: worktree', 'git: worktree']);
   });
 
+  it("is a thread's at once, before git makes its branch, which comes right after", async () => {
+    const { box, service, spares, held } = harness();
+    const root = published(box);
+    const project = projectOf(root);
+    spares.prepare(project, null);
+    const { spare } = await spares.take(project, null, never, () => undefined);
+    const claim = {
+      spare,
+      operationId: null,
+      text: 'Add the export button',
+      threadId: 'thread-1',
+    };
+    const taken = service.takeSpare(claim);
+    spares.taken(spare);
+    expect(taken).toMatchObject({
+      branch: 'add-the-export-button',
+      setup: 'none',
+      worktree: { path: spare.path, threadId: 'thread-1', managed: true },
+    });
+    // No git yet: no branch and no hold, but it is the thread's: nothing removes it.
+    expect(() => box.git(spare.path, 'symbolic-ref', '-q', 'HEAD')).toThrow();
+    expect(held).toEqual([]);
+    expect(await service.discardSpare(spare.path)).toBe(false);
+    expect(existsSync(spare.path)).toBe(true);
+    expect(() => service.takeSpare({ ...claim, threadId: 'thread-2' })).toThrow();
+    expect(await service.branchSpare(claim)).toBe('add-the-export-button');
+    expect(box.git(spare.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('add-the-export-button');
+    expect(held).toEqual(['git: worktree']);
+
+    // Meanwhile the name was taken and the base moved: the next free name, the files along.
+    spares.prepare(project, null);
+    const next = await spares.take(project, null, never, () => undefined);
+    box.write(root, 'src/late.ts', 'export const late = true;\n');
+    box.git(root, 'add', '--all');
+    box.git(root, 'commit', '--quiet', '-m', 'Add a late file');
+    box.git(root, 'push', '--quiet', 'origin', 'main');
+    const moved = box.git(root, 'rev-parse', 'origin/main');
+    expect(next.spare.head).not.toBe(moved);
+    const again = { ...claim, spare: next.spare, threadId: 'thread-2' };
+    expect(service.takeSpare(again)?.branch).toBe('add-the-export-button');
+    spares.taken(next.spare);
+    expect(await service.branchSpare(again)).toBe('add-the-export-button-2');
+    expect(box.git(next.spare.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(
+      'add-the-export-button-2',
+    );
+    expect(box.git(next.spare.path, 'rev-parse', 'HEAD')).toBe(moved);
+    expect(existsSync(join(next.spare.path, 'src', 'late.ts'))).toBe(true);
+    expect(
+      (await service.worktrees(root)).find((item) => item.path === next.spare.path)?.branch,
+    ).toBe('add-the-export-button-2');
+  });
+
   it('goes when the choice changes or is released, but never takes anything of anyone with it', async () => {
     const { box, service, spares, held } = harness();
     const root = published(box);

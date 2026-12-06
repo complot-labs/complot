@@ -108,6 +108,7 @@ import {
   type SpareWorktree,
   startSetupScript,
   stopSetup,
+  type WorktreeRecord,
   WorktreeStore,
   worktreePath,
   worktreeRisk,
@@ -1172,22 +1173,8 @@ export class GitService {
     };
   }
 
-  /**
-   * Gives a spare worktree to a thread: a branch of its own, named from
-   * `text`, at the commit its base names now. A base that moved since the
-   * spare was made brings the files that changed along; nothing is fetched
-   * here. Then the project's setup script starts. Two git calls when nothing
-   * changed since the spare was made; throws when the spare is gone or the
-   * branch cannot be made (the caller discards the spare then).
-   */
-  async claimSpare(params: {
-    readonly spare: SpareWorktree;
-    readonly operationId: string | null;
-    readonly text: string;
-    readonly threadId: string;
-  }): Promise<CreateWorktreeResult> {
-    const git = await this.git();
-    const { spare } = params;
+  /** The spare's record, when no thread has it yet and its folder is there. */
+  #takeable(spare: SpareWorktree): WorktreeRecord {
     const record = this.#store.find(spare.path);
     if (
       record === null ||
@@ -1197,90 +1184,153 @@ export class GitService {
     ) {
       throw new RpcError('git.failed', 'The prepared worktree is gone', { path: spare.path });
     }
+    return record;
+  }
+
+  /**
+   * Gives a spare a branch of its own: made while one look checks the name and
+   * the base, then mended in the rare cases (the name was taken, the remote has
+   * it, or the base moved since the spare was made). Runs under the main
+   * repository's lock.
+   */
+  async #branchSpare(
+    git: GitRunner,
+    spare: SpareWorktree,
+    text: string,
+    signal: AbortSignal,
+  ): Promise<{ branch: string; head: string; moved: boolean }> {
+    const run = (cwd: string, args: string[]) =>
+      git.run({ cwd, args, signal, timeoutMs: 10 * 60_000 });
+    const prefix = this.#options.settings.branchPrefix().trim();
+    const name = `${prefix}${branchSlug(text)}`;
+    const fullCheck = (): Promise<string> =>
+      this.#newBranchName(git, spare.mainRoot, branchSlug(text), spare.remote);
+    if (prefix !== spare.prefix) {
+      // The prefix changed since the spare was made: the name is checked in full.
+      const branch = await fullCheck();
+      const head = await this.#headOf(git, spare.mainRoot, spare.baseRef);
+      if (head === '') throw baseMissing(spare.baseRef);
+      const moved = head !== spare.head;
+      await run(spare.path, [
+        'switch',
+        '--quiet',
+        '--no-track',
+        '-c',
+        branch,
+        ...(moved ? ['--end-of-options', head] : []),
+      ]);
+      return { branch, head, moved };
+    }
+    const [made, looked] = await Promise.allSettled([
+      run(spare.path, ['switch', '--quiet', '--no-track', '-c', name]),
+      git.text(spare.mainRoot, [
+        'for-each-ref',
+        '--format=%(refname)%00%(objectname)',
+        ...nameRefPatterns(name, spare.remote),
+        ...(spare.baseFull === null ? [] : [spare.baseFull]),
+      ]),
+    ]);
+    if (signal.aborted) throw new RpcError('git.cancelled', 'Stopped');
+    if (looked.status === 'rejected') throw looked.reason;
+    const refs = looked.value
+      .split(/\r?\n/)
+      .filter((line) => line !== '')
+      .map((line) => line.split('\0') as [string, string]);
+    const head =
+      spare.baseFull === null
+        ? await this.#headOf(git, spare.mainRoot, spare.baseRef)
+        : (refs.find(([ref]) => ref === spare.baseFull)?.[1] ?? '');
+    if (head === '') throw baseMissing(spare.baseRef);
+    const moved = head !== spare.head;
+    // The local branch just made is the one ref the look may have seen of ours.
+    const others = refs
+      .map(([ref]) => ref)
+      .filter((ref) => made.status === 'rejected' || ref !== `refs/heads/${name}`);
+    const free = freeNameAmong(name, others, spare.remote);
+    if (made.status === 'rejected') {
+      // Taken here, or blocked by a branch under it: a free name, checked in full when needed.
+      const branch = free === name ? await fullCheck() : free;
+      await run(spare.path, [
+        'switch',
+        '--quiet',
+        '--no-track',
+        '-c',
+        branch,
+        ...(moved ? ['--end-of-options', head] : []),
+      ]);
+      return { branch, head, moved };
+    }
+    let branch = name;
+    if (free !== name) {
+      // The remote has a branch of that name: ours takes the next free one.
+      await run(spare.path, ['branch', '--move', name, free]);
+      branch = free;
+    }
+    // The base moved since the spare was made: the branch moves with it, files too.
+    if (moved) await run(spare.path, ['reset', '--quiet', '--keep', head]);
+    return { branch, head, moved };
+  }
+
+  /** What the folder is was read when the spare was made: a session opening there reads it now. */
+  #seed(spare: SpareWorktree): void {
+    const now = Date.now();
+    const key = spare.path.toLowerCase();
+    this.#pathsCache.set(key, { at: now, paths: spare.paths });
+    this.#inspectCache.set(key, { at: now, info: Promise.resolve(spare.info) });
+  }
+
+  #claimed(
+    spare: SpareWorktree,
+    record: WorktreeRecord,
+    operationId: string,
+    threadId: string,
+    branch: string,
+    head: string,
+    setup: CreateWorktreeResult['setup'],
+  ): CreateWorktreeResult {
+    return {
+      operationId,
+      worktree: {
+        path: spare.path,
+        branch,
+        head,
+        main: false,
+        locked: false,
+        prunable: false,
+        managed: true,
+        threadId,
+        baseRef: record.baseRef,
+        createdAt: record.createdAt,
+      },
+      branch,
+      baseRef: spare.baseRef,
+      fetched: spare.fetched,
+      copied: [...spare.copied],
+      setup,
+    };
+  }
+
+  /**
+   * A thread takes a spare: its branch is made (named from the first message)
+   * and the project's setup script starts there. The worktree is the thread's
+   * once this returns.
+   */
+  async claimSpare(params: {
+    readonly spare: SpareWorktree;
+    readonly operationId: string | null;
+    readonly text: string;
+    readonly threadId: string;
+  }): Promise<CreateWorktreeResult> {
+    const git = await this.git();
+    const { spare } = params;
+    const record = this.#takeable(spare);
     const project = this.#options.projects()?.forFolder(spare.mainRoot) ?? null;
     const operationId = params.operationId ?? randomUUID();
     return this.#exclusive(spare.mainRoot, 'worktree', operationId, async (signal) => {
       const claiming = performance.now();
-      const run = (cwd: string, args: string[]) =>
-        git.run({ cwd, args, signal, timeoutMs: 10 * 60_000 });
-      const prefix = this.#options.settings.branchPrefix().trim();
-      const name = `${prefix}${branchSlug(params.text)}`;
-      const fullCheck = (): Promise<string> =>
-        this.#newBranchName(git, spare.mainRoot, branchSlug(params.text), spare.remote);
-      let branch = name;
-      let head = spare.head;
-      let moved = false;
-      if (prefix === spare.prefix) {
-        // At once, side by side: the branch where the spare stands, and one look at
-        // every ref that could take its name and at where the base is now. Mended
-        // after in the rare cases: the name was taken, or the base moved.
-        const [made, looked] = await Promise.allSettled([
-          run(spare.path, ['switch', '--quiet', '--no-track', '-c', name]),
-          git.text(spare.mainRoot, [
-            'for-each-ref',
-            '--format=%(refname)%00%(objectname)',
-            ...nameRefPatterns(name, spare.remote),
-            ...(spare.baseFull === null ? [] : [spare.baseFull]),
-          ]),
-        ]);
-        if (signal.aborted) throw new RpcError('git.cancelled', 'Stopped');
-        if (looked.status === 'rejected') throw looked.reason;
-        const refs = looked.value
-          .split(/\r?\n/)
-          .filter((line) => line !== '')
-          .map((line) => line.split('\0') as [string, string]);
-        head =
-          spare.baseFull === null
-            ? await this.#headOf(git, spare.mainRoot, spare.baseRef)
-            : (refs.find(([ref]) => ref === spare.baseFull)?.[1] ?? '');
-        if (head === '') throw baseMissing(spare.baseRef);
-        moved = head !== spare.head;
-        // The local branch just made is the one ref the look may have seen of ours.
-        const others = refs
-          .map(([ref]) => ref)
-          .filter((ref) => made.status === 'rejected' || ref !== `refs/heads/${name}`);
-        const free = freeNameAmong(name, others, spare.remote);
-        if (made.status === 'rejected') {
-          // Taken here, or blocked by a branch under it: a free name, checked in full when needed.
-          branch = free === name ? await fullCheck() : free;
-          await run(spare.path, [
-            'switch',
-            '--quiet',
-            '--no-track',
-            '-c',
-            branch,
-            ...(moved ? ['--end-of-options', head] : []),
-          ]);
-        } else {
-          if (free !== name) {
-            // The remote has a branch of that name: ours takes the next free one.
-            await run(spare.path, ['branch', '--move', name, free]);
-            branch = free;
-          }
-          // The base moved since the spare was made: the branch moves with it, files too.
-          if (moved) await run(spare.path, ['reset', '--quiet', '--keep', head]);
-        }
-      } else {
-        // The prefix changed since the spare was made: the name is checked in full.
-        branch = await fullCheck();
-        head = await this.#headOf(git, spare.mainRoot, spare.baseRef);
-        if (head === '') throw baseMissing(spare.baseRef);
-        moved = head !== spare.head;
-        await run(spare.path, [
-          'switch',
-          '--quiet',
-          '--no-track',
-          '-c',
-          branch,
-          ...(moved ? ['--end-of-options', head] : []),
-        ]);
-      }
+      const { branch, head, moved } = await this.#branchSpare(git, spare, params.text, signal);
       this.#store.add({ ...record, branch, threadId: params.threadId });
-      // What the folder is was read when the spare was made: a session opening there reads it now.
-      const now = Date.now();
-      const key = spare.path.toLowerCase();
-      this.#pathsCache.set(key, { at: now, paths: spare.paths });
-      this.#inspectCache.set(key, { at: now, info: Promise.resolve(spare.info) });
+      this.#seed(spare);
       const setup = project?.setupScript?.trim()
         ? this.#runSetup(project.setupScript, spare.path, spare.mainRoot)
         : 'none';
@@ -1289,26 +1339,63 @@ export class GitService {
         moved,
         setup,
       });
-      return {
-        operationId,
-        worktree: {
-          path: spare.path,
-          branch,
-          head,
-          main: false,
-          locked: false,
-          prunable: false,
-          managed: true,
-          threadId: params.threadId,
-          baseRef: record.baseRef,
-          createdAt: record.createdAt,
-        },
-        branch,
-        baseRef: spare.baseRef,
-        fetched: spare.fetched,
-        copied: [...spare.copied],
-        setup,
-      };
+      return this.#claimed(spare, record, operationId, params.threadId, branch, head, setup);
+    });
+  }
+
+  /**
+   * A thread takes a spare at once, without git: the worktree is the thread's
+   * under the name its first message gives, so its tool can start there now;
+   * `branchSpare` then makes that branch. Null when the name cannot be known
+   * without git (the branch prefix changed since the spare was made).
+   */
+  takeSpare(params: {
+    readonly spare: SpareWorktree;
+    readonly operationId: string | null;
+    readonly text: string;
+    readonly threadId: string;
+  }): CreateWorktreeResult | null {
+    const { spare } = params;
+    const record = this.#takeable(spare);
+    const prefix = this.#options.settings.branchPrefix().trim();
+    if (prefix !== spare.prefix) return null;
+    const branch = `${prefix}${branchSlug(params.text)}`;
+    this.#store.add({ ...record, branch, threadId: params.threadId });
+    this.#seed(spare);
+    this.#log.info('spare worktree taken', { ms: 0, early: true, setup: 'none' });
+    const operationId = params.operationId ?? randomUUID();
+    return this.#claimed(spare, record, operationId, params.threadId, branch, spare.head, 'none');
+  }
+
+  /**
+   * Makes the branch of a spare `takeSpare` gave a thread (one round of git,
+   * done before a tool started there could commit). Returns the branch's name,
+   * which differs from the one given when that one was taken meanwhile.
+   */
+  async branchSpare(params: {
+    readonly spare: SpareWorktree;
+    readonly operationId: string | null;
+    readonly text: string;
+    readonly threadId: string;
+  }): Promise<string> {
+    const git = await this.git();
+    const { spare } = params;
+    const operationId = params.operationId ?? randomUUID();
+    return this.#exclusive(spare.mainRoot, 'worktree', operationId, async (signal) => {
+      const started = performance.now();
+      const record = this.#store.find(spare.path);
+      if (record === null || record.threadId !== params.threadId || !existsSync(spare.path)) {
+        throw new RpcError('git.failed', 'The worktree is gone', { path: spare.path });
+      }
+      const { branch, moved } = await this.#branchSpare(git, spare, params.text, signal);
+      const now = this.#store.find(spare.path) ?? record;
+      this.#store.add({ ...now, branch });
+      this.#log.info('spare worktree branched', {
+        ms: Math.round(performance.now() - started),
+        moved,
+        renamed: branch !== record.branch,
+      });
+      return branch;
     });
   }
 
