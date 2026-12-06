@@ -23,6 +23,7 @@ import { Badge, Button, CopyButton, Dialog, Icon, Spinner, type Tone, Tooltip } 
 import { openThing } from '../notify/seams';
 import { AccentControl, ThemeControl } from '../settings/pages/appearance';
 import { setupCommand } from './commands';
+import { stepMarks } from './steps';
 import { closeWelcome } from './store';
 import { onboardingStrings } from './strings';
 
@@ -53,11 +54,9 @@ function stateWord(s: Words, state: ProviderStatus['state']): string {
 
 // ------------------------------------------------------------------ tools
 
-function ToolsStep() {
-  const s = useStrings(onboardingStrings);
+/** The tools as the host sees them; `undefined` until it answers. Kept by the screen, so the stepper knows. */
+function useProviders() {
   const [providers, setProviders] = useState<readonly ProviderStatus[] | undefined>(undefined);
-  const [checking, setChecking] = useState(false);
-
   useEffect(() => {
     let live = true;
     host
@@ -74,12 +73,24 @@ function ToolsStep() {
       off();
     };
   }, []);
+  return [providers, setProviders] as const;
+}
+
+function ToolsStep({
+  providers,
+  onProviders,
+}: {
+  readonly providers: readonly ProviderStatus[] | undefined;
+  readonly onProviders: (list: readonly ProviderStatus[]) => void;
+}) {
+  const s = useStrings(onboardingStrings);
+  const [checking, setChecking] = useState(false);
 
   const refresh = (): void => {
     setChecking(true);
     host
       .call('sessions.refreshProviders', undefined, { timeoutMs: 60_000 })
-      .then(setProviders)
+      .then(onProviders)
       .catch(() => undefined)
       .finally(() => setChecking(false));
   };
@@ -161,13 +172,9 @@ function ToolsStep() {
 const samePath = (a: string, b: string): boolean =>
   a.replaceAll('\\', '/').toLowerCase() === b.replaceAll('\\', '/').toLowerCase();
 
-function ProjectStep({ onAdded }: { readonly onAdded: (projectId: string) => void }) {
-  const s = useStrings(onboardingStrings);
+/** The projects there were before the welcome opened. Kept by the screen, so the stepper knows. */
+function useExistingProjects(): readonly Project[] {
   const [existing, setExisting] = useState<readonly Project[]>([]);
-  const [added, setAdded] = useState<readonly Project[]>([]);
-  const [found, setFound] = useState<readonly FoundRepository[] | null>(null);
-  const [scanning, setScanning] = useState(false);
-
   useEffect(() => {
     let live = true;
     host
@@ -180,6 +187,20 @@ function ProjectStep({ onAdded }: { readonly onAdded: (projectId: string) => voi
       live = false;
     };
   }, []);
+  return existing;
+}
+
+function ProjectStep({
+  existing,
+  onAdded,
+}: {
+  readonly existing: readonly Project[];
+  readonly onAdded: (projectId: string) => void;
+}) {
+  const s = useStrings(onboardingStrings);
+  const [added, setAdded] = useState<readonly Project[]>([]);
+  const [found, setFound] = useState<readonly FoundRepository[] | null>(null);
+  const [scanning, setScanning] = useState(false);
 
   const known = (path: string): boolean =>
     [...existing, ...added].some((project) => samePath(project.path, path));
@@ -300,6 +321,14 @@ export default function Welcome({ initialStep = 0 }: { readonly initialStep?: nu
   const s = useStrings(onboardingStrings);
   const [step, setStep] = useState(Math.min(2, Math.max(0, initialStep)));
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [providers, setProviders] = useProviders();
+  const existing = useExistingProjects();
+  // A step passed without what it is for (a tool that is ready, a project) was skipped, not done.
+  const marks = stepMarks(step, [
+    providers?.some((provider) => provider.state === 'ready') === true,
+    projectId !== null || existing.length > 0,
+    true,
+  ]);
   // The focus starts on the way forward, not on the first step's tab.
   const forward = useRef<HTMLButtonElement>(null);
 
@@ -331,11 +360,11 @@ export default function Welcome({ initialStep = 0 }: { readonly initialStep?: nu
                 type="button"
                 className="welcome-step"
                 aria-current={index === step ? 'step' : undefined}
-                data-done={index < step ? '' : undefined}
+                data-done={marks[index] === 'done' ? '' : undefined}
                 onClick={() => setStep(index)}
               >
                 <span className="welcome-step-n" data-numeric="">
-                  {index < step ? <Icon name="check" size={12} /> : index + 1}
+                  {marks[index] === 'done' ? <Icon name="check" size={12} /> : index + 1}
                 </span>
                 {s[key]}
               </button>
@@ -344,8 +373,8 @@ export default function Welcome({ initialStep = 0 }: { readonly initialStep?: nu
         </ol>
       </header>
       <div className="welcome-body" key={step}>
-        {step === 0 && <ToolsStep />}
-        {step === 1 && <ProjectStep onAdded={setProjectId} />}
+        {step === 0 && <ToolsStep providers={providers} onProviders={setProviders} />}
+        {step === 1 && <ProjectStep existing={existing} onAdded={setProjectId} />}
         {step === 2 && <LooksStep />}
       </div>
       <footer className="welcome-foot">
