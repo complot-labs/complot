@@ -13,6 +13,7 @@ import type {
   ToolAppsListing,
 } from '../../shared/agents';
 import type { ProviderStatus } from '../../shared/sessions';
+import { CONNECTED_APP_PREFIX } from '../../shared/tools';
 import type { Database } from '../kernel/database';
 import type { ToolServerRef } from '../sessions/driver';
 import { appEnvironment, type RelaySpec } from '../tools/relay';
@@ -128,7 +129,7 @@ export function connectedServerName(app: ConnectedApp): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 32);
-  return `app-${slug === '' ? app.id.slice(0, 8) : slug}`;
+  return `${CONNECTED_APP_PREFIX}${slug === '' ? app.id.slice(0, 8) : slug}`;
 }
 
 /**
