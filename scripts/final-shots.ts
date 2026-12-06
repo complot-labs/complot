@@ -6,8 +6,13 @@
  * over fixtures in the run's language, and a toast in a window 560 and 420 px wide.
  *
  *   node scripts/final-shots.ts --out <folder> [--theme dark|light] [--language en|es]
- *                               [--acts voice,setup,updates,picker,agents,accounts,toast]
+ *                               [--acts voice,setup,updates,picker,agents,accounts,toast,
+ *                                       voicekeys,request]
  *                               [--no-build]
+ *
+ * `voicekeys` pictures Settings › Voice with the shortcut outside Complot held by another
+ * program, then with other keys chosen; the system is never asked: the run answers for it.
+ * `request` pictures a request card that carries a path.
  *
  * Everything is throwaway: the data folder is temporary and only the scripted tool runs. The
  * states come from `#/dev/states`, `#/dev/composer`, `#/dev/settings` and the gallery: nothing
@@ -27,7 +32,10 @@ const { values } = parseArgs({
     out: { type: 'string' },
     theme: { type: 'string', default: 'dark' },
     language: { type: 'string', default: 'en' },
-    acts: { type: 'string', default: 'voice,setup,updates,picker,agents,accounts,toast' },
+    acts: {
+      type: 'string',
+      default: 'voice,setup,updates,picker,agents,accounts,toast,voicekeys,request',
+    },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -299,6 +307,44 @@ try {
       await shot(`settings-${fixture}`);
       await rest();
     }
+  });
+
+  // ── Settings › Voice: the shortcut outside Complot, taken, then other keys chosen ──
+  await act('voicekeys', async () => {
+    await size(1280, 860);
+    // The run answers for the system: every chord is held by another program.
+    await app.evaluate(({ globalShortcut }) => {
+      const keys = globalShortcut as unknown as Record<string, unknown>;
+      keys.register = () => false;
+      keys.unregister = () => undefined;
+    });
+    await go('#/settings/voice');
+    const row = page.locator('[id="settings-row-voice-global-shortcut"]');
+    await row.waitFor({ timeout: 10_000 });
+    await row.getByRole('switch').click();
+    await row.getByRole('status').waitFor({ timeout: 10_000 });
+    await page.mouse.move(360, 2);
+    await shot('settings-voice-taken');
+    // Now the system takes any chord: other keys are recorded and registered at once.
+    await app.evaluate(({ globalShortcut }) => {
+      (globalShortcut as unknown as Record<string, unknown>).register = () => true;
+    });
+    await row.locator('.settings-recorder').click();
+    await page.keyboard.press('Control+Alt+Shift+F9');
+    await row.getByRole('status').waitFor({ state: 'detached', timeout: 10_000 });
+    await page.mouse.move(360, 2);
+    await shot('settings-voice-chosen');
+    await row.getByRole('switch').click();
+    await rest();
+  });
+
+  // ── A request card that carries a path ────────────────────────────────────
+  await act('request', async () => {
+    await size(1100, 820);
+    await go('#/dev/thread/requests');
+    const card = page.locator('.th-request').nth(2);
+    await card.waitFor({ timeout: 10_000 });
+    await shot('request-with-path', await around('.th-request >> nth=2'));
   });
 
   // ── A toast in a narrow window ────────────────────────────────────────────
