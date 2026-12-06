@@ -25,6 +25,7 @@ import { Textarea } from '../../../ui/Textarea';
 import { fail, messageOf } from '../actions';
 import { useApps } from '../apps';
 import { type AgentsStrings, agentsStrings } from '../strings';
+import { logoOf } from './logos';
 import { type AppsStrings, appsStrings } from './strings';
 
 // ------------------------------------------------------------------ words
@@ -98,11 +99,40 @@ export function failedWords(app: ConnectedApp, s: AppsStrings): string {
 
 // ------------------------------------------------------------------ tile
 
+/** The listed service an app signs in to, if any. */
+export function serviceOf(app: ConnectedApp): string | null {
+  return app.transport.kind === 'account' ? app.transport.service : null;
+}
+
 /**
- * A service's tile: its initial on a neutral square. No service's logo is
- * drawn here (`docs/assets.md`), and nothing is fetched to draw it.
+ * A service's logo as its maker publishes it, the variant for the theme's
+ * background; a service without one gets its initial on a neutral tile. The
+ * files are bundled (logos.ts): nothing is fetched to draw them.
  */
-export function AppTile({ name, size = 28 }: { readonly name: string; readonly size?: 20 | 28 }) {
+export function AppTile({
+  name,
+  service,
+  size = 28,
+}: {
+  readonly name: string;
+  readonly service: string | null;
+  readonly size?: 20 | 28;
+}) {
+  const logo = logoOf(service);
+  if (logo !== null) {
+    return (
+      <span className="ag-tile" data-size={size} data-logo="" aria-hidden="true">
+        {logo.light === logo.dark ? (
+          <img src={logo.light} alt="" draggable={false} />
+        ) : (
+          <>
+            <img src={logo.light} alt="" draggable={false} data-for="light" />
+            <img src={logo.dark} alt="" draggable={false} data-for="dark" />
+          </>
+        )}
+      </span>
+    );
+  }
   const initial = name.trim().charAt(0).toUpperCase() || '?';
   return (
     <span className="ag-tile" data-size={size} aria-hidden="true">
@@ -291,7 +321,7 @@ function CatalogRow({
   const state = connected?.signIn?.state;
   return (
     <li className="ag-catalog-row" data-service={app.id}>
-      <AppTile name={app.name} />
+      <AppTile name={app.name} service={app.id} />
       <div className="ag-app-text">
         <span className="ag-app-name">{app.name}</span>
         <span className="ag-app-where">{lineOf(app, s)}</span>
@@ -363,7 +393,7 @@ function AccountRow({ app }: { readonly app: ConnectedApp }) {
           : failedWords(app, s);
   return (
     <li className="ag-app" data-app={app.name} data-state={state}>
-      <AppTile name={app.name} />
+      <AppTile name={app.name} service={serviceOf(app)} />
       <div className="ag-app-text">
         <span className="ag-app-name">{app.name}</span>
         <span className="ag-app-state" data-state={state}>
@@ -470,7 +500,7 @@ function CustomRow({ app }: { readonly app: ConnectedApp }) {
   const last = app.lastTest;
   return (
     <li className="ag-app" data-app={app.name}>
-      <AppTile name={app.name} />
+      <AppTile name={app.name} service={null} />
       <div className="ag-app-text">
         <span className="ag-app-name">
           {app.name}

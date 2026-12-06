@@ -2173,6 +2173,21 @@
       border-radius: var(--r-xs);
       font-size: var(--type-meta);
     }
+    /* A service's own logo is the whole picture, in its own colours: the tile
+       paints nothing behind it, and only the file made for the theme's
+       background is shown (docs/assets.md). */
+    &[data-logo] {
+      background: none;
+      & > img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      :root[data-theme="light"] & > img[data-for="dark"],
+      :root:not([data-theme="light"]) & > img[data-for="light"] {
+        display: none;
+      }
+    }
   }
   .ag-app {
     gap: var(--space-12);

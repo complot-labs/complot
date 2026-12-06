@@ -11,7 +11,7 @@ import { Switch } from '../../../ui/Switch';
 import { openSettings } from '../../settings/dialog-store';
 import { fail } from '../actions';
 import { useApps } from '../apps';
-import { AppTile, lineOf } from '../catalog/AppsPage';
+import { AppTile, lineOf, serviceOf } from '../catalog/AppsPage';
 import { appsStrings } from '../catalog/strings';
 import { agentsStrings } from '../strings';
 
@@ -38,7 +38,7 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
           <SettingsRow
             key={app.id}
             className="ag-row-inline"
-            leading={<AppTile name={app.name} size={20} />}
+            leading={<AppTile name={app.name} service={serviceOf(app)} size={20} />}
             label={app.name}
             helper={
               <>

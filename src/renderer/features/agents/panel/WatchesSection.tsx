@@ -23,7 +23,7 @@ import { Textarea } from '../../../ui/Textarea';
 import { openSettings } from '../../settings/dialog-store';
 import { fail, messageOf } from '../actions';
 import { useApps } from '../apps';
-import { AppTile } from '../catalog/AppsPage';
+import { AppTile, serviceOf } from '../catalog/AppsPage';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
 import { clock, clockOf } from '../format';
 import { agentsStrings } from '../strings';
@@ -357,7 +357,7 @@ function WatchRow({
   return (
     <li className="ag-watch" data-watch={watch.id} data-active={watch.active ? '' : undefined}>
       <div className="ag-watch-head">
-        <AppTile name={name} size={20} />
+        <AppTile name={name} service={app === undefined ? null : serviceOf(app)} size={20} />
         <div className="ag-routine-text">
           <span className="ag-routine-name ag-watch-said">{watch.instruction}</span>
           <span className="ag-routine-when-words">
