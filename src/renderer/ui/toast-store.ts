@@ -43,6 +43,13 @@ export interface ToastQueue {
   /** Stops the clocks for a reason (`hover`, `focus`, `blur`); they resume when every reason is gone. */
   pause(reason: string): void;
   resume(reason: string): void;
+  /**
+   * Holds the queue for a reason (`modal`: a dialog is open, and a toast never draws over
+   * one). The clocks stop, and what arrives waits instead of showing. Everything goes on,
+   * each waiting toast with a whole life, when every reason is gone.
+   */
+  hold(reason: string): void;
+  release(reason: string): void;
 }
 
 interface Live {
@@ -69,6 +76,7 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
   const shown: Live[] = [];
   const waiting: ToastEntry[] = [];
   const pauses = new Set<string>();
+  const holds = new Set<string>();
   const listeners = new Set<() => void>();
   let snapshot: readonly ToastEntry[] = [];
   let serial = 0;
@@ -79,9 +87,8 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
   };
 
   const arm = (live: Live): void => {
-    if (live.entry.sticky || live.entry.leaving || pauses.size > 0 || live.timer !== undefined) {
-      return;
-    }
+    if (live.entry.sticky || live.entry.leaving || live.timer !== undefined) return;
+    if (pauses.size > 0 || holds.size > 0) return;
     live.startedAt = Date.now();
     live.timer = setTimeout(() => {
       live.timer = undefined;
@@ -102,6 +109,18 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
     arm(live);
   };
 
+  /** Fills the free places from the waiting line, oldest first. Nothing joins while held. */
+  const promote = (): boolean => {
+    let any = false;
+    while (holds.size === 0 && shown.length < limit) {
+      const next = waiting.shift();
+      if (next === undefined) break;
+      show(next);
+      any = true;
+    }
+    return any;
+  };
+
   const dismiss = (id: string): void => {
     const queued = waiting.findIndex((entry) => entry.id === id);
     if (queued >= 0) {
@@ -116,11 +135,7 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
     setTimeout(() => {
       const index = shown.indexOf(live);
       if (index >= 0) shown.splice(index, 1);
-      while (shown.length < limit) {
-        const next = waiting.shift();
-        if (next === undefined) break;
-        show(next);
-      }
+      promote();
       emit();
     }, exit);
   };
@@ -153,7 +168,7 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
       } else if (queued >= 0) {
         waiting[queued] = entry;
         return entry.id;
-      } else if (shown.length < limit) {
+      } else if (shown.length < limit && holds.size === 0) {
         show(entry);
       } else {
         waiting.push(entry);
@@ -164,12 +179,21 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
     },
     dismiss,
     pause: (reason) => {
-      if (pauses.size === 0) for (const live of shown) disarm(live);
+      for (const live of shown) disarm(live);
       pauses.add(reason);
     },
     resume: (reason) => {
-      if (!pauses.delete(reason) || pauses.size > 0) return;
+      if (!pauses.delete(reason)) return;
       for (const live of shown) arm(live);
+    },
+    hold: (reason) => {
+      for (const live of shown) disarm(live);
+      holds.add(reason);
+    },
+    release: (reason) => {
+      if (!holds.delete(reason)) return;
+      for (const live of shown) arm(live);
+      if (promote()) emit();
     },
   };
 }

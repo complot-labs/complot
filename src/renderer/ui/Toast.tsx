@@ -3,6 +3,7 @@ import { useStrings } from '../lib/i18n';
 import { Button } from './Button';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
+import { isModalOpen, onModalChange } from './modal-state';
 import { uiStrings } from './strings';
 import { createToastQueue, type ToastInput } from './toast-store';
 
@@ -12,6 +13,10 @@ const queue = createToastQueue();
  * Says that something happened, in one line, bottom right of the content card:
  * `toast('Branch created')`, `toast({ text, tone: 'error', action })`.
  * Not for confirming a copy (the glyph does that) and not for explanations.
+ *
+ * A toast never draws over a dialog: it stands under the scrim, and one raised while a dialog
+ * is open waits until it closes. So what a dialog's own controls have to say is said inside
+ * the dialog, next to them, never with a toast.
  */
 export function toast(input: string | ToastInput): string {
   return queue.push(typeof input === 'string' ? { text: input } : input);
@@ -21,10 +26,24 @@ export function dismissToast(id: string): void {
   queue.dismiss(id);
 }
 
-/** Mounted once by `UiProvider`. Clocks stop under the pointer, with focus inside, and while the window is in the background. */
+/**
+ * Mounted once by `UiProvider`. Clocks stop under the pointer, with focus inside, and while the
+ * window is in the background; the whole queue holds while a dialog is open.
+ */
 export function ToastViewport() {
   const s = useStrings(uiStrings);
   const items = useSyncExternalStore(queue.subscribe, queue.get);
+
+  useEffect(() => {
+    const sync = ({ open }: { readonly open: boolean }): void =>
+      open ? queue.hold('modal') : queue.release('modal');
+    sync({ open: isModalOpen() });
+    const off = onModalChange(sync);
+    return () => {
+      off();
+      queue.release('modal');
+    };
+  }, []);
 
   useEffect(() => {
     const onBlur = (): void => queue.pause('blur');

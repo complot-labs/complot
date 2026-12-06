@@ -32,7 +32,8 @@ export function CommandPalette() {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
-  useModalFlag(open);
+  // The palette dims nothing: it counts as open, not as a veil.
+  useModalFlag(open, false);
 
   const recent = useSetting('palette.recent');
   // The section on screen: its commands lead, and only the keys that run in it are shown.

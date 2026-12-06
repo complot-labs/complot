@@ -50,7 +50,6 @@ import {
   Spinner,
   Switch,
   Tooltip,
-  toast,
 } from '../../ui';
 import { CaptureFailure, listMicrophones, Microphone, resolveMicrophone } from './capture';
 import { dictation } from './dictation';
@@ -313,10 +312,13 @@ export function MicTest({ labelId }: RowProps) {
   const keepLoaded = useSetting('voice.keepLoaded');
   const [test, setTest] = useState<TestState>({ kind: 'idle' });
   const [heard, setHeard] = useState<string | null>(null);
+  // Why the test could not start, said in the row: Settings is a dialog, and a toast never draws over one.
+  const [refused, setRefused] = useState<{ text: string; blocked: boolean } | null>(null);
   const busy = test.kind === 'recording' || test.kind === 'playing';
 
   const run = async (): Promise<void> => {
     setHeard(null);
+    setRefused(null);
     setTest({ kind: 'recording' });
     const chunks: Int16Array[] = [];
     let mic: Microphone;
@@ -330,13 +332,7 @@ export function MicTest({ labelId }: RowProps) {
     } catch (error) {
       setTest({ kind: 'idle' });
       const blocked = error instanceof CaptureFailure && error.code === 'mic_blocked';
-      toast({
-        text: blocked ? s.micBlocked : s.noMicrophone,
-        tone: 'error',
-        ...(blocked
-          ? { action: { label: s.openPrivacy, run: () => bridge.voice.open('privacy') } }
-          : {}),
-      });
+      setRefused({ text: blocked ? s.micBlocked : s.noMicrophone, blocked });
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, TEST_SECONDS * 1000));
@@ -403,6 +399,16 @@ export function MicTest({ labelId }: RowProps) {
             : s.testHeard(heard);
   return (
     <span className="flex min-w-0 items-center gap-8">
+      {refused !== null && (
+        <span className="settings-error" role="alert">
+          <span>{refused.text}</span>
+          {refused.blocked && (
+            <Button size={24} variant="outline" onClick={() => bridge.voice.open('privacy')}>
+              {s.openPrivacy}
+            </Button>
+          )}
+        </span>
+      )}
       {status !== null && (
         <span className="min-w-0 truncate text-meta text-ink-2" role="status" title={status}>
           {status}
@@ -808,11 +814,8 @@ function LocalAction({ view }: { readonly view: LocalModelView }) {
             icon="trash"
             size={28}
             className="voice-model-delete"
-            onClick={() =>
-              void host
-                .call('voice.remove', { modelId: view.id })
-                .then(({ freedBytes }) => toast(s.deleted(formatSize(freedBytes))))
-            }
+            // The row going back to "Download" is the confirmation.
+            onClick={() => void host.call('voice.remove', { modelId: view.id })}
           />
           {view.selected ? (
             <Badge tone="ok" icon="check">
@@ -912,6 +915,7 @@ function KeyButton({ view }: { readonly view: CloudModelView }) {
       >
         <Input
           ref={input}
+          size={32}
           type="password"
           autoComplete="off"
           spellCheck={false}

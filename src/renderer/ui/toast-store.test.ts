@@ -75,4 +75,59 @@ describe('toast queue', () => {
     queue.push({ text: 'b' });
     expect(seen).toEqual([1]);
   });
+
+  it('holds what arrives while a dialog is open and shows it, with a whole life, once it closes', () => {
+    const queue = createToastQueue({ limit: 3, life: 4000, exit: 200 });
+    queue.push({ text: 'before' });
+    vi.advanceTimersByTime(3000);
+
+    queue.hold('modal');
+    queue.push({ text: 'during' });
+    queue.push({ text: 'failed', tone: 'error' });
+    // Nothing joins the ones already there, and their clock stands still.
+    expect(texts(queue)).toEqual(['before']);
+    vi.advanceTimersByTime(60_000);
+    expect(queue.get()[0]?.leaving).toBe(false);
+
+    queue.release('modal');
+    expect(texts(queue)).toEqual(['before', 'during', 'failed']);
+    // The one that was showing has the second it had left; the ones that waited have four.
+    vi.advanceTimersByTime(1000);
+    expect(queue.get().map((toast) => toast.leaving)).toEqual([true, false, false]);
+    vi.advanceTimersByTime(3000);
+    expect(queue.get().find((toast) => toast.text === 'during')?.leaving).toBe(true);
+  });
+
+  it('keeps holding until every reason is gone, and makes no room while held', () => {
+    const queue = createToastQueue({ limit: 1, life: 4000, exit: 200 });
+    queue.push({ text: 'a' });
+    queue.hold('modal');
+    queue.hold('palette');
+    queue.push({ text: 'b' });
+    queue.dismiss(queue.get()[0]?.id ?? '');
+    vi.advanceTimersByTime(200);
+    expect(texts(queue)).toEqual([]);
+
+    queue.release('modal');
+    expect(texts(queue)).toEqual([]);
+    // A pause for another reason does not let the hold go, nor the other way round.
+    queue.pause('hover');
+    queue.release('palette');
+    expect(texts(queue)).toEqual(['b']);
+    vi.advanceTimersByTime(60_000);
+    expect(queue.get()[0]?.leaving).toBe(false);
+    queue.resume('hover');
+    vi.advanceTimersByTime(4000);
+    expect(queue.get()[0]?.leaving).toBe(true);
+  });
+
+  it('replaces a waiting toast with the same id while held', () => {
+    const queue = createToastQueue({ life: 4000, exit: 200 });
+    queue.hold('modal');
+    queue.push({ id: 'sync', text: 'Pulling' });
+    queue.push({ id: 'sync', text: 'Pulled 3 commits' });
+    expect(texts(queue)).toEqual([]);
+    queue.release('modal');
+    expect(texts(queue)).toEqual(['Pulled 3 commits']);
+  });
 });

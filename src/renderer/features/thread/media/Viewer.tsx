@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isRunnablePath } from '../../../../shared/files';
 import { useStrings } from '../../../lib/i18n';
+import { MOTION } from '../../../styles/motion';
 import { Dialog } from '../../../ui/Dialog';
 import { IconButton } from '../../../ui/IconButton';
-import { toast } from '../../../ui/Toast';
 import { useThread } from '../context';
 import { sameKey, type Viewable } from './derive';
 import { useImageSrc } from './source';
@@ -230,16 +230,27 @@ export function MediaViewer({ entries, current, onCurrent, onClose }: MediaViewe
   };
 
   const own = entry.src === undefined;
+  // The viewer is a dialog, and a toast never draws over one: the glyph says what happened.
+  const [copied, setCopied] = useState<{ ok: boolean; text: string } | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
   const copy = async (): Promise<void> => {
     const picture = image.current;
     if (picture === null) return;
+    let said: { ok: boolean; text: string };
     try {
       const png = await pngOf(picture);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-      toast(s.copied);
+      said = { ok: true, text: s.copied };
     } catch (error) {
-      toast({ text: s.copyFailed(reason(error)), tone: 'error' });
+      said = { ok: false, text: s.copyFailed(reason(error)) };
     }
+    setCopied(said);
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(
+      () => setCopied(null),
+      said.ok ? MOTION.copyConfirm : MOTION.copyConfirm * 4,
+    );
   };
   const save = actions.onSaveMedia;
   const reveal = actions.onRevealMedia;
@@ -282,7 +293,17 @@ export function MediaViewer({ entries, current, onCurrent, onClose }: MediaViewe
                 onClick={() => setScale(fitted ? 1 : null)}
               />
               <IconButton label={s.zoomIn} icon="zoom-in" size={28} onClick={() => zoomBy(STEP)} />
-              <IconButton label={s.copyPicture} icon="copy" size={28} onClick={() => void copy()} />
+              <IconButton
+                label={copied?.text ?? s.copyPicture}
+                icon={copied === null ? 'copy' : copied.ok ? 'check' : 'circle-alert'}
+                size={28}
+                data-copied={copied?.ok ? '' : undefined}
+                data-failed={copied !== null && !copied.ok ? '' : undefined}
+                onClick={() => void copy()}
+              />
+              <span className="sr-only" role="status">
+                {copied?.text ?? ''}
+              </span>
             </>
           )}
           {own && save !== undefined && (
