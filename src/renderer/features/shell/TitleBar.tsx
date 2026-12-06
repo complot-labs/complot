@@ -1,9 +1,11 @@
+import { useLayoutEffect, useRef } from 'react';
 import { useHostStatus } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
 import { titlePresence } from '../../registries/workspaces';
 import { IconButton } from '../../ui/IconButton';
+import { watchToastSlot } from '../../ui/toast-slot';
 import { openSettings } from '../settings/dialog-store';
 import { SectionSwitch } from './SectionSwitch';
 import { useSectionSlots } from './sections';
@@ -19,6 +21,9 @@ import { shellStrings } from './strings';
  * Left to right: sidebar toggle · Code | Agents · the section's breadcrumb,
  * centered in what is left · what is present in every section · the
  * section's tools · the caption buttons.
+ *
+ * The breadcrumb's box is also where the one toast stands (`ui/toast-slot.ts`): what is
+ * free of the bar at that moment, a gap away from what stands at either end.
  */
 export function TitleBar() {
   const s = useStrings(shellStrings);
@@ -29,6 +34,8 @@ export function TitleBar() {
   const { breadcrumb: Breadcrumb, titleTools: TitleTools } = useSectionSlots(section);
   // Settings lives at the foot of the sidebar; it moves up here whenever that foot is not on screen.
   const sidebarShown = mounted && (narrow ? sheetOpen : !collapsed);
+  const crumbs = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => (crumbs.current === null ? undefined : watchToastSlot(crumbs.current)), []);
   return (
     <header className="shell-titlebar app-drag caption-safe">
       <IconButton
@@ -40,7 +47,9 @@ export function TitleBar() {
         onClick={toggleSidebar}
       />
       <SectionSwitch />
-      <div className="shell-crumbs">{mounted && Breadcrumb !== undefined && <Breadcrumb />}</div>
+      <div className="shell-crumbs" ref={crumbs}>
+        {mounted && Breadcrumb !== undefined && <Breadcrumb />}
+      </div>
       <div className="shell-tools">
         {status === 'disconnected' && (
           <span role="status" className="shell-status">

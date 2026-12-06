@@ -9,7 +9,7 @@
   .ui-positioner,
   .ui-dialog-viewport,
   .ui-backdrop,
-  .ui-toasts {
+  .ui-toast {
     -webkit-app-region: no-drag;
   }
   .ui-positioner {
@@ -368,37 +368,46 @@
   }
 
   /*
-   * ── Toast: one line, in the middle of the title bar ─────────────────────
-   * The one place of the window with nothing to press: at the bottom right a toast stood over
-   * the side panel's last rows and buttons. It is as wide as its words, clear of what stands
-   * at the two ends of the bar (the section switch, the caption buttons); more stack under it.
+   * ── Toast: one line, alone, in the free middle of the title bar ─────────
+   * The one place of the window with nothing to press. There is one toast at a time and
+   * nothing is ever drawn under the bar: the others wait their turn (ui/toast-store.ts).
+   * The layer is the box the title bar leaves free between the section switch and whatever
+   * stands at its other end at that moment (ui/toast-slot.ts keeps the two lengths); a toast
+   * is as wide as its words, never wider than that box, and its line is cut before it reaches
+   * either end. A page without a title bar keeps a fixed clearance at both ends instead.
+   * Only the toast itself is taken out of the bar's drag region: the window is dragged all
+   * around it.
    */
   .ui-toasts {
     position: fixed;
     z-index: var(--z-toast);
-    top: calc((var(--titlebar-h) - var(--h-control-lg)) / 2);
-    left: 50%;
-    translate: -50% 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-6);
-    width: min(var(--toast-w), 100vw - 2 * var(--toast-clear));
+    top: 0;
+    left: var(--toast-left, var(--toast-clear));
+    right: var(--toast-right, var(--toast-clear));
+    display: grid;
+    grid-template: 100% / 100%;
+    place-items: center;
+    height: var(--titlebar-h);
     pointer-events: none;
+    container: toast-slot / inline-size;
   }
   .ui-toast {
     display: flex;
     align-items: center;
     gap: var(--space-8);
     position: relative;
+    /* One place: whatever is in the layer stands in it, never in a row of its own. */
+    grid-area: 1 / 1;
+    min-width: 0;
+    max-width: min(var(--toast-w), 100%);
     min-height: var(--h-control-lg);
     padding: var(--space-6) var(--space-16);
+    overflow: hidden;
     border-radius: var(--r-full);
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     pointer-events: auto;
-    max-width: 100%;
     transition:
       opacity var(--dur-toast) var(--ease-out),
       translate var(--dur-toast) var(--ease-out);
@@ -470,6 +479,78 @@
         flex: 0 1 auto;
         max-width: 50%;
         color: var(--text);
+      }
+    }
+  }
+
+  /* The glyph of a plain line: only the narrowest box shows it (below). */
+  .ui-toast > .ui-toast-mark {
+    display: none;
+  }
+  /*
+   * A box too narrow for the whole toast (a small window) keeps what says most, in three
+   * steps. First what happened steps out and the name takes the line. Then the action word
+   * steps out too and the close glyph comes over the end of the line, as on a plain one.
+   * At the narrowest the toast is its glyph alone, the tone's own or a bell: the words stay
+   * for whoever has them read aloud.
+   */
+  @container toast-slot (max-width: 239px) {
+    .ui-toast-text[data-parts] {
+      & > span:not(.ui-toast-about) {
+        display: none;
+      }
+      & > .ui-toast-about {
+        flex: 1 1 0;
+        max-width: none;
+      }
+    }
+  }
+  @container toast-slot (max-width: 199px) {
+    .ui-toast {
+      padding-inline: var(--space-12);
+      &[data-close="slot"] {
+        padding-right: var(--space-12);
+      }
+      & > .ui-btn:not(.ui-toast-close) {
+        display: none;
+      }
+      &[data-close="slot"] > .ui-toast-close {
+        position: absolute;
+        top: 50%;
+        right: var(--space-6);
+        translate: 0 -50%;
+        opacity: 0;
+      }
+      &[data-close="slot"]:is(:hover, :focus-within) > .ui-toast-close {
+        opacity: 1;
+      }
+      &[data-close="slot"]:is(:hover, :focus-within) > .ui-toast-text {
+        mask-image: linear-gradient(
+          to left,
+          transparent calc(var(--h-control-xs) - var(--space-6)),
+          #000 calc(var(--h-control-xs) + var(--space-16))
+        );
+      }
+    }
+  }
+  @container toast-slot (max-width: 95px) {
+    .ui-toast {
+      justify-content: center;
+      & > .ui-toast-mark {
+        display: block;
+      }
+      & > .ui-toast-text {
+        position: absolute;
+        width: var(--hair);
+        height: var(--hair);
+        clip-path: inset(50%);
+      }
+      &[data-close] > .ui-toast-close {
+        right: 50%;
+        translate: 50% -50%;
+      }
+      &:is(:hover, :focus-within) > .ui-icon {
+        opacity: 0;
       }
     }
   }
