@@ -115,7 +115,7 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       const form = page.locator('[data-form="create-agent"]');
       await form.getByLabel('Name').fill('Research');
       await form.getByLabel('Role').fill('Finds and checks sources');
-      await form.getByLabel('What should it do?').fill('Find sources. Be brief.');
+      await form.getByLabel('Instructions').fill('Find sources. Be brief.');
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
       await idle(page);

@@ -42,7 +42,7 @@ const WORDS = {
   en: {
     name: 'Name',
     role: 'Role',
-    instructions: 'What should it do?',
+    instructions: 'Instructions',
     pause: 'Pause',
     more: 'More for',
     runNow: 'Run now',
@@ -50,7 +50,7 @@ const WORDS = {
   es: {
     name: 'Nombre',
     role: 'Rol',
-    instructions: '¿Qué debe hacer?',
+    instructions: 'Instrucciones',
     pause: 'Pausar',
     more: 'Más de',
     runNow: 'Ejecutar ahora',

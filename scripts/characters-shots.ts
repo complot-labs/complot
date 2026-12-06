@@ -92,7 +92,7 @@ async function create(
   await form.waitFor();
   await form.getByLabel('Name').fill(name);
   await form.getByLabel('Role').fill(role);
-  await form.getByLabel('What should it do?').fill(`You are ${name}: ${role}. Be brief.`);
+  await form.getByLabel('Instructions').fill(`You are ${name}: ${role}. Be brief.`);
   await form.locator(`button[data-body="${body}"]`).click();
   await form.locator(`button[data-color="${color}"]`).click();
   await form.locator('[data-action="create"]').click();

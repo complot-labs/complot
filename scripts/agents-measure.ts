@@ -177,7 +177,7 @@ async function create(name: string, color: string): Promise<void> {
   await form.waitFor();
   await form.getByLabel('Name').fill(name);
   await form.getByLabel('Role').fill('Measured');
-  await form.getByLabel('What should it do?').fill('Be brief.');
+  await form.getByLabel('Instructions').fill('Be brief.');
   await form.getByRole('button', { name: color, exact: true }).click();
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);

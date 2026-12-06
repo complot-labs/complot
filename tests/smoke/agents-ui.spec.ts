@@ -59,7 +59,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       const form = page.locator('[data-form="create-agent"]');
       await form.getByLabel('Name').fill('Keeper');
       await form.getByLabel('Role').fill('Remembers things');
-      await form.getByLabel('What should it do?').fill('Keep track of what I ask. Be brief.');
+      await form.getByLabel('Instructions').fill('Keep track of what I ask. Be brief.');
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
       await expect(row).toHaveCount(1);

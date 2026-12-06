@@ -348,7 +348,7 @@ async function specialist(): Promise<void> {
   await pickModel(form);
   await form.getByLabel('Name').fill('Research');
   await form.getByLabel('Role').fill('Finds and checks facts');
-  await form.getByLabel('What should it do?').fill('Answer in one short sentence.');
+  await form.getByLabel('Instructions').fill('Answer in one short sentence.');
   await form.locator('[data-action="create"]').click();
   await page.locator('.ag-row[data-agent]').first().waitFor({ timeout: 30_000 });
   const outcome = await settle(false);
@@ -543,7 +543,7 @@ async function hello(): Promise<void> {
   await form.getByLabel('Name').fill('Pilot');
   await form.getByLabel('Role').fill('Harbor pilot');
   await form
-    .getByLabel('What should it do?')
+    .getByLabel('Instructions')
     .fill('You are a calm harbor pilot. Answer in one short sentence.');
   say(`chosen: ${(await control.getAttribute('aria-label')) ?? ''}`);
   await shot('01-create');
