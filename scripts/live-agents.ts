@@ -19,7 +19,7 @@
  * The whole walk, in order: `chief`, `specialist`, `second` (Scout), `delegate`, `memory`
  * (no turn), `message`, `room`, `fail` (a failed turn and its Retry, with a question),
  * `brief`, `scheduled` (a routine that fires by itself and uses its browser), `pause`,
- * `transfer` (export, delete, import), `deleteAsk` (the delete dialog for Research, which
+ * `late` (a room question answered late), `transfer` (export, delete, import), `deleteAsk` (the delete dialog for Research, which
  * would take a room of two with it; cancelled) and `tour` (pictures only). Turns are counted from
  * the app's own records in the data folder; `--budget` (15) is a ceiling: a step that could
  * pass it does not start, and the app is ended if a turn past it begins.
@@ -136,6 +136,7 @@ const COST: Readonly<Record<string, number>> = {
   answer: 1,
   brief: 1,
   scheduled: 1,
+  late: 2,
 };
 let stepStart = 0;
 
@@ -1094,6 +1095,63 @@ async function answerStep(): Promise<void> {
 }
 
 /**
+ * A member asks the person while answering in a room, and is answered after its asking call
+ * returned (it waits 45 s): what it says next is posted in the room, under the message that
+ * woke it. Two turns: the asking one, and the one the answer starts.
+ */
+async function lateRoom(): Promise<void> {
+  const roomRow = page.locator('.rm-row[data-room]', { hasText: 'Quay desk' });
+  if ((await roomRow.count()) === 0) await makeRoom('Quay desk', ['Research', 'Scout'], null);
+  else await roomRow.first().click();
+  const view = page.locator('.rm-room');
+  await view.waitFor({ timeout: 15_000 });
+  const said = view.locator('.rm-said[data-message]');
+  const before = await said.count();
+  const prompt =
+    'Use your ask tool to ask me which color I like, offering Red and Blue. Then say one short sentence that uses my answer.';
+  await view.locator('.composer-editor').click();
+  await page.keyboard.insertText(prompt);
+  await page.keyboard.press('Enter');
+  await said.nth(before).waitFor({ timeout: 240_000 });
+  await quiet(1);
+  const own = view.locator('[data-action="open-own"]');
+  await own.last().waitFor({ timeout: 15_000 });
+  say(`  the room: ${((await said.nth(before).textContent()) ?? '').replace(/\s+/g, ' ')}`);
+  await shot('i6-late-room-asked');
+  await own.last().click();
+  const card = page.locator('.ab-question').last();
+  await card.waitFor({ timeout: 15_000 });
+  await card.scrollIntoViewIfNeeded();
+  say(`  the card: ${((await card.textContent()) ?? '').replace(/\s+/g, ' ')}`);
+  await shot('i6-late-question');
+  const blue = card.getByRole('button', { name: 'Blue', exact: true });
+  if ((await blue.count()) > 0) await blue.click();
+  else {
+    await card.locator('input').fill('Blue');
+    await card.locator('input').press('Enter');
+  }
+  await quiet(2);
+  await roomRow.first().click();
+  await view.waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  // The author's name is drawn once per run of its messages: who wrote a row is its data-author.
+  const rows = await said.all();
+  const authors = await Promise.all(rows.map((row) => row.getAttribute('data-author')));
+  const words = (await said.locator('.ab-bubble').allInnerTexts()).map((text) => text.trim());
+  say(`  the room after: ${words.slice(before).join(' / ')}`);
+  check('the answer leads to words in the room', rows.length >= before + 2);
+  check(
+    'they are the asking member’s and use the answer',
+    authors.at(-1) === authors[before] && /blue/i.test(words.at(-1) ?? ''),
+  );
+  record('late', prompt, 'a room question answered late; the next words reach the room', {
+    answer: words.at(-1)?.slice(0, 200) ?? '',
+  });
+  await leakCheck('the late answer');
+  await shot('i6-late-room-answered');
+}
+
+/**
  * A failed turn, honestly: the tool's process this app started for the turn ends while the
  * turn runs (as a crash, the system or Task Manager would end it), ended by its id. Then
  * Retry sends the same words again, and the agent uses its browser: the page it opened is in
@@ -1187,6 +1245,75 @@ async function failStep(): Promise<void> {
   }
 }
 
+/**
+ * The person holds the agent's page: the line that says the agent waits floats over the end
+ * of the thread, and the last words stay clear of it from the frame after it shows. With the
+ * demo tool only (no turn): the page is opened by a scripted call.
+ */
+async function holdProbe(): Promise<void> {
+  if (!dry) throw new Error('holdProbe runs on the demo tool only');
+  await openResearch();
+  await send(`call complot-browser.navigate {"url":"${siteUrl}"}`);
+  await settle(true);
+  if ((await page.locator('.ag-computer').count()) === 0) {
+    await page.locator('[data-control="computer"]').click();
+  }
+  await page.locator('.ag-page-title', { hasText: TITLE }).waitFor({ timeout: 15_000 });
+  // The preview beside the button redraws as the page paints: the click does not wait for it to be still.
+  await page.locator('.ag-computer [data-action="take-over"]').first().dispatchEvent('click');
+  await page.locator('.ag-computer[data-held]').waitFor({ timeout: 15_000 });
+  const gaps = await page.evaluate(
+    (scope) =>
+      new Promise<number[]>((resolve) => {
+        const out: number[] = [];
+        const start = performance.now();
+        const look = (): void => {
+          const line = document.querySelector(`${scope} .ag-activity`)?.closest('.th-furn');
+          const last = [...document.querySelectorAll(`${scope} .th-scroll .ab-bubble`)].at(-1);
+          if (line != null && last !== undefined) {
+            out.push(
+              Math.round(line.getBoundingClientRect().top - last.getBoundingClientRect().bottom),
+            );
+          }
+          if (out.length < 40 && performance.now() - start < 4000) requestAnimationFrame(look);
+          else resolve(out);
+        };
+        requestAnimationFrame(look);
+      }),
+    room,
+  );
+  say(`  the last words above the line, by frame: ${gaps.join(' ')}`);
+  check('the line shows', gaps.length > 10);
+  check(
+    'the last words stay clear of the line',
+    gaps.slice(1).every((gap) => gap >= 0),
+  );
+  await shot('i11-held-line');
+  await page.locator('[data-action="hand-back"]').click();
+  await page.locator('.ag-computer[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+}
+
+/**
+ * Its tool is gone (a copy of the live folder opened with the demo tool only): Details says why
+ * each ability is missing, in the person's language. No turn.
+ */
+async function toolGone(): Promise<void> {
+  if (!dry) throw new Error('toolGone runs on the demo tool only');
+  await openResearch();
+  await details('tools');
+  const missing = page.locator('[data-section="tools"] .ag-missing').first();
+  await missing.waitFor({ timeout: 15_000 });
+  const said = ((await missing.textContent()) ?? '').trim();
+  say(`  the reason: ${said}`);
+  check(
+    'the reason is in the person’s language',
+    said.includes(
+      language === 'es' ? 'La herramienta no está disponible' : 'The tool is not available',
+    ),
+  );
+  await shot('i12-tool-gone');
+}
+
 /** "Brief me now" from the chief's conversation. One turn. */
 async function brief(): Promise<void> {
   await page.locator('.ch-tile-hit').click();
@@ -1264,8 +1391,8 @@ async function scheduled(): Promise<void> {
         .__complotNotify?.shown ?? [],
   );
   say(`  desktop notifications: ${JSON.stringify(desktop)}`);
-  await openResearch();
-  await page.waitForTimeout(1000);
+  // The run is in the conversation the routine names, opened from the routine's own row.
+  await routineRun();
   const said = await bubbles();
   say(`  Research: ${(said.at(-1) ?? '').slice(0, 300)}`);
   record('scheduled', prompt, 'a routine fires once by its schedule; its browser; its line', {
@@ -1274,13 +1401,7 @@ async function scheduled(): Promise<void> {
     line: text,
   });
   check('its end is a line in the window', arrived);
-  check(
-    'the run is marked in the conversation',
-    (await page.locator('.ab-marker-chip').count()) > 0,
-  );
   check('the answer names the title', dry || (said.at(-1) ?? '').includes(TITLE));
-  await shot('i9-routine-run');
-  await details('routines');
   await shot('i9-routine-listed');
   await page.locator('[data-control="computer"]').click();
   await page.waitForTimeout(1500);
@@ -1292,6 +1413,20 @@ async function scheduled(): Promise<void> {
   ).trim();
   check('its computer shows the page', title === TITLE);
   await shot('i11-computer');
+}
+
+/** The routine's last run, opened from its row: where it ran, marked. No turn. */
+async function routineRun(): Promise<void> {
+  await openResearch();
+  await details('routines');
+  const routine = page.locator('.ag-routine', { hasText: 'Harbor check' }).first();
+  await routine.getByRole('button', { name: 'Open', exact: true }).click();
+  await page.waitForTimeout(1500);
+  const marker = page.locator(`${room} .ab-marker-chip`, { hasText: 'Harbor check' });
+  say(`  markers: ${(await marker.allInnerTexts()).join(' / ')}`);
+  check('the run is marked in the conversation', (await marker.count()) > 0);
+  await marker.last().scrollIntoViewIfNeeded();
+  await shot('i9-routine-run');
 }
 
 /** Pause and resume a specialist. No turn. */
@@ -1460,6 +1595,10 @@ try {
     else if (step === 'room') await roomStep();
     else if (step === 'fail') await failStep();
     else if (step === 'answer') await answerStep();
+    else if (step === 'late') await lateRoom();
+    else if (step === 'routineRun') await routineRun();
+    else if (step === 'holdProbe') await holdProbe();
+    else if (step === 'toolGone') await toolGone();
     else if (step === 'procs') await procs();
     else if (step === 'brief') await brief();
     else if (step === 'scheduled') await scheduled();
