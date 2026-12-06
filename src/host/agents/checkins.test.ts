@@ -182,7 +182,7 @@ describe('check-ins', () => {
       }),
     ]);
     const notice = notices(items(main(chief.id))).find((n) => n.code === 'checkIn');
-    expect(notice?.text).toBe('Writer failed: The demo tool failed on purpose.');
+    expect(notice?.text).toBe('Writer failed: The demo tool failed on purpose');
     expect(notify.sent.at(-1)?.kind).toBe('info');
 
     // A failed task the chief assigned comes back as the delegation's answer instead.

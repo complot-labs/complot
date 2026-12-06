@@ -44,14 +44,14 @@ const WORDS = {
   en: {
     name: 'Name',
     role: 'Role',
-    instructions: 'What should it do?',
-    replaceChief: 'Replace with another agent…',
+    instructions: 'Instructions',
+    replaceChief: 'Choose who leads',
   },
   es: {
     name: 'Nombre',
     role: 'Rol',
-    instructions: '¿Qué debe hacer?',
-    replaceChief: 'Sustituir por otro agente…',
+    instructions: 'Instrucciones',
+    replaceChief: 'Elegir quién dirige',
   },
 }[language];
 

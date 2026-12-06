@@ -26,3 +26,11 @@ export function defineStrings<T extends Dictionary>(strings: {
   // `T` is exactly `Translation<T>` for any dictionary; the compiler cannot see that generically.
   return strings as unknown as Strings<T>;
 }
+
+/**
+ * Spanish says one o’clock in the singular: "la 1:44", "las 2:10", "las 13:05". Every line that
+ * writes an hour after "a", "hasta" or "desde" takes its article from here.
+ */
+export function laHora(clock: string): 'la' | 'las' {
+  return clock.startsWith('1:') || clock.startsWith('01:') ? 'la' : 'las';
+}

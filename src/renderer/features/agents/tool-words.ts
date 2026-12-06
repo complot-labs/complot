@@ -8,6 +8,7 @@
  * anything else (the coding tool's own tools, a connected app) keeps the words
  * its tool gave it.
  */
+import type { AgentQuestion, Delegation } from '../../../shared/agents';
 import { appServerName } from '../../../shared/tools';
 import { actionName } from '../../../shared/wording';
 import type { AgentsStrings } from './strings';
@@ -273,7 +274,26 @@ export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
   if (own === null) return null;
   const did = didWords(own, inputOf(call.detail?.type === 'generic' ? call.detail.input : null), s);
   // While it runs it has not happened yet: the row says what is being done, and to what.
-  return call.status === 'running' ? { name: doingWords(own, s), target: did.target } : did;
+  const said = call.status === 'running' ? { name: doingWords(own, s), target: did.target } : did;
+  // What these are about stands right under the row, in the card or the line the call
+  // leaves (the question, what was remembered, the offer): the row says the act alone.
+  return SAID_BELOW.has(`${own.toolset}.${own.tool}`)
+    ? { name: unmarked(said.name), target: null }
+    : said;
+}
+
+const SAID_BELOW: ReadonlySet<string> = new Set([
+  'person.ask',
+  'memory.remember',
+  'agents.propose_agent',
+  'agents.propose_team',
+  'routines.suggest_routine',
+]);
+
+/** Words without the mark that leads to a target ("Asked you:" → "Asked you"). */
+function unmarked(name: string): string {
+  const text = name.trim();
+  return text.endsWith('·') || text.endsWith(':') ? text.slice(0, -1).trimEnd() : text;
 }
 
 /**
@@ -284,6 +304,55 @@ export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
 export function actionWords(tool: string, s: AgentsStrings): string {
   const own = ownCall(tool) ?? bareCall(tool);
   if (own === null) return actionName(tool);
-  const name = didWords(own, {}, s).name.trim();
-  return name.endsWith('·') || name.endsWith(':') ? name.slice(0, -1).trimEnd() : name;
+  return unmarked(didWords(own, {}, s).name);
+}
+
+/** A call with the times it ran between, as the thread holds it. */
+export interface TimedCall extends CallLike {
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+}
+
+/**
+ * A call that ended as failed and whose outcome the conversation draws itself, right under
+ * its row: a task the engine did not hand over (the event says "Not taken" and why), a
+ * question whose wait ended while it stays open for the person (its card stands under it).
+ * The row then says nothing at its end: a red "Failed" above the real reason is the wrong
+ * word said twice. Matched on what the call carried and when it ran, never on a sentence.
+ */
+export function outcomeIsDrawn(
+  call: TimedCall,
+  threadId: string | null,
+  delegations: Readonly<Record<string, Delegation>>,
+  questions: Readonly<Record<string, AgentQuestion>>,
+): boolean {
+  if (call.status !== 'failed' || threadId === null) return false;
+  const own = ownCall(call.name);
+  if (own === null) return false;
+  const input = inputOf(call.detail?.type === 'generic' ? call.detail.input : null);
+  const from = call.startedAt - 1000;
+  const until = (call.endedAt ?? Number.POSITIVE_INFINITY) + 1000;
+  const within = (at: number): boolean => at >= from && at <= until;
+  const same = (text: string, value: unknown): boolean =>
+    typeof value === 'string' && value.trim() === text.trim();
+  switch (`${own.toolset}.${own.tool}`) {
+    case 'agents.assign':
+      return Object.values(delegations).some(
+        (entry) =>
+          entry.state === 'refused' &&
+          entry.fromThreadId === threadId &&
+          same(entry.task, input.task) &&
+          within(entry.createdAt),
+      );
+    case 'person.ask':
+      return Object.values(questions).some(
+        (entry) =>
+          entry.threadId === threadId &&
+          entry.state !== 'cancelled' &&
+          same(entry.text, input.question) &&
+          within(entry.askedAt),
+      );
+    default:
+      return false;
+  }
 }

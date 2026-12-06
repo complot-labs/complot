@@ -234,9 +234,12 @@ export function teamDigest(src: DigestSources, since: number, until: number): Te
   return { since, until, agents: facts, waiting, empty: quiet && waiting.length === 0 };
 }
 
-/** A tag per waiting item (`w1`, `w2`…), the way the briefing names them. */
+/**
+ * A tag per waiting item, the way the briefing names them: its number in the list. It is
+ * drawn beside the item, so it reads as a reference, never as an identifier.
+ */
 export function waitingTag(index: number): string {
-  return `w${index + 1}`;
+  return String(index + 1);
 }
 
 /**

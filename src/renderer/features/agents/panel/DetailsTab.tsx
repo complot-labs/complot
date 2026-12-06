@@ -22,6 +22,7 @@ import { useApps } from '../apps';
 import { loadControls, useControls } from '../controls';
 import { openAgentDialog } from '../dialogs';
 import { FaceChooser } from '../FaceChooser';
+import { reasonOf } from '../model';
 import { clearDetailsFocus, type DetailsSection, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { RiskNotes, ToolControls } from '../ToolControls';
@@ -231,7 +232,7 @@ function ModelSection({ agent, busy }: { readonly agent: Agent; readonly busy: b
       ))}
       {provider.state !== 'ready' && (
         <p className="ag-detail-note" role="status">
-          {s.toolNotReady(provider.name, provider.reason ?? '')}
+          {reasonOf(provider) ?? s.toolNotReady(provider.name)}
         </p>
       )}
       {reading.error !== null && (
@@ -314,7 +315,7 @@ function Folders({ agent }: { readonly agent: Agent }) {
           />
         </div>
       ))}
-      <div className="ag-detail-block">
+      <div className="ag-detail-block ag-detail-start">
         <Menu
           side="bottom"
           align="start"
@@ -373,6 +374,7 @@ function ToolsSection({
           return (
             <SettingsRow
               key={tool}
+              className="ag-row-inline"
               label={s[name]}
               helper={
                 <>
@@ -395,11 +397,8 @@ function ToolsSection({
       {agent.tools.apps && (
         <SettingsCard label={s.apps}>
           {apps.phase === 'error' && <p className="ag-detail-note">{apps.error}</p>}
-          {apps.phase === 'ready' && apps.apps.length === 0 && (
-            <p className="ag-detail-note">{s.appsEmpty}</p>
-          )}
           {apps.apps.map((app) => (
-            <SettingsRow key={app.id} label={app.name}>
+            <SettingsRow key={app.id} className="ag-row-inline" label={app.name}>
               {(labelId) => (
                 <Switch
                   labelledBy={labelId}
@@ -419,7 +418,7 @@ function ToolsSection({
           ))}
           {apps.phase === 'ready' && (
             <div className="ag-detail-block ag-detail-start">
-              <Button size={24} icon="settings" onClick={() => openSettings('apps')}>
+              <Button size={28} icon="settings" onClick={() => openSettings('apps')}>
                 {apps.apps.length === 0 ? s.appsConnect : s.appsManage}
               </Button>
             </div>
@@ -434,11 +433,10 @@ function ToolsSection({
 function DangerSection({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
   return (
+    // One line says what the button does to the agent; the button names the act once.
     <SettingsCard label={s.danger}>
-      <SettingsRow
-        label={agent.paused ? s.dangerPaused : s.dangerPause}
-        helper={agent.paused ? s.resumeLine : s.pauseLine}
-      >
+      <div className="ag-danger">
+        <span className="ag-danger-line">{agent.paused ? s.dangerPaused : s.dangerPause}</span>
         <Button
           size={28}
           variant="outline"
@@ -448,8 +446,9 @@ function DangerSection({ agent }: { readonly agent: Agent }) {
         >
           {agent.paused ? s.resume : s.pause}
         </Button>
-      </SettingsRow>
-      <SettingsRow label={s.dangerDelete} helper={s.deleteLine}>
+      </div>
+      <div className="ag-danger">
+        <span className="ag-danger-line">{s.dangerDelete}</span>
         <Button
           size={28}
           variant="danger"
@@ -459,7 +458,7 @@ function DangerSection({ agent }: { readonly agent: Agent }) {
         >
           {s.deleteAgent}
         </Button>
-      </SettingsRow>
+      </div>
     </SettingsCard>
   );
 }

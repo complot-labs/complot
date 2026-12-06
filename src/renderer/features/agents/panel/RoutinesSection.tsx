@@ -451,6 +451,9 @@ function stateWords(
             : s.routinePausedPerson;
   } else if (agent.paused) state = s.routineAgentPaused;
   else if (routine.nextRunAt === null) state = s.routineFinished;
+  // A schedule that names its own hour already says when it runs next.
+  else if (routine.schedule.kind !== 'interval' && routine.schedule.kind !== 'cron')
+    return schedule;
   else state = s.routineNext(whenWords(routine.nextRunAt, now, language, s));
   return `${schedule} · ${state}`;
 }
@@ -523,7 +526,9 @@ function RoutineRow({
     >
       <div className="ag-routine-text">
         <span className="ag-routine-name">
-          {/* Its name says what it does; the mark says it is the chief's briefing. */}
+          {routine.name}
+          {/* Its name says what it does; the mark after it says it is the chief's briefing,
+              and every name keeps the same left edge. */}
           {routine.briefing && (
             <Tooltip label={c.briefing} side="top">
               <span
@@ -536,7 +541,6 @@ function RoutineRow({
               </span>
             </Tooltip>
           )}
-          {routine.name}
         </span>
         <span className="ag-routine-when-words">
           {stateWords(routine, agent, now, language, s)}
@@ -626,7 +630,6 @@ function BriefingOffer() {
           {c.briefTurnOn}
         </Button>
       </div>
-      <p className="ag-detail-quiet">{c.briefDailyNote}</p>
     </div>
   );
 }

@@ -23,22 +23,31 @@ export function membersOf(room: Room, agents: readonly Agent[]): readonly Agent[
     .filter((agent) => agent !== undefined);
 }
 
-/** The members' characters, overlapping: the first three, the room at a glance. */
+/**
+ * The members' characters side by side: the room at a glance. They never overlap: a
+ * character is a silhouette, and two silhouettes over each other read as neither.
+ */
 export function MemberStack({
   members,
   state,
   size,
   live = false,
+  most = ROOM_MEMBERS.max,
+  cluster = false,
 }: {
   readonly members: readonly Agent[];
   readonly state: AgentsState;
   readonly size: number;
   /** Each shows its state; otherwise they are portraits. */
   readonly live?: boolean;
+  /** How many are drawn; a room holds few enough to show them all. */
+  readonly most?: number;
+  /** Two by two in the square a single character takes in the roster. */
+  readonly cluster?: boolean;
 }) {
   return (
-    <span className="rm-stack" data-size={size}>
-      {members.slice(0, 3).map((agent) => (
+    <span className="rm-stack" data-size={size} data-cluster={cluster ? '' : undefined}>
+      {members.slice(0, most).map((agent) => (
         <AgentFace
           key={agent.id}
           agent={agent}
@@ -46,6 +55,7 @@ export function MemberStack({
           size={size}
           still={!live}
           hint={live}
+          {...(live ? { who: agent.name } : {})}
         />
       ))}
     </span>
@@ -97,7 +107,7 @@ function RoomRow({ room, state }: { readonly room: Room; readonly state: AgentsS
             shell.closeSidebarSheet();
           }}
         >
-          <MemberStack members={members} state={state} size={20} />
+          <MemberStack members={members} state={state} size={16} most={4} cluster />
           <span className="ag-row-text">
             <span className="ag-row-line">
               <span className="ag-row-name">{room.name}</span>

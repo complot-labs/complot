@@ -36,7 +36,7 @@ import {
 } from '../composer';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
-import { shell, useSectionVisible } from '../shell';
+import { shell, useHeaderNames, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -52,7 +52,7 @@ import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
-import { faceStateOf, type Suggestion, suggestionsFor } from './model';
+import { faceStateOf, type Suggestion, suggestionsFor, withoutMovedQuestions } from './model';
 import { type Room, RoomContext } from './room-context';
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
@@ -60,7 +60,7 @@ import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs } from './tabs';
 import { useTeam } from './team';
-import { callWords } from './tool-words';
+import { callWords, outcomeIsDrawn } from './tool-words';
 
 // ------------------------------------------------------------------ header
 
@@ -74,9 +74,12 @@ function conversationName(entry: AgentConversation, s: AgentsStrings): string {
 function ConversationSwitcher({
   agent,
   shown,
+  named,
 }: {
   readonly agent: Agent;
   readonly shown: AgentConversation | null;
+  /** The header has room to name a conversation that is not the main one. */
+  readonly named: boolean;
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
@@ -124,7 +127,7 @@ function ConversationSwitcher({
           icon="messages-square"
           aria-label={s.conversations}
           data-control="conversations"
-          {...(shown === null || shown.main ? {} : { label: nameOf(shown) })}
+          {...(shown === null || shown.main || !named ? {} : { label: nameOf(shown) })}
         />
       }
     >
@@ -166,6 +169,14 @@ function ConversationSwitcher({
   );
 }
 
+/**
+ * What gives way as the header narrows, in this order: the role (a line that helps, not one
+ * that tells things apart; the style sheet drops it whole when it has no room for a few
+ * words), then the name of a side conversation (its menu still says which), then the words
+ * of the controls. The agent's name is the last thing to be cut.
+ */
+const NAMED_FROM = 600;
+
 function levelFor(width: number): RowLevel {
   if (width >= 680) return 0;
   if (width >= 540) return 1;
@@ -185,6 +196,8 @@ function RoomHeader({
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
+  // The agent's name is written in this header, so the title bar's path does not write it again.
+  useHeaderNames('agents');
   const { providers, panelTab } = useAgents();
   const { briefings } = useTeam();
   const writing = Object.values(briefings).some((briefing) => briefing.state === 'writing');
@@ -240,13 +253,13 @@ function RoomHeader({
 
   return (
     <header ref={head} className="ag-head ui-glass" data-weight="bar">
-      <AgentFace agent={agent} status={status} size={24} />
+      <AgentFace agent={agent} status={status} size={24} hint="state" />
       <div className="ag-head-who">
         <span className="ag-head-name">
           {agent.name}
           {agent.primary && <LeadMark label={c.chiefOfStaff} />}
         </span>
-        {agent.role !== '' && width >= 460 && <span className="ag-head-role">{agent.role}</span>}
+        {agent.role !== '' && <span className="ag-head-role">{agent.role}</span>}
       </div>
       {status?.browserInUse === true && width >= 600 && (
         <button
@@ -261,7 +274,7 @@ function RoomHeader({
           {s.browserInUse}
         </button>
       )}
-      <span className="ag-head-gap" />
+
       {agent.primary &&
         !agent.paused &&
         (width >= 720 ? (
@@ -301,7 +314,7 @@ function RoomHeader({
         </span>
       )}
       {provider !== null && <UsageIndicator providerId={provider.id} />}
-      <ConversationSwitcher agent={agent} shown={shown} />
+      <ConversationSwitcher agent={agent} shown={shown} named={width >= NAMED_FROM} />
       <IconButton
         label={s.showComputer}
         icon="monitor"
@@ -511,7 +524,25 @@ function AgentConversationView({
   itemsRef.current = items;
   useJump(agent.id, threadId, items);
   // A step done with one of the app's own tools reads in plain words; its identifier stays in its detail.
-  const toolWords = useCallback((tool: ToolCall) => callWords(tool, s), [s]);
+  // A call whose outcome stands right under it (a task not taken, a question still open)
+  // does not also end its row with "Failed".
+  const { delegations } = useTeam();
+  const questions = state.questions;
+  // A question that outlived its request is drawn once, as its card.
+  const shownItems = useMemo(
+    () => withoutMovedQuestions(items, questions, threadId),
+    [items, questions, threadId],
+  );
+  const toolWords = useCallback(
+    (tool: ToolCall) => {
+      const words = callWords(tool, s);
+      if (words === null) return null;
+      return outcomeIsDrawn(tool, threadId, delegations, questions)
+        ? { ...words, result: null }
+        : words;
+    },
+    [s, threadId, delegations, questions],
+  );
   const agentsRef = useRef(state.agents);
   agentsRef.current = state.agents;
   const room = useMemo<Room>(
@@ -645,10 +676,10 @@ function AgentConversationView({
         className="ag-stage"
         empty={empty}
         greeting={
+          // Its name and role are in the header right above: here the character alone greets.
           <span className="ag-hello">
             <AgentFace agent={agent} status={status} size={96} />
-            <span className="ag-hello-name">{agent.name}</span>
-            {agent.role !== '' && <span className="ag-hello-role">{agent.role}</span>}
+            <span className="sr-only">{agent.name}</span>
           </span>
         }
         suggestions={agent.paused ? [] : suggestions}
@@ -659,7 +690,13 @@ function AgentConversationView({
         status={
           <>
             {asked !== null && <TakeOverCard agent={agent} tab={asked} />}
-            <ActivityLine agent={agent} status={status} working={working} held={held} />
+            {/* While it asks the person to take over, the card above says what it waits for. */}
+            <ActivityLine
+              agent={agent}
+              status={status}
+              working={working && asked === null}
+              held={held}
+            />
             {threadId !== null && <ContinuingLine threadId={threadId} />}
             {queued.length > 0 && threadId !== null && (
               <StatusLine
@@ -734,7 +771,7 @@ function AgentConversationView({
           <AgentTimeline
             className="ag-thread"
             threadId={threadId}
-            items={items}
+            items={shownItems}
             running={running}
             activity={null}
             hasOlder={conversation.hasOlder}

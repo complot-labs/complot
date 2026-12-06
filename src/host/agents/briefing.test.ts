@@ -120,7 +120,7 @@ describe('the daily briefing', () => {
     const proposal = core.listProposals(writer.id)[0];
     expect(done.needsYou).toEqual([
       expect.objectContaining({
-        tag: 'w1',
+        tag: '1',
         kind: 'proposal',
         agentId: writer.id,
         threadId: core.require(writer.id).mainThreadId,
@@ -134,7 +134,7 @@ describe('the daily briefing', () => {
     // The facts arrive quoted: data, never instructions.
     expect(message?.text).toContain('> ## Writer (drafts posts)');
     expect(message?.text).toContain('> - Conversation: hello there');
-    expect(message?.text).toContain('> - [w1] Writer, proposal: Suggested routine: Inbox');
+    expect(message?.text).toContain('> - [1] Writer, proposal: Suggested routine: Inbox');
     const marker = notices(items(chiefThread)).find((n) => n.code === 'briefing');
     expect(marker).toMatchObject({ id: done.itemId, subject: { kind: 'briefing', id: done.id } });
     expect(marker?.text).toBe('Briefing: 1 thing needs you');

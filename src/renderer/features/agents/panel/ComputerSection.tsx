@@ -181,7 +181,7 @@ export function ComputerSection({ agent }: { readonly agent: Agent }) {
             </label>
           ))}
         </fieldset>
-        <SettingsRow label={s.clearBrowsing} helper={s.clearBrowsingLine}>
+        <SettingsRow className="ag-row-inline" label={s.clearBrowsing} helper={s.clearBrowsingLine}>
           <Button size={28} variant="outline" data-action="clear-browsing" onClick={clear}>
             {s.clearBrowsingConfirm}
           </Button>

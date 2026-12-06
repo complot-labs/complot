@@ -8,6 +8,7 @@ import { type CSSProperties, useState } from 'react';
 import type { Agent, AttentionItem, AttentionKind } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
+import { Button } from '../../../ui/Button';
 import { ContextMenu } from '../../../ui/ContextMenu';
 import { Dialog } from '../../../ui/Dialog';
 import { Icon, type IconName } from '../../../ui/Icon';
@@ -26,17 +27,31 @@ import { LeadMark } from './mark';
 import { chiefPreset } from './preset';
 import { type ChiefStrings, chiefStrings } from './strings';
 
-/** The team in one line: "2 working · 1 needs you", or that all is quiet. */
+/**
+ * The team in one line: "2 working · 1 failed", or that all is quiet, which it says only
+ * when nobody works, failed or is out of quota. `counted` means the number that waits for
+ * the person is drawn beside the line (the tile's badge): the line then leaves it out, and
+ * with nothing else to say it names the badge ("Needs you").
+ */
 export function teamWords(
   state: AgentsState,
   team: TeamState,
   s: ChiefStrings,
+  counted = false,
 ): { readonly line: string; readonly needsYou: number } {
   const count = teamCount(state.agents, state.statuses, team.attention);
   const parts: string[] = [];
   if (count.working > 0) parts.push(s.teamWorking(count.working));
-  if (count.needsYou > 0) parts.push(s.teamNeedsYou(count.needsYou));
-  return { line: parts.length === 0 ? s.teamQuiet : parts.join(' · '), needsYou: count.needsYou };
+  if (count.failed > 0) parts.push(s.teamFailed(count.failed));
+  if (count.limited > 0) parts.push(s.teamLimited(count.limited));
+  if (count.needsYou > 0 && !counted) parts.push(s.teamNeedsYou(count.needsYou));
+  const line =
+    parts.length > 0
+      ? parts.slice(0, 2).join(' · ')
+      : count.needsYou > 0
+        ? s.teamWaits(count.needsYou)
+        : s.teamQuiet;
+  return { line, needsYou: count.needsYou };
 }
 
 export const KIND_ICONS: Readonly<Record<AttentionKind, IconName>> = {
@@ -124,6 +139,11 @@ function ReplaceDialog({
       title={s.replaceTitle}
       description={s.replaceLine}
       size="sm"
+      actions={
+        <Button size={32} onClick={onClose}>
+          {s.cancel}
+        </Button>
+      }
     >
       <ul className="ch-pick" data-list="lead">
         {state.agents
@@ -187,6 +207,8 @@ function ChiefInvite({ state }: { readonly state: AgentsState }) {
       {state.agents.map((agent) => (
         <MenuItem
           key={agent.id}
+          // Every row of the menu starts with a mark, so the names share one edge.
+          leading={<AgentFace agent={agent} size={16} still hint={false} />}
           onSelect={() => void host.call('agents.setPrimary', { id: agent.id }).catch(fail)}
         >
           {agent.name}
@@ -212,7 +234,7 @@ export function ChiefTile({
   if (chief === null) return state.agents.length === 0 ? null : <ChiefInvite state={state} />;
 
   const status = state.statuses[chief.id];
-  const words = teamWords(state, team, s);
+  const words = teamWords(state, team, s, true);
   const selected = state.roomId === null && state.selectedId === chief.id;
   const menu = (
     <>
@@ -257,7 +279,6 @@ export function ChiefTile({
             <span className="ch-tile-text">
               <span className="ch-tile-line">
                 <span className="ch-tile-name">{chief.name}</span>
-                <LeadMark />
                 <span className="ch-tile-role">{s.chiefOfStaff}</span>
               </span>
               <span className="ch-tile-team" data-team>
