@@ -292,7 +292,7 @@ export function ResetAllControl(_: RowProps) {
     );
   }
   return (
-    <Button size={28} variant="outline" onClick={() => void reset()}>
+    <Button size={28} variant="danger" onClick={() => void reset()}>
       {s.resetAll}
     </Button>
   );
