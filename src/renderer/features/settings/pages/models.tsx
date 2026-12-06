@@ -60,9 +60,6 @@ function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
           <SettingsRow
             key={control.id}
             id={rowDomId('models', `${provider.id}-${control.id}`)}
-            leading={
-              control.role === 'model' ? <ProviderMark id={provider.id} size={16} /> : undefined
-            }
             label={control.label}
             tip={s.defaultsTip}
             {...(held.length > 0
