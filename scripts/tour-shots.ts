@@ -510,6 +510,9 @@ await act('states', async () => {
   await page.locator('.code-title').dblclick();
   await shot('c15-rename-title');
   await page.keyboard.press('Escape');
+  // The field is gone before the next key: a shortcut typed into it would go nowhere.
+  await page.locator('.code-title-edit').waitFor({ state: 'detached' });
+  await page.locator('.code-title').waitFor();
 
   // The other things a turn can stop for, each in a thread of its own.
   const fresh = async (text: string): Promise<void> => {

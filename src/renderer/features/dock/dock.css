@@ -15,8 +15,11 @@
 @layer components {
   /* ── The strip: tabs that scroll, then the add glyph ──────────────────── */
   .dock-strip {
-    /* A tab never shrinks under its glyph and a few letters; a long name stops at the other. */
-    --dock-tab-min: calc(var(--space-48) + var(--space-32));
+    /*
+     * A tab never shrinks under its glyph, a few letters and its state sign (at 80 px one with
+     * a sign kept a single letter); a long name stops at the other.
+     */
+    --dock-tab-min: calc(var(--space-48) * 2);
     --dock-tab-max: calc(var(--space-48) * 5);
     /* How much of an end fades while tabs are scrolled out behind it. */
     --dock-fade: var(--space-24);
