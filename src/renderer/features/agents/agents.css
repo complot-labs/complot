@@ -1179,9 +1179,8 @@
   .ag-asks {
     display: flex;
     flex: none;
-    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2) var(--space-8);
+    gap: var(--space-8);
     padding: var(--space-6) var(--space-12);
     border-bottom: var(--hair) solid var(--line);
     background: var(--warn-soft);
@@ -1192,9 +1191,13 @@
     color: var(--text);
     font-weight: var(--weight-medium);
   }
-  .ag-asks-why {
-    flex: 1 1 160px;
+  .ag-asks-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     min-width: 0;
+  }
+  .ag-asks-why {
     color: var(--text-2);
     overflow-wrap: anywhere;
   }

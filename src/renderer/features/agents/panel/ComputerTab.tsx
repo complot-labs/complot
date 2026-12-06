@@ -271,8 +271,11 @@ export function ComputerTab({ agent }: { readonly agent: Agent }) {
       {!tab.held && tabs.length > 1 && <PageStrip tabs={tabs} shown={tab.id} onPick={setPicked} />}
       {!tab.held && tab.request !== null && (
         <div className="ag-asks" role="status">
-          <span className="ag-asks-who">{s.takeOverTitle(agent.name)}</span>
-          <span className="ag-asks-why">{tab.request.reason}</span>
+          {/* Who asks over why, as one block: the answer stands beside it, never alone. */}
+          <span className="ag-asks-text">
+            <span className="ag-asks-who">{s.takeOverTitle(agent.name)}</span>
+            <span className="ag-asks-why">{tab.request.reason}</span>
+          </span>
           <Button
             size={24}
             onClick={() => call(host.call('browser.dismissRequest', { tabId: tab.id }))}
