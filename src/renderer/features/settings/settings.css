@@ -180,6 +180,10 @@
   .settings-results-group:not(:first-child) > .settings-result[data-head] {
     margin-block-start: var(--space-8);
   }
+  /* The settings found on that page stand under it, one step in, so they read as its own. */
+  .settings-result[data-head] ~ .settings-result {
+    padding-inline-start: var(--space-20);
+  }
   .settings-result {
     display: flex;
     align-items: center;
