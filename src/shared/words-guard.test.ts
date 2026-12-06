@@ -9,6 +9,7 @@ import { settledChoice } from './wording';
 import {
   addressesTu,
   checkWords,
+  dotsOnACommand,
   repeatsName,
   sample,
   type WordFinding,
@@ -360,6 +361,27 @@ describe('every strings table', () => {
     expect([...TU_LEFT].filter((id) => !exempt.has(id))).toEqual([]);
   });
 
+  it('ends a line in three dots only while something is still working', () => {
+    const found: string[] = [];
+    let checked = 0;
+    for (const { name, module } of loaded) {
+      for (const [, value] of Object.entries(module).filter(([, entry]) => isTable(entry))) {
+        const table = value as Table;
+        for (const language of LANGUAGES) {
+          for (const [key, entry] of Object.entries(table[language])) {
+            const id = `${name}:${key}`;
+            for (const text of texts(entry, id)) {
+              checked += 1;
+              if (dotsOnACommand(text) !== null) found.push(`${id} (${language}): "${text}"`);
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(3000);
+    expect([...new Set(found)]).toEqual([]);
+  });
+
   it('says every choice of a request in the past tense once it is taken', () => {
     const missing: string[] = [];
     let checked = 0;
@@ -484,6 +506,15 @@ describe('the settings schema', () => {
     }
     expect(labels.length).toBeGreaterThan(80);
     expect(report(problems)).toBe('');
+  });
+
+  it('ends no command in three dots', () => {
+    const found = labels.flatMap((label) =>
+      LANGUAGES.filter((language) => dotsOnACommand(label.words(language)) !== null).map(
+        (language) => `${label.where} (${language}): "${label.words(language)}"`,
+      ),
+    );
+    expect(found).toEqual([]);
   });
 
   it('keeps names short: a row is named, not described', () => {
@@ -613,6 +644,16 @@ describe('the guard itself', () => {
     expect(addressesTu('Espera respuesta')).toBeNull();
     expect(addressesTu('El título del artículo')).toBeNull();
     expect(addressesTu('Se ejecuta en una terminal')).toBeNull();
+  });
+
+  it('fails three dots on a command, and keeps them while something is still working', () => {
+    expect(dotsOnACommand('Rename…')).toBe('Rename');
+    expect(dotsOnACommand('Elegir quién dirige…')).toBe('Elegir');
+    expect(dotsOnACommand('New terminal with...')).toBe('New');
+    expect(dotsOnACommand('Creating worktree…')).toBeNull();
+    expect(dotsOnACommand('Leyendo la carpeta…')).toBeNull();
+    expect(dotsOnACommand(`Downloading ${sample('Name')}…`)).toBeNull();
+    expect(dotsOnACommand('Rename')).toBeNull();
   });
 
   it('fails an empty text', () => {

@@ -10,7 +10,10 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
    names (Complot, Code, Agents, Settings, the tools, Windows, Git, GitHub) and acronyms. No ALL
    CAPS, no Title Case.
 2. **No final period** on a label, a button, a tooltip or any line that is one sentence. Two
-   sentences keep both periods. A line that ends with "…" is still working.
+   sentences keep both periods. A line that ends with "…" is still working ("Creating
+   worktree…"), and nothing else ends with it: a command that asks for more before it acts
+   ("Rename", "Commit", "Import from a file") takes no dots, what it opens says the rest. The
+   guard fails three dots on a line that does not start with what is being done.
 3. **A number and its unit are a space apart**, the same everywhere: `5 h`, `2 min`, `0.4 s`,
    `1 min 12 s`, `100 %`, `12 MB`. Changing numbers use tabular figures.
 4. **No identifiers on screen.** Whatever a tool reports as an id (`xhigh`, `seven_day_deep`,
@@ -199,6 +202,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Something failed | Algo falló | Algo ha fallado |
 | video | video | vídeo |
 | quotes | «…» | "…" |
+| at 1:44, at 2:10 | a la 1:44, a las 2:10 (`laHora()` gives the article) | a las 1:44 |
 
 Names that stay in English: worktree, pull request, commit, push, merge and rebase as nouns, shell,
 sandbox, token, the names of the tools and of their modes.

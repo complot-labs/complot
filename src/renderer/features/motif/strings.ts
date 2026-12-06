@@ -42,7 +42,7 @@ export const motifStrings = defineStrings({
     pictureTide: 'Tide',
     pictureOrbit: 'Orbit',
     pictureOwn: 'Own picture',
-    pictureChoose: 'Choose an image…',
+    pictureChoose: 'Choose an image',
     pictureUnreadable:
       'That file is not an image Complot can read. Choose a PNG, JPEG or WebP file.',
   },
@@ -87,7 +87,7 @@ export const motifStrings = defineStrings({
     pictureTide: 'Marea',
     pictureOrbit: 'Órbita',
     pictureOwn: 'Imagen propia',
-    pictureChoose: 'Elegir una imagen…',
+    pictureChoose: 'Elegir una imagen',
     pictureUnreadable:
       'Complot no puede leer ese archivo como imagen. Hay que elegir un archivo PNG, JPEG o WebP.',
   },
