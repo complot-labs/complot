@@ -61,6 +61,10 @@
     max-width: var(--dock-tab-max);
     /* Brought into view, it stops clear of the fade. */
     scroll-margin-inline: var(--dock-fade);
+    /* The tab in front is the one being read: it keeps its name while the others give way. */
+    &[aria-selected="true"] {
+      flex-shrink: 0;
+    }
   }
   .dock-tab {
     position: relative;
