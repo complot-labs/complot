@@ -985,6 +985,7 @@ function Screen() {
                 threadId={thread.id}
                 items={items}
                 running={busy}
+                cwd={workspace?.folder ?? thread.cwd}
                 hasOlder={loaded.hasOlder}
                 loadingOlder={loaded.loadingOlder}
                 onLoadOlder={() => loadOlder(thread.id)}

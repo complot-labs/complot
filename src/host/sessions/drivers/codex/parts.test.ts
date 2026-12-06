@@ -1,6 +1,7 @@
 /** The driver's pure parts: wire framing, limits, tool items, requests, one-shot writing. */
 
 import { describe, expect, it } from 'vitest';
+import { pathsFromFolder } from '../../../../shared/paths';
 import { execArgs, execError, parseResult } from './generate.ts';
 import { knownMethods } from './index.ts';
 import type { LineTransport } from './jsonrpc.ts';
@@ -367,6 +368,17 @@ describe('requests', () => {
       stringsFor('en'),
     );
     expect(files.request.title).toBe('a.txt');
+    // Its shape with whole paths, as a thread draws it: the title lists them and holds the
+    // detail's path, so the card says each once, written from the thread's folder.
+    const whole = fileChangeApproval(
+      't:5',
+      { threadId: 't', turnId: 'u', itemId: 'i' },
+      { type: 'edit', path: 'C:\\work\\project\\src\\a.ts', added: 1, removed: 0, patch: null },
+      ['C:\\work\\project\\src\\a.ts', 'C:\\work\\project\\b.md'],
+      stringsFor('en'),
+    );
+    expect(whole.request.title).toContain('C:\\work\\project\\src\\a.ts');
+    expect(pathsFromFolder(whole.request.title, 'C:\\work\\project')).toBe('src\\a.ts, b.md');
     expect(files.reply(choose('accept'))).toEqual({ decision: 'accept' });
 
     const permissions = permissionsApproval(

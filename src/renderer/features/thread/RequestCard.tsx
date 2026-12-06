@@ -7,6 +7,7 @@
  * and never invents a choice the tool did not offer.
  */
 import { memo, useEffect, useRef, useState } from 'react';
+import { pathsFromFolder } from '../../../shared/paths';
 import type {
   PersonRequest,
   Question,
@@ -19,6 +20,7 @@ import { Icon, type IconName } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { isModalOpen } from '../../ui/modal-state';
+import { useThread } from './context';
 import { DiffView, FileLink, GenericDetail, ToolDetailView } from './Detail';
 import type { RequestItem } from './model';
 import { Prose } from './Prose';
@@ -95,16 +97,21 @@ function RequestDetail({ request }: { readonly request: PersonRequest }) {
       </div>
     );
   }
+  // A path the title already says is said once: the line under it would only repeat it.
+  const said = (path: string): boolean => path.trim() !== '' && request.title.includes(path.trim());
   if (detail.type === 'edit') {
     return (
       <>
         {detail.patch !== null && detail.patch.trim() !== '' && <DiffView patch={detail.patch} />}
-        <div className="th-detail-line">
-          <FileLink path={detail.path} />
-        </div>
+        {!said(detail.path) && (
+          <div className="th-detail-line">
+            <FileLink path={detail.path} />
+          </div>
+        )}
       </>
     );
   }
+  if (detail.type === 'read' && said(detail.path)) return null;
   if (detail.type === 'generic') {
     if (request.type !== 'plan') return <GenericDetail detail={detail} />;
     return (
@@ -219,6 +226,7 @@ export const RequestCard = memo(function RequestCard({
   autoFocus = false,
 }: RequestCardProps) {
   const s = useStrings(threadStrings);
+  const { cwd = null } = useThread();
   const root = useRef<HTMLElement>(null);
   const [draft, setDraft] = useState<RequestDraft>(EMPTY_DRAFT);
   const [note, setNote] = useState('');
@@ -338,7 +346,18 @@ export const RequestCard = memo(function RequestCard({
     >
       <header className="th-request-head">
         <Icon name={GLYPH[request.type]} size={16} />
-        <span>{sole?.prompt ?? request.title}</span>
+        {sole !== undefined ? (
+          <span>{sole.prompt}</span>
+        ) : (
+          // Paths under the thread's folder are written from it; the whole title is on hover.
+          <span
+            title={
+              pathsFromFolder(request.title, cwd) === request.title ? undefined : request.title
+            }
+          >
+            {pathsFromFolder(request.title, cwd)}
+          </span>
+        )}
       </header>
       <RequestDetail request={request} />
       {request.questions.map((question) => (
@@ -377,7 +396,9 @@ export const RequestCard = memo(function RequestCard({
                 onClick={() => choose(choice)}
               >
                 {choice.label}
-                {scope !== null && <span className="th-scope-text">{scope}</span>}
+                {scope !== null && (
+                  <span className="th-scope-text">{pathsFromFolder(scope, cwd)}</span>
+                )}
               </Button>
             );
           })}

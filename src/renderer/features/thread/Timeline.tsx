@@ -64,6 +64,8 @@ export interface TimelineProps extends ThreadActions {
   readonly activity?: string | null;
   /** Whether the text of the tool's thinking can be opened. */
   readonly showReasoning?: boolean;
+  /** The thread's working folder: paths under it are written from it, the whole path on hover. */
+  readonly cwd?: string | null;
   /** There are earlier items that are not loaded yet. */
   readonly hasOlder?: boolean;
   readonly loadingOlder?: boolean;
@@ -335,6 +337,7 @@ function TimelineView({
   running,
   activity = null,
   showReasoning = true,
+  cwd = null,
   hasOlder = false,
   loadingOlder = false,
   onLoadOlder,
@@ -345,8 +348,8 @@ function TimelineView({
   const s = useStrings(threadStrings);
   const actions = useStableActions(callbacks);
   const context = useMemo<ThreadContextValue>(
-    () => ({ actions, showReasoning }),
-    [actions, showReasoning],
+    () => ({ actions, showReasoning, cwd }),
+    [actions, showReasoning, cwd],
   );
   const memory = useMemo(() => memoryOf(threadId), [threadId]);
 

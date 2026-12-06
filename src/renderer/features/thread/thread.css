@@ -928,6 +928,17 @@
       padding-inline-start: 0;
     }
   }
+  /* A step in the caller's words, opened: what was sent and what came back, as text. */
+  .th-said {
+    gap: var(--space-8);
+  }
+  .th-said-text {
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   /* A sub-agent's calls sit under it, on a hairline. */
   .th-nested {
     display: flex;
