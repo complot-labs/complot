@@ -65,7 +65,7 @@ export function Icons() {
 
       <Section
         title="Provider marks"
-        note="The makers' own shapes, unmodified, in the text color. 14 px inside a 16 px slot. Sources: docs/assets.md."
+        note="The makers' own shapes and colors, unmodified: the file for the mode, or the full-color one. 14 px inside a 16 px slot. Sources: docs/assets.md."
       >
         <Grid min={280}>
           <Specimen label="In a row, 14 px">
@@ -80,7 +80,7 @@ export function Icons() {
               Generic
             </span>
           </Specimen>
-          <Specimen label="20 · 32, and the one mark with a color of its own">
+          <Specimen label="20 · 32">
             <span className="flex items-center gap-12 text-ink">
               {PROVIDER_MARK_IDS.map((id) => (
                 <ProviderMark key={id} id={id} size={20} />
@@ -91,7 +91,6 @@ export function Icons() {
               {PROVIDER_MARK_IDS.map((id) => (
                 <ProviderMark key={id} id={id} size={32} />
               ))}
-              <ProviderMark id="claude" size={32} brand />
             </span>
           </Specimen>
         </Grid>
