@@ -69,7 +69,8 @@ interface Activity {
 
 /**
  * Each agent's one state, by priority: paused, waiting, working, limited,
- * failed, done-unread, idle. Recomputed for one agent when something about
+ * failed, done-unread, idle. A pause and a plan limit carry the failure they
+ * stand in front of (`failed`, `error`). Recomputed for one agent when something about
  * it changes; published only when it differs.
  */
 export class StatusTracker {
@@ -78,6 +79,8 @@ export class StatusTracker {
   readonly #last = new Map<string, string>();
   readonly #activity = new Map<string, Activity>();
   readonly #errors = new Map<string, string>();
+  /** The conversations whose tool asks the person a question right now, by the request's item. */
+  readonly #asks = new Map<string, string>();
 
   constructor(sources: StatusSources, emit: (status: AgentStatus) => void) {
     this.#sources = sources;
@@ -112,8 +115,19 @@ export class StatusTracker {
           this.#activity.delete(threadId);
           changed = true;
         }
+      } else if (item.kind === 'request') {
+        // A tool's own question is answered; anything else it waits for is allowed or denied.
+        const asks = item.request.state === 'pending' && item.request.type === 'question';
+        if (asks && this.#asks.get(threadId) !== item.id) {
+          this.#asks.set(threadId, item.id);
+          changed = true;
+        } else if (!asks && this.#asks.get(threadId) === item.id) {
+          this.#asks.delete(threadId);
+          changed = true;
+        }
       } else if (item.kind === 'turnEnd') {
         this.#activity.delete(threadId);
+        this.#asks.delete(threadId);
         if (item.summary.status === 'failed' && item.summary.error !== null) {
           this.#errors.set(threadId, item.summary.error);
         } else {
@@ -128,6 +142,7 @@ export class StatusTracker {
   forgetThread(threadId: string): void {
     this.#activity.delete(threadId);
     this.#errors.delete(threadId);
+    this.#asks.delete(threadId);
   }
 
   /** What the conversation's last failed turn said, while it is the last turn. */
@@ -175,13 +190,23 @@ export class StatusTracker {
       threadId: null,
       questionId: null,
       tabId: null,
+      failed: false,
       error: null,
       resetsAt: null,
       browserInUse: tabs.length > 0,
       running: busy.length,
       abilities: abilitiesOf(agent, s.provider(agent.providerId), s.browserAvailable()),
     };
-    if (agent.paused) return { ...base, state: 'paused' };
+    // A pause and a plan limit stand in front of a failed turn; neither hides it.
+    const failure =
+      failedThread === null
+        ? null
+        : {
+            failed: true,
+            threadId: failedThread.id,
+            error: this.#errors.get(failedThread.id) ?? null,
+          };
+    if (agent.paused) return { ...base, ...failure, state: 'paused' };
     if (question !== null) {
       return {
         ...base,
@@ -195,7 +220,12 @@ export class StatusTracker {
       return { ...base, state: 'waiting', waitingFor: 'takeOver', tabId: takeOver.id };
     }
     if (waitingThread !== null) {
-      return { ...base, state: 'waiting', waitingFor: 'review', threadId: waitingThread.id };
+      return {
+        ...base,
+        state: 'waiting',
+        waitingFor: this.#asks.has(waitingThread.id) ? 'answer' : 'review',
+        threadId: waitingThread.id,
+      };
     }
     const working = busy[0] ?? null;
     if (working !== null) {
@@ -215,18 +245,12 @@ export class StatusTracker {
         .map((w) => w.resetsAt as number);
       return {
         ...base,
+        ...failure,
         state: 'limited',
         resetsAt: resets.length === 0 ? null : Math.max(...resets),
       };
     }
-    if (failedThread !== null) {
-      return {
-        ...base,
-        state: 'failed',
-        threadId: failedThread.id,
-        error: this.#errors.get(failedThread.id) ?? null,
-      };
-    }
+    if (failure !== null) return { ...base, ...failure, state: 'failed' };
     if (unread !== null) return { ...base, state: 'doneUnread', threadId: unread.id };
     return base;
   }
