@@ -39,6 +39,7 @@ interface MessageRow {
   item_id: string | null;
   turn_id: string | null;
   code: string | null;
+  resets_at: number | null;
   depth: number;
   at: number;
 }
@@ -66,6 +67,7 @@ const toMessage = (row: MessageRow): RoomMessageRecord => ({
   itemId: row.item_id,
   turnId: row.turn_id,
   code: row.code as RoomNoticeCode | null,
+  resetsAt: row.resets_at,
   depth: row.depth,
   at: row.at,
 });
@@ -185,8 +187,8 @@ export class RoomStore {
     this.#db
       .prepare(
         `INSERT INTO agents_room_messages (id, room_id, seq, kind, agent_id, name, text, mentions,
-           reply_to, thread_id, item_id, turn_id, code, depth, at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           reply_to, thread_id, item_id, turn_id, code, resets_at, depth, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         saved.id,
@@ -202,6 +204,7 @@ export class RoomStore {
         saved.itemId,
         saved.turnId,
         saved.code,
+        saved.resetsAt,
         saved.depth,
         saved.at,
       );

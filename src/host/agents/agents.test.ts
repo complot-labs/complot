@@ -3,7 +3,7 @@ import type { AgentDraft, AgentStatus } from '../../shared/agents';
 import type { Item, ProviderStatus } from '../../shared/sessions';
 import { STDIO_APP } from '../tools/testing';
 import { abilitiesOf } from './status';
-import { FakeClock, makeCore, until } from './testing';
+import { FakeClock, makeCore, results, until } from './testing';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -68,7 +68,7 @@ describe('agents', () => {
     const agent = await core.create(draft('Planner'));
     await say(agent.id, 'call complot-memory.remember {"text":"The deploy word is kiwi."}');
     const first = core.require(agent.id).mainThreadId as string;
-    expect(texts(items(first)).at(-1)).toMatch(/^complot-memory\.remember: Remembered \[/);
+    expect(results(items(first)).at(-1)).toMatch(/^complot-memory\.remember: Remembered \[/);
     const remembered = notices(items(first)).find((n) => n.code === 'agentRemembered');
     expect(remembered?.text).toBe('Remembered: The deploy word is kiwi.');
     const [fact] = core.memories.list(agent.id, null, 10, 0).memories;
@@ -84,7 +84,7 @@ describe('agents', () => {
     expect(told).toContain('You are Planner');
     expect(told).toContain('- (fact) The deploy word is kiwi.');
     await say(agent.id, 'call complot-memory.recall {"query":"deploy"}');
-    expect(texts(items(second)).at(-1)).toContain('(fact) The deploy word is kiwi.');
+    expect(results(items(second)).at(-1)).toContain('(fact) The deploy word is kiwi.');
 
     // The person undoes it: the fact goes and its notice says so.
     core.undoRemember(fact?.id as string);
@@ -98,7 +98,7 @@ describe('agents', () => {
     const agent = await core.create(draft('Planner'));
     await say(agent.id, 'call complot-memory.remember {"text":"password: hunter2"}');
     const thread = core.require(agent.id).mainThreadId as string;
-    expect(texts(items(thread)).at(-1)).toContain('looks like a secret');
+    expect(results(items(thread)).at(-1)).toContain('looks like a secret');
     expect(core.memories.count(agent.id)).toBe(0);
   });
 
@@ -110,7 +110,7 @@ describe('agents', () => {
       'call complot-person.ask {"question":"Which color?","options":["Blue","Gray"]}',
     );
     const thread = core.require(agent.id).mainThreadId as string;
-    expect(texts(items(thread)).at(-1)).toContain('has not answered yet');
+    expect(results(items(thread)).at(-1)).toContain('has not answered yet');
     await until(() => core.questions.list(agent.id)[0]?.state === 'open');
     const [question] = core.questions.list(agent.id);
     expect(notices(items(thread)).at(-1)).toMatchObject({
@@ -129,7 +129,9 @@ describe('agents', () => {
     const user = items(thread)
       .filter((i) => i.kind === 'user')
       .at(-1);
-    expect(user).toMatchObject({ origin: { kind: 'answer', questionId: question?.id } });
+    expect(user).toMatchObject({
+      origin: { kind: 'answer', questionId: question?.id, said: 'Blue' },
+    });
     expect((user as { text: string }).text).toContain('"Which color?"): Blue');
     expect(core.questions.get(question?.id as string)?.state).toBe('answered');
     expect(notices(items(thread)).find((n) => n.code === 'agentQuestion')?.text).toContain(
@@ -162,7 +164,7 @@ describe('agents', () => {
     );
     off();
     const thread = core.require(agent.id).mainThreadId as string;
-    expect(texts(items(thread)).at(-1)).toBe('complot-person.ask: The person answered: Gray');
+    expect(results(items(thread)).at(-1)).toBe('complot-person.ask: The person answered: Gray');
     expect(items(thread).filter((i) => i.kind === 'user')).toHaveLength(1);
   });
 
@@ -172,9 +174,9 @@ describe('agents', () => {
     const helper = await core.create(draft('Helper', { role: 'looks things up' }));
     await say(planner.id, 'call complot-agents.list_agents {}');
     const thread = core.require(planner.id).mainThreadId as string;
-    expect(texts(items(thread)).at(-1)).toContain('- Helper (looks things up): free');
+    expect(results(items(thread)).at(-1)).toContain('- Helper (looks things up): free');
     await say(planner.id, 'call complot-agents.send_message {"to":"helper","text":"Say hello."}');
-    expect(texts(items(thread)).at(-1)).toMatch(
+    expect(results(items(thread)).at(-1)).toMatch(
       /^complot-agents\.send_message: Reply from Helper:/,
     );
     const helperThread = core.require(helper.id).mainThreadId as string;
@@ -193,7 +195,7 @@ describe('agents', () => {
     await say(planner.id, 'call complot-agents.send_message {"to":"Helper","text":"One."}');
     await say(planner.id, 'call complot-agents.send_message {"to":"Helper","text":"Two."}');
     const thread = core.require(planner.id).mainThreadId as string;
-    expect(texts(items(thread)).at(-1)).toContain('1 messages to other agents in the last hour');
+    expect(results(items(thread)).at(-1)).toContain('1 messages to other agents in the last hour');
     expect(core.messages.list(planner.id, 10).map((m) => m.state)).toEqual(['refused', 'replied']);
 
     // Depth: a conversation handling a message at the limit cannot pass one further.
@@ -456,7 +458,7 @@ describe('agents', () => {
     // The agent calls it like any server of its session; the secret reached only the process.
     await say(agent.id, 'call app-notes.whoami {}');
     const thread = core.require(agent.id).mainThreadId as string;
-    const said = texts(items(thread)).at(-1) ?? '';
+    const said = results(items(thread)).at(-1) ?? '';
     expect(said).toMatch(/^app-notes\.whoami: \{"pid":\d+,"secretLength":9,"leaked":\[\]/);
     const pid = Number(/"pid":(\d+)/.exec(said)?.[1]);
     expect(JSON.stringify(hub.grants())).not.toContain(secret);

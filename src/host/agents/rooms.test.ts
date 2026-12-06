@@ -3,7 +3,7 @@ import type { AgentDraft, RoomMessage } from '../../shared/agents';
 import type { BrowserTab } from '../../shared/browser';
 import type { Item } from '../../shared/sessions';
 import type { BrowserService, BrowserTabEvent } from '../browser/service';
-import { makeCore, until } from './testing';
+import { makeCore, results, until } from './testing';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -24,8 +24,6 @@ const draft = (name: string): AgentDraft => ({
 });
 
 const users = (items: readonly Item[]) => items.flatMap((i) => (i.kind === 'user' ? [i] : []));
-const texts = (items: readonly Item[]) =>
-  items.filter((i) => i.kind === 'text').map((i) => (i as { text: string }).text);
 
 async function team(options: Parameters<typeof makeCore>[0] = {}) {
   const test = await makeCore(options);
@@ -162,7 +160,7 @@ describe('rooms', () => {
     expect(last).toHaveLength(5);
     expect(last[4]).toMatchObject({ agentId: chief.id, mentions: [] });
     expect(
-      texts(items(hosted?.threadId as string)).some((t) => t.includes('in the last hour')),
+      results(items(hosted?.threadId as string)).some((t) => t.includes('in the last hour')),
     ).toBe(true);
   }, 30_000);
 

@@ -206,7 +206,10 @@ const wordsOf =
       | 'settingsDepth'
       | 'settingsPerHour'
       | 'settingsReply'
-      | 'settingsBudget',
+      | 'settingsBudget'
+      | 'settingsTasksAtOnce'
+      | 'settingsCheckIns'
+      | 'settingsCheckInMinutes',
   ) =>
   (language: Language): string =>
     agentsStrings[language][key];
@@ -244,6 +247,26 @@ export const agentsSection: SettingsSection = {
       setting: 'agents.memoryBudget',
       label: wordsOf('settingsBudget'),
       control: { kind: 'stepper', min: 0, max: 20_000, step: 500 },
+    }),
+    settingRow({
+      id: 'tasks-per-agent',
+      setting: 'agents.delegationsPerAgent',
+      label: wordsOf('settingsTasksAtOnce'),
+      control: { kind: 'stepper', min: 1, max: 10 },
+    }),
+    settingRow({
+      id: 'check-ins',
+      setting: 'agents.checkIns',
+      label: wordsOf('settingsCheckIns'),
+      control: { kind: 'toggle' },
+    }),
+    settingRow({
+      id: 'check-in-minutes',
+      setting: 'agents.checkInMinutes',
+      label: wordsOf('settingsCheckInMinutes'),
+      control: { kind: 'stepper', min: 5, max: 1440, step: 5 },
+      // Without check-ins the interval does not apply.
+      visible: (context) => context.get('agents.checkIns'),
     }),
   ],
 };

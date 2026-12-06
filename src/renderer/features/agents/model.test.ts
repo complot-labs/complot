@@ -139,6 +139,14 @@ describe('bubbles', () => {
     expect(authorOf(user(NOON))).toBe('person');
     expect(authorOf(user(NOON, { kind: 'routine', routineId: 'r', name: 'n' }))).toBe('routine');
     expect(authorOf(user(NOON, { kind: 'agent', agentId: 'a' }))).toBe('peer');
+    const room = { kind: 'room', roomId: 'r', room: 'Launch', messageId: null, said: 'hi' };
+    expect(authorOf(user(NOON, { ...room, agentId: 'a', name: 'Lead' }))).toBe('peer');
+    expect(authorOf(user(NOON, { ...room, agentId: null, name: null }))).toBe('person');
+    expect(authorOf(user(NOON, { kind: 'answer', questionId: 'q', said: 'Blue' }))).toBe('person');
+    expect(authorOf(user(NOON, { kind: 'briefing', briefingId: 'b', routineId: null }))).toBe(
+      'none',
+    );
+    expect(authorOf(user(NOON, { kind: 'greeting' }))).toBe('none');
     expect(authorOf(text(NOON))).toBe('agent');
     expect(authorOf(footer(NOON, 'completed'))).toBe('none');
     const notice = (subject: unknown): TimelineRow =>

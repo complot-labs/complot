@@ -4,8 +4,10 @@
  * scrolling and the work rows are the timeline's; only the dress is ours.
  */
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
+import type { Delegation } from '../../../shared/agents';
 import type { FileEntry } from '../../../shared/files';
 import { mediaKindOf } from '../../../shared/media';
+import type { MessageOrigin } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
@@ -31,18 +33,17 @@ import {
   fitsTheEvent,
   isTeamNotice,
   ProposalCard,
-  useDelegationIn,
+  useDelegation,
 } from './chief/Notices';
-import { chiefStrings } from './chief/strings';
+import { failureWords } from './chief/refusal';
+import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { clock, dayLabel } from './format';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace } from './model';
 import { useRoom } from './room-context';
-import { wokeIn } from './rooms/woke';
 import { focusDetails, useAgents } from './store';
-import { agentsStrings } from './strings';
-import { isHello } from './text';
+import { type AgentsStrings, agentsStrings } from './strings';
 
 type Row<K extends TimelineRow['kind']> = Extract<TimelineRow, { kind: K }>;
 
@@ -113,6 +114,24 @@ function AgentWork({ place, content }: { readonly place: RowPlace; readonly cont
   );
 }
 
+/** The person's words in a bubble of their own, when the message carried more than they said. */
+function SaidBubble({ said }: { readonly said: string }) {
+  return (
+    <div className="th-user">
+      <div className="th-user-line">
+        <div className="th-user-bubble">
+          <div className="th-user-text">{said}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What the person wrote. An answer to an earlier question, or a message to a
+ * room, reached the agent with more around it: its origin keeps what the
+ * person said, and that is all the bubble shows.
+ */
 function PersonMessage({
   row,
   place,
@@ -123,32 +142,20 @@ function PersonMessage({
   readonly content: ReactNode;
 }) {
   const s = useStrings(agentsStrings);
-  const { questions } = useAgents();
-  const origin = row.item.origin;
   const c = useStrings(chiefStrings);
-  const answer = origin?.kind === 'answer';
-  // What the person wrote to a room reaches a member with the room so far in front of it.
-  const woke = origin === null || origin === undefined ? wokeIn(row.item.text) : null;
-  // An answer to an earlier question reaches the agent wrapped in a sentence; the person said only the answer.
+  const { questions } = useAgents();
+  const origin = row.item.origin ?? null;
   const said =
     origin?.kind === 'answer'
-      ? (questions[origin.questionId]?.answer ?? null)
-      : (woke?.text ?? null);
+      ? (origin.said ?? questions[origin.questionId]?.answer ?? null)
+      : origin?.kind === 'room'
+        ? origin.said
+        : null;
   return (
     <div className="ab-row ab-person" {...runMarks(place)}>
-      {answer && <span className="ab-caption">{s.answerMarker}</span>}
-      {woke !== null && <span className="ab-caption">{c.inRoom(woke.room)}</span>}
-      {said === null ? (
-        content
-      ) : (
-        <div className="th-user">
-          <div className="th-user-line">
-            <div className="th-user-bubble" title={row.item.text}>
-              <div className="th-user-text">{said}</div>
-            </div>
-          </div>
-        </div>
-      )}
+      {origin?.kind === 'answer' && <span className="ab-caption">{s.answerMarker}</span>}
+      {origin?.kind === 'room' && <span className="ab-caption">{c.inRoom(origin.room)}</span>}
+      {origin === null ? content : <SaidBubble said={said ?? ''} />}
     </div>
   );
 }
@@ -174,23 +181,72 @@ function RoutineMarker({ row }: { readonly row: Row<'user'> }) {
   );
 }
 
-/** A message another agent sent this one: its character, its name, its words. */
+/** What a message from another agent is, from its origin alone: the caption and the words. */
+function peerWords(
+  origin: PeerOrigin,
+  delegation: Delegation | null,
+  c: ChiefStrings,
+  s: AgentsStrings,
+): { readonly caption: string; readonly said: string | null; readonly prose: boolean } {
+  if (origin.kind === 'room') {
+    return {
+      caption: c.mentionIn(origin.name ?? c.someone, origin.room),
+      said: origin.said,
+      prose: false,
+    };
+  }
+  const about = origin.about ?? null;
+  const said = origin.said ?? null;
+  if (about?.kind === 'delegation') {
+    switch (about.direction) {
+      case 'task':
+        return { caption: c.taskFrom(origin.name), said, prose: false };
+      case 'answer':
+        return { caption: c.answerFrom(origin.name), said, prose: true };
+      default:
+        return {
+          caption: c.problemFrom(origin.name),
+          said: delegation === null ? said : (failureWords(delegation, c) ?? said),
+          prose: false,
+        };
+    }
+  }
+  if (about?.kind === 'message') {
+    switch (about.direction) {
+      case 'reply':
+        return { caption: c.replyFrom(origin.name), said, prose: true };
+      case 'failure':
+        return { caption: c.noReplyFrom(origin.name), said, prose: false };
+      default:
+        return { caption: s.fromAgent(origin.name), said, prose: false };
+    }
+  }
+  // A message with nothing about it is drawn as it came.
+  return { caption: s.fromAgent(origin.name), said, prose: false };
+}
+
+type PeerOrigin = Extract<MessageOrigin, { kind: 'agent' } | { kind: 'room' }>;
+
+/** A message another agent sent this one: its character, its name, and what it said. */
 function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place: RowPlace }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
-  const { agent, peer } = useRoom();
-  const origin = row.item.origin;
-  // A task the chief handed over, or the answer to one, reaches the agent wrapped in a sentence.
-  const delegation = useDelegationIn(row.item.text);
-  if (origin?.kind !== 'agent') return null;
-  const sender = peer(origin.agentId);
-  // A member's mention in a room arrives with the room so far in front of it.
-  const woke = delegation === null ? wokeIn(row.item.text) : null;
-  const task = delegation !== null && delegation.toAgentId === agent.id;
-  const answer = delegation !== null && !task && delegation.state === 'replied';
-  const problem = delegation !== null && !task && delegation.state === 'failed';
+  const { peer } = useRoom();
+  const origin = row.item.origin ?? null;
+  const about = origin?.kind === 'agent' ? (origin.about ?? null) : null;
+  const delegation = useDelegation(about?.kind === 'delegation' ? about.id : null);
+  if (origin === null || (origin.kind !== 'agent' && origin.kind !== 'room')) return null;
+  const senderId = origin.agentId;
+  const sender = senderId === null ? null : peer(senderId);
+  const words = peerWords(origin, delegation, c, s);
   // The event above already says a short task whole: the bubble would only repeat it.
-  if (task && fitsTheEvent(delegation.task)) return null;
+  if (
+    about?.kind === 'delegation' &&
+    about.direction === 'task' &&
+    fitsTheEvent(words.said ?? '')
+  ) {
+    return null;
+  }
   return (
     <div className="ab-row ab-agent ab-peer" {...runMarks(place)}>
       <span className="ab-gutter">
@@ -199,33 +255,10 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
         )}
       </span>
       <div className="ab-peer-body">
-        {place.startsRun && (
-          <span className="ab-caption">
-            {task
-              ? c.taskFrom(origin.name)
-              : answer
-                ? c.answerFrom(origin.name)
-                : problem
-                  ? c.problemFrom(origin.name)
-                  : woke !== null
-                    ? c.mentionIn(origin.name, woke.room)
-                    : s.fromAgent(origin.name)}
-          </span>
-        )}
-        {answer ? (
-          <div className="ab-bubble" title={row.item.text}>
-            <Prose text={delegation.reply ?? ''} />
-          </div>
-        ) : (
-          <div
-            className="ab-bubble ab-plain"
-            title={task || problem || woke !== null ? row.item.text : undefined}
-          >
-            {task
-              ? delegation.task
-              : problem
-                ? (delegation.error ?? row.item.text)
-                : (woke?.text ?? row.item.text)}
+        {place.startsRun && <span className="ab-caption">{words.caption}</span>}
+        {words.said !== null && words.said.trim() !== '' && (
+          <div className={words.prose ? 'ab-bubble' : 'ab-bubble ab-plain'}>
+            {words.prose ? <Prose text={words.said} /> : words.said}
           </div>
         )}
       </div>
@@ -442,18 +475,16 @@ function TurnFiles({ turnId }: { readonly turnId: string }) {
 }
 
 /**
- * The message the app itself sends when an agent is created. It is not the
- * person's, so it is no bubble: one quiet line says the agent starts here, and
- * what it was told is in the line's tooltip.
+ * The message the app itself sends when an agent is created (origin
+ * `greeting`). It is not the person's, so it is no bubble: one quiet line
+ * says the agent starts here.
  */
-function HelloMarker({ row }: { readonly row: Row<'user'> }) {
+function HelloMarker() {
   const s = useStrings(agentsStrings);
   const { agent } = useRoom();
   return (
     <div className="ab-row ab-marker">
-      <span className="ab-marker-note" title={row.item.text}>
-        {s.createdMarker(agent.name)}
-      </span>
+      <span className="ab-marker-note">{s.createdMarker(agent.name)}</span>
     </div>
   );
 }
@@ -497,23 +528,21 @@ function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): Reac
   }
 }
 
-/** The message that asks for a briefing is the engine's, with the facts it gathered: the mark above says it. */
-const asksForBriefing = (previous: TimelineRow | null): boolean =>
-  previous?.kind === 'notice' && previous.item.notice.subject?.kind === 'briefing';
-
-function body(
-  row: TimelineRow,
-  place: RowPlace,
-  content: ReactNode,
-  previous: TimelineRow | null,
-): ReactNode {
+function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode {
   switch (row.kind) {
     case 'user':
-      if (asksForBriefing(previous)) return null;
-      if (place.author === 'routine') return <RoutineMarker row={row} />;
-      if (place.author === 'peer') return <PeerMessage row={row} place={place} />;
-      if (isHello(row.item.text)) return <HelloMarker row={row} />;
-      return <PersonMessage row={row} place={place} content={content} />;
+      switch (row.item.origin?.kind) {
+        // The request for a briefing is the engine's, with the facts it gathered: its mark says it.
+        case 'briefing':
+          return null;
+        case 'greeting':
+          return <HelloMarker />;
+        case 'routine':
+          return <RoutineMarker row={row} />;
+        default:
+          if (place.author === 'peer') return <PeerMessage row={row} place={place} />;
+          return <PersonMessage row={row} place={place} content={content} />;
+      }
     case 'text':
       return <AgentText row={row} place={place} content={content} />;
     case 'work':
@@ -560,7 +589,7 @@ function BubbleRow({ row, info }: { readonly row: TimelineRow; readonly info: Ti
       {place.separator !== null && place.at !== null && (
         <Separator at={place.at} kind={place.separator} />
       )}
-      {body(row, place, info.content, info.previous)}
+      {body(row, place, info.content)}
     </>
   );
 }

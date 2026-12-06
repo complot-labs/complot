@@ -738,6 +738,23 @@ export class SessionEngine {
     }
   }
 
+  /** Gives a user message the origin it was stored without; its text stays. */
+  setOrigin(threadId: string, itemId: string, origin: MessageOrigin): boolean {
+    this.#requireThread(threadId);
+    const runtime = this.#runtimes.get(threadId);
+    const log = runtime?.log ?? this.#makeLog(threadId);
+    try {
+      const item = log.get(itemId);
+      if (item?.kind !== 'user') return false;
+      log.replace({ ...item, origin });
+      return true;
+    } finally {
+      if (runtime === undefined) log.close();
+      else if (runtime.turn === null) log.settle();
+      else log.emit();
+    }
+  }
+
   /** Closes the tool's process now, or after the running turn; the next send resumes. */
   restartSession(threadId: string): void {
     this.#restartSession(threadId);

@@ -275,6 +275,7 @@ export class Questions {
           .deliver(question.threadId, answerMessage(question.text, answer), {
             kind: 'answer',
             questionId: id,
+            said: answer,
           })
           .catch(() => undefined);
       }, 0),

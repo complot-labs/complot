@@ -60,20 +60,7 @@ import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs } from './tabs';
 import { useTeam } from './team';
-import { callWords, withoutCallName } from './tool-words';
-
-/** The items as the conversation shows them: an agent's words lose a tool identifier in front. */
-function plainItems(items: readonly Item[]): readonly Item[] {
-  let changed = false;
-  const next = items.map((item) => {
-    if (item.kind !== 'text') return item;
-    const text = withoutCallName(item.text);
-    if (text === item.text) return item;
-    changed = true;
-    return { ...item, text };
-  });
-  return changed ? next : items;
-}
+import { callWords } from './tool-words';
 
 // ------------------------------------------------------------------ header
 
@@ -519,8 +506,7 @@ function AgentConversationView({
     return () => window.removeEventListener('focus', mark);
   }, [threadId, unread, visible, windowShown]);
 
-  // What the agent said, without the identifier a tool may put in front of a result it repeats.
-  const items = useMemo(() => plainItems(conversation.items), [conversation.items]);
+  const items = conversation.items;
   const itemsRef = useRef(items);
   itemsRef.current = items;
   useJump(agent.id, threadId, items);

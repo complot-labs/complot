@@ -5,7 +5,7 @@
  *   - What is on screen: the Code section already publishes its thread
  *     (`activeThread` in `features/code/workbench.ts`); the Agents section
  *     calls `setVisibleAgent(agentId | null)` when an agent's conversation
- *     comes on or leaves the screen.
+ *     comes on or leaves the screen, and `setVisibleRoom(roomId | null)` for a room.
  *   - Opening: each section registers how it opens its own things
  *     (`registerOpener('thread', ({ threadId }) => openThread(threadId))`,
  *     `registerOpener('agent', ({ agentId, threadId }) => …)`,
@@ -34,6 +34,18 @@ export const visibleAgent = {
 export function useVisibleAgent(): string | null {
   return useStore(agentOnScreen);
 }
+
+const roomOnScreen = createStore<string | null>(null);
+
+/** Called by the Agents section: the room on screen, or null. Its members' answers are seen there. */
+export function setVisibleRoom(roomId: string | null): void {
+  roomOnScreen.set(roomId);
+}
+
+export const visibleRoom = {
+  get: roomOnScreen.get,
+  subscribe: roomOnScreen.subscribe,
+};
 
 // ---------------------------------------------------------------- opening
 

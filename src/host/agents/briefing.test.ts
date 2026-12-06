@@ -145,7 +145,7 @@ describe('the daily briefing', () => {
     expect(chief.primary).toBe(true);
   }, 30_000);
 
-  it('runs from its routine with the routine as the origin', async () => {
+  it('runs from its routine with the briefing as the origin', async () => {
     const { core, say, items, writer, thread } = await team();
     const routine = core.briefingPreset({ time: '08:30', timeZone: 'UTC' });
     await say(writer.id, 'hello there');
@@ -157,9 +157,9 @@ describe('the daily briefing', () => {
     expect(made).toMatchObject({ routineId: routine.id, runId: run?.id, turnId: run?.turnId });
     const message = users(items(thread() as string)).at(-1);
     expect(message?.origin).toEqual({
-      kind: 'routine',
+      kind: 'briefing',
+      briefingId: made?.id,
       routineId: routine.id,
-      name: 'Daily briefing',
     });
   }, 30_000);
 });

@@ -57,6 +57,25 @@ describe('notification rules', () => {
     );
   });
 
+  it('says nothing about an answer arriving in the room on screen, and speaks elsewhere', () => {
+    const inRoom = { ...away, focused: true, roomId: 'launch' };
+    const answer = request({
+      target: { kind: 'agent', agentId: 'ada', threadId: 'r1', roomId: 'launch' },
+    });
+    expect(decide(input({ presence: inRoom, request: answer }), new Pace()).reason).toBe(
+      'onScreen',
+    );
+    const otherRoom = { ...inRoom, roomId: 'design' };
+    expect(decide(input({ presence: otherRoom, request: answer }), new Pace()).reason).not.toBe(
+      'onScreen',
+    );
+    // The room on screen says nothing about the agent's own conversation.
+    const own = request({ target: { kind: 'agent', agentId: 'ada', threadId: 'a1' } });
+    expect(decide(input({ presence: inRoom, request: own }), new Pace()).reason).not.toBe(
+      'onScreen',
+    );
+  });
+
   it('speaks on the desktop when the window with the target is not focused', () => {
     const presence = { ...away, focused: false, threadId: 't1' };
     expect(decide(input({ presence }), new Pace())).toMatchObject({
@@ -262,6 +281,7 @@ function rig(items: Item[] = []) {
       list: () => [],
       get: (id) => (id === 'ada' ? ({ id: 'ada', name: 'Ada', order: 0 } as never) : null),
       status: () => null,
+      roomOfThread: (threadId) => (threadId === 'room-thread' ? 'launch' : null),
     }),
     events,
     words: () => notifyStrings.en,
@@ -379,6 +399,21 @@ describe('what the app tells the person about', () => {
       ['needsYou', 'Ada', 'Asks you something'],
       ['routine', 'Ada', 'Morning digest ran'],
     ]);
+  });
+
+  it('an agent that answered in a room, pointing at that room', () => {
+    const { watcher, raised, fire } = rig();
+    watcher.start();
+    fire('status', status({ state: 'working', threadId: 'room-thread' }));
+    fire('status', status({ state: 'doneUnread', threadId: 'room-thread' }));
+    expect(raised.at(-1)?.target).toEqual({
+      kind: 'agent',
+      agentId: 'ada',
+      threadId: 'room-thread',
+      roomId: 'launch',
+    });
+    fire('status', status({ state: 'waiting', waitingFor: 'answer', threadId: 'a1' }));
+    expect(raised.at(-1)?.target).toEqual({ kind: 'agent', agentId: 'ada', threadId: 'a1' });
   });
 
   it('pull request news, to the thread it belongs to', () => {

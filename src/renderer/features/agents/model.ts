@@ -115,10 +115,21 @@ export type Author = 'person' | 'agent' | 'peer' | 'routine' | 'none';
 export function authorOf(row: TimelineRow): Author {
   switch (row.kind) {
     case 'user': {
+      // Who a message is from is in its origin; its text is never read for that.
       const origin = row.item.origin ?? null;
-      if (origin?.kind === 'routine') return 'routine';
-      if (origin?.kind === 'agent') return 'peer';
-      return 'person';
+      switch (origin?.kind) {
+        case 'routine':
+          return 'routine';
+        case 'agent':
+          return 'peer';
+        case 'room':
+          return origin.agentId === null ? 'person' : 'peer';
+        case 'briefing':
+        case 'greeting':
+          return 'none';
+        default:
+          return 'person';
+      }
     }
     case 'text':
     case 'work':

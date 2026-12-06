@@ -11,6 +11,8 @@ export interface AgentsService {
   /** Every agent's workspace folder, by agent id. */
   workspaces(): ReadonlyMap<string, string>;
   status(id: string): AgentStatus | null;
+  /** The room a conversation answers in, when it is a member's conversation for a room. */
+  roomOfThread(threadId: string): string | null;
   /** An agent was created, changed (`agent`) or deleted (`agent: null`). Returns the remover. */
   subscribe(
     listener: (event: { readonly id: string; readonly agent: Agent | null }) => void,
