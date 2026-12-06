@@ -41,7 +41,8 @@ export function DefaultBranchDialog({
       onOpenChange={onOpenChange}
       title={s.toDefaultTitle(branch)}
       description={s.toDefaultBody(branch)}
-      size="sm"
+      // Three actions, one named after the branch: they keep one row at this width.
+      size="md"
       initialFocus={primary}
       actions={
         <>
