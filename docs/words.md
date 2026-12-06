@@ -32,7 +32,8 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
    cannot come back, Remove for taking something off a list.
 10. **Nothing is said twice.** A row is not named like its card or its page; a reason that only
     repeats the status, or a target that only repeats the action, is not drawn. A settled
-    question reads "Answered · Blue": the answer says what it was about.
+    question reads "Answered · Which color? · Blue": the question and the answer, never the
+    tool's name for the request ("A question").
 11. **A time of day is written one way**, by `clockTime()` in `src/shared/i18n.ts`: as the
     language writes it, the halves of the day in small letters ("3:45 pm", "15:45"). One moment
     is written once on a screen: beside a notice that says "resets 6:00 am" the offer is
