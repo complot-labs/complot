@@ -21,8 +21,13 @@ export interface SearchEntry {
   readonly row: string | null;
   /** What the result line shows. */
   readonly title: Words;
-  /** Other texts that may match: keywords, option labels, a tool's own words. */
+  /** Other texts that may match, the same in every language: a tool's own words, a path. */
   readonly terms?: readonly string[];
+  /**
+   * Other texts that may match, by language: keywords, option labels, the card's name. Every
+   * language is searched; when two match alike, the one in the interface language is shown.
+   */
+  readonly termsIn?: Readonly<Record<Language, readonly string[]>>;
   /** A shortcut's keys (`Ctrl+K`): matched, and shown as keycaps. */
   readonly keys?: string;
 }
@@ -154,12 +159,18 @@ function textScore(text: string, words: readonly string[], whole: string): numbe
 
 // -------------------------------------------------------------------- index
 
+interface Term {
+  readonly text: string;
+  readonly folded: string;
+}
+
 interface Prepared {
   readonly entry: SearchEntry;
   readonly order: number;
   /** Title per language, original and folded. */
-  readonly titles: Readonly<Record<Language, { readonly text: string; readonly folded: string }>>;
-  readonly terms: readonly { readonly text: string; readonly folded: string }[];
+  readonly titles: Readonly<Record<Language, Term>>;
+  /** The terms in the order they are tried under each interface language: its own first. */
+  readonly terms: Readonly<Record<Language, readonly Term[]>>;
   /** The page's name in every language, folded: it helps a word match, never alone. */
   readonly pageNames: readonly string[];
 }
@@ -192,12 +203,24 @@ export function buildIndex(entries: readonly SearchEntry[]): SearchIndex {
         return [language, { text, folded: fold(text) }];
       }),
     ) as Prepared['titles'];
-    const terms = [
+    const prepare = (texts: readonly string[]): Term[] =>
+      texts.filter((text) => text.trim() !== '').map((text) => ({ text, folded: fold(text) }));
+    const shared = prepare([
       ...(entry.terms ?? []),
       ...(entry.keys === undefined ? [] : keyTerms(entry.keys)),
-    ]
-      .filter((term) => term.trim() !== '')
-      .map((text) => ({ text, folded: fold(text) }));
+    ]);
+    const terms = Object.fromEntries(
+      LANGUAGES.map((language) => [
+        language,
+        [
+          ...prepare(entry.termsIn?.[language] ?? []),
+          ...shared,
+          ...LANGUAGES.filter((other) => other !== language).flatMap((other) =>
+            prepare(entry.termsIn?.[other] ?? []),
+          ),
+        ],
+      ]),
+    ) as unknown as Prepared['terms'];
     prepared.push({ entry, order, titles, terms, pageNames: namesOf(entry.page) });
   });
   return { prepared };
@@ -227,8 +250,9 @@ export function search(index: SearchIndex, query: string, language: Language): S
 
   for (const item of index.prepared) {
     const shown = item.titles[language];
+    const terms = item.terms[language];
     let best: number | null = null;
-    let via: Prepared['terms'][number] | null = null;
+    let via: Term | null = null;
 
     // One text that holds every word: the title in this language, then in the
     // others, then the terms.
@@ -243,7 +267,7 @@ export function search(index: SearchIndex, query: string, language: Language): S
         via = title;
       }
     }
-    for (const term of item.terms) {
+    for (const term of terms) {
       const score = textScore(term.folded, words, whole);
       if (score !== null && (best === null || score * 10 + 2 < best)) {
         best = score * 10 + 2;
@@ -256,11 +280,11 @@ export function search(index: SearchIndex, query: string, language: Language): S
     if (best === null) {
       let worst = 0;
       let ownWords = 0;
-      let spreadVia: Prepared['terms'][number] | null = null;
+      let spreadVia: Term | null = null;
       let matched = true;
       for (const word of words) {
         let rank = matchClass(shown.folded, word);
-        let from: Prepared['terms'][number] | null = null;
+        let from: Term | null = null;
         for (const other of LANGUAGES) {
           if (other === language) continue;
           const candidate = matchClass(item.titles[other].folded, word);
@@ -269,7 +293,7 @@ export function search(index: SearchIndex, query: string, language: Language): S
             from = item.titles[other];
           }
         }
-        for (const term of item.terms) {
+        for (const term of terms) {
           const candidate = matchClass(term.folded, word);
           if (candidate !== null && (rank === null || candidate < rank)) {
             rank = candidate;
@@ -335,8 +359,11 @@ export function groupHits(hits: readonly SearchHit[]): SearchGroup[] {
 
 // ------------------------------------------------------- entries of the schema
 
-function bothLanguages(words: Words): string[] {
-  return LANGUAGES.map((language) => words(language));
+function inEachLanguage(of: (language: Language) => string[]): Record<Language, string[]> {
+  return Object.fromEntries(LANGUAGES.map((language) => [language, of(language)])) as Record<
+    Language,
+    string[]
+  >;
 }
 
 export function pageEntry(page: PageSpec): SearchEntry {
@@ -347,11 +374,10 @@ export function pageEntry(page: PageSpec): SearchEntry {
     page: page.id,
     row: null,
     title: page.label,
-    terms: [
-      ...(page.keywords?.en ?? []),
-      ...(page.keywords?.es ?? []),
-      ...(group === undefined ? [] : bothLanguages(group)),
-    ],
+    termsIn: inEachLanguage((language) => [
+      ...(page.keywords?.[language] ?? []),
+      ...(group === undefined ? [] : [group(language)]),
+    ]),
   };
 }
 
@@ -363,11 +389,10 @@ export function rowEntry(row: RowSpec, card: CardSpec | undefined): SearchEntry 
     page: row.page,
     row: row.id,
     title: row.label,
-    terms: [
-      ...options.flatMap((option) => bothLanguages(option.label)),
-      ...(row.keywords?.en ?? []),
-      ...(row.keywords?.es ?? []),
-      ...(card?.label === undefined ? [] : bothLanguages(card.label)),
-    ],
+    termsIn: inEachLanguage((language) => [
+      ...options.map((option) => option.label(language)),
+      ...(row.keywords?.[language] ?? []),
+      ...(card?.label === undefined ? [] : [card.label(language)]),
+    ]),
   };
 }

@@ -366,6 +366,11 @@
     }
   }
 
+  /* The add menu is placed against the pill, as the @ and / lists are: as wide as its rows, not as the pill. */
+  .ui-menu.composer-add-menu {
+    min-width: var(--menu-min-w);
+  }
+
   /* ── The @ and / menus: they belong to the editor, which keeps the focus ── */
   .ui-menu.composer-trigger {
     width: min(var(--popover-max-w), var(--anchor-width, 100vw));

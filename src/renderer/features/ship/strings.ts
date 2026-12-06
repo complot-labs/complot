@@ -13,7 +13,7 @@ export const shipStrings = defineStrings({
     pull: 'Pull',
     view: 'View pull request',
     merge: 'Merge',
-    shipCommand: 'Run the next git step',
+    shipCommand: 'Run next Git step',
     groupGit: 'Git',
 
     naming: 'Naming…',
@@ -341,7 +341,7 @@ export const shipStrings = defineStrings({
     replyPlaceholder: 'Write a reply',
     commentPlaceholder: 'Write a comment',
     comment: 'Comment',
-    sendToAgent: 'Send to agent',
+    sendToAgent: 'Send to the agent',
     commentRequest: (author: string, where: string, body: string) =>
       `${author} commented on ${where} of the pull request:\n\n${body}\n\nAddress it, commit and push to the same branch.`,
     reviewRequest: (author: string, body: string) =>
@@ -374,7 +374,6 @@ export const shipStrings = defineStrings({
     blockedUnknown: 'GitHub is still working out whether it can merge',
     blockedClosed: 'It is closed',
     readyToMerge: 'Ready to merge',
-    mergedLine: (base: string) => `Merged into ${base}`,
     closedLine: 'Closed without merging',
     archiveThread: 'Archive thread',
     watch: 'When it needs attention',
@@ -391,13 +390,13 @@ export const shipStrings = defineStrings({
 
     // Settings.
     settingsCard: 'Shipping',
-    settingWatch: 'When a pull request needs attention',
+    settingWatch: 'Pull request needs attention',
     settingWatchTip: 'Failing checks and requested changes on a thread’s pull request',
-    settingMaxWakes: 'Automatic messages in a row',
+    settingMaxWakes: 'Wake-ups in a row',
     settingMaxWakesTip:
       'After this many the agent is not woken again until you write in the thread',
-    settingArchive: 'Archive the thread when its pull request merges',
-    settingTools: 'Give coding tools the pull request tools',
+    settingArchive: 'Archive thread when merged',
+    settingTools: 'Pull request tools',
     settingToolsTip: 'Read the thread’s pull request, open one, reply to a review comment',
     settingDefaultBranch: 'Remembered choices for the default branch',
     forget: 'Forget',
@@ -413,7 +412,7 @@ export const shipStrings = defineStrings({
     pull: 'Pull',
     view: 'Ver pull request',
     merge: 'Fusionar',
-    shipCommand: 'Ejecutar el siguiente paso de git',
+    shipCommand: 'Ejecutar siguiente paso de Git',
     groupGit: 'Git',
 
     naming: 'Nombrando…',
@@ -464,9 +463,9 @@ export const shipStrings = defineStrings({
     changesChip: (added: number, removed: number) => `+${added} −${removed}`,
     filesChip: (count: number) => (count === 1 ? '1 archivo' : `${count} archivos`),
     viewChanges: 'Ver cambios',
-    moreActions: 'Más acciones de git',
+    moreActions: 'Git',
     menuCommit: 'Commit…',
-    menuNewBranch: 'Rama nueva…',
+    menuNewBranch: 'Nueva rama…',
     menuDiscardAll: 'Descartar todos los cambios…',
     menuAskSync: 'Pedir al agente que sincronice',
     archive: 'Archivar',
@@ -475,7 +474,7 @@ export const shipStrings = defineStrings({
     toDefaultTitle: (branch: string) => `La rama actual es ${branch}`,
     toDefaultBody: (branch: string) =>
       `El trabajo suele ir en su propia rama, para revisarlo antes de que llegue a ${branch}`,
-    newBranch: 'Rama nueva',
+    newBranch: 'Nueva rama',
     commitTo: (branch: string) => `Commit en ${branch}`,
     rememberChoice: 'Recordar para este proyecto',
 
@@ -560,7 +559,7 @@ export const shipStrings = defineStrings({
     onDefaultBranch: (branch: string) => `En ${branch}, la rama por defecto`,
     commitOnNewBranch: 'Commit en una rama nueva',
 
-    newBranchTitle: 'Rama nueva',
+    newBranchTitle: 'Nueva rama',
     branchName: 'Nombre',
     branchNamePlaceholder: 'arreglar-login',
     branchCarries: 'Los cambios sin commit pasan a la rama nueva',
@@ -775,7 +774,6 @@ export const shipStrings = defineStrings({
     blockedUnknown: 'GitHub aún está calculando si se puede fusionar',
     blockedClosed: 'Está cerrado',
     readyToMerge: 'Listo para fusionar',
-    mergedLine: (base: string) => `Fusionado en ${base}`,
     closedLine: 'Cerrado sin fusionar',
     archiveThread: 'Archivar hilo',
     watch: 'Cuando necesite atención',
@@ -791,13 +789,13 @@ export const shipStrings = defineStrings({
     commentFailed: 'El comentario no se envió',
 
     settingsCard: 'Envío',
-    settingWatch: 'Cuando un pull request necesite atención',
+    settingWatch: 'Pull request requiere atención',
     settingWatchTip: 'Verificaciones que fallan y cambios pedidos en el pull request de un hilo',
     settingMaxWakes: 'Mensajes automáticos seguidos',
     settingMaxWakesTip:
       'Pasado este número no se despierta al agente hasta que alguien escriba en el hilo',
-    settingArchive: 'Archivar el hilo cuando su pull request se fusione',
-    settingTools: 'Dar a las herramientas de código las herramientas de pull request',
+    settingArchive: 'Archivar el hilo al fusionar',
+    settingTools: 'Herramientas de pull request',
     settingToolsTip:
       'Leer el pull request del hilo, abrir uno, responder a un comentario de revisión',
     settingDefaultBranch: 'Elecciones recordadas para la rama por defecto',

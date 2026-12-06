@@ -13,19 +13,17 @@ describe('formatElapsed', () => {
 });
 
 describe('formatSize', () => {
-  it('uses MB below a gigabyte and GB above, in the interface language', () => {
-    expect(formatSize(43_000_000, 'en')).toBe('43 MB');
-    expect(formatSize(120_000, 'en')).toBe('1 MB');
-    expect(formatSize(1_620_000_000, 'en')).toBe('1.6 GB');
-    expect(formatSize(1_620_000_000, 'es')).toBe('1,6 GB');
+  it('uses MB below a gigabyte and GB above, with a decimal point', () => {
+    expect(formatSize(43_000_000)).toBe('43 MB');
+    expect(formatSize(120_000)).toBe('1 MB');
+    expect(formatSize(1_620_000_000)).toBe('1.6 GB');
   });
 });
 
 describe('formatFigure', () => {
   it('keeps up to two decimals', () => {
-    expect(formatFigure(6.318, 'en')).toBe('6.32');
-    expect(formatFigure(6.318, 'es')).toBe('6,32');
-    expect(formatFigure(4, 'en')).toBe('4');
+    expect(formatFigure(6.318)).toBe('6.32');
+    expect(formatFigure(4)).toBe('4');
   });
 });
 

@@ -486,8 +486,8 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
               {s.zoomOut}
             </MenuItem>
             <MenuItem icon="rotate-ccw" keepOpen onSelect={() => zoom('reset')}>
-              <span className="db-menu-note">{s.percent(Math.round(live.zoom * 100))}</span>
               {s.resetZoom}
+              <span className="db-menu-note">{s.percent(Math.round(live.zoom * 100))}</span>
             </MenuItem>
             <MenuItem icon="search" keys="Ctrl+F" onSelect={openFind}>
               {s.findInPage}

@@ -238,6 +238,10 @@
     &:has(> .ui-keys) {
       padding-inline-end: var(--space-4);
     }
+    /* A keycap is taller than the line of text: it gives the difference back, so every tip is one height. */
+    & > .ui-keys {
+      margin-block: calc((var(--type-meta-line) - var(--h-keycap)) / 2);
+    }
     &[data-starting-style],
     &[data-ending-style] {
       opacity: 0;
@@ -419,6 +423,24 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    /* A name and what happened to it: each is cut on its own. The name keeps up to half the
+       line, what happened takes the rest in the second ink. */
+    &[data-parts] {
+      display: flex;
+      gap: var(--space-8);
+      & > span {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        color: var(--text-2);
+        text-overflow: ellipsis;
+      }
+      & > .ui-toast-about {
+        flex: 0 1 auto;
+        max-width: 50%;
+        color: var(--text);
+      }
+    }
   }
 
   /* ── Command palette: 560 px, 20 % from the top ───────────────────────── */
@@ -469,11 +491,23 @@
   }
   .ui-palette-list {
     min-height: 0;
-    padding: var(--space-6);
+    /*
+     * The scrollbar's room is kept at the end whether it shows or not, and the start is inset by
+     * the same: a row stands as far from one side as from the other. The room under the list is
+     * outside it, so a row cut by the scroll ends above the rounded rim, never on it.
+     */
+    margin-block-end: var(--space-6);
+    padding: var(--space-6) 0 0 var(--scrollbar);
     border-top: var(--hair) solid var(--line);
     overflow-y: auto;
-    scroll-padding-block: var(--space-6);
+    scrollbar-gutter: stable;
+    /* The row the keys land on stops above the fade at the end. */
+    scroll-padding-block: var(--space-6) var(--space-24);
     user-select: none;
+    /* More under the last row in view: it fades out instead of being cut through its letters. */
+    &[data-more] {
+      mask-image: linear-gradient(to bottom, black calc(100% - var(--space-24)), transparent);
+    }
   }
   .ui-palette-item {
     display: flex;
@@ -509,5 +543,9 @@
   }
   .ui-palette .ui-menu-label {
     padding-inline: var(--space-12);
+  }
+  /* A heading belongs to the rows under it: more room above it than below. */
+  .ui-palette-list > * + * > .ui-menu-label {
+    margin-block-start: var(--space-8);
   }
 }

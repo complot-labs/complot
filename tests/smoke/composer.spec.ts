@@ -369,13 +369,13 @@ test('a tool that takes no pictures does not offer them and says why on a drop',
 
   await control('tool-grok', 'add').click();
   await expect(page.getByRole('menuitem', { name: 'Attach files' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Attach image' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Attach images' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // The menu leaves with a short transition; the next press comes once it is gone.
   await expect(page.getByRole('menu')).toHaveCount(0);
 
   await control('tool-claude', 'add').click();
-  await expect(page.getByRole('menuitem', { name: 'Attach image' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Attach images' })).toBeVisible();
   await page.keyboard.press('Escape');
 });
 
@@ -415,7 +415,7 @@ test('the row is built from what each tool reports, in the tool’s own words', 
 
   // Its own noun in place of effort, and one more control in the overflow.
   await expect(control('tool-opencode', 'model')).toContainText('Atlas Medium');
-  await expect(control('tool-opencode', 'permission')).toHaveText('Ask');
+  await expect(control('tool-opencode', 'permissionMode')).toHaveText('Ask first');
   await expect(control('tool-opencode', 'context')).toHaveCount(0);
   await control('tool-opencode', 'more').click();
   await expect(page.getByRole('menuitem', { name: 'Agent' })).toBeVisible();
@@ -450,9 +450,9 @@ test('the row is built from what each tool reports, in the tool’s own words', 
   await expect(picker).toContainText('Reasoning effort');
   await picker.locator('[data-value="high"]').click();
   await expect(control('tool-codex', 'model')).toContainText('High');
-  await picker.getByRole('combobox').fill('mini');
-  await expect(picker.locator('[data-option]')).toHaveCount(1);
-  await page.keyboard.press('Enter');
+  // Three models: nothing to search, the field keeps the keyboard and is not drawn.
+  await expect(picker.locator('.ui-menu-filter')).toHaveCount(0);
+  await picker.locator('[data-option]', { hasText: 'GPT-5.3-Codex-Mini' }).click();
   await expect(picker).toBeHidden();
   await expect(control('tool-codex', 'model')).toContainText('GPT-5.3-Codex-Mini');
 

@@ -2,7 +2,8 @@
  * The order of the palette's results. Pure, so it is tested on its own.
  *
  *   - Nothing typed: the recent commands (newest first), then every
- *     registered command by its group, in the order the groups came.
+ *     registered command by its group, in the order the groups came, the
+ *     groups of the feature in front (the section on screen) ahead of the rest.
  *   - Something typed: what matches among the recent commands first, then
  *     the sources placed before the commands (threads, projects, agents),
  *     then the commands by group, then the sources placed after (settings).
@@ -35,6 +36,8 @@ export interface ArrangeInput {
   readonly recentLabel: string;
   /** How many recent commands show while nothing is typed. */
   readonly recentShown?: number;
+  /** The feature in front, as the first part of its commands' ids: its groups are listed first. */
+  readonly front?: string;
 }
 
 const RECENT_SHOWN = 5;
@@ -74,7 +77,17 @@ export function arrangePalette(input: ArrangeInput): PaletteEntry[] {
   const commandEntries = listed
     .filter((command) => !recentIds.has(command.id))
     .map((command) => entryOf(command, language));
-  const groups = [...new Set(commandEntries.map((entry) => entry.group))];
+  const prefix = input.front === undefined ? null : `${input.front}.`;
+  const ahead = new Set(
+    commandEntries
+      .filter((entry) => prefix !== null && entry.command.id.startsWith(prefix))
+      .map((entry) => entry.group),
+  );
+  const came = [...new Set(commandEntries.map((entry) => entry.group))];
+  const groups = [
+    ...came.filter((group) => ahead.has(group)),
+    ...came.filter((group) => !ahead.has(group)),
+  ];
   const rankedCommands = rank(commandEntries, query);
   const byGroup = groups.flatMap((group) =>
     rankedCommands.filter((entry) => entry.group === group),

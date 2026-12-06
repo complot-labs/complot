@@ -12,7 +12,7 @@
  * Rows of the timeline draw their choices once, so `noticeChoices` is only
  * present once everything it reads has arrived: its appearing redraws them.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { NoticeAction, SessionControl, Thread } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
@@ -24,7 +24,7 @@ import { clockText } from '../settings/data/usage-model';
 import type { NoticeChoice, ThreadActions } from '../thread/context';
 import { useUsage } from '../usage/store';
 import { type LimitChoice, limitChoices } from './model';
-import { dropContinuation, putContinuation } from './store';
+import { dropContinuation, putContinuation, useContinuation } from './store';
 import { limitStrings } from './strings';
 
 export type LimitActions = Pick<ThreadActions, 'noticeChoices' | 'onNoticeAction'>;
@@ -37,7 +37,10 @@ function failed(error: unknown): void {
   toast({ text: `${words().failed}: ${reason}`, tone: 'error' });
 }
 
-/** Continue at the reset: scheduled by the host, kept across restarts, cancelable until it runs. */
+/**
+ * Continue at the reset: scheduled by the host, kept across restarts, cancelable until it runs.
+ * It is asked for in the thread, and the thread's own line says it ("Continuing at …"): no toast.
+ */
 export async function continueAt(threadId: string, at: number): Promise<void> {
   try {
     const continuation = await host.call('limits.continueAt', {
@@ -45,11 +48,6 @@ export async function continueAt(threadId: string, at: number): Promise<void> {
       at: Math.max(at, Date.now()),
     });
     putContinuation(continuation);
-    toast({
-      id: `limits:${threadId}`,
-      text: words().scheduled(clock(continuation.at)),
-      action: { label: words().cancel, run: () => void cancelContinuation(threadId) },
-    });
   } catch (error) {
     failed(error);
   }
@@ -199,8 +197,15 @@ export function useLimitActions(threadId: string): LimitActions {
     providers !== undefined &&
     (modelKey === null || model?.key === modelKey);
 
-  const latest = useRef({ thread, limits, providers, control });
-  latest.current = { thread, limits, providers, control };
+  // An offer already taken is not offered again: "Continue at" leaves while one is scheduled.
+  const scheduled = useContinuation(threadId) !== null;
+  // A row draws its choices once, and again when they appear: when the schedule changes they
+  // step out for one render, before anything is painted, and come back as they are now.
+  const [drawn, setDrawn] = useState(scheduled);
+  useLayoutEffect(() => setDrawn(scheduled), [scheduled]);
+
+  const latest = useRef({ thread, limits, providers, control, scheduled });
+  latest.current = { thread, limits, providers, control, scheduled };
 
   const noticeChoices = useMemo(
     () => (item: Parameters<NonNullable<ThreadActions['noticeChoices']>>[0]) => {
@@ -213,7 +218,9 @@ export function useLimitActions(threadId: string): LimitActions {
         providers: current.providers ?? [],
         model: current.control,
         now: Date.now(),
-      }).map((choice) => choiceOf(choice, current.thread as Thread, current.control));
+      })
+        .filter((choice) => !(choice.kind === 'continue' && current.scheduled))
+        .map((choice) => choiceOf(choice, current.thread as Thread, current.control));
     },
     [],
   );
@@ -222,5 +229,5 @@ export function useLimitActions(threadId: string): LimitActions {
     [],
   );
 
-  return settled ? { noticeChoices, onNoticeAction } : { onNoticeAction };
+  return settled && drawn === scheduled ? { noticeChoices, onNoticeAction } : { onNoticeAction };
 }

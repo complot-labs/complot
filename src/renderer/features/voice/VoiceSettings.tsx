@@ -417,7 +417,7 @@ export function MicTest({ labelId }: RowProps) {
           disabled={phase !== 'idle'}
           onClick={() => void run()}
         >
-          {s.test}
+          {s.testStart}
         </Button>
       </Tooltip>
     </span>
@@ -542,9 +542,13 @@ export function ModelList({ state }: { readonly state: VoiceState | null }) {
   const model = useSetting('voice.model');
   const [tab, setTab] = useState<Tab>(isCloudModel(model) ? 'cloud' : 'local');
   const id = useId();
+  const shown: readonly { readonly accuracy: Accuracy }[] =
+    state === null ? [] : tab === 'local' ? state.local : state.cloud;
+  // No language chosen: no row can say how well it hears. The reason is said here, once.
+  const unrated = shown.some((view) => view.accuracy.kind === 'no-languages');
   return (
     <div className="flex flex-col">
-      <div className="flex items-center px-12 py-8">
+      <div className="flex items-center gap-12 px-12 py-8">
         <Segmented
           label={s.models}
           semantics="tabs"
@@ -555,6 +559,9 @@ export function ModelList({ state }: { readonly state: VoiceState | null }) {
             { value: 'cloud', label: s.cloud, id: `${id}-cloud` },
           ]}
         />
+        {unrated && (
+          <span className="min-w-0 flex-1 text-end text-ui text-ink-2">{s.pickLanguages}</span>
+        )}
       </div>
       <div className="voice-models hairline-t" role="tabpanel" aria-labelledby={`${id}-${tab}`}>
         {state === null ? (
@@ -571,10 +578,12 @@ export function ModelList({ state }: { readonly state: VoiceState | null }) {
   );
 }
 
-function accuracyWord(accuracy: Accuracy, ui: Language, s: Strings): string {
+function accuracyWord(
+  accuracy: Exclude<Accuracy, { kind: 'no-languages' }>,
+  ui: Language,
+  s: Strings,
+): string {
   switch (accuracy.kind) {
-    case 'no-languages':
-      return s.pickLanguages;
     case 'unheard':
       return s.doesntHear(languageName(accuracy.language, ui));
     case 'unmeasured':
@@ -605,11 +614,13 @@ function AccuracyLabel({
 }) {
   const s = useStrings(voiceStrings);
   const ui = useLanguage();
+  // With no language chosen the row says nothing here: the head of the list gives the reason.
+  if (accuracy.kind === 'no-languages') return null;
   const word = accuracyWord(accuracy, ui, s);
   const lines = rates.map((rate) =>
     rate.percent === null
       ? s.noFigure(languageName(rate.language, ui))
-      : s.wordsWrong(languageName(rate.language, ui), formatFigure(rate.percent, ui)),
+      : s.wordsWrong(languageName(rate.language, ui), formatFigure(rate.percent)),
   );
   const tone =
     accuracy.kind === 'rated'
@@ -630,7 +641,7 @@ function AccuracyLabel({
         </span>
       }
     >
-      <span className={tone}>
+      <span className={`voice-fact-accuracy ${tone}`}>
         {word}
         {lines.length > 0 && <span className="sr-only">{`: ${lines.join('; ')}`}</span>}
       </span>
@@ -646,8 +657,7 @@ function SpeedLabel({
   readonly referenceCpu: string;
 }) {
   const s = useStrings(voiceStrings);
-  const ui = useLanguage();
-  const seconds = formatFigure(speed.secondsPer30, ui);
+  const seconds = formatFigure(speed.secondsPer30);
   const device = speed.backend === 'gpu' ? s.graphics : s.processor;
   const label =
     speed.source === 'this-pc'
@@ -681,7 +691,9 @@ function LanguagesFact({ languages }: { readonly languages: readonly string[] | 
   const s = useStrings(voiceStrings);
   const ui = useLanguage();
   const text = languagesText(languages, ui, s);
-  return text === null ? null : <span className="voice-model-optional">{text}</span>;
+  return text === null ? null : (
+    <span className="voice-fact-languages voice-model-optional">{text}</span>
+  );
 }
 
 function LocalModelRow({
@@ -692,7 +704,6 @@ function LocalModelRow({
   readonly state: VoiceState;
 }) {
   const s = useStrings(voiceStrings);
-  const ui = useLanguage();
   return (
     <div className="voice-model">
       <div className="voice-model-name">
@@ -715,7 +726,7 @@ function LocalModelRow({
         />
         <SpeedLabel speed={view.speed} referenceCpu={state.benchmark.referenceCpu} />
         <LanguagesFact languages={view.languages} />
-        <span className="voice-model-optional">{formatSize(view.bytes, ui)}</span>
+        <span className="voice-fact-size voice-model-optional">{formatSize(view.bytes)}</span>
       </div>
       <div className="voice-model-action">
         <LocalAction view={view} />
@@ -741,7 +752,6 @@ function downloadError(code: string, s: Strings): string {
 
 function LocalAction({ view }: { readonly view: LocalModelView }) {
   const s = useStrings(voiceStrings);
-  const ui = useLanguage();
   const { install } = view;
   const download = (): void => void host.call('voice.download', { modelId: view.id });
   switch (install.kind) {
@@ -770,7 +780,7 @@ function LocalAction({ view }: { readonly view: LocalModelView }) {
             <ProgressRing
               value={value}
               label={s.download}
-              detail={`${formatSize(install.received, ui)} / ${formatSize(install.total, ui)} · ${value} %`}
+              detail={`${formatSize(install.received)} / ${formatSize(install.total)} · ${value} %`}
               tooltipSide="top"
             />
           )}
@@ -801,7 +811,7 @@ function LocalAction({ view }: { readonly view: LocalModelView }) {
             onClick={() =>
               void host
                 .call('voice.remove', { modelId: view.id })
-                .then(({ freedBytes }) => toast(s.deleted(formatSize(freedBytes, ui))))
+                .then(({ freedBytes }) => toast(s.deleted(formatSize(freedBytes))))
             }
           />
           {view.selected ? (

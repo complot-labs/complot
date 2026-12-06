@@ -131,7 +131,7 @@ test('the search finds rows by name, by another language, by an option and by ke
   // Every word must match.
   await search().fill('accent zzz');
   await expect(results()).toHaveCount(0);
-  await expect(dialog().locator('#settings-results')).toContainText('accent zzz');
+  await expect(dialog().locator('#settings-results')).toContainText('Nothing matches');
 
   // Escape peels one layer: first the text, then the dialog.
   await page.keyboard.press('Escape');
@@ -145,6 +145,22 @@ test('a change applies at once, shows its reset, and goes back with it', async (
   await show('#/settings/appearance');
   const theme = row('appearance', 'theme');
   await expect(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
+
+  // A choice made by picture shows its picture. A theme preview and an accent dot take their
+  // size from their frame: a frame that stops stretching leaves a strip, or nothing at all.
+  const pictures = (of: Locator) =>
+    of.locator('.settings-pick-frame').evaluateAll((frames) =>
+      frames.map((frame) => {
+        const box = (frame.firstElementChild ?? frame).getBoundingClientRect();
+        return { width: Math.round(box.width), height: Math.round(box.height) };
+      }),
+    );
+  const previews = await pictures(theme);
+  expect(previews).toHaveLength(3);
+  expect(previews.filter((box) => box.width < 96 || box.height < 60)).toEqual([]);
+  const dots = await pictures(row('appearance', 'accent'));
+  expect(dots.length).toBeGreaterThan(6);
+  expect(dots.filter((box) => box.width < 16 || box.height < 16)).toEqual([]);
   await theme.getByRole('radio', { name: 'Light' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
@@ -234,7 +250,7 @@ test('the settings go out as a file and come back through each setting’s own c
       item.setSavePath(path);
     });
   }, saved);
-  await row('privacy', 'settings-file').getByRole('button', { name: 'Export…' }).click();
+  await row('privacy', 'settings-file').getByRole('button', { name: 'Export' }).click();
   await expect.poll(() => existsSync(saved)).toBe(true);
   const exported = JSON.parse(readFileSync(saved, 'utf8')) as {
     kind: string;
@@ -274,7 +290,7 @@ test('the settings go out as a file and come back through each setting’s own c
   );
   await row('privacy', 'settings-file').getByRole('button', { name: 'Try again' }).click();
   await expect(
-    row('privacy', 'settings-file').getByRole('button', { name: 'Import…' }),
+    row('privacy', 'settings-file').getByRole('button', { name: 'Import' }),
   ).toBeVisible();
   await close();
 });
@@ -370,8 +386,8 @@ test('in a narrow window the navigation is a rail, and the search opens over it'
   await page.keyboard.press('Control+,');
   await expect(search()).toBeFocused();
   await expect(workspace).not.toHaveAttribute('data-expanded', '');
-  await page.keyboard.type('branch');
-  await expect(results().first()).toContainText('Branch prefix');
+  await page.keyboard.type('prefix');
+  await expect(results().first()).toContainText('Prefix');
   await close();
 });
 

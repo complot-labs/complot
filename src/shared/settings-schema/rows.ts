@@ -527,7 +527,7 @@ const systemCards: readonly CardSpec[] = [
   { id: 'sites', page: 'privacy', label: t('cardSites'), component: 'privacy.sites' },
   { id: 'data', page: 'privacy', label: t('cardData') },
   { id: 'tools', page: 'advanced', label: t('cardSessions') },
-  { id: 'reset', page: 'advanced', label: t('cardReset') },
+  { id: 'reset', page: 'advanced' },
   { id: 'app', page: 'about' },
   { id: 'folders', page: 'about' },
   { id: 'more', page: 'about' },
@@ -547,7 +547,8 @@ const systemRows: readonly RowSpec[] = [
     page: 'privacy',
     card: 'data',
     label: t('recentModels'),
-    setting: 'composer.recentModels',
+    // No `setting` here: the row's own Clear button is the reset, and a reset glyph beside the
+    // name would say it twice.
     control: { kind: 'custom', component: 'privacy.recentModels' },
     visible: (context) => Object.keys(context.get('composer.recentModels')).length > 0,
     keywords: { en: ['clear', 'history'], es: ['limpiar', 'historial'] },

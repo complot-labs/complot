@@ -15,6 +15,10 @@
 @layer components {
   /* ── The strip: tabs that scroll, then the add glyph ──────────────────── */
   .dock-strip {
+    /* Where a long name stops. */
+    --dock-tab-max: calc(var(--space-48) * 5);
+    /* How much of an end fades while tabs are scrolled out behind it. */
+    --dock-fade: var(--space-24);
     display: flex;
     flex: 1;
     align-items: center;
@@ -31,10 +35,37 @@
     padding: var(--space-4);
     overflow-x: auto;
     scrollbar-width: none;
+
+    /* An end with tabs behind it fades: no half glyph meets the panel's edge or the add glyph. */
+    &[data-more] {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black var(--fade-start, 0%),
+        black calc(100% - var(--fade-end, 0%)),
+        transparent
+      );
+    }
+    &[data-more~="start"] {
+      --fade-start: var(--dock-fade);
+    }
+    &[data-more~="end"] {
+      --fade-end: var(--dock-fade);
+    }
+  }
+  .ui-tab.dock-tab {
+    /*
+     * A tab is as wide as its name and is never pressed narrower: a least width left a short
+     * name ("Files") a hole beside it, and tabs that gave way read "d…" and "li…". A strip
+     * that is full scrolls, and its hidden ends fade.
+     */
+    flex: none;
+    max-width: var(--dock-tab-max);
+    /* Brought into view, it stops clear of the fade. */
+    scroll-margin-inline: var(--dock-fade);
   }
   .dock-tab {
     position: relative;
-    max-width: 168px;
     padding-inline: var(--space-8) var(--space-4);
     outline-offset: calc(-1 * var(--focus-w));
 
@@ -121,6 +152,26 @@
   .dock-tab[data-mark] .dock-tab-close:focus-visible {
     opacity: 1;
   }
+  /*
+   * A tab at rest keeps no empty place for its close glyph: one gap between tabs. The glyph
+   * lies over the end of the name, which thins out under it while the pointer is there.
+   */
+  .dock-tab:not([aria-selected="true"], [data-mark]) {
+    padding-inline-end: var(--space-8);
+    & > .dock-tab-end {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: var(--space-4);
+      margin-block: auto;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .dock-tab:not([aria-selected="true"], [data-mark]):hover > .ui-label {
+      mask-image: linear-gradient(to left, transparent var(--space-16), black var(--space-32));
+      /* The label's box is trimmed to its letters: the mask must not cut the descenders. */
+      mask-clip: no-clip;
+    }
+  }
 
   /* Narrow: only the tab in front keeps its words; the others are their glyph. */
   @container panel (width < 560px) {
@@ -144,9 +195,6 @@
       &:hover .dock-tab-mark {
         opacity: 1;
       }
-    }
-    .dock-tab[aria-selected="true"] {
-      max-width: 132px;
     }
   }
 
@@ -185,6 +233,14 @@
   }
   .dock-bar-gap {
     flex: 1;
+  }
+
+  /*
+   * A field in one of these rows has 4 px over and under it: the kit's offset ring would fill the
+   * row and fuse with its hairlines, so here the ring is drawn inside the field, as on the tabs.
+   */
+  :is(.dock-bar, .dock-find) > .ui-input:has(> input:focus-visible) {
+    outline-offset: calc(-1 * var(--focus-w));
   }
 
   /* The find row, under a tab's tool row. */

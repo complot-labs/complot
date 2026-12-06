@@ -6,15 +6,13 @@ import { shipStrings } from './strings';
 
 export interface ArchiveProps {
   readonly threadId: string;
-  /** The default action where it is shown: drawn as the primary button. */
-  readonly primary?: boolean;
 }
 
 /**
  * Archives the thread whose work is merged. It does not exist for a thread
  * that is already archived (by hand, or by the setting when the merge landed).
  */
-export function Archive({ threadId, primary = false }: ArchiveProps) {
+export function Archive({ threadId }: ArchiveProps) {
   const s = useStrings(shipStrings);
   const [archived, setArchived] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,7 +38,7 @@ export function Archive({ threadId, primary = false }: ArchiveProps) {
   if (archived !== false) return null;
   return (
     <Button
-      variant={primary ? 'primary' : 'outline'}
+      variant="outline"
       size={28}
       icon="archive"
       loading={busy}

@@ -38,6 +38,15 @@
     gap: var(--space-2);
     min-width: 0;
   }
+  /* A label's glyphs stand over the rows' own: one column of actions down the sidebar's edge. */
+  .code-group > .ui-group-label {
+    padding-inline-end: var(--space-4);
+  }
+  .code-label-tools {
+    display: inline-flex;
+    flex: none;
+    gap: var(--space-4);
+  }
 
   /* The time gives its place to the row's actions; nothing shifts. */
   :is(.code-row, .code-project-head) > .ui-row {
@@ -54,6 +63,8 @@
     position: relative;
     display: flex;
     flex-direction: column;
+    /* The gap of every other list of the sidebar: one rhythm of rows. */
+    gap: var(--space-2);
     min-width: 0;
     & > .code-row > .ui-row {
       padding-inline-start: var(--space-16);
@@ -143,19 +154,20 @@
     line-height: var(--type-meta-line);
     user-select: none;
   }
+  /* A name edited where it stands: the kit's field (a well, a hairline, the offset ring) at a row's size. */
   .code-inline-edit {
     flex: 1;
     min-width: 0;
     height: var(--h-control-xs);
     padding-inline: var(--space-4);
     margin-inline: calc(-1 * var(--space-4));
-    border-radius: var(--r-xs);
-    background: var(--fill-1);
+    border-radius: var(--r-sm);
+    background: var(--bg-inset);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
     color: var(--text);
     font: inherit;
-    outline: var(--hair) solid var(--line-strong);
     &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
     }
   }
   .code-drop-hint {
@@ -239,8 +251,11 @@
     cursor: default;
     user-select: none;
   }
+  /* As wide as the title it stands for, so the branch beside it stays where it was. */
   .code-title-edit {
-    flex: 0 1 calc(var(--space-48) * 8);
+    flex: 0 1 auto;
+    min-width: var(--space-48);
+    field-sizing: content;
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
@@ -248,7 +263,8 @@
   .code-branch {
     display: inline-flex;
     flex: 0 2 auto;
-    align-items: center;
+    /* The name gives the baseline the title lines up with, not the glyph before it. */
+    align-items: baseline;
     gap: var(--space-4);
     min-width: var(--space-48);
     color: var(--text-3);
@@ -314,8 +330,10 @@
     height: var(--h-control-xs);
     padding-inline: var(--space-8);
     border-radius: var(--r-full);
-    color: var(--text-2);
+    /* The ink of an action, as Stop has in the thread's own status line. */
+    color: var(--text);
     font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
     line-height: var(--type-meta-line);
     white-space: nowrap;
     cursor: default;

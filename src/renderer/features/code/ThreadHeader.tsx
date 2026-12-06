@@ -4,7 +4,7 @@ import type { Thread } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
-import { PanelToggle } from '../shell';
+import { PanelToggle, useHeaderNames } from '../shell';
 import { renameThread } from './actions';
 import { titleOf } from './derive';
 import { InlineEdit } from './sidebar/InlineEdit';
@@ -37,6 +37,8 @@ export function ThreadHeader({
   scrolled,
 }: ThreadHeaderProps) {
   const s = useStrings(codeStrings);
+  // The title is written here, so the title bar's path does not write it again.
+  useHeaderNames('code');
   const items = useHeaderItems();
   const [editing, setEditing] = useState<string | null>(null);
   const title = titleOf(thread, workspace, s.newThread);

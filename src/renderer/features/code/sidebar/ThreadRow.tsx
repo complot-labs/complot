@@ -78,15 +78,18 @@ export const ThreadRow = memo(function ThreadRow({
   const glyph = <ThreadGlyph thread={thread} workspace={workspace} pullRequest={pullRequest} />;
 
   if (renaming) {
+    // The same wrapper as the row at rest: it carries the step a thread sits inside its project.
     return (
-      <div className="ui-row" data-size="28" data-selected="">
-        <span className="ui-row-lead">{glyph}</span>
-        <InlineEdit
-          value={title}
-          label={s.rename}
-          onCommit={(text) => void renameThread(thread.id, text)}
-          onDone={() => setRenaming(null)}
-        />
+      <div className="code-row">
+        <div className="ui-row" data-size="28" data-selected="">
+          <span className="ui-row-lead">{glyph}</span>
+          <InlineEdit
+            value={title}
+            label={s.rename}
+            onCommit={(text) => void renameThread(thread.id, text)}
+            onDone={() => setRenaming(null)}
+          />
+        </div>
       </div>
     );
   }

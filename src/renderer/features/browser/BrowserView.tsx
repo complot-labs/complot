@@ -3,6 +3,7 @@ import type { Rect } from '../../../shared/browser';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { useWindowVisibility } from '../../lib/visibility';
+import { Button } from '../../ui/Button';
 import { browserViewStrings } from './strings';
 import { useBrowserTab, useViewsCovered, views } from './views';
 
@@ -139,16 +140,13 @@ export function BrowserView({ tabId, covered = false, className = '' }: BrowserV
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-8 p-24 text-center">
           <p className="text-ui text-ink-2">{state.text}</p>
           {tab?.error != null && tab.error.code !== BLOCKED ? (
-            <p className="font-code text-meta text-ink-4">{tab.error.description}</p>
+            // The only reason given: readable, not the ink of what cannot be used.
+            <p className="font-code text-meta text-ink-3">{tab.error.description}</p>
           ) : null}
           {state.action !== null ? (
-            <button
-              type="button"
-              onClick={reload}
-              className="rounded-md px-8 py-4 text-ui text-ink hairline hover:bg-fill-1"
-            >
+            <Button variant="outline" size={28} onClick={reload}>
               {state.action}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}

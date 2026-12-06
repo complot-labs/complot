@@ -455,7 +455,7 @@ export function Floating() {
         note="Bottom right, one line and one action word. Four seconds; errors stay; three at most; the clock stops under the pointer and in a background window."
       >
         <Grid min={340}>
-          <Specimen label="Plain · with an action · an error" column>
+          <Specimen label="Plain · with an action · about something named · an error" column>
             <Still className="ui-toast w-[320px]">
               <span className="ui-toast-text">Branch created</span>
             </Still>
@@ -463,6 +463,13 @@ export function Floating() {
               <Icon name="check" />
               <span className="ui-toast-text">Thread archived</span>
               <Button size={24}>Undo</Button>
+            </Still>
+            <Still className="ui-toast w-[320px]">
+              <span className="ui-toast-text" data-parts="">
+                <span className="ui-toast-about">Explain the retry policy of the queue</span>
+                <span>Here is a short answer, with a list and some code</span>
+              </span>
+              <Button size={24}>Open</Button>
             </Still>
             <div className="ui-toast w-[320px]" data-tone="error" inert>
               <Icon name="circle-alert" />

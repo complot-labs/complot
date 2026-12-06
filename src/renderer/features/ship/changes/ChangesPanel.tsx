@@ -779,6 +779,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
               variant="quiet"
               size={28}
               icon="list-tree"
+              className="ship-files-toggle"
               aria-pressed={showFiles}
               data-ship="files-toggle"
               onClick={() => setShowFiles((shown) => !shown)}

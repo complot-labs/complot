@@ -217,7 +217,9 @@ test('merging asks once, then the thread says "Merged" and offers to archive', a
   await expect(ship('quiet')).toHaveText('Merged', { timeout: 60_000 });
   await expect(ship('pull-request')).toHaveAttribute('data-state', 'merged', { timeout: 60_000 });
   expect(fake?.pull('acme', 'storefront', 1).merged).toBe(true);
-  await ship('pull-request').locator('[data-ship="archive"]').click();
+  // Merged, the card has nothing left to offer: the header holds the one Archive.
+  await expect(ship('pull-request').locator('[data-ship="archive"]')).toHaveCount(0);
+  await page.locator('[data-ship="archive"]').click();
   await expect(page.locator('[data-ship="archive"]')).toHaveCount(0);
 });
 

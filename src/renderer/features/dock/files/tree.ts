@@ -595,13 +595,14 @@ export interface Marks {
 
 export const NO_MARKS: Marks = { files: new Map(), folders: new Set() };
 
+/** The letters the Changes tab writes: a new file is "A" tracked or not, a conflict is "!". */
 export const MARK_LETTERS: Readonly<Record<Mark, string>> = {
   modified: 'M',
   added: 'A',
-  untracked: 'U',
+  untracked: 'A',
   deleted: 'D',
   renamed: 'R',
-  conflicted: 'C',
+  conflicted: '!',
 };
 
 /** One sign for a file: the strongest thing that is true of it. */

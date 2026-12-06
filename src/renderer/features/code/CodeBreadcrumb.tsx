@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Breadcrumb } from '../../ui/Breadcrumb';
+import { useNamedByHeader } from '../shell';
 import { projectIdOf, titleOf } from './derive';
 import { useCodeData, useView } from './state';
 import { codeStrings } from './strings';
@@ -10,8 +11,10 @@ import { codeStrings } from './strings';
 const PRODUCT = 'Complot';
 
 /**
- * The quiet path in the title bar: project, then thread. The window title
- * says the same while the Code section is the one on screen.
+ * The quiet path in the title bar: project, then thread. While the thread's
+ * header is on screen the title lives there alone and the path says only the
+ * project. The window title names the thread while the Code section is the
+ * one on screen.
  */
 export function CodeBreadcrumb() {
   const s = useStrings(codeStrings);
@@ -24,6 +27,7 @@ export function CodeBreadcrumb() {
   const project =
     projectId === null ? undefined : data.projects.find((entry) => entry.id === projectId);
   const title = thread === undefined ? null : titleOf(thread, workspace, s.newThread);
+  const headed = useNamedByHeader('code');
 
   useEffect(() => {
     if (section !== 'code') return;
@@ -34,5 +38,7 @@ export function CodeBreadcrumb() {
   }, [section, title]);
 
   if (title === null) return null;
-  return <Breadcrumb items={project === undefined ? [title] : [project.name, title]} />;
+  return (
+    <Breadcrumb items={project === undefined ? [title] : [project.name, title]} headed={headed} />
+  );
 }

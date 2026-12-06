@@ -498,6 +498,12 @@ function TimelineView({
     if (follow) {
       const end = view.scrollHeight - view.clientHeight;
       if (Math.abs(view.scrollTop - end) > 0.5) moveTo(end);
+      else {
+        // Already there: what shrank (a group folding) left the view at its end. The scroll
+        // event that reports it is not the person's, even when more text lands before it does.
+        current.expected = view.scrollTop;
+        current.previousTop = view.scrollTop;
+      }
     }
     // Not following: a row that turns out taller or shorter than its guess is the browser's to
     // absorb (its scroll anchoring), because only the browser can do that without stopping a
@@ -506,6 +512,15 @@ function TimelineView({
     syncWindow();
     askForOlder();
   }, [askForOlder, captureAnchor, moveTo, syncWindow]);
+
+  /** Following the end would take this row's top above where the thread's first row starts. */
+  const leavesView = (element: HTMLElement): boolean => {
+    const view = scroller.current;
+    if (view === null) return false;
+    const shift = view.scrollHeight - view.clientHeight - view.scrollTop;
+    const top = element.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    return top - shift < (origin.current?.offsetTop ?? 0);
+  };
 
   // One observer measures every row on the page.
   const onResize = useRef<(entries: readonly ResizeObserverEntry[]) => void>(() => undefined);
@@ -524,13 +539,16 @@ function TimelineView({
       if (height === null) continue;
       memory.heights.set(key, height);
       model.current.stale = true;
-      // The person opened something in this row: they are reading it, so the view stops following.
+      // The person opened something in this row: they are reading it, so a running turn stops
+      // pulling the view. In a thread at rest the view keeps the end while the row's top stays
+      // in view too: what was opened and what follows it are both on screen.
       if (
         current.pinned &&
         key === current.pressedKey &&
         before !== undefined &&
         height > before &&
-        performance.now() - current.pressedAt < PRESS_MS
+        performance.now() - current.pressedAt < PRESS_MS &&
+        (running || leavesView(element))
       ) {
         current.pinned = false;
       }

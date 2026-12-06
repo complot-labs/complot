@@ -73,8 +73,8 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
     // A thread without a project: the scripted tool answers in a folder of the data folder.
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog', { name: 'Command palette' });
-    await palette.getByRole('combobox').fill('without a project');
-    await palette.getByRole('option', { name: 'New thread without a project' }).click();
+    await palette.getByRole('combobox').fill('no project');
+    await palette.getByRole('option', { name: 'New thread, no project' }).click();
     await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
 
     await test.step('the pill: one field row, and in Code a foot inside the same surface', async () => {
@@ -199,7 +199,8 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
       const list = page.locator('.th-tasks-list');
       await expect(list).toBeVisible();
       await expect(list.locator('.th-plan-steps > li')).toHaveCount(3);
-      await expect(list).toContainText('1 of 3 tasks');
+      // The chip already says how far the plan is: its list does not say it again.
+      await expect(list).not.toContainText('1 of 3 tasks');
       await page.keyboard.press('Escape');
       await expect(list).toHaveCount(0);
 

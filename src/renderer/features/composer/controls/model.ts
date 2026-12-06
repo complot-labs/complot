@@ -200,11 +200,14 @@ export function flattenGroups(groups: readonly OptionGroup[]): readonly ControlO
  */
 export type RowLevel = 0 | 1 | 2 | 3 | 4;
 
-/** The most a row of this width may show. Narrower rows start further along. */
+/**
+ * The most a row of this width may show. From 380 px (the pill of the default
+ * window beside the sidebar is 400) it starts with every word and sheds only
+ * what does not fit; narrower rows start as marks and glyphs.
+ */
 export function startLevel(width: number): RowLevel {
   if (width < 300) return 4;
-  if (width < 420) return 3;
-  if (width < 560) return 2;
+  if (width < 380) return 3;
   return 0;
 }
 

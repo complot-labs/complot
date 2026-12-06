@@ -21,7 +21,7 @@ export const notifyStrings = defineStrings({
     desktop: 'Desktop',
     rulesTip:
       'Nothing is shown about what you are looking at. Desktop notifications appear only while Complot is not in front.',
-    soundsAndBadge: 'Sounds and badge',
+    soundsAndBadge: 'Signals',
     sounds: 'Sounds',
     soundsTip: 'Two short sounds: one when work finishes, one when something needs you',
     volume: 'Volume',
@@ -51,7 +51,7 @@ export const notifyStrings = defineStrings({
     desktop: 'Escritorio',
     rulesTip:
       'Nunca se avisa de lo que está a la vista. Las notificaciones de escritorio aparecen solo cuando Complot no está delante.',
-    soundsAndBadge: 'Sonidos y distintivo',
+    soundsAndBadge: 'Señales',
     sounds: 'Sonidos',
     soundsTip:
       'Dos sonidos breves: uno cuando el trabajo termina y otro cuando algo requiere atención',
@@ -59,7 +59,7 @@ export const notifyStrings = defineStrings({
     play: 'Reproducir',
     soundFinished: 'Terminado',
     soundNeedsYou: 'Requiere atención',
-    taskbar: 'Distintivo en la barra de tareas',
+    taskbar: 'Distintivo en barra de tareas',
     taskbarTip:
       'Cuántas cosas requieren atención, en el botón de la barra de tareas, y un destello cuando algo empieza a esperar',
   },

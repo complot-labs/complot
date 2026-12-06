@@ -59,6 +59,8 @@
     &[data-look="swatch"] {
       flex-wrap: nowrap;
       gap: var(--space-2);
+      /* The last dot, not the target round it, ends where the other rows' controls end. */
+      margin-inline-end: calc((var(--icon) - var(--hit-min)) / 2);
     }
   }
   .settings-picker[data-fill] {
@@ -66,6 +68,14 @@
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
     width: 100%;
+  }
+  /*
+   * Previews of a fixed size: up to five to a row. A card too narrow for them narrows them all
+   * alike, each picture cut at its sides, instead of leaving the last one alone on a row.
+   */
+  .settings-picker[data-look="card"]:not([data-fill]) {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, max-content));
   }
   .settings-pick {
     display: flex;
@@ -78,7 +88,6 @@
     line-height: var(--type-meta-line);
     text-align: start;
     cursor: default;
-    outline-offset: var(--space-2);
   }
   .settings-pick-frame {
     position: relative;
@@ -112,6 +121,7 @@
   .settings-pick-add,
   .settings-thumb-none {
     width: 104px;
+    max-width: 100%;
     height: 64px;
     color: var(--text-2);
   }
@@ -165,11 +175,6 @@
     &[data-accent="teal"] {
       color: var(--accent-teal);
     }
-    /* The glyph on a custom color: whichever of black or white reads on it. */
-    & > svg {
-      color: white;
-      mix-blend-mode: difference;
-    }
   }
   .settings-pick-custom {
     position: relative;
@@ -179,9 +184,23 @@
       opacity: 0;
       cursor: default;
     }
-    &:has(> input:focus-visible) {
-      outline: var(--focus-w) solid var(--focus);
-    }
+  }
+  /*
+   * A fixed-size picture wider than its frame is cut at both sides alike. Only for those: a
+   * frame whose picture takes its width from the frame (a theme preview, a swatch) keeps its
+   * track stretched, or the picture has nothing to measure itself against and collapses.
+   */
+  .settings-picker[data-look="card"]:not([data-fill]) .settings-pick-frame {
+    justify-content: center;
+  }
+  /* The focus ring goes round the picture, where the chosen one's ring is: one ring, never two. */
+  .settings-pick:focus-visible {
+    outline: none;
+  }
+  .settings-picker .settings-pick:focus-visible > .settings-pick-frame,
+  .settings-picker .settings-pick-custom:has(> input:focus-visible) > .settings-pick-frame {
+    outline: var(--focus-w) solid var(--focus);
+    outline-offset: var(--focus-off);
   }
 
   /* ── Theme previews: a window in miniature, in one mode's own colors ──── */

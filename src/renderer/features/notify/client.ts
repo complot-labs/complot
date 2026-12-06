@@ -13,13 +13,21 @@ import { openTarget } from './seams';
 import { playSound, soundOf, soundProbe } from './sounds';
 import { notifyStrings } from './strings';
 
-/** One line: what it is about, then what happened, in plain words (a message arrives with its markup). */
-export function lineOf(shown: Pick<Shown, 'title' | 'body'>): string {
+/**
+ * The in-app line, in plain words (a message arrives with its markup): what
+ * happened, and the name of what it happened to as a part of its own, so the
+ * toast can cut each without losing the other. With only one of the two, that
+ * one is the line.
+ */
+export function lineOf(shown: Pick<Shown, 'title' | 'body'>): {
+  readonly text: string;
+  readonly about?: string;
+} {
   const title = shown.title.trim();
   const body = plainLine(shown.body);
-  if (title === '') return body;
-  if (body === '') return title;
-  return `${title} · ${body}`;
+  if (title === '') return { text: body };
+  if (body === '') return { text: title };
+  return { text: body, about: title };
 }
 
 let started = false;
@@ -34,7 +42,7 @@ export function startNotifyClient(): () => void {
         toast({
           // One line per target: a newer one replaces it.
           id: `notify:${targetKey(target)}`,
-          text: lineOf(shown),
+          ...lineOf(shown),
           tone: shown.kind === 'failed' ? 'error' : 'neutral',
           ...(target === null
             ? {}

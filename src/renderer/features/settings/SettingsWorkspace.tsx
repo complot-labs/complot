@@ -269,7 +269,6 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
       >
         {searching ? (
           <SearchResults
-            query={query}
             groups={groups}
             active={ordered[current]}
             onHover={(hit) => setActive(ordered.indexOf(hit))}

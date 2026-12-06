@@ -66,7 +66,7 @@ export function EntryMenu({
       <MenuItem icon="copy" onSelect={() => actions.copyPath(entry.path)}>
         {s.copyPath}
       </MenuItem>
-      <MenuItem icon="clipboard" onSelect={() => actions.copyRelativePath(entry.path)}>
+      <MenuItem icon="copy" onSelect={() => actions.copyRelativePath(entry.path)}>
         {s.copyRelativePath}
       </MenuItem>
       <MenuSeparator />

@@ -59,7 +59,14 @@ export function ToastViewport() {
         >
           {item.tone === 'error' && <Icon name="circle-alert" />}
           {item.tone === 'ok' && <Icon name="check" />}
-          <span className="ui-toast-text">{item.text}</span>
+          {item.about === undefined ? (
+            <span className="ui-toast-text">{item.text}</span>
+          ) : (
+            <span className="ui-toast-text" data-parts="">
+              <span className="ui-toast-about">{item.about}</span>
+              <span>{item.text}</span>
+            </span>
+          )}
           {item.action !== undefined && (
             <Button
               size={24}

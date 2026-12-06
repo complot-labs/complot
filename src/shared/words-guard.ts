@@ -269,3 +269,45 @@ export function checkWords(text: string, options: CheckOptions = {}): WordFindin
 export function wordCount(text: string): number {
   return tokens(stripSamples(text)).length;
 }
+
+/**
+ * Spanish does not address a "tú": actions are infinitives and statements are impersonal
+ * (docs/words.md, section 3). What gives a tú away without a dictionary: a command with its
+ * pronoun attached ("Ejecútalo", "Reanúdala"), an imperative that is nothing else ("Detén",
+ * "Haz"), and the pronouns themselves ("tu cuenta", "te espera"). Returns the word, or null.
+ * A message the person sends to a tool is written the way a person writes it and is not
+ * checked: the caller knows which those are.
+ */
+const TU_COMMAND =
+  /(?<![\p{L}])\p{L}*[áéíóú]\p{L}*[ae](?:lo|la|los|las|le|les|me|te|nos|selo|sela)(?![\p{L}])/u;
+const TU_IMPERATIVE = /(?:^|[.:;!?¿¡]\s*)(Detén|Haz|Pon|Ten|Ven|Sal|Di|Sé|Mantén)(?![\p{L}])/u;
+const TU_PRONOUN = /(?<![\p{L}])(tú|tu|tus|te|ti|contigo|tuyo|tuya|tuyos|tuyas)(?![\p{L}])/iu;
+/** Nouns that only look like a command with its pronoun. */
+const NOT_COMMANDS: ReadonlySet<string> = new Set(['escándalo', 'pétalo', 'óvalo', 'intérvalo']);
+
+export function addressesTu(text: string): string | null {
+  const plain = stripSamples(text);
+  const command = TU_COMMAND.exec(plain)?.[0];
+  if (command !== undefined && !NOT_COMMANDS.has(command.toLowerCase())) return command;
+  return TU_IMPERATIVE.exec(plain)?.[1] ?? TU_PRONOUN.exec(plain)?.[0] ?? null;
+}
+
+/**
+ * Nothing is said twice: a row under a card (or a control inside a row) does not carry the
+ * name it already stands under. True when `inner` holds every word of `outer`, in order, as
+ * whole words: "Worktrees folder" under "Worktrees", "Browser for Code threads" under
+ * "Code threads". One-letter and two-letter names say too little to count.
+ */
+export function repeatsName(inner: string, outer: string): boolean {
+  const words = (text: string): string[] =>
+    tokens(stripSamples(text))
+      .map((token) => bare(token).toLowerCase())
+      .filter((token) => token !== '');
+  const outerWords = words(outer);
+  if (outerWords.join('').length < 3) return false;
+  const innerWords = words(inner);
+  for (let start = 0; start + outerWords.length <= innerWords.length; start++) {
+    if (outerWords.every((word, index) => innerWords[start + index] === word)) return true;
+  }
+  return false;
+}
