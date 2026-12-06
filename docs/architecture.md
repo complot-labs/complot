@@ -98,7 +98,7 @@ What the app may cost, read on the development machine (4 cores, shared with oth
 
 | What | Budget | Last reading | Read with |
 |---|---|---|---|
-| Memory at rest, every process of the app (working set) | 650 MB, asserted by `pnpm smoke` | 459 – 465 MB (private 347 – 362: window 55 – 59, graphics 135 – 152, host 66 – 69, main 73 – 78); the window's script memory 8 MB | `pnpm smoke`, `node scripts/calm-memory.ts` |
+| Memory at rest, every process of the app (private) | 450 MB, asserted by `pnpm smoke` | 347 – 362 MB private (window 55 – 59, graphics 135 – 152, host 66 – 69, main 73 – 78); the window's script memory 8 MB. The working set is printed, not asserted: Windows trims it when memory is short, so the same app read 439 – 465 MB on a busy machine and 631 MB on a quiet one | `pnpm smoke`, `node scripts/calm-memory.ts` |
 | Memory after a 3,000-item thread, then a shell, a page and the files list in the side panel, all closed | back within 150 MB of rest | 548 – 566 MB, 549 once the window's script memory is collected (private 363; script 13 MB); the page's process is gone | `node scripts/calm-memory.ts` |
 | One thread working, nothing arriving | 6 % of one core, 4 pictures a second | 5.1 – 5.8 % | `node scripts/calm-measure.ts --only working` |
 | A long answer streaming at 300 characters a second | 25 % of one core | 23 – 25 % | `--only stream` |
