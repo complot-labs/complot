@@ -160,9 +160,21 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
       }
     }
   }
-  // A turn that waits for the person works on nothing: the call it asks about keeps its own
-  // glyph and counts no seconds until it is allowed.
-  if (tail?.kind === 'request' && tail.request.state === 'pending') activeId = null;
+  // A turn that waits for the person works on nothing: no call counts seconds until it is
+  // allowed. The call it asks about is not drawn above its card either: the card says the
+  // command, the file or the question once, and the step comes back once it is answered.
+  let askedId: string | null = null;
+  if (tail?.kind === 'request' && tail.request.state === 'pending') {
+    activeId = null;
+    for (let index = items.lastIndexOf(tail) - 1; index >= 0; index--) {
+      const item = items[index];
+      if (item === undefined || (item.kind === 'text' && !hasText(item))) continue;
+      if (item.kind === 'tool' && item.turnId === tail.turnId && item.tool.status === 'running') {
+        askedId = item.id;
+      }
+      break;
+    }
+  }
 
   const rows: TimelineRow[] = [];
   let group: WorkItem[] = [];
@@ -236,6 +248,7 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
       case 'tool':
         // A call made by a sub-agent is drawn under its parent, not here.
         if (childrenOf.get(item.tool.parentItemId ?? '')?.includes(item) === true) break;
+        if (item.id === askedId) break;
         flushNotices();
         if (group.length > 0 && group[0]?.turnId !== item.turnId) flushGroup();
         group.push(item);

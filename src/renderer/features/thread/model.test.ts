@@ -177,6 +177,7 @@ describe('buildRows', () => {
     const rows = buildRows(
       [
         user('u', 't'),
+        tool('read', 't'),
         tool('asked', 't', { name: 'Bash', status: 'running', endedAt: null }),
         request('q', 't'),
       ],
@@ -187,6 +188,18 @@ describe('buildRows', () => {
     expect(work.live).toBe(true);
     // Nothing runs until the person answers: no indicator, no seconds counted on the call.
     expect(work.activeId).toBeNull();
+    // The call asked about is said by its card alone while it waits.
+    expect(work.nodes.map((node) => node.item.id)).toEqual(['read']);
+  });
+
+  it('draws the call a request asks about once the request is answered', () => {
+    const asked = tool('asked', 't', { name: 'Bash', status: 'running', endedAt: null });
+    expect(kinds(buildRows([user('u', 't'), asked, request('q', 't')], { running: true }))).toEqual(
+      ['user', 'request'],
+    );
+    const settled = request('q', 't', { state: 'answered', answeredWith: 'allow' });
+    const rows = buildRows([user('u', 't'), asked, settled], { running: true });
+    expect(kinds(rows)[1]).toBe('work');
   });
 
   it('adds one working line when the turn runs and nothing on screen shows it', () => {
