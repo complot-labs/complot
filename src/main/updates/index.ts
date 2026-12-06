@@ -3,7 +3,7 @@
  * (`MAIN_VITE_UPDATE_FEED`): checked a little after start and every few
  * hours, downloaded in the background and verified against the feed's
  * SHA-512, then offered as "Restart to update". Without a feed nothing here
- * runs and no update control exists.
+ * runs, nothing is contacted, and Settings › About says updates are not set up.
  *
  * The installer runs only when the person asks, and when something is still
  * working the app asks first. Development builds may point at a local feed

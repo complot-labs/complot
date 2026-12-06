@@ -1,5 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { mediaKindOf, nameOf } from '../../../shared/media';
+import { every } from '../../lib/pacer';
 import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { ThreadContext, type ThreadContextValue, useThread } from './context';
@@ -7,7 +9,7 @@ import { type Block, BlockStream, normalize, parseBlocks } from './markdown/bloc
 import type { FileRef } from './markdown/paths';
 import { type RenderContext, renderBlock } from './markdown/render';
 import { useOpenInViewer } from './media/viewer-context';
-import { MIN_TICK_MS, RevealBuffer, snapToWord } from './reveal';
+import { RevealBuffer, snapToWord, TICK_MS, wordOpacity } from './reveal';
 
 export interface ProseProps {
   /** Markdown, as the tool wrote it. */
@@ -20,18 +22,31 @@ export interface ProseProps {
   readonly className?: string;
 }
 
+interface Reveal {
+  /** Characters on screen. */
+  readonly shown: number;
+  /** Counts the ticks: a tick with nothing new still moves the words that are fading in. */
+  readonly tick: number;
+}
+
 /**
  * How much of `source` is on screen. Text that was there when the component
  * mounted shows at once; what arrives later flows in through the reveal buffer,
- * driven by animation frames, at most sixty times a second, and only while
- * something is waiting.
+ * ticked on the window's one pace, sixteen times a second (so the working
+ * indicator's and the shimmer's steps land in the same pictures as the text),
+ * and only while something is waiting or the newest words are still fading in.
+ * Nothing ticks while the window is hidden; the first tick after catches up.
  */
-function useReveal(source: string, streaming: boolean): number {
+function useReveal(source: string, streaming: boolean): Reveal {
   const everStreamed = useRef(streaming);
   if (streaming) everStreamed.current = true;
   const buffer = useRef<RevealBuffer | null>(null);
-  const [shown, setShown] = useState(source.length);
-  const loop = useRef({ frame: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined });
+  const [view, setView] = useState<Reveal>({ shown: source.length, tick: 0 });
+  const loop = useRef({
+    stop: undefined as (() => void) | undefined,
+    shown: -1,
+    grewAt: Number.NEGATIVE_INFINITY,
+  });
 
   useEffect(() => {
     if (!everStreamed.current) return;
@@ -49,39 +64,42 @@ function useReveal(source: string, streaming: boolean): number {
     else current.end(now);
 
     const state = loop.current;
-    const step = (at: number): void => {
-      state.frame = 0;
+    const step = (): void => {
       const target = buffer.current;
       if (target === null) return;
-      setShown(target.tick(at));
-      if (!target.pending) return;
-      // The next tick waits for the frame after the minimum spacing: sixty a second at most.
-      state.timer = setTimeout(() => {
-        state.timer = undefined;
-        state.frame = requestAnimationFrame(step);
-      }, MIN_TICK_MS - 4);
+      const at = performance.now();
+      const shown = target.tick(at);
+      if (shown !== state.shown) {
+        state.shown = shown;
+        state.grewAt = at;
+      }
+      // Drawn now, in the pace's own task, so it shares its picture with every loop due with it.
+      flushSync(() => setView((before) => ({ shown, tick: before.tick + 1 })));
+      // Nothing waits and the newest words are in: the loop rests until more text comes.
+      if (!target.pending && at - state.grewAt >= MOTION.wordFade) {
+        state.stop?.();
+        state.stop = undefined;
+      }
     };
     if (current.pending) {
-      if (state.frame === 0 && state.timer === undefined) {
-        state.frame = requestAnimationFrame(step);
-      }
+      // Text, not decoration: it keeps coming in the background and under reduced motion.
+      state.stop ??= every(TICK_MS, step, { motion: false });
     } else {
-      setShown(current.shown);
+      const shown = current.shown;
+      setView((before) => (before.shown === shown ? before : { shown, tick: before.tick }));
     }
   }, [source, streaming]);
 
   useEffect(() => {
     const state = loop.current;
     return () => {
-      cancelAnimationFrame(state.frame);
-      clearTimeout(state.timer);
-      state.frame = 0;
-      state.timer = undefined;
+      state.stop?.();
+      state.stop = undefined;
     };
   }, []);
 
-  if (!everStreamed.current) return source.length;
-  return snapToWord(source, Math.min(shown, source.length));
+  if (!everStreamed.current) return { shown: source.length, tick: 0 };
+  return { shown: snapToWord(source, Math.min(view.shown, source.length)), tick: view.tick };
 }
 
 /** Opens a local picture, clip or sound of an answer in the thread's viewer. */
@@ -100,6 +118,8 @@ interface BlockProps {
   readonly block: Block;
   /** The first paint of a text that was already there: nothing fades in. */
   readonly instant: boolean;
+  /** The reveal's tick: the live block draws again on each one, while its words fade in. */
+  readonly tick: number;
 }
 
 /** A finished block. It renders once and never again. */
@@ -117,7 +137,10 @@ const DoneBlock = memo(function DoneBlock({ block }: { readonly block: Block }) 
   return renderBlock(block.token, block.key, context);
 });
 
-/** The block that is being written. Words that arrived within the last fade are spans; older ones are plain text. */
+/**
+ * The block that is being written. Words that arrived within the last fade are
+ * spans at the opacity their age gives them on this tick; older ones are plain text.
+ */
 const LiveBlock = memo(function LiveBlock({ block, instant }: BlockProps) {
   const { actions } = useThread();
   const onViewMedia = useViewMedia();
@@ -132,9 +155,15 @@ const LiveBlock = memo(function LiveBlock({ block, instant }: BlockProps) {
     : first !== undefined && first.at <= settledBefore
       ? first.words
       : 0;
+  // A word's age: since the first draw that already counted it, or none (it is new on this one).
+  const fadeOf = (index: number): number => {
+    const since = seen.find((entry) => entry.words > index);
+    return wordOpacity(since === undefined ? 0 : now - since.at, MOTION.wordFade);
+  };
   const context: RenderContext = {
     live: true,
     fadeFrom,
+    fadeOf,
     words: { count: 0 },
     onOpenLink: actions.onOpenLink,
     onOpenFile: actions.onOpenFile,
@@ -145,13 +174,17 @@ const LiveBlock = memo(function LiveBlock({ block, instant }: BlockProps) {
   return node;
 });
 
-function BlockView({ block, instant }: BlockProps) {
-  return block.live ? <LiveBlock block={block} instant={instant} /> : <DoneBlock block={block} />;
+function BlockView({ block, instant, tick }: BlockProps) {
+  return block.live ? (
+    <LiveBlock block={block} instant={instant} tick={tick} />
+  ) : (
+    <DoneBlock block={block} />
+  );
 }
 
 function ProseBlocks({ text, streaming = false, className }: ProseProps) {
   const source = useMemo(() => normalize(text), [text]);
-  const shown = useReveal(source, streaming);
+  const { shown, tick } = useReveal(source, streaming);
   const live = streaming || shown < source.length;
   const stream = useRef<BlockStream | null>(null);
   const firstPaint = useRef(true);
@@ -172,7 +205,7 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
   return (
     <div className={cx('th-prose', className)} data-live={live ? '' : undefined}>
       {blocks.map((block) => (
-        <BlockView key={block.key} block={block} instant={instant} />
+        <BlockView key={block.key} block={block} instant={instant} tick={tick} />
       ))}
     </div>
   );
@@ -181,7 +214,7 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
 /**
  * The answer: plain, well-set text. Markdown is read block by block; finished
  * blocks render once; only the block that is being written re-renders, and
- * only its newest words carry a fade.
+ * only its newest words carry a fade, stepped with the reveal's ticks.
  */
 export const Prose = memo(function Prose(props: ProseProps) {
   const inherited = useThread();

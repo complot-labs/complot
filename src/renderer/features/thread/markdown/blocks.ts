@@ -21,7 +21,11 @@ export interface Block {
   readonly live: boolean;
 }
 
-const OPTIONS = { gfm: true, breaks: false } as const;
+/**
+ * A line the tool ends is a line on screen, as on the tool's own screen: asked for one
+ * number per line, the answer was drawn as one line of forty numbers.
+ */
+const OPTIONS = { gfm: true, breaks: true } as const;
 
 /** Line endings as the parser counts them, so offsets into the text stay true. */
 export function normalize(source: string): string {

@@ -4,7 +4,9 @@ export const updateStrings = defineStrings({
   en: {
     section: 'Welcome and updates',
     updates: 'Updates',
-    upToDate: 'Up to date',
+    notChecked: 'Not checked yet',
+    notSetUp: 'Not set up in this build',
+    notSetUpTip: 'This copy never looks for updates. A newer version is installed by hand.',
     checkedAt: (when: string) => `Up to date · checked ${when}`,
     checking: 'Looking for an update…',
     downloading: (version: string) => `Downloading ${version}…`,
@@ -22,7 +24,9 @@ export const updateStrings = defineStrings({
   es: {
     section: 'Bienvenida y actualizaciones',
     updates: 'Actualizaciones',
-    upToDate: 'Al día',
+    notChecked: 'Aún sin verificar',
+    notSetUp: 'No configuradas en esta compilación',
+    notSetUpTip: 'Esta copia nunca busca actualizaciones. Una versión nueva se instala a mano.',
     checkedAt: (when: string) => `Al día · verificado ${when}`,
     checking: 'Buscando una actualización…',
     downloading: (version: string) => `Descargando ${version}…`,

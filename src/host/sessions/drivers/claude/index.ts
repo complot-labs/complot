@@ -104,6 +104,25 @@ function writerPrompt(request: GenerateRequest): string {
   return `${task}\n\n<material>\n${material}\n</material>\n\n${task}`;
 }
 
+/**
+ * The plan in Claude Code's own words, as its status screen names it (2.1.337: `max`
+ * is "Claude Max"). A kind it does not name is not shown: its id is never drawn.
+ */
+export function planName(subscriptionType: unknown): string | null {
+  switch (subscriptionType) {
+    case 'enterprise':
+      return 'Claude Enterprise';
+    case 'team':
+      return 'Claude Team';
+    case 'max':
+      return 'Claude Max';
+    case 'pro':
+      return 'Claude Pro';
+    default:
+      return null;
+  }
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
@@ -235,7 +254,7 @@ export class ClaudeDriver implements ProviderDriver {
           : {
               // An organization name can carry the account's email: never shown.
               label: org === null || maskEmails(org) !== org ? null : org,
-              plan: typeof auth.subscriptionType === 'string' ? auth.subscriptionType : null,
+              plan: planName(auth.subscriptionType),
             },
       capabilities,
       missing,

@@ -46,7 +46,11 @@ export function createQuitFlow(options: QuitFlowOptions): QuitFlow {
 
   const finish = async (): Promise<void> => {
     phase = 'quitting';
+    // The app is gone for the person at once; the stopping happens behind it.
+    options.window()?.hide();
+    const started = performance.now();
     await options.supervisor.stop();
+    options.log.info('host stopped for quit', { ms: Math.round(performance.now() - started) });
     app.quit();
   };
 

@@ -15,9 +15,10 @@
 /*
  * Working indicator: three by three dots. Geometry per size is whole pixels
  * (--p pitch, --d dot, --o offset of the first dot). The loop itself is in
- * indicator/patterns.ts: a timer writes the opacity of the dots that change,
- * ten times a second. There is no CSS animation here on purpose: a running
- * animation is sampled at the display's rate however coarse its steps.
+ * indicator/patterns.ts: the window's one pace writes the opacity of the dots
+ * that change, four times a second. There is no CSS animation here on
+ * purpose: a running animation is sampled at the display's rate however
+ * coarse its steps.
  */
 @layer components {
   .motif-ind {
@@ -83,7 +84,9 @@
 /*
  * Shimmer: a window two fifths of the label wide slides across it while the
  * lit copy inside slides back by the same distance. Two transforms and one
- * static mask, sampled thirty times a second.
+ * static mask. There is no CSS animation here on purpose: the pictures of the
+ * sweep are written by indicator/Shimmer.tsx on the window's one pace, eight
+ * a second; these are the rest positions.
  */
 @layer components {
   .motif-shimmer {
@@ -100,28 +103,12 @@
     pointer-events: none;
     mask-image: linear-gradient(90deg, transparent, black 50%, transparent);
     transform: translateX(-100%);
-    animation: motif-shimmer-window var(--dur-shimmer) steps(48) infinite;
   }
   .motif-shimmer-light {
     display: block;
     width: 250%;
     color: var(--text);
     transform: translateX(40%);
-    animation: motif-shimmer-light var(--dur-shimmer) steps(48) infinite;
-  }
-  @keyframes motif-shimmer-window {
-    to {
-      transform: translateX(250%);
-    }
-  }
-  @keyframes motif-shimmer-light {
-    to {
-      transform: translateX(-100%);
-    }
-  }
-  .motif-shimmer[data-offscreen] .motif-shimmer-window,
-  .motif-shimmer[data-offscreen] .motif-shimmer-light {
-    animation-play-state: paused;
   }
   @media (prefers-reduced-motion: reduce) {
     .motif-shimmer-window {

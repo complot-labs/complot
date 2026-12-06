@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
+import { thirdPartyNotices } from './scripts/build/notices';
 import { speechNative } from './src/voice/build-native';
 
 /**
@@ -13,38 +14,17 @@ import { speechNative } from './src/voice/build-native';
  */
 interface Manifest {
   readonly version?: string;
-  readonly license?: string | { readonly type?: string };
-  readonly dependencies?: Readonly<Record<string, string>>;
-  readonly devDependencies?: Readonly<Record<string, string>>;
-}
-
-function manifest(...path: string[]): Manifest {
-  return JSON.parse(readFileSync(resolve(import.meta.dirname, ...path), 'utf8')) as Manifest;
 }
 
 /**
- * What Settings → About shows: the version of package.json, the commit the
- * build was made from, and the packages the app is built with, each with the
- * license its own manifest declares.
+ * What Settings → About shows: the version of package.json and the commit the
+ * build was made from. The notices of the packages the app ships are written
+ * by the build itself (`scripts/build/notices.ts`).
  */
-const own = manifest('package.json');
+const own = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8'),
+) as Manifest;
 const version = own.version ?? '';
-
-function packages(): { name: string; version: string; license: string }[] {
-  const names = [...Object.keys(own.dependencies ?? {}), ...Object.keys(own.devDependencies ?? {})];
-  return names
-    .sort((a, b) => a.localeCompare(b))
-    .flatMap((name) => {
-      try {
-        const found = manifest('node_modules', name, 'package.json');
-        const license =
-          typeof found.license === 'string' ? found.license : (found.license?.type ?? '');
-        return [{ name, version: found.version ?? '', license }];
-      } catch {
-        return [];
-      }
-    });
-}
 
 function commit(): string {
   try {
@@ -58,46 +38,52 @@ function commit(): string {
   }
 }
 
-export default defineConfig(({ mode }) => ({
-  main: {
-    plugins: [
-      speechNative({
-        root: import.meta.dirname,
-        out: resolve(import.meta.dirname, 'out'),
-        requireRuntime: mode === 'package',
-      }),
-    ],
-    build: {
-      rolldownOptions: {
-        input: { index: resolve(import.meta.dirname, 'src/main/index.ts') },
-        // The speech engine loads native code: copied beside the build, not bundled.
-        external: ['transcribe-cpp', 'koffi'],
+export default defineConfig(({ mode }) => {
+  const out = resolve(import.meta.dirname, 'out');
+  // One collector for the three builds; the renderer's, which runs last, writes the file.
+  const notices = thirdPartyNotices({
+    root: import.meta.dirname,
+    out,
+    extra: resolve(import.meta.dirname, 'resources/licenses'),
+  });
+  return {
+    main: {
+      plugins: [
+        speechNative({ root: import.meta.dirname, out, requireRuntime: mode === 'package' }),
+        notices.plugin('main'),
+      ],
+      build: {
+        rolldownOptions: {
+          input: { index: resolve(import.meta.dirname, 'src/main/index.ts') },
+          // The speech engine loads native code: copied beside the build, not bundled.
+          external: ['transcribe-cpp', 'koffi'],
+        },
       },
     },
-  },
-  preload: {
-    build: {
-      rolldownOptions: {
-        input: { index: resolve(import.meta.dirname, 'src/preload/index.ts') },
-        // Sandboxed preload scripts cannot be ES modules.
-        output: { format: 'cjs', entryFileNames: '[name].cjs' },
+    preload: {
+      plugins: [notices.plugin('preload')],
+      build: {
+        rolldownOptions: {
+          input: { index: resolve(import.meta.dirname, 'src/preload/index.ts') },
+          // Sandboxed preload scripts cannot be ES modules.
+          output: { format: 'cjs', entryFileNames: '[name].cjs' },
+        },
       },
     },
-  },
-  renderer: {
-    root: resolve(import.meta.dirname, 'src/renderer'),
-    plugins: [react(), tailwindcss()],
-    define: {
-      'import.meta.env.COMPLOT_DEV_PAGES': JSON.stringify(mode !== 'package'),
-      'import.meta.env.COMPLOT_VERSION': JSON.stringify(version),
-      'import.meta.env.COMPLOT_COMMIT': JSON.stringify(commit()),
-      'import.meta.env.COMPLOT_PACKAGES': JSON.stringify(packages()),
-    },
-    build: {
-      minify: true,
-      rolldownOptions: {
-        input: { index: resolve(import.meta.dirname, 'src/renderer/index.html') },
+    renderer: {
+      root: resolve(import.meta.dirname, 'src/renderer'),
+      plugins: [react(), tailwindcss(), notices.plugin('renderer')],
+      define: {
+        'import.meta.env.COMPLOT_DEV_PAGES': JSON.stringify(mode !== 'package'),
+        'import.meta.env.COMPLOT_VERSION': JSON.stringify(version),
+        'import.meta.env.COMPLOT_COMMIT': JSON.stringify(commit()),
+      },
+      build: {
+        minify: true,
+        rolldownOptions: {
+          input: { index: resolve(import.meta.dirname, 'src/renderer/index.html') },
+        },
       },
     },
-  },
-}));
+  };
+});

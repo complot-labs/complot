@@ -9,8 +9,18 @@ import { type ChildProcess, spawn } from 'node:child_process';
 
 /** How long children get to end on their own before their trees are stopped. */
 export const DISPOSE_GRACE_MS = 1_500;
-/** How long a forced stop may take to be confirmed before `dispose` gives up waiting. */
-export const KILL_WAIT_MS = 800;
+/**
+ * How long a forced stop's tree kill (`taskkill`) gets before the process
+ * itself is ended by its own handle anyway (its tree may then outlive it).
+ * On a quiet machine the tree is gone in well under a second.
+ */
+export const KILL_WAIT_MS = 3_000;
+/**
+ * The error path of a driver's `dispose`: the engine stops waiting for a
+ * driver after this long and logs it as not stopped. Normally a driver is
+ * gone after its children's grace and a forced stop.
+ */
+export const DISPOSE_LIMIT_MS = DISPOSE_GRACE_MS + KILL_WAIT_MS + 500;
 
 /** What every entry point of a disposed driver rejects with. */
 export class DriverDisposedError extends Error {
@@ -144,8 +154,9 @@ export class DriverLife {
 
   /**
    * Stops every child: each gets the grace to end on its own, then whatever
-   * is left has its tree stopped by PID. Idempotent; resolves when they are
-   * gone (or the forced stop could not be confirmed in time).
+   * is left is stopped by force (its tree by PID, the process itself by its
+   * handle). Idempotent; resolves when every child is gone, and not before:
+   * no timer stands in for an exit.
    */
   dispose(): Promise<void> {
     this.#disposing ??= this.#dispose();
@@ -160,21 +171,22 @@ export class DriverLife {
     );
     if (!(await settlesWithin(gentle, this.#graceMs))) {
       const left = all.filter((child) => this.#children.has(child));
-      const forced = Promise.allSettled(
-        left.map((child) => Promise.resolve().then(() => child.kill())),
-      );
-      await settlesWithin(forced, KILL_WAIT_MS);
+      // Each kill resolves once its process has exited.
+      await Promise.allSettled(left.map((child) => Promise.resolve().then(() => child.kill())));
     }
     this.#children.clear();
   }
 }
 
-/** The time a forced stop waits for the process to be reported gone. */
-const EXIT_WAIT_MS = 1_500;
-
 /**
- * Stops a process this driver started and everything it started, by its PID
- * (never by name), and resolves once it has exited (or after a short bound).
+ * Stops a process this driver started and everything it started, and
+ * resolves once that process has exited (no timer stands in for the exit).
+ * On Windows its tree goes first, by the PID the driver started (`taskkill
+ * /T`); then the process itself is ended by its own handle, whatever
+ * `taskkill` managed. Not the other way round: `taskkill /T` walks the tree
+ * from a process that still runs, so ending the root first leaves its
+ * children running. If `taskkill` has not finished after `KILL_WAIT_MS`,
+ * the process goes by its handle anyway. Never by name.
  */
 export function killProcessTree(child: ChildProcess): Promise<void> {
   const pid = child.pid;
@@ -183,23 +195,32 @@ export function killProcessTree(child: ChildProcess): Promise<void> {
   }
   const exited = new Promise<void>((resolve) => {
     child.once('exit', () => resolve());
-    child.once('error', () => resolve());
   });
-  const killed =
-    process.platform !== 'win32'
-      ? Promise.resolve().then(() => {
-          child.kill('SIGKILL');
-        })
-      : new Promise<void>((resolve) => {
-          const killer = spawn('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
-            windowsHide: true,
-            stdio: 'ignore',
-          });
-          killer.once('exit', () => resolve());
-          killer.once('error', () => {
-            child.kill();
-            resolve();
-          });
-        });
-  return killed.then(() => settlesWithin(exited, EXIT_WAIT_MS)).then(noop);
+  if (process.platform !== 'win32') {
+    child.kill('SIGKILL');
+    return exited;
+  }
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const byHandle = (): void => {
+    clearTimeout(late);
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    try {
+      child.kill();
+    } catch {
+      // Gone between the check and the kill.
+    }
+  };
+  void exited.then(() => clearTimeout(late));
+  try {
+    const killer = spawn('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    killer.once('exit', byHandle);
+    killer.once('error', byHandle);
+    late = setTimeout(byHandle, KILL_WAIT_MS);
+  } catch {
+    byHandle();
+  }
+  return exited;
 }

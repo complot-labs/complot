@@ -1,3 +1,6 @@
+import { useEffect, useRef } from 'react';
+import { stepWhileSeen } from '../lib/pacer';
+import { MOTION } from '../styles/motion';
 import { cx } from './cx';
 
 const SPOKES = Array.from({ length: 12 }, (_, index) => index);
@@ -10,13 +13,24 @@ export interface SpinnerProps {
 }
 
 /**
- * Generic loading only: twelve spokes that turn one step every 100 ms. It is
- * frozen under reduced motion and while the window is hidden or in the
- * background (`--loop-state`). The working indicator of a thread is not this.
+ * Generic loading only: twelve spokes that turn one step every 100 ms, as
+ * held pictures on the window's one pace (not an animation the display would
+ * sample at its own rate). It holds still off screen, under reduced motion and
+ * while the window is hidden or in the background. The working indicator of a
+ * thread is not this.
  */
 export function Spinner({ size = 16, className, label }: SpinnerProps) {
+  const ref = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    return stepWhileSeen(element, MOTION.spinnerFrame, (frame) => {
+      element.style.rotate = `${(frame % SPOKES.length) * (360 / SPOKES.length)}deg`;
+    });
+  }, []);
   return (
     <svg
+      ref={ref}
       className={cx('ui-spinner', className)}
       width={size}
       height={size}

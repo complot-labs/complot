@@ -1,6 +1,7 @@
 /**
- * Settings › About: the welcome screen again, and the app's updates when the
- * build has an update feed (without one, the row does not exist).
+ * Settings › About: the welcome screen again, and the app's updates: their
+ * state and controls when the build has an update feed, and plainly that they
+ * are not set up when it has none.
  */
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
@@ -21,11 +22,16 @@ function UpdateControl() {
   let line: string;
   switch (state.kind) {
     case 'none':
-      return null;
+      // No feed in this build: said plainly, with nothing to press.
+      return (
+        <span className="settings-value" title={s.notSetUpTip}>
+          {s.notSetUp}
+        </span>
+      );
     case 'idle':
       line =
         state.checkedAt === null
-          ? s.upToDate
+          ? s.notChecked
           : s.checkedAt(clockText(state.checkedAt, Date.now(), language));
       break;
     case 'checking':
@@ -97,7 +103,6 @@ export const aboutServicesSection: SettingsSection = {
       label: (l) => updateStrings[l].updates,
       keywords: (l) => [updateStrings[l].restart, updateStrings[l].check],
       control: { kind: 'custom', Component: UpdateControl },
-      visible: (context) => context.has('updates'),
     },
     {
       id: 'welcome',

@@ -47,6 +47,21 @@ export function layoutRows(heights: ArrayLike<number>): RowLayout {
   return { tops, total };
 }
 
+/**
+ * The height to keep for a row the page measured, or `null` to keep what is known.
+ * A row that is not drawn at all (its section is hidden) measures 0: that is not its
+ * height, and kept it would leave a single row on screen when the section shows again.
+ */
+export function heightToKeep(
+  before: number | undefined,
+  measured: number,
+  drawn: boolean,
+): number | null {
+  if (!drawn) return null;
+  if (before !== undefined && Math.abs(before - measured) <= 0.5) return null;
+  return measured;
+}
+
 /** The last row whose top is at or above `offset`. */
 export function rowAt(layout: RowLayout, offset: number): number {
   const count = layout.tops.length - 1;

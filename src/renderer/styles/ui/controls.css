@@ -891,15 +891,9 @@
   }
 
   /* ── Spinner: 12 frames at 10 fps, for generic loading only ───────────── */
+  /* The turning is held pictures written by ui/Spinner.tsx on the window's pace, not an animation. */
   .ui-spinner {
     flex: none;
     color: var(--text-3);
-    animation: ui-spin 1200ms steps(12, end) infinite;
-    animation-play-state: var(--loop-state);
-  }
-  @keyframes ui-spin {
-    to {
-      rotate: 1turn;
-    }
   }
 }

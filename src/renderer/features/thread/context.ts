@@ -2,8 +2,10 @@
  * What the thread can ask of its host screen. Every entry is optional: a
  * control whose callback is missing is not drawn at all.
  *
- * The object the timeline hands down keeps one identity for its whole life,
- * so finished rows never re-render because a callback was re-created.
+ * The object the timeline hands down keeps one identity for as long as the
+ * same callbacks are present, so finished rows never re-render because a
+ * callback was re-created; only an entry that answers from the caller's state
+ * (`canFork`) gives it a new one.
  */
 import { createContext, useContext, useMemo, useRef } from 'react';
 import type { NoticeAction, RequestAnswer, ToolCall } from '../../../shared/sessions';
@@ -35,7 +37,10 @@ export interface ThreadActions {
   readonly onAnswer?: (requestId: string, answer: RequestAnswer) => void;
   readonly onRetry?: (turnId: string) => void;
   readonly onFork?: (turnId: string) => void;
-  /** Which turns can be forked from. Absent: every turn. */
+  /**
+   * Which turns can be forked from. Absent: every turn. It answers from the
+   * caller's state: give a new function exactly when its answers may change.
+   */
   readonly canFork?: (turnId: string) => boolean;
   readonly onEditMessage?: (itemId: string) => void;
   /** The fix a tool names next to its notice. The person runs it; the app never does on its own. */
@@ -107,25 +112,57 @@ const ACTION_NAMES: readonly ActionName[] = [
 ];
 
 /**
+ * Entries that answer from the caller's state at the moment a row asks (which
+ * turn is the last one, whether a turn runs) instead of doing something. A
+ * row draws what they answer, so they are handed down as given and the object
+ * takes a new identity with them: a row drawn before the answer changed is
+ * drawn again. The caller keeps each one's identity until its answer may
+ * change (a `useCallback` on what it reads), never one per render.
+ */
+const ANSWERS = new Set<ActionName>(['canFork']);
+
+/**
+ * What the object stands for: the callbacks present, and each answering entry
+ * itself. While these are the same, the object is the same.
+ */
+export function actionsVersion(props: ThreadActions): readonly [string, unknown] {
+  return [ACTION_NAMES.filter((name) => props[name] !== undefined).join(' '), props.canFork];
+}
+
+/**
+ * The object for a version: each callback behind a wrapper that calls the
+ * caller's latest one, each answering entry as given.
+ */
+export function buildActions(
+  present: string,
+  latest: { readonly current: ThreadActions },
+): ThreadActions {
+  const actions: Record<string, unknown> = {};
+  for (const name of present.split(' ')) {
+    if (name === '') continue;
+    const action = name as ActionName;
+    if (ANSWERS.has(action)) {
+      actions[name] = latest.current[action];
+      continue;
+    }
+    actions[name] = (...args: unknown[]): unknown => {
+      const call = latest.current[action] as ((...values: unknown[]) => unknown) | undefined;
+      return call?.(...args);
+    };
+  }
+  return actions as ThreadActions;
+}
+
+/**
  * The caller's callbacks behind one object that keeps its identity for as long
  * as the same callbacks are present, so rows never re-render because a parent
- * re-created a function.
+ * re-created a function. An answering entry (see `ANSWERS`) is part of that
+ * identity.
  */
 export function useStableActions(props: ThreadActions): ThreadActions {
   const latest = useRef(props);
   latest.current = props;
-  const present = ACTION_NAMES.filter((name) => props[name] !== undefined).join(' ');
-  return useMemo(() => {
-    const actions: Record<string, unknown> = {};
-    for (const name of present.split(' ')) {
-      if (name === '') continue;
-      actions[name] = (...args: unknown[]): unknown => {
-        const call = latest.current[name as ActionName] as
-          | ((...values: unknown[]) => unknown)
-          | undefined;
-        return call?.(...args);
-      };
-    }
-    return actions as ThreadActions;
-  }, [present]);
+  const [present, answers] = actionsVersion(props);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `answers` is what the object hands down as given
+  return useMemo(() => buildActions(present, latest), [present, answers]);
 }

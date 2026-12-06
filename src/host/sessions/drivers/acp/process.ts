@@ -6,7 +6,7 @@
  */
 
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
-import type { DriverLife } from '../lifecycle.ts';
+import { type DriverLife, killProcessTree } from '../lifecycle.ts';
 import { type LineTransport, lineSplitter } from './jsonrpc.ts';
 import { maskSecrets } from './sanitize.ts';
 
@@ -186,13 +186,13 @@ export function startProcess(spec: ProcessSpec, options: StartOptions): ToolProc
     },
   };
 
+  // Resolves once the process has exited: its tree by PID, then itself by its handle.
   const kill = () => {
     if (killed) return killed;
     stopping = true;
     killed = (async () => {
       if (exited) return;
-      if (child.pid !== undefined) await killTree(child.pid);
-      await waitExit(GRACE_MS);
+      await killProcessTree(child);
     })();
     return killed;
   };

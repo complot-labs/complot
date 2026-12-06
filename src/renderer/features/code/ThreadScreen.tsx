@@ -2,6 +2,7 @@ import {
   type KeyboardEvent,
   type RefObject,
   type UIEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -566,6 +567,12 @@ function Screen() {
     }
     return null;
   }, [items]);
+  // The whole thread is forked: only its end is a place to fork from. A new answer is a new
+  // function, so a footer drawn while the turn still ran is drawn again once it is over.
+  const forkableTurn = useCallback(
+    (turnId: string) => turnId === lastTurnId && !busy,
+    [lastTurnId, busy],
+  );
 
   const openFile = async (file: FileRef, turn?: { turnId: string | null }): Promise<void> => {
     const base = live.current.workspace?.folder ?? live.current.thread?.cwd ?? '';
@@ -662,8 +669,7 @@ function Screen() {
           ...(canFork
             ? {
                 onFork: () => void forkThread(thread.id),
-                // The whole thread is forked: only its end is a place to fork from.
-                canFork: (turnId: string) => turnId === lastTurnId && !busy,
+                canFork: forkableTurn,
               }
             : {}),
           onEditMessage: (itemId: string) => {
