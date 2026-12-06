@@ -76,6 +76,9 @@ function pathKey(path: string): string {
 export class ProjectsService {
   readonly #options: ProjectsServiceOptions;
   readonly #scripts = new Map<string, { at: number; scripts: RunScript[] }>();
+  /** Projects whose git facts are being read, by id. */
+  readonly #detecting = new Map<string, Promise<void>>();
+  readonly #removed = new Set<(id: string) => void>();
 
   constructor(options: ProjectsServiceOptions) {
     this.#options = options;
@@ -196,12 +199,6 @@ export class ProjectsService {
       throw new RpcError('projects.exists', 'This folder is already a project', {
         id: existing.id,
       });
-    const detecting = performance.now();
-    const git = await this.#detect(path);
-    this.#options.log.info('project detected', {
-      ms: Math.round(performance.now() - detecting),
-      repository: git.isRepository,
-    });
     const id = randomUUID();
     const sort =
       ((
@@ -212,7 +209,7 @@ export class ProjectsService {
     this.#options.db
       .prepare(
         `INSERT INTO projects_projects (id, path, path_key, name, sort, pinned, created_at, last_opened_at, settings, git)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, '{}', ?)`,
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, '{}', NULL)`,
       )
       .run(
         id,
@@ -222,9 +219,60 @@ export class ProjectsService {
         sort,
         Date.now(),
         Date.now(),
-        JSON.stringify(git),
       );
-    return this.#changed(id);
+    // The row is there at once; its git facts follow (`changed` again), however big the folder.
+    const project = await this.#changed(id);
+    this.#detectLater(id, path);
+    return project;
+  }
+
+  /**
+   * Reads a project's git facts in the background. Until then its `git` says
+   * no repository, with `detectedAt` 0: not read yet.
+   */
+  #detectLater(id: string, path: string): Promise<void> {
+    const running = this.#detecting.get(id);
+    if (running !== undefined) return running;
+    const started = performance.now();
+    const work = this.#detect(path)
+      .then(async (git) => {
+        const updated = this.#options.db
+          .prepare('UPDATE projects_projects SET git = ? WHERE id = ?')
+          .run(JSON.stringify(git), id);
+        this.#options.log.info('project detected', {
+          ms: Math.round(performance.now() - started),
+          repository: git.isRepository,
+        });
+        if (Number(updated.changes) > 0) await this.#changed(id);
+      })
+      .catch((error: unknown) => {
+        this.#options.log.warn('project not detected', { id, error });
+      })
+      .finally(() => {
+        if (this.#detecting.get(id) === work) this.#detecting.delete(id);
+      });
+    this.#detecting.set(id, work);
+    return work;
+  }
+
+  /** Resolves once the project's git facts were read (at once when they were). */
+  whenDetected(id: string): Promise<void> {
+    const running = this.#detecting.get(id);
+    if (running !== undefined) return running;
+    const row = this.#options.db
+      .prepare('SELECT path, git FROM projects_projects WHERE id = ?')
+      .get(id) as { path: string; git: string | null } | undefined;
+    // Never read: added just before the app stopped.
+    if (row !== undefined && row.git === null && existsSync(row.path)) {
+      return this.#detectLater(id, row.path);
+    }
+    return Promise.resolve();
+  }
+
+  /** Hears every project the person removes. Returns the way to stop hearing. */
+  onRemoved(listener: (id: string) => void): () => void {
+    this.#removed.add(listener);
+    return () => this.#removed.delete(listener);
   }
 
   async rename(id: string, name: string): Promise<Project> {
@@ -239,6 +287,13 @@ export class ProjectsService {
     this.#row(id);
     this.#options.db.prepare('DELETE FROM projects_projects WHERE id = ?').run(id);
     this.#options.emit('removed', { id });
+    for (const listener of this.#removed) {
+      try {
+        listener(id);
+      } catch (error) {
+        this.#options.log.warn('a listener of removed projects failed', { error });
+      }
+    }
   }
 
   async reorder(ids: readonly string[]): Promise<Project[]> {

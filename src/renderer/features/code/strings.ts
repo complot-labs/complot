@@ -106,6 +106,7 @@ export const codeStrings = defineStrings({
     setupAgain: 'Ask again',
     setupNothing: 'Nothing to set up now',
 
+    fetching: 'Fetching the base branch…',
     creatingWorktree: 'Creating worktree…',
     runningSetup: 'Running the setup script…',
     output: 'Output',
@@ -254,6 +255,7 @@ export const codeStrings = defineStrings({
     setupAgain: 'Volver a preguntar',
     setupNothing: 'No hay nada que configurar ahora',
 
+    fetching: 'Trayendo la rama base…',
     creatingWorktree: 'Creando worktree…',
     runningSetup: 'Ejecutando el script de preparación…',
     output: 'Salida',

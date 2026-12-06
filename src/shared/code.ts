@@ -30,7 +30,7 @@ export type CodeErrorCode =
 export type WorkspaceKind = 'root' | 'worktree' | 'scratch';
 
 /** What is happening while a worktree is being prepared. */
-export type WorkspaceStep = 'worktree' | 'setup';
+export type WorkspaceStep = 'fetch' | 'worktree' | 'setup';
 
 export interface WorkspaceFailure {
   /**
@@ -128,7 +128,11 @@ export type Suggestion =
 export interface StartThreadParams {
   /** Null: a scratch thread, in a folder of its own under the data folder. */
   readonly projectId: string | null;
-  readonly workspace: 'root' | 'worktree';
+  /**
+   * `default`: what the project's settings say, decided once its folder has
+   * been read (a project added a moment ago may still be read).
+   */
+  readonly workspace: 'root' | 'worktree' | 'default';
   /** The branch a new worktree starts from; null: the remote's default branch. */
   readonly baseRef: string | null;
   readonly providerId: ProviderId;
@@ -152,6 +156,18 @@ export interface CodeDomain {
      * `workspaceChanged` for the progress.
      */
     startThread: { params: StartThreadParams; result: StartedThread };
+    /**
+     * The window shows a project's new thread set to start in a new worktree:
+     * one is made ahead (never a thread, never work in progress), so the first
+     * message does not wait for it. One per project; asking again for the same
+     * base does nothing.
+     */
+    prepareSpare: {
+      params: { readonly projectId: string; readonly baseRef: string | null };
+      result: void;
+    };
+    /** The project's next thread will not use it (the choice changed): the spare goes. */
+    releaseSpare: { params: { readonly projectId: string }; result: void };
     /** After a failure: try the worktree again, or run in the project folder instead. */
     resolveWorkspace: {
       params: { readonly threadId: string; readonly workspace: 'root' | 'worktree' };

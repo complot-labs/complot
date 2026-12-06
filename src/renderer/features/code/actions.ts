@@ -122,7 +122,8 @@ export async function startThread(
   }
   const started = await host.call('code.startThread', {
     projectId: resolved.project?.id ?? null,
-    workspace: resolved.workspace,
+    // Still being read: the host decides once the folder is known.
+    workspace: resolved.reading ? 'default' : resolved.workspace,
     baseRef: resolved.baseRef,
     providerId: resolved.provider.id,
     controls,

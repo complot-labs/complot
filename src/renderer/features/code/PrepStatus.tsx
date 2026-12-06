@@ -101,7 +101,9 @@ export function PrepStatus({ workspace }: PrepStatusProps) {
     <div className="code-prep-box">
       <div className="code-prep" role="status">
         <WorkingIndicator size={14} />
-        <span className="code-prep-text">{setup ? s.runningSetup : s.creatingWorktree}</span>
+        <span className="code-prep-text">
+          {setup ? s.runningSetup : workspace.step === 'fetch' ? s.fetching : s.creatingWorktree}
+        </span>
         <span className="code-prep-actions">
           {setup && output !== '' && (
             <button
