@@ -7,6 +7,9 @@ export const chiefStrings = defineStrings({
     chiefOfStaff: 'Chief of staff',
     teamWorking: (count: number) => `${count} working`,
     teamNeedsYou: (count: number) => (count === 1 ? '1 needs you' : `${count} need you`),
+    teamFailed: (count: number) => `${count} failed`,
+    teamLimited: (count: number) =>
+      count === 1 ? '1 at its plan limit' : `${count} at their plan limit`,
     teamQuiet: 'All quiet',
     teamLine: (name: string, line: string) => `${name} · ${line}`,
     replaceChief: 'Replace with another agent…',
@@ -20,7 +23,7 @@ export const chiefStrings = defineStrings({
     cancel: 'Cancel',
 
     // What waits for the person
-    attentionTitle: 'Waiting for you',
+    attentionTitle: 'Needs you',
     attentionEmpty: 'Nothing waits for you',
     kindQuestion: 'Question',
     kindApproval: 'Approval',
@@ -147,6 +150,8 @@ export const chiefStrings = defineStrings({
     teamWorking: (count: number) => `${count} trabajando`,
     teamNeedsYou: (count: number) =>
       count === 1 ? '1 requiere atención' : `${count} requieren atención`,
+    teamFailed: (count: number) => (count === 1 ? '1 falló' : `${count} fallaron`),
+    teamLimited: (count: number) => `${count} en el límite del plan`,
     teamQuiet: 'Todo en calma',
     teamLine: (name: string, line: string) => `${name} · ${line}`,
     replaceChief: 'Sustituir por otro agente…',
@@ -160,7 +165,7 @@ export const chiefStrings = defineStrings({
     handTo: (name: string) => `Encargar lo que sea a ${name}`,
     cancel: 'Cancelar',
 
-    attentionTitle: 'Espera respuesta',
+    attentionTitle: 'Requieren atención',
     attentionEmpty: 'Nada espera respuesta',
     kindQuestion: 'Pregunta',
     kindApproval: 'Aprobación',
@@ -230,7 +235,7 @@ export const chiefStrings = defineStrings({
     briefWriting: 'Escribiendo el informe',
     briefNothingNew: 'Nada nuevo desde el último informe',
     briefFailed: 'No se pudo escribir el informe',
-    briefNeedsYou: 'Requiere atención',
+    briefNeedsYou: 'Requieren atención',
     briefSince: (when: string) => `Desde ${when}`,
     answeredSince: 'Ya resuelto',
     checkIn: 'Aviso',

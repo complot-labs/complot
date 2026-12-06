@@ -214,20 +214,30 @@ export function chiefOf(state: AgentsState): Agent | null {
 
 export interface TeamCount {
   readonly working: number;
+  readonly failed: number;
+  readonly limited: number;
   readonly needsYou: number;
 }
 
-/** The team in two numbers: who is at work (the chief aside), and what waits for the person. */
+/**
+ * The team in numbers: who is at work (the chief counts: its tile must not say all is
+ * quiet while it writes), who failed, who is out of quota, and what waits for the person.
+ */
 export function teamCount(
   agents: readonly Agent[],
   statuses: Readonly<Record<string, AgentStatus>>,
   attention: AttentionList,
 ): TeamCount {
   let working = 0;
+  let failed = 0;
+  let limited = 0;
   for (const agent of agents) {
-    if (!agent.primary && statuses[agent.id]?.state === 'working') working++;
+    const state = statuses[agent.id]?.state;
+    if (state === 'working') working++;
+    else if (state === 'failed') failed++;
+    else if (state === 'limited') limited++;
   }
-  return { working, needsYou: attention.items.length };
+  return { working, failed, limited, needsYou: attention.items.length };
 }
 
 /** The room on screen, when the section shows one. */
