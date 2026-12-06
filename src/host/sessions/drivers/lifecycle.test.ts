@@ -33,38 +33,45 @@ async function toolWithChild(): Promise<{ root: ChildProcess; grandchild: number
     if (root.pid !== undefined && isRunning(root.pid)) process.kill(root.pid);
     rmSync(dir, { recursive: true, force: true });
   });
-  await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '').toBe(true);
+  // Starting the stand-in is not what is tested: on a busy machine it takes seconds.
+  await expect
+    .poll(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '', { timeout: 20_000 })
+    .toBe(true);
   return { root, grandchild: Number(readFileSync(pidFile, 'utf8')) };
 }
 
-describe.runIf(process.platform === 'win32')('stopping a tool and its tree', () => {
-  it('resolves once the tool has exited, with the processes it started ended too', async () => {
-    const { root, grandchild } = await toolWithChild();
-    const pid = root.pid ?? 0;
-    expect(isRunning(pid)).toBe(true);
-    await killProcessTree(root);
-    expect(isRunning(pid)).toBe(false);
-    await expect.poll(() => isRunning(grandchild)).toBe(false);
-  });
-
-  it('dispose resolves only when a tool that ignores the gentle stop has exited', async () => {
-    const { root, grandchild } = await toolWithChild();
-    const life = new DriverLife('Stand-in', { graceMs: 100 });
-    const asked: string[] = [];
-    life.hold({
-      stop: () => {
-        asked.push('stop');
-        root.stdin?.end();
-        return new Promise<void>(() => undefined);
-      },
-      kill: () => {
-        asked.push('kill');
-        return killProcessTree(root);
-      },
+describe.runIf(process.platform === 'win32')(
+  'stopping a tool and its tree',
+  { timeout: 60_000 },
+  () => {
+    it('resolves once the tool has exited, with the processes it started ended too', async () => {
+      const { root, grandchild } = await toolWithChild();
+      const pid = root.pid ?? 0;
+      expect(isRunning(pid)).toBe(true);
+      await killProcessTree(root);
+      expect(isRunning(pid)).toBe(false);
+      await expect.poll(() => isRunning(grandchild)).toBe(false);
     });
-    await life.dispose();
-    expect(asked).toEqual(['stop', 'kill']);
-    expect(isRunning(root.pid ?? 0)).toBe(false);
-    await expect.poll(() => isRunning(grandchild)).toBe(false);
-  });
-});
+
+    it('dispose resolves only when a tool that ignores the gentle stop has exited', async () => {
+      const { root, grandchild } = await toolWithChild();
+      const life = new DriverLife('Stand-in', { graceMs: 100 });
+      const asked: string[] = [];
+      life.hold({
+        stop: () => {
+          asked.push('stop');
+          root.stdin?.end();
+          return new Promise<void>(() => undefined);
+        },
+        kill: () => {
+          asked.push('kill');
+          return killProcessTree(root);
+        },
+      });
+      await life.dispose();
+      expect(asked).toEqual(['stop', 'kill']);
+      expect(isRunning(root.pid ?? 0)).toBe(false);
+      await expect.poll(() => isRunning(grandchild)).toBe(false);
+    });
+  },
+);
