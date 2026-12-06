@@ -221,8 +221,8 @@
     line-height: var(--type-ui-line);
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    /* No word alone on the second line (an hour cut from its sentence). */
-    text-wrap: pretty;
+    /* Two lines of like length: an hour never stands alone under its sentence. */
+    text-wrap: balance;
   }
   .ch-jump[data-done] .ch-jump-line {
     color: var(--text-2);
@@ -676,7 +676,8 @@
   /* Who wrote it: the name in the agent's own color, the one place a room tints. */
   .rm-author {
     padding: 0 var(--space-12) var(--space-2);
-    color: color-mix(in srgb, var(--ag-color, var(--text-2)) 70%, var(--text));
+    /* 55 % of the color: at 70 % amber and green fell under 4.5:1 on a light surface. */
+    color: color-mix(in srgb, var(--ag-color, var(--text-2)) 55%, var(--text));
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
     font-weight: var(--weight-medium);
