@@ -222,6 +222,60 @@ async function opened(target: Locator, name: string, wait = '[role="menu"]'): Pr
   await rest();
 }
 
+/**
+ * What the pill opens while it stands mid-stage under a greeting: the menu of its plus and
+ * the lists its field drives, at the base size and at every other size asked for. Nothing may
+ * cover the greeting, the character or the field, and a long list must fit a small window.
+ */
+async function pillOpens(prefix: string): Promise<void> {
+  const sizes = [
+    { width: WIDTH, height: HEIGHT, tag: '' },
+    ...SIZES.map((size) => ({ ...size, tag: `-${size.width}` })),
+  ];
+  const seen = (wait: string): Promise<boolean> =>
+    page
+      .locator(wait)
+      .first()
+      .waitFor({ timeout: 4000 })
+      .then(
+        () => true,
+        () => false,
+      );
+  const editor = page.locator(`${room} .composer-editor`);
+  for (const size of sizes) {
+    if (size.tag !== '') await resize(size.width, size.height);
+    const add = page.locator(`${room} .composer-add button`).first();
+    if ((await add.count()) > 0) {
+      await add.click({ timeout: 5000 });
+      const shown = await seen('[role="menu"]');
+      await away(size.width, size.height);
+      if (shown) await shot(`${prefix}-plus${size.tag}`);
+      else log(`nothing opened for ${prefix}-plus${size.tag}`);
+      await rest();
+    }
+    for (const [key, name] of [
+      ['/', 'commands'],
+      ['@', 'mentions'],
+    ] as const) {
+      await editor.click();
+      await page.keyboard.insertText(key);
+      const shown = await seen('.composer-trigger');
+      await away(size.width, size.height);
+      if (shown) await shot(`${prefix}-${name}${size.tag}`);
+      else log(`nothing opened for ${prefix}-${name}${size.tag}`);
+      await page.keyboard.press('Escape');
+      await editor.click();
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Backspace');
+      await rest();
+    }
+  }
+  if (SIZES.length > 0) {
+    await resize(WIDTH, HEIGHT);
+    await away();
+  }
+}
+
 /** Toasts of an earlier act would stand over every later picture. */
 async function clearToasts(): Promise<void> {
   const close = page.locator('.ui-toast-close');
@@ -413,6 +467,7 @@ try {
     await page.getByRole('menuitem', { name: a.newSide }).click();
     await page.waitForSelector('.ag-hello');
     await sized('b10-empty-conversation');
+    await pillOpens('b12-empty');
     await opened(head.locator('[data-control="conversations"]'), 'b11-conversations-side');
     await head.locator('[data-control="conversations"]').click();
     await page.getByRole('menuitem').first().click();
@@ -424,6 +479,9 @@ try {
     await create('Research', 'Finds and checks sources', 'kite', 'blue');
     await create('Writer', 'Drafts and edits', 'cloud', 'green');
     await create('Clerk', 'Files the paperwork', 'tile', 'pink');
+    // A new agent: its greeting, and what its pill opens over it.
+    await sized('c00-new-agent');
+    await pillOpens('c00-new');
     await openChief();
     await sized('c01-roster', true);
     await page.locator('.ch-tile').click({ button: 'right' });
