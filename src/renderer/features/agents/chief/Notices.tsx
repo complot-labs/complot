@@ -17,7 +17,7 @@ import { Icon } from '../../../ui/Icon';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
 import { clock, scheduleWords, whenWords } from '../format';
-import { useRoom } from '../room-context';
+import { useReported, useRoom } from '../room-context';
 import { agentOf, focusDetails, selectAgent, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { openAt, teamStore, useTeam } from '../team';
@@ -72,6 +72,8 @@ export function DelegationLine({
   const state = useAgents();
   const team = useTeam();
   const delegation = team.delegations[subjectOf(item)];
+  // The reason is read once: in the message that brought the failure back, when there is one.
+  const reported = useReported(subjectOf(item));
   if (delegation === undefined) return <div className="ab-row ab-inset">{fallback}</div>;
 
   const assigned = delegation.fromAgentId === agent.id;
@@ -85,7 +87,7 @@ export function DelegationLine({
           whenWords(at, Date.now(), language, a),
         )
       : null;
-  const failure = delegation.state === 'failed' ? failureWords(delegation, s) : null;
+  const failure = delegation.state === 'failed' && !reported ? failureWords(delegation, s) : null;
   const openStart = (): void =>
     assigned
       ? openAt(delegation.toAgentId, delegation.toThreadId, delegation.toItemId)

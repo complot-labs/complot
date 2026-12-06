@@ -11,8 +11,6 @@ export const chiefStrings = defineStrings({
     teamLimited: (count: number) =>
       count === 1 ? '1 at its plan limit' : `${count} at their plan limit`,
     teamQuiet: 'All quiet',
-    /** The tile's line when all there is to say is that something waits; the badge counts it. */
-    teamWaits: (_count: number) => 'Needs you',
     teamLine: (name: string, line: string) => `${name} · ${line}`,
     replaceChief: 'Choose who leads',
     replaceTitle: 'Choose who leads',
@@ -156,7 +154,6 @@ export const chiefStrings = defineStrings({
     teamFailed: (count: number) => (count === 1 ? '1 falló' : `${count} fallaron`),
     teamLimited: (count: number) => `${count} en el límite del plan`,
     teamQuiet: 'Todo en calma',
-    teamWaits: (count: number) => (count === 1 ? 'Requiere atención' : 'Requieren atención'),
     teamLine: (name: string, line: string) => `${name} · ${line}`,
     replaceChief: 'Elegir quién dirige',
     replaceTitle: 'Elegir quién dirige',

@@ -334,8 +334,12 @@ function QuestionNotice({
   const free = question.allowText || question.options.length === 0;
   return (
     <AgentAside place={place}>
-      <div className="ab-question" data-question={id}>
-        <p className="ab-question-text">{question.text}</p>
+      {/* One shape for "the agent asks you": the request card of every thread. */}
+      <section className="th-request ab-question" data-question={id} aria-label={question.text}>
+        <header className="th-request-head">
+          <Icon name="circle-help" size={16} />
+          <span>{question.text}</span>
+        </header>
         {question.options.length > 0 && (
           <div className="ab-question-options">
             {question.options.map((option) => (
@@ -373,7 +377,7 @@ function QuestionNotice({
             {s.questionDismiss}
           </Button>
         </form>
-      </div>
+      </section>
     </AgentAside>
   );
 }

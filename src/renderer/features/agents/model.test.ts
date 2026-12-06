@@ -19,6 +19,7 @@ import {
   verbOf,
   withoutMovedQuestions,
 } from './model';
+import { reportedFailures } from './room-context';
 
 const agent = (id: string, more: Partial<Agent> = {}): Agent =>
   ({
@@ -367,5 +368,24 @@ describe('a question that outlived its request', () => {
       }),
     ];
     expect(withoutMovedQuestions(approval, question(), 'th')).toBe(approval);
+  });
+});
+
+describe('a task whose failure came back as a message', () => {
+  const message = (about: object | null, kind = 'agent') =>
+    ({ id: 'm', kind: 'user', origin: { kind, about } }) as never;
+
+  it('is known to its event, so the reason is read once', () => {
+    const items = [
+      message({ kind: 'delegation', id: 'd1', direction: 'task' }),
+      message({ kind: 'delegation', id: 'd2', direction: 'failure' }),
+      message({ kind: 'delegation', id: 'd2', direction: 'failure' }),
+      message({ kind: 'delegation', id: 'd3', direction: 'answer' }),
+      message({ kind: 'message', id: 'd4', direction: 'failure' }),
+      message(null),
+      message({ kind: 'delegation', id: 'd5', direction: 'failure' }, 'room'),
+      { id: 't', kind: 'text' } as never,
+    ];
+    expect(reportedFailures(items)).toEqual(['d2']);
   });
 });

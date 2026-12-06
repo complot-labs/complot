@@ -326,9 +326,10 @@ for (const theme of ['dark', 'light'] as const) {
       page,
       'call complot-browser.ask_person {"reason":"Please sign in to this page for me."}',
     );
-    await page.waitForSelector('.ag-takeover');
+    // The computer is open: the request stands beside the page, once.
+    await page.waitForSelector('.ag-asks');
     await shot('15-asks-take-over');
-    await page.locator('.ag-takeover [data-action="take-over"]').click();
+    await page.locator('.ag-computer [data-action="take-over"]').click();
     await page.waitForSelector('.ag-computer[data-held]');
     await windowShot('16-in-control');
     await page.locator('[data-control="widen"]').click();
