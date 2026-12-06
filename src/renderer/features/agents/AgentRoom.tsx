@@ -53,14 +53,20 @@ import { agentColor } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
 import { faceStateOf, type Suggestion, suggestionsFor, withoutMovedQuestions } from './model';
-import { ReportedContext, type Room, RoomContext, reportedFailures } from './room-context';
+import {
+  answeredMessages,
+  ReportedContext,
+  type Room,
+  RoomContext,
+  reportedFailures,
+} from './room-context';
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs } from './tabs';
 import { useTeam } from './team';
-import { callWords, outcomeIsDrawn, withoutSaidTwice } from './tool-words';
+import { callSaid, callWords, outcomeIsDrawn, withoutSaidTwice } from './tool-words';
 
 // ------------------------------------------------------------------ header
 
@@ -537,16 +543,19 @@ function AgentConversationView({
   );
   const toolWords = useCallback(
     (tool: ToolCall) => {
-      const words = callWords(tool, s);
-      if (words === null) return null;
+      const named = callWords(tool, s);
+      if (named === null) return null;
+      // Opened, it says in words what was sent and what came back.
+      const words = { ...named, said: callSaid(tool, s) };
       return outcomeIsDrawn(tool, threadId, delegations, questions)
         ? { ...words, result: null }
         : words;
     },
     [s, threadId, delegations, questions],
   );
-  // The tasks whose failure came back as a message: the set changes only when one more does.
-  const reportedKey = reportedFailures(items).join(' ');
+  // The tasks whose failure, and the messages whose reply, came back as a message: the set
+  // changes only when one more does.
+  const reportedKey = [...reportedFailures(items), ...answeredMessages(items)].join(' ');
   const reported = useMemo(
     () => new Set(reportedKey === '' ? [] : reportedKey.split(' ')),
     [reportedKey],
@@ -785,6 +794,7 @@ function AgentConversationView({
               className="ag-thread"
               threadId={threadId}
               items={shownItems}
+              cwd={agent.workspace}
               running={running}
               activity={null}
               hasOlder={conversation.hasOlder}

@@ -1013,7 +1013,14 @@ export class AgentsCore {
     });
     return {
       instructions,
-      toolServers: [...grant.servers, ...apps.servers],
+      // An agent needs its own tools on every turn: they are offered up front, not looked
+      // up first (recorded: the lookup cost a chief two round trips before it could act).
+      toolServers: [
+        ...grant.servers.map((server) =>
+          server.own === true ? { ...server, preload: true } : server,
+        ),
+        ...apps.servers,
+      ],
       additionalDirectories,
     };
   }
@@ -3458,16 +3465,30 @@ export class AgentsCore {
           : target.paused
             ? `${target.name} is paused`
             : null;
+    // What was sent is an event in the sender's conversation, as a task handed over is:
+    // never only a step folded among the others.
+    const sentNotice = (): void => {
+      if (input.threadId === null) return;
+      this.#note(input.threadId, {
+        level: 'info',
+        code: 'message',
+        text: this.#words().messageSent(target.name, taskLine(text)),
+        resetsAt: null,
+        subject: { kind: 'message', id: message.id },
+      });
+    };
     if (refusal !== null) {
       message = { ...message, state: 'refused', error: refusal };
       this.messages.add(message, input.threadId);
       this.#o.emit('messageChanged', message);
+      sentNotice();
       throw new AgentsError('agents.refused', refusal);
     }
     const thread = await this.#ensureMain(target);
     message = { ...message, threadId: thread.id };
     this.messages.add(message, input.threadId);
     this.#o.emit('messageChanged', message);
+    sentNotice();
 
     const turn = this.#o.sessions.sendAndWait({
       threadId: thread.id,

@@ -582,6 +582,29 @@ function memberOf(raw: unknown): AgentProposalInput {
 const leads = (options: AgentsToolOptions) => options.chief;
 
 export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsToolOptions> {
+  const messageSchema: ObjectSchema = {
+    type: 'object',
+    properties: {
+      to: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
+      text: { type: 'string', maxLength: 8000 },
+    },
+    required: ['to', 'text'],
+    additionalProperties: false,
+  };
+  const sendMessage = async (
+    input: Input,
+    context: ToolCallContext<AgentsToolOptions>,
+  ): Promise<string> => {
+    const { agentId, threadId } = caller(context);
+    return host.sendMessage({
+      agentId,
+      threadId,
+      to: str(input.to),
+      text: str(input.text),
+      waitMs: context.options.waitMs,
+      signal: context.signal,
+    });
+  };
   const teamTool = (
     name: string,
     description: string,
@@ -614,30 +637,21 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
         },
         { readOnlyHint: true },
       ),
-      tool(
-        'send_message',
-        'Ask another agent for something and wait for its reply. If the reply is not ready when this returns, it arrives as your next message.',
-        {
-          type: 'object',
-          properties: {
-            to: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
-            text: { type: 'string', maxLength: 8000 },
-          },
-          required: ['to', 'text'],
-          additionalProperties: false,
-        },
-        async (input, context) => {
-          const { agentId, threadId } = caller(context);
-          return host.sendMessage({
-            agentId,
-            threadId,
-            to: str(input.to),
-            text: str(input.text),
-            waitMs: context.options.waitMs,
-            signal: context.signal,
-          });
-        },
-      ),
+      // One tool, said two ways: an agent that leads others gives work with assign, so its
+      // message only talks (recorded with a real model: told "ask another agent for
+      // something", a chief handed a task with send_message and no delegation existed).
+      {
+        ...tool<AgentsToolOptions>(
+          'send_message',
+          'Ask another agent for something and wait for its reply. If the reply is not ready when this returns, it arrives as your next message.',
+          messageSchema,
+          sendMessage,
+        ),
+        describeFor: (options: AgentsToolOptions) =>
+          options.chief
+            ? 'Pass another agent news, or ask it a question it can answer from what it knows, and wait for its reply. A message hands over no work: anything you want an agent to do, however small (look something up, make something, remember something), is a task for assign.'
+            : 'Ask another agent for something and wait for its reply. If the reply is not ready when this returns, it arrives as your next message.',
+      },
       tool<AgentsToolOptions>(
         'create_agent',
         'Create a new agent to hand work to. The person is asked first; it never gets more access than you.',
@@ -692,7 +706,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'assign',
-        'Hand a task to the agent that owns that kind of work. Returns at once with a delegation id; the answer arrives later as your next message naming that delegation, so do not wait or poll. One owner per stage: never give the same task to two agents.',
+        'Hand work to the agent that owns that kind of work: anything you want it to do, however small (look something up, make something, remember something). Use this, not send_message, whenever an agent is to do something. Returns at once with a delegation id; the answer arrives later as your next message naming that delegation, so do not wait or poll. One owner per stage: never give the same task to two agents.',
         {
           type: 'object',
           properties: {

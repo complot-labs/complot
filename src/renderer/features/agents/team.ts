@@ -4,8 +4,11 @@
  * briefings, the check-ins, everything that waits for the person, and the
  * rooms with what was said in them. Nothing here polls.
  */
+
+import { useEffect, useSyncExternalStore } from 'react';
 import type {
   Agent,
+  AgentMessage,
   AgentStatus,
   AttentionList,
   Briefing,
@@ -40,6 +43,8 @@ export interface Jump {
 
 export interface TeamState {
   readonly delegations: Readonly<Record<string, Delegation>>;
+  /** Messages one agent sent another, as far as they were read: each sender's card. */
+  readonly messages: Readonly<Record<string, AgentMessage>>;
   readonly proposals: Readonly<Record<string, Proposal>>;
   readonly briefings: Readonly<Record<string, Briefing>>;
   readonly checkIns: Readonly<Record<string, CheckIn>>;
@@ -58,6 +63,7 @@ const NOTHING_WAITS: AttentionList = {
 
 export const teamStore = createStore<TeamState>({
   delegations: {},
+  messages: {},
   proposals: {},
   briefings: {},
   checkIns: {},
@@ -113,11 +119,12 @@ export function wireTeam(): void {
   if (wired) return;
   wired = true;
   const keep =
-    <K extends 'delegations' | 'proposals' | 'briefings' | 'checkIns'>(key: K) =>
+    <K extends 'delegations' | 'messages' | 'proposals' | 'briefings' | 'checkIns'>(key: K) =>
     (entry: TeamState[K][string]): void => {
       patch({ [key]: { ...teamStore.get()[key], [entry.id]: entry } } as Partial<TeamState>);
     };
   host.on('agents.delegationChanged', keep('delegations'));
+  host.on('agents.messageChanged', keep('messages'));
   host.on('agents.proposalChanged', keep('proposals'));
   host.on('agents.briefingChanged', keep('briefings'));
   host.on('agents.checkInAdded', keep('checkIns'));
@@ -143,11 +150,39 @@ export function wireTeam(): void {
   host.onStatus((next) => {
     if (next === 'connected' && was !== 'connected') {
       patch({ talks: {} });
+      messagesRead.clear();
       void load();
     }
     was = next;
   });
   void load();
+}
+
+// ----------------------------------------------------------------- messages
+
+/** The agents whose messages were read: each at most once, when a card first needs one. */
+const messagesRead = new Set<string>();
+
+/** Reads an agent's latest messages, once; later changes arrive as events. */
+function readMessagesOf(agentId: string): void {
+  if (messagesRead.has(agentId)) return;
+  messagesRead.add(agentId);
+  host.call('agents.messages', { agentId, limit: 200 }).then(
+    (list) => patch({ messages: { ...byId(list), ...teamStore.get().messages } }),
+    () => messagesRead.delete(agentId),
+  );
+}
+
+/** A message by the id its event names, read with the sender's others when not yet known. */
+export function useMessage(id: string, senderId: string): AgentMessage | null {
+  const message = useSyncExternalStore(
+    teamStore.subscribe,
+    () => teamStore.get().messages[id] ?? null,
+  );
+  useEffect(() => {
+    if (message === null && id !== '') readMessagesOf(senderId);
+  }, [message, id, senderId]);
+  return message;
 }
 
 // -------------------------------------------------------------------- rooms

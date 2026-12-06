@@ -82,6 +82,23 @@ describe('team tools', () => {
     expect(writerTools).toContain('routines.suggest_routine');
     expect(writerTools.filter((t) => /team_|assign|delegations|propose_/.test(t))).toEqual([]);
 
+    // The tools themselves steer work through assign (recorded with a real model: told what
+    // send_message does as "ask another agent for something", a chief handed a task with it).
+    const describe = (agentId: string, name: string) =>
+      hub
+        .tools(`thread:${core.require(agentId).mainThreadId}`)
+        .filter((t) => t.toolset === 'agents' && t.name === name)
+        .map((t) => t.description);
+    const [chiefMessage] = describe(chief.id, 'send_message');
+    expect(describe(chief.id, 'send_message')).toHaveLength(1);
+    expect(chiefMessage).toContain('hands over no work');
+    expect(chiefMessage).toContain('assign');
+    expect(chiefMessage).not.toMatch(/^Ask another agent for something/);
+    expect(describe(chief.id, 'assign')[0]).toContain('not send_message');
+    // An agent that leads no one has no assign: its message still asks for things.
+    expect(describe(writer.id, 'send_message')).toHaveLength(1);
+    expect(describe(writer.id, 'send_message')[0]).not.toContain('assign');
+
     // The role moves: the old chief's next session has no team tools, the new one has.
     core.setPrimary(writer.id);
     await say(chief.id, 'hello');

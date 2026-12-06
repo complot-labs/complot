@@ -19,7 +19,7 @@ import {
   verbOf,
   withoutMovedQuestions,
 } from './model';
-import { reportedFailures } from './room-context';
+import { answeredMessages, reportedFailures } from './room-context';
 
 const agent = (id: string, more: Partial<Agent> = {}): Agent =>
   ({
@@ -403,5 +403,17 @@ describe('a task whose failure came back as a message', () => {
       { id: 't', kind: 'text' } as never,
     ];
     expect(reportedFailures(items)).toEqual(['d2']);
+  });
+
+  it('knows the messages whose reply came back as a message, so the reply is read once', () => {
+    const items = [
+      message({ kind: 'message', id: 'm1', direction: 'message' }),
+      message({ kind: 'message', id: 'm2', direction: 'reply' }),
+      message({ kind: 'message', id: 'm3', direction: 'failure' }),
+      message({ kind: 'message', id: 'm2', direction: 'reply' }),
+      message({ kind: 'delegation', id: 'd1', direction: 'failure' }),
+      message({ kind: 'message', id: 'm4', direction: 'reply' }, 'room'),
+    ];
+    expect(answeredMessages(items)).toEqual(['m2', 'm3']);
   });
 });

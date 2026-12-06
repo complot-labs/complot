@@ -226,6 +226,9 @@ export const agentsStrings = defineStrings({
     didRoutineDelete: 'Deleted a routine',
     didAgents: 'Looked at the other agents',
     didMessage: 'Sent a message to',
+    // An opened step of the app's own tools: what went in, what came back.
+    saidSent: 'Sent',
+    saidBack: 'Came back',
     didAgentCreate: 'Created an agent ·',
     didAssign: 'Handed a task to',
     didMention: 'Brought in',
@@ -708,6 +711,8 @@ export const agentsStrings = defineStrings({
     didRoutineDelete: 'Eliminó una rutina',
     didAgents: 'Miró los otros agentes',
     didMessage: 'Envió un mensaje a',
+    saidSent: 'Enviado',
+    saidBack: 'Recibido',
     didAgentCreate: 'Creó un agente ·',
     didAssign: 'Encargó una tarea a',
     didMention: 'Sumó a',
