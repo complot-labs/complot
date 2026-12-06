@@ -265,11 +265,20 @@ test('in the real thread screen the action is in the header, and one press ships
   await allow.click();
   await expect(page.getByText('The command ran.')).toBeVisible({ timeout: 40_000 });
 
-  // The header of the real thread holds the action and the counts. Whether the counts
-  // open anything depends on a side panel being registered, which is not this lane's call.
+  // The header of the real thread holds the action and the counts. The counts are drawn
+  // once: while the Changes tab is in front the panel says them, under the scope it shows,
+  // and the header's own return as soon as another tab is in front.
   await expect(action('commitPushOpen')).toHaveText('Open pull request', {
     timeout: 30_000,
   });
+  const panel = page.getByRole('complementary', { name: 'Side panel' });
+  await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(panel.getByRole('tabpanel')).toContainText('1 file+2−1');
+  await expect(page.locator('[data-ship="chip"]')).toHaveCount(0);
+  await panel.getByRole('tab', { name: 'Files' }).click({ position: { x: 12, y: 10 } });
   await expect(page.locator('[data-ship="chip"]')).toHaveText('+2−1');
 
   await action('commitPushOpen').click();

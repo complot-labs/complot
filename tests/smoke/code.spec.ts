@@ -309,6 +309,9 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await expect(sidebar(page).locator('#code-search-results .ui-row')).toHaveCount(1);
     await page.keyboard.press('Enter');
     await expect(page.locator('.code-title')).toHaveText('Retries');
+    // An opened thread takes the caret one frame after its title is drawn; a search field
+    // opened before that would lose the caret to it, and an empty one closes when it does.
+    await expect(editor(page)).toBeFocused();
     await page.keyboard.press('Control+Shift+f');
     await search.fill('zzz');
     await expect(sidebar(page).getByText('Nothing matches')).toBeVisible();
