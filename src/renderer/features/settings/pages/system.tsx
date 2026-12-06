@@ -394,5 +394,5 @@ export function DiagnosticsControl(_: RowProps) {
       .filter((line) => line !== '')
       .join('\n');
   };
-  return <CopyButton text={text} label={s.copyDiagnostics} size={28} />;
+  return <CopyButton text={text} label={s.copyDiagnostics} size={24} />;
 }

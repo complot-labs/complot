@@ -110,7 +110,8 @@ export function percentText(value: number): string {
 /**
  * "3:45 pm" today, and for any time less than 20 hours away (the next time the clock reads so,
  * the rule a thread's notice follows: one reset is never written two ways on one screen);
- * "Thu 3:45 pm" within a week; "12 Mar 3:45 pm" beyond.
+ * "Thu 3:45 pm" within a week; "Mar 12, 3:45 pm" beyond (English parts a date from its hour;
+ * Spanish joins them where the line is written: "el 12 mar a las 15:45").
  */
 export function clockText(at: number, now: number, language: Language): string {
   const locale = language === 'es' ? 'es' : 'en';
@@ -127,7 +128,7 @@ export function clockText(at: number, now: number, language: Language): string {
     locale,
     near ? { weekday: 'short' } : { day: 'numeric', month: 'short' },
   ).format(date);
-  return `${day} ${time}`;
+  return near || locale === 'es' ? `${day} ${time}` : `${day}, ${time}`;
 }
 
 /** "1 h 12 min", "3 d 4 h", "under a minute". */

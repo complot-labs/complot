@@ -151,14 +151,14 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
 
     // A message sent while the turn waits is queued, not lost and not sent over the request.
     await send(page, 'Then tell me what changed');
-    await expect(page.getByText('Queued 1')).toBeVisible();
+    await expect(page.getByText('1 queued')).toBeVisible();
 
     // The answer to the request lets the turn end; the queued message goes out by itself
     // and its answer streams in.
     await allow.click();
     await expect(page.getByText('The command ran.')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText('Queued 1')).toHaveCount(0);
+    await expect(page.getByText('1 queued')).toHaveCount(0);
     await expect(needs).toHaveCount(0);
 
     // The turn says what it changed on disk, measured between its two snapshots; the thread's

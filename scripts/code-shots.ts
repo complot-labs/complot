@@ -182,8 +182,8 @@ async function run(theme: string): Promise<boolean> {
 
     if (!CORE) {
       await send('Then tell me what changed');
-      await page.getByText('Queued 1').waitFor({ timeout: 10_000 });
-      await page.getByText('Queued 1').click();
+      await page.getByText('1 queued').waitFor({ timeout: 10_000 });
+      await page.getByText('1 queued').click();
       await shot('20-queued');
     }
     await page.getByRole('button', { name: ALLOW, exact: true }).click();

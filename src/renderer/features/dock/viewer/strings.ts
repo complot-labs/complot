@@ -28,10 +28,10 @@ export const viewerStrings = defineStrings({
     actionFailed: (reason: string) => `That did not work: ${reason}`,
 
     discardTitle: (name: string) => `Discard the changes to “${name}”?`,
-    discardBody: 'Your unsaved edits to this file will be lost',
+    discardBody: 'They were not saved. This cannot be undone.',
     discard: 'Discard',
     reloadTitle: (name: string) => `Reload “${name}” from disk?`,
-    reloadBody: 'Your unsaved edits to this file will be lost',
+    reloadBody: 'The unsaved changes to this file will be lost',
     reload: 'Reload',
     changedOnDisk: 'This file changed on disk while you were editing',
     keepMine: 'Keep mine',
@@ -84,7 +84,7 @@ export const viewerStrings = defineStrings({
     actionFailed: (reason: string) => `No funcionó: ${reason}`,
 
     discardTitle: (name: string) => `¿Descartar los cambios de «${name}»?`,
-    discardBody: 'Se perderán los cambios sin guardar de este archivo',
+    discardBody: 'No se guardaron. No se puede deshacer.',
     discard: 'Descartar',
     reloadTitle: (name: string) => `¿Recargar «${name}» desde el disco?`,
     reloadBody: 'Se perderán los cambios sin guardar de este archivo',

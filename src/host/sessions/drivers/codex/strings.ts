@@ -34,8 +34,8 @@ export const codexStrings = defineStrings({
           : 'Codex reports that its Windows sandbox is not ready, and runs no command until it is',
     sandboxSetup: (status: string) =>
       status === 'updateRequired'
-        ? 'Set up the Windows sandbox of Codex again, so Codex can run commands'
-        : 'Set up the Windows sandbox of Codex, so Codex can run commands',
+        ? 'Set up the Windows sandbox of Codex again, so it can run commands'
+        : 'Set up the Windows sandbox of Codex, so it can run commands',
     sandboxLater: 'Not now',
     // After "Not now": what happens without the sandbox, and where the setup comes back.
     sandboxSkipped:
@@ -95,8 +95,8 @@ export const codexStrings = defineStrings({
           : 'Codex indica que su sandbox de Windows no está listo, y no ejecuta ningún comando hasta que lo esté',
     sandboxSetup: (status: string) =>
       status === 'updateRequired'
-        ? 'Configurar de nuevo el sandbox de Windows de Codex, para que Codex pueda ejecutar comandos'
-        : 'Configurar el sandbox de Windows de Codex, para que Codex pueda ejecutar comandos',
+        ? 'Configurar de nuevo el sandbox de Windows de Codex, para que pueda ejecutar comandos'
+        : 'Configurar el sandbox de Windows de Codex, para que pueda ejecutar comandos',
     sandboxLater: 'Ahora no',
     sandboxSkipped:
       'Las ediciones y los comandos de Codex fallan hasta configurar su sandbox · un hilo nuevo vuelve a ofrecer la configuración',

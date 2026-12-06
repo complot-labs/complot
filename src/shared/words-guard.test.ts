@@ -412,6 +412,35 @@ describe('every strings table', () => {
     expect(settledChoice('Yes, and do not ask again')).toBeNull();
   });
 
+  it('writes the label over what waits by how many rows stand under it', () => {
+    // "Requieren atención" over one row is a wrong plural, and "Requiere atención" over three a
+    // wrong singular (docs/words.md, section 3): the label over a list is a function of its
+    // count. A fixed plural is never right; the fixed singular stays for the state of one thing.
+    const fixed: string[] = [];
+    let byCount = 0;
+    for (const { name, module } of loaded) {
+      for (const [, value] of Object.entries(module).filter(([, entry]) => isTable(entry))) {
+        const table = value as Table;
+        for (const [key, entry] of Object.entries(table.es)) {
+          if (typeof entry === 'string') {
+            if (entry === 'Requieren atención') fixed.push(`${name} es.${key}: "${entry}"`);
+            continue;
+          }
+          try {
+            const over = entry as unknown as (count: number) => unknown;
+            if (over(1) === 'Requiere atención' && over(3) === 'Requieren atención') byCount += 1;
+          } catch {
+            // A line built from other things than a count is not this label.
+          }
+        }
+      }
+    }
+    expect(fixed).toEqual([]);
+    // Each list that had the fixed line keeps the count: Code's sidebar, the roster, the
+    // chief's list, a briefing's card.
+    expect(byCount).toBeGreaterThanOrEqual(4);
+  });
+
   // A feature that writes its own settings page is outside the schema, where a row's name is
   // held to a few words. Its `settings…` words are names and units; only a tip is a sentence.
   const longNames = (

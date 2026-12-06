@@ -87,7 +87,7 @@ export const threadStrings = defineStrings({
     youRunIt: (command: string) => `You run it in a terminal: ${command}`,
 
     statusWaiting: 'Waiting for you',
-    statusQueued: (count: number) => `Queued ${count}`,
+    statusQueued: (count: number) => `${count} queued`,
     stop: 'Stop',
     queuedMessages: 'Queued messages',
     editQueued: 'Edit',
@@ -181,7 +181,7 @@ export const threadStrings = defineStrings({
     youRunIt: (command: string) => `Se ejecuta a mano en una terminal: ${command}`,
 
     statusWaiting: 'Espera respuesta',
-    statusQueued: (count: number) => `En cola ${count}`,
+    statusQueued: (count: number) => `${count} en cola`,
     stop: 'Detener',
     queuedMessages: 'Mensajes en cola',
     editQueued: 'Editar',

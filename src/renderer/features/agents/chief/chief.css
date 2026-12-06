@@ -23,6 +23,8 @@
   }
   .ag-head-name > .ch-mark {
     margin-inline-start: var(--space-6);
+    /* In the ink of the name it follows: the character beside it already wears the color. */
+    color: inherit;
     vertical-align: -1px;
   }
 
@@ -37,7 +39,7 @@
     width: 7px;
     height: 7px;
     border-radius: var(--r-full);
-    background: var(--warn);
+    background: var(--warn-mark);
     pointer-events: none;
   }
 
@@ -123,7 +125,9 @@
     margin-inline-end: var(--space-12);
     padding-inline: var(--space-6);
     border-radius: var(--r-full);
-    background: var(--warn-soft);
+    /* Over the window's own ground, not over the tile's fill: on a filled tile the soft tone
+       came out darker and its number fell under the floor. */
+    background: color-mix(in srgb, var(--warn) 14%, var(--bg-window-solid));
     color: var(--warn);
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);

@@ -78,10 +78,12 @@ export interface OverflowMenuProps {
   /** The tool's other controls. */
   readonly other: readonly SessionControl[];
   readonly scope: ControlScope;
+  /** The pill: the menu opens clear of it, like the menu of "+". */
+  readonly anchor?: RefObject<Element | null>;
 }
 
 /** The controls that have no place of their own in the row, each under the tool's own noun. */
-export function OverflowMenu({ access, other, scope }: OverflowMenuProps) {
+export function OverflowMenu({ access, other, scope, anchor }: OverflowMenuProps) {
   const s = useStrings(composerStrings);
   const side = useOpenSide('top');
   const pick = usePick(scope);
@@ -90,6 +92,7 @@ export function OverflowMenu({ access, other, scope }: OverflowMenuProps) {
     <Menu
       side={side}
       align="start"
+      {...(anchor === undefined ? {} : { anchor, className: 'composer-foot-menu' })}
       trigger={
         <IconButton label={s.moreControls} icon="ellipsis" tooltipSide="top" data-control="more" />
       }

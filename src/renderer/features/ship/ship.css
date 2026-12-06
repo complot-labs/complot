@@ -992,6 +992,9 @@
     &[data-tone="ok"] {
       color: var(--ok);
     }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
     & > svg {
       flex: none;
     }

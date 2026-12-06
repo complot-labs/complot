@@ -143,7 +143,7 @@ describe('closing a file tab', () => {
     expect(mocks.confirm).toHaveBeenCalledTimes(1);
     const asked = mocks.confirm.mock.calls[0]?.[0];
     expect(asked?.title).toContain('app.ts');
-    expect(asked?.body).toMatch(/unsaved edits .* lost/);
+    expect(asked?.body).toMatch(/not saved.* cannot be undone/);
     expect(asked?.confirmLabel).toBe('Discard');
     // Nothing was dropped.
     expect(documents.get(path)?.draft).toBe('mine\n');

@@ -219,7 +219,7 @@ export function MemorySection({ agent }: { readonly agent: Agent }) {
         </form>
         {memories.total > 0 && (
           <div className="ag-detail-end">
-            <Button size={24} variant="danger" data-action="forget-all" onClick={forgetAll}>
+            <Button size={28} variant="danger" data-action="forget-all" onClick={forgetAll}>
               {s.memoryForgetAll}
             </Button>
           </div>

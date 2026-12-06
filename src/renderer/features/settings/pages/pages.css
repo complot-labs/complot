@@ -455,6 +455,16 @@
     font-size: var(--type-code);
     line-height: var(--type-code-line);
   }
+  /* A folder's row is its path: the path takes the room its short name leaves, not a control's 60 %. */
+  .ui-settings-row:has(> .ui-settings-control > .settings-path-inline) {
+    & > .ui-settings-text {
+      flex: none;
+    }
+    & > .ui-settings-control {
+      flex: 1;
+      max-width: none;
+    }
+  }
   .settings-facts {
     display: flex;
     flex-direction: column;
@@ -462,7 +472,7 @@
   }
   .settings-fact {
     display: grid;
-    grid-template-columns: 9rem minmax(0, 1fr);
+    grid-template-columns: 11rem minmax(0, 1fr);
     gap: var(--space-12);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);

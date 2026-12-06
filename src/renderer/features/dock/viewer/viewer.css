@@ -152,9 +152,11 @@
     background: color-mix(in srgb, var(--warn) 28%, transparent);
     color: inherit;
 
+    /* The match the keys are on: the tone whole, with the ink made for it. Mixed with the
+       card it left the word being looked for the lowest contrast of the file. */
     &[data-active] {
-      background: color-mix(in srgb, var(--warn) 62%, transparent);
-      color: var(--text);
+      background: var(--warn);
+      color: var(--on-warn);
     }
   }
 
@@ -276,10 +278,12 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: var(--space-2);
+    /* Its 24 px glyphs stand on the centers of the tool row's 28 px ones: 2 px further in,
+       2 px further apart. */
+    gap: var(--space-6);
     min-width: 0;
     height: var(--h-control);
-    padding-inline: var(--space-12) var(--space-8);
+    padding-inline: var(--space-12) calc(var(--space-8) + var(--space-2));
     border-top: var(--hair) solid var(--line);
   }
   .dv-pick-label {

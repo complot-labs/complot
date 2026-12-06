@@ -287,35 +287,38 @@ function Talk({
     return byId.get(message.replyTo);
   };
   return (
-    <div
-      ref={scroller}
-      className="th-scroll rm-scroll"
-      onScroll={(event) => {
-        const element = event.currentTarget;
-        follows.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-      }}
-    >
-      <div className="th-col ag-thread rm-thread" data-room-thread={room.id}>
-        {talk.hasOlder && (
-          <div className="ab-row ab-marker">
-            <Button size={24} loading={talk.loadingOlder} onClick={() => loadOlderTalk(room.id)}>
-              {s.olderMessages}
-            </Button>
-          </div>
-        )}
-        {talk.messages.map((message, index) => (
-          <MessageRow
-            key={message.id}
-            message={message}
-            before={talk.messages[index - 1]}
-            after={talk.messages[index + 1]}
-            members={members}
-            state={state}
-            quoted={quotedAt(index)}
-            afterQuotes={quotedAt(index + 1) !== undefined}
-            onReply={onReply}
-          />
-        ))}
+    // The thread's own root: what scrolls under the dock dissolves there, as in a conversation.
+    <div className="th-root">
+      <div
+        ref={scroller}
+        className="th-scroll rm-scroll"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          follows.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+        }}
+      >
+        <div className="th-col ag-thread rm-thread" data-room-thread={room.id}>
+          {talk.hasOlder && (
+            <div className="ab-row ab-marker">
+              <Button size={24} loading={talk.loadingOlder} onClick={() => loadOlderTalk(room.id)}>
+                {s.olderMessages}
+              </Button>
+            </div>
+          )}
+          {talk.messages.map((message, index) => (
+            <MessageRow
+              key={message.id}
+              message={message}
+              before={talk.messages[index - 1]}
+              after={talk.messages[index + 1]}
+              members={members}
+              state={state}
+              quoted={quotedAt(index)}
+              afterQuotes={quotedAt(index + 1) !== undefined}
+              onReply={onReply}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );

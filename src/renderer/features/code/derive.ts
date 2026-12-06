@@ -58,6 +58,8 @@ export function folderOf(thread: Thread, workspace: ThreadWorkspace | undefined)
 export interface ProjectGroup {
   readonly project: Project;
   readonly threads: readonly Thread[];
+  /** Archived threads of the project that the list leaves out. */
+  readonly hidden: number;
 }
 
 export interface Grouped {
@@ -71,6 +73,7 @@ export interface Grouped {
 /** The sidebar's lists: pinned threads first, then the most recently worked in; archived last. */
 export function groupThreads(data: CodeData, showArchived: boolean): Grouped {
   const byProject = new Map<string, Thread[]>();
+  const hidden = new Map<string, number>();
   const loose: Thread[] = [];
   const needs: Thread[] = [];
   const working: Thread[] = [];
@@ -92,8 +95,11 @@ export function groupThreads(data: CodeData, showArchived: boolean): Grouped {
     const attention = attentionOf(thread, workspace);
     if (attention === 'needs') needs.push(thread);
     else if (attention === 'working') working.push(thread);
-    if (thread.archivedAt !== null && !showArchived) continue;
     const projectId = projectIdOf(thread, workspace);
+    if (thread.archivedAt !== null && !showArchived) {
+      if (projectId !== null) hidden.set(projectId, (hidden.get(projectId) ?? 0) + 1);
+      continue;
+    }
     if (projectId === null || !known.has(projectId)) {
       loose.push(thread);
       continue;
@@ -107,6 +113,7 @@ export function groupThreads(data: CodeData, showArchived: boolean): Grouped {
     groups: orderedProjects(data.projects).map((project) => ({
       project,
       threads: (byProject.get(project.id) ?? []).sort(order),
+      hidden: hidden.get(project.id) ?? 0,
     })),
     loose: loose.sort(order),
     needs: needs.sort(recent),

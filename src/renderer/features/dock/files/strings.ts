@@ -30,9 +30,8 @@ export const filesStrings = defineStrings({
     nameReserved: 'A name cannot start with a space or end with a dot or a space',
     nameExists: (name: string) => `“${name}” already exists here`,
     trashTitle: (name: string) => `Move “${name}” to the recycle bin?`,
-    trashFile: 'The file leaves this folder. It can be restored from the recycle bin.',
-    trashFolder:
-      'The folder and everything in it leave this folder. They can be restored from the recycle bin.',
+    trashFile: 'It can be restored from there',
+    trashFolder: 'Everything in it goes too, and can be restored from there',
     trashConfirm: 'Move to recycle bin',
     renameFailed: (name: string, why: string) => `Could not rename ${name}: ${why}`,
     createFailed: (name: string, why: string) => `Could not create ${name}: ${why}`,
@@ -76,9 +75,8 @@ export const filesStrings = defineStrings({
     nameReserved: 'Un nombre no puede empezar por un espacio ni terminar en un punto o un espacio',
     nameExists: (name: string) => `«${name}» ya existe aquí`,
     trashTitle: (name: string) => `¿Mover «${name}» a la papelera?`,
-    trashFile: 'El archivo sale de esta carpeta. Se puede restaurar desde la papelera.',
-    trashFolder:
-      'La carpeta y todo lo que contiene salen de esta carpeta. Se pueden restaurar desde la papelera.',
+    trashFile: 'Se puede restaurar desde ahí',
+    trashFolder: 'Todo lo que contiene también, y se puede restaurar desde ahí',
     trashConfirm: 'Mover a la papelera',
     renameFailed: (name: string, why: string) => `No se pudo renombrar ${name}: ${why}`,
     createFailed: (name: string, why: string) => `No se pudo crear ${name}: ${why}`,

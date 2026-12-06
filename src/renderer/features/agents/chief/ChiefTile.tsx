@@ -291,7 +291,7 @@ export function ChiefTile({
             <Popover
               side="bottom"
               align="start"
-              title={s.attentionTitle}
+              title={s.attentionTitle(team.attention.items.length)}
               open={listing}
               onOpenChange={setListing}
               className="ch-attention-pop"

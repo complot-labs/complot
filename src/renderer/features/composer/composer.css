@@ -367,8 +367,12 @@
     }
   }
 
-  /* The add menu is placed against the pill, as the @ and / lists are: as wide as its rows, not as the pill. */
-  .ui-menu.composer-add-menu {
+  /*
+   * The add menu and the menus of the foot are placed against the pill, as the @ and / lists
+   * are: as wide as their rows, not as the pill.
+   */
+  .ui-menu.composer-add-menu,
+  .ui-menu.composer-foot-menu {
     min-width: var(--menu-min-w);
   }
 
@@ -451,7 +455,7 @@
       width: var(--space-6);
       height: var(--space-6);
       border-radius: var(--r-full);
-      background: var(--warn);
+      background: var(--warn-mark);
       box-shadow: 0 0 0 var(--space-2) var(--bg-raised);
       content: "";
     }
@@ -533,13 +537,11 @@
   /*
    * Mid-stage the card's menus open downward, over the strip: they covered half of it and
    * stumps of its chips showed beside the menu. While a menu of the card is open the strip
-   * steps back. Its own chips' menus open from it, so they leave it where it is.
+   * steps back. Its own chips' menus open from it, so they leave it where it is. A tooltip is
+   * not a menu: a control that only says its name leaves the strip where it is.
    */
   .th-stage[data-empty]
-    .composer:has(
-      > .composer-card
-        :is([data-popup-open], [aria-expanded="true"], .composer-editor[aria-controls])
-    )
+    .composer:has(> .composer-card :is([aria-expanded="true"], .composer-editor[aria-controls]))
     > .composer-context {
     opacity: 0;
     pointer-events: none;

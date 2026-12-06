@@ -34,7 +34,7 @@ const { values } = parseArgs({
     size: { type: 'string', default: '1280x800' },
     acts: {
       type: 'string',
-      default: 'shell,new,states,sidebar,panel,find,settings,welcome,restart',
+      default: 'shell,new,states,sidebar,panel,find,settings,welcome,restart,limit',
     },
     'no-build': { type: 'boolean', default: false },
   },
@@ -404,7 +404,8 @@ await act('new', async () => {
   await opened(
     main.locator('[data-control="branch"]'),
     'b09-branch-menu',
-    '[role="menu"], [role="listbox"], .ui-menu',
+    // The branches are read when the menu opens: the picture waits for the list, not its loading mark.
+    '[role="menuitemradio"]',
   );
   // The value that stops asking: its row is the warning one, and choosing it asks first.
   await main.locator('[data-control="access"]').click();
@@ -498,7 +499,7 @@ await act('states', async () => {
   await ended(4);
   await toEnd();
   await rest();
-  await shot('c13-plan-done');
+  await shot('c13-answer-end');
   await send('Give me the slow answer');
   await page.getByText('Line 3 of a long answer').last().waitFor({ timeout: 30_000 });
   await page.keyboard.press('Control+.');
@@ -542,14 +543,8 @@ await act('states', async () => {
   await fresh('You will reach the limit now');
   await ended(1);
   await rest();
-  await shot('c24-limit-reached');
-  const offers = page.locator('.th-notice-actions button');
-  if ((await offers.count()) > 0) {
-    await offers.first().click();
-    await page.waitForTimeout(800);
-    await rest();
-    await shot('c25-limit-continuing');
-  }
+  // The warning only: the limit itself stops the tool for every thread, so it is the last act.
+  await shot('c24-limit-warning');
   await fresh('This one will fail');
   await ended(1);
   await rest();
@@ -578,10 +573,12 @@ await act('sidebar', async () => {
   await addProject(notes, 'field-notes');
   await page.waitForTimeout(2500);
   await rest();
-  await shot('d01-sidebar-states');
+  // The toast first, then the sidebar alone: one picture of each.
   const toast = page.locator('.ui-toast').first();
   if (await toast.isVisible().catch(() => false)) await shot('d02-toast');
   await clearToasts();
+  await rest();
+  await shot('d01-sidebar-states');
   await row(/retry policy/).hover();
   await shot('d03-thread-row-hover');
   await row(/retry policy/).click({ button: 'right' });
@@ -804,6 +801,49 @@ if (ACTS.has('restart')) {
     await shot('r03-reopened-resuming');
   });
 }
+
+// ── At the plan's limit: the notice and its offers, the usage, the next thread ──
+// Last on purpose: from here on the scripted tool is at its limit in every thread.
+
+await act('limit', async () => {
+  await page.evaluate("window.location.hash = '#/'");
+  await page.keyboard.press('Control+n');
+  await page.locator('.th-greeting').waitFor();
+  await send('You have reached the limit now');
+  const offers = page.locator('.code-main .th-notice-actions button');
+  await offers.first().waitFor({ timeout: 30_000 });
+  await ended(1);
+  await rest();
+  await shot('l01-limit-reached');
+  const ring = page.locator('.usage-indicator').first();
+  if ((await ring.count()) > 0) {
+    await ring.hover();
+    await page
+      .locator('.usage-popover')
+      .first()
+      .waitFor({ timeout: 4000 })
+      .catch(() => log('the usage popover did not open'));
+    await shot('l02-usage-popover');
+    await rest();
+  }
+  await offers.first().click();
+  await page
+    .locator('.limits-continuing')
+    .first()
+    .waitFor({ timeout: 6000 })
+    .catch(() => log('no line says when the thread continues'));
+  await rest();
+  await shot('l03-limit-continuing');
+  // The next thread, started while the tool is at its limit.
+  await page.keyboard.press('Control+n');
+  await page.locator('.th-greeting').waitFor();
+  await rest();
+  await shot('l04-new-thread-at-limit');
+  await send('Write a short answer');
+  await page.waitForTimeout(2500);
+  await rest();
+  await shot('l05-sent-at-limit');
+});
 
 await quit(app);
 removeDir(dataDir);

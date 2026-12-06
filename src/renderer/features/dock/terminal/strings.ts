@@ -39,7 +39,7 @@ export const terminalTabStrings = defineStrings({
     exitedWithCode: (code: number) => `Exited with code ${code}`,
     notTyped: (command: string) =>
       `“${command}” was not typed: a command is running in this terminal`,
-    openInBrowser: 'Open in the browser tab',
+    openInBrowser: 'Open in the browser',
     dismiss: 'Dismiss',
     tryAgain: 'Try again',
     useDefaultShell: 'Use the default shell',
@@ -88,7 +88,7 @@ export const terminalTabStrings = defineStrings({
     exitedWithCode: (code: number) => `Terminó con el código ${code}`,
     notTyped: (command: string) =>
       `«${command}» no se escribió: hay un comando en ejecución en esta terminal`,
-    openInBrowser: 'Abrir en la pestaña del navegador',
+    openInBrowser: 'Abrir en el navegador',
     dismiss: 'Descartar',
     tryAgain: 'Reintentar',
     useDefaultShell: 'Usar el shell predeterminado',

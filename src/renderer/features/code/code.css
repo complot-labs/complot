@@ -140,7 +140,7 @@
     height: var(--space-6);
     border-radius: var(--r-full);
     &[data-tone="warn"] {
-      background: var(--warn);
+      background: var(--warn-mark);
     }
     &[data-tone="accent"] {
       background: var(--accent);
@@ -150,8 +150,9 @@
     padding: var(--space-4) var(--space-8) var(--space-4)
       calc(var(--space-16) + var(--icon) + var(--space-8));
     color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+    /* An empty list says so in the size of the rows it stands for, like the list above it. */
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
     user-select: none;
   }
   /* A name edited where it stands: the kit's field (a well, a hairline, the offset ring) at a row's size. */

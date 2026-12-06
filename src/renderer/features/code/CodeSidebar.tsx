@@ -337,7 +337,7 @@ export function CodeSidebar() {
         ) : (
           data.ready && (
             <>
-              {attention(s.needsYou, grouped.needs)}
+              {attention(s.needsYouOver(grouped.needs.length), grouped.needs)}
               {attention(s.working, grouped.working)}
               <section className="code-group">
                 <GroupLabel

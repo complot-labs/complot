@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type RefObject, useState } from 'react';
 import type { SessionControl } from '../../../../shared/sessions';
 import { valueGlyphs } from '../../../../shared/wording';
 import { useStrings } from '../../../lib/i18n';
@@ -14,6 +14,8 @@ export interface AccessControlProps {
   readonly index: number;
   readonly level: RowLevel;
   readonly scope: ControlScope;
+  /** The pill: the menu opens clear of it, like the menu of "+". */
+  readonly anchor?: RefObject<Element | null>;
 }
 
 /**
@@ -22,7 +24,7 @@ export interface AccessControlProps {
  * in the warning color when the value widens what may happen and in the
  * failure color when it removes the limits. Two controls stay two controls.
  */
-export function AccessControl({ control, index, level, scope }: AccessControlProps) {
+export function AccessControl({ control, index, level, scope, anchor }: AccessControlProps) {
   const s = useStrings(composerStrings);
   const side = useOpenSide('top');
   const [open, setOpen] = useState(false);
@@ -35,6 +37,7 @@ export function AccessControl({ control, index, level, scope }: AccessControlPro
     <Menu
       side={side}
       align="start"
+      {...(anchor === undefined ? {} : { anchor, className: 'composer-foot-menu' })}
       open={open}
       onOpenChange={setOpen}
       trigger={

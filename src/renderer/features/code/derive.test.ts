@@ -155,6 +155,9 @@ describe('what the sidebar reads out of the data', () => {
       'live',
       'archived',
     ]);
+    // What the list leaves out is counted, so an empty project is not called new.
+    expect(groupThreads(all, false).groups[0]?.hidden).toBe(1);
+    expect(groupThreads(all, true).groups[0]?.hidden).toBe(0);
   });
 
   it('collects the threads that need the person and the ones working, newest first', () => {

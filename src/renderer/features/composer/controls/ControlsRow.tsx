@@ -146,6 +146,7 @@ export function ControlsRow({
               index={index}
               level={level}
               scope={scope}
+              anchor={plus.anchor}
             />
           ))}
           {silent !== null && (
@@ -161,7 +162,7 @@ export function ControlsRow({
               </span>
             </Tooltip>
           )}
-          <OverflowMenu access={shed} other={sets.other} scope={scope} />
+          <OverflowMenu access={shed} other={sets.other} scope={scope} anchor={plus.anchor} />
         </div>
         <div className="composer-foot-end">
           {hasModel ? (
@@ -174,6 +175,7 @@ export function ControlsRow({
               onProviderChange={onProviderChange}
               loadControls={loadControls}
               onOpenProviderSettings={onOpenProviderSettings}
+              anchor={plus.anchor}
             />
           ) : (
             // A tool with no model to choose and no other tool to switch to: its name, nothing to open.

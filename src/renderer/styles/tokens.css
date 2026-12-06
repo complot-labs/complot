@@ -154,7 +154,7 @@
   --menu-min-w: 180px;
   --popover-max-w: 360px;
   --tooltip-max-w: 280px;
-  --toast-w: 320px;
+  --toast-w: 440px;
   /* What stands at each end of the title bar, which a toast in its middle keeps clear of. */
   --toast-clear: 200px;
   --palette-w: 560px;
@@ -311,6 +311,7 @@
   --ok: #46b96e;
   --bad: #ee6d67;
   --warn: #e3a33e;
+  --warn-mark: var(--warn);
   --busy: #62a8f2;
   --cb-add: #5aa9f5;
   --cb-del: #f0934a;
@@ -361,6 +362,8 @@
   --ok: #19713d;
   --bad: #b72c27;
   --warn: #8e560b;
+  /* A mark is not text: at the ink of the word a dot reads as one more dark dot. */
+  --warn-mark: #c27a0c;
   --busy: #1d62b6;
   --cb-add: #1f6fd1;
   --cb-del: #b85c00;

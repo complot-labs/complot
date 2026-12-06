@@ -26,7 +26,7 @@ export const agentStrings = defineStrings({
     paused: (name: string) => `${name} is paused`,
     // The chief of staff's template: the person can rename and reshape it.
     chiefName: 'Chief of staff',
-    chiefRole: 'Leads your other agents and hands them the work',
+    chiefRole: 'Leads the team',
     chiefInstructions:
       'Be my one point of contact. When I give you work, hand it to the agent whose job it is and tell me when it is done. Keep routine routing off my plate and bring me in only when a decision needs me. Keep your updates short.',
     // Delegations: one notice in each conversation, rewritten when the task ends.
@@ -40,7 +40,7 @@ export const agentStrings = defineStrings({
     atLimit: (name: string, time: string | null) =>
       time === null
         ? `${name} reached its plan limit`
-        : `${name} reached its plan limit · resets at ${time}`,
+        : `${name} reached its plan limit · resets ${time}`,
     // Why a task was not taken, from its reason code (paused and limited use the lines above).
     notTakenCapacity: (name: string) => `${name} already has as many tasks as it takes at once`,
     notTakenDuplicate: 'The same task is already assigned',
@@ -107,7 +107,7 @@ export const agentStrings = defineStrings({
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} está en pausa`,
     chiefName: 'Jefe de gabinete',
-    chiefRole: 'Dirige a los otros agentes y les reparte el trabajo',
+    chiefRole: 'Dirige al equipo',
     chiefInstructions:
       'Sé mi único punto de contacto. Cuando te dé trabajo, pásaselo al agente al que le toca y avísame cuando esté hecho. Encárgate tú de repartir el trabajo y tráeme solo las decisiones que me necesitan. Que tus mensajes sean breves.',
     delegationAssigned: (name: string, task: string) => `Asignado a ${name}: ${task}`,

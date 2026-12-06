@@ -557,7 +557,8 @@ try {
     writeFileSync(join(source, 'greet.ts'), 'export const greet = (name: string) => name;');
     await sendAndWait('Use your tools on this.');
     await sized('d01-steps', true);
-    await page.locator('.ab-work button').first().click();
+    // The group of steps, not the thought that stands before it.
+    await page.locator('.th-row[data-group]').first().click();
     await away();
     await shot('d02-steps-open');
     await page.locator('.ab-work button').first().click();
@@ -602,7 +603,9 @@ try {
     await away();
     await shot('d10-question-answered');
     // The person's own message under the pointer: its time and what can be done with it.
-    await page.locator('.ab-person').last().hover();
+    // An answer to a question is only what was said; a typed message carries the time and the copy.
+    await page.locator('.ab-person:not(:has(.ab-caption)) .th-user-bubble').last().hover();
+    await page.waitForTimeout(250);
     await shot('d11-message-hover');
     await send('Take it slow.');
     await page.waitForSelector('.ag-activity', { timeout: 20_000 }).catch(() => undefined);
@@ -975,7 +978,11 @@ try {
     await quiet();
     await post('@everyone one line each on what you need from me');
     await quiet();
-    await page.locator('.rm-said').first().hover();
+    // The last message: its actions stand level with its last line, which is in view.
+    const latest = page.locator('.rm-said').last();
+    await latest.scrollIntoViewIfNeeded();
+    await latest.hover();
+    await page.waitForTimeout(250);
     await shot('k05-room-message-hover');
     await page.locator('.rm-said').first().locator('[data-action="reply"]').click();
     await page.waitForSelector('[data-replying]');

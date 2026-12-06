@@ -475,7 +475,7 @@ export function EchoControl({ labelId }: RowProps) {
   const value = useSetting('voice.echoCancellation');
   return (
     <Tooltip label={s.echoHint}>
-      <span>
+      <span className="flex">
         <Switch
           checked={value}
           labelledBy={labelId}
