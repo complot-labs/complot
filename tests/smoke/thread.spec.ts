@@ -51,8 +51,11 @@ test('the thread follows a streaming answer, yields to the person, and keeps its
     await page.click('[data-sim="start"]');
     // Long enough for the answer to be taller than the view.
     await expect.poll(() => ask<number>(page, 'travel'), { timeout: 30_000 }).toBeGreaterThan(600);
+    // A reading from outside can land between a commit of new text and the frame that pins the
+    // view to it (the pin runs in that frame's resize step, before anything is painted): it then
+    // sees a line's height that no person does. Each sample therefore waits out that one frame.
     for (let sample = 0; sample < 5; sample++) {
-      expect(await fromEnd(page)).toBeLessThanOrEqual(1);
+      await expect.poll(() => fromEnd(page), { timeout: 1_000 }).toBeLessThanOrEqual(1);
       await page.waitForTimeout(120);
     }
     await expect(page.locator('.th-jump')).toHaveAttribute('data-hidden', '');
