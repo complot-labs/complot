@@ -8,6 +8,7 @@ import { type CSSProperties, useState } from 'react';
 import type { Agent, AttentionItem, AttentionKind } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
+import { Button } from '../../../ui/Button';
 import { ContextMenu } from '../../../ui/ContextMenu';
 import { Dialog } from '../../../ui/Dialog';
 import { Icon, type IconName } from '../../../ui/Icon';
@@ -138,6 +139,11 @@ function ReplaceDialog({
       title={s.replaceTitle}
       description={s.replaceLine}
       size="sm"
+      actions={
+        <Button size={32} onClick={onClose}>
+          {s.cancel}
+        </Button>
+      }
     >
       <ul className="ch-pick" data-list="lead">
         {state.agents

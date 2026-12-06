@@ -192,6 +192,12 @@ function CreateForm({ preset }: FormProps) {
             invalid={problem === s.nameMissing}
             onChange={(event) => setName(event.currentTarget.value)}
           />
+          {/* What is wrong with a field is said at the field. */}
+          {problem === s.nameMissing && (
+            <span className="ag-form-problem" role="alert">
+              {problem}
+            </span>
+          )}
         </label>
         {!chief && (
           <label className="ag-field" htmlFor={`${ids}role`}>
@@ -278,7 +284,7 @@ function CreateForm({ preset }: FormProps) {
           <p className="ag-form-reason">{c.briefDailyNote}</p>
         </div>
       )}
-      {problem !== null && (
+      {problem !== null && problem !== s.nameMissing && (
         <p className="ag-form-problem" role="alert">
           {problem}
         </p>
