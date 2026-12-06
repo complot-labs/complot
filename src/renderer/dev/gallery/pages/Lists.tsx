@@ -224,7 +224,7 @@ export function Lists() {
         title="Settings rows"
         note="Label left, control right, 44 px at least. The reset glyph exists only while the value differs from its default. The actions at the end of the rows share the hairline capsule, and the steppers of a page share the widest one's width."
       >
-        <div className="max-w-[640px]" ref={rows}>
+        <div className="flex max-w-[640px] flex-col gap-6" ref={rows}>
           <SettingsCard label="Appearance">
             <SettingsRow
               label="Theme"
