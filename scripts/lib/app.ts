@@ -78,7 +78,9 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
   // The first-run welcome would cover the app; a run about it passes `'onboarding.done': false`.
   env.COMPLOT_TEST_SETTINGS = JSON.stringify({ 'onboarding.done': true, ...options.settings });
   Object.assign(env, options.env);
-  const dir = options.appDir ?? ROOT;
+  // `COMPLOT_APP_DIR` points every script at another build (a folder with its package.json and
+  // out/): pictures of an earlier build can be taken while this one is being rebuilt.
+  const dir = options.appDir ?? process.env.COMPLOT_APP_DIR ?? ROOT;
   const app = await _electron.launch({ args: [dir], cwd: dir, env, timeout: 60_000 });
   try {
     const page = await app.firstWindow();

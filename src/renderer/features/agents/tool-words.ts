@@ -9,6 +9,7 @@
  * its tool gave it.
  */
 import type { AgentQuestion, Delegation } from '../../../shared/agents';
+import type { Item } from '../../../shared/sessions';
 import { appServerName } from '../../../shared/tools';
 import { actionName } from '../../../shared/wording';
 import type { AgentsStrings } from './strings';
@@ -289,6 +290,34 @@ const SAID_BELOW: ReadonlySet<string> = new Set([
   'agents.propose_team',
   'routines.suggest_routine',
 ]);
+
+/** The notice a call leaves right under itself, by the subject it carries. */
+const LEAVES: Readonly<Record<string, string>> = {
+  'memory.remember': 'memory',
+  'agents.propose_agent': 'proposal',
+  'agents.propose_team': 'proposal',
+  'routines.suggest_routine': 'proposal',
+};
+
+/**
+ * A call that left its own line or card right under itself is drawn once, as that: "Saved to
+ * its memory" above "Remembered: …", or "Proposed an agent" above the card "Proposed agent",
+ * is one act said twice. The step stays while it runs, when it failed (nothing stands under
+ * it then) and whenever what follows it is not what it left.
+ */
+export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
+  const twice = (item: Item, index: number): boolean => {
+    if (item.kind !== 'tool' || item.tool.status !== 'done') return false;
+    const own = ownCall(item.tool.name);
+    if (own === null) return false;
+    const subject = LEAVES[`${own.toolset}.${own.tool}`];
+    const next = items[index + 1];
+    return (
+      subject !== undefined && next?.kind === 'notice' && next.notice.subject?.kind === subject
+    );
+  };
+  return items.some(twice) ? items.filter((item, index) => !twice(item, index)) : items;
+}
 
 /** Words without the mark that leads to a target ("Asked you:" → "Asked you"). */
 function unmarked(name: string): string {

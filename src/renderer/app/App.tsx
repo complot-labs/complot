@@ -12,6 +12,7 @@ import { type ShortcutContext, useShortcutDispatcher } from '../lib/shortcuts';
 import { shortcuts } from '../registries/shortcuts';
 import { isModalOpen } from '../ui/modal-state';
 import { UiProvider } from '../ui/UiProvider';
+import { WindowQuestion } from './WindowQuestion';
 
 const shortcutContext: ShortcutContext = {
   section: () => getSetting('workspace.section'),
@@ -49,6 +50,7 @@ export function App() {
         )}
         <SettingsDialog />
         <AppServices welcome={devId === undefined} />
+        <WindowQuestion />
       </UiProvider>
     </ErrorBoundary>
   );

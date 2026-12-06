@@ -1,6 +1,6 @@
 /** Times and schedules in plain words. */
 import type { RoutineSchedule, Weekday } from '../../../shared/agents';
-import type { Language } from '../../../shared/i18n';
+import { clockTime, type Language } from '../../../shared/i18n';
 import type { AgentsStrings } from './strings';
 
 type Words = { readonly [K in keyof AgentsStrings]: AgentsStrings[K] };
@@ -14,7 +14,7 @@ function dayStart(at: number): number {
 }
 
 export function clock(at: number, language: Language): string {
-  return new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' }).format(at);
+  return clockTime(at, language);
 }
 
 /** `HH:mm` as the language writes a time of day. */

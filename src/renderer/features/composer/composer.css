@@ -325,9 +325,10 @@
       scale: calc(1 - 0.03 * var(--move));
       background: color-mix(in srgb, var(--accent) 78%, var(--on-accent));
     }
+    /* Nothing to send yet: a quiet fill, and a glyph that still reads on it (see the kit's filled button). */
     &:disabled {
       background: var(--fill-2);
-      color: var(--text-4);
+      color: var(--text-3);
       scale: none;
       pointer-events: none;
     }
@@ -528,5 +529,20 @@
     & > * {
       min-width: 0;
     }
+  }
+  /*
+   * Mid-stage the card's menus open downward, over the strip: they covered half of it and
+   * stumps of its chips showed beside the menu. While a menu of the card is open the strip
+   * steps back. Its own chips' menus open from it, so they leave it where it is.
+   */
+  .th-stage[data-empty]
+    .composer:has(
+      > .composer-card
+        :is([data-popup-open], [aria-expanded="true"], .composer-editor[aria-controls])
+    )
+    > .composer-context {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-2) var(--ease-out);
   }
 }

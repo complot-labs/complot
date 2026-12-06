@@ -169,7 +169,10 @@ export interface AgentStatus {
   /** `working`: the target of the current action in a few words (a path, a site, a command). */
   readonly activity: string | null;
   readonly activityKind: ActivityKind | null;
-  /** `waiting`: what the person is asked for. */
+  /**
+   * `waiting`: what the person is asked for. `answer`: a question, the agent's own or its
+   * tool's. `review`: something to allow or deny.
+   */
   readonly waitingFor: 'answer' | 'review' | 'takeOver' | null;
   /** The conversation the state is about. */
   readonly threadId: string | null;
@@ -177,7 +180,12 @@ export interface AgentStatus {
   readonly questionId: string | null;
   /** `waiting` for a take-over: the tab the agent asked the person to take. */
   readonly tabId: string | null;
-  /** `failed`: what went wrong, in the tool's or the app's words. */
+  /**
+   * Its last turn failed. Also true behind `paused` and `limited`, which stand in front of
+   * a failure without hiding it: the roster says both.
+   */
+  readonly failed: boolean;
+  /** What went wrong on that turn, in the tool's or the app's words. */
   readonly error: string | null;
   /** `limited`: when the tool's plan limit resets, when known. */
   readonly resetsAt: number | null;

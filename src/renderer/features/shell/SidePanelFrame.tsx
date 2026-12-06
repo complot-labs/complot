@@ -14,21 +14,9 @@ import { setSetting, useSetting } from '../../lib/settings';
 import { IconButton } from '../../ui/IconButton';
 import { Splitter } from '../../ui/Splitter';
 import { slideX, tokenMs, usePresence, windowShown } from './motion';
+import { PANEL, sheetWidth } from './panel-size';
 import { shellInternals, shellState, togglePanel } from './state';
 import { shellStrings } from './strings';
-
-const PANEL = {
-  /** Never narrower than this. */
-  min: 340,
-  /** What the panel leaves to the content beside it. */
-  keep: 360,
-  /** Default share of the card. */
-  share: 0.44,
-  /** Under this card width the panel overlays the content as a sheet. */
-  sheetUnder: 900,
-  /** A sheet's share of the card. */
-  sheetShare: 0.6,
-} as const;
 
 /** The left of the head of the panel a component is inside of. */
 const HeadSlot = createContext<HTMLElement | null>(null);
@@ -110,7 +98,7 @@ export function SidePanelFrame({
   const auto = Math.round(space * PANEL.share);
   const max = Math.max(PANEL.min, space - PANEL.keep);
   const width = sheet
-    ? Math.min(space, Math.max(PANEL.min, Math.round(space * PANEL.sheetShare)))
+    ? sheetWidth(space)
     : Math.min(max, Math.max(PANEL.min, dragged ?? (stored === 0 ? auto : stored)));
 
   const presence = usePresence(open, sheet, (opening) => {

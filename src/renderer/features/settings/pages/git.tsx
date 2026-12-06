@@ -3,16 +3,7 @@ import type { WorktreeUsage } from '../../../../shared/git';
 import type { CredentialSource, CredentialSourceInfo } from '../../../../shared/hosting';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
-import {
-  Badge,
-  Button,
-  IconButton,
-  Input,
-  Menu,
-  MenuItem,
-  MiddleTruncate,
-  toast,
-} from '../../../ui';
+import { Badge, Button, IconButton, Input, Menu, MenuItem, MiddleTruncate } from '../../../ui';
 import { bytesText } from '../data/format';
 import { errorText, useResource } from '../data/resource';
 import { gitIdentity, hosting, machine, projects } from '../data/stores';
@@ -247,6 +238,8 @@ export function WorktreesControl({ labelId }: RowProps) {
   const list = useResource(projects);
   const [usage, setUsage] = useState<{ bytes: number; count: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  // What "Clean up" did, said under the path: Settings is a dialog, and a toast never draws over one.
+  const [cleaned, setCleaned] = useState<number | null>(null);
   const repos = (list.value ?? []).filter((project) => project.exists && project.git.isRepository);
   const folders = repos.map((project) => project.path).join('\n');
 
@@ -287,7 +280,7 @@ export function WorktreesControl({ labelId }: RowProps) {
       ),
     )
       .then((counts) => {
-        toast(s.cleaned(counts.reduce((sum, count) => sum + count, 0)));
+        setCleaned(counts.reduce((sum, count) => sum + count, 0));
         return measure(repos.map((project) => project.path));
       })
       .finally(() => setBusy(false));
@@ -299,12 +292,19 @@ export function WorktreesControl({ labelId }: RowProps) {
       <span className="settings-path-text font-code">
         {info.value === undefined ? '' : <MiddleTruncate text={info.value.worktreesDir} />}
       </span>
-      <span className="settings-quiet">
-        {usage === null
-          ? ''
-          : usage.count === 0
-            ? s.noWorktrees
-            : s.usage(bytesText(usage.bytes), usage.count)}
+      <span className="settings-quiet" role="status">
+        {[
+          cleaned === null ? null : s.cleaned(cleaned),
+          usage === null
+            ? null
+            : usage.count === 0
+              ? cleaned === null
+                ? s.noWorktrees
+                : null
+              : s.usage(bytesText(usage.bytes), usage.count),
+        ]
+          .filter((part) => part !== null)
+          .join(' · ')}
       </span>
       <span className="settings-inline">
         {repos.length > 0 && (

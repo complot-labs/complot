@@ -31,7 +31,17 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
    ended, Failed for one that broke; Check again for looking at the tools again; Delete for what
    cannot come back, Remove for taking something off a list.
 10. **Nothing is said twice.** A row is not named like its card or its page; a reason that only
-    repeats the status, or a target that only repeats the action, is not drawn.
+    repeats the status, or a target that only repeats the action, is not drawn. A settled
+    question reads "Answered · Which color? · Blue": the question and the answer, never the
+    tool's name for the request ("A question").
+11. **A time of day is written one way**, by `clockTime()` in `src/shared/i18n.ts`: as the
+    language writes it, the halves of the day in small letters ("3:45 pm", "15:45"). One moment
+    is written once on a screen: beside a notice that says "resets 6:00 am" the offer is
+    "Continue then", and the scheduled line writes that same moment ("Continuing at 6:00 am"),
+    not the minute of grace after it. In Spanish a moment after a verb takes its article from
+    `aLaHora()`: "se restablece a las 6:00", "el mié a la 1:00".
+12. **A command does not end in three dots.** Three dots mean work still going on ("Pushing…");
+    the guard's `dotsOnACommand()` holds it. The tray's menu names what it ends: "Quit Complot".
 
 A table of visible text is a `defineStrings({ en, es })` in a file named `strings.ts`; the guard
 walks every one of them and every row of the settings schema, and fails on a lowercase start, a

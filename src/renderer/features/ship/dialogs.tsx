@@ -156,6 +156,7 @@ export function NewBranchDialog({
       >
         <Input
           ref={field}
+          size={32}
           icon="git-branch"
           aria-label={s.branchName}
           placeholder={s.branchNamePlaceholder}

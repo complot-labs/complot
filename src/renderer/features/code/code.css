@@ -217,9 +217,20 @@
     min-width: 0;
     height: var(--h-header);
     padding-inline: var(--space-16) var(--space-8);
-    border-bottom: var(--hair) solid transparent;
-    transition: border-color var(--dur-2) var(--ease-out);
-    &[data-scrolled] {
+    /*
+     * The line under a scrolled thread is drawn over the bar's last pixel, not added to it: as a
+     * border it took a pixel from the box, the words were centered on a half pixel, and the title
+     * and the Git state beside it then rounded to different rows ("No remote" one pixel off).
+     */
+    &::after {
+      position: absolute;
+      inset: auto 0 0;
+      border-bottom: var(--hair) solid transparent;
+      content: "";
+      pointer-events: none;
+      transition: border-color var(--dur-2) var(--ease-out);
+    }
+    &[data-scrolled]::after {
       border-bottom-color: var(--line);
     }
   }

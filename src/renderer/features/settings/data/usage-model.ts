@@ -1,4 +1,4 @@
-import type { Language } from '../../../../shared/i18n';
+import { clockTime, type Language } from '../../../../shared/i18n';
 import type { LimitWindow } from '../../../../shared/sessions';
 import { usageStrings } from '../../usage/strings';
 
@@ -120,10 +120,7 @@ export function clockText(at: number, now: number, language: Language): string {
     date.getFullYear() === today.getFullYear() &&
     date.getMonth() === today.getMonth() &&
     date.getDate() === today.getDate();
-  const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' })
-    .format(date)
-    .replace(/\s?([AP])\.?\s?M\.?/i, (_, half: string) => ` ${half.toLowerCase()}m`)
-    .replace(/\s?([ap])\.\s?m\./i, (_, half: string) => ` ${half.toLowerCase()}. m.`);
+  const time = clockTime(date, locale);
   if (sameDay || Math.abs(at - now) < 20 * HOUR) return time;
   const near = Math.abs(at - now) < 6 * DAY;
   const day = new Intl.DateTimeFormat(

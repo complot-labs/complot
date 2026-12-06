@@ -73,8 +73,11 @@ function previewOf(
   s: AgentsStrings,
 ): Preview {
   switch (status?.state) {
+    // A pause and a plan limit stand in front of a failed turn and say it too.
     case 'paused':
-      return { text: s.statePaused };
+      return status.failed
+        ? { text: s.andFailed(s.statePaused), tone: 'bad' }
+        : { text: s.statePaused };
     case 'waiting': {
       if (status.waitingFor === 'takeOver') return { text: s.asksTakeOver };
       const question = status.questionId === null ? undefined : questions[status.questionId];
@@ -83,13 +86,13 @@ function previewOf(
     }
     case 'working':
       return { text: activityWords(status, s), tone: 'busy' };
-    case 'limited':
-      return {
-        text:
-          status.resetsAt === null
-            ? s.stateLimited
-            : s.stateLimitedUntil(clock(status.resetsAt, language)),
-      };
+    case 'limited': {
+      const limit =
+        status.resetsAt === null
+          ? s.stateLimited
+          : s.stateLimitedUntil(clock(status.resetsAt, language));
+      return status.failed ? { text: s.andFailed(limit), tone: 'bad' } : { text: limit };
+    }
     case 'failed':
       return { text: status.error ?? s.stateFailed, tone: 'bad' };
     default:

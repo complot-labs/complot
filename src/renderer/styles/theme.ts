@@ -2,6 +2,7 @@ import { useLayoutEffect } from 'react';
 import type { WindowChrome } from '../../shared/bridge';
 import { bridge } from '../lib/bridge';
 import { getSetting, useSetting } from '../lib/settings';
+import { onModalChange } from '../ui/modal-state';
 import {
   type AppearanceAttribute,
   type AppearanceProperty,
@@ -93,6 +94,12 @@ function installTrackers(): void {
   setInput('pointer');
   window.addEventListener('keydown', () => setInput('key'), { capture: true });
   window.addEventListener('pointerdown', () => setInput('pointer'), { capture: true });
+  // The scrim of a dialog reaches the caption buttons, which the system draws: they are told.
+  onModalChange(({ veiled }) => {
+    if (veiled) root.dataset.veiled = '';
+    else delete root.dataset.veiled;
+    bridge.window.setChrome(readChrome());
+  });
   window.addEventListener('focus', applyAppearance);
   window.addEventListener('blur', applyAppearance);
   darkQuery.addEventListener('change', applyAppearance);

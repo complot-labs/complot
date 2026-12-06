@@ -53,14 +53,14 @@ import { agentColor } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
 import { faceStateOf, type Suggestion, suggestionsFor, withoutMovedQuestions } from './model';
-import { type Room, RoomContext } from './room-context';
+import { ReportedContext, type Room, RoomContext, reportedFailures } from './room-context';
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs } from './tabs';
 import { useTeam } from './team';
-import { callWords, outcomeIsDrawn } from './tool-words';
+import { callWords, outcomeIsDrawn, withoutSaidTwice } from './tool-words';
 
 // ------------------------------------------------------------------ header
 
@@ -495,6 +495,7 @@ function AgentConversationView({
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
   const state = useAgents();
+  const onComputer = useSetting('workspace.panelOpen') && state.panelTab === 'computer';
   const conversation = useConversation(thread?.id ?? null);
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
@@ -529,8 +530,9 @@ function AgentConversationView({
   const { delegations } = useTeam();
   const questions = state.questions;
   // A question that outlived its request is drawn once, as its card.
+  // And a call that left its own line or card under itself is drawn once too, as that.
   const shownItems = useMemo(
-    () => withoutMovedQuestions(items, questions, threadId),
+    () => withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
     [items, questions, threadId],
   );
   const toolWords = useCallback(
@@ -542,6 +544,12 @@ function AgentConversationView({
         : words;
     },
     [s, threadId, delegations, questions],
+  );
+  // The tasks whose failure came back as a message: the set changes only when one more does.
+  const reportedKey = reportedFailures(items).join(' ');
+  const reported = useMemo(
+    () => new Set(reportedKey === '' ? [] : reportedKey.split(' ')),
+    [reportedKey],
   );
   const agentsRef = useRef(state.agents);
   agentsRef.current = state.agents;
@@ -672,120 +680,126 @@ function AgentConversationView({
 
   return (
     <RoomContext.Provider value={room}>
-      <ThreadStage
-        className="ag-stage"
-        empty={empty}
-        greeting={
-          // Its name and role are in the header right above: here the character alone greets.
-          <span className="ag-hello">
-            <AgentFace agent={agent} status={status} size={96} />
-            <span className="sr-only">{agent.name}</span>
-          </span>
-        }
-        suggestions={agent.paused ? [] : suggestions}
-        onSuggestion={(suggestion) => {
-          const found = suggestions.find((entry) => entry.id === suggestion.id);
-          if (found !== undefined) say(found.send);
-        }}
-        status={
-          <>
-            {asked !== null && <TakeOverCard agent={agent} tab={asked} />}
-            {/* While it asks the person to take over, the card above says what it waits for. */}
-            <ActivityLine
-              agent={agent}
-              status={status}
-              working={working && asked === null}
-              held={held}
-            />
-            {threadId !== null && <ContinuingLine threadId={threadId} />}
-            {queued.length > 0 && threadId !== null && (
-              <StatusLine
-                state="idle"
-                queued={queued}
-                onEditQueued={(id, text) =>
-                  void host
-                    .call('sessions.editQueued', { threadId, queuedId: id, text })
-                    .catch(fail)
-                }
-                onRemoveQueued={(id) =>
-                  void host
-                    .call('sessions.editQueued', { threadId, queuedId: id, text: null })
-                    .catch(fail)
-                }
-                {...(agent.paused
-                  ? {}
-                  : {
-                      onSendQueuedNow: (id: string) =>
-                        void host
-                          .call('sessions.sendQueued', { threadId, queuedId: id })
-                          .catch(fail),
-                    })}
+      <ReportedContext.Provider value={reported}>
+        <ThreadStage
+          className="ag-stage"
+          empty={empty}
+          greeting={
+            // Its name and role are in the header right above: here the character alone greets.
+            <span className="ag-hello">
+              <AgentFace agent={agent} status={status} size={96} />
+              <span className="sr-only">{agent.name}</span>
+            </span>
+          }
+          suggestions={agent.paused ? [] : suggestions}
+          onSuggestion={(suggestion) => {
+            const found = suggestions.find((entry) => entry.id === suggestion.id);
+            if (found !== undefined) say(found.send);
+          }}
+          status={
+            <>
+              {/*
+              The request is said once where the person is looking: beside the page while the
+              agent's computer is open (its banner and its "Take over"), here otherwise.
+            */}
+              {asked !== null && !onComputer && <TakeOverCard agent={agent} tab={asked} />}
+              {/* While it asks the person to take over, the card above says what it waits for. */}
+              <ActivityLine
+                agent={agent}
+                status={status}
+                working={working && asked === null}
+                held={held}
               />
-            )}
-          </>
-        }
-        composer={
-          agent.paused ? (
-            <div className="ag-paused ui-glass" role="status">
-              <span>{s.pausedLine(agent.name)}</span>
-              <Button
-                size={28}
-                variant="outline"
-                icon="play"
-                data-action="resume"
-                onClick={() => void setPaused(agent, false)}
-              >
-                {s.resume}
-              </Button>
-            </div>
-          ) : (
-            <Composer
-              ref={composer}
-              presentation="pill"
-              threadId={key}
-              providers={state.providers}
-              providerId={thread?.providerId ?? agent.providerId}
-              controls={reading.controls ?? []}
-              onControlChange={(id, value) =>
-                void updateAgent(agent.id, { controls: { [id]: value } })
-              }
-              state={threadState}
-              started={threadId !== null}
-              files={searchFiles}
-              initialDraft={drafts.get(key)}
-              onDraftChange={(draft, id) => {
-                if (draft === null) drafts.delete(id);
-                else drafts.set(id, draft);
-              }}
-              onSend={send}
-              onStop={stop}
-              microphone={<MicButton dictation={dictation} />}
-              recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
-              placeholder={agent.primary ? c.handTo(agent.name) : s.messageTo(agent.name)}
-              autoFocus
+              {threadId !== null && <ContinuingLine threadId={threadId} />}
+              {queued.length > 0 && threadId !== null && (
+                <StatusLine
+                  state="idle"
+                  queued={queued}
+                  onEditQueued={(id, text) =>
+                    void host
+                      .call('sessions.editQueued', { threadId, queuedId: id, text })
+                      .catch(fail)
+                  }
+                  onRemoveQueued={(id) =>
+                    void host
+                      .call('sessions.editQueued', { threadId, queuedId: id, text: null })
+                      .catch(fail)
+                  }
+                  {...(agent.paused
+                    ? {}
+                    : {
+                        onSendQueuedNow: (id: string) =>
+                          void host
+                            .call('sessions.sendQueued', { threadId, queuedId: id })
+                            .catch(fail),
+                      })}
+                />
+              )}
+            </>
+          }
+          composer={
+            agent.paused ? (
+              <div className="ag-paused ui-glass" role="status">
+                <span>{s.pausedLine(agent.name)}</span>
+                <Button
+                  size={28}
+                  variant="outline"
+                  icon="play"
+                  data-action="resume"
+                  onClick={() => void setPaused(agent, false)}
+                >
+                  {s.resume}
+                </Button>
+              </div>
+            ) : (
+              <Composer
+                ref={composer}
+                presentation="pill"
+                threadId={key}
+                providers={state.providers}
+                providerId={thread?.providerId ?? agent.providerId}
+                controls={reading.controls ?? []}
+                onControlChange={(id, value) =>
+                  void updateAgent(agent.id, { controls: { [id]: value } })
+                }
+                state={threadState}
+                started={threadId !== null}
+                files={searchFiles}
+                initialDraft={drafts.get(key)}
+                onDraftChange={(draft, id) => {
+                  if (draft === null) drafts.delete(id);
+                  else drafts.set(id, draft);
+                }}
+                onSend={send}
+                onStop={stop}
+                microphone={<MicButton dictation={dictation} />}
+                recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
+                placeholder={agent.primary ? c.handTo(agent.name) : s.messageTo(agent.name)}
+                autoFocus
+              />
+            )
+          }
+        >
+          {conversation.phase === 'ready' && threadId !== null && (
+            <AgentTimeline
+              className="ag-thread"
+              threadId={threadId}
+              items={shownItems}
+              running={running}
+              activity={null}
+              hasOlder={conversation.hasOlder}
+              loadingOlder={conversation.loadingOlder}
+              onLoadOlder={conversation.loadOlder}
+              renderRow={renderBubbleRow}
+              toolWords={toolWords}
+              onOpenLink={openExternal}
+              onOpenFile={onOpenFile}
+              onAnswer={onAnswer}
+              loadOutput={loadOutput}
             />
-          )
-        }
-      >
-        {conversation.phase === 'ready' && threadId !== null && (
-          <AgentTimeline
-            className="ag-thread"
-            threadId={threadId}
-            items={shownItems}
-            running={running}
-            activity={null}
-            hasOlder={conversation.hasOlder}
-            loadingOlder={conversation.loadingOlder}
-            onLoadOlder={conversation.loadOlder}
-            renderRow={renderBubbleRow}
-            toolWords={toolWords}
-            onOpenLink={openExternal}
-            onOpenFile={onOpenFile}
-            onAnswer={onAnswer}
-            loadOutput={loadOutput}
-          />
-        )}
-      </ThreadStage>
+          )}
+        </ThreadStage>
+      </ReportedContext.Provider>
     </RoomContext.Provider>
   );
 }

@@ -18,7 +18,7 @@ import { stepCount, type WorkItem, type WorkNode } from './model';
 import { WorkingIndicator } from './motif';
 import { useToggle } from './open-state';
 import { PlanList } from './Plan';
-import { settledLine } from './request-line';
+import { askedOf, settledLine } from './request-line';
 import { type ThreadStrings, threadStrings } from './strings';
 
 const GLYPH: Readonly<Record<ToolCategory, IconName>> = {
@@ -150,7 +150,7 @@ function describe(
       return {
         icon: line.outcome === 'allowed' || line.outcome === 'answered' ? 'check' : 'x',
         name: line.verdict,
-        target: item.request.title,
+        target: askedOf(item.request) ?? item.request.title,
         mono: false,
         result: null,
         bad: false,

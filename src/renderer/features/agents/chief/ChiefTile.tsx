@@ -31,7 +31,8 @@ import { type ChiefStrings, chiefStrings } from './strings';
  * The team in one line: "2 working · 1 failed", or that all is quiet, which it says only
  * when nobody works, failed or is out of quota. `counted` means the number that waits for
  * the person is drawn beside the line (the tile's badge): the line then leaves it out, and
- * with nothing else to say it names the badge ("Needs you").
+ * with nothing else to say it says how many wait ("1 needs you"). It never reads "Needs you"
+ * alone: the group right under the tile is labelled with those words.
  */
 export function teamWords(
   state: AgentsState,
@@ -49,7 +50,7 @@ export function teamWords(
     parts.length > 0
       ? parts.slice(0, 2).join(' · ')
       : count.needsYou > 0
-        ? s.teamWaits(count.needsYou)
+        ? s.teamNeedsYou(count.needsYou)
         : s.teamQuiet;
   return { line, needsYou: count.needsYou };
 }

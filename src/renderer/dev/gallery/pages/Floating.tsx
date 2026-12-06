@@ -39,7 +39,7 @@ function Still({
   return (
     <div
       className={cx(className, 'ui-glass')}
-      data-weight="thick"
+      data-weight={className.includes('ui-dialog') ? 'dialog' : 'thick'}
       style={{ position: 'relative', zIndex: 0 }}
       inert
     >
@@ -359,7 +359,7 @@ export function Floating() {
 
       <Section
         title="Dialog"
-        note="Radius 16 over a scrim. Quiet Cancel, then the primary. A destructive one names what is lost."
+        note="Radius 22 over a scrim, its body nearly solid: nothing behind it shows through as patches. Quiet Cancel, then the primary. A destructive one names what is lost. A toast never draws over it: one raised meanwhile waits until it closes."
       >
         <Grid min={360}>
           <Specimen label="Confirm, destructive" column>
@@ -384,7 +384,7 @@ export function Floating() {
               Open a dialog
             </Button>
             <Button variant="danger" onClick={() => setDestroy(true)}>
-              Delete the thread…
+              Delete the thread
             </Button>
             <Button
               onClick={async () => {
@@ -431,7 +431,7 @@ export function Floating() {
             </>
           }
         >
-          <Input aria-label="Branch name" defaultValue="feature/login-redirect" />
+          <Input size={32} aria-label="Branch name" defaultValue="feature/login-redirect" />
         </Dialog>
         <ConfirmDialog
           open={destroy}
@@ -452,7 +452,7 @@ export function Floating() {
 
       <Section
         title="Toast"
-        note="Bottom right, one line and one action word. Four seconds; errors stay; three at most; the clock stops under the pointer and in a background window."
+        note="One line and one action word, in the middle of the title bar, where nothing is pressed. Four seconds, a failure ten; every one leaves by itself and can be closed; three at most; the clock stops under the pointer, in a background window and while a dialog is open."
       >
         <Grid min={340}>
           <Specimen label="Plain · with an action · about something named · an error" column>

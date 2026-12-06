@@ -8,6 +8,7 @@
  * Nothing is drawn while nothing is scheduled.
  */
 import './limits.css';
+import { CONTINUE_GRACE_MS } from '../../../shared/limits';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Button, Icon } from '../../ui';
 import { clockText } from '../settings/data/usage-model';
@@ -23,7 +24,10 @@ export function ContinuingLine({ threadId }: { readonly threadId: string }) {
   return (
     <p className="limits-continuing" role="status">
       <Icon name="alarm-clock" size={14} />
-      <span data-numeric="">{s.continuing(clockText(continuation.at, Date.now(), language))}</span>
+      {/* The reset, as the notice writes it: the minute of grace is not a second time to read. */}
+      <span data-numeric="">
+        {s.continuing(clockText(continuation.at - CONTINUE_GRACE_MS, Date.now(), language))}
+      </span>
       <Button size={24} variant="quiet" onClick={() => void cancelContinuation(threadId)}>
         {s.cancel}
       </Button>

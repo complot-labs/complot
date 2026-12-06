@@ -7,6 +7,9 @@ export const updateStrings = defineStrings({
     busy: (count: number) =>
       count === 1 ? '1 task is still running' : `${count} tasks are still running`,
     detail: 'Restarting stops them. The update installs and Complot opens again.',
+    // The same in one line, for the app's own dialog.
+    body: (count: number) =>
+      count === 1 ? '1 task is running and will stop' : `${count} tasks are running and will stop`,
     confirm: 'Restart and update',
     cancel: 'Not now',
     badFeed: 'The update feed answered with something that is not a release',
@@ -18,6 +21,10 @@ export const updateStrings = defineStrings({
     busy: (count: number) =>
       count === 1 ? 'Hay 1 tarea en marcha' : `Hay ${count} tareas en marcha`,
     detail: 'Al reiniciar se detienen. La actualización se instala y Complot vuelve a abrirse.',
+    body: (count: number) =>
+      count === 1
+        ? 'Hay 1 tarea en marcha y se detendrá'
+        : `Hay ${count} tareas en marcha y se detendrán`,
     confirm: 'Reiniciar y actualizar',
     cancel: 'Ahora no',
     badFeed: 'El servidor de actualizaciones respondió con algo que no es una versión',

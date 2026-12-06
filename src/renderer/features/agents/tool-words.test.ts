@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
 import { activityWords, faceLine, hintWords } from './activity';
 import { agentsStrings } from './strings';
-import { actionWords, bareCall, callWords, outcomeIsDrawn, ownCall, siteOf } from './tool-words';
+import {
+  actionWords,
+  bareCall,
+  callWords,
+  outcomeIsDrawn,
+  ownCall,
+  siteOf,
+  withoutSaidTwice,
+} from './tool-words';
 
 const s = agentsStrings.en;
 const es = agentsStrings.es;
@@ -242,7 +250,7 @@ describe('words that reach the roster and the bubbles', () => {
     );
     const at = new Date(2026, 0, 5, 15, 45).getTime();
     expect(faceLine(agent, status({ state: 'limited', resetsAt: at }), s, 'en')).toMatch(
-      /^Sleeping until 3:45\sPM$/,
+      /^Sleeping until 3:45 pm$/,
     );
     expect(faceLine(agent, status({ state: 'failed', error: 'The tool quit' }), s, 'en')).toBe(
       'The tool quit',
@@ -307,5 +315,37 @@ describe('a failed call whose outcome is drawn under it', () => {
     // Any other tool.
     const other = timed('complot-memory.remember', { text: 'Write the note' });
     expect(outcomeIsDrawn(other, 't1', delegation(), question())).toBe(false);
+  });
+});
+
+describe('a call that left its own line under itself', () => {
+  const step = (name: string, state: 'running' | 'done' | 'failed' = 'done') =>
+    ({ id: `t-${name}`, kind: 'tool', tool: { name, status: state } }) as never;
+  const note = (kind: string | null) =>
+    ({
+      id: `n-${kind}`,
+      kind: 'notice',
+      notice: { subject: kind === null ? null : { kind } },
+    }) as never;
+  const text = { id: 'x', kind: 'text' } as never;
+
+  it('is drawn once, as what it left', () => {
+    const remembered = [step('complot-memory.remember'), note('memory'), text];
+    expect(withoutSaidTwice(remembered)).toEqual([remembered[1], text]);
+    const proposed = [text, step('complot-agents.propose_agent'), note('proposal')];
+    expect(withoutSaidTwice(proposed)).toEqual([text, proposed[2]]);
+  });
+
+  it('keeps the step while it runs, when it failed, and when something else follows it', () => {
+    const running = [step('complot-memory.remember', 'running'), note('memory')];
+    expect(withoutSaidTwice(running)).toBe(running);
+    const failed = [step('complot-memory.remember', 'failed'), note('memory')];
+    expect(withoutSaidTwice(failed)).toBe(failed);
+    const other = [step('complot-memory.remember'), note('proposal')];
+    expect(withoutSaidTwice(other)).toBe(other);
+    const alone = [step('complot-memory.remember'), text];
+    expect(withoutSaidTwice(alone)).toBe(alone);
+    const recall = [step('complot-memory.recall'), note('memory')];
+    expect(withoutSaidTwice(recall)).toBe(recall);
   });
 });

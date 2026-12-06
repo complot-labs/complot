@@ -65,15 +65,33 @@ test('a limit notice offers to continue at the reset, and the continuation survi
   await page.getByRole('button', { name: 'Start a demo thread' }).click();
   const card = page.locator('[data-limit-thread]');
   const offers = card.locator('.th-notice-actions button');
-  await expect(offers.first()).toHaveText(/^Continue at /);
+  // The notice writes when the limit resets, once; the offer beside it does not write a time.
   await expect(offers).toHaveText([
-    /^Continue at /,
+    'Continue then',
     'Switch to Demo Swift',
     'Hand off to Other demo',
   ]);
+  const reset = ((await card.locator('.th-notice').first().textContent()) ?? '').match(
+    /resets (\d{1,2}:\d{2} [ap]m)/,
+  )?.[1];
+  expect(reset, 'the notice writes its reset as the app writes a clock').toBeDefined();
   const threadId = await card.getAttribute('data-limit-thread');
+  const place = async (name: string): Promise<number> =>
+    Math.round((await offers.filter({ hasText: name }).boundingBox())?.x ?? -1);
+  const before = await place('Switch to Demo Swift');
   await offers.first().click();
-  await expect(card.locator('.limits-continuing')).toContainText('Continuing at');
+  // The scheduled line writes the same moment the notice does: one time, one way.
+  await expect(card.locator('.limits-continuing')).toContainText(`Continuing at ${reset}`);
+  // The offer that was taken left; the next one did not slide under the pointer that pressed.
+  await expect(offers).toHaveText(['Switch to Demo Swift', 'Hand off to Other demo']);
+  expect(await place('Switch to Demo Swift')).toBe(before);
+  expect(
+    await page.evaluate(() => [...document.querySelectorAll(':hover')].pop()?.closest('button')),
+    'nothing to press under the pointer',
+  ).toBeNull();
+  // Once the pointer leaves the notice the row closes up.
+  await page.mouse.move(8, 8);
+  await expect.poll(() => place('Switch to Demo Swift')).toBeLessThan(before);
 
   await app.close();
   ({ app, page } = await launchApp({

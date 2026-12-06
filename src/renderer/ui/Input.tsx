@@ -3,6 +3,11 @@ import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
 
 export interface InputProps extends Omit<ComponentProps<'input'>, 'size'> {
+  /**
+   * 28 (the default) wherever the field shares a row with other controls: a
+   * settings row, a tool row, a panel. 32 where it has a line to itself in a
+   * form: a dialog, a popover, a card.
+   */
   readonly size?: 28 | 32;
   /** A leading glyph inside the field. */
   readonly icon?: IconName;
@@ -13,9 +18,12 @@ export interface InputProps extends Omit<ComponentProps<'input'>, 'size'> {
   readonly fieldClassName?: string;
 }
 
-/** A well with a hairline. Focus strengthens the hairline and shows the ring around the whole field. */
+/**
+ * A well with a hairline. Focus strengthens the hairline and shows the ring around the whole
+ * field. A field that searches, finds or filters is a `SearchField`, never this with a glyph.
+ */
 export function Input({
-  size = 32,
+  size = 28,
   icon,
   trailing,
   invalid,

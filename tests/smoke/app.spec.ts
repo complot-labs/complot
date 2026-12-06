@@ -185,10 +185,44 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
       )
       .toEqual(['Hay 2 tareas en marcha']);
     expect(await hostPid(app)).toBeDefined();
-    await app.evaluate(() => {
-      (globalThis as unknown as { __answer: number }).__answer = 0;
-    });
-    await app.close();
+
+    // The tray's menu is Open, then Quit by its full name; its Quit asks in the app's own
+    // dialog, never in the system's box, and Cancel leaves everything running.
+    interface Tray {
+      rows(): { label: string; kind: string }[];
+      press(label: string): boolean;
+    }
+    const tray = <T>(use: string): Promise<T> =>
+      (app as ElectronApplication).evaluate(
+        (_electron, body) =>
+          new Function('tray', `return ${body}`)(
+            (globalThis as unknown as { __complotTray: Tray }).__complotTray,
+          ) as T,
+        use,
+      );
+    expect(
+      (await tray<{ label: string; kind: string }[]>('tray.rows()')).map((row) =>
+        row.kind === 'separator' ? '—' : row.label,
+      ),
+    ).toEqual(['Abrir', '—', 'Salir de Complot']);
+    expect(await tray<boolean>('tray.press("Salir de Complot")')).toBe(true);
+    const question = page.getByRole('alertdialog');
+    await expect(question).toContainText('¿Salir de Complot?');
+    await expect(question).toContainText('Hay 2 tareas en marcha y se detendrán');
+    await expect(question.getByRole('button', { name: 'Cancelar' })).toBeFocused();
+    await question.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(question).toHaveCount(0);
+    expect(await hostPid(app)).toBeDefined();
+    expect(
+      await app.evaluate(() => (globalThis as unknown as { __asked: string[] }).__asked),
+      'the system box was not used for the tray',
+    ).toHaveLength(1);
+
+    // Asked again and answered with Quit: the app ends.
+    const closed = app.waitForEvent('close');
+    expect(await tray<boolean>('tray.press("Salir de Complot")')).toBe(true);
+    await question.getByRole('button', { name: 'Salir', exact: true }).click();
+    await closed;
     app = undefined;
   } finally {
     await app?.close().catch(() => undefined);

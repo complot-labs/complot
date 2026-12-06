@@ -776,7 +776,7 @@ async function closeWindow(pid: number): Promise<void> {
 
 /** Quits through the tray menu, or as Windows does at sign-out when the menu cannot open. */
 async function quit(app: Started, id: number | null): Promise<'tray' | 'session end'> {
-  if (id !== null && trayMenu(app.pid, id, 'Quit')) {
+  if (id !== null && trayMenu(app.pid, id, 'Quit Complot')) {
     await until('the app quits', () => exited(app.child), 30_000);
     return 'tray';
   }

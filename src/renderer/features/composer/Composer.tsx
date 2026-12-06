@@ -137,6 +137,11 @@ export interface ComposerProps {
   /** Sends. A promise keeps the button in its sending state; a rejection puts the message back. */
   readonly onSend: (message: ComposerMessage) => void | Promise<void>;
   readonly onStop?: () => void | Promise<void>;
+  /**
+   * A message goes out at once even while `state` is busy (a room, where several answer):
+   * Send stays Send, and the empty field still offers Stop.
+   */
+  readonly sendsAtOnce?: boolean;
   /** The microphone, drawn before Send. Supplied by its own feature. */
   readonly microphone?: ReactNode;
   /** While recording: replaces the whole right group (context ring, microphone, Send). */
@@ -390,8 +395,14 @@ export function Composer(props: ComposerProps) {
 
   const matching =
     trigger?.kind === 'command' ? filterCommands(allCommands, trigger.query) : allCommands;
-  const items: TriggerItems | null =
-    trigger?.kind === 'mention'
+  // "@" alone has asked for nothing yet: the menu opens when there are files to offer and
+  // stays closed until then (also while it looks, or it would open only to close again).
+  // "No files match" is said only about something that was typed.
+  const nothingAsked =
+    trigger?.kind === 'mention' && trigger.query === '' && search.hits.length === 0;
+  const items: TriggerItems | null = nothingAsked
+    ? null
+    : trigger?.kind === 'mention'
       ? { kind: 'mention', hits: search.hits, searching: search.searching }
       : (trigger?.kind === 'command' && matching.length > 0) || (trigger === null && listing)
         ? { kind: 'command', commands: matching }
@@ -602,6 +613,7 @@ export function Composer(props: ComposerProps) {
     empty: blank,
     canSteer: can(provider, 'steer'),
     canInterrupt: can(provider, 'interrupt') && props.onStop !== undefined,
+    atOnce: props.sendsAtOnce,
   });
 
   const putBack = (draft: ComposerDraft, error: unknown): void => {

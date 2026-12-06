@@ -394,6 +394,17 @@ export function RoomView({ room }: { readonly room: Room }) {
     [members, s, language],
   );
 
+  /** Stops every member that is answering here: each one's own conversation for the room. */
+  const stop = async (): Promise<void> => {
+    const threads = answering.flatMap((agent) => {
+      const threadId = state.statuses[agent.id]?.threadId ?? null;
+      return threadId === null ? [] : [threadId];
+    });
+    await Promise.all(
+      threads.map((threadId) => host.call('sessions.interrupt', { threadId }).catch(fail)),
+    );
+  };
+
   const send = async (message: ComposerMessage): Promise<void> => {
     const text = message.text.trim();
     if (text === '') return;
@@ -520,6 +531,10 @@ export function RoomView({ room }: { readonly room: Room }) {
               onControlChange={() => undefined}
               files={search}
               onSend={send}
+              // While a member answers the field can stop it; a message still goes out at once.
+              state={answering.length > 0 ? 'running' : 'idle'}
+              sendsAtOnce
+              onStop={stop}
               placeholder={s.messageRoom(room.name)}
               autoFocus
             />

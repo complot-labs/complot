@@ -217,9 +217,9 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       const card = page.locator(`${room} [data-proposal][data-kind="agent"]`);
       await expect(card).toHaveAttribute('data-state', 'open', { timeout: 60_000 });
       await idle(page);
-      // An open offer waits for the person: the tile says so and counts it once, on the
-      // badge that opens the list; the title bar says so too.
-      await expect(tile.locator('[data-team]')).toHaveText('Needs you');
+      // An open offer waits for the person: the tile says how many do (never the bare words
+      // of the group under it), the badge opens the list; the title bar says so too.
+      await expect(tile.locator('[data-team]')).toHaveText('1 needs you');
       await expect(tile.locator('[data-action="attention"]')).toHaveText('1');
       await expect(presence).toHaveAttribute('data-needs', '');
       await tile.locator('[data-action="attention"]').click();

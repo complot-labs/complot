@@ -1,6 +1,14 @@
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
+import { watchMiddle } from './middle-fit';
 import { Tooltip } from './Tooltip';
 import { splitMiddle } from './truncate';
 
@@ -129,15 +137,21 @@ export interface MiddleTruncateProps {
   readonly className?: string;
 }
 
-/** Keeps both ends of a long value; the full value is in the tooltip, only when something was cut. */
+/**
+ * Keeps both ends of a long value; the full value is in the tooltip, only when something was
+ * cut. The cut is made by measure (`middle-fit.ts`): the tail sits flush after the dots at
+ * every width, with no blank where a whole character did not fit.
+ */
 export function MiddleTruncate({ text, keep = 12, className }: MiddleTruncateProps) {
   const [head, tail] = splitMiddle(text, keep);
   const element = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
-  const measure = (): void => {
-    const first = element.current?.firstElementChild;
-    setCut(first instanceof HTMLElement && first.scrollWidth > first.clientWidth);
-  };
+  const measure = (): void => setCut(element.current?.hasAttribute('data-cut') ?? false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new value is measured again
+  useLayoutEffect(() => {
+    const root = element.current;
+    return root === null ? undefined : watchMiddle(root);
+  }, [head, tail]);
   return (
     <Tooltip label={text} disabled={!cut}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the handlers only measure whether the text was cut */}
@@ -147,7 +161,11 @@ export function MiddleTruncate({ text, keep = 12, className }: MiddleTruncatePro
         onPointerEnter={measure}
         onFocus={measure}
       >
-        <span className="ui-mid-head">{head}</span>
+        <span className="ui-mid-head">
+          <span className="ui-mid-text">{head}</span>
+          {/* The dots are painted by the style sheet: the element's text stays the value, whole. */}
+          <span className="ui-mid-dots" aria-hidden="true" />
+        </span>
         {tail !== '' && <span className="ui-mid-tail">{tail}</span>}
       </span>
     </Tooltip>

@@ -3,7 +3,17 @@ import type { Project } from '../../../shared/projects';
 import type { ShellInfo, TerminalInfo } from '../../../shared/terminal';
 import { reportError } from '../../lib/errors';
 import { host, useHostStatus } from '../../lib/host';
-import { Button, IconButton, Input, Select, Tab, TabList, TabPanel, Tabs } from '../../ui';
+import {
+  Button,
+  IconButton,
+  Input,
+  SearchField,
+  Select,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+} from '../../ui';
 import { TerminalView, type TerminalViewHandle } from './TerminalView';
 
 /**
@@ -196,9 +206,7 @@ export function TerminalDevPage() {
           ))}
         </TabList>
         <span className="flex-1" />
-        <Input
-          size={28}
-          icon="search"
+        <SearchField
           placeholder="Find"
           aria-label="Find"
           fieldClassName="w-[180px]"

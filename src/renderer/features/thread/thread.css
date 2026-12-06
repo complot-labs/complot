@@ -1477,6 +1477,11 @@
     /* The buttons are taller than the line; they must not push it apart. */
     margin-block: calc((var(--type-ui-line) - var(--h-control-xs)) / 2);
   }
+  /* The place of an offer that was taken, kept empty while the pointer rests on the line. */
+  .th-notice-slot {
+    flex: none;
+    height: var(--h-control-xs);
+  }
   @container thread (width < 420px) {
     .th-notice {
       flex-wrap: wrap;
@@ -1949,5 +1954,20 @@
   .th-greeting,
   .th-suggestions {
     animation: th-word var(--dur-3) var(--ease-out) both;
+  }
+  /*
+   * While a menu of the pill is open it opens downward, over the suggestions: the first one
+   * was covered and a stump of it showed beside the menu. They step back for as long as the
+   * menu is open and come back the way they first came.
+   */
+  .th-dock:has(
+      > .th-dock-pill
+        :is([data-popup-open], [aria-expanded="true"], .composer-editor[aria-controls])
+    )
+    > .th-suggestions {
+    animation: none;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-2) var(--ease-out);
   }
 }

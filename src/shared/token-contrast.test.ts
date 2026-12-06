@@ -150,6 +150,46 @@ describe('fills that carry words', () => {
       }
     });
   }
+
+  /**
+   * A filled control that waits ("Send answer" with nothing chosen, the send button with
+   * nothing typed) is quiet but readable: its label is drawn on its own fill, where the
+   * disabled ink of the plain layers falls under its floor. The ink and the fill are read from
+   * the rules that draw them, so a rule that goes back fails here.
+   */
+  const WAITING = [
+    {
+      name: 'the kit button',
+      file: '../renderer/styles/ui/controls.css',
+      rule: /\[data-variant="primary"\], \[data-fill\]\) \{\s*background: var\((--[\w-]+)\);\s*color: var\((--[\w-]+)\);/,
+    },
+    {
+      name: 'the send button',
+      file: '../renderer/features/composer/composer.css',
+      rule: /&:disabled \{\s*background: var\((--[\w-]+)\);\s*color: var\((--[\w-]+)\);/,
+    },
+  ] as const;
+
+  for (const theme of THEMES) {
+    for (const step of CONTRAST_STEPS) {
+      it(`${theme}, contrast ${step}: a filled control that waits carries its label`, () => {
+        const tokens = tokensFor(css, theme, 'mono', step);
+        for (const { name, file, rule } of WAITING) {
+          const found = rule.exec(readFileSync(join(here, file), 'utf8'));
+          expect(found, `${name}: the rule of the waiting state`).not.toBeNull();
+          const [, fill = '', ink = ''] = found ?? [];
+          const on = baseSurfaces(tokens).map((layer) => ({
+            name: `${fill} over ${layer.name}`,
+            color: over(tokenColor(tokens, fill), layer.color),
+          }));
+          const low = worst(measure(tokens, ink, on));
+          expect(low.ratio, `${name}: ${ink} on ${low.surface}`).toBeGreaterThanOrEqual(
+            FLOOR.text3,
+          );
+        }
+      });
+    }
+  }
 });
 
 describe('ink over glass', () => {
@@ -208,6 +248,26 @@ describe('ink over glass', () => {
           `--text-2 on ${low(weight, '--text-2').surface}`,
         ).toBeGreaterThanOrEqual(OVER_ANYTHING.explanation);
       }
+    });
+
+    /**
+     * A dialog stands on the scrim and is read for long: what is behind it must not come
+     * through as paler and darker patches. Between the darkest and the lightest thing the
+     * scrim can leave behind it (black and white, veiled, then clamped by the filter) its
+     * body moves by at most a few of the 255 steps; at the thick tint it moved by tens.
+     */
+    it(`${theme}: a dialog's body is even over whatever the scrim leaves behind it`, () => {
+      const tokens = tokensFor(css, theme, 'mono', 0);
+      const scrim = tokenColor(tokens, '--scrim');
+      const spread = (weight: GlassWeight): number => {
+        const [dark] = glassSurfaces(tokens, weight, over(scrim, BLACK));
+        const [bright] = glassSurfaces(tokens, weight, over(scrim, WHITE));
+        return Math.abs((bright?.color.g ?? 0) - (dark?.color.g ?? 0));
+      };
+      expect(spread('dialog'), 'the dialog body, black to white behind it').toBeLessThanOrEqual(6);
+      expect(spread('thick'), 'the thick body: why a dialog is not thick').toBeGreaterThan(10);
+      // The caption buttons are told the same veil the page draws.
+      expect(Number.parseFloat(tokens.get('--scrim-k') ?? '') / 100).toBeCloseTo(scrim.a, 5);
     });
   }
 

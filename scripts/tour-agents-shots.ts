@@ -909,8 +909,13 @@ try {
     await page.waitForSelector('.ag-screen');
     await sized('j03-computer-page', true);
     await send('call complot-browser.ask_person {"reason":"Please sign in to this page for me."}');
-    await page.waitForSelector('.ag-takeover');
+    // The computer is open: the request stands beside the page, once.
+    await page.waitForSelector('.ag-asks');
     await sized('j04-asks-take-over', true);
+    // With the computer closed it stands above the field.
+    await page.locator('[data-control="computer"]').click();
+    await page.waitForSelector('.ag-takeover');
+    await sized('j04-asks-take-over-closed', true);
     await page.locator('.ag-takeover [data-action="take-over"]').click();
     await page.waitForSelector('.ag-computer[data-held]');
     await windowShot('j05-in-control');

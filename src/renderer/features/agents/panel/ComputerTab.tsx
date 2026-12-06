@@ -202,7 +202,8 @@ export function ComputerTab({ agent }: { readonly agent: Agent }) {
           {phase !== 'loading' && (
             <div className="ag-rest ui-glass" role="status">
               <Icon name="monitor" size={14} />
-              <span>{s.nothingOpen}</span>
+              {/* A paused agent takes no messages: there is nothing to ask it. */}
+              <span>{agent.paused ? s.nothingOpen : s.askToOpen(agent.name)}</span>
             </div>
           )}
         </div>

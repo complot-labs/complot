@@ -17,10 +17,10 @@ import { EmptyState } from '../../ui/EmptyState';
 import { GroupLabel } from '../../ui/GroupLabel';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
-import { Input } from '../../ui/Input';
 import { Keycap } from '../../ui/Keycap';
 import { List, Row } from '../../ui/Row';
 import { ScrollArea } from '../../ui/ScrollArea';
+import { SearchField } from '../../ui/SearchField';
 import './code.css';
 import { addProject, addProjectAt, openNew, openThread, reorderProjects } from './actions';
 import {
@@ -262,10 +262,7 @@ export function CodeSidebar() {
     >
       <div className="code-side-top">
         {ui.searching ? (
-          <Input
-            size={28}
-            icon="search"
-            type="search"
+          <SearchField
             autoFocus
             role="combobox"
             aria-expanded={searching}

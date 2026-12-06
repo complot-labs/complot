@@ -5,7 +5,7 @@ import { chiefStrings } from './strings';
 
 const en = chiefStrings.en;
 const es = chiefStrings.es;
-const when = (): string => 'tomorrow at 9:00 AM';
+const when = (): string => 'tomorrow at 9:00 am';
 const refused = (reason: DelegationReason | null, resetsAt: number | null = null) => ({
   reason,
   resetsAt,
@@ -14,7 +14,7 @@ const refused = (reason: DelegationReason | null, resetsAt: number | null = null
 describe('why a task was not taken, in the app’s words', () => {
   it('says the plan limit with when it comes back, from the code and the time', () => {
     const words = refusalWords(refused('limited', 1_796_576_400_000), 'Scout', en, when);
-    expect(words).toBe('Scout reached its plan limit · resets tomorrow at 9:00 AM');
+    expect(words).toBe('Scout reached its plan limit · resets tomorrow at 9:00 am');
     expect(words).not.toContain('2026-12-06T');
   });
 

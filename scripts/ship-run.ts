@@ -209,7 +209,9 @@ async function launch(options: {
     let running: ElectronApplication | undefined;
     try {
       // On a busy machine the start itself can run out of time: that is tried again too.
-      running = await _electron.launch({ args: [ROOT], cwd: ROOT, env, timeout: 90_000 });
+      // `COMPLOT_APP_DIR`: another build of the app, as in scripts/lib/app.ts.
+      const dir = process.env.COMPLOT_APP_DIR ?? ROOT;
+      running = await _electron.launch({ args: [dir], cwd: dir, env, timeout: 90_000 });
       const window = await running.firstWindow({ timeout: 45_000 });
       await window.waitForSelector('html[data-host="connected"][data-window="visible"]', {
         timeout: 45_000,
@@ -818,7 +820,7 @@ async function hands(): Promise<void> {
       .click();
     await page.waitForSelector('[role="menu"]');
     await shot('62-file-actions');
-    await page.getByRole('menuitem', { name: 'Discard changes' }).click();
+    await page.getByRole('menuitem', { name: 'Discard changes', exact: true }).click();
     await page.waitForSelector('.ui-dialog');
     await shot('63-discard-confirm');
     await dialogButton('Discard').click();

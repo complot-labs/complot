@@ -58,7 +58,7 @@ export function ConfirmDialog({
         <Base.Viewport className="ui-dialog-viewport">
           <Base.Popup
             className="ui-dialog ui-glass"
-            data-weight="thick"
+            data-weight="dialog"
             data-size="sm"
             initialFocus={tone === null ? confirm : cancel}
           >

@@ -155,9 +155,16 @@
   --popover-max-w: 360px;
   --tooltip-max-w: 280px;
   --toast-w: 320px;
+  /* What stands at each end of the title bar, which a toast in its middle keeps clear of. */
+  --toast-clear: 200px;
   --palette-w: 560px;
   --dialog-w: min(960px, 100vw - 48px);
-  --dialog-h: min(680px, 100vh - 48px);
+  /*
+   * A dialog stays clear of the title bar, above and below alike: the caption buttons are drawn
+   * by the system over the page, and a dialog that reached under them lost its corner to them.
+   */
+  --dialog-gap-y: calc(var(--titlebar-h) + var(--space-8));
+  --dialog-h: min(680px, 100vh - 2 * var(--dialog-gap-y));
   --dialog-sm-w: min(400px, 100vw - 48px);
   --settings-nav-w: 248px;
   --settings-rail-w: 56px;
@@ -261,9 +268,10 @@
   /* ── Layers ────────────────────────────────────────────────────────── */
   /* Portaled layers share one level so the one opened last is on top (a menu opened from a dialog). */
   --z-sheet: 20;
+  /* Toasts stand over the app and under every portaled layer: never over a dialog or its scrim. */
+  --z-toast: 90;
   --z-layer: 100;
   --z-dialog: var(--z-layer);
-  --z-toast: 110;
   --z-tip: 120;
 }
 
@@ -308,6 +316,7 @@
   --cb-del: #f0934a;
   --agent-ink: 0%;
   --scrim: rgb(0 0 0 / 0.5);
+  --scrim-k: 50%; /* the scrim's share, for what the system draws over the page (the caption buttons) */
   --material-tint: 72%;
   /* Depth: one soft shadow under a floating surface, by how far it floats. */
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.5);
@@ -319,6 +328,7 @@
   --glass-tint: 58%;
   --glass-clamp: brightness(0.45);
   --glass-tint-thick: 78%;
+  --glass-tint-dialog: 96%;
   --glass-tint-bar: 64%;
   --glass-lip: rgb(255 255 255 / 0.17);
   --glass-ring: rgb(255 255 255 / 0.065);
@@ -356,6 +366,7 @@
   --cb-del: #b85c00;
   --agent-ink: 5%;
   --scrim: rgb(0 0 0 / 0.28);
+  --scrim-k: 28%;
   --material-tint: 65%;
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.14);
   --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.16);
@@ -365,6 +376,7 @@
   --glass-tint: 62%;
   --glass-clamp: contrast(0.5) brightness(1.6);
   --glass-tint-thick: 82%;
+  --glass-tint-dialog: 96%;
   --glass-tint-bar: 68%;
   --glass-lip: rgb(255 255 255 / 0.95);
   --glass-ring: rgb(255 255 255 / 0.55);
@@ -458,6 +470,7 @@
   --glass-filter: none;
   --glass-body: var(--bg-raised);
   --glass-body-thick: var(--bg-raised);
+  --glass-body-dialog: var(--bg-raised);
   --glass-body-bar: var(--bg-surface);
   --glass-sheen: none;
   --glass-rim: 0 0 0 var(--hair) var(--line);
@@ -527,12 +540,28 @@
   --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) var(--glass-clamp);
   --glass-body: color-mix(in srgb, var(--bg-raised) var(--glass-tint), transparent);
   --glass-body-thick: color-mix(in srgb, var(--bg-raised) var(--glass-tint-thick), transparent);
+  /*
+   * A dialog is the largest thing that is read, and it stands on the scrim: at the thick tint
+   * whatever is behind it (a column of text, a bubble, a web page) came through as paler and
+   * darker patches. Its body is nearly its own layer; the rim and the drop still say glass.
+   */
+  --glass-body-dialog: color-mix(in srgb, var(--bg-raised) var(--glass-tint-dialog), transparent);
   --glass-body-bar: color-mix(in srgb, var(--bg-surface) var(--glass-tint-bar), transparent);
   --glass-sheen: linear-gradient(to bottom, var(--glass-sheen-top), transparent 34%);
   --glass-rim:
     inset 0 var(--hair) 0 0 var(--glass-lip), inset 0 calc(-1 * var(--hair)) 0 0 var(--glass-heel),
     inset 0 0 0 var(--hair) var(--glass-ring), 0 0 0 var(--hair) var(--glass-outline);
   --dock-veil: color-mix(in srgb, var(--bg-surface) var(--dock-fade), transparent);
+}
+
+/*
+ * While a dialog's scrim is up, the caption buttons (drawn by the system over the page, in a
+ * color the app hands it) take the veiled colors too: the veil is one, to the corner. With a
+ * window material their background is clear and the page's own scrim shows through.
+ */
+:root[data-veiled] {
+  --native-caption-bg: color-mix(in srgb, #000 var(--scrim-k), var(--bg-window));
+  --native-caption-fg: color-mix(in srgb, #000 var(--scrim-k), var(--text-2));
 }
 
 /*

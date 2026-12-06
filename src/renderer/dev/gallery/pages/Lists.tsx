@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { Badge } from '../../../ui/Badge';
 import { Breadcrumb } from '../../../ui/Breadcrumb';
 import { Button } from '../../../ui/Button';
 import { Collapsible } from '../../../ui/Collapsible';
 import { EmptyState } from '../../../ui/EmptyState';
+import { watchSteppers } from '../../../ui/equal-steppers';
 import { GroupLabel } from '../../../ui/GroupLabel';
 import { IconButton } from '../../../ui/IconButton';
 import { RelativeTime } from '../../../ui/RelativeTime';
@@ -15,6 +16,7 @@ import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { Loading, Skeleton } from '../../../ui/Skeleton';
 import { Slider } from '../../../ui/Slider';
 import { Splitter } from '../../../ui/Splitter';
+import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Tab, TabList, TabPanel, Tabs } from '../../../ui/Tabs';
 import { Grid, Page, Plate, Section, Specimen } from '../parts';
@@ -50,6 +52,10 @@ export function Lists() {
   const [intensity, setIntensity] = useState(60);
   const [sounds, setSounds] = useState(true);
   const [bypass, setBypass] = useState(false);
+  const [hours, setHours] = useState(6);
+  const [days, setDays] = useState(30);
+  const rows = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => (rows.current === null ? undefined : watchSteppers(rows.current)), []);
   const [pane, setPane] = useState(200);
 
   const load = (ms: number): void => {
@@ -133,6 +139,16 @@ export function Lists() {
             <div className="flex w-[180px] max-w-full text-ui text-ink-2">
               <MiddleTruncate text="feature/settings-search-jump-to-row" keep={10} />
             </div>
+            {/* Cut by measure: the tail sits flush after the dots at every width, one pixel apart. */}
+            {[230, 229, 228, 227, 226, 225, 224, 223].map((width) => (
+              <div
+                key={width}
+                className="flex text-ui text-ink-2"
+                style={{ width, maxWidth: '100%' }}
+              >
+                <MiddleTruncate text="C:\Users\someone\projects\storefront-mobile\worktrees" />
+              </div>
+            ))}
           </Specimen>
           <Specimen label="Relative time: live, exact in the tooltip · breadcrumb" column>
             <span className="flex gap-12 text-meta text-ink-3">
@@ -206,9 +222,9 @@ export function Lists() {
 
       <Section
         title="Settings rows"
-        note="Label left, control right, 44 px at least. The reset glyph exists only while the value differs from its default."
+        note="Label left, control right, 44 px at least. The reset glyph exists only while the value differs from its default. The actions at the end of the rows share the hairline capsule, and the steppers of a page share the widest one's width."
       >
-        <div className="max-w-[640px]">
+        <div className="flex max-w-[640px] flex-col gap-32" ref={rows}>
           <SettingsCard label="Appearance">
             <SettingsRow
               label="Theme"
@@ -256,6 +272,47 @@ export function Lists() {
             >
               {(labelId) => (
                 <Switch labelledBy={labelId} checked={bypass} onCheckedChange={setBypass} />
+              )}
+            </SettingsRow>
+          </SettingsCard>
+          {/* The actions at the end of the rows are one shape; a destructive one keeps its color. */}
+          <SettingsCard label="Data">
+            <SettingsRow label="Settings file">
+              {() => (
+                <Button size={28} variant="outline">
+                  Export
+                </Button>
+              )}
+            </SettingsRow>
+            <SettingsRow label="Archived threads">
+              {() => (
+                <Button size={28} variant="danger">
+                  Delete all
+                </Button>
+              )}
+            </SettingsRow>
+            <SettingsRow label="Check for updates every">
+              {(labelId) => (
+                <Stepper
+                  labelledBy={labelId}
+                  value={hours}
+                  onValueChange={setHours}
+                  min={1}
+                  max={48}
+                  unit="hours"
+                />
+              )}
+            </SettingsRow>
+            <SettingsRow label="Keep logs for">
+              {(labelId) => (
+                <Stepper
+                  labelledBy={labelId}
+                  value={days}
+                  onValueChange={setDays}
+                  min={1}
+                  max={90}
+                  unit="days"
+                />
               )}
             </SettingsRow>
           </SettingsCard>

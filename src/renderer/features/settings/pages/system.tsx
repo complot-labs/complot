@@ -4,7 +4,7 @@ import type { KnownFolder } from '../../../../shared/machine';
 import { defaultSettings, type SettingKey, settingSpecs } from '../../../../shared/settings';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { getSettings, resetSetting, setSetting } from '../../../lib/settings';
+import { getSettings, resetSetting, setSetting, useSettings } from '../../../lib/settings';
 import {
   Button,
   CopyButton,
@@ -13,7 +13,6 @@ import {
   MiddleTruncate,
   Segmented,
   SettingsRow,
-  toast,
 } from '../../../ui';
 import { errorText, useResource } from '../data/resource';
 import { archivedThreads, machine, providers, siteRules, tabMemory } from '../data/stores';
@@ -150,6 +149,8 @@ export function SettingsFileControl(_: RowProps) {
   const s = useStrings(strings);
   const file = useRef<HTMLInputElement>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // Said in the row: Settings is a dialog, and a toast never draws over one.
+  const [imported, setImported] = useState<number | null>(null);
 
   const exportFile = (): void => {
     const text = `${JSON.stringify({ kind: FILE_KIND, version: 1, settings: changedSettings() }, null, 2)}\n`;
@@ -186,7 +187,7 @@ export function SettingsFileControl(_: RowProps) {
         count++;
       }
       setFailure(null);
-      toast(s.imported(count));
+      setImported(count);
     } catch (error) {
       setFailure(error instanceof SyntaxError ? s.importFailed : errorText(error));
     }
@@ -197,6 +198,11 @@ export function SettingsFileControl(_: RowProps) {
   }
   return (
     <>
+      {imported !== null && (
+        <span className="settings-value" role="status">
+          {s.imported(imported)}
+        </span>
+      )}
       <Button size={28} variant="outline" onClick={exportFile}>
         {s.exportFile}
       </Button>
@@ -261,12 +267,11 @@ export function ArchivedThreadsControl(_: RowProps) {
 /** Every preference back to what it was. Accounts, projects and threads are no settings: they stay. */
 export function ResetAllControl(_: RowProps) {
   const s = useStrings(strings);
+  // Read so the row follows every change: with nothing changed there is nothing to reset.
+  useSettings();
+  const [done, setDone] = useState(false);
+  const keys = Object.keys(changedSettings()) as SettingKey[];
   const reset = async (): Promise<void> => {
-    const keys = Object.keys(changedSettings()) as SettingKey[];
-    if (keys.length === 0) {
-      toast(s.nothingToReset);
-      return;
-    }
     const yes = await confirm({
       title: s.resetAllTitle,
       body: s.resetAllBody,
@@ -275,8 +280,17 @@ export function ResetAllControl(_: RowProps) {
     });
     if (!yes) return;
     for (const key of keys) await resetSetting(key);
-    toast(s.resetDone);
+    setDone(true);
   };
+  // A control that does not apply is not drawn: the row says why instead, and once the reset
+  // has run it says that.
+  if (keys.length === 0) {
+    return (
+      <span className="settings-value" role="status">
+        {done ? s.resetDone : s.nothingToReset}
+      </span>
+    );
+  }
   return (
     <Button size={28} variant="outline" onClick={() => void reset()}>
       {s.resetAll}

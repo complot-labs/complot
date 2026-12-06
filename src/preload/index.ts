@@ -7,6 +7,8 @@ import {
   type RendererErrorReport,
   VOICE_PORT_MESSAGE,
   type VoiceShortcutStatus,
+  type WindowAnswer,
+  type WindowAsk,
   type WindowChrome,
   type WindowVisibility,
 } from '../shared/bridge';
@@ -41,6 +43,24 @@ function listen<T>(channel: string, accept: (value: unknown) => T | undefined) {
   };
 }
 
+/** A question from main, or the taking back of one: nothing else is passed on. */
+function parseAsk(value: unknown): WindowAsk | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  if (typeof v.id !== 'number') return undefined;
+  if (v.withdrawn === true) return { id: v.id, withdrawn: true };
+  const words = [v.title, v.body, v.confirm, v.cancel];
+  if (!words.every((word) => typeof word === 'string')) return undefined;
+  const [title, body, confirm, cancel] = words as string[];
+  return {
+    id: v.id,
+    title: title ?? '',
+    body: body ?? '',
+    confirm: confirm ?? '',
+    cancel: cancel ?? '',
+  };
+}
+
 const bridge: Bridge = {
   host: {
     requestPort: () => ipcRenderer.send(IPC.hostRequestPort),
@@ -52,6 +72,12 @@ const bridge: Bridge = {
     onVisibility: listen<WindowVisibility>(IPC.windowVisibility, (value) =>
       value === 'visible' || value === 'hidden' ? value : undefined,
     ),
+    onAsk: listen<WindowAsk>(IPC.windowAsk, parseAsk),
+    answer: (id: number, answer: WindowAnswer) => {
+      if (answer === 'shown' || answer === 'yes' || answer === 'no') {
+        ipcRenderer.send(IPC.windowAnswer, { id, answer });
+      }
+    },
   },
   log: {
     reportError: (report: RendererErrorReport) => ipcRenderer.send(IPC.rendererError, report),

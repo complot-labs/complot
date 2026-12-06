@@ -235,11 +235,10 @@
   }
 
   /* ── What the body gives way to ───────────────────────────────────────── */
-  .chr:is([data-form="dots"], [data-form="bang"]):not([data-hold]) > .chr-stage {
+  .chr[data-form="dots"]:not([data-hold]) > .chr-stage {
     visibility: hidden;
   }
-  .chr-dots,
-  .chr-bang {
+  .chr-dots {
     position: absolute;
     inset: 0;
     display: flex;
@@ -288,11 +287,25 @@
     opacity: 0.34;
   }
 
-  /* Failed: a mark in the color of failure. */
+  /*
+   * Failed: it keeps its face, worried, and carries the mark of failure at its corner. A bare
+   * mark in place of the body said that something failed and not who.
+   */
   .chr-bang {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: flex;
     flex-direction: column;
-    gap: var(--chr-dot-gap);
-    color: var(--bad);
+    align-items: center;
+    justify-content: center;
+    gap: var(--chr-bang-gap);
+    width: var(--chr-badge);
+    height: var(--chr-badge);
+    border-radius: var(--r-full);
+    background: var(--bad);
+    color: var(--on-bad);
+    translate: 24% -24%;
   }
   .chr-bang > i {
     width: var(--chr-bang);

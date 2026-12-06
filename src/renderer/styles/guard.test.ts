@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guardText, isGuarded } from './guard';
+import { guardFields, guardText, isGuarded } from './guard';
 
 const rules = (text: string): string[] => guardText(text).map((finding) => finding.rule);
 
@@ -53,5 +53,29 @@ describe('design guard', () => {
     expect(isGuarded('src/renderer/styles/tokens.css')).toBe(false);
     expect(isGuarded('src/renderer/ui/Button.test.ts')).toBe(false);
     expect(isGuarded('src/host/main.ts')).toBe(false);
+  });
+
+  it('finds a find field drawn by hand', () => {
+    const fields = (text: string): string[] => guardFields(text).map((finding) => finding.rule);
+    const NL = String.fromCharCode(10);
+    // The glyph without the capsule: a second style of find field.
+    expect(
+      fields(['<Input', '  size={28}', '  icon="search"', '  placeholder="Find"', '/>'].join(NL)),
+    ).toEqual(['field']);
+    // The capsule at another height.
+    expect(fields('<Input icon="search" type="search" />')).toEqual(['field']);
+    expect(fields('<Input size={32} icon="search" type="search" />')).toEqual(['field']);
+    expect(fields('<Input type="search" size={28} />')).toEqual(['field']);
+    // The same drawing as the kit's, and the kit's own.
+    expect(fields('<Input size={28} icon="search" type="search" />')).toEqual([]);
+    expect(
+      fields('<SearchField placeholder="Find" onChange={(e) => set(e.target.value)} />'),
+    ).toEqual([]);
+    // Other fields and other controls with the glyph are not find fields.
+    expect(fields('<Input icon="git-branch" size={32} />')).toEqual([]);
+    expect(fields('<IconButton icon="search" label="Find" />')).toEqual([]);
+    expect(guardFields(['const a = 1;', '<Input', '  icon="search"', '/>'].join(NL))[0]?.line).toBe(
+      2,
+    );
   });
 });

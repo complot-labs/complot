@@ -16,6 +16,24 @@ export interface TrayOptions {
   readonly labels: () => { readonly open: string; readonly quit: string };
   readonly onOpen: () => void;
   readonly onQuit: () => void;
+  /**
+   * Lets a scripted run read the menu's rows, press one and open the menu at a place on the
+   * screen (`globalThis.__complotTray`). Never in the packaged app.
+   */
+  readonly testHook?: boolean;
+}
+
+/** What a scripted run can do with the tray, when `testHook` is on. */
+export interface TrayTestHook {
+  rows(): { readonly label: string; readonly kind: string; readonly enabled: boolean }[];
+  press(label: string): boolean;
+  popUp(at?: { readonly x: number; readonly y: number }): void;
+  close(): void;
+  tooltip(): string;
+}
+
+declare global {
+  var __complotTray: TrayTestHook | undefined;
 }
 
 /** What is working and what waits for the person, shown above Open and Quit. */
@@ -61,6 +79,29 @@ export function createTray(options: TrayOptions): AppTray {
   let shownImage = image();
   const tray = new Tray(nativeImage.createFromPath(shownImage));
   tray.on('click', options.onOpen);
+  let menu: Menu | null = null;
+  let tooltip = '';
+  if (options.testHook === true) {
+    globalThis.__complotTray = {
+      rows: () =>
+        (menu?.items ?? []).map((item) => ({
+          label: item.label,
+          kind: item.type,
+          enabled: item.enabled,
+        })),
+      press: (label) => {
+        const item = menu?.items.find((entry) => entry.label === label && entry.enabled);
+        if (item === undefined) return false;
+        item.click();
+        return true;
+      },
+      popUp: (at) => {
+        if (menu !== null) tray.popUpContextMenu(menu, at);
+      },
+      close: () => tray.closeContextMenu(),
+      tooltip: () => tooltip,
+    };
+  }
 
   const refresh = (): void => {
     const labels = options.labels();
@@ -79,8 +120,10 @@ export function createTray(options: TrayOptions): AppTray {
       { type: 'separator' },
       { label: labels.quit, click: options.onQuit },
     );
-    tray.setContextMenu(Menu.buildFromTemplate(items));
-    tray.setToolTip(view.summary === '' ? PRODUCT_NAME : `${PRODUCT_NAME} · ${view.summary}`);
+    menu = Menu.buildFromTemplate(items);
+    tray.setContextMenu(menu);
+    tooltip = view.summary === '' ? PRODUCT_NAME : `${PRODUCT_NAME} · ${view.summary}`;
+    tray.setToolTip(tooltip);
     const next = image();
     if (next !== shownImage) {
       shownImage = next;
@@ -100,6 +143,7 @@ export function createTray(options: TrayOptions): AppTray {
     },
     destroy: () => {
       nativeTheme.removeListener('updated', onTheme);
+      if (options.testHook === true) globalThis.__complotTray = undefined;
       tray.destroy();
     },
   };

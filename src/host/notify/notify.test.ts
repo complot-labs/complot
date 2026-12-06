@@ -233,6 +233,7 @@ function status(patch: Partial<AgentStatus> = {}): AgentStatus {
     threadId: 'a1',
     questionId: null,
     tabId: null,
+    failed: false,
     error: null,
     resetsAt: null,
     browserInUse: false,

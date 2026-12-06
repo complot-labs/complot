@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { DiffFile } from '../../../../shared/git';
-import { Checkbox, Icon, Input } from '../../../ui';
+import { Checkbox, Icon, SearchField } from '../../../ui';
 import { Counts } from '../Counts';
 import type { ShipWords } from '../strings';
 import { statusGlyph, statusWord } from './glyphs';
@@ -111,9 +111,7 @@ export function FileList({
 
   return (
     <div className="ship-files" data-ship="files">
-      <Input
-        size={28}
-        icon="search"
+      <SearchField
         fieldClassName="ship-files-filter"
         aria-label={s.filterFiles}
         placeholder={s.filterFiles}

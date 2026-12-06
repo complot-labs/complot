@@ -11,8 +11,8 @@ import {
   Chip,
   confirm,
   IconButton,
-  Input,
   Keycap,
+  SearchField,
   SettingsCard,
   SettingsRow,
   Tooltip,
@@ -129,12 +129,8 @@ export function ShortcutsTools() {
 
   return (
     <>
-      <Input
+      <SearchField
         ref={field}
-        size={28}
-        icon="search"
-        // A search field: the kit draws it as a capsule.
-        type="search"
         fieldClassName="settings-shortcut-filter"
         aria-label={s.filter}
         placeholder={state.findByKeys ? s.pressKeys : s.filter}

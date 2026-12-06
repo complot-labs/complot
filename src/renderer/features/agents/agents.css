@@ -955,24 +955,14 @@
   }
 
   /* A question that is still open. */
+  /* A question that outlived its call: the request card of every thread (.th-request), as
+     wide as a bubble may be. An amber card of its own was a second shape for one thing. */
   .ab-question {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-8);
     max-width: var(--ab-max);
-    padding: var(--space-12);
-    border-radius: var(--r-xl-smooth);
-    corner-shape: squircle;
-    background: var(--warn-soft);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
-  }
-  .ab-question-text {
-    margin: 0;
-    color: var(--text);
-    font-size: var(--type-prose);
-    line-height: var(--type-prose-line);
-    text-wrap: pretty;
-    overflow-wrap: anywhere;
+    & > .th-request-head > span {
+      text-wrap: pretty;
+      overflow-wrap: anywhere;
+    }
   }
   .ab-question-options,
   .ab-question-form {

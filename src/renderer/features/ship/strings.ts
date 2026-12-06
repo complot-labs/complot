@@ -6,13 +6,16 @@ export const shipStrings = defineStrings({
     // The git action: every label is the next real step.
     commit: 'Commit',
     commitPush: 'Commit & push',
-    commitPushOpen: 'Commit, push & open pull request',
+    commitPushOpen: 'Open pull request',
     push: 'Push',
-    pushOpen: 'Push & open pull request',
+    pushOpen: 'Open pull request',
     open: 'Open pull request',
     pull: 'Pull',
     view: 'View pull request',
     merge: 'Merge',
+    // The label is the outcome; the steps a press takes on the way are said on hover.
+    firstCommitPush: 'Commits and pushes first',
+    firstPush: 'Pushes first',
     shipCommand: 'Run next Git step',
     groupGit: 'Git',
 
@@ -405,13 +408,15 @@ export const shipStrings = defineStrings({
   es: {
     commit: 'Commit',
     commitPush: 'Commit y push',
-    commitPushOpen: 'Commit, push y abrir pull request',
+    commitPushOpen: 'Abrir pull request',
     push: 'Push',
-    pushOpen: 'Push y abrir pull request',
+    pushOpen: 'Abrir pull request',
     open: 'Abrir pull request',
     pull: 'Pull',
     view: 'Ver pull request',
     merge: 'Fusionar',
+    firstCommitPush: 'Antes hace commit y push',
+    firstPush: 'Antes hace push',
     shipCommand: 'Ejecutar siguiente paso de Git',
     groupGit: 'Git',
 

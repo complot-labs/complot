@@ -102,7 +102,7 @@ describe('what is written for a model', () => {
     for (const text of [
       'I asked Research for the three sources.',
       'I suggested a new agent, Editor.',
-      'Scout reached its plan limit · resets tomorrow at 9:00 AM',
+      'Scout reached its plan limit · resets tomorrow at 9:00 am',
       'Task from Vera',
       'Answer from Research',
       'Draft the launch note.',

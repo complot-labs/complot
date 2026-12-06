@@ -22,6 +22,8 @@ export const agentsStrings = defineStrings({
     stateLimited: 'Plan limit reached',
     stateLimitedUntil: (time: string) => `Plan limit until ${time}`,
     stateFailed: 'Failed',
+    // A pause or a plan limit with a failed turn behind it: "Paused · failed".
+    andFailed: (state: string) => `${state} · failed`,
     asksTakeOver: 'Asks you to take over the page',
     asksReview: 'Waits for your review',
     asksAnswer: 'Waits for your answer',
@@ -266,6 +268,8 @@ export const agentsStrings = defineStrings({
     asleep: 'Asleep',
     wake: 'Wake',
     nothingOpen: 'Nothing open',
+    // The next step, where there is one: a page opens here when the agent is asked for it.
+    askToOpen: (name: string) => `Ask ${name} to open a page`,
     noBrowser: (reason: string) => `Its browser is not available: ${reason}`,
     browserOff: 'The browser is switched off for this agent',
     turnOnBrowser: 'Turn it on',
@@ -510,6 +514,7 @@ export const agentsStrings = defineStrings({
     stateLimited: 'Límite del plan alcanzado',
     stateLimitedUntil: (time: string) => `Límite hasta ${laHora(time)} ${time}`,
     stateFailed: 'Falló',
+    andFailed: (state: string) => `${state} · falló`,
     asksTakeOver: 'Pide que se tome el control',
     asksReview: 'Espera una revisión',
     asksAnswer: 'Espera respuesta',
@@ -741,6 +746,7 @@ export const agentsStrings = defineStrings({
     asleep: 'Dormido',
     wake: 'Despertar',
     nothingOpen: 'Nada abierto',
+    askToOpen: (name: string) => `Pedir a ${name} que abra una página`,
     noBrowser: (reason: string) => `Su navegador no está disponible: ${reason}`,
     browserOff: 'El navegador está desactivado para este agente',
     turnOnBrowser: 'Activarlo',

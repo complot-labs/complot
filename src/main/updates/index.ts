@@ -22,6 +22,7 @@ import type { Contract } from '../../shared/contract';
 import type { Language } from '../../shared/i18n';
 import type { RpcClient } from '../../shared/rpc/client';
 import { isNewer, type UpdateState } from '../../shared/updates';
+import type { Question } from '../ask';
 import { type FeedRelease, feedUrl, parseFeed } from './feed';
 import { updateStrings } from './strings';
 
@@ -48,6 +49,10 @@ export interface UpdaterOptions {
   readonly log: Logger;
   /** Ends the app the clean way (the quit flow, without its own question). */
   readonly quit: () => Promise<void>;
+  /**
+   * Asks in the window's own dialog. `undefined`: it could not, and the system's box asks.
+   */
+  readonly ask?: (question: Question) => Promise<boolean | undefined>;
 }
 
 export interface Updater {
@@ -196,22 +201,31 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
     const count = await busy();
     if (count > 0) {
       const s = words();
-      const parent = options.window();
-      const box = {
-        type: 'question' as const,
+      const asked = await options.ask?.({
         title: s.title,
-        message: s.busy(count),
-        detail: s.detail,
-        buttons: [s.confirm, s.cancel],
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-      };
-      const { response } =
-        parent?.isVisible() === true
-          ? await dialog.showMessageBox(parent, box)
-          : await dialog.showMessageBox(box);
-      if (response !== 0) return;
+        body: s.body(count),
+        confirm: s.confirm,
+        cancel: s.cancel,
+      });
+      if (asked === false) return;
+      if (asked === undefined) {
+        const parent = options.window();
+        const box = {
+          type: 'question' as const,
+          title: s.title,
+          message: s.busy(count),
+          detail: s.detail,
+          buttons: [s.confirm, s.cancel],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+        };
+        const { response } =
+          parent?.isVisible() === true
+            ? await dialog.showMessageBox(parent, box)
+            : await dialog.showMessageBox(box);
+        if (response !== 0) return;
+      }
     }
     if (record !== null) {
       record.installs.push(installer);
