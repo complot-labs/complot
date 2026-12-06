@@ -9,7 +9,7 @@
  * English and Spanish, 1280×800 and 720×600. Throwaway data in `.tmp/`;
  * nothing leaves this computer.
  *
- *   node scripts/apps-shots.ts [--out <folder>] [--no-build] [--theme dark|light] [--language en|es]
+ *   node scripts/apps-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es]
  *
  * Pictures are named `<name>-<theme>-<language>-<width>.png`.
  */
@@ -24,14 +24,18 @@ const argv = process.argv.slice(2);
 const { values } = parseArgs({
   args: argv[0] === '--' ? argv.slice(1) : argv,
   options: {
-    out: { type: 'string', default: 'D:/Complot/research/shots/scope/scope-apps' },
+    out: { type: 'string' },
     theme: { type: 'string' },
     language: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
   },
 });
-const out = resolve(values.out as string);
+if (values.out === undefined) {
+  console.error('Missing --out <folder>');
+  process.exit(2);
+}
+const out = resolve(values.out);
 mkdirSync(out, { recursive: true });
 if (!values['no-build']) buildApp();
 mkdirSync(join(ROOT, '.tmp'), { recursive: true });
@@ -300,7 +304,8 @@ for (const theme of ['dark', 'light'] as const) {
 
         // The agent is told to send a mail: the app asks the person first.
         // Under about 900 px the panel takes the conversation's place: it is closed first.
-        if (width < 900) await page.locator('[data-control="details"]').click();
+        if (width < 900)
+          await page.locator('.shell-panel-head .ui-btn[data-icon-only]').last().click();
         await page.locator(`${room} .composer-editor`).click();
         await page.keyboard.insertText(
           'call app-fastmail.send_mail {"to":"billing@client.example","subject":"Re: Invoice 2041","body":"Paid today."}',
