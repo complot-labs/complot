@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const dir = process.argv[2];
-const ids = ['claude', 'codex', 'grok', 'opencode', 'antigravity', 'github'];
+const ids = ['claude', 'codex', 'grok', 'opencode', 'antigravity', 'cursor', 'github'];
 // The files of two makers carry clear space around the symbol; the view is fitted to the ink so every mark reads at the same size.
 const view = {
   codex: '178 178 360 360',
