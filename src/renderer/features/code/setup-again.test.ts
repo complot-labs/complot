@@ -40,9 +40,16 @@ describe('the line that offers a setup left for later again', () => {
     ).toBe('a');
   });
 
-  it('is none once the setup was offered again, set up, or failed', () => {
-    for (const code of ['sandboxOfferedAgain', 'sandboxReady', 'sandboxSetupFailed']) {
+  it('is none once the setup was offered again or set up', () => {
+    for (const code of ['sandboxOfferedAgain', 'sandboxReady']) {
       expect(setupAgainOffer([notice('a', 'sandboxSkipped'), notice('b', code)], none)).toBeNull();
+    }
+  });
+
+  it('is the line of a setup that failed or never answered: what can be done next', () => {
+    for (const code of ['sandboxSetupFailed', 'sandboxSetupUnknown']) {
+      expect(setupAgainOffer([notice('a', 'sandboxSkipped'), notice('b', code)], none)).toBe('b');
+      expect(setupAgainOffer([notice('b', code)], new Set(['b']))).toBeNull();
     }
   });
 
