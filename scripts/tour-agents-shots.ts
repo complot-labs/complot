@@ -739,6 +739,8 @@ try {
     await shot('h02-briefing-again');
     // The daily briefing, offered in the chief's routines and turned on.
     await details('routines');
+    // The offer or the routine it makes: one of them is there once the panel has its list.
+    await page.locator('[data-action="briefing-on"], .ag-routine[data-briefing]').first().waitFor();
     if ((await page.locator('[data-action="briefing-on"]').count()) > 0) {
       await sized('h03-briefing-offer');
       await page.locator('[data-action="briefing-on"]').click();
