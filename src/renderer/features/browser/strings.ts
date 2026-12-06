@@ -11,7 +11,7 @@ export const browserViewStrings = defineStrings({
     whyTimedOut: 'The site took too long to answer',
     whyOffline: 'This computer is offline',
     whyUnsafePort: 'Browsers block this port for safety',
-    whyCertificate: 'The certificate of the site is not valid',
+    whyCertificate: "The site's certificate is not valid",
     whyOther: 'The connection failed',
     blocked: 'This address is blocked here',
     tryAgain: 'Try again',
