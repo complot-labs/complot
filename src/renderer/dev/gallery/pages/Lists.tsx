@@ -133,6 +133,16 @@ export function Lists() {
             <div className="flex w-[180px] max-w-full text-ui text-ink-2">
               <MiddleTruncate text="feature/settings-search-jump-to-row" keep={10} />
             </div>
+            {/* Cut by measure: the tail sits flush after the dots at every width, one pixel apart. */}
+            {[230, 229, 228, 227, 226, 225, 224, 223].map((width) => (
+              <div
+                key={width}
+                className="flex text-ui text-ink-2"
+                style={{ width, maxWidth: '100%' }}
+              >
+                <MiddleTruncate text="C:\Users\someone\projects\storefront-mobile\worktrees" />
+              </div>
+            ))}
           </Specimen>
           <Specimen label="Relative time: live, exact in the tooltip · breadcrumb" column>
             <span className="flex gap-12 text-meta text-ink-3">

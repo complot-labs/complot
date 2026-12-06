@@ -134,7 +134,11 @@
     }
   }
 
-  /* Long paths, branch and model names keep both ends. */
+  /*
+   * Long paths, branch and model names keep both ends. The whole beginning stays in the box
+   * the row gave it; what does not fit is clipped by measure (ui/middle-fit.ts), the dots stand
+   * where it ends and the tail is drawn flush after them. Only paint changes, never layout.
+   */
   .ui-mid {
     display: inline-flex;
     min-width: 0;
@@ -142,12 +146,32 @@
     white-space: pre;
   }
   .ui-mid-head {
+    position: relative;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
+  }
+  .ui-mid-text {
+    display: inline-block;
+  }
+  .ui-mid-dots {
+    position: absolute;
+    top: 0;
+    left: calc(var(--mid-at, 0) * 100%);
+    visibility: hidden;
   }
   .ui-mid-tail {
     flex: none;
+  }
+  .ui-mid[data-cut] {
+    & .ui-mid-text {
+      clip-path: inset(0 calc((1 - var(--mid-cut, 1)) * 100%) 0 0);
+    }
+    & .ui-mid-dots {
+      visibility: visible;
+    }
+    & > .ui-mid-tail {
+      translate: calc(var(--mid-slack, 0) * -100%);
+    }
   }
 
   /* ── Empty state: one quiet line that says what to do next ────────────── */
