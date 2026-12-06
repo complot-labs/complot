@@ -560,25 +560,29 @@
   }
 
   /* ── Rooms ────────────────────────────────────────────────────────────── */
-  /* The members' characters, overlapping: each stands a little over the one before. */
+  /* The members' characters, side by side and never over each other: the gap leaves room
+     for what a live one draws around itself (a ring, a mark above). */
   .rm-stack {
     display: inline-flex;
     flex: none;
     align-items: center;
+    gap: var(--space-2);
     line-height: 0;
-    & > .ag-face + .ag-face {
-      margin-inline-start: calc(-1 * var(--space-6));
+    &[data-size="24"] {
+      gap: var(--space-6);
     }
-    &[data-size="56"] > .ag-face + .ag-face {
-      margin-inline-start: calc(-1 * var(--space-12));
+    &[data-size="56"] {
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--space-8);
     }
-    &[data-size="16"] > .ag-face + .ag-face {
-      margin-inline-start: calc(-1 * var(--space-4));
+    /* Two by two: four small characters in the square one takes in the rows above. */
+    &[data-cluster] {
+      flex-wrap: wrap;
+      place-content: center;
+      width: calc(32px + var(--space-2));
+      margin-inline: calc(-0.5 * var(--space-2));
     }
-  }
-  .rm-row > .ag-row-hit > .rm-stack {
-    justify-content: center;
-    width: 32px;
   }
   .rm-rule {
     margin-inline-start: var(--space-6);
