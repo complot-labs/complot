@@ -7,6 +7,7 @@ import type { Project } from '../../../shared/projects';
 import { RpcError } from '../../../shared/rpc/errors';
 import type { Attachment, Thread } from '../../../shared/sessions';
 import { bridge } from '../../lib/bridge';
+import { caretIsElsewhere } from '../../lib/caret';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting, setSetting } from '../../lib/settings';
@@ -62,11 +63,22 @@ export function focusComposer(): void {
   requestAnimationFrame(() => messageTarget(activeThreadId() ?? NEW_DRAFT)?.focus());
 }
 
+/**
+ * The same as a courtesy after opening something: a field the person went to in
+ * the meantime (the search they opened right after) keeps the caret.
+ */
+function offerComposer(): void {
+  requestAnimationFrame(() => {
+    if (caretIsElsewhere(null)) return;
+    messageTarget(activeThreadId() ?? NEW_DRAFT)?.focus();
+  });
+}
+
 export function openThread(threadId: string): void {
   clearSelection();
   setView(threadId);
   shell.closeSidebarSheet();
-  focusComposer();
+  offerComposer();
 }
 
 /** The new-thread screen. With a project (or `null` for none) it also chooses where the thread starts. */
@@ -78,7 +90,7 @@ export function openNew(projectId?: string | null): void {
   clearSelection();
   setView(null);
   shell.closeSidebarSheet();
-  focusComposer();
+  offerComposer();
 }
 
 // -------------------------------------------------------------- starting
