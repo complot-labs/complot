@@ -122,18 +122,12 @@
     );
   }
   /*
-   * Chips above the pill stand on the fade, never on sharp text: with them the thread starts to
-   * dissolve one line above their row and is at the pill's strength by the row's middle. Without
-   * chips nothing changes: the thread is not hidden sooner than what floats over it needs.
+   * Chips above the pill never stand on text, sharp or thinned: nothing blurs what is behind
+   * them. With them the thread is gone before it reaches the dock, as with the glass off.
+   * Without chips nothing changes: the thread is not hidden sooner than what floats over it needs.
    */
   :root[data-glass="on"] .th-stage[data-chips] .th-root {
-    --th-veil: linear-gradient(
-      to bottom,
-      transparent,
-      var(--dock-veil) calc(100% - var(--th-pill-h, 0px) - var(--space-8) - var(--h-control-sm) / 2),
-      var(--dock-veil) calc(100% - var(--th-pill-h, 0px) * 0.45),
-      var(--bg-surface) calc(100% - var(--space-12))
-    );
+    --th-veil: linear-gradient(to bottom, transparent, var(--bg-surface) var(--space-32));
   }
   /*
    * The app's regions keep their scroll to themselves. Inside the thread it is the other way
