@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Item, ItemOp, PersonRequest, ToolCall } from '../../../shared/sessions';
 import type { DriverRequest } from '../driver';
+import { DISPOSE_LIMIT_MS } from '../drivers/lifecycle';
 import { sessionStrings } from '../strings';
 import type { SessionsEvent } from './service';
 import {
@@ -1007,8 +1008,8 @@ describe('session engine: after stop', () => {
     await settle();
     const started = performance.now();
     await engine.stop();
-    // The app process gives the host 3 s to stop, other domains included.
-    expect(performance.now() - started).toBeLessThan(2_800);
+    // A driver that never stops is the error path: it is logged and let go at its limit.
+    expect(performance.now() - started).toBeLessThan(DISPOSE_LIMIT_MS + 500);
   });
 
   it('a pending ask rejects on thread removal, on its own signal and on stop', async () => {

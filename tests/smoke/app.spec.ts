@@ -16,6 +16,9 @@ import {
  * throwaway data folder.
  */
 
+/** Working set of every process of the app at rest, in MB: the budget in docs/architecture.md. */
+const MEMORY_AT_REST_MB = 650;
+
 const section = (page: Page, name: 'code' | 'agents') => page.locator(`[data-section="${name}"]`);
 
 async function isAlive(pid: number): Promise<boolean> {
@@ -106,6 +109,12 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
     await page.getByRole('tab', { name: 'Agentes' }).click();
     await expect(section(page, 'agents')).toBeVisible();
 
+    // A page that loads again while the window is on screen (as after a renderer
+    // crash, or a launch slower than the window's fallback) learns that it is.
+    await page.reload();
+    await expect(section(page, 'agents')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-window', 'visible');
+
     // Everything survives a restart of the whole app.
     await app.close();
     ({ app, page } = await launchApp({ dataDir }));
@@ -138,6 +147,8 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
       join(ROOT, 'test-results', 'memory.json'),
       JSON.stringify({ rows, total }, null, 2),
     );
+    // The budget of docs/architecture.md (Budget): every process of the app at rest.
+    expect(total).toBeLessThan(MEMORY_AT_REST_MB);
     await app.close();
 
     // Quit asks first while the host reports work, and states the count.

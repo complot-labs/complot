@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/sessions';
 import { presentControls } from '../../../shared/wording';
 import type { DriverContext, DriverFactory, ProviderDriver } from '../driver';
+import { DISPOSE_LIMIT_MS, settlesWithin } from '../drivers/lifecycle';
 import type { SessionStrings } from '../strings';
 
 /** What a driver folder's `index.ts` exports. */
@@ -186,13 +187,25 @@ export class ProviderRegistry {
   }
 
   /** Disposes every driver (each stops what it started). Idempotent; nothing is probed after. */
+  /**
+   * Disposes every driver: each resolves once the processes it started are
+   * gone. A driver still stopping after `DISPOSE_LIMIT_MS` is the error path:
+   * it is logged and no longer waited for.
+   */
   dispose(): Promise<void> {
     this.#disposed ??= Promise.all(
       [...this.#entries.values()].map(async (entry) => {
-        try {
-          await entry.driver?.dispose();
-        } catch (error) {
+        const driver = entry.driver;
+        if (driver === null) return;
+        const started = performance.now();
+        const disposing = driver.dispose().catch((error: unknown) => {
           this.#options.log.warn('driver dispose failed', { provider: entry.id, error });
+        });
+        if (!(await settlesWithin(disposing, DISPOSE_LIMIT_MS))) {
+          this.#options.log.error('driver did not stop in time', {
+            provider: entry.id,
+            ms: Math.round(performance.now() - started),
+          });
         }
       }),
     ).then(() => undefined);

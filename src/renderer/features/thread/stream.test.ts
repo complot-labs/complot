@@ -9,7 +9,7 @@ import {
   tailRange,
   visibleRange,
 } from './pinning';
-import { REVEAL, RevealBuffer, snapToWord } from './reveal';
+import { REVEAL, RevealBuffer, snapToWord, TICK_MS, wordOpacity } from './reveal';
 
 /** Plays a stream: `arrivals` are [time, characters added]; ticks run every `frame` ms. */
 function play(
@@ -120,6 +120,48 @@ describe('RevealBuffer', () => {
     buffer.push(10, 0);
     for (let now = 0; now < 400; now += 16) buffer.tick(now);
     expect(buffer.pending).toBe(false);
+  });
+
+  it('keeps its limits at sixteen ticks a second, the pace the thread drives it at', () => {
+    expect(1000 / TICK_MS).toBeLessThanOrEqual(20);
+    // On the window's pace the text shares pictures with the indicator (250 ms) and the shimmer (125 ms).
+    expect(250 % TICK_MS).toBe(0);
+    expect(125 % TICK_MS).toBe(0);
+    const steady = Array.from({ length: 90 }, (_, index) => [index * 33, 10] as const);
+    const trace = play(steady, 90 * 33, TICK_MS);
+    expect(Math.max(...lags(steady, trace))).toBeLessThanOrEqual(REVEAL.maxLagMs + TICK_MS);
+    // A burst still comes in over several ticks, not in one.
+    const burst = play([[0, 400]], 2000, TICK_MS);
+    const steps = burst.map((entry, index) => entry.shown - (burst[index - 1]?.shown ?? 0));
+    expect(steps.filter((step) => step > 0).length).toBeGreaterThanOrEqual(4);
+    const flushed = play([[0, 2000]], 20, TICK_MS).find((entry) => entry.shown === 2000);
+    expect((flushed as { at: number }).at).toBeLessThanOrEqual(20 + REVEAL.flushMs + TICK_MS);
+  });
+});
+
+describe('wordOpacity', () => {
+  const FADE = 150;
+
+  it('is part way in on the tick a word appears and fully in once the fade is over', () => {
+    expect(wordOpacity(0, FADE)).toBeGreaterThan(0.3);
+    expect(wordOpacity(0, FADE)).toBeLessThan(1);
+    expect(wordOpacity(FADE, FADE)).toBe(1);
+    expect(wordOpacity(FADE * 4, FADE)).toBe(1);
+  });
+
+  it('only rises with age, one step a tick, and is in by the end of the fade', () => {
+    const levels = [0, 1, 2, 3].map((ticks) => wordOpacity(ticks * TICK_MS, FADE));
+    for (let index = 1; index < levels.length; index++) {
+      expect(levels[index] as number).toBeGreaterThanOrEqual(levels[index - 1] as number);
+    }
+    expect(levels.filter((level) => level < 1).length).toBeGreaterThanOrEqual(2);
+    expect(wordOpacity(FADE - 1, FADE)).toBe(1);
+  });
+
+  it('counts whole ticks: a draw a little early or late gives the same picture', () => {
+    expect(wordOpacity(TICK_MS - 6, FADE)).toBe(wordOpacity(TICK_MS + 6, FADE));
+    expect(wordOpacity(4, FADE)).toBe(wordOpacity(0, FADE));
+    expect(String(wordOpacity(TICK_MS, FADE)).length).toBeLessThanOrEqual(4);
   });
 });
 

@@ -129,6 +129,16 @@
   .th-col * {
     overscroll-behavior: auto;
   }
+  /*
+   * While a turn runs, with the glass on, the scroller is a layer of its own: following the end
+   * of a streaming answer moves the layer instead of painting the view again (its text has no
+   * subpixel color with the glass on anyway). Only then: wheeling a long thread that changes
+   * rows as it goes costs more as a layer than in the page. With the glass off it always stays
+   * in the page, so its text keeps subpixel color.
+   */
+  :root[data-glass="on"] .th-scroll[data-running] {
+    will-change: scroll-position;
+  }
   /* Room for rows that are not on the page. Never what the view is anchored to. */
   .th-spacer {
     flex: none;
@@ -382,10 +392,11 @@
     }
   }
 
-  /* Words of the live block fade in; nothing else moves. */
-  .th-w {
-    animation: th-word var(--dur-2) var(--ease-out) both;
-  }
+  /*
+   * Words of the live block fade in; nothing else moves. Their opacity is written by the
+   * render, a step per reveal tick (Prose.tsx), not animated here: an animation would draw at
+   * the display's rate for as long as text streams.
+   */
   @keyframes th-word {
     from {
       opacity: 0;

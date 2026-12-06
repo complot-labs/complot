@@ -833,6 +833,7 @@ function TimelineView({
       <div
         ref={scroller}
         className="th-scroll"
+        data-running={running ? '' : undefined}
         role="log"
         aria-label={s.conversation}
         aria-relevant="additions"

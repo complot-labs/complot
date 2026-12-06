@@ -56,10 +56,13 @@ async function start(): Promise<void> {
     version: app.getVersion(),
     electron: process.versions.electron,
     packaged: app.isPackaged,
+    // Since the process began: what loading the main bundle took.
+    ms: Math.round(performance.now()),
   });
 
   app.setAppUserModelId(APP_ID);
   await app.whenReady();
+  log.info('electron ready', { ms: Math.round(performance.now()) });
   Menu.setApplicationMenu(null);
 
   const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
