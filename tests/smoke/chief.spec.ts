@@ -204,8 +204,16 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
         if ((await closed.count()) === 0) break;
         await closed.first().click();
       }
-      // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
-      const opened = await page.locator(room).innerText();
+      // What the person typed is theirs (here, the demo tool's script): everything else is read.
+      const opened = await page.locator(room).evaluate((element) => {
+        const copy = element.cloneNode(true) as HTMLElement;
+        for (const mine of copy.querySelectorAll('.ab-person')) mine.remove();
+        document.body.append(copy);
+        // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
+        const text = copy.innerText;
+        copy.remove();
+        return text;
+      });
       expect(opened).not.toContain('mcp__');
       expect(opened).not.toMatch(/complot-[a-z]/);
       expect(opened).not.toContain('{"');
