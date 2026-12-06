@@ -16,7 +16,8 @@
  * `4` a picture, or a fork where the tool takes no pictures · `extras` (no
  * turn): the terminal opens in the worktree, a commit from the Changes tab ·
  * `sandbox` (Codex on Windows) an edit while Codex's sandbox is not set up: its
- * setup is offered once and answered "Not now", never started.
+ * setup is offered once and answered "Not now", never started (`--setup
+ * elevated|unelevated` runs that kind instead: only with the person's word).
  * Every turn is added to `.tmp/live-ledger.jsonl`. Spends the tool's own
  * quota: run it by hand, never from a test.
  */
@@ -53,6 +54,13 @@ const { values } = parseArgs({
     work: { type: 'string' },
     /** The sandbox step's message, instead of the edit it asks for by default. */
     prompt: { type: 'string' },
+    /**
+     * The sandbox step runs Codex's own setup instead of answering "Not now":
+     * `elevated`, Codex's default kind (the person answers Windows' administrator
+     * prompt themselves), or `unelevated`, its non-admin kind. Either changes the
+     * person's Codex installation: only ever with their word for that kind.
+     */
+    setup: { type: 'string' },
   },
 });
 const provider = values.provider ?? '';
@@ -854,7 +862,13 @@ async function sandboxStep(): Promise<void> {
   const answer = (card: string, choices: string[]): string | null => {
     if (choices.some((choice) => /administrator/i.test(choice))) {
       offers.push(card);
-      // Never the setup itself, in either kind.
+      // The setup itself only when the run was started with the person's word for it.
+      if (values.setup === 'elevated') {
+        return choices.find((choice) => /^Set up default sandbox/.test(choice)) ?? null;
+      }
+      if (values.setup === 'unelevated') {
+        return choices.find((choice) => /^Use non-admin sandbox/.test(choice)) ?? null;
+      }
       return choices.find((choice) => choice === 'Not now') ?? null;
     }
     return allowOnce(card, choices);
@@ -879,15 +893,29 @@ async function sandboxStep(): Promise<void> {
   );
   const said = rows.filter((text) => /sandbox/i.test(text));
   record(
-    { step: 'sandbox', prompt, why: 'the sandbox notice and its setup offered, Not now' },
+    {
+      step: 'sandbox',
+      prompt,
+      why:
+        values.setup === 'elevated' || values.setup === 'unelevated'
+          ? `the sandbox setup offered and run, Codex's ${values.setup} kind`
+          : 'the sandbox notice and its setup offered, Not now',
+    },
     { footer: turn.footer, requests: turn.requests, notices: said, usage: await usage() },
   );
   say(`the turn ends with: ${turn.footer}`);
   check(`the setup was offered once (${offers.length})`, offers.length === 1);
-  check(
-    'the thread says Codex runs no command until its sandbox is set up',
-    said.some((text) => /runs no command/i.test(text)),
-  );
+  if (values.setup === 'elevated' || values.setup === 'unelevated') {
+    check(
+      'the thread says the sandbox is set up',
+      said.some((text) => /sandbox of Codex is set up/i.test(text)),
+    );
+  } else {
+    check(
+      'the thread says what fails until the sandbox is set up',
+      said.some((text) => /fail until its sandbox is set up/i.test(text)),
+    );
+  }
   const file = join(state.worktree ?? '', 'hello.txt');
   say(`  hello.txt ${existsSync(file) ? 'was written' : 'was not written'}`);
   await shot('08-turn');

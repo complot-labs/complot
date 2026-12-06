@@ -9,7 +9,7 @@ export const PROVIDER_MARK_IDS = Object.keys(MARKS) as readonly ProviderMarkId[]
 
 export interface ProviderMarkProps {
   /**
-   * `claude`, `codex`, `grok`, `opencode`, `antigravity` or `github`. Any
+   * `claude`, `codex`, `grok`, `opencode`, `antigravity`, `cursor` or `github`. Any
    * other id draws the generic glyph, so a tool without a mark still has one.
    */
   readonly id: string;
