@@ -585,6 +585,60 @@ describe('claude driver', () => {
     expect(log.permissions[1]).toEqual({ behavior: 'deny', message: 'Not that folder.' });
   });
 
+  it('names a plan in words, never by the tool call that offers it', async () => {
+    const plans: FixtureSession = {
+      version: 'test',
+      resumed: false,
+      turns: [
+        {
+          input: 'x',
+          steps: [
+            {
+              kind: 'permission',
+              toolName: 'ExitPlanMode',
+              input: { plan: '# Plan: Add notes.txt\n\n**Step 1:** Write it' },
+              options: { toolUseID: 'p1', suggestions: [] },
+            },
+            {
+              kind: 'permission',
+              toolName: 'ExitPlanMode',
+              input: { plan: '1. Write notes.txt\n2. Check it' },
+              options: { toolUseID: 'p2', suggestions: [] },
+            },
+          ],
+        },
+      ],
+    };
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps([plans], log));
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const session = await driver.open(
+      rec.options({
+        onRequest: async (request): Promise<RequestAnswer> => {
+          rec.requests.push(request);
+          return { choiceId: 'deny', text: null, picks: {} };
+        },
+      }),
+    );
+    cleanup.push(() => session.close());
+    await session.send({ text: 'x', attachments: [] });
+    await expect.poll(() => log.permissions.length).toBe(2);
+    // Its own heading names it, and is not drawn again above the plan.
+    expect(rec.requests[0]).toMatchObject({
+      type: 'plan',
+      title: 'Plan: Add notes.txt',
+      detail: { type: 'generic', input: '**Step 1:** Write it' },
+    });
+    // A plan without a heading is named with the app's word.
+    expect(rec.requests[1]).toMatchObject({
+      type: 'plan',
+      title: 'Plan',
+      detail: { type: 'generic', input: '1. Write notes.txt\n2. Check it' },
+    });
+    expect(rec.requests.map((request) => request.title)).not.toContain('ExitPlanMode');
+  });
+
   it('sends images as image blocks and other attachments as notes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'complot-img-'));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
