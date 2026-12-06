@@ -13,7 +13,10 @@
  *      viewer, a browser tab on a page served here, the speech engine, close
  *      to the tray, a second start, the tray's menu, start time and memory.
  *
- *   node scripts/package-check.ts [--no-run] [--keep] [--identity <file>]
+ *   node scripts/package-check.ts [--no-run] [--keep] [--identity <file>] [--app <folder>]
+ *
+ * `--app` checks an installed copy instead of dist/win-unpacked: the folder the
+ * installer wrote, after someone ran the installer by hand or on purpose.
  *
  * Every process it stops is one it started (or a child of one), looked up by
  * process id, never by name. Nothing is downloaded: the speech check uses a
@@ -57,11 +60,6 @@ import {
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
-const UNPACKED = join(DIST, 'win-unpacked');
-const ARCHIVE = join(UNPACKED, 'resources', 'app.asar');
-const WIN = join(ROOT, 'scripts', 'package', 'win.ps1');
-/** Where the run's pictures go (`COMPLOT_CHECK_SHOTS`, or the project's `.tmp`). */
-const SHOTS = process.env.COMPLOT_CHECK_SHOTS ?? join(ROOT, '.tmp', 'package-shots');
 
 const argv = process.argv.slice(2);
 const flag = (name: string): boolean => argv.includes(name);
@@ -69,6 +67,13 @@ const option = (name: string): string | undefined => {
   const at = argv.indexOf(name);
   return at === -1 ? undefined : argv[at + 1];
 };
+
+/** The app's folder: the build's own, or with `--app` a copy the installer put on this computer. */
+const UNPACKED = resolve(option('--app') ?? join(DIST, 'win-unpacked'));
+const ARCHIVE = join(UNPACKED, 'resources', 'app.asar');
+const WIN = join(ROOT, 'scripts', 'package', 'win.ps1');
+/** Where the run's pictures go (`COMPLOT_CHECK_SHOTS`, or the project's `.tmp`). */
+const SHOTS = process.env.COMPLOT_CHECK_SHOTS ?? join(ROOT, '.tmp', 'package-shots');
 
 // ------------------------------------------------------------------ report
 
