@@ -254,6 +254,20 @@ describe('tool items', () => {
     expect(changeStats({ path: 'n.txt', kind: { type: 'add' }, diff: 'one\ntwo\n' }).added).toBe(2);
   });
 
+  it('writes a new or deleted file, sent whole, as a hunk a diff can draw', () => {
+    // The tool sends the file's text, not a patch: drawn as it was, the diff well stood empty.
+    expect(changeStats({ path: 'n.txt', kind: { type: 'add' }, diff: 'one\ntwo\n' })).toEqual({
+      added: 2,
+      removed: 0,
+      patch: '@@ -0,0 +1,2 @@\n+one\n+two\n',
+    });
+    expect(changeStats({ path: 'd.txt', kind: { type: 'delete' }, diff: 'x\ny\n' })).toEqual({
+      added: 0,
+      removed: 2,
+      patch: '@@ -1,2 +0,0 @@\n-x\n-y\n',
+    });
+  });
+
   it('gives each file of a change its own tool call with its line counts', () => {
     const item = readItem({
       type: 'fileChange',
