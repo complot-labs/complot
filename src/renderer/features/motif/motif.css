@@ -19,6 +19,12 @@
  * that change, four times a second. There is no CSS animation here on
  * purpose: a running animation is sampled at the display's rate however
  * coarse its steps.
+ *
+ * Each dot is a layer of its own (`will-change: opacity`), so a step is the
+ * compositor's alone: the page is not painted again and no tile is drawn again
+ * for it. Without that, an opacity that reached 1 and left it again also made
+ * and unmade a stacking context, and the window laid the page out once more for
+ * every picture.
  */
 @layer components {
   .motif-ind {
@@ -56,6 +62,7 @@
     height: var(--d);
     border-radius: var(--r-full);
     background: currentColor;
+    will-change: opacity;
   }
   /* A two-pixel dot is two whole pixels: rounding it would only blur it. */
   .motif-ind[data-size="12"] > i {
