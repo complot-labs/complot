@@ -382,7 +382,7 @@ export function RoomView({ room }: { readonly room: Room }) {
           ? [
               {
                 path: everyone,
-                name: everyone,
+                name: s.everyone,
                 folder: false,
                 lead: <Icon name="users" />,
                 note: s.everyoneLine,
@@ -438,9 +438,8 @@ export function RoomView({ room }: { readonly room: Room }) {
           <span className="ag-head-name">{room.name}</span>
           <span className="ag-head-role">{members.map((agent) => agent.name).join(', ')}</span>
         </div>
-        <span className="ag-head-gap" />
         <IconButton
-          label={s.editRoom}
+          label={s.editRoomTitle}
           icon="sliders"
           data-control="edit-room"
           onClick={() => openRoomDialog(room)}

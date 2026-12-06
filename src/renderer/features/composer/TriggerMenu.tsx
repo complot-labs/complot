@@ -96,10 +96,14 @@ export function TriggerMenu({
               <>
                 {hit.lead ?? <Icon name={hit.folder ? 'folder' : 'file'} />}
                 <span className="composer-trigger-name">{hit.name}</span>
-                <MiddleTruncate
-                  text={hit.note ?? folderOf(hit.path)}
-                  className="composer-trigger-folder"
-                />
+                {/* A folder keeps both its ends; a sentence about the row is cut at its end. */}
+                {hit.note === undefined ? (
+                  <MiddleTruncate text={folderOf(hit.path)} className="composer-trigger-folder" />
+                ) : (
+                  <span className="composer-trigger-folder" data-said="">
+                    {hit.note}
+                  </span>
+                )}
               </>,
               hit.path,
             ),
