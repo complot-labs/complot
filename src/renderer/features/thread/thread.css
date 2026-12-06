@@ -885,6 +885,11 @@
     overflow: hidden;
     color: var(--text-2);
     text-overflow: ellipsis;
+    & > i {
+      margin-inline-end: var(--space-6);
+      color: var(--text-3);
+      font-style: normal;
+    }
   }
   .th-row-fill {
     flex: 1;

@@ -307,7 +307,11 @@ export const WorkRow = memo(function WorkRow({
         </span>
       )}
       {view.said !== undefined && view.said !== null && view.said !== '' && (
-        <span className="th-row-said">{view.said}</span>
+        // "Answered · Which color? · Blue": the answer is set apart from the question it answers.
+        <span className="th-row-said">
+          <i aria-hidden="true">·</i>
+          {view.said}
+        </span>
       )}
       <span className="th-row-fill" />
       {active && activity !== null && activity !== '' && (
