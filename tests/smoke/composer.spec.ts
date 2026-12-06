@@ -415,7 +415,7 @@ test('the row is built from what each tool reports, in the tool’s own words', 
 
   // Its own noun in place of effort, and one more control in the overflow.
   await expect(control('tool-opencode', 'model')).toContainText('Atlas Medium');
-  await expect(control('tool-opencode', 'permission')).toHaveText('Ask');
+  await expect(control('tool-opencode', 'permissionMode')).toHaveText('Ask first');
   await expect(control('tool-opencode', 'context')).toHaveCount(0);
   await control('tool-opencode', 'more').click();
   await expect(page.getByRole('menuitem', { name: 'Agent' })).toBeVisible();
