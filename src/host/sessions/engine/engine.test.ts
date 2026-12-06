@@ -913,6 +913,35 @@ describe('session engine: answers and notices from tools', () => {
   });
 });
 
+describe('session engine: a setup the person left for later', () => {
+  it("asks the tool's live session to offer it again, and opens one when none is open", async () => {
+    const { driver, engine } = await setup({ settings: { 'sessions.idleCloseMinutes': 0.002 } });
+    const thread = await engine.createThread(threadParams());
+    // No session is open: one opens, as for a message. A tool without a setup offers nothing.
+    expect(await engine.offerSetup({ threadId: thread.id })).toBe(false);
+    expect(driver.sessions).toHaveLength(1);
+    // That session closes when idle, like one a message opened.
+    await sleep(250);
+    expect(driver.last.closed).toBe(true);
+
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const live = driver.last;
+    let asked = 0;
+    Object.assign(live, {
+      offerSetupAgain: async () => {
+        asked++;
+        return true;
+      },
+    });
+    expect(await engine.offerSetup({ threadId: thread.id })).toBe(true);
+    // The live session was asked; none other opened, and nothing was sent for it.
+    expect(asked).toBe(1);
+    expect(driver.last).toBe(live);
+    expect(live.sent).toHaveLength(1);
+  });
+});
+
 /** A driver whose probes can be held open, and which counts what it is asked. */
 class CountingDriver extends ManualDriver {
   probes = 0;

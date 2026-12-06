@@ -5,6 +5,7 @@ import { cursorStrings } from '../../../host/sessions/drivers/cursor/strings';
 import type { Item, PersonRequest, ProviderStatus } from '../../../shared/sessions';
 import type { UpdateState } from '../../../shared/updates';
 import { agentsStore } from '../../features/agents/store';
+import { codeStrings } from '../../features/code/strings';
 import { Composer } from '../../features/composer';
 import { NoticeLine, RequestCard, ThreadScope } from '../../features/thread';
 import { showUpdateState } from '../../features/updates/store';
@@ -201,6 +202,7 @@ type NoticeItem = Extract<Item, { kind: 'notice' }>;
 
 function CodexSandbox() {
   const words = useStrings(codexStrings);
+  const code = useStrings(codeStrings);
   const notice = (id: string, level: NoticeItem['notice']['level'], code: string, text: string) =>
     ({
       id,
@@ -227,8 +229,20 @@ function CodexSandbox() {
     }),
     [words],
   );
+  const later = useMemo<PersonRequest>(
+    () => ({ ...request, id: 'sandbox-states-later', state: 'answered', answeredWith: 'later' }),
+    [request],
+  );
   return (
-    <ThreadScope className="flex max-w-column flex-col gap-16">
+    <ThreadScope
+      className="flex max-w-column flex-col gap-16"
+      // The Code section's action on the "Not now" line; held still here, it asks nothing.
+      noticeChoices={(item) =>
+        item.notice.code === 'sandboxSkipped'
+          ? [{ id: 'setup-again', label: code.setupAgain, onSelect: nothing }]
+          : []
+      }
+    >
       <div data-specimen="codex-sandbox" className="flex flex-col gap-16">
         <NoticeLine
           item={notice(
@@ -251,6 +265,12 @@ function CodexSandbox() {
         <NoticeLine
           item={notice('s-unknown', 'warn', 'sandboxSetupUnknown', words.sandboxNoAnswer)}
         />
+      </div>
+      {/* "Not now", the line it leaves with its action, and what "Ask again" says. */}
+      <div data-specimen="codex-sandbox-later" className="flex flex-col gap-16">
+        <RequestCard request={later} onAnswer={nothing} />
+        <NoticeLine item={notice('s-skipped', 'warn', 'sandboxSkipped', words.sandboxSkipped)} />
+        <NoticeLine item={notice('s-again', 'info', 'sandboxOfferedAgain', words.sandboxAgain)} />
       </div>
     </ThreadScope>
   );

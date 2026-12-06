@@ -590,6 +590,23 @@ export class SessionEngine {
     }
   }
 
+  /**
+   * The person asks again for a tool's one-time setup they left for later: the tool's session
+   * offers it before the next message (`DriverSession.offerSetupAgain`), opening one first when
+   * none is open, as a message would. Nothing is sent and nothing is set up here.
+   */
+  async offerSetup(params: Params<'offerSetup'>): Promise<boolean> {
+    this.#requireThread(params.threadId);
+    if (this.#stopping) return false;
+    const runtime = this.#runtime(params.threadId);
+    try {
+      const session = await this.#ensureSession(runtime);
+      return (await session.offerSetupAgain?.()) ?? false;
+    } finally {
+      if (runtime.turn === null) this.#scheduleIdle(runtime);
+    }
+  }
+
   answer(params: Params<'answer'>): void {
     const runtime = this.#runtimes.get(params.threadId);
     const pending = runtime?.turn?.requests.get(params.requestId);

@@ -380,6 +380,51 @@ describe("codex's windows sandbox", () => {
     await session.close();
   });
 
+  it('offers the setup again in the same session after "Not now", and never runs it itself', async () => {
+    current = replayDriver(loadFixture('resume'));
+    const { driver, replay } = current;
+    const seen = new Collector().answer(choose('later'));
+    const session = await driver.open(seen.options(RESUME));
+    await session.send({
+      text: 'Reply with the exact word you replied with before.',
+      attachments: [],
+    });
+    await seen.until((event) => event.type === 'turnEnded');
+    expect(seen.requests).toHaveLength(1);
+
+    // The person asks for it again: it is offered before the next message, as the first time.
+    expect(await session.offerSetupAgain?.()).toBe(true);
+    const again = seen.of('notice').filter((notice) => notice.code === 'sandboxOfferedAgain');
+    expect(again.map((notice) => [notice.level, notice.text])).toEqual([
+      ['info', codexStrings.en.sandboxAgain],
+    ]);
+    const sending = session.send({ text: 'Reply with one word.', attachments: [] });
+    while (seen.requests.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    const [first, second] = seen.requests;
+    expect(second?.title).toBe(first?.title);
+    expect(second?.choices).toEqual(first?.choices);
+    // Stopped while asked: nothing reached Codex, and its setup never started.
+    await session.interrupt();
+    await sending;
+    expect(written(replay, 'windowsSandbox/setupStart')).toEqual([]);
+    await session.close();
+  });
+
+  it('has nothing to offer again once the sandbox is set up', async () => {
+    current = replayDriver(withSetup(true));
+    const { driver } = current;
+    const seen = new Collector().answer(choose('unelevated'));
+    const session = await driver.open(seen.options(RESUME));
+    await session.send({
+      text: 'Reply with the exact word you replied with before.',
+      attachments: [],
+    });
+    await seen.until((event) => event.type === 'turnEnded');
+    expect(await session.offerSetupAgain?.()).toBe(false);
+    expect(seen.of('notice').some((notice) => notice.code === 'sandboxOfferedAgain')).toBe(false);
+    await session.close();
+  });
+
   it('ends the turn without reaching Codex when stopped while asked', async () => {
     current = replayDriver(loadFixture('resume'));
     const { driver, replay } = current;
