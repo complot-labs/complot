@@ -28,12 +28,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
-import { machineSample } from './lib/measure.ts';
+import { machineLoad, machineSample } from './lib/measure.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -56,6 +55,15 @@ const { values } = parseArgs({
     /** Large repository size (files across folders, commits). */
     files: { type: 'string', default: '30000' },
     commits: { type: 'string', default: '300' },
+    /** Writes every host log line after Send to `.tmp/speed/trace-<label>-<repo>-<take>.txt`. */
+    trace: { type: 'boolean', default: false },
+    /** Waits until the worktree made ahead is ready before typing (the app as it is after a while). */
+    'wait-spare': { type: 'boolean', default: false },
+    /**
+     * Another build (a folder with its package.json and out/): each take runs it
+     * first, labelled `before`, then this one, back to back on the same machine.
+     */
+    against: { type: 'string' },
   },
 });
 const TAKES = Math.max(1, Number(values.takes));
@@ -379,6 +387,11 @@ interface LogLine {
   readonly fields: Record<string, unknown>;
 }
 
+function spareReadyAfter(dataDir: string, from: number): number | null {
+  const line = hostLog(dataDir, from).find((entry) => entry.msg === 'spare worktree ready');
+  return line === undefined ? null : line.at - from;
+}
+
 function hostLog(dataDir: string, from: number): LogLine[] {
   const file = join(dataDir, 'logs', 'host.log');
   if (!existsSync(file)) return [];
@@ -394,9 +407,17 @@ function hostLog(dataDir: string, from: number): LogLine[] {
 
 // ------------------------------------------------------------- one take
 
+interface Build {
+  readonly label: string;
+  readonly appDir?: string;
+}
+
 interface Take {
   readonly repo: string;
   readonly take: number;
+  readonly build: string;
+  /** The machine over 2 s before the app starts: what everything else costs. */
+  readonly restLoad: number;
   readonly add: Record<string, number | null>;
   readonly addLoad: number;
   readonly send: Record<string, number | null>;
@@ -439,14 +460,15 @@ async function chooseModel(page: Page): Promise<void> {
   say(`  chosen: ${(await model.getAttribute('aria-label')) ?? ''}`);
 }
 
-async function take(repo: Repo, index: number): Promise<Take> {
+async function take(repo: Repo, index: number, build: Build): Promise<Take> {
   tidy(repo);
   dirty(repo);
-  const base = live === null ? WORK : join(tmpdir(), 'complot-speed-live');
-  const dataDir = join(base, `data-${values.label}-${repo.spec.key}-${index}`);
+  const dataDir = join(WORK, `data-${build.label}-${repo.spec.key}-${index}`);
   rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   mkdirSync(dataDir, { recursive: true });
+  const restLoad = await machineLoad(2000);
   const { app, page } = await launchApp({
+    ...(build.appDir === undefined ? {} : { appDir: build.appDir }),
     dataDir,
     settings: {
       'appearance.theme': 'dark',
@@ -521,6 +543,18 @@ async function take(repo: Repo, index: number): Promise<Take> {
     };
     const detected = hostLog(dataDir, added.at0).find((line) => line.msg === 'project detected');
     add.hostDetect = typeof detected?.fields.ms === 'number' ? detected.fields.ms : null;
+    // The worktree made ahead, when the build has one: how long after the click it was ready.
+    const spareReady = (): number | null => {
+      const line = hostLog(dataDir, added.at0).find(
+        (entry) => entry.msg === 'spare worktree ready',
+      );
+      return line === undefined ? null : line.at - added.at0;
+    };
+    if (values['wait-spare']) {
+      const deadline = Date.now() + 10 * 60_000;
+      while (spareReady() === null && Date.now() < deadline) await page.waitForTimeout(250);
+    }
+    add.spareReady = spareReady();
 
     // ---- the first message, in a new worktree
     await page.getByRole('button', { name: 'Workspace: New worktree' }).waitFor();
@@ -559,6 +593,20 @@ async function take(repo: Repo, index: number): Promise<Take> {
         ),
       )
       .map((line) => ({ msg: line.msg, afterSend: line.at - sent.at0, fields: line.fields }));
+    // The turn started: the session is open and the message handed to the tool, in the worktree.
+    send.started = host.find((line) => line.msg === 'session opened')?.afterSend ?? null;
+    if (add.spareReady === null) add.spareReady = spareReadyAfter(dataDir, added.at0);
+    if (values.trace) {
+      writeFileSync(
+        join(WORK, `trace-${build.label}-${repo.spec.key}-${index}.txt`),
+        hostLog(dataDir, 0)
+          .map(
+            (line) =>
+              `${String(line.at - sent.at0).padStart(7)} ${line.msg} ${JSON.stringify(line.fields).slice(0, 200)}`,
+          )
+          .join('\n'),
+      );
+    }
     if (live !== null) {
       appendFileSync(
         join(ROOT, '.tmp', 'live-ledger.jsonl'),
@@ -568,7 +616,7 @@ async function take(repo: Repo, index: number): Promise<Take> {
           tool: live,
           model: values.model ?? null,
           level: values.level ?? null,
-          step: `speed-${values.label}-${repo.spec.key}`,
+          step: `speed-${build.label}-${repo.spec.key}`,
           prompt: MESSAGE,
           why: values.why,
           result: `running ${send.running} ms, first output ${send.output} ms after Send`,
@@ -579,6 +627,8 @@ async function take(repo: Repo, index: number): Promise<Take> {
     return {
       repo: repo.spec.key,
       take: index,
+      build: build.label,
+      restLoad,
       add,
       addLoad: addLoadNow,
       send,
@@ -617,36 +667,51 @@ for (const leftover of readdirSync(WORK).filter((entry) => entry.startsWith('dat
   rmSync(join(WORK, leftover), { recursive: true, force: true, maxRetries: 3 });
 }
 
+const builds: readonly Build[] =
+  values.against === undefined
+    ? [{ label: values.label }]
+    : [{ label: 'before', appDir: resolve(values.against) }, { label: values.label }];
 const takes: Take[] = [];
 for (const repo of repos) {
   for (let index = 1; index <= TAKES; index++) {
-    say(`${repo.spec.name}, take ${index}`);
-    const result = await take(repo, index);
-    takes.push(result);
-    say(`  add  ${JSON.stringify(result.add)}  machine ${result.addLoad} %`);
-    say(`  send ${JSON.stringify(result.send)}  machine ${result.sendLoad} %`);
-    say(
-      `  line ${result.prep.map((entry) => `${entry.at} ${entry.text || '(none)'}`).join(' > ')}`,
-    );
-    for (const line of result.host) {
-      say(`  host +${line.afterSend} ms ${line.msg} ${JSON.stringify(line.fields)}`);
+    for (const build of builds) {
+      say(`${repo.spec.name}, take ${index}, ${build.label}`);
+      const result = await take(repo, index, build);
+      takes.push(result);
+      say(`  machine at rest ${result.restLoad} %`);
+      say(`  add  ${JSON.stringify(result.add)}  machine ${result.addLoad} %`);
+      say(`  send ${JSON.stringify(result.send)}  machine ${result.sendLoad} %`);
+      say(
+        `  line ${result.prep.map((entry) => `${entry.at} ${entry.text || '(none)'}`).join(' > ')}`,
+      );
+      for (const line of result.host) {
+        say(`  host +${line.afterSend} ms ${line.msg} ${JSON.stringify(line.fields)}`);
+      }
     }
   }
 }
 
-say(`\nmedians (${values.label}, pause ${PAUSE_MS / 1000} s, ${TAKES} takes)`);
+const waited = values['wait-spare'] ? ', worktree made ahead ready' : '';
+say(`\nmedians (pause ${PAUSE_MS / 1000} s${waited}, ${TAKES} takes)`);
 for (const repo of repos) {
-  const mine = takes.filter((entry) => entry.repo === repo.spec.key);
-  const row = (pick: (entry: Take) => Record<string, number | null>, keys: readonly string[]) =>
-    keys.map((key) => `${key} ${median(mine.map((entry) => pick(entry)[key] ?? null))}`).join(', ');
-  const loads = (pick: (entry: Take) => number) =>
-    `${Math.min(...mine.map(pick))}–${Math.max(...mine.map(pick))} %`;
-  say(
-    `${repo.spec.name} add:  ${row((entry) => entry.add, ['hostDetect', 'row', 'composer', 'caret', 'workspace', 'branch', 'status', 'branchList'])} ms (machine ${loads((entry) => entry.addLoad)})`,
-  );
-  say(
-    `${repo.spec.name} send: ${row((entry) => entry.send, ['message', 'running', 'output', 'ended'])} ms (machine ${loads((entry) => entry.sendLoad)})`,
-  );
+  for (const build of builds) {
+    const mine = takes.filter(
+      (entry) => entry.repo === repo.spec.key && entry.build === build.label,
+    );
+    const row = (pick: (entry: Take) => Record<string, number | null>, keys: readonly string[]) =>
+      keys
+        .map((key) => `${key} ${median(mine.map((entry) => pick(entry)[key] ?? null))}`)
+        .join(', ');
+    const loads = (pick: (entry: Take) => number) =>
+      `${Math.min(...mine.map(pick))}–${Math.max(...mine.map(pick))} %`;
+    say(`${repo.spec.name}, ${build.label}: machine at rest ${loads((entry) => entry.restLoad)}`);
+    say(
+      `${repo.spec.name} add:  ${row((entry) => entry.add, ['hostDetect', 'row', 'composer', 'caret', 'workspace', 'branch', 'status', 'branchList', 'spareReady'])} ms (machine ${loads((entry) => entry.addLoad)})`,
+    );
+    say(
+      `${repo.spec.name} send: ${row((entry) => entry.send, ['message', 'running', 'started', 'output', 'ended'])} ms (machine ${loads((entry) => entry.sendLoad)})`,
+    );
+  }
 }
 
 if (values.out !== undefined) {
