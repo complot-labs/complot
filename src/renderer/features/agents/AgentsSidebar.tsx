@@ -443,12 +443,12 @@ export function AgentsSidebar() {
         <EmptyState size="sm" line={s.noMatches(query.trim())} />
       )}
       {state.phase === 'ready' && (shown > 0 || roomsShown) && (
-        <ScrollArea className="ag-roster-scroll" viewportClassName="ag-roster-view">
+        <ScrollArea className="ag-roster-scroll" viewportClassName="ag-roster-view" fade>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the rows, which are buttons */}
           <div ref={list} className="ag-roster-list" onKeyDown={onKeyDown}>
             {groups.needsYou.length > 0 && (
-              <section className="ag-group" aria-label={s.groupNeedsYou}>
-                <GroupLabel>{s.groupNeedsYou}</GroupLabel>
+              <section className="ag-group" aria-label={s.groupNeedsYou(groups.needsYou.length)}>
+                <GroupLabel>{s.groupNeedsYou(groups.needsYou.length)}</GroupLabel>
                 {rows(groups.needsYou, 'needsYou')}
               </section>
             )}

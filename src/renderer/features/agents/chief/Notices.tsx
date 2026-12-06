@@ -431,7 +431,7 @@ export function BriefingJumps({ turnId }: { readonly turnId: string }) {
         <div className="ch-card" data-briefing-jumps={briefing.id}>
           <div className="ch-card-head">
             <Icon name="inbox" size={14} />
-            <span className="ch-card-kind">{s.briefNeedsYou}</span>
+            <span className="ch-card-kind">{s.briefNeedsYou(briefing.needsYou.length)}</span>
           </div>
           <ul className="ch-jumps">
             {briefing.needsYou.map((entry) => {
