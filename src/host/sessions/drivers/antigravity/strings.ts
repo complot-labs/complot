@@ -23,6 +23,9 @@ export const agyStrings = defineStrings({
     limits: 'Antigravity reports no plan usage to the app',
     // Seen with 1.4.4: a rule file in the session's folder is read; a tool server offered
     // from that folder is listed, and each call to it waits for a permission nobody can give.
+    // Checked again on 1.4.4: an allow rule in a settings file inside that folder is not read,
+    // and a hook there answering "allow" does not lift the refusal; only the tool's own
+    // settings in the person's profile can.
     instructions: 'Antigravity reads instructions only from rule files, not per session',
     tools:
       "Antigravity asks before every call to the app's tools, and cannot ask when the app drives it",
