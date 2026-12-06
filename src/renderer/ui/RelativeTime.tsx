@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { Language } from '../../shared/i18n';
+import { clockTime, type Language } from '../../shared/i18n';
 import { useLanguage, useStrings } from '../lib/i18n';
 import { onWindowVisibility } from '../lib/visibility';
 import { cx } from './cx';
@@ -51,13 +51,14 @@ function subscribe(listener: () => void): () => void {
 
 const formats = new Map<Language, Intl.DateTimeFormat>();
 
+/** The whole moment: the day, then the clock as it is written everywhere ("Dec 6, 2026, 3:45 pm"). */
 function exact(date: Date, language: Language): string {
   let format = formats.get(language);
   if (format === undefined) {
-    format = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
+    format = new Intl.DateTimeFormat(language, { dateStyle: 'medium' });
     formats.set(language, format);
   }
-  return format.format(date);
+  return `${format.format(date)}, ${clockTime(date, language)}`;
 }
 
 export interface RelativeTimeProps {
