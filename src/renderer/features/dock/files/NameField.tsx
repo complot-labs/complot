@@ -6,8 +6,12 @@ export interface NameFieldProps {
   readonly initial: string;
   /** Names the field for assistive technology. */
   readonly label: string;
+  /** The id of the line that says why the last name was refused; null while nothing was. */
+  readonly refusedBy: string | null;
   /** Enter. True when the name was taken and the field goes away; false keeps it for another try. */
   readonly onCommit: (name: string) => boolean;
+  /** The name changed since the last Enter. */
+  readonly onEdit: () => void;
   /** Escape, or the field lost the focus: nothing changes. */
   readonly onCancel: () => void;
 }
@@ -23,7 +27,14 @@ const HOLD_MS = 400;
  * The name of a row, being typed in place. A rename starts with everything
  * before the extension selected.
  */
-export function NameField({ initial, label, onCommit, onCancel }: NameFieldProps) {
+export function NameField({
+  initial,
+  label,
+  refusedBy,
+  onCommit,
+  onEdit,
+  onCancel,
+}: NameFieldProps) {
   const field = useRef<HTMLInputElement>(null);
   /** Set once the field is on its way out, so the blur that follows is not a second answer. */
   const over = useRef(false);
@@ -53,8 +64,11 @@ export function NameField({ initial, label, onCommit, onCancel }: NameFieldProps
       className="df-field"
       defaultValue={initial}
       aria-label={label}
+      aria-invalid={refusedBy !== null || undefined}
+      aria-describedby={refusedBy ?? undefined}
       spellCheck={false}
       autoComplete="off"
+      onChange={onEdit}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
