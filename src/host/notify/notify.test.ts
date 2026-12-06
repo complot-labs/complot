@@ -347,11 +347,11 @@ describe('what the app tells the person about', () => {
     session({ type: 'turnEnded', outcome: { ...outcome, status: 'interrupted' } });
     session({
       type: 'turnEnded',
-      outcome: { ...outcome, status: 'failed', error: 'The tool exited' },
+      outcome: { ...outcome, status: 'failed', error: 'The tool exited.' },
     });
     expect(raised.map((entry) => [entry.kind, entry.body])).toEqual([
       ['done', 'All tests pass.'],
-      ['failed', 'Failed: The tool exited'],
+      ['failed', 'Failed · The tool exited'],
     ]);
   });
 

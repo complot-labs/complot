@@ -1,4 +1,5 @@
 import { defineStrings } from '../../shared/i18n';
+import { withoutFinalPeriod } from '../../shared/wording';
 
 /**
  * The words of the notifications the app raises itself. The title names what
@@ -10,7 +11,7 @@ export const notifyStrings = defineStrings({
     untitled: 'Untitled thread',
     finished: 'Finished',
     failed: 'Failed',
-    failedWith: (error: string) => `Failed: ${error}`,
+    failedWith: (error: string) => `Failed · ${withoutFinalPeriod(error)}`,
     limitReached: 'Reached its plan limit',
     waitingFor: (title: string) => `Waiting for you: ${title}`,
     waiting: 'Waiting for you',
@@ -38,7 +39,7 @@ export const notifyStrings = defineStrings({
     untitled: 'Hilo sin título',
     finished: 'Terminado',
     failed: 'Falló',
-    failedWith: (error: string) => `Falló: ${error}`,
+    failedWith: (error: string) => `Falló · ${withoutFinalPeriod(error)}`,
     limitReached: 'Llegó al límite de su plan',
     waitingFor: (title: string) => `Espera respuesta: ${title}`,
     waiting: 'Espera respuesta',
