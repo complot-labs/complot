@@ -367,6 +367,9 @@ async function act(name: string, run: () => Promise<void>): Promise<void> {
   if (!ACTS.has(name)) return;
   log(`── ${name}`);
   try {
+    // A person closes a toast once it is read: one that stays from an earlier act would
+    // stand over every later picture and hide part of what the picture is about.
+    await clearToasts();
     await run();
   } catch (error) {
     failed = true;
