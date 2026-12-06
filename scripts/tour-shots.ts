@@ -457,8 +457,9 @@ await act('states', async () => {
   await rest();
   await shot('c08-steps-open');
   const steps = page.locator('.th-work').last().locator('.th-work-item > .th-row');
-  if ((await steps.count()) > 1) {
-    await steps.nth(1).click();
+  // The third step is an edit: it has more to show than its own row says.
+  if ((await steps.count()) > 2) {
+    await steps.nth(2).click();
     await page.waitForTimeout(500);
     await toEnd();
     await rest();
