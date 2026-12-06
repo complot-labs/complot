@@ -390,8 +390,16 @@ export function Composer(props: ComposerProps) {
 
   const matching =
     trigger?.kind === 'command' ? filterCommands(allCommands, trigger.query) : allCommands;
-  const items: TriggerItems | null =
-    trigger?.kind === 'mention'
+  // "@" alone has asked for nothing yet: with no files to offer the menu stays closed, and
+  // "No files match" is said only about something that was typed.
+  const nothingAsked =
+    trigger?.kind === 'mention' &&
+    trigger.query === '' &&
+    search.hits.length === 0 &&
+    !search.searching;
+  const items: TriggerItems | null = nothingAsked
+    ? null
+    : trigger?.kind === 'mention'
       ? { kind: 'mention', hits: search.hits, searching: search.searching }
       : (trigger?.kind === 'command' && matching.length > 0) || (trigger === null && listing)
         ? { kind: 'command', commands: matching }
