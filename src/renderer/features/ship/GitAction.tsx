@@ -8,6 +8,8 @@ import { useStrings } from '../../lib/i18n';
 import { getSetting, setSetting, useSetting } from '../../lib/settings';
 import {
   Button,
+  ChevronControl,
+  type ChevronControlProps,
   confirm,
   Icon,
   IconButton,
@@ -35,6 +37,7 @@ import {
   outcomeText,
   phaseLabel,
   projectKey,
+  type QuietState,
   type RunnableAction,
   withAction,
 } from './labels';
@@ -101,6 +104,25 @@ function Finished({ threadId }: { readonly threadId: string }) {
       </Tooltip>
       <Archive threadId={threadId} />
     </div>
+  );
+}
+
+/**
+ * A state with actions behind it: its words and the chevron are one control
+ * that opens them. Usable as a menu trigger.
+ */
+function QuietControl({ quiet, ...rest }: ChevronControlProps & { readonly quiet: QuietState }) {
+  return (
+    <Tooltip label={quiet.why}>
+      <ChevronControl
+        {...rest}
+        className="ship-state"
+        data-ok={quiet.tone === 'ok' ? '' : undefined}
+        icon={quiet.icon ?? undefined}
+        label={<span data-ship="quiet">{quiet.text}</span>}
+        tone={quiet.tone === 'warn' ? 'warn' : undefined}
+      />
+    </Tooltip>
   );
 }
 
@@ -549,23 +571,19 @@ function Action({ threadId, folder, projectId }: ActionProps) {
         </SplitButton>
       ) : view.quiet !== null ? (
         <>
-          <Tooltip label={view.quiet.why}>
-            <span className="ship-quiet" data-tone={view.quiet.tone} data-ship="quiet">
-              {view.quiet.icon !== null && <Icon name={view.quiet.icon} size={14} />}
-              {view.quiet.text}
-            </span>
-          </Tooltip>
-          {plan.reason === 'merged' && <Archive threadId={threadId} />}
-          {hasItems && (
-            <Menu
-              align="end"
-              trigger={
-                <IconButton label={s.moreActions} icon="chevron-down" size={28} data-ship="more" />
-              }
-            >
+          {hasItems ? (
+            <Menu align="end" trigger={<QuietControl quiet={view.quiet} data-ship="more" />}>
               {items}
             </Menu>
+          ) : (
+            <Tooltip label={view.quiet.why}>
+              <span className="ship-quiet" data-tone={view.quiet.tone} data-ship="quiet">
+                {view.quiet.icon !== null && <Icon name={view.quiet.icon} size={14} />}
+                {view.quiet.text}
+              </span>
+            </Tooltip>
           )}
+          {plan.reason === 'merged' && <Archive threadId={threadId} />}
         </>
       ) : null}
 

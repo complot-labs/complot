@@ -603,7 +603,7 @@ async function main(): Promise<void> {
   });
 
   await step('archive the thread', async () => {
-    await page.locator(ship('pull-request')).locator(ship('archive')).click();
+    await page.locator(ship('archive')).first().click();
     await page.waitForSelector('.ui-toast');
     await page.waitForSelector(ship('archive'), { state: 'detached' });
     await shot('26-archived');

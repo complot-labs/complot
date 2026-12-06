@@ -52,15 +52,13 @@
     line-height: var(--type-meta-line);
     font-weight: var(--weight-semibold);
     text-align: center;
-    color: var(--warn);
+    /* A changed or moved file warns of nothing: color is for what was added, removed or is in conflict. */
+    color: var(--text-2);
     &[data-kind="add"] {
       color: var(--diff-add);
     }
     &[data-kind="del"] {
       color: var(--diff-del);
-    }
-    &[data-kind="move"] {
-      color: var(--busy);
     }
     &[data-kind="bad"] {
       color: var(--bad);
@@ -171,6 +169,11 @@
       color: var(--warn);
     }
   }
+  /* The same state as one control, when actions stand behind it: it keeps the state's color. */
+  .ui-chev.ship-state[data-ok],
+  .ui-chev.ship-state[data-ok]:is(:hover, :active, [data-popup-open]) {
+    color: var(--ok);
+  }
   .ui-btn.ship-run-label {
     min-width: calc(var(--space-48) * 2);
     justify-content: flex-start;
@@ -222,9 +225,16 @@
   }
   .ship-failure-actions {
     display: flex;
+    /* With a long fix beside it the last button goes to a second line: no label leaves the popover. */
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: var(--space-6);
     margin-top: var(--space-4);
+    /* A quiet button that starts the row puts its words, not its box, on the title's column. */
+    & > .ui-btn[data-variant="quiet"]:first-child {
+      margin-inline-start: calc(-1 * var(--space-12));
+    }
   }
 
   /* ── Connect GitHub ───────────────────────────────────────────────────── */
@@ -411,17 +421,25 @@
     align-items: center;
     gap: var(--space-6);
     min-width: 0;
+    /* The same air over and under every bar: the first one stands under the tab strip's hairline. */
     padding: var(--space-4) var(--space-8);
-    &:first-of-type {
-      padding-top: 0;
-    }
   }
+  /* The head row of the other tabs of the panel: a quiet title, glyphs 2 px apart. */
   .ship-tools {
-    gap: var(--space-4);
+    gap: var(--space-2);
     & > .ship-counts,
     & > .ship-totals {
       margin-inline: var(--space-4);
     }
+  }
+  /* The row's title is also what opens the file list: it reads as the title, not as an action. */
+  .ui-btn.ship-files-toggle {
+    color: var(--text-2);
+    font-weight: var(--weight-regular);
+  }
+  /* 4 px over and under the field: the ring is drawn inside it, or it would fuse with the hairlines. */
+  .ship-find-bar > .ui-input:has(> input:focus-visible) {
+    outline-offset: calc(-1 * var(--focus-w));
   }
   .ship-bar-commit {
     & > .ship-commit-subject {
