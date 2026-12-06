@@ -8,7 +8,17 @@ describe('the count on the chief of staff', () => {
   it('names things, in both languages', () => {
     expect(chiefStrings.en.teamNeedsYou(1)).toBe('1 thing needs you');
     expect(chiefStrings.en.teamNeedsYou(3)).toBe('3 things need you');
-    expect(chiefStrings.es.teamNeedsYou(1)).toBe('1 cosa requiere atención');
-    expect(chiefStrings.es.teamNeedsYou(3)).toBe('3 cosas requieren atención');
+    expect(chiefStrings.es.teamNeedsYou(1)).toBe('1 cosa pendiente');
+    expect(chiefStrings.es.teamNeedsYou(3)).toBe('3 cosas pendientes');
+  });
+
+  it('fits the line of the tile in Spanish too', () => {
+    // "2 cosas requieren atención" was cut at the tile's width ("2 cosas requieren atenc…"):
+    // the tile's line holds about as many letters as "12 things need you".
+    for (const count of [1, 2, 12]) {
+      expect(chiefStrings.es.teamNeedsYou(count).length).toBeLessThanOrEqual(
+        chiefStrings.en.teamNeedsYou(12).length + 2,
+      );
+    }
   });
 });

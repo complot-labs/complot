@@ -158,7 +158,7 @@ export const chiefStrings = defineStrings({
     chiefOfStaff: 'Jefe de gabinete',
     teamWorking: (count: number) => `${count} trabajando`,
     teamNeedsYou: (count: number) =>
-      count === 1 ? '1 cosa requiere atención' : `${count} cosas requieren atención`,
+      count === 1 ? '1 cosa pendiente' : `${count} cosas pendientes`,
     teamFailed: (count: number) => (count === 1 ? '1 falló' : `${count} fallaron`),
     teamLimited: (count: number) => `${count} en el límite del plan`,
     teamQuiet: 'Todo en calma',
