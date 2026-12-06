@@ -234,11 +234,15 @@ function RosterRow({ agent, state, group, before, after, drag, onDrag, onDropped
             shell.closeSidebarSheet();
           }}
         >
-          <AgentFace agent={agent} status={status} size={32} hint="role" />
+          {/* The row writes the role and the state beside the character: no hint repeats them. */}
+          <AgentFace agent={agent} status={status} size={32} hint={false} />
           <span className="ag-row-text">
             <span className="ag-row-line">
               <span className="ag-row-name">{agent.name}</span>
-              {agent.role !== '' && <span className="ag-row-role">{agent.role}</span>}
+              {/* Beside an action the role would be a fragment ("Finds a…"): it gives way whole. */}
+              {agent.role !== '' && verb === null && (
+                <span className="ag-row-role">{agent.role}</span>
+              )}
             </span>
             <span className="ag-row-preview" data-tone={preview.tone}>
               {preview.text}

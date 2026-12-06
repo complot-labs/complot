@@ -105,8 +105,7 @@ export const agentsStrings = defineStrings({
     fieldRole: 'Role',
     rolePlaceholder: 'One short line: what it is for',
     fieldInstructions: 'Instructions',
-    instructionsPlaceholder:
-      'Tell it what it is for, how it should work and what it must ask before doing',
+    instructionsPlaceholder: 'What it is for, how it works, what it asks first',
     fieldModel: 'Model',
     nameMissing: 'Give it a name',
     noTool: 'No coding tool is ready. Install one or sign in to it, then come back.',
@@ -512,7 +511,7 @@ export const agentsStrings = defineStrings({
     stateLimitedUntil: (time: string) =>
       `Límite hasta ${time.startsWith('1:') ? 'la' : 'las'} ${time}`,
     stateFailed: 'Falló',
-    asksTakeOver: 'Pide tomar el control de la página',
+    asksTakeOver: 'Pide que se tome el control',
     asksReview: 'Espera una revisión',
     asksAnswer: 'Espera respuesta',
     dropToPin: 'Soltar aquí para fijar',
@@ -590,8 +589,7 @@ export const agentsStrings = defineStrings({
     fieldRole: 'Rol',
     rolePlaceholder: 'Una línea corta: para qué sirve',
     fieldInstructions: 'Instrucciones',
-    instructionsPlaceholder:
-      'Para qué sirve, cómo debe trabajar y qué debe preguntar antes de hacer',
+    instructionsPlaceholder: 'Para qué sirve, cómo trabaja, qué pregunta antes',
     fieldModel: 'Modelo',
     nameMissing: 'Falta un nombre',
     noTool:
@@ -693,7 +691,7 @@ export const agentsStrings = defineStrings({
     didLook: 'Miró la página',
     didUpload: 'Subió un archivo',
     didScript: 'Ejecutó un script en la página',
-    didAskTakeOver: 'Pidió tomar el control:',
+    didAskTakeOver: 'Pidió que se tome el control:',
     didAsk: 'Preguntó:',
     didNotify: 'Avisó:',
     didRemember: 'Guardó en su memoria',
@@ -735,7 +733,7 @@ export const agentsStrings = defineStrings({
     suggestAbilities: 'Dime qué puedes hacer aquí',
     suggestAbilitiesSend: 'Dime en pocas líneas qué puedes hacer aquí y qué necesitarías de mí',
 
-    takeOverTitle: (name: string) => `${name} pide tomar el control`,
+    takeOverTitle: (name: string) => `${name} pide que se tome el control`,
     takeOver: 'Tomar el control',
     notNow: 'Ahora no',
     youAreInControl: 'Control manual',
@@ -781,7 +779,7 @@ export const agentsStrings = defineStrings({
     memoryForgetAllTitle: (name: string) => `¿Hacer que ${name} olvide todo?`,
     memoryForgetAllBody: (count: number) =>
       count === 1
-        ? 'Se elimina la única cosa que recuerda'
+        ? 'Se elimina lo único que recuerda'
         : `Se eliminan las ${count} cosas que recuerda`,
     memoryFromAgent: 'Lo recordó el agente',
     memoryFromPerson: 'Agregado a mano',

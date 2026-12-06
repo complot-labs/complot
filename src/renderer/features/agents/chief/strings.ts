@@ -260,7 +260,7 @@ export const chiefStrings = defineStrings({
     editRoomTitle: 'Editar sala',
     deleteRoom: 'Eliminar…',
     deleteRoomAsk: (name: string) => `¿Eliminar ${name}?`,
-    deleteRoomLine: 'Sus mensajes se van con ella; cada agente conserva su propia conversación',
+    deleteRoomLine: 'Sus mensajes también se eliminan; cada agente conserva su propia conversación',
     messageRoom: (name: string) => `Mensaje para ${name}`,
     roomHello: (host: string) => `${host} responde; con @ se elige a otro agente`,
     roomHasNoHost: 'Con @ se elige quién responde',

@@ -18,9 +18,9 @@ export interface AgentFaceProps {
   readonly still?: boolean;
   /**
    * One line on hover: what the agent is doing, what it waits for, or its role at rest.
-   * Default: shown. A hint never repeats what stands beside the character: `'role'` speaks
-   * only at rest (the state is written next to it, as in a roster row), `'state'` only when
-   * there is a state to say (the role is written next to it, as in a header).
+   * Default: shown. A hint never repeats what stands beside the character: `'state'` speaks
+   * only when there is a state to say (the role is written next to it, as in a header), and
+   * a roster row, which writes both, passes `false`.
    */
   readonly hint?: FaceHint;
   /** Whose character it is, where no name stands beside it (a room's members): the hint leads with it. */

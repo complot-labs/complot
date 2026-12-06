@@ -213,12 +213,8 @@ describe('words that reach the roster and the bubbles', () => {
     const agent = { role: 'Reads the news' };
     const paused = status({ state: 'paused' });
     const idle = status({ state: 'idle' });
-    // A roster row writes the state on its second line: the hint keeps to the role, at rest.
-    expect(hintWords(agent, idle, s, 'en', 'role')).toBe('Reads the news');
-    expect(hintWords(agent, paused, s, 'en', 'role')).toBe('');
-    expect(
-      hintWords(agent, status({ activity: 'a.ts', activityKind: 'read' }), s, 'en', 'role'),
-    ).toBe('');
+    // A roster row writes the role and the state: its character says nothing.
+    expect(hintWords(agent, idle, s, 'en', false)).toBe('');
     // A header writes the role: the hint speaks only when there is a state to say.
     expect(hintWords(agent, idle, s, 'en', 'state')).toBe('');
     expect(hintWords(agent, undefined, s, 'en', 'state')).toBe('');

@@ -476,6 +476,8 @@
     flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
+    /* The choices lay themselves out by the room this column has. */
+    container-type: inline-size;
   }
   .chr-picker-bodies,
   .chr-picker-colors {
@@ -486,13 +488,22 @@
     padding: 0;
     border: 0;
   }
-  /* Six to a row where there is room, fewer where there is not (a narrow details panel):
-     every shape stays on screen, none is cut off at the edge. */
+  /* Twelve shapes in rows of equal length: six to a row where they fit, else four, else
+     three (a narrow details panel). Every shape stays on screen and no row is left with two. */
   .chr-picker-bodies {
     display: grid;
-    grid-template-columns: repeat(auto-fill, var(--space-40));
+    grid-template-columns: repeat(3, var(--space-40));
     gap: var(--space-2);
-    max-width: calc(6 * var(--space-40) + 5 * var(--space-2));
+  }
+  @container (width >= 166px) {
+    .chr-picker-bodies {
+      grid-template-columns: repeat(4, var(--space-40));
+    }
+  }
+  @container (width >= 250px) {
+    .chr-picker-bodies {
+      grid-template-columns: repeat(6, var(--space-40));
+    }
   }
   .chr-picker-body {
     display: grid;
@@ -522,8 +533,16 @@
     justify-content: space-between;
     gap: var(--space-8);
   }
+  /* Ten colors: one row where it fits, else two rows of five. */
   .chr-picker-colors {
+    display: grid;
+    grid-template-columns: repeat(5, var(--space-24));
     gap: var(--space-2);
+  }
+  @container (width >= 258px) {
+    .chr-picker-colors {
+      grid-template-columns: repeat(10, var(--space-24));
+    }
   }
   .chr-picker-color {
     position: relative;

@@ -141,6 +141,12 @@ function AddApp() {
       .finally(() => setBusy(false));
   };
 
+  // What is missing is said under the field that lacks it; anything else, above the button.
+  const said = problem !== null && (
+    <p className="ag-form-problem" role="alert">
+      {problem}
+    </p>
+  );
   return (
     <form className="ag-app-add" onSubmit={submit}>
       <span className="ag-detail-label">{s.appAdd}</span>
@@ -162,6 +168,7 @@ function AddApp() {
         invalid={missing === 'name'}
         onChange={(event) => setName(event.currentTarget.value)}
       />
+      {missing === 'name' && said}
       <Input
         size={28}
         value={where}
@@ -171,6 +178,7 @@ function AddApp() {
         invalid={missing === 'where'}
         onChange={(event) => setWhere(event.currentTarget.value)}
       />
+      {missing === 'where' && said}
       <Textarea
         rows={2}
         maxHeight="8rem"
@@ -180,11 +188,7 @@ function AddApp() {
         spellCheck={false}
         onChange={(event) => setSecrets(event.currentTarget.value)}
       />
-      {problem !== null && (
-        <p className="ag-form-problem" role="alert">
-          {problem}
-        </p>
-      )}
+      {missing === null && said}
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
         <Button type="submit" size={28} variant="primary" loading={busy}>

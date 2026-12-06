@@ -221,6 +221,8 @@
     line-height: var(--type-ui-line);
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    /* No word alone on the second line (an hour cut from its sentence). */
+    text-wrap: pretty;
   }
   .ch-jump[data-done] .ch-jump-line {
     color: var(--text-2);
@@ -399,14 +401,15 @@
   .ch-deleg-problem[data-tone="bad"] {
     color: var(--bad);
   }
+  /* Why it was not taken, whole: in a narrow window it takes a second line, it is never cut
+     (the hour a limit resets is the end of the sentence). */
   .ch-deleg-problem {
     max-width: var(--ab-max);
-    overflow: hidden;
     color: var(--warn);
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-align: center;
+    text-wrap: balance;
   }
   /* A mark across the conversation that is no button: where a briefing starts. */
   .ch-event {
