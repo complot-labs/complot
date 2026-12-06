@@ -103,16 +103,21 @@
   }
 
   /* ── Model list ───────────────────────────────────────────────────────── */
+  /* One grid for the whole list: every row's facts and its action stand on the same edges. */
   .voice-models {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(5, auto);
     container: voice-models / inline-size;
+
+    & > * {
+      grid-column: 1 / -1;
+    }
   }
 
   .voice-model {
-    display: flex;
+    display: grid;
+    grid-template-columns: subgrid;
     align-items: center;
-    gap: var(--space-12);
     min-height: var(--settings-row-h);
     /* The inset of a settings row. */
     padding-inline: var(--space-16) var(--space-12);
@@ -124,30 +129,52 @@
 
   .voice-model-name {
     display: flex;
-    flex: 1 1 auto;
+    grid-area: 1 / 1;
     align-items: center;
     gap: var(--space-8);
     min-width: 0;
   }
 
+  /*
+   * Each fact stands in its own column of the row. The space before it is its own margin, not a
+   * gap, so a column no row fills takes no room.
+   */
   .voice-model-facts {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-12);
+    display: contents;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     font-variant-numeric: tabular-nums;
+
+    & > * {
+      grid-row: 1;
+      margin-inline-start: var(--space-12);
+      white-space: nowrap;
+    }
+    & > .voice-fact-accuracy {
+      grid-column: 2;
+      justify-self: end;
+    }
+    & > .voice-speed {
+      grid-column: 3;
+    }
+    & > .voice-fact-languages {
+      grid-column: 4;
+    }
+    & > .voice-fact-size {
+      grid-column: 5;
+      justify-self: end;
+    }
   }
 
   .voice-model-action {
     display: flex;
-    flex: none;
+    grid-area: 1 / 6;
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-4);
     min-width: 96px;
+    margin-inline-start: var(--space-12);
   }
 
   /* Delete shows itself on hover and focus only. */

@@ -11,28 +11,28 @@ export function formatElapsed(ms: number): string {
     : `${minutes}:${seconds}`;
 }
 
-const numbers = new Map<string, Intl.NumberFormat>();
+const numbers = new Map<number, Intl.NumberFormat>();
 
-function number(language: Language, digits: number): Intl.NumberFormat {
-  const key = `${language}:${digits}`;
-  let format = numbers.get(key);
+/** One decimal mark in every language, the way the rest of the app prints a figure: "0.4 s". */
+function number(digits: number): Intl.NumberFormat {
+  let format = numbers.get(digits);
   if (format === undefined) {
-    format = new Intl.NumberFormat(language, { maximumFractionDigits: digits });
-    numbers.set(key, format);
+    format = new Intl.NumberFormat('en', { maximumFractionDigits: digits, useGrouping: false });
+    numbers.set(digits, format);
   }
   return format;
 }
 
 /** A size as a person reads it: "43 MB", "1.6 GB" (decimal units). */
-export function formatSize(bytes: number, language: Language): string {
+export function formatSize(bytes: number): string {
   return bytes >= 1e9
-    ? `${number(language, 1).format(bytes / 1e9)} GB`
-    : `${number(language, 0).format(Math.max(1, bytes / 1e6))} MB`;
+    ? `${number(1).format(bytes / 1e9)} GB`
+    : `${number(0).format(Math.max(1, bytes / 1e6))} MB`;
 }
 
-/** A figure with up to two decimals in the interface language: "6.32", "6,32". */
-export function formatFigure(value: number, language: Language): string {
-  return number(language, 2).format(value);
+/** A figure with up to two decimals: "6.32". */
+export function formatFigure(value: number): string {
+  return number(2).format(value);
 }
 
 const names = new Map<string, Intl.DisplayNames>();
