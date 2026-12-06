@@ -438,7 +438,9 @@ export const RequestCard = memo(function RequestCard({
                   !asks && choice.id === primary?.id
                     ? 'primary'
                     : choice.role === 'deny' || choice.dismisses === true
-                      ? 'quiet'
+                      ? stacked
+                        ? 'outline'
+                        : 'quiet'
                       : 'outline'
                 }
                 disabled={locked}
