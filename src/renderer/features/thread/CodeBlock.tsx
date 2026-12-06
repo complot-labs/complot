@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStrings } from '../../lib/i18n';
 import { CopyButton } from '../../ui/CopyButton';
 import { IconButton } from '../../ui/IconButton';
 import { type HighlightLines, highlight, highlighted, languageOf } from './highlight';
+import { languageLabel } from './highlight/names';
 import { threadStrings } from './strings';
 
 export interface CodeBlockProps {
@@ -69,6 +70,12 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
   const language = languageOf(info);
   const [wrap, setWrap] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  // In a bubble there is no room to scroll sideways and a long line was cut at the bubble's
+  // edge: there, code starts wrapped. The toggle still turns it off.
+  const block = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (block.current?.closest('.ab-bubble, .th-user-bubble') != null) setWrap(true);
+  }, []);
   const [lines, setLines] = useState<HighlightLines | null>(() =>
     open ? null : (highlighted(language, code) ?? null),
   );
@@ -99,9 +106,10 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
   const tokens = open ? null : lines;
 
   return (
-    <div className="th-code">
+    <div className="th-code" ref={block}>
       <div className="th-code-head">
-        <span>{language}</span>
+        {/* A name a person reads, or nothing: never the fence's id. */}
+        <span>{languageLabel(language)}</span>
         <span className="th-code-tools">
           <IconButton
             label={s.wrapLines}

@@ -416,7 +416,9 @@ export function scriptFor(prompt: string): Step[] {
   if (has('whoami')) return [{ type: 'whoami' }];
   if (has('fail')) {
     return [
-      { type: 'text', text: 'Starting…' },
+      // What a tool says before it fails stays above the failure: a sentence, not a line that
+      // reads as work still going on.
+      { type: 'text', text: 'I will start with the first file.' },
       { type: 'fail', error: 'The demo tool failed on purpose.' },
     ];
   }

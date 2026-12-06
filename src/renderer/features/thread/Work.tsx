@@ -147,14 +147,18 @@ function describe(
     }
     case 'request': {
       const line = settledLine(item.request, s);
+      // A question that was answered: the answer says what it was about. The tool's name for
+      // the request ("A question") between the two is one thing said twice.
+      const answer =
+        line.outcome === 'answered' && item.request.questions.length > 0 ? line.answer : null;
       return {
         icon: line.outcome === 'allowed' || line.outcome === 'answered' ? 'check' : 'x',
         name: line.verdict,
-        target: item.request.title,
+        target: answer ?? item.request.title,
         mono: false,
         result: null,
         bad: false,
-        said: line.answer,
+        said: answer === null ? line.answer : null,
       };
     }
   }
