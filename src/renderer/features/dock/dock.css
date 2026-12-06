@@ -15,11 +15,7 @@
 @layer components {
   /* ── The strip: tabs that scroll, then the add glyph ──────────────────── */
   .dock-strip {
-    /*
-     * A tab never shrinks under its glyph, a few letters and its state sign (at 80 px one with
-     * a sign kept a single letter); a long name stops at the other.
-     */
-    --dock-tab-min: calc(var(--space-48) * 2);
+    /* Where a long name stops. */
     --dock-tab-max: calc(var(--space-48) * 5);
     /* How much of an end fades while tabs are scrolled out behind it. */
     --dock-fade: var(--space-24);
@@ -58,16 +54,15 @@
     }
   }
   .ui-tab.dock-tab {
-    /* It takes the room its name needs and gives way only once the strip is full; then the strip scrolls. */
-    flex: 0 1 auto;
-    min-width: var(--dock-tab-min);
+    /*
+     * A tab is as wide as its name and is never pressed narrower: a least width left a short
+     * name ("Files") a hole beside it, and tabs that gave way read "d…" and "li…". A strip
+     * that is full scrolls, and its hidden ends fade.
+     */
+    flex: none;
     max-width: var(--dock-tab-max);
     /* Brought into view, it stops clear of the fade. */
     scroll-margin-inline: var(--dock-fade);
-    /* The tab in front is the one being read: it keeps its name while the others give way. */
-    &[aria-selected="true"] {
-      flex-shrink: 0;
-    }
   }
   .dock-tab {
     position: relative;
@@ -180,10 +175,6 @@
 
   /* Narrow: only the tab in front keeps its words; the others are their glyph. */
   @container panel (width < 560px) {
-    .ui-tab.dock-tab:not([aria-selected="true"]) {
-      flex: none;
-      min-width: 0;
-    }
     .dock-tab:not([aria-selected="true"]) {
       padding-inline: var(--space-6);
 
