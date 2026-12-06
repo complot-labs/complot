@@ -393,6 +393,10 @@
       outline-offset: var(--focus-off);
     }
   }
+  /* Not taken is a caution; a task that failed is said in the ink every failure has. */
+  .ch-deleg-problem[data-tone="bad"] {
+    color: var(--bad);
+  }
   .ch-deleg-problem {
     max-width: var(--ab-max);
     overflow: hidden;

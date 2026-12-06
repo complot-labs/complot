@@ -8,6 +8,7 @@
 import { type ReactNode, useState, useSyncExternalStore } from 'react';
 import type { Briefing, Delegation, Proposal } from '../../../../shared/agents';
 import type { Item } from '../../../../shared/sessions';
+import { withoutFinalPeriod } from '../../../../shared/wording';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
@@ -132,9 +133,9 @@ export function DelegationLine({
         </button>
       )}
       {delegation.state === 'failed' && (
-        <span className="ch-deleg-problem">
+        <span className="ch-deleg-problem" data-tone="bad">
           {s.delegationFailed}
-          {failure !== null && ` · ${plainLine(failure)}`}
+          {failure !== null && ` · ${withoutFinalPeriod(plainLine(failure))}`}
         </span>
       )}
       {delegation.state === 'refused' && (
