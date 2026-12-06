@@ -165,13 +165,29 @@ async function tip(target: Locator, name: string): Promise<void> {
     return;
   }
   await target.first().hover({ timeout: 5000 });
-  await page
+  const shown = await page
     .locator('.ui-tip')
     .first()
     .waitFor({ timeout: 3000 })
-    .catch(() => log(`no tooltip for ${name}`));
-  await shot(name);
+    .then(
+      () => true,
+      () => false,
+    );
+  if (shown) await shot(name);
+  else log(`no tooltip for ${name}`);
   await rest();
+}
+
+/** Toasts of an earlier act would stand over every later picture. */
+async function clearToasts(): Promise<void> {
+  const close = page.locator('.ui-toast-close');
+  for (let n = await close.count(); n > 0; n--) {
+    await close
+      .first()
+      .click({ timeout: 2000 })
+      .catch(() => undefined);
+  }
+  await page.waitForTimeout(300);
 }
 
 /** The picture of what a press opens (a menu, a popover), then closed again. */
@@ -203,13 +219,17 @@ const row = (title: string | RegExp) =>
  * for the reader: the timeline draws only the rows near the screen, so footers cannot be counted.
  */
 const ended = async (_count: number): Promise<void> => {
-  await page.waitForTimeout(600);
-  await page.waitForFunction(
-    () => document.querySelector('.code-main .th-status-state') === null,
-    undefined,
-    { timeout: 60_000 },
-  );
-  await page.waitForTimeout(300);
+  const busy = page.locator('.code-main .th-status-state');
+  await busy
+    .first()
+    .waitFor({ timeout: 6000 })
+    .catch(() => undefined);
+  const deadline = Date.now() + 90_000;
+  for (let quiet = 0; quiet < 3; ) {
+    if (Date.now() > deadline) throw new Error('the turn did not come to rest');
+    await page.waitForTimeout(400);
+    quiet = (await busy.count()) === 0 ? quiet + 1 : 0;
+  }
 };
 const toEnd = () =>
   page.locator('.code-main .th-scroll').evaluate((view) => {
@@ -424,8 +444,6 @@ await act('states', async () => {
   // What a hover shows: the message's own tools, and the turn's.
   await page.locator('.th-user-bubble').last().hover();
   await shot('c05-hover-message');
-  await page.locator('.th-footer').last().hover();
-  await shot('c06-hover-turn-footer');
   await rest();
 
   // Work, opened: the group, then one step's detail.
@@ -522,6 +540,7 @@ await act('states', async () => {
 });
 
 await act('sidebar', async () => {
+  await clearToasts();
   // Threads that end in the background are unread; one works; some wait.
   await page.keyboard.press('Control+n');
   await page.locator('.th-greeting').waitFor();
@@ -540,6 +559,7 @@ await act('sidebar', async () => {
   await shot('d01-sidebar-states');
   const toast = page.locator('.ui-toast').first();
   if (await toast.isVisible().catch(() => false)) await shot('d02-toast');
+  await clearToasts();
   await row(/retry policy/).hover();
   await shot('d03-thread-row-hover');
   await row(/retry policy/).click({ button: 'right' });
@@ -598,6 +618,7 @@ await act('sidebar', async () => {
 });
 
 await act('panel', async () => {
+  await clearToasts();
   await row(/approve the status check/).click();
   await page.locator('.code-title').waitFor();
   const head = page.locator('.code-head');
@@ -617,9 +638,14 @@ await act('panel', async () => {
   }
   await page.locator('.shell-panel .dock-strip').waitFor();
   await page.waitForTimeout(1500);
-  await rest();
-  await shot('e10-panel-files');
   const strip = page.locator('.shell-panel .dock-strip');
+  const files = strip.locator('.dock-tab[data-kind="files"]').first();
+  if ((await files.count()) > 0) {
+    await files.click();
+    await page.waitForTimeout(1500);
+    await rest();
+    await shot('e10-panel-files');
+  }
   const kinds = await strip
     .locator('.dock-tab')
     .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('data-kind') ?? ''));
@@ -628,7 +654,7 @@ await act('panel', async () => {
     const tab = strip.locator(`.dock-tab[data-kind="${kind}"]`).first();
     if ((await tab.count()) === 0) continue;
     await tab.click();
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(kind === 'terminal' ? 5000 : 1500);
     await rest();
     await shot(`e11-panel-${kind}`);
   }
@@ -645,6 +671,7 @@ await act('panel', async () => {
 });
 
 await act('find', async () => {
+  await clearToasts();
   await page.keyboard.press('Control+k');
   await page.getByRole('dialog').waitFor();
   await shot('f01-palette');
@@ -654,6 +681,7 @@ await act('find', async () => {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+k');
   await page.getByRole('dialog').waitFor();
+  await page.keyboard.press('Control+a');
   await page.keyboard.type('demo');
   await page.waitForTimeout(500);
   await shot('f03-palette-thread-controls');
@@ -661,6 +689,7 @@ await act('find', async () => {
 });
 
 await act('settings', async () => {
+  await clearToasts();
   const go = async (hash: string): Promise<void> => {
     await page.evaluate(`window.location.hash = ${JSON.stringify(hash)}`);
     await page.waitForTimeout(500);
@@ -740,6 +769,11 @@ if (ACTS.has('restart')) {
     await rest();
     await shot('r01-reopened-cut-turn');
     await row(/approve the status check/).click();
+    await page
+      .locator('.code-head-tools [data-ship]')
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => undefined);
     await page.waitForTimeout(1200);
     await rest();
     await shot('r02-reopened-thread');
