@@ -41,6 +41,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from '@playwright/test';
 import { NOTICES_FILE, parseNotices } from '../src/shared/notices.ts';
+import { TOOL_UPDATE_HOSTS } from '../src/shared/toolUpdates.ts';
 import {
   executableHoldsHash,
   headerHash,
@@ -996,6 +997,31 @@ async function checkRun(): Promise<void> {
         'the updater stayed inert',
         !existsSync(join(dataDir, 'updates')),
         'no updates folder',
+      );
+    });
+
+    await step('the tool update check, switched off, reads nothing', async () => {
+      // On by default; with an installed tool it reads one address per tool, on these hosts.
+      note(S, 'info', 'tool update check reads, when on', TOOL_UPDATE_HOSTS.join(', '));
+      await page.evaluate(() => {
+        window.location.hash = '#/settings/accounts';
+      });
+      const toggle = page.locator('[id="settings-row-accounts-check-tools"]').getByRole('switch');
+      await toggle.waitFor({ timeout: 20_000 });
+      if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click();
+      const off = (await toggle.getAttribute('aria-checked')) === 'false';
+      await page.keyboard.press('Escape');
+      await new Promise((done) => setTimeout(done, 3000));
+      const remote = remoteConnections(processTree(app.pid));
+      check(
+        S,
+        'switched off: no connection off this computer',
+        off && remote.length === 0,
+        remote.length > 0
+          ? remote.join(', ')
+          : off
+            ? 'sampled 3 s after'
+            : 'the switch did not turn off',
       );
     });
 
