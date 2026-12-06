@@ -196,9 +196,8 @@ describe('cancelling', { timeout: 60_000 }, () => {
     const hook = join(root, '.git', 'hooks', 'pre-commit');
     // The hook marks that it started, then hangs; a commit of chosen paths holds
     // the index lock while its hook runs.
-    writeFileSync(hook, '#!/bin/sh\ntouch .git/hook-started\nsleep 5\n');
+    writeFileSync(hook, '#!/bin/sh\ntouch .git/hook-started\nsleep 20\n');
     box.write(root, 'README.md', 'changed\n');
-    const started = Date.now();
     const running = service
       .commit(root, message('Slow'), ['README.md'], false, false, 'op-cancel')
       .catch((e) => e);
@@ -206,10 +205,12 @@ describe('cancelling', { timeout: 60_000 }, () => {
       .poll(() => existsSync(join(root, '.git', 'hook-started')), { timeout: 30_000 })
       .toBe(true);
     expect(existsSync(join(root, '.git', 'index.lock'))).toBe(true);
+    const cancelled = Date.now();
     expect(service.cancel('op-cancel')).toBe(true);
     expect(await running).toMatchObject({ code: 'git.cancelled' });
-    // Cancelling does not wait for the hook: git is stopped and the call returns.
-    expect(Date.now() - started).toBeLessThan(4_500);
+    // Cancelling does not wait for the hook, which would hold the call for 20 s: git is
+    // stopped and the call returns. Measured from the cancel, so a slow start is not counted.
+    expect(Date.now() - cancelled).toBeLessThan(8_000);
     expect(existsSync(join(root, '.git', 'index.lock'))).toBe(false);
     expect(service.cancel('op-cancel')).toBe(false);
 
