@@ -1,6 +1,7 @@
 import type { GrantInfo, ToolActivity, ToolsetInfo } from '../../shared/tools';
 import type { ToolServerRef } from '../sessions/driver';
 import type { RelaySpec } from './relay';
+import type { RemoteApp } from './remote';
 
 /**
  * The tool hub as other host domains use it (`ctx.service('tools')`).
@@ -147,6 +148,12 @@ export interface GrantRequest {
    * secret environment never leaves the host.
    */
   readonly relays?: readonly RelaySpec[];
+  /**
+   * Apps the host is the client of (a service the person signed in to): the
+   * hub offers each one's tools under its name, asks before acting tools run,
+   * and keeps the sign-in to itself.
+   */
+  readonly remotes?: readonly RemoteApp[];
 }
 
 export interface ToolGrant {
