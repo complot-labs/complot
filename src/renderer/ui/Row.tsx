@@ -163,9 +163,8 @@ export function MiddleTruncate({ text, keep = 12, className }: MiddleTruncatePro
       >
         <span className="ui-mid-head">
           <span className="ui-mid-text">{head}</span>
-          <span className="ui-mid-dots" aria-hidden="true">
-            …
-          </span>
+          {/* The dots are painted by the style sheet: the element's text stays the value, whole. */}
+          <span className="ui-mid-dots" aria-hidden="true" />
         </span>
         {tail !== '' && <span className="ui-mid-tail">{tail}</span>}
       </span>

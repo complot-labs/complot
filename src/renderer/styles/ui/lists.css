@@ -158,6 +158,11 @@
     top: 0;
     left: calc(var(--mid-at, 0) * 100%);
     visibility: hidden;
+
+    /* Painted, not written: what is read, found and copied is the value itself. */
+    &::before {
+      content: "…";
+    }
   }
   .ui-mid-tail {
     flex: none;
