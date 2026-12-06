@@ -187,7 +187,7 @@ export const chiefStrings = defineStrings({
     chiefDefaultName: 'Vera',
     createChiefTitle: 'Nuevo jefe de gabinete',
     createChiefAction: 'Crear el jefe de gabinete',
-    createChiefLine: 'Empieza con las herramientas del equipo y acceso prudente',
+    createChiefLine: 'Empieza con las herramientas del equipo y un acceso prudente',
     briefDaily: 'Hora del informe diario',
     briefDailyNote: 'Un día sin novedades no gasta ningún turno',
     briefTurnOn: 'Activar',
