@@ -1861,8 +1861,9 @@ export class AgentsCore {
   #timeWords(at: number | null): string | null {
     if (at === null) return null;
     const language = this.#o.settings.language();
-    return new Intl.DateTimeFormat(language === 'es' ? 'es-ES' : 'en-GB', {
-      hour: '2-digit',
+    // The same clock the rest of the app writes: "3:00 AM", "3:00".
+    return new Intl.DateTimeFormat(language, {
+      hour: 'numeric',
       minute: '2-digit',
       timeZone: systemTimeZone(),
     }).format(new Date(at));
@@ -2908,9 +2909,9 @@ export class AgentsCore {
   #sinceWords(at: number): string {
     const language = this.#o.settings.language();
     const sameDay = this.#clock.now() - at < 20 * 3_600_000;
-    return new Intl.DateTimeFormat(language === 'es' ? 'es-ES' : 'en-GB', {
+    return new Intl.DateTimeFormat(language, {
       ...(sameDay ? {} : { weekday: 'short' as const }),
-      hour: '2-digit',
+      hour: 'numeric',
       minute: '2-digit',
       timeZone: systemTimeZone(),
     }).format(new Date(at));

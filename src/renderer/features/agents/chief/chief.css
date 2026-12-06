@@ -212,13 +212,15 @@
     flex-direction: column;
     min-width: 0;
   }
+  /* Two lines before it is cut: the end of the line is often what tells (an hour, a name). */
   .ch-jump-line {
+    display: -webkit-box;
     overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
   .ch-jump[data-done] .ch-jump-line {
     color: var(--text-2);
