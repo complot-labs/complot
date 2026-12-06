@@ -13,7 +13,14 @@
  *
  * Pictures are named `<name>-<theme>-<language>-<width>.png`.
  */
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -231,19 +238,23 @@ for (const theme of ['dark', 'light'] as const) {
   if (values.theme !== undefined && values.theme !== theme) continue;
   for (const language of ['en', 'es'] as const) {
     if (values.language !== undefined && values.language !== language) continue;
-    const { app, page } = await launchApp({
-      dataDir,
-      env,
-      settings: {
-        'appearance.theme': theme,
-        'general.language': language,
-        'workspace.section': 'agents',
-      },
-    });
-    const errors: string[] = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    try {
-      for (const [width, height] of SIZES) {
+    for (const [width, height] of SIZES) {
+      // Each size starts from a copy of the same setup, so one size's send does
+      // not show up in the next size's conversation.
+      const runDir = join(work, `data-${theme}-${language}-${width}`);
+      cpSync(dataDir, runDir, { recursive: true });
+      const { app, page } = await launchApp({
+        dataDir: runDir,
+        env,
+        settings: {
+          'appearance.theme': theme,
+          'general.language': language,
+          'workspace.section': 'agents',
+        },
+      });
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      try {
         await resize(app, width, height);
         const shot = async (name: string, what: string): Promise<void> => {
           await settle(page);
@@ -258,6 +269,23 @@ for (const theme of ['dark', 'light'] as const) {
           'apps-catalogue',
           'Settings › Apps: Your apps with Fastmail connected (4 tools), Linear lapsed (Reconnect), Notion failed (declined, Try again); then the kinds with counts, two columns (one under 560 px)',
         );
+
+        // The rest of the list: the kinds below the fold, with every service's logo.
+        await settings(page)
+          .locator('section[data-kind="developer"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await shot(
+          'apps-catalogue-more',
+          "Further down: Design, Developer and Business; each service's own logo for the theme, a neutral tile with its initial where none may be used (Miro, Stripe, Intercom)",
+        );
+        await settings(page)
+          .locator('section[data-kind]')
+          .first()
+          .evaluate((element) => {
+            for (let node = element.parentElement; node !== null; node = node.parentElement) {
+              node.scrollTop = 0;
+            }
+          });
 
         const search = settings(page).getByRole('searchbox');
         await search.fill('zzzz');
@@ -277,6 +305,11 @@ for (const theme of ['dark', 'light'] as const) {
         await settings(page).locator('.ag-catalog-row[data-service="todoist"] button').click();
         await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="signingIn"]');
         await until(() => opened().length > seen, 15_000, 'the Todoist sign-in page');
+        // Clicking the catalogue row may have scrolled the list: the account's own row
+        // (waiting, with Stop) is the one the picture is about.
+        await settings(page)
+          .locator('section[data-block="mine"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
         await shot(
           'apps-connect',
           'Connecting Todoist: its row waits for the browser (Stop), its catalogue row says so too',
@@ -314,14 +347,15 @@ for (const theme of ['dark', 'light'] as const) {
         await page.locator('.th-request').last().waitFor({ timeout: 30_000 });
         await shot(
           'agent-approval',
-          'The approval of a send: "Let Fastmail run send_mail?" with what it would send, and the watch marker above in the conversation',
+          'The approval of a send: "Let Fastmail run send_mail?" with what it would send, under the step "Fastmail: send mail"; one send in the conversation',
         );
         await page.locator('.th-request-actions button').last().click();
         await idle(page);
+        if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
+      } finally {
+        await app.close().catch(() => undefined);
+        if (!values.keep) await removeDir(runDir);
       }
-      if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
-    } finally {
-      await app.close().catch(() => undefined);
     }
   }
 }
