@@ -56,6 +56,8 @@ const WORDS = {
     newSide: 'New side conversation',
     settings: 'Settings',
     code: 'Code',
+    /** The agent the first start makes. */
+    firstAgent: 'Keeper',
   },
   es: {
     name: 'Nombre',
@@ -70,6 +72,7 @@ const WORDS = {
     newSide: 'Nueva conversación aparte',
     settings: 'Configuración',
     code: 'Código',
+    firstAgent: 'Guardián',
   },
 }[language];
 
@@ -354,7 +357,7 @@ for (const theme of ['dark', 'light'] as const) {
     await idle(page).catch(() => undefined);
     await page.locator('.ag-row', { hasText: 'Scout' }).click();
     await send(page, 'Take it slow.');
-    await page.locator('.ag-row', { hasText: 'Keeper' }).click();
+    await page.locator('.ag-row', { hasText: WORDS.firstAgent }).click();
     await shot('20-roster-states');
     await resize(app, 1000, 720);
     await shot('21-narrow-1000');
