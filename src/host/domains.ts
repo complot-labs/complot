@@ -31,4 +31,5 @@ export const hostDomains: {
   dock: () => import('./dock'),
   ship: () => import('./ship'),
   media: () => import('./media'),
+  toolUpdates: () => import('./toolUpdates'),
 };
