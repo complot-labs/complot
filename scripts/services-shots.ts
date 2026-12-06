@@ -107,7 +107,8 @@ async function run(mode: string): Promise<void> {
     await shot(page, `${theme}-welcome-2-project`);
     await welcome.getByRole('button', { name: welcomeWords.next }).click();
     await shot(page, `${theme}-welcome-3-looks`);
-    await welcome.getByRole('button', { name: welcomeWords.skip }).click();
+    // The last step has nothing left to skip: its own button ends the welcome.
+    await welcome.locator('button').last().click();
     await welcome.waitFor({ state: 'detached' });
 
     // ── Notifications settings ─────────────────────────────────────────────

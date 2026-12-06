@@ -3,7 +3,6 @@ import { defineStrings } from '../../../shared/i18n';
 export const onboardingStrings = defineStrings({
   en: {
     title: 'Welcome to Complot',
-    lead: 'Three short steps, each one optional',
     stepTools: 'Your tools',
     stepProject: 'Your first project',
     stepLooks: 'How it looks',
@@ -27,7 +26,7 @@ export const onboardingStrings = defineStrings({
     projectLead: 'Threads start in the folder of a project',
     chooseFolder: 'Choose a folder',
     scan: 'Look for repositories',
-    scanNote: 'Looks in the usual folders of your home folder, only now',
+    scanNote: 'The usual places in your home folder, only now',
     scanNone: 'No repositories found in the usual folders',
     add: 'Add',
     added: 'Added',
@@ -40,7 +39,6 @@ export const onboardingStrings = defineStrings({
   },
   es: {
     title: 'Primeros pasos en Complot',
-    lead: 'Tres pasos breves, todos opcionales',
     stepTools: 'Herramientas',
     stepProject: 'Primer proyecto',
     stepLooks: 'Apariencia',
@@ -63,7 +61,7 @@ export const onboardingStrings = defineStrings({
     projectLead: 'Los hilos empiezan en la carpeta de un proyecto',
     chooseFolder: 'Elegir una carpeta',
     scan: 'Buscar repositorios',
-    scanNote: 'Busca en las carpetas habituales de la carpeta personal, solo ahora',
+    scanNote: 'Los lugares habituales de la carpeta personal, solo ahora',
     scanNone: 'No se encontraron repositorios en las carpetas habituales',
     add: 'Agregar',
     added: 'Agregado',

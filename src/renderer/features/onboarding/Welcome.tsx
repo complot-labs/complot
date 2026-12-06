@@ -19,7 +19,7 @@ import type { ProviderStatus } from '../../../shared/sessions';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
-import { Badge, Button, CopyButton, Dialog, Icon, Spinner, type Tone } from '../../ui';
+import { Badge, Button, CopyButton, Dialog, Icon, Spinner, type Tone, Tooltip } from '../../ui';
 import { openThing } from '../notify/seams';
 import { AccentControl, ThemeControl } from '../settings/pages/appearance';
 import { setupCommand } from './commands';
@@ -130,7 +130,15 @@ function ToolsStep() {
         <p className="welcome-note">{s.noneReady}</p>
       )}
       <div className="welcome-row">
-        <Button size={28} variant="quiet" icon="refresh" onClick={refresh} loading={checking}>
+        {/* Pulled out by its own padding: the glyph stands on the column's left edge. */}
+        <Button
+          size={28}
+          variant="quiet"
+          icon="refresh"
+          className="-ml-12"
+          onClick={refresh}
+          loading={checking}
+        >
           {s.refresh}
         </Button>
         {commands && (
@@ -213,12 +221,13 @@ function ProjectStep({ onAdded }: { readonly onAdded: (projectId: string) => voi
           {s.chooseFolder}
         </Button>
         {found === null && (
-          <Button size={28} variant="quiet" icon="search" onClick={scan} loading={scanning}>
-            {s.scan}
-          </Button>
+          <Tooltip label={s.scanNote}>
+            <Button size={28} variant="quiet" icon="search" onClick={scan} loading={scanning}>
+              {s.scan}
+            </Button>
+          </Tooltip>
         )}
       </div>
-      {found === null && !scanning && <p className="welcome-note">{s.scanNote}</p>}
       {added.length > 0 && (
         <ul className="welcome-list">
           {added.map((project) => (
@@ -315,7 +324,6 @@ export default function Welcome({ initialStep = 0 }: { readonly initialStep?: nu
         <p className="welcome-title" aria-hidden="true">
           {s.title}
         </p>
-        <p className="welcome-lead">{s.lead}</p>
         <ol className="welcome-steps">
           {STEPS.map((key, index) => (
             <li key={key}>
@@ -341,9 +349,12 @@ export default function Welcome({ initialStep = 0 }: { readonly initialStep?: nu
         {step === 2 && <LooksStep />}
       </div>
       <footer className="welcome-foot">
-        <Button variant="quiet" onClick={() => finish(false)}>
-          {s.skip}
-        </Button>
+        {/* Nothing is left to skip on the last step. The label stands on the column's left edge. */}
+        {step < STEPS.length - 1 && (
+          <Button variant="quiet" className="-ml-16" onClick={() => finish(false)}>
+            {s.skip}
+          </Button>
+        )}
         <span className="welcome-foot-end">
           {step > 0 && (
             <Button variant="quiet" onClick={() => setStep(step - 1)}>
