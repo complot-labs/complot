@@ -46,7 +46,7 @@ const WORDS = {
   en: {
     name: 'Name',
     role: 'Role',
-    instructions: 'What should it do?',
+    instructions: 'Instructions',
     colors: { Blue: 'Blue', Green: 'Green', Pink: 'Pink', Violet: 'Violet' },
     steps: 'steps',
     more: 'More for',
@@ -62,7 +62,7 @@ const WORDS = {
   es: {
     name: 'Nombre',
     role: 'Rol',
-    instructions: '¿Qué debe hacer?',
+    instructions: 'Instrucciones',
     colors: { Blue: 'Azul', Green: 'Verde', Pink: 'Rosa', Violet: 'Violeta' },
     steps: 'pasos',
     more: 'Más de',

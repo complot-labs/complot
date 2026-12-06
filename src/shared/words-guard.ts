@@ -311,3 +311,20 @@ export function repeatsName(inner: string, outer: string): boolean {
   }
   return false;
 }
+
+/**
+ * Three dots at the end of a line mean one thing: something is still working ("Creating
+ * worktree…", "Buscando herramientas…"). A command that asks for more before it acts does not
+ * take them: what it opens says the rest. Without a dictionary, what tells the two apart is
+ * the first word: a line that is still working starts with what is being done, a gerund in
+ * both languages ("Looking", "Leyendo"). Returns that first word when a line that ends in
+ * three dots starts with anything else, and null otherwise.
+ */
+const STILL_WORKING = /^\p{L}+(?:ing|ando|iendo|yendo)$/iu;
+
+export function dotsOnACommand(text: string): string | null {
+  const plain = stripSamples(text).trim();
+  if (!/(?:…|\.\.\.)$/u.test(plain)) return null;
+  const first = bare(tokens(plain)[0] ?? '');
+  return STILL_WORKING.test(first) ? null : first;
+}

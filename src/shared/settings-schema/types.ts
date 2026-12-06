@@ -82,7 +82,14 @@ export type ControlSpec =
       /** `release` writes the setting when the thumb is let go (a value that moves the page itself). */
       readonly apply?: 'live' | 'release';
     }
-  | { readonly kind: 'stepper'; readonly min: number; readonly max: number; readonly step?: number }
+  | {
+      readonly kind: 'stepper';
+      readonly min: number;
+      readonly max: number;
+      readonly step?: number;
+      /** What the number counts, written after it inside the field: "min", "characters". */
+      readonly unit?: Words;
+    }
   | {
       readonly kind: 'text';
       readonly placeholder?: Words;

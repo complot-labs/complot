@@ -28,7 +28,7 @@ import {
   type ComposerMessage,
   type FileSearch,
 } from '../../composer';
-import { useSectionVisible } from '../../shell';
+import { useHeaderNames, useSectionVisible } from '../../shell';
 import { Prose, ThreadStage } from '../../thread';
 import { AgentFace } from '../AgentFace';
 import { fail, markRead } from '../actions';
@@ -382,7 +382,7 @@ export function RoomView({ room }: { readonly room: Room }) {
           ? [
               {
                 path: everyone,
-                name: everyone,
+                name: s.everyone,
                 folder: false,
                 lead: <Icon name="users" />,
                 note: s.everyoneLine,
@@ -423,6 +423,8 @@ export function RoomView({ room }: { readonly room: Room }) {
       ? ''
       : (agentOf(state, replyTo.agentId ?? '')?.name ?? replyTo.name ?? s.someone);
   const empty = talk?.phase === 'ready' && talk.messages.length === 0;
+  // The room's name is written in this header, so the title bar's path does not write it again.
+  useHeaderNames('agents');
 
   return (
     <div
@@ -436,9 +438,8 @@ export function RoomView({ room }: { readonly room: Room }) {
           <span className="ag-head-name">{room.name}</span>
           <span className="ag-head-role">{members.map((agent) => agent.name).join(', ')}</span>
         </div>
-        <span className="ag-head-gap" />
         <IconButton
-          label={s.editRoom}
+          label={s.editRoomTitle}
           icon="sliders"
           data-control="edit-room"
           onClick={() => openRoomDialog(room)}
@@ -461,7 +462,7 @@ export function RoomView({ room }: { readonly room: Room }) {
           greeting={
             <span className="ag-hello">
               <MemberStack members={members} state={state} size={56} />
-              <span className="ag-hello-name">{room.name}</span>
+              <span className="sr-only">{room.name}</span>
               <span className="ag-hello-role">
                 {hostAgent === null ? s.roomHasNoHost : s.roomHello(hostAgent.name)}
               </span>
@@ -490,7 +491,12 @@ export function RoomView({ room }: { readonly room: Room }) {
                 </div>
               )}
               {replyTo !== null && (
-                <div className="rm-replying ui-glass" role="status" data-replying={replyTo.id}>
+                <div
+                  className="rm-replying"
+                  role="status"
+                  data-chip="own"
+                  data-replying={replyTo.id}
+                >
                   <Icon name="reply" size={14} />
                   <span className="rm-replying-text">{s.replyingTo(replyName)}</span>
                   <IconButton

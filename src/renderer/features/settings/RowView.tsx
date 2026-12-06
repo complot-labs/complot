@@ -58,7 +58,7 @@ function defaultWords(row: ModelRow, language: Language, s: Strings): string | u
     case 'slider':
       return typeof value === 'number' ? readout(control, value) : undefined;
     case 'stepper':
-      return String(value);
+      return control.unit === undefined ? String(value) : `${value} ${control.unit(language)}`;
     case 'text':
       return typeof value === 'string' && value !== '' ? value : s.empty;
     default:
@@ -178,6 +178,7 @@ function Control({ row, setting, value, labelId }: ControlProps) {
           min={control.min}
           max={control.max}
           {...(control.step === undefined ? {} : { step: control.step })}
+          {...(control.unit === undefined ? {} : { unit: control.unit(language) })}
           onValueChange={(next) => write(setting, next)}
         />
       );

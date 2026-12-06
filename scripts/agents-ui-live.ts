@@ -132,7 +132,7 @@ try {
 
   await form.getByLabel('Name').fill('Pilot');
   await form.getByLabel('Role').fill('Live check');
-  await form.getByLabel('What should it do?').fill('Answer in at most five words. Use no tools.');
+  await form.getByLabel('Instructions').fill('Answer in at most five words. Use no tools.');
   say(`chosen: ${(await control.getAttribute('aria-label')) ?? ''}`);
   await shot('live-01-create');
 

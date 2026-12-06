@@ -1,4 +1,10 @@
-import { agentsSection, appsSection } from '../features/agents/settings-section';
+import {
+  agentsChiefSection,
+  agentsMemorySection,
+  agentsMessagesSection,
+  agentsSection,
+  appsSection,
+} from '../features/agents/settings-section';
 import { appearanceSection } from '../features/appearance/settings-section';
 import { composerSection } from '../features/composer/settings-section';
 import { dockBrowserSection, dockSection } from '../features/dock/settings-section';
@@ -36,4 +42,7 @@ export const settingsSections = {
   dock: dockSection,
   dockBrowser: dockBrowserSection,
   ship: shipSection,
+  agentsMemory: agentsMemorySection,
+  agentsMessages: agentsMessagesSection,
+  agentsChief: agentsChiefSection,
 } satisfies Record<string, SettingsSection>;

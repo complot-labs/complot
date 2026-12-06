@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
-import { activityWords, faceLine } from './activity';
+import { activityWords, faceLine, hintWords } from './activity';
 import { agentsStrings } from './strings';
-import { actionWords, bareCall, callWords, ownCall, siteOf } from './tool-words';
+import { actionWords, bareCall, callWords, outcomeIsDrawn, ownCall, siteOf } from './tool-words';
 
 const s = agentsStrings.en;
 const es = agentsStrings.es;
@@ -72,10 +72,10 @@ describe('a step in plain words', () => {
     ).toEqual({ name: 'Opened', target: 'example.com' });
     expect(
       callWords(call('complot-person.ask', { question: 'Which color?', options: ['a'] }), s),
-    ).toEqual({ name: 'Asked you:', target: 'Which color?' });
+    ).toEqual({ name: 'Asked you', target: null });
     expect(callWords(call('complot-memory.remember', { text: 'Likes gray.' }), s)).toEqual({
-      name: 'Remembered',
-      target: 'Likes gray.',
+      name: 'Saved to its memory',
+      target: null,
     });
     expect(
       callWords(call('complot-routines.create_routine', { name: 'Morning summary' }), s),
@@ -105,9 +105,10 @@ describe('a step in plain words', () => {
       name: 'Looked at the tasks it handed out',
       target: null,
     });
+    // What an offer is about is on its card, right under the row.
     expect(callWords(call('complot-agents.propose_agent', { name: 'Editor' }), s)).toEqual({
-      name: 'Proposed an agent ·',
-      target: 'Editor',
+      name: 'Proposed an agent',
+      target: null,
     });
     expect(callWords(call('complot-agents.propose_team', { members: [] }), es)).toEqual({
       name: 'Propuso un equipo',
@@ -115,10 +116,10 @@ describe('a step in plain words', () => {
     });
     expect(
       callWords(call('complot-routines.suggest_routine', { name: 'Morning inbox' }), s),
-    ).toEqual({ name: 'Suggested a routine ·', target: 'Morning inbox' });
+    ).toEqual({ name: 'Suggested a routine', target: null });
     expect(
       callWords(call('complot-routines.suggest_routine', { name: 'x' }, 'running'), s),
-    ).toEqual({ name: 'Preparing a proposal', target: 'x' });
+    ).toEqual({ name: 'Preparing a proposal', target: null });
   });
 
   it('names a tool in a list of what was done', () => {
@@ -140,14 +141,15 @@ describe('a step in plain words', () => {
     expect(
       callWords(call('complot-browser.navigate', { url: 'localhost:5173' }, 'running'), s),
     ).toEqual({ name: 'Using the browser', target: 'localhost:5173' });
+    // The question itself is on the request under the row.
     expect(callWords(call('complot-person.ask', { question: 'Ready?' }, 'running'), s)).toEqual({
       name: 'Asking you',
-      target: 'Ready?',
+      target: null,
     });
   });
 
   it('keeps a long target short and on one line', () => {
-    const words = callWords(call('complot-person.ask', { question: `A\n${'b'.repeat(300)}` }), s);
+    const words = callWords(call('complot-person.notify', { text: `A\n${'b'.repeat(300)}` }), s);
     expect(words?.target?.length).toBe(120);
     expect(words?.target).not.toContain('\n');
     expect(words?.target?.endsWith('…')).toBe(true);
@@ -159,7 +161,7 @@ describe('a step in plain words', () => {
       target: null,
     });
     expect(callWords({ name: 'complot-person.ask', status: 'done', detail: null }, s)).toEqual({
-      name: 'Asked you:',
+      name: 'Asked you',
       target: null,
     });
     expect(
@@ -167,7 +169,7 @@ describe('a step in plain words', () => {
         { name: 'complot-person.ask', status: 'done', detail: { type: 'generic', input: '{' } },
         s,
       ),
-    ).toEqual({ name: 'Asked you:', target: null });
+    ).toEqual({ name: 'Asked you', target: null });
   });
 
   it('leaves the words of every other tool to the tool', () => {
@@ -207,6 +209,22 @@ describe('words that reach the roster and the bubbles', () => {
     );
   });
 
+  it('never lets a hint repeat what stands beside the character', () => {
+    const agent = { role: 'Reads the news' };
+    const paused = status({ state: 'paused' });
+    const idle = status({ state: 'idle' });
+    // A roster row writes the role and the state: its character says nothing.
+    expect(hintWords(agent, idle, s, 'en', false)).toBe('');
+    // A header writes the role: the hint speaks only when there is a state to say.
+    expect(hintWords(agent, idle, s, 'en', 'state')).toBe('');
+    expect(hintWords(agent, undefined, s, 'en', 'state')).toBe('');
+    expect(hintWords(agent, paused, s, 'en', 'state')).toBe('Paused');
+    // A room's member has no name beside it: the hint says whose character it is first.
+    expect(hintWords(agent, idle, s, 'en', true, 'Vera')).toBe('Vera');
+    expect(hintWords(agent, paused, s, 'en', true, 'Vera')).toBe('Vera · Paused');
+    expect(hintWords(agent, paused, s, 'en', false)).toBe('');
+  });
+
   it('gives a character one line to say on hover', () => {
     const agent = { role: 'Reads the news' };
     expect(faceLine(agent, undefined, s, 'en')).toBe('Reads the news');
@@ -233,5 +251,61 @@ describe('words that reach the roster and the bubbles', () => {
     expect(faceLine(agent, status({ state: 'doneUnread' }), s, 'en')).toBe(
       'Finished · new messages',
     );
+  });
+});
+
+describe('a failed call whose outcome is drawn under it', () => {
+  const timed = (name: string, input: unknown, state: 'done' | 'failed' = 'failed') => ({
+    ...call(name, input, state),
+    startedAt: 1000,
+    endedAt: 2000,
+  });
+  const delegation = (more: Record<string, unknown> = {}) =>
+    ({
+      d1: {
+        id: 'd1',
+        state: 'refused',
+        fromThreadId: 't1',
+        task: 'Write the note',
+        createdAt: 1500,
+        ...more,
+      },
+    }) as never;
+  const question = (more: Record<string, unknown> = {}) =>
+    ({
+      q1: { id: 'q1', threadId: 't1', state: 'open', text: 'Which color?', askedAt: 1200, ...more },
+    }) as never;
+  const assign = timed('complot-agents.assign', { agent: 'Writer', task: 'Write the note' });
+  const ask = timed('complot-person.ask', { question: 'Which color?' });
+
+  it('is a task the engine did not hand over', () => {
+    expect(outcomeIsDrawn(assign, 't1', delegation(), {})).toBe(true);
+  });
+
+  it('is a question that stays open after its wait ended', () => {
+    expect(outcomeIsDrawn(ask, 't1', {}, question())).toBe(true);
+    expect(outcomeIsDrawn(ask, 't1', {}, question({ state: 'answered' }))).toBe(true);
+  });
+
+  it('is nothing else: the row keeps its own "Failed"', () => {
+    // A task that was taken and failed later is another fact, said by its own line.
+    expect(outcomeIsDrawn(assign, 't1', delegation({ state: 'failed' }), {})).toBe(false);
+    // Another conversation, another task, another time.
+    expect(outcomeIsDrawn(assign, 't2', delegation(), {})).toBe(false);
+    expect(outcomeIsDrawn(assign, 't1', delegation({ task: 'Other' }), {})).toBe(false);
+    expect(outcomeIsDrawn(assign, 't1', delegation({ createdAt: 9000 }), {})).toBe(false);
+    expect(outcomeIsDrawn(assign, null, delegation(), {})).toBe(false);
+    // A question the person will never see again has no card under it.
+    expect(outcomeIsDrawn(ask, 't1', {}, question({ state: 'cancelled' }))).toBe(false);
+    // A call that did not fail has nothing to replace.
+    const fine = timed(
+      'complot-agents.assign',
+      { agent: 'Writer', task: 'Write the note' },
+      'done',
+    );
+    expect(outcomeIsDrawn(fine, 't1', delegation(), {})).toBe(false);
+    // Any other tool.
+    const other = timed('complot-memory.remember', { text: 'Write the note' });
+    expect(outcomeIsDrawn(other, 't1', delegation(), question())).toBe(false);
   });
 });

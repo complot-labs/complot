@@ -216,7 +216,7 @@ test('in Agents, the picture the agent’s browser takes shows under its steps a
     const form = page.locator('[data-form="create-agent"]');
     await form.getByLabel('Name').fill('Scout');
     await form.getByLabel('Role').fill('Looks at pages');
-    await form.getByLabel('What should it do?').fill('Look at the pages I name. Be brief.');
+    await form.getByLabel('Instructions').fill('Look at the pages I name. Be brief.');
     await form.locator('[data-action="create"]').click();
     await expect(page.locator('.ab-agent').first()).toBeVisible({ timeout: 30_000 });
     await idle();

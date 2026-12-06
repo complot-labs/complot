@@ -212,13 +212,17 @@
     flex-direction: column;
     min-width: 0;
   }
+  /* Two lines before it is cut: the end of the line is often what tells (an hour, a name). */
   .ch-jump-line {
+    display: -webkit-box;
     overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    /* Two lines of like length: an hour never stands alone under its sentence. */
+    text-wrap: balance;
   }
   .ch-jump[data-done] .ch-jump-line {
     color: var(--text-2);
@@ -232,6 +236,11 @@
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
     white-space: nowrap;
+    /* Its parts are words of different kinds (what, who, when): a dot tells them apart. */
+    & > :is(span, time) + :is(span, time)::before {
+      content: "·";
+      margin-inline-end: var(--space-6);
+    }
   }
   .ch-jump-tag {
     flex: none;
@@ -393,14 +402,19 @@
       outline-offset: var(--focus-off);
     }
   }
+  /* Not taken is a caution; a task that failed is said in the ink every failure has. */
+  .ch-deleg-problem[data-tone="bad"] {
+    color: var(--bad);
+  }
+  /* Why it was not taken, whole: in a narrow window it takes a second line, it is never cut
+     (the hour a limit resets is the end of the sentence). */
   .ch-deleg-problem {
     max-width: var(--ab-max);
-    overflow: hidden;
     color: var(--warn);
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-align: center;
+    text-wrap: balance;
   }
   /* A mark across the conversation that is no button: where a briefing starts. */
   .ch-event {
@@ -560,25 +574,29 @@
   }
 
   /* ── Rooms ────────────────────────────────────────────────────────────── */
-  /* The members' characters, overlapping: each stands a little over the one before. */
+  /* The members' characters, side by side and never over each other: the gap leaves room
+     for what a live one draws around itself (a ring, a mark above). */
   .rm-stack {
     display: inline-flex;
     flex: none;
     align-items: center;
+    gap: var(--space-2);
     line-height: 0;
-    & > .ag-face + .ag-face {
-      margin-inline-start: calc(-1 * var(--space-6));
+    &[data-size="24"] {
+      gap: var(--space-6);
     }
-    &[data-size="56"] > .ag-face + .ag-face {
-      margin-inline-start: calc(-1 * var(--space-12));
+    &[data-size="56"] {
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--space-8);
     }
-    &[data-size="16"] > .ag-face + .ag-face {
-      margin-inline-start: calc(-1 * var(--space-4));
+    /* Two by two: four small characters in the square one takes in the rows above. */
+    &[data-cluster] {
+      flex-wrap: wrap;
+      place-content: center;
+      width: calc(32px + var(--space-2));
+      margin-inline: calc(-0.5 * var(--space-2));
     }
-  }
-  .rm-row > .ag-row-hit > .rm-stack {
-    justify-content: center;
-    width: 32px;
   }
   .rm-rule {
     margin-inline-start: var(--space-6);
@@ -635,19 +653,31 @@
     display: flex;
     flex-direction: column;
   }
+  /* A room tints nothing, so the person's bubble is a step of ink on the fill ramp. Mixed
+     from the accent, as an agent's conversation does with its color, it was a mid-grey slab
+     in the light theme, where the accent is the ink itself. */
+  .ag-thread.rm-thread {
+    --ab-mine: var(--fill-3);
+  }
   .rm-said {
     align-items: end;
   }
+  /* As wide as a bubble alone would be; what is inside fills it (see .ab-peer-body). */
   .rm-said-body {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     min-width: 0;
+    max-width: 100%;
+    & > :is(.ab-bubble, .rm-quote) {
+      max-width: 100%;
+    }
   }
   /* Who wrote it: the name in the agent's own color, the one place a room tints. */
   .rm-author {
     padding: 0 var(--space-12) var(--space-2);
-    color: color-mix(in srgb, var(--ag-color, var(--text-2)) 70%, var(--text));
+    /* 55 % of the color: at 70 % amber and green fell under 4.5:1 on a light surface. */
+    color: color-mix(in srgb, var(--ag-color, var(--text-2)) 55%, var(--text));
     font-size: var(--type-micro);
     line-height: var(--type-micro-line);
     font-weight: var(--weight-medium);
@@ -700,14 +730,15 @@
     line-height: 0;
   }
   /* Whom the next message answers, above the composer until it is sent or let go. */
+  /* A chip of the dock: the dock gives it its surface (a capsule of glass); a surface of its
+     own inside that one drew two outlines. It lays out its row, the close button concentric
+     in the capsule's end. */
   .rm-replying {
-    --glass-drop: var(--drop-pill);
     display: inline-flex;
     align-items: center;
     gap: var(--space-6);
-    height: var(--h-control);
-    padding-inline: var(--space-12) var(--space-4);
-    border-radius: var(--r-full);
+    min-height: var(--h-control-sm);
+    padding-inline: var(--space-12) var(--space-2);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);

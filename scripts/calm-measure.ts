@@ -448,7 +448,7 @@ async function agentsSection(): Promise<void> {
     await form.waitFor();
     await form.getByLabel('Name').fill('Agent 1');
     await form.getByLabel('Role').fill('Measured');
-    await form.getByLabel('What should it do?').fill('Be brief.');
+    await form.getByLabel('Instructions').fill('Be brief.');
     await form.getByRole('button', { name: 'Blue', exact: true }).click();
     await form.locator('[data-action="create"]').click();
     await page.waitForSelector('.ag-head-name:text-is("Agent 1")');

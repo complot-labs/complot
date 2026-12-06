@@ -1,9 +1,9 @@
-import { defineStrings } from '../../../shared/i18n';
+import { defineStrings, laHora } from '../../../shared/i18n';
 
 /** A clock alone starts with its hour; with a day in front ("Sun 1:43 am") it takes no "at". */
 const bare = (clock: string): boolean => /^[0-9]/.test(clock);
 /** Spanish: "a la 1:44", "a las 2:10". */
-const aLas = (clock: string): string => (/^1:/.test(clock) ? 'a la' : 'a las');
+const aLas = (clock: string): string => `a ${laHora(clock)}`;
 
 export const limitStrings = defineStrings({
   en: {

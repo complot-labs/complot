@@ -91,7 +91,7 @@ describe('agents', () => {
     core.undoRemember(fact?.id as string);
     expect(core.memories.count(agent.id)).toBe(0);
     const undone = notices(items(first)).find((n) => n.code === 'agentRemembered');
-    expect(undone?.text).toBe('Forgot again: The deploy word is kiwi.');
+    expect(undone?.text).toBe('Forgot: The deploy word is kiwi.');
   });
 
   it('never remembers what looks like a secret', async () => {
@@ -135,8 +135,8 @@ describe('agents', () => {
     });
     expect((user as { text: string }).text).toContain('"Which color?"): Blue');
     expect(core.questions.get(question?.id as string)?.state).toBe('answered');
-    expect(notices(items(thread)).find((n) => n.code === 'agentQuestion')?.text).toContain(
-      'you answered: Blue',
+    expect(notices(items(thread)).find((n) => n.code === 'agentQuestion')?.text).toBe(
+      'Which color? · Blue',
     );
     expect(core.status.get(agent.id)?.state).not.toBe('waiting');
   });

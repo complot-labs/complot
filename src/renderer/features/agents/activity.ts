@@ -42,6 +42,47 @@ export function activityWords(status: AgentStatus, s: AgentsStrings): string {
   }
 }
 
+/** At rest: nothing to say about what the agent is doing, so a character says its role. */
+export function isResting(status: AgentStatus | undefined): boolean {
+  switch (status?.state) {
+    case 'working':
+    case 'waiting':
+    case 'paused':
+    case 'limited':
+    case 'failed':
+    case 'doneUnread':
+      return false;
+    default:
+      return true;
+  }
+}
+
+/**
+ * When a character's hint speaks. A hint never repeats what stands beside the character:
+ * `'state'` speaks only when there is a state to say (the role is written next to it, as in
+ * a header), `false` never (a roster row writes both the role and the state).
+ */
+export type FaceHint = boolean | 'state';
+
+/**
+ * What a character says on hover, or nothing. `who` is the agent's name where none stands
+ * beside the character (a room's members): the hint leads with it, and at rest says it alone.
+ */
+export function hintWords(
+  agent: Pick<Agent, 'role'>,
+  status: AgentStatus | undefined,
+  s: AgentsStrings,
+  language: Language,
+  hint: FaceHint,
+  who?: string,
+): string {
+  const resting = isResting(status);
+  const silent = hint === false || (hint === 'state' && resting);
+  const says = silent ? '' : faceLine(agent, status, s, language);
+  if (who === undefined) return says;
+  return resting || says === '' ? who : `${who} · ${says}`;
+}
+
 /** The one line a character shows on hover: what it is doing, what it waits for, or its role at rest. */
 export function faceLine(
   agent: Pick<Agent, 'role'>,

@@ -51,6 +51,10 @@
     gap: var(--space-6);
     padding: var(--space-4) var(--space-8) var(--space-8);
   }
+  /* A line said in place of the list starts where the list's labels do. */
+  .ag-roster > .ui-empty[data-size="sm"] {
+    padding-inline: var(--space-16);
+  }
   .ag-roster-scroll {
     flex: 1;
     min-height: 0;
@@ -74,10 +78,6 @@
     &[data-over] {
       background: var(--fill-1);
     }
-  }
-  .ag-count {
-    color: var(--text-3);
-    font-variant-numeric: tabular-nums;
   }
   .ag-dropzone {
     margin: 0;
@@ -372,7 +372,7 @@
     flex-direction: column;
     gap: var(--space-6);
     min-width: 0;
-    & > span:first-child {
+    & > :is(span, label):first-child {
       color: var(--text-2);
       font-size: var(--type-meta);
       line-height: var(--type-meta-line);
@@ -481,17 +481,24 @@
     );
     pointer-events: none;
   }
+  /* The name and the role take what the controls leave. One line is shown: the role needs
+     room for a few words, and without it it wraps to a second line that is never seen, so
+     it is there whole or cut at its end, never as two letters; the name is cut last. */
   .ag-head-who {
     display: flex;
-    flex: 0 1 auto;
+    flex: 1 1 0;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-8);
+    column-gap: var(--space-8);
     min-width: 0;
+    height: var(--type-ui-line);
+    overflow: hidden;
     white-space: nowrap;
   }
   .ag-head-name {
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
@@ -500,7 +507,7 @@
     text-overflow: ellipsis;
   }
   .ag-head-role {
-    flex: 1 10 0;
+    flex: 1 0 200px;
     min-width: 0;
     overflow: hidden;
     color: var(--text-2);
@@ -508,8 +515,12 @@
     line-height: var(--type-ui-line);
     text-overflow: ellipsis;
   }
-  .ag-head-gap {
-    flex: 1;
+  /* A side conversation's name is cut at its own end and only past a title's length. */
+  .ag-head [data-control="conversations"] {
+    flex: none;
+    & > .ui-chev-label {
+      max-width: 22ch;
+    }
   }
   .ag-head-model {
     display: inline-flex;
@@ -559,12 +570,9 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-2);
-    & > .ag-face {
+    & > :is(.ag-face, .rm-stack) {
       margin-bottom: var(--space-12);
     }
-  }
-  .ag-hello-name {
-    display: block;
   }
   .ag-hello-role {
     display: block;
@@ -808,11 +816,18 @@
       display: none;
     }
   }
+  /* A label over a bubble. The pair is a cell of the row like a bubble alone, and the row
+     already holds the limit: a share written here would be a share of a cell that is itself
+     as wide as its words, and would squeeze a short sentence onto two lines. */
   .ab-peer-body {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     min-width: 0;
+    max-width: 100%;
+    & > .ab-bubble {
+      max-width: 100%;
+    }
   }
 
   /* Work: the "3 steps" row, indented under the face like the words around it. */
@@ -832,6 +847,11 @@
     &[data-start] {
       padding-top: var(--space-12);
     }
+  }
+  /* A bubble right under a card of the same run keeps a bubble's distance from it, not the
+     two pixels bubbles keep from each other. */
+  .th-item:has(> .ab-aside) + .th-item > .ab-row:not([data-start], .ab-aside) {
+    padding-top: var(--space-8);
   }
   .ab-aside-body {
     min-width: 0;
@@ -1338,10 +1358,10 @@
       color: var(--bad);
     }
   }
+  /* What it did, in the app's words: the UI face. (Monospace was for the tool's id it once showed.) */
   .ag-act-tool {
     color: var(--text);
-    font-family: var(--font-mono);
-    font-size: var(--type-micro);
+    font-weight: var(--weight-medium);
   }
   .ag-act-target {
     min-width: 0;
@@ -1371,21 +1391,26 @@
     min-width: 0;
     scroll-margin-top: var(--space-12);
   }
+  /* What the panel adds to a card starts on the kit rows' own left edge (16). */
   .ag-detail-block {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
-    padding: var(--space-12);
+    /* It ends where the controls of those rows end (12), so a field here and a field in a
+       row share their right edge. */
+    padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
     & + .ui-settings-row,
     .ui-settings-row + &,
     & + & {
       border-top: var(--hair) solid var(--line);
     }
   }
+  /* The name of a block, in the weight the kit gives the name of a row beside it. */
   .ag-detail-label {
     color: var(--text);
     font-size: var(--type-ui);
+    font-weight: var(--weight-semibold);
     line-height: var(--type-ui-line);
   }
   .ag-detail-note,
@@ -1399,18 +1424,56 @@
   }
   .ui-settings-card > .ag-detail-note,
   .ui-settings-card > .ag-risk {
-    margin: 0 var(--space-12) var(--space-12);
+    margin: 0 var(--space-16) var(--space-12);
   }
   .ui-settings-card > .ag-detail-note:first-child {
     margin-top: var(--space-12);
   }
+  /* A block is a column: its one action keeps its own width, at the start or the end. */
   .ag-detail-start {
     display: flex;
+    align-items: flex-start;
     justify-content: flex-start;
   }
   .ag-detail-end {
     display: flex;
+    align-items: flex-end;
     justify-content: flex-end;
+  }
+  /* The side panel's cards are narrower than the 420 px under which a kit row stacks; a switch
+     or one short button still fits beside its label, so those rows stay on one line. */
+  .ui-settings-row.ag-row-inline {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-16);
+    padding-block: var(--space-8);
+    & > .ui-settings-control {
+      justify-content: flex-end;
+      max-width: 60%;
+    }
+  }
+  /* One grey size under a name in the panel: the radio lines, the notes and these. */
+  .ag-section .ui-settings-helper {
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ag-danger {
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+    min-height: var(--h-settings-row);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+  .ag-danger-line {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-wrap: pretty;
   }
   .ag-detail-tool {
     display: inline-flex;
@@ -1512,6 +1575,10 @@
       flex: 1;
       min-width: 0;
     }
+    /* Under the line that says there are none yet, the gap is that line's own. */
+    .ag-detail-note + & {
+      padding-top: 0;
+    }
   }
 
   /* Routines. */
@@ -1566,7 +1633,7 @@
   .ag-routine-mark {
     display: inline-flex;
     align-items: center;
-    margin-inline-end: var(--space-6);
+    margin-inline-start: var(--space-6);
     color: var(--text-2);
     vertical-align: -1px;
   }
@@ -1763,7 +1830,7 @@
     align-items: center;
     gap: var(--space-4);
     min-width: 0;
-    padding: var(--space-6) var(--space-8) var(--space-6) var(--space-12);
+    padding: var(--space-6) var(--space-8) var(--space-6) var(--space-16);
     & + .ag-folder,
     & + .ag-detail-block {
       border-top: var(--hair) solid var(--line);
@@ -1794,9 +1861,10 @@
     gap: var(--space-12);
     min-width: 0;
   }
+  /* The page's own boxes start on the settings rows' left edge (16). */
   .ag-apps-note {
     margin: 0;
-    padding: var(--space-12);
+    padding: var(--space-12) var(--space-16);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
@@ -1817,7 +1885,7 @@
     align-items: center;
     gap: var(--space-6);
     min-width: 0;
-    padding: var(--space-8) var(--space-12);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
     & + & {
       border-top: var(--hair) solid var(--line);
     }
@@ -1856,6 +1924,6 @@
     flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
-    padding: var(--space-12);
+    padding: var(--space-12) var(--space-16);
   }
 }

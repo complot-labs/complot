@@ -23,6 +23,11 @@ export interface NoticeChoice {
 export interface ToolWords {
   readonly name: string;
   readonly target: string | null;
+  /**
+   * What the row says at its end in place of the tool's own outcome ("Failed", a duration).
+   * `null` says nothing: the caller draws the outcome itself, right under the row.
+   */
+  readonly result?: string | null;
 }
 
 export interface ThreadActions {

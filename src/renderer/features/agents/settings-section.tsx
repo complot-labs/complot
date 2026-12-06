@@ -1,11 +1,12 @@
-/** Settings: the Agents page (how routines and messages behave) and the Apps page (the connected apps). */
+/** Settings: the Agents page (routines, memory, messages between agents, the chief of staff) and the Apps page (the connected apps). */
 import { type FormEvent, useState } from 'react';
-import type { AppTransportDraft, ConnectedApp } from '../../../shared/agents';
+import type { AppTest, AppTransportDraft, ConnectedApp } from '../../../shared/agents';
 import type { Language } from '../../../shared/i18n';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
 import { confirm } from '../../ui/ConfirmDialog';
+import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { Segmented } from '../../ui/Segmented';
 import { Textarea } from '../../ui/Textarea';
@@ -13,7 +14,7 @@ import { settingRow } from '../settings/controls';
 import type { SettingsSection } from '../settings/section';
 import { fail, messageOf } from './actions';
 import { appsNow, useApps } from './apps';
-import { agentsStrings } from './strings';
+import { type AgentsStrings, agentsStrings } from './strings';
 
 /** `NAME=value` or `Name: value` lines as a record; lines without a name are left out. */
 function pairs(text: string, separator: '=' | ':'): Record<string, string> {
@@ -66,18 +67,34 @@ function AppRow({ app }: { readonly app: ConnectedApp }) {
         <span className="ag-app-where">{summary(app)}</span>
         {last !== null && (
           <span className="ag-app-test" data-ok={last.ok ? '' : undefined}>
-            {last.ok ? s.appOk(last.tools.length) : s.appFailed(last.error ?? '')}
+            {last.ok ? s.appOk(last.tools.length) : failedWords(last, s)}
           </span>
         )}
       </div>
-      <Button size={24} loading={testing} onClick={test}>
+      <Button size={28} variant="outline" loading={testing} onClick={test}>
         {s.appTest}
       </Button>
-      <Button size={24} variant="danger" onClick={remove}>
-        {s.appRemove}
-      </Button>
+      <IconButton label={s.appRemove} icon="trash" size={28} onClick={remove} />
     </li>
   );
+}
+
+/** Why the last test failed, in the page's language; an unknown cause keeps the engine's words. */
+function failedWords(test: AppTest, s: AgentsStrings): string {
+  switch (test.reason) {
+    case 'unreachable':
+      return s.appUnreachable;
+    case 'status':
+      return s.appStatus(test.error ?? '');
+    case 'timeout':
+      return s.appTimeout;
+    case 'notStarted':
+      return s.appNotStarted;
+    case 'stopped':
+      return s.appStopped;
+    default:
+      return s.appFailed(test.error ?? '');
+  }
 }
 
 function AddApp() {
@@ -89,14 +106,21 @@ function AddApp() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const [missing, setMissing] = useState<'name' | 'where' | null>(null);
+
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     const given = name.trim();
     const target = where.trim();
+    // What is missing is said for the field that lacks it, and that field is marked.
     if (given === '' || target === '') {
-      setProblem(s.appInvalid);
+      setMissing(given === '' ? 'name' : 'where');
+      setProblem(
+        given === '' ? s.appNeedsName : kind === 'http' ? s.appNeedsUrl : s.appNeedsCommand,
+      );
       return;
     }
+    setMissing(null);
     let transport: AppTransportDraft;
     if (kind === 'http') {
       transport = { kind: 'http', url: target, headers: pairs(secrets, ':') };
@@ -117,6 +141,12 @@ function AddApp() {
       .finally(() => setBusy(false));
   };
 
+  // What is missing is said under the field that lacks it; anything else, above the button.
+  const said = problem !== null && (
+    <p className="ag-form-problem" role="alert">
+      {problem}
+    </p>
+  );
   return (
     <form className="ag-app-add" onSubmit={submit}>
       <span className="ag-detail-label">{s.appAdd}</span>
@@ -135,16 +165,20 @@ function AddApp() {
         maxLength={60}
         placeholder={s.appName}
         aria-label={s.appName}
+        invalid={missing === 'name'}
         onChange={(event) => setName(event.currentTarget.value)}
       />
+      {missing === 'name' && said}
       <Input
         size={28}
         value={where}
         placeholder={kind === 'http' ? s.appUrl : s.appCommandLine}
         aria-label={kind === 'http' ? s.appUrl : s.appCommandLine}
         spellCheck={false}
+        invalid={missing === 'where'}
         onChange={(event) => setWhere(event.currentTarget.value)}
       />
+      {missing === 'where' && said}
       <Textarea
         rows={2}
         maxHeight="8rem"
@@ -154,11 +188,7 @@ function AddApp() {
         spellCheck={false}
         onChange={(event) => setSecrets(event.currentTarget.value)}
       />
-      {problem !== null && (
-        <p className="ag-form-problem" role="alert">
-          {problem}
-        </p>
-      )}
+      {missing === null && said}
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
         <Button type="submit" size={28} variant="primary" loading={busy}>
@@ -201,70 +231,107 @@ function AppsBlock() {
 
 const wordsOf =
   (
-    key:
-      | 'settingsCatchUp'
-      | 'settingsDepth'
-      | 'settingsPerHour'
-      | 'settingsReply'
-      | 'settingsBudget'
-      | 'settingsTasksAtOnce'
-      | 'settingsCheckIns'
-      | 'settingsCheckInMinutes',
+    key: {
+      [K in keyof (typeof agentsStrings)['en']]: (typeof agentsStrings)['en'][K] extends string
+        ? K
+        : never;
+    }[keyof (typeof agentsStrings)['en']],
   ) =>
   (language: Language): string =>
     agentsStrings[language][key];
 
+const minutes = wordsOf('settingsMinutes');
+
+/** Settings › Agents, a card per thing: routines, memory, messages between agents, the chief of staff. */
 export const agentsSection: SettingsSection = {
   id: 'agents',
-  label: (language) => agentsStrings[language].settingsCard,
+  label: wordsOf('settingsRoutines'),
   rows: [
     settingRow({
       id: 'catch-up-missed',
       setting: 'agents.catchUpMissed',
       label: wordsOf('settingsCatchUp'),
+      tooltip: wordsOf('settingsCatchUpTip'),
       control: { kind: 'toggle' },
     }),
+  ],
+};
+
+export const agentsMemorySection: SettingsSection = {
+  id: 'agents-memory',
+  page: 'agents',
+  label: wordsOf('settingsMemory'),
+  rows: [
+    settingRow({
+      id: 'memory-budget',
+      setting: 'agents.memoryBudget',
+      label: wordsOf('settingsBudget'),
+      tooltip: wordsOf('settingsBudgetTip'),
+      control: {
+        kind: 'stepper',
+        min: 0,
+        max: 20_000,
+        step: 500,
+        unit: wordsOf('settingsBudgetUnit'),
+      },
+    }),
+  ],
+};
+
+export const agentsMessagesSection: SettingsSection = {
+  id: 'agents-messages',
+  page: 'agents',
+  label: wordsOf('settingsMessages'),
+  rows: [
     settingRow({
       id: 'message-depth',
       setting: 'agents.messageDepth',
       label: wordsOf('settingsDepth'),
-      control: { kind: 'stepper', min: 1, max: 8 },
+      tooltip: wordsOf('settingsDepthTip'),
+      control: { kind: 'stepper', min: 1, max: 8, unit: wordsOf('settingsDepthUnit') },
     }),
     settingRow({
       id: 'messages-per-hour',
       setting: 'agents.messagesPerHour',
       label: wordsOf('settingsPerHour'),
-      control: { kind: 'stepper', min: 1, max: 500 },
+      tooltip: wordsOf('settingsPerHourTip'),
+      control: { kind: 'stepper', min: 1, max: 500, unit: wordsOf('settingsPerHourUnit') },
     }),
     settingRow({
       id: 'reply-minutes',
       setting: 'agents.replyMinutes',
       label: wordsOf('settingsReply'),
-      control: { kind: 'stepper', min: 1, max: 240 },
+      tooltip: wordsOf('settingsReplyTip'),
+      control: { kind: 'stepper', min: 1, max: 240, unit: minutes },
     }),
-    settingRow({
-      id: 'memory-budget',
-      setting: 'agents.memoryBudget',
-      label: wordsOf('settingsBudget'),
-      control: { kind: 'stepper', min: 0, max: 20_000, step: 500 },
-    }),
+  ],
+};
+
+export const agentsChiefSection: SettingsSection = {
+  id: 'agents-chief',
+  page: 'agents',
+  label: wordsOf('settingsChief'),
+  rows: [
     settingRow({
       id: 'tasks-per-agent',
       setting: 'agents.delegationsPerAgent',
       label: wordsOf('settingsTasksAtOnce'),
-      control: { kind: 'stepper', min: 1, max: 10 },
+      tooltip: wordsOf('settingsTasksTip'),
+      control: { kind: 'stepper', min: 1, max: 10, unit: wordsOf('settingsTasksUnit') },
     }),
     settingRow({
       id: 'check-ins',
       setting: 'agents.checkIns',
       label: wordsOf('settingsCheckIns'),
+      tooltip: wordsOf('settingsCheckInsTip'),
       control: { kind: 'toggle' },
     }),
     settingRow({
       id: 'check-in-minutes',
       setting: 'agents.checkInMinutes',
       label: wordsOf('settingsCheckInMinutes'),
-      control: { kind: 'stepper', min: 5, max: 1440, step: 5 },
+      tooltip: wordsOf('settingsCheckInTip'),
+      control: { kind: 'stepper', min: 5, max: 1440, step: 5, unit: minutes },
       // Without check-ins the interval does not apply.
       visible: (context) => context.get('agents.checkIns'),
     }),

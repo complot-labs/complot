@@ -395,6 +395,11 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
   }
+  .composer-trigger-folder[data-said] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .composer-trigger-note {
     display: flex;
     align-items: center;

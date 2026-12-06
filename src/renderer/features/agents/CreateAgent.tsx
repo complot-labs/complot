@@ -13,7 +13,7 @@ import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions
 import { chiefStrings } from './chief/strings';
 import { useControls } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
-import { forAgents } from './model';
+import { forAgents, reasonOf } from './model';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
 import { agentsStrings } from './strings';
 import { RiskNotes, ToolControls } from './ToolControls';
@@ -181,8 +181,8 @@ function CreateForm({ preset }: FormProps) {
     <form className="ag-form" data-form="create-agent" onSubmit={submit} noValidate>
       <FaceChooser value={face} onChange={setFace} />
       <div className="ag-form-pair">
-        <label className="ag-field" htmlFor={`${ids}name`}>
-          <span>{s.fieldName}</span>
+        <div className="ag-field">
+          <label htmlFor={`${ids}name`}>{s.fieldName}</label>
           <Input
             id={`${ids}name`}
             size={32}
@@ -190,9 +190,17 @@ function CreateForm({ preset }: FormProps) {
             maxLength={60}
             autoFocus
             invalid={problem === s.nameMissing}
+            {...(problem === s.nameMissing ? { 'aria-describedby': `${ids}name-problem` } : {})}
             onChange={(event) => setName(event.currentTarget.value)}
           />
-        </label>
+          {/* What is wrong with a field is said at the field: beside its label, not inside
+              it (the field keeps its name), and the field is described by it. */}
+          {problem === s.nameMissing && (
+            <span className="ag-form-problem" role="alert" id={`${ids}name-problem`}>
+              {problem}
+            </span>
+          )}
+        </div>
         {!chief && (
           <label className="ag-field" htmlFor={`${ids}role`}>
             <span>{s.fieldRole}</span>
@@ -250,7 +258,7 @@ function CreateForm({ preset }: FormProps) {
         )}
         {provider !== null && !usable && (
           <p className="ag-form-reason" role="status">
-            {s.toolNotReady(provider.name, provider.reason ?? reading.error ?? '')}
+            {reasonOf(provider) ?? reading.error ?? s.toolNotReady(provider.name)}
           </p>
         )}
         {usable && reading.error !== null && (
@@ -278,7 +286,7 @@ function CreateForm({ preset }: FormProps) {
           <p className="ag-form-reason">{c.briefDailyNote}</p>
         </div>
       )}
-      {problem !== null && (
+      {problem !== null && problem !== s.nameMissing && (
         <p className="ag-form-problem" role="alert">
           {problem}
         </p>

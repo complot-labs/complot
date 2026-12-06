@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join } from 'node:path';
 import type {
   AppGrant,
   AppTest,
+  AppTestReason,
   AppTransport,
   AppTransportDraft,
   ConnectedApp,
@@ -39,6 +40,13 @@ const OUTPUT_LIMIT = 8_000;
 
 export class AppError extends Error {
   override readonly name = 'AppError';
+  /** Why a test failed, when the cause is one an interface has words for. */
+  readonly reason: AppTestReason | null;
+
+  constructor(message: string, reason: AppTestReason | null = null) {
+    super(message);
+    this.reason = reason;
+  }
 }
 
 /** Checks a draft and splits it into what is stored plainly and what is secret. */
@@ -275,6 +283,7 @@ export class AppStore {
         ok: false,
         tools: [],
         error: error instanceof Error ? error.message : String(error),
+        reason: error instanceof AppError ? error.reason : null,
         at: started,
         ms: now() - started,
       };
@@ -375,8 +384,15 @@ async function testHttp(url: string, headers: Record<string, string>): Promise<s
         ...(session === null ? {} : { 'mcp-session-id': session }),
       },
       body: JSON.stringify(body),
+    }).catch((error: unknown) => {
+      // The system's own words for a refused or unresolved address say nothing to a person.
+      const late = error instanceof Error && error.name === 'TimeoutError';
+      throw new AppError(
+        late ? 'The app did not answer in time' : 'The address did not answer',
+        late ? 'timeout' : 'unreachable',
+      );
     });
-    if (!response.ok) throw new AppError(`The server answered ${response.status}`);
+    if (!response.ok) throw new AppError(String(response.status), 'status');
     session = response.headers.get('mcp-session-id') ?? session;
     const text = await response.text();
     return text.trim() === '' ? null : parseReply(text, response.headers.get('content-type'));
@@ -420,9 +436,12 @@ function testCommand(
       if (error === null) resolve(tools);
       else reject(error);
     };
-    const timer = setTimeout(() => finish(new AppError('The app did not answer in time')), TEST_MS);
-    child.on('error', (error) => finish(new AppError(`It did not start: ${error.message}`)));
-    child.on('exit', () => finish(new AppError('It stopped before it answered')));
+    const timer = setTimeout(
+      () => finish(new AppError('The app did not answer in time', 'timeout')),
+      TEST_MS,
+    );
+    child.on('error', (error) => finish(new AppError(error.message, 'notStarted')));
+    child.on('exit', () => finish(new AppError('It stopped before it answered', 'stopped')));
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       buffer += chunk;
