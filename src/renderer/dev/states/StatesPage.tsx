@@ -110,7 +110,7 @@ function VoiceStrips() {
     <div className="flex max-w-column flex-col gap-24">
       {TAKES.map(({ id, label, dictation }) => (
         <Specimen key={id} label={label} column>
-          <div data-specimen={`voice-${id}`} className="flex flex-col">
+          <div data-specimen={`voice-${id}`} className="flex w-full min-w-0 flex-col">
             <Composer
               threadId={`states-voice-${id}`}
               providers={PROVIDERS}

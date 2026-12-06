@@ -557,7 +557,8 @@ try {
     writeFileSync(join(source, 'greet.ts'), 'export const greet = (name: string) => name;');
     await sendAndWait('Use your tools on this.');
     await sized('d01-steps', true);
-    await page.locator('.ab-work button').first().click();
+    // The group of steps, not the thought that stands before it.
+    await page.locator('.th-row[data-group]').first().click();
     await away();
     await shot('d02-steps-open');
     await page.locator('.ab-work button').first().click();
@@ -977,7 +978,11 @@ try {
     await quiet();
     await post('@everyone one line each on what you need from me');
     await quiet();
-    await page.locator('.rm-said').first().hover();
+    // The last message: its actions stand level with its last line, which is in view.
+    const latest = page.locator('.rm-said').last();
+    await latest.scrollIntoViewIfNeeded();
+    await latest.hover();
+    await page.waitForTimeout(250);
     await shot('k05-room-message-hover');
     await page.locator('.rm-said').first().locator('[data-action="reply"]').click();
     await page.waitForSelector('[data-replying]');
