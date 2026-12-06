@@ -11,6 +11,7 @@ import { Collapsible } from '../../../ui/Collapsible';
 import { EmptyState } from '../../../ui/EmptyState';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
+import { MiddleTruncate } from '../../../ui/Row';
 import { AgentPreview } from '../../browser/AgentPreview';
 import { BrowserView } from '../../browser/BrowserView';
 import { fail, updateAgent } from '../actions';
@@ -115,7 +116,8 @@ function ActivityList({ agentId }: { readonly agentId: string }) {
               <span className="ag-act-tool" title={entry.tool}>
                 {actionWords(entry.tool, s)}
               </span>
-              <span className="ag-act-target">{entry.target ?? ''}</span>
+              {/* An address keeps both ends: where it went is often at its end. */}
+              <MiddleTruncate text={entry.target ?? ''} className="ag-act-target" />
               <span className="ag-act-outcome" title={entry.error ?? undefined}>
                 {s[OUTCOME_WORDS[entry.outcome]]}
               </span>
