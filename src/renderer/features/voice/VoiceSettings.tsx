@@ -593,7 +593,8 @@ export function ModelList({ state }: { readonly state: VoiceState | null }) {
   const unrated = shown.some((view) => view.accuracy.kind === 'no-languages');
   return (
     <div className="flex flex-col">
-      <div className="flex items-center gap-12 px-12 py-8">
+      {/* The switch starts on the column the rows' names start on. */}
+      <div className="flex items-center gap-12 py-8 pr-12 pl-16">
         <Segmented
           label={s.models}
           semantics="tabs"
