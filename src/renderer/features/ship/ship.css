@@ -802,6 +802,10 @@
     flex: none;
     gap: var(--space-6);
     min-height: 0;
+    padding-block: 0;
+    & > .ui-check {
+      margin-top: calc((var(--type-meta-line) - var(--check)) / 2);
+    }
     margin-inline: var(--space-4);
     color: var(--text-2);
     font-size: var(--type-meta);

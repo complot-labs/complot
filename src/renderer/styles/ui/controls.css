@@ -420,9 +420,15 @@
   /* A control with its label beside it. */
   .ui-choice {
     display: inline-flex;
-    align-items: center;
+    /* The box sits on the label's first line, also when the label takes two: the row's
+       padding centres one line in the hit height, the box's margin centres it on that line. */
+    align-items: flex-start;
     gap: var(--space-8);
     min-height: var(--hit-min);
+    padding-block: calc((var(--hit-min) - var(--type-ui-line)) / 2);
+    & > :is(.ui-check, .ui-radio) {
+      margin-top: calc((var(--type-ui-line) - var(--check)) / 2);
+    }
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
