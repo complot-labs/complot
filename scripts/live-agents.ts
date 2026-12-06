@@ -375,6 +375,11 @@ async function message(): Promise<void> {
   const chiefName = ((await page.locator('.ag-head-name').first().textContent()) ?? '').trim();
   const cards = page.locator(`${room} [data-delegation]`);
   const before = await cards.count();
+  // Delegations that already exist (a delegate step run first) show on both sides; only a
+  // new one would mean the message became a task.
+  const known = new Set(
+    await cards.evaluateAll((items) => items.map((item) => item.getAttribute('data-delegation'))),
+  );
   const prompt = 'Let Research know that high water moved to 07:10. No task, just so it knows.';
   await send(
     dry
@@ -426,9 +431,12 @@ async function message(): Promise<void> {
   say(`  specialist side: ${caption} · ${words}`);
   check(`the specialist sees "From ${chiefName}"`, caption === `From ${chiefName}`);
   check('the specialist sees only what was said', /07:10/.test(words) && words.length < 300);
+  const theirs = await page
+    .locator(`${room} [data-delegation]`)
+    .evaluateAll((items) => items.map((item) => item.getAttribute('data-delegation')));
   check(
     'a plain message makes no delegation card on the specialist’s side',
-    (await page.locator(`${room} [data-delegation]`).count()) === 0,
+    theirs.every((id) => known.has(id)),
   );
   record('message', prompt, 'the chief sends a plain message; both sides drawn from its origin', {
     answer: said.at(-1)?.slice(0, 200) ?? '',
