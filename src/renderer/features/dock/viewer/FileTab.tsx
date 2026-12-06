@@ -25,6 +25,7 @@ import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
 import { messageTarget, panel } from '../../code/workbench';
 import { Prose, ThreadScope } from '../../thread';
+import { closeTab } from '../actions';
 import { useIntent } from '../hooks';
 import type { DockTabProps } from '../kinds';
 import { FindBar } from '../parts/FindBar';
@@ -538,6 +539,10 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
         }
         action={s.retry}
         onAction={() => void documents.reload(path)}
+        // A file that is gone is most often gone for good: its tab can go too.
+        {...(doc.error?.code === 'files.not_found'
+          ? { close: { label: s.closeFile, onClose: () => void closeTab(context, tab.id) } }
+          : {})}
       />
     );
   } else if (doc.phase === 'binary') {
@@ -818,16 +823,30 @@ interface TroubleProps {
   readonly bad?: boolean;
   readonly action: string;
   readonly onAction: () => void;
+  /** Closing the tab, offered before the action when there may be nothing left to show. */
+  readonly close?: { readonly label: string; readonly onClose: () => void };
 }
 
 /** A file that cannot be shown as text: one line that says why, and the one thing to do about it. */
-function Trouble({ text, bad = false, action, onAction }: TroubleProps) {
+function Trouble({ text, bad = false, action, onAction, close }: TroubleProps) {
+  const act = (
+    <Button size={28} variant="outline" onClick={onAction}>
+      {action}
+    </Button>
+  );
   return (
     <div className="dock-wait dv-trouble" data-bad={bad ? '' : undefined}>
       <span role={bad ? 'alert' : undefined}>{text}</span>
-      <Button size={28} variant="outline" onClick={onAction}>
-        {action}
-      </Button>
+      {close === undefined ? (
+        act
+      ) : (
+        <div className="dv-trouble-actions">
+          <Button size={28} variant="outline" onClick={close.onClose}>
+            {close.label}
+          </Button>
+          {act}
+        </div>
+      )}
     </div>
   );
 }
