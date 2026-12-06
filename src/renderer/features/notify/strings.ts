@@ -59,7 +59,7 @@ export const notifyStrings = defineStrings({
     play: 'Reproducir',
     soundFinished: 'Terminado',
     soundNeedsYou: 'Requiere atención',
-    taskbar: 'Distintivo en barra de tareas',
+    taskbar: 'Distintivo en la barra de tareas',
     taskbarTip:
       'Cuántas cosas requieren atención, en el botón de la barra de tareas, y un destello cuando algo empieza a esperar',
   },

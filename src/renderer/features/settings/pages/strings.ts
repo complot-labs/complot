@@ -91,7 +91,7 @@ export const codePageStrings = defineStrings({
     worktreesOf: (name: string) => `Worktrees de ${name}`,
     runIn: 'Se ejecutan en',
     runInTip: 'Un worktree mantiene los cambios de cada hilo separados de los demás',
-    worktree: 'Su propio worktree',
+    worktree: 'Un worktree propio',
     root: 'La carpeta del proyecto',
     baseBranch: 'Parten de',
     baseBranchAuto: (branch: string | null) =>
