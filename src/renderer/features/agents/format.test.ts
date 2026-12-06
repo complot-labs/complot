@@ -13,7 +13,7 @@ const plain = (text: string): string => text.replace(/[  ]/g, ' ');
 
 describe('times in words', () => {
   it('writes a time of day as the language does', () => {
-    expect(plain(clockOf('09:30', 'en'))).toBe('9:30 AM');
+    expect(plain(clockOf('09:30', 'en'))).toBe('9:30 am');
     expect(plain(clockOf('21:05', 'es'))).toBe('21:05');
     expect(clockOf('soon', 'en')).toBe('soon');
   });
@@ -33,10 +33,10 @@ describe('times in words', () => {
     expect(whenWords(now + 20_000, now, 'en', en)).toBe('now');
     expect(whenWords(now + 12 * 60_000, now, 'en', en)).toBe('in 12 min');
     expect(whenWords(now - 5 * 60_000, now, 'en', en)).toBe('5 min ago');
-    expect(plain(whenWords(at(14, 18), now, 'en', en))).toBe('today at 6:00 PM');
-    expect(plain(whenWords(at(15, 9), now, 'en', en))).toBe('tomorrow at 9:00 AM');
-    expect(plain(whenWords(at(17, 9), now, 'en', en))).toBe('Saturday at 9:00 AM');
-    expect(plain(whenWords(at(28, 9), now, 'en', en))).toBe('Jan 28 at 9:00 AM');
+    expect(plain(whenWords(at(14, 18), now, 'en', en))).toBe('today at 6:00 pm');
+    expect(plain(whenWords(at(15, 9), now, 'en', en))).toBe('tomorrow at 9:00 am');
+    expect(plain(whenWords(at(17, 9), now, 'en', en))).toBe('Saturday at 9:00 am');
+    expect(plain(whenWords(at(28, 9), now, 'en', en))).toBe('Jan 28 at 9:00 am');
   });
 
   it('names weekdays from Sunday', () => {
@@ -50,19 +50,19 @@ describe('a schedule as a sentence', () => {
   const words = (schedule: RoutineSchedule): string => plain(scheduleWords(schedule, 'en', en));
 
   it('reads daily and weekly schedules', () => {
-    expect(words({ kind: 'daily', time: '09:00' } as RoutineSchedule)).toBe('Every day at 9:00 AM');
+    expect(words({ kind: 'daily', time: '09:00' } as RoutineSchedule)).toBe('Every day at 9:00 am');
     expect(words({ kind: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' } as RoutineSchedule)).toBe(
-      'Every weekday at 9:00 AM',
+      'Every weekday at 9:00 am',
     );
     expect(words({ kind: 'weekly', days: [6, 0], time: '10:00' } as RoutineSchedule)).toBe(
-      'Weekends at 10:00 AM',
+      'Weekends at 10:00 am',
     );
     expect(
       words({ kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '07:15' } as RoutineSchedule),
-    ).toBe('Every day at 7:15 AM');
+    ).toBe('Every day at 7:15 am');
     // Monday comes first, whatever order the days were given in.
     expect(words({ kind: 'weekly', days: [3, 1], time: '09:00' } as RoutineSchedule)).toBe(
-      'Every Mon & Wed at 9:00 AM',
+      'Every Mon & Wed at 9:00 am',
     );
   });
 
@@ -81,12 +81,12 @@ describe('a schedule as a sentence', () => {
         to: '18:00',
         days: [1, 2],
       } as RoutineSchedule),
-    ).toBe('Every 2 hours from 9:00 AM to 6:00 PM on Mon & Tue');
+    ).toBe('Every 2 hours from 9:00 am to 6:00 pm on Mon & Tue');
   });
 
   it('reads the rest', () => {
     expect(words({ kind: 'monthly', day: 1, time: '08:00' } as RoutineSchedule)).toBe(
-      'Day 1 of every month at 8:00 AM',
+      'Day 1 of every month at 8:00 am',
     );
     expect(words({ kind: 'cron', expression: '0 9 * * 1' } as RoutineSchedule)).toBe(
       'Custom: 0 9 * * 1',
@@ -96,7 +96,7 @@ describe('a schedule as a sentence', () => {
       kind: 'once',
       at: new Date(2026, 0, 14, 9).toISOString(),
     } as RoutineSchedule);
-    expect(once).toBe('Once, Jan 14 at 9:00 AM');
+    expect(once).toBe('Once, Jan 14 at 9:00 am');
   });
 
   it('speaks Spanish too', () => {

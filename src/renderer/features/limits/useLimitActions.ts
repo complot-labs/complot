@@ -13,6 +13,7 @@
  * present once everything it reads has arrived: its appearing redraws them.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CONTINUE_GRACE_MS } from '../../../shared/limits';
 import type { NoticeAction, SessionControl, Thread } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
@@ -111,15 +112,21 @@ function choiceOf(
   choice: LimitChoice,
   thread: Thread,
   control: SessionControl | null,
+  /** The reset the notice itself writes beside the offers, if it writes one. */
+  written: number | null,
 ): NoticeChoice {
   const s = words();
   switch (choice.kind) {
-    case 'continue':
+    case 'continue': {
+      // The moment is the reset; the minute of grace before the message goes is not a second
+      // time to read. Where the notice already writes that reset, the offer does not repeat it.
+      const reset = choice.at - CONTINUE_GRACE_MS;
       return {
         id: 'continue',
-        label: s.continueAt(clock(choice.at)),
+        label: reset === written ? s.continueThen : s.continueAt(clock(reset)),
         onSelect: () => void continueAt(thread.id, choice.at),
       };
+    }
     case 'switch':
       return {
         id: `switch:${choice.modelId}`,
@@ -220,7 +227,9 @@ export function useLimitActions(threadId: string): LimitActions {
         now: Date.now(),
       })
         .filter((choice) => !(choice.kind === 'continue' && current.scheduled))
-        .map((choice) => choiceOf(choice, current.thread as Thread, current.control));
+        .map((choice) =>
+          choiceOf(choice, current.thread as Thread, current.control, item.notice.resetsAt),
+        );
     },
     [],
   );

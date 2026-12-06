@@ -1,3 +1,4 @@
+import { clockTime } from '../../../shared/i18n';
 /**
  * Compact numbers for the thread (docs/design.md §8): durations as `0.4 s`,
  * `12 s`, `1 min 12 s`, `1 h 04 min`; clock times as `3:45 pm`. A number and
@@ -27,16 +28,9 @@ export function formatElapsed(ms: number): string {
   return `${hours} h ${String(minutes % 60).padStart(2, '0')} min`;
 }
 
-const clocks = new Map<string, Intl.DateTimeFormat>();
-
-/** `3:45 pm` (or the language's own short clock). */
+/** `3:45 pm` (or the language's own short clock): the app's one clock. */
 export function formatClock(at: number, language: string): string {
-  let format = clocks.get(language);
-  if (format === undefined) {
-    format = new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' });
-    clocks.set(language, format);
-  }
-  return format.format(new Date(at)).replace('AM', 'am').replace('PM', 'pm');
+  return clockTime(at, language === 'es' ? 'es' : 'en');
 }
 
 const days = new Map<string, Intl.DateTimeFormat>();

@@ -1,13 +1,13 @@
-import { defineStrings, laHora } from '../../../shared/i18n';
+import { aLaHora, defineStrings } from '../../../shared/i18n';
 
 /** A clock alone starts with its hour; with a day in front ("Sun 1:43 am") it takes no "at". */
 const bare = (clock: string): boolean => /^[0-9]/.test(clock);
-/** Spanish: "a la 1:44", "a las 2:10". */
-const aLas = (clock: string): string => `a ${laHora(clock)}`;
 
 export const limitStrings = defineStrings({
   en: {
     continueAt: (clock: string) => (bare(clock) ? `Continue at ${clock}` : `Continue ${clock}`),
+    // Beside a notice that already writes when the limit resets: the time is said once.
+    continueThen: 'Continue then',
     continueAtTip:
       'Sends your queued message, or a short "continue", once the limit resets. Nothing is sent before.',
     continuing: (clock: string) => (bare(clock) ? `Continuing at ${clock}` : `Continuing ${clock}`),
@@ -26,12 +26,11 @@ export const limitStrings = defineStrings({
     open: 'Open',
   },
   es: {
-    continueAt: (clock: string) =>
-      bare(clock) ? `Continuar ${aLas(clock)} ${clock}` : `Continuar el ${clock}`,
+    continueAt: (clock: string) => `Continuar ${aLaHora(clock)}`,
+    continueThen: 'Continuar entonces',
     continueAtTip:
       'Envía el mensaje en cola, o un breve «continúa», cuando el límite se restablezca. Antes no se envía nada.',
-    continuing: (clock: string) =>
-      bare(clock) ? `Continuará ${aLas(clock)} ${clock}` : `Continuará el ${clock}`,
+    continuing: (clock: string) => `Continuará ${aLaHora(clock)}`,
     cancel: 'Cancelar',
     switchTo: (model: string) => `Cambiar a ${model}`,
     switchTip: (model: string) =>

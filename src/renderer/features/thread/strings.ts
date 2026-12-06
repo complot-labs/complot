@@ -1,4 +1,4 @@
-import { defineStrings } from '../../../shared/i18n';
+import { aLaHora, defineStrings } from '../../../shared/i18n';
 
 /**
  * Words the thread says by itself. Anything a tool reports (its tool names,
@@ -177,7 +177,7 @@ export const threadStrings = defineStrings({
     retry: 'Reintentar',
 
     notices: (count: number) => (count === 1 ? '1 aviso' : `${count} avisos`),
-    resets: (time: string) => `se restablece ${time}`,
+    resets: (time: string) => `se restablece ${aLaHora(time)}`,
     youRunIt: (command: string) => `Se ejecuta a mano en una terminal: ${command}`,
 
     statusWaiting: 'Espera respuesta',

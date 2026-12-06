@@ -1,4 +1,4 @@
-import { defineStrings } from '../../../shared/i18n';
+import { aLaHora, defineStrings } from '../../../shared/i18n';
 
 /** Spanish span adjectives agree with "créditos": "Créditos mensuales". */
 const CREDIT_SPANS: Readonly<Record<string, string>> = {
@@ -45,8 +45,8 @@ export const usageStrings = defineStrings({
   es: {
     usage: 'Uso del plan',
     usageOf: (tool: string) => `Uso de ${tool}`,
-    resets: (clock: string) => `Se restablece ${clock}`,
-    lineResets: (clock: string) => `se restablece ${clock}`,
+    resets: (clock: string) => `Se restablece ${aLaHora(clock)}`,
+    lineResets: (clock: string) => `se restablece ${aLaHora(clock)}`,
     lineIn: (left: string) => `en ${left}`,
     underMinute: 'menos de un minuto',
     updated: (ago: string) => `Actualizado hace ${ago}`,

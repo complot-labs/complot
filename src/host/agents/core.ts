@@ -43,7 +43,7 @@ import {
   type SchedulerStatus,
 } from '../../shared/agents';
 import type { PolicyMode } from '../../shared/browser';
-import type { Language } from '../../shared/i18n';
+import { clockTime, type Language } from '../../shared/i18n';
 import type {
   Item,
   ItemOp,
@@ -1862,12 +1862,8 @@ export class AgentsCore {
   #timeWords(at: number | null): string | null {
     if (at === null) return null;
     const language = this.#o.settings.language();
-    // The same clock the rest of the app writes: "3:00 AM", "3:00".
-    return new Intl.DateTimeFormat(language, {
-      hour: 'numeric',
-      minute: '2-digit',
-      timeZone: systemTimeZone(),
-    }).format(new Date(at));
+    // The same clock the rest of the app writes: "3:00 am", "3:00".
+    return clockTime(at, language, systemTimeZone());
   }
 
   #suggestRoutine(
@@ -2914,12 +2910,13 @@ export class AgentsCore {
   #sinceWords(at: number): string {
     const language = this.#o.settings.language();
     const sameDay = this.#clock.now() - at < 20 * 3_600_000;
-    return new Intl.DateTimeFormat(language, {
-      ...(sameDay ? {} : { weekday: 'short' as const }),
-      hour: 'numeric',
-      minute: '2-digit',
+    const time = clockTime(at, language, systemTimeZone());
+    if (sameDay) return time;
+    const day = new Intl.DateTimeFormat(language, {
+      weekday: 'short',
       timeZone: systemTimeZone(),
     }).format(new Date(at));
+    return `${day} ${time}`;
   }
 
   /** Open proposals past their seven days expire quietly: the card says so, nothing is notified. */
