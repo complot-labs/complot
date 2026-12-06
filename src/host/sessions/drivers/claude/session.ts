@@ -216,7 +216,10 @@ export class ClaudeSession implements DriverSession {
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        ...(options.instructions === null ? {} : { append: options.instructions }),
+        // The host composes an agent's instructions afresh for each session (its team, its
+        // memories); the tool would otherwise send the prompt recorded on the conversation's
+        // first request on every resume and ignore the new append (its bundled documentation).
+        ...(options.instructions === null ? {} : { append: options.instructions, snapshot: false }),
       },
       includePartialMessages: true,
       permissionMode: sdkMode(mode) as PermissionMode,

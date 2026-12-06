@@ -435,6 +435,37 @@ describe('claude driver', () => {
     expect(servers['app-notes']).not.toHaveProperty('alwaysLoad');
   });
 
+  it('gives a resumed session the instructions as they are now, never the ones recorded at its start', async () => {
+    // Seen with a real turn: the tool records its prompt on a conversation's first request
+    // and, by default, sends that record on every resume ("a different append passed on a
+    // later launch of the same session is ignored", its bundled documentation). A chief
+    // restarted because an agent joined still read "There are no other agents yet".
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const agent = await driver.open(
+      rec.options({
+        controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
+        instructions: '# Your team\n- Research (finds facts). Now: free.',
+        resume: 'session-1',
+      }),
+    );
+    cleanup.push(() => agent.close());
+    expect(log.options.at(-1)?.systemPrompt).toEqual({
+      type: 'preset',
+      preset: 'claude_code',
+      append: '# Your team\n- Research (finds facts). Now: free.',
+      snapshot: false,
+    });
+    // A Code thread passes no instructions of its own: the tool's default stays.
+    const code = await driver.open(
+      rec.options({ controls: { model: 'claude-haiku-5-5', permissionMode: 'manual' } }),
+    );
+    cleanup.push(() => code.close());
+    expect(log.options.at(-1)?.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code' });
+  });
+
   it('asks the person with the tool offers kept apart, and passes back only the one picked', async () => {
     const log = replayLog();
     const driver = new ClaudeDriver(context(), fakeDeps(fixture('approval'), log));
