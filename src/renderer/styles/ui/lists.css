@@ -263,6 +263,10 @@
     gap: var(--space-8);
     min-width: 0;
     max-width: 60%;
+    /* A segmented control cannot shrink: held to 60 % it left its box and ran over the name. */
+    &:has(> .ui-seg) {
+      max-width: none;
+    }
   }
   .ui-settings-head {
     display: flex;
@@ -611,8 +615,9 @@
     &[data-tone="accent"] {
       color: var(--accent);
     }
+    /* The track is seen on every surface (about 2:1), so the arc reads as a share of a whole. */
     & > circle:first-child {
-      stroke: var(--fill-3);
+      stroke: color-mix(in srgb, var(--text-2) 40%, transparent);
     }
     & > circle:last-child {
       stroke: currentColor;

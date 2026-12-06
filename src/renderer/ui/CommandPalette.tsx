@@ -6,6 +6,7 @@ import { getSetting, setSetting, useSetting } from '../lib/settings';
 import { useStore } from '../lib/store';
 import { Icon } from './Icon';
 import { Keycap } from './Keycap';
+import { runsIn } from './keys';
 import { useModalFlag } from './modal-state';
 import { arrangePalette, type PaletteEntry } from './palette-arrange';
 import { commandPalette } from './palette-store';
@@ -34,6 +35,8 @@ export function CommandPalette() {
   useModalFlag(open);
 
   const recent = useSetting('palette.recent');
+  // The section on screen: its commands lead, and only the keys that run in it are shown.
+  const section = useSetting('workspace.section');
   // Results: recent first, then what the sources and the commands answer (see palette-arrange.ts).
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` says a source has new answers
   const results = useMemo(
@@ -46,9 +49,10 @@ export function CommandPalette() {
             query,
             language,
             recentLabel: s.paletteRecent,
+            front: section,
           })
         : [],
-    [open, commands, sources, version, language, query, recent, s.paletteRecent],
+    [open, commands, sources, version, language, query, recent, s.paletteRecent, section],
   );
 
   const current = Math.min(active, Math.max(0, results.length - 1));
@@ -127,7 +131,13 @@ export function CommandPalette() {
               )}
               {results.map((entry, index) => {
                 const heading = entry.group !== '' && entry.group !== results[index - 1]?.group;
-                const { shortcut, keys, icon } = entry.command;
+                const { keys, icon } = entry.command;
+                // Two sections may give one key to different commands: a keycap stands only
+                // beside the command its key runs here.
+                const shortcut =
+                  entry.command.shortcut !== undefined && runsIn(entry.command.shortcut, section)
+                    ? entry.command.shortcut
+                    : undefined;
                 return (
                   <div key={entry.command.id} role="presentation">
                     {heading && (

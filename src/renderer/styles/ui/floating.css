@@ -238,6 +238,10 @@
     &:has(> .ui-keys) {
       padding-inline-end: var(--space-4);
     }
+    /* A keycap is taller than the line of text: it gives the difference back, so every tip is one height. */
+    & > .ui-keys {
+      margin-block: calc((var(--type-meta-line) - var(--h-keycap)) / 2);
+    }
     &[data-starting-style],
     &[data-ending-style] {
       opacity: 0;
@@ -469,10 +473,17 @@
   }
   .ui-palette-list {
     min-height: 0;
-    padding: var(--space-6);
+    /*
+     * The scrollbar's room is kept at the end whether it shows or not, and the start is inset by
+     * the same: a row stands as far from one side as from the other. The room under the list is
+     * outside it, so a row cut by the scroll ends above the rounded rim, never on it.
+     */
+    margin-block-end: var(--space-6);
+    padding: var(--space-6) 0 0 var(--scrollbar);
     border-top: var(--hair) solid var(--line);
     overflow-y: auto;
-    scroll-padding-block: var(--space-6);
+    scrollbar-gutter: stable;
+    scroll-padding-block: var(--space-6) 0;
     user-select: none;
   }
   .ui-palette-item {
@@ -509,5 +520,9 @@
   }
   .ui-palette .ui-menu-label {
     padding-inline: var(--space-12);
+  }
+  /* A heading belongs to the rows under it: more room above it than below. */
+  .ui-palette-list > * + * > .ui-menu-label {
+    margin-block-start: var(--space-8);
   }
 }
