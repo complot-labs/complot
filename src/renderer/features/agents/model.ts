@@ -7,6 +7,7 @@
 import type {
   Agent,
   AgentConversation,
+  AgentFolder,
   AgentQuestion,
   AgentStatus,
   AgentTool,
@@ -417,6 +418,23 @@ const SECTIONS: readonly DetailsSection[] = [
  */
 export function detailSections(agent: Pick<Agent, 'tools'>): readonly DetailsSection[] {
   return agent.tools.browser ? SECTIONS : SECTIONS.filter((section) => section !== 'computer');
+}
+
+/** A folder path as Windows compares it: either slash, any case, no slash at the end. */
+const samePath = (path: string): string =>
+  path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+/**
+ * The folders an agent may use with a project's folder added, the project it
+ * came from kept beside it; `null` when the agent may already use that folder.
+ */
+export function withProjectFolder(
+  folders: readonly AgentFolder[],
+  project: { readonly id: string; readonly path: string },
+): readonly AgentFolder[] | null {
+  const path = samePath(project.path);
+  if (folders.some((folder) => samePath(folder.path) === path)) return null;
+  return [...folders, { path: project.path, projectId: project.id }];
 }
 
 // ------------------------------------------------------- questions that moved

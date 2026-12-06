@@ -158,6 +158,24 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await expect(page.locator('[data-mode="free"]')).toBeChecked();
     });
 
+    await test.step('a folder chosen from its details becomes a project it may use', async () => {
+      // The system's folder dialog answers with this folder: the real button, bridge and main path run.
+      const folder = join(work, 'site');
+      mkdirSync(folder, { recursive: true });
+      await app?.evaluate(({ dialog }, path) => {
+        dialog.showOpenDialog = (async () => ({
+          canceled: false,
+          filePaths: [path],
+        })) as typeof dialog.showOpenDialog;
+      }, folder);
+      await section(page, 'tools');
+      await page.locator('[data-action="add-folder"]').click();
+      await page.getByRole('menuitem', { name: 'Choose a folder' }).click();
+      const granted = page.locator('[data-section="tools"] [data-folder]');
+      await expect(granted).toHaveCount(1);
+      await expect(granted.locator('.ag-folder-name')).toHaveText('site');
+    });
+
     await test.step('the Computer tab shows the page its browser opened', async () => {
       await page.locator('[data-control="computer"]').click();
       await send(page, `call complot-browser.navigate {"url":"${site?.origin}/forms.html"}`);

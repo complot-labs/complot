@@ -20,6 +20,7 @@ import {
   TIME_GAP_MS,
   verbOf,
   withoutMovedQuestions,
+  withProjectFolder,
 } from './model';
 import { answeredMessages, reportedFailures } from './room-context';
 
@@ -501,5 +502,21 @@ describe("an agent's details", () => {
       'tools',
       'danger',
     ]);
+  });
+});
+
+describe('a project folder chosen for an agent', () => {
+  const project = { id: 'p1', path: 'C:/work/site' };
+
+  it('is added to the folders it may use, with the project it came from', () => {
+    const before = [{ path: 'C:/work/docs', projectId: 'p0' }];
+    expect(withProjectFolder(before, project)).toEqual([
+      { path: 'C:/work/docs', projectId: 'p0' },
+      { path: 'C:/work/site', projectId: 'p1' },
+    ]);
+  });
+
+  it('changes nothing when the agent already may use that folder', () => {
+    expect(withProjectFolder([{ path: 'c:\\Work\\Site\\', projectId: null }], project)).toBeNull();
   });
 });

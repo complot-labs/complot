@@ -3,18 +3,20 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Agent, AgentStatus, AgentTool } from '../../../../shared/agents';
 import type { Project } from '../../../../shared/projects';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
+import { bridge } from '../../../lib/bridge';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
-import { Menu, MenuItem } from '../../../ui/Menu';
+import { Menu, MenuItem, MenuSeparator } from '../../../ui/Menu';
 import { MiddleTruncate } from '../../../ui/Row';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { Select } from '../../../ui/Select';
 import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
+import { addProjectAt } from '../../code/actions';
 import { type ProviderPick, splitControls } from '../../composer';
 import { openSettings } from '../../settings/dialog-store';
 import { fail, setPaused, updateAgent } from '../actions';
@@ -22,8 +24,8 @@ import { useApps } from '../apps';
 import { loadControls, useControls } from '../controls';
 import { openAgentDialog } from '../dialogs';
 import { FaceChooser } from '../FaceChooser';
-import { detailSections, reasonOf } from '../model';
-import { clearDetailsFocus, type DetailsSection, useAgents } from '../store';
+import { detailSections, reasonOf, withProjectFolder } from '../model';
+import { agentsStore, clearDetailsFocus, type DetailsSection, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { RiskNotes, ToolControls } from '../ToolControls';
 import { ComputerSection } from './ComputerSection';
@@ -277,6 +279,16 @@ function Folders({ agent }: { readonly agent: Agent }) {
   const reveal = (path: string): void => {
     void host.call('files.reveal', { path }).catch(fail);
   };
+  // Any other folder: the system's dialog, then the project, as Code adds one; this agent may use it.
+  const choose = async (): Promise<void> => {
+    const path = await bridge.files.pickFolder().catch(fail);
+    if (path === null || path === undefined) return;
+    const project = await addProjectAt(path);
+    if (project === undefined) return;
+    const now = agentsStore.get().agents.find((entry) => entry.id === agent.id) ?? agent;
+    const folders = withProjectFolder(now.folders, project);
+    if (folders !== null) await updateAgent(agent.id, { folders });
+  };
   return (
     <SettingsCard label={s.folders}>
       <div className="ag-folder">
@@ -328,7 +340,6 @@ function Folders({ agent }: { readonly agent: Agent }) {
             </Button>
           }
         >
-          {projects !== null && free.length === 0 && <p className="ag-menu-note">{s.noProjects}</p>}
           {free.map((project) => (
             <MenuItem
               key={project.id}
@@ -342,6 +353,10 @@ function Folders({ agent }: { readonly agent: Agent }) {
               {project.name}
             </MenuItem>
           ))}
+          {free.length > 0 && <MenuSeparator />}
+          <MenuItem icon="folder-plus" onSelect={() => void choose()}>
+            {s.folderChoose}
+          </MenuItem>
         </Menu>
       </div>
     </SettingsCard>
