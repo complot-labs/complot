@@ -39,7 +39,7 @@ import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
-import { UsageWarning } from '../usage';
+import { resetSaid, UsageWarning } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -552,6 +552,9 @@ function Screen() {
   const turnTotals = useTurnTotals(thread?.id ?? null);
   const items = useMemo(() => withMeasuredChanges(listed, turnTotals), [listed, turnTotals]);
 
+  // The reset a notice of the last turn writes: the usage chip beside the pill does not repeat it.
+  const said = useMemo(() => resetSaid(items), [items]);
+
   const since = useMemo(() => {
     for (let at = items.length - 1; at >= 0; at--) {
       const item = items[at];
@@ -903,7 +906,7 @@ function Screen() {
                       }}
                     />
                   )}
-                  <LimitChips threadId={thread.id} providerId={provider?.id ?? null} />
+                  <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
                   {attached.length > 0 && (
                     <div className="code-extras">
                       {attached.map((attachment, index) =>
@@ -994,19 +997,23 @@ function Screen() {
 /**
  * The limit's chips over the message box. While a continuation is scheduled its line says the
  * moment, and the usage warning beside it would say the same moment again: it steps aside.
+ * While the last turn's notice writes when the limit resets, the warning keeps its meter and
+ * leaves the hour to the notice (`said`).
  */
 function LimitChips({
   threadId,
   providerId,
+  said,
 }: {
   readonly threadId: string;
   readonly providerId: string | null;
+  readonly said: number | null;
 }) {
   const continuing = useContinuation(threadId);
   return (
     <>
       <ContinuingLine threadId={threadId} />
-      {continuing === null && <UsageWarning providerId={providerId} />}
+      {continuing === null && <UsageWarning providerId={providerId} said={said} />}
     </>
   );
 }

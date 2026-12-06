@@ -1,14 +1,16 @@
 /**
  * The composer's warning line: once a plan window of the thread's tool passes
  * the warning share (Settings › Accounts, 90 % unless changed), one quiet line
- * above the message says which window, how full, and when it resets.
+ * above the message says which window, how full, and when it resets. Beside a
+ * notice that already writes that reset it keeps the meter and leaves the
+ * hour to the notice.
  */
 import './usage.css';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Icon } from '../../ui';
 import { clockText, percentText } from '../settings/data/usage-model';
-import { limitName, warningWindow } from './model';
+import { limitName, resetToWrite, warningWindow } from './model';
 import { useUsage } from './store';
 import { usageStrings } from './strings';
 
@@ -22,7 +24,7 @@ interface Warning {
   readonly full: boolean;
 }
 
-function useWarning(providerId: string | null): Warning | null {
+function useWarning(providerId: string | null, said: number | null): Warning | null {
   const s = useStrings(usageStrings);
   const language = useLanguage();
   const warnAt = useSetting('limits.warnAt');
@@ -37,21 +39,25 @@ function useWarning(providerId: string | null): Warning | null {
   const name = limitName(window, s);
   const percent = percentText(window.usedPercent);
   const head = s.warning(name, percent);
-  const reset =
-    window.resetsAt !== null && window.resetsAt > now
-      ? s.lineResets(clockText(window.resetsAt, now, language))
-      : null;
+  const resets = resetToWrite(window, said, now);
+  const reset = resets === null ? null : s.lineResets(clockText(resets, now, language));
   const text = reset === null ? head : `${head} · ${reset}`;
   return { text, head, reset, full: window.usedPercent >= 100 };
 }
 
 /** The line's words, or `null` when nothing is near its limit. */
 export function useUsageWarning(providerId: string | null): string | null {
-  return useWarning(providerId)?.text ?? null;
+  return useWarning(providerId, null)?.text ?? null;
 }
 
-export function UsageWarning({ providerId }: { readonly providerId: string | null }) {
-  const warning = useWarning(providerId);
+export interface UsageWarningProps {
+  readonly providerId: string | null;
+  /** A reset the thread already writes in a notice of its last turn (`resetSaid`): not said again. */
+  readonly said?: number | null;
+}
+
+export function UsageWarning({ providerId, said = null }: UsageWarningProps) {
+  const warning = useWarning(providerId, said);
   if (warning === null) return null;
   return (
     <p className="usage-warning" role="status" data-tone={warning.full ? 'bad' : 'warn'}>
