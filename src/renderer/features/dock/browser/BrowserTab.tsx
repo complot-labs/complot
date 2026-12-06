@@ -541,7 +541,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
           }
         >
           <div ref={box} className="db-page">
-            <BrowserView tabId={live.id} covered={covered} />
+            <BrowserView tabId={live.id} covered={covered} addressShown />
             {capturing && (
               <CaptureLayer
                 busy={storing}
