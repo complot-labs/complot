@@ -5,7 +5,7 @@
  * and `agents.txt` (a small `opencode agent list` in the same format).
  */
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,7 +14,7 @@ import type { CommandRunner } from '../acp/process.ts';
 import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { carefulRules, parseAgents, parseModels } from './catalog.ts';
-import { OpenCodeDriver } from './index.ts';
+import { instructionsEnv, OpenCodeDriver, versionAtLeast } from './index.ts';
 import { openCodeStrings } from './strings.ts';
 
 const here = (name: string) => join(import.meta.dirname, 'fixtures', name);
@@ -71,8 +71,8 @@ afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
 
-function setup(played: Replay): OpenCodeDriver {
-  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-opencode-test-'));
+function setup(played: Replay, kept?: string): OpenCodeDriver {
+  const cacheDir = kept ?? mkdtempSync(join(tmpdir(), 'complot-opencode-test-'));
   const context: DriverContext = {
     cacheDir,
     executableOverride: null,
@@ -125,17 +125,107 @@ describe('opencode catalog', () => {
   });
 });
 
+describe('opencode instructions', () => {
+  it('writes the text once, named by its content, and lists it in the inline configuration', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'complot-opencode-test-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const one = instructionsEnv(dir, 'Be brief.', undefined);
+    const two = instructionsEnv(dir, 'Be brief.', undefined);
+    expect(one).toEqual(two);
+    const [file] = (JSON.parse(one.OPENCODE_CONFIG_CONTENT ?? '{}') as { instructions: string[] })
+      .instructions;
+    expect(file && readFileSync(file, 'utf8')).toBe('Be brief.');
+    expect(instructionsEnv(dir, null, undefined)).toEqual({});
+    expect(instructionsEnv(dir, '  ', undefined)).toEqual({});
+  });
+
+  it('keeps inline configuration the environment already had, and its own instruction files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'complot-opencode-test-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const env = instructionsEnv(
+      dir,
+      'Be brief.',
+      JSON.stringify({ theme: 'x', instructions: ['C:/rules/team.md'] }),
+    );
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}');
+    expect(config.theme).toBe('x');
+    expect(config.instructions[0]).toBe('C:/rules/team.md');
+    expect(config.instructions).toHaveLength(2);
+  });
+
+  it('is offered only from the version it was checked on', () => {
+    expect(versionAtLeast('1.19.0', [1, 19, 0])).toBe(true);
+    expect(versionAtLeast('1.20.3', [1, 19, 0])).toBe(true);
+    expect(versionAtLeast('2.0.0', [1, 19, 0])).toBe(true);
+    expect(versionAtLeast('1.18.9', [1, 19, 0])).toBe(false);
+    expect(versionAtLeast('0.9.0', [1, 19, 0])).toBe(false);
+    expect(versionAtLeast(null, [1, 19, 0])).toBe(false);
+    expect(versionAtLeast('dev', [1, 19, 0])).toBe(false);
+  });
+});
+
 describe('opencode driver, replayed', () => {
   it('probes the version and says what OpenCode cannot do here', async () => {
     const probe = await setup(SCENARIOS.tiny()).probe();
     expect(probe).toMatchObject({ state: 'ready', version: '1.19.0', account: null });
     expect(probe.capabilities).toEqual(
-      expect.arrayContaining(['approvals', 'interrupt', 'resume', 'fork', 'images', 'tools']),
+      expect.arrayContaining([
+        'approvals',
+        'interrupt',
+        'resume',
+        'fork',
+        'images',
+        'tools',
+        'instructions',
+      ]),
     );
-    expect(probe.missing).toMatchObject({
-      limits: openCodeStrings.en.limits,
-      instructions: openCodeStrings.en.instructions,
-    });
+    expect(probe.missing).toMatchObject({ limits: openCodeStrings.en.limits });
+    expect(probe.missing).not.toHaveProperty('instructions');
+  });
+
+  it('hands an agent its instructions as an instruction file of its configuration', async () => {
+    const played = replay(fixture('approval'));
+    const driver = setup(played);
+    await driver.probe();
+    const rec = recorder(CWD, CONTROLS);
+    const session = await driver.open(rec.options({ instructions: 'You are Research.' }));
+    cleanup.push(() => session.close());
+    const env = played.processes[1]?.spec.env ?? {};
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as { instructions?: string[] };
+    expect(config.instructions).toHaveLength(1);
+    const [file] = config.instructions ?? [];
+    expect(file && readFileSync(file, 'utf8')).toBe('You are Research.');
+    // The careful rules still go with it.
+    expect(env.OPENCODE_PERMISSION).toBeDefined();
+  });
+
+  it('passes nothing when there are no instructions', async () => {
+    const played = replay(fixture('approval'));
+    const driver = setup(played);
+    await driver.probe();
+    const rec = recorder(CWD, CONTROLS);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    expect(played.processes[1]?.spec.env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+  });
+
+  it('keeps the provider names a session showed for the next start', async () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), 'complot-opencode-test-'));
+    const first = setup(replay(fixture('approval')), cacheDir);
+    await first.probe();
+    await first.controls(CONTROLS);
+    const rec = recorder(CWD, CONTROLS);
+    const session = await first.open(rec.options());
+    await session.close();
+    await first.dispose();
+    expect(readFileSync(join(cacheDir, 'providers.json'), 'utf8')).toContain(
+      '"opencode":"OpenCode"',
+    );
+    // What was saved is what the next start shows, before any session of its own.
+    writeFileSync(join(cacheDir, 'providers.json'), JSON.stringify({ opencode: 'Saved name' }));
+    const second = setup(SCENARIOS.tiny(), cacheDir);
+    const model = (await second.controls(CONTROLS)).find((control) => control.id === 'model');
+    expect(model?.options.map((option) => option.group)).toEqual(['Saved name', 'Saved name']);
   });
 
   it('offers models by provider, the chosen model variants, agents and permissions', async () => {
@@ -145,8 +235,9 @@ describe('opencode driver, replayed', () => {
     expect(
       model?.options.map((option) => [option.id, option.label, option.group, option.hint]),
     ).toEqual([
-      ['opencode/big-pickle', 'Big Pickle', 'opencode', 'Free'],
-      ['opencode/deepseek-v4.1-flash-free', 'DeepSeek V4.1 Flash Free', 'opencode', null],
+      // OpenCode names its own provider "OpenCode" ("OpenCode/Big Pickle"), never "opencode".
+      ['opencode/big-pickle', 'Big Pickle', 'OpenCode', 'Free'],
+      ['opencode/deepseek-v4.1-flash-free', 'DeepSeek V4.1 Flash Free', 'OpenCode', null],
     ]);
     const variant = controls.find((control) => control.id === 'effort');
     expect(variant).toMatchObject({ label: 'Variant', value: 'default', defaultValue: 'default' });

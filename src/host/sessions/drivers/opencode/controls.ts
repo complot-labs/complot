@@ -6,6 +6,7 @@
  */
 
 import type { ControlOption, SessionControl } from '../../../../shared/sessions.ts';
+import { asWords } from '../../../../shared/wording.ts';
 import type { ConfigOption } from '../acp/protocol.ts';
 import { optionValues } from '../acp/session.ts';
 import { type OpenCodeAgent, type OpenCodeModel, variantLabel } from './catalog.ts';
@@ -43,6 +44,18 @@ export interface OpenCodeCatalog {
   readonly agentHints: Readonly<Record<string, string>>;
   /** Agents a session offered; the agents OpenCode hides are not among them. */
   readonly offeredAgents: readonly string[] | null;
+}
+
+/**
+ * Providers whose name OpenCode writes itself before any session showed it:
+ * OpenCode 1.19.0 names its own provider "OpenCode" in a session's model list
+ * ("OpenCode/Big Pickle").
+ */
+const KNOWN_PROVIDERS: Readonly<Record<string, string>> = { opencode: 'OpenCode' };
+
+/** A provider's name as OpenCode writes it; an id no session named yet, as words. */
+export function providerName(catalog: OpenCodeCatalog, providerId: string): string {
+  return catalog.providers[providerId] ?? KNOWN_PROVIDERS[providerId] ?? asWords(providerId);
 }
 
 export interface ControlWords {
@@ -147,7 +160,7 @@ export function buildControls(
             model.name,
             model.free && !/\bfree\b/i.test(model.name) ? words.free : null,
             {
-              group: catalog.providers[model.providerId] ?? model.providerId,
+              group: providerName(catalog, model.providerId),
             },
           ),
         ),
