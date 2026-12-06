@@ -264,7 +264,7 @@ const appearanceRows: readonly RowSpec[] = [
     card: 'backdrop',
     label: t('backdropIntensity'),
     setting: 'appearance.backdropIntensity',
-    control: { kind: 'slider', min: 10, max: 100, step: 5, readout: 'plain' },
+    control: { kind: 'slider', min: 10, max: 100, step: 5, readout: 'percent' },
     visible: (context) => context.get('appearance.backdrop') !== 'none',
   },
   {

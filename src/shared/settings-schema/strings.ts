@@ -278,7 +278,7 @@ export const schemaStrings = defineStrings({
     deleteBranchOnMerge: 'Eliminar la rama al fusionar',
 
     cardTabs: 'Memoria',
-    sleepAfter: 'Dormir pestañas ocultas tras',
+    sleepAfter: 'Dormir las pestañas ocultas tras',
     sleepTip: 'Una pestaña dormida libera su memoria y vuelve con su historial',
     tabMemory: 'En uso',
     cardBrowserAgents: 'Hilos de Código',
@@ -299,7 +299,7 @@ export const schemaStrings = defineStrings({
     archivedThreads: 'Hilos archivados',
 
     cardSessions: 'Memoria',
-    idleClose: 'Cerrar herramientas inactivas tras',
+    idleClose: 'Cerrar las herramientas inactivas tras',
     idleCloseTip:
       'La conversación se conserva; la herramienta vuelve a iniciar con el siguiente mensaje',
     resetAll: 'Toda la configuración',
