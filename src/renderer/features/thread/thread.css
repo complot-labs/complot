@@ -78,6 +78,10 @@
     overflow-anchor: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable both-edges;
+    /* The thumb ends before the card's round corners, which would cut it. */
+    &::-webkit-scrollbar-track {
+      margin-block: var(--space-8);
+    }
     outline-offset: calc(-1 * var(--focus-w));
     /* What is brought into view lands clear of what floats over the thread's ends. */
     scroll-padding-block: calc(var(--th-head-h, 0px) + var(--space-8))
