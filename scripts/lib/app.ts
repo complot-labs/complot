@@ -103,8 +103,10 @@ export interface ProcessMemory {
   readonly type: string;
   readonly name: string;
   readonly pid: number;
-  /** Working set, in MB. */
+  /** Working set, in MB: what Windows keeps in memory for it now, trimmed when memory is short. */
   readonly workingSetMB: number;
+  /** Private memory, in MB: what the process itself holds, whatever Windows trims. */
+  readonly privateMB: number;
 }
 
 export async function processMemory(app: ElectronApplication): Promise<ProcessMemory[]> {
@@ -114,6 +116,7 @@ export async function processMemory(app: ElectronApplication): Promise<ProcessMe
       name: metric.name ?? metric.serviceName ?? '',
       pid: metric.pid,
       workingSetMB: Math.round((metric.memory.workingSetSize / 1024) * 10) / 10,
+      privateMB: Math.round(((metric.memory.privateBytes ?? 0) / 1024) * 10) / 10,
     })),
   );
 }

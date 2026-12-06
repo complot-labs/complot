@@ -16,8 +16,13 @@ import {
  * throwaway data folder.
  */
 
-/** Working set of every process of the app at rest, in MB: the budget in docs/architecture.md. */
-const MEMORY_AT_REST_MB = 650;
+/**
+ * Private memory of every process of the app at rest, in MB: the budget in
+ * docs/architecture.md. Private, not working set: Windows trims working sets
+ * when memory is short, so the same app reads 440 MB on a busy machine and
+ * 630 MB on a quiet one.
+ */
+const MEMORY_AT_REST_MB = 450;
 
 const section = (page: Page, name: 'code' | 'agents') => page.locator(`[data-section="${name}"]`);
 
@@ -138,17 +143,22 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
       name: m.name,
       pid: m.pid,
       workingSetMB: m.workingSetMB,
+      privateMB: m.privateMB,
     }));
-    const total = Math.round(rows.reduce((sum, r) => sum + r.workingSetMB, 0) * 10) / 10;
+    const sum = (of: (row: (typeof rows)[number]) => number): number =>
+      Math.round(rows.reduce((all, row) => all + of(row), 0) * 10) / 10;
+    const total = sum((row) => row.workingSetMB);
+    const held = sum((row) => row.privateMB);
     console.table(rows);
-    console.log(`total working set: ${total} MB`);
+    console.log(`total working set: ${total} MB, private: ${held} MB`);
     mkdirSync(join(ROOT, 'test-results'), { recursive: true });
     writeFileSync(
       join(ROOT, 'test-results', 'memory.json'),
-      JSON.stringify({ rows, total }, null, 2),
+      JSON.stringify({ rows, total, private: held }, null, 2),
     );
     // The budget of docs/architecture.md (Budget): every process of the app at rest.
-    expect(total).toBeLessThan(MEMORY_AT_REST_MB);
+    expect(held).toBeGreaterThan(0);
+    expect(held).toBeLessThan(MEMORY_AT_REST_MB);
     await app.close();
 
     // Quit asks first while the host reports work, and states the count.
