@@ -202,7 +202,7 @@ export const voiceStrings = defineStrings({
     globalShortcut: 'Atajo fuera de Complot',
     globalShortcutHint: (keys: string) =>
       `${keys} inicia y detiene el dictado desde cualquier app. Hacer clic y presionar otras teclas.`,
-    globalShortcutTaken: 'Las usa otra app',
+    globalShortcutTaken: 'En uso por otra app',
     globalShortcutTakenHint: 'Elegir otras teclas, o Complot las toma en cuanto esa app las libere',
     globalKeysRecord: 'Cambiar las teclas del atajo fuera de Complot',
     globalKeysNeedModifier: 'Agregar Ctrl, Alt o Win: una tecla sola se quitaría a todas las apps',
