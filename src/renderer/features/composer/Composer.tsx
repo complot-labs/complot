@@ -22,6 +22,7 @@ import type {
   SessionControl,
   ThreadState,
 } from '../../../shared/sessions';
+import { caretIsElsewhere } from '../../lib/caret';
 import { useStrings } from '../../lib/i18n';
 import { getSetting, setSetting, useSetting } from '../../lib/settings';
 import { MOTION } from '../../styles/motion';
@@ -365,7 +366,8 @@ export function Composer(props: ComposerProps) {
     dismissed.current = null;
     closeMenus();
     say(null);
-    if (live.current.autoFocus === true) editor.focus();
+    // A courtesy, not a command: a field the person went to meanwhile keeps the caret.
+    if (live.current.autoFocus === true && !caretIsElsewhere(editor.root)) editor.focus();
     return () => flushDraft(threadId);
   }, [threadId, ready]);
 
