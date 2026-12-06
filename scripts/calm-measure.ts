@@ -4,16 +4,17 @@
  *
  *   working  the Code section at rest; one thread working with no text
  *            arriving (caret out of and in the composer); three working at once
+ *   one      only the first two of those: at rest, and one thread working, caret out
  *   agents   the Agents section: one agent working with no text arriving
  *   chief    the chief of staff: its character in the title bar over the Code
- *            section (idle, then working), and its computer at rest (the
- *            wallpaper) in the Agents section
+ *            section (idle, then working, then over a working thread), and
+ *            its computer at rest (the wallpaper) in the Agents section
  *   hidden   the window hidden to the tray for a minute while a thread works
  *   stream   the thread gallery's long answer at 300 characters a second
  *            (glass on, then off): processor time of every process of the app
  *   scroll   the gallery's 3,000-item thread wheeled up and down (glass on, off)
  *
- *   node scripts/calm-measure.ts [--no-build] [--only working,agents,chief,hidden,stream,scroll]
+ *   node scripts/calm-measure.ts [--no-build] [--only working,one,agents,chief,hidden,stream,scroll]
  *                                [--seconds 20] [--hidden-seconds 60] [--out file.json]
  *                                [--app <folder>]
  *
@@ -305,6 +306,52 @@ function makeRepository(box: string): { repo: string; env: Record<string, string
 /** A prompt the scripted tool works on for ten minutes without writing a word. */
 const HOLD = 'Look at the pictures and hold';
 
+/** Adds the repository as a project of the Code section (the folder dialog answers by itself). */
+async function addProject(app: ElectronApplication, page: Page, repo: string): Promise<void> {
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = (async () => ({
+      canceled: false,
+      filePaths: [folder],
+    })) as typeof dialog.showOpenDialog;
+  }, repo);
+  await page.locator('.code-side').getByRole('button', { name: 'Add project' }).first().click();
+  await page.locator('[data-project]', { hasText: 'storefront' }).waitFor();
+}
+
+/** The turn reached its hold: every picture it looked at is drawn and nothing animates. */
+async function settled(page: Page): Promise<void> {
+  let last = '';
+  let same = 0;
+  for (let look = 0; look < 120 && same < 4; look++) {
+    await page.waitForTimeout(500);
+    const now = await page.evaluate(() => {
+      const images = [...document.querySelectorAll<HTMLImageElement>('.code-main img')];
+      const moving = document
+        .getAnimations()
+        .some((animation) => animation.playState === 'running');
+      const rows = document.querySelectorAll('.code-main .th-item').length;
+      const drawn = images.every((image) => image.complete);
+      return `${rows} rows, ${images.length} pictures${drawn ? '' : ' loading'}${moving ? ' moving' : ''}`;
+    });
+    same = now === last && !now.includes('loading') && !now.includes('moving') ? same + 1 : 0;
+    last = now;
+  }
+  say(`    the turn holds: ${last}`);
+  await page.waitForTimeout(2000);
+}
+
+/** A new Code thread that works on something that holds, with nothing arriving. */
+async function startHolding(page: Page): Promise<void> {
+  await page.keyboard.press('Control+n');
+  await page.locator('.code-main [role="textbox"]').click();
+  await page.keyboard.type(HOLD);
+  await page.keyboard.press('Enter');
+  await page.locator('.code-title').waitFor({ timeout: 30_000 });
+  // The pictures are looked at; then the turn holds, working, with nothing arriving.
+  await page.locator('.code-main .motif-ind').first().waitFor({ timeout: 30_000 });
+  await settled(page);
+}
+
 async function codeSection(): Promise<void> {
   const box = mkdtempSync(join(ROOT, '.tmp', 'calm-box-'));
   const { repo, env } = makeRepository(box);
@@ -318,53 +365,16 @@ async function codeSection(): Promise<void> {
     await page.mouse.move(700, 300);
     await measure(app, page, 'code: at rest, empty thread');
 
-    await app.evaluate(({ dialog }, folder) => {
-      dialog.showOpenDialog = (async () => ({
-        canceled: false,
-        filePaths: [folder],
-      })) as typeof dialog.showOpenDialog;
-    }, repo);
-    await page.locator('.code-side').getByRole('button', { name: 'Add project' }).first().click();
-    await page.locator('[data-project]', { hasText: 'storefront' }).waitFor();
-
+    await addProject(app, page, repo);
     const editor = page.locator('.code-main [role="textbox"]');
-    /** The turn reached its hold: every picture it looked at is drawn and nothing animates. */
-    const settled = async (): Promise<void> => {
-      let last = '';
-      let same = 0;
-      for (let look = 0; look < 120 && same < 4; look++) {
-        await page.waitForTimeout(500);
-        const now = await page.evaluate(() => {
-          const images = [...document.querySelectorAll<HTMLImageElement>('.code-main img')];
-          const moving = document
-            .getAnimations()
-            .some((animation) => animation.playState === 'running');
-          const rows = document.querySelectorAll('.code-main .th-item').length;
-          const drawn = images.every((image) => image.complete);
-          return `${rows} rows, ${images.length} pictures${drawn ? '' : ' loading'}${moving ? ' moving' : ''}`;
-        });
-        same = now === last && !now.includes('loading') && !now.includes('moving') ? same + 1 : 0;
-        last = now;
-      }
-      say(`    the turn holds: ${last}`);
-      await page.waitForTimeout(2000);
-    };
-    const start = async (): Promise<void> => {
-      await page.keyboard.press('Control+n');
-      await editor.click();
-      await page.keyboard.type(HOLD);
-      await page.keyboard.press('Enter');
-      await page.locator('.code-title').waitFor({ timeout: 30_000 });
-      // The pictures are looked at; then the turn holds, working, with nothing arriving.
-      await page.locator('.code-main .motif-ind').first().waitFor({ timeout: 30_000 });
-      await settled();
-    };
+    const start = (): Promise<void> => startHolding(page);
 
     await start();
     await page.mouse.move(700, 300);
     await blur(page);
     await page.waitForTimeout(1500);
     await measure(app, page, 'code: one thread working, caret out of the composer');
+    if (!PARTS.has('working') && !PARTS.has('hidden')) return;
     await editor.click();
     await page.mouse.move(700, 300);
     await page.waitForTimeout(1000);
@@ -477,9 +487,12 @@ async function agentsSection(): Promise<void> {
 // ---------------------------------------------------------------- the chief of staff
 
 async function chiefParts(): Promise<void> {
+  const box = mkdtempSync(join(ROOT, '.tmp', 'calm-box-'));
+  const { repo, env } = makeRepository(box);
   const dataDir = tempDataDir();
   const { app, page } = await launchApp({
     dataDir,
+    env,
     appDir: APP,
     settings: { 'workspace.section': 'agents' },
   });
@@ -544,9 +557,21 @@ async function chiefParts(): Promise<void> {
     await settle();
     await measure(app, page, 'code at rest, the working chief in the title bar');
     await timers();
+
+    // A Code thread works too: what the chief adds is this reading less the code section's
+    // "one thread working, caret out of the composer".
+    await addProject(app, page, repo);
+    await startHolding(page);
+    await page
+      .waitForSelector(`${presence}[data-state="working"]`, { timeout: 15_000 })
+      .catch(() => say('    (the presence did not say working)'));
+    await settle();
+    await measure(app, page, 'code: one thread working, the working chief in the title bar');
+    await timers();
   } finally {
     await close(app);
     removeDir(dataDir);
+    removeDir(box);
   }
 }
 
@@ -622,7 +647,7 @@ async function gallery(glass: boolean): Promise<void> {
 }
 
 try {
-  if (PARTS.has('working') || PARTS.has('hidden')) await codeSection();
+  if (PARTS.has('working') || PARTS.has('hidden') || PARTS.has('one')) await codeSection();
   if (PARTS.has('agents')) await agentsSection();
   if (PARTS.has('chief')) await chiefParts();
   if (PARTS.has('stream') || PARTS.has('scroll')) {
