@@ -321,12 +321,18 @@
     height: var(--switch-h);
     border-radius: var(--r-full);
     background: var(--fill-3);
+    /* Off, the track is a fill a few points from the card: the outline of an
+       unchecked box is what makes it a control on every layer. */
+    box-shadow: inset 0 0 0 var(--hair) var(--text-3);
     cursor: default;
     -webkit-app-region: no-drag;
-    transition: background-color var(--dur-2) var(--ease-out);
+    transition:
+      background-color var(--dur-2) var(--ease-out),
+      box-shadow var(--dur-2) var(--ease-out);
 
     &[data-checked] {
       background: var(--accent);
+      box-shadow: none;
     }
     &[data-disabled] {
       opacity: 0.45;
