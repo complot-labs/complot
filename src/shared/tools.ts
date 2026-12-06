@@ -19,6 +19,13 @@ export function appServerName(toolset: string): string {
   return `complot-${toolset}`;
 }
 
+/**
+ * How a connected app's tool server name begins (`app-fastmail`): it keeps a
+ * person's apps apart from the app's own toolsets. A step row names the app
+ * without it ("Fastmail: send mail").
+ */
+export const CONNECTED_APP_PREFIX = 'app-';
+
 /** How one tool call ended. `denied`: the policy or the person refused it. */
 export type ToolOutcome = 'ok' | 'error' | 'denied' | 'cancelled';
 

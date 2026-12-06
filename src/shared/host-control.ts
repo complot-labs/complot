@@ -29,6 +29,7 @@ export interface OsRequest {
    * `pickFolder`: the system's folder dialog; answers the path, or `null` when cancelled.
    * `terminal`: opens a PowerShell window in the given folder (the person's own, to run a command they copied).
    * `pickSave`: the system's save dialog for a copy of a file named as given; answers the path, or `null` when cancelled.
+   * `openUrl`: a service's sign-in page in the person's own browser (https, or http on this computer).
    */
   readonly op:
     | 'encrypt'
@@ -39,7 +40,8 @@ export interface OsRequest {
     | 'quiet'
     | 'pickFolder'
     | 'terminal'
-    | 'pickSave';
+    | 'pickSave'
+    | 'openUrl';
   readonly value: string;
 }
 

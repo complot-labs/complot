@@ -164,7 +164,17 @@ export type MessageOrigin =
   /** The request for a briefing, with the facts the engine gathered: the briefing's mark speaks for it. */
   | { readonly kind: 'briefing'; readonly briefingId: string; readonly routineId: string | null }
   /** The app's first message to a new agent, sent for the person. */
-  | { readonly kind: 'greeting' };
+  | { readonly kind: 'greeting' }
+  /** A watch found something new in a connected app (`count` items) and woke the agent with it. */
+  | {
+      readonly kind: 'watch';
+      readonly watchId: string;
+      /** The app's name when it woke the agent. */
+      readonly app: string;
+      readonly count: number;
+      /** The watch's instruction, as the person wrote it. */
+      readonly said: string;
+    };
 
 /** What an agent's message delivered by the engine is (see `MessageOrigin`). */
 export type MessageAbout =

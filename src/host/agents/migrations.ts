@@ -320,4 +320,63 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_room_messages ADD COLUMN resets_at INTEGER;
     `,
   },
+  {
+    // Apps a person signs in to keep where their sign-in stands. Every agent now has
+    // every connected app unless the person turned it off for that agent: an app that
+    // reached only the agents it was granted to before is turned off for every other
+    // agent, so nobody gains an app they did not have. Code threads keep their grants.
+    name: 'app-accounts',
+    up: `
+      ALTER TABLE agents_apps ADD COLUMN sign_in TEXT;
+      CREATE TABLE agents_app_off (
+        app_id TEXT NOT NULL REFERENCES agents_apps(id) ON DELETE CASCADE,
+        agent_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (app_id, agent_id)
+      ) STRICT;
+      INSERT INTO agents_app_off (app_id, agent_id, created_at)
+        SELECT a.id, g.id, a.updated_at FROM agents_apps a CROSS JOIN agents_agents g
+        WHERE NOT EXISTS (
+          SELECT 1 FROM agents_app_grants x WHERE x.app_id = a.id AND x.target = 'agent:' || g.id
+        );
+      DELETE FROM agents_app_grants WHERE target LIKE 'agent:%';
+    `,
+  },
+  {
+    // Watches: an agent watching a connected app, and the log of its looks.
+    // `seen`: the ids already told (JSON), NULL until the first look.
+    name: 'watches',
+    up: `
+      CREATE TABLE agents_watches (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        app_id TEXT NOT NULL,
+        instruction TEXT NOT NULL,
+        every_minutes INTEGER NOT NULL,
+        quiet_from TEXT,
+        quiet_to TEXT,
+        per_hour INTEGER NOT NULL,
+        acts_freely INTEGER NOT NULL,
+        active INTEGER NOT NULL,
+        seen TEXT,
+        last_look_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX agents_watches_agent ON agents_watches(agent_id);
+      CREATE TABLE agents_watch_looks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        watch_id TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        until INTEGER NOT NULL,
+        looks INTEGER NOT NULL,
+        found INTEGER NOT NULL,
+        outcome TEXT NOT NULL,
+        reason TEXT,
+        detail TEXT,
+        thread_id TEXT
+      ) STRICT;
+      CREATE INDEX agents_watch_looks_watch ON agents_watch_looks(watch_id, id);
+    `,
+  },
 ];

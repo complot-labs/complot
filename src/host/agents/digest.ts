@@ -149,6 +149,9 @@ export function saidIn(item: Extract<Item, { kind: 'user' }>): string {
       return origin.said ?? item.text;
     case 'room':
       return origin.said;
+    // What a watch found is the app's data: the digest keeps the person's instruction only.
+    case 'watch':
+      return origin.said;
     default:
       return item.text;
   }
@@ -159,6 +162,7 @@ function senderOf(origin: MessageOrigin | null): string | null {
   if (origin === null) return null;
   if (origin.kind === 'agent' || origin.kind === 'routine') return origin.name;
   if (origin.kind === 'room') return origin.name;
+  if (origin.kind === 'watch') return origin.app;
   return null;
 }
 
