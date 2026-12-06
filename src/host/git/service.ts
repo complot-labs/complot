@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type {
@@ -184,6 +185,9 @@ interface Operation {
 }
 
 const INSPECT_TTL_MS = 3000;
+
+/** Processes that write a worktree made ahead: half the machine. */
+const CHECKOUT_WORKERS = Math.max(1, Math.floor(availableParallelism() / 2));
 
 const baseMissing = (ref: string): RpcError =>
   new RpcError('git.branch_not_found', 'The base branch does not exist', { ref });
@@ -1104,8 +1108,9 @@ export class GitService {
       (signal) =>
         git.run({
           cwd: made.path,
-          // Files written by every core at once: on Windows the checkout is the long part.
-          args: ['-c', 'checkout.workers=0', 'checkout', '--force', '--quiet'],
+          // Files written by several processes at once: on Windows the checkout is the long
+          // part. Half the cores: it runs while the person types, who keeps the other half.
+          args: ['-c', `checkout.workers=${CHECKOUT_WORKERS}`, 'checkout', '--force', '--quiet'],
           signal,
           timeoutMs: 15 * 60_000,
         }),
