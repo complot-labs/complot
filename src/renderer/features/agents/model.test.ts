@@ -479,9 +479,9 @@ describe('a turn that stopped offers to send the same message again', () => {
 });
 
 describe("an agent's details", () => {
-  const tools = (browser: boolean) =>
+  const tools = (browser: boolean, apps = true) =>
     agent('a', {
-      tools: { browser, memory: true, routines: true, agents: true, apps: true },
+      tools: { browser, memory: true, routines: true, agents: true, apps },
     } as Partial<Agent>);
 
   it('hold its browser settings only while it may use its browser', () => {
@@ -490,6 +490,7 @@ describe("an agent's details", () => {
       'model',
       'memory',
       'routines',
+      'watches',
       'computer',
       'tools',
       'danger',
@@ -499,9 +500,14 @@ describe("an agent's details", () => {
       'model',
       'memory',
       'routines',
+      'watches',
       'tools',
       'danger',
     ]);
+  });
+
+  it('hold its watches only while it may use apps', () => {
+    expect(detailSections(tools(true, false))).not.toContain('watches');
   });
 });
 

@@ -1,0 +1,590 @@
+/**
+ * Settings › Apps: the services an agent can be connected to, by kind, the
+ * apps the person connected and the form that adds any other tool server.
+ * A listed service signs in with the person's own account, in their browser.
+ */
+import { type FormEvent, useState } from 'react';
+import type { AppTest, AppTransportDraft, ConnectedApp } from '../../../../shared/agents';
+import {
+  APP_CATALOG,
+  APP_KINDS,
+  type AppKind,
+  type CatalogApp,
+} from '../../../../shared/app-catalog';
+import { host } from '../../../lib/host';
+import { useStrings } from '../../../lib/i18n';
+import { createStore, useStore } from '../../../lib/store';
+import { Button } from '../../../ui/Button';
+import { confirm } from '../../../ui/ConfirmDialog';
+import { Icon } from '../../../ui/Icon';
+import { Input } from '../../../ui/Input';
+import { SearchField } from '../../../ui/SearchField';
+import { Segmented } from '../../../ui/Segmented';
+import { Spinner } from '../../../ui/Spinner';
+import { Textarea } from '../../../ui/Textarea';
+import { fail, messageOf } from '../actions';
+import { useApps } from '../apps';
+import { type AgentsStrings, agentsStrings } from '../strings';
+import { type AppsStrings, appsStrings } from './strings';
+
+// ------------------------------------------------------------------ words
+
+/** What a listed service, or a connected app, lets an agent do: one line. */
+export function lineOf(app: ConnectedApp | CatalogApp, s: AppsStrings): string {
+  const service =
+    'transport' in app ? (app.transport.kind === 'account' ? app.transport.service : null) : app.id;
+  const listed: Record<string, string> = {
+    fastmail: s.lineFastmail,
+    linear: s.lineLinear,
+    notion: s.lineNotion,
+    todoist: s.lineTodoist,
+    clickup: s.lineClickup,
+    airtable: s.lineAirtable,
+    miro: s.lineMiro,
+    sentry: s.lineSentry,
+    supabase: s.lineSupabase,
+    huggingface: s.lineHuggingface,
+    stripe: s.lineStripe,
+    intercom: s.lineIntercom,
+  };
+  if (service !== null && listed[service] !== undefined) return listed[service];
+  if (!('transport' in app)) return '';
+  if (app.transport.kind === 'command') return s.lineCommand;
+  try {
+    return s.lineAddress(new URL(app.transport.url).host);
+  } catch {
+    return app.transport.url;
+  }
+}
+
+export function kindLabel(kind: AppKind, s: AppsStrings): string {
+  switch (kind) {
+    case 'mail':
+      return s.kindMail;
+    case 'productivity':
+      return s.kindProductivity;
+    case 'design':
+      return s.kindDesign;
+    case 'developer':
+      return s.kindDeveloper;
+    default:
+      return s.kindBusiness;
+  }
+}
+
+/** Why a sign-in did not finish, in the page's language. */
+export function failedWords(app: ConnectedApp, s: AppsStrings): string {
+  switch (app.signIn?.reason) {
+    case 'denied':
+      return s.failedDenied;
+    case 'timeout':
+      return s.failedTimeout;
+    case 'cancelled':
+      return s.failedCancelled;
+    case 'noSignIn':
+      return s.failedNoSignIn;
+    case 'unsupported':
+      return s.failedUnsupported;
+    case 'unreachable':
+      return s.failedUnreachable;
+    case 'storage':
+      return s.failedStorage;
+    case 'expired':
+      return s.lapsed;
+    default:
+      return s.failedRefused;
+  }
+}
+
+// ------------------------------------------------------------------ tile
+
+/**
+ * A service's tile: its initial on a neutral square. No service's logo is
+ * drawn here (`docs/assets.md`), and nothing is fetched to draw it.
+ */
+export function AppTile({ name, size = 28 }: { readonly name: string; readonly size?: 20 | 28 }) {
+  const initial = name.trim().charAt(0).toUpperCase() || '?';
+  return (
+    <span className="ag-tile" data-size={size} aria-hidden="true">
+      {initial}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------------ view
+
+interface AppsView {
+  readonly query: string;
+  /** `all`, one kind's every service, or the custom form. */
+  readonly show: 'all' | 'custom' | AppKind;
+}
+
+const view = createStore<AppsView>({ query: '', show: 'all' });
+
+/** At the end of the page's title line: the search and "Add custom". */
+export function AppsTools() {
+  const s = useStrings(appsStrings);
+  const state = useStore(view);
+  return (
+    <>
+      <SearchField
+        fieldClassName="ag-apps-search"
+        aria-label={s.search}
+        placeholder={s.search}
+        value={state.query}
+        onChange={(event) => {
+          const query = event.target.value;
+          view.set((before) => ({ query, show: before.show === 'custom' ? 'all' : before.show }));
+        }}
+      />
+      <Button
+        size={28}
+        variant="outline"
+        icon="plus"
+        data-action="add-custom"
+        onClick={() => view.set({ query: '', show: 'custom' })}
+      >
+        {s.addCustom}
+      </Button>
+    </>
+  );
+}
+
+const matches = (query: string, ...texts: string[]): boolean => {
+  const q = query.trim().toLowerCase();
+  return q === '' || texts.some((text) => text.toLowerCase().includes(q));
+};
+
+/** How many of a kind show before "See all". */
+const FIRST = 4;
+
+/** The page: the apps connected, then every listed service by kind. */
+export function AppsPage() {
+  const s = useStrings(appsStrings);
+  const state = useStore(view);
+  const apps = useApps();
+
+  if (state.show === 'custom') {
+    return (
+      <div className="ag-apps">
+        <button
+          type="button"
+          className="ag-apps-back"
+          onClick={() => view.set((before) => ({ ...before, show: 'all' }))}
+        >
+          <Icon name="arrow-left" size={14} />
+          {s.allApps}
+        </button>
+        <div className="ui-settings-card">
+          <AddApp onAdded={() => view.set((before) => ({ ...before, show: 'all' }))} />
+        </div>
+      </div>
+    );
+  }
+
+  const mine = apps.apps.filter((app) => matches(state.query, app.name, lineOf(app, s)));
+  const listed = APP_CATALOG.filter((app) => matches(state.query, app.name, lineOf(app, s)));
+  const kinds = (state.show === 'all' ? APP_KINDS : [state.show]).filter((kind) =>
+    listed.some((app) => app.kind === kind),
+  );
+  const searching = state.query.trim() !== '';
+  const nothing = searching && mine.length === 0 && listed.length === 0;
+
+  return (
+    <div className="ag-apps" data-show={state.show}>
+      {state.show !== 'all' && (
+        <button
+          type="button"
+          className="ag-apps-back"
+          onClick={() => view.set((before) => ({ ...before, show: 'all' }))}
+        >
+          <Icon name="arrow-left" size={14} />
+          {s.allApps}
+        </button>
+      )}
+      {nothing && <p className="ag-apps-empty">{s.noMatch(state.query.trim())}</p>}
+      {state.show === 'all' && (apps.phase === 'error' || mine.length > 0) && (
+        <section className="ag-apps-group" data-block="mine" aria-label={s.yourApps}>
+          <h3 className="ui-settings-label">{s.yourApps}</h3>
+          <div className="ui-settings-card">
+            {apps.phase === 'error' && (
+              <p className="ag-apps-note" role="alert">
+                {apps.error}
+              </p>
+            )}
+            {mine.length > 0 && (
+              <ul className="ag-apps-list">
+                {mine.map((app) =>
+                  app.transport.kind === 'account' ? (
+                    <AccountRow key={app.id} app={app} />
+                  ) : (
+                    <CustomRow key={app.id} app={app} />
+                  ),
+                )}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
+      {kinds.map((kind) => {
+        const all = listed.filter((app) => app.kind === kind);
+        const shown = state.show === 'all' && !searching ? all.slice(0, FIRST) : all;
+        return (
+          <section
+            key={kind}
+            className="ag-apps-group"
+            data-kind={kind}
+            aria-label={kindLabel(kind, s)}
+          >
+            <div className="ag-kind-head">
+              <h3 className="ui-settings-label">
+                {kindLabel(kind, s)}
+                <span className="ag-kind-count">{all.length}</span>
+              </h3>
+              {state.show === 'all' && !searching && all.length > FIRST && (
+                <Button
+                  size={24}
+                  variant="quiet"
+                  data-action="see-all"
+                  onClick={() => view.set((before) => ({ ...before, show: kind }))}
+                >
+                  {s.seeAll}
+                </Button>
+              )}
+            </div>
+            <ul className="ag-catalog">
+              {shown.map((app) => (
+                <CatalogRow
+                  key={app.id}
+                  app={app}
+                  connected={apps.apps.find(
+                    (entry) =>
+                      entry.transport.kind === 'account' && entry.transport.service === app.id,
+                  )}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A listed service: its tile, name and line, and Connect (or where its sign-in stands). */
+function CatalogRow({
+  app,
+  connected,
+}: {
+  readonly app: CatalogApp;
+  readonly connected: ConnectedApp | undefined;
+}) {
+  const s = useStrings(appsStrings);
+  const [busy, setBusy] = useState(false);
+  const connect = (): void => {
+    setBusy(true);
+    host
+      .call('agents.connectApp', { service: app.id })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+  const state = connected?.signIn?.state;
+  return (
+    <li className="ag-catalog-row" data-service={app.id}>
+      <AppTile name={app.name} />
+      <div className="ag-app-text">
+        <span className="ag-app-name">{app.name}</span>
+        <span className="ag-app-where">{lineOf(app, s)}</span>
+      </div>
+      {connected === undefined || state === 'failed' ? (
+        <Button size={28} variant="outline" loading={busy} onClick={connect}>
+          {s.connect}
+        </Button>
+      ) : (
+        <span className="ag-catalog-state" data-state={state}>
+          {state === 'connected' ? (
+            <>
+              <Icon name="check" size={14} />
+              {s.connected}
+            </>
+          ) : state === 'lapsed' ? (
+            <>
+              <Icon name="triangle-alert" size={14} />
+              {s.lapsed}
+            </>
+          ) : (
+            <>
+              <Spinner size={14} />
+              {s.signingIn}
+            </>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function removeApp(app: ConnectedApp, s: AppsStrings): void {
+  void confirm({
+    title: s.removeTitle(app.name),
+    body: s.removeBody,
+    confirmLabel: s.remove,
+    danger: true,
+  }).then((yes) => {
+    if (yes) void host.call('agents.removeApp', { id: app.id }).catch(fail);
+  });
+}
+
+/** An app signed in with its own account: where its sign-in stands and the one thing to do. */
+function AccountRow({ app }: { readonly app: ConnectedApp }) {
+  const s = useStrings(appsStrings);
+  const [testing, setTesting] = useState(false);
+  const state = app.signIn?.state ?? 'failed';
+  const test = (): void => {
+    setTesting(true);
+    host
+      .call('agents.testApp', { id: app.id })
+      .catch(fail)
+      .finally(() => setTesting(false));
+  };
+  const reconnect = (): void => {
+    void host.call('agents.reconnectApp', { id: app.id }).catch(fail);
+  };
+  const last = app.lastTest;
+  const line =
+    state === 'connected'
+      ? last?.ok
+        ? s.connectedTools(last.tools.length)
+        : s.connected
+      : state === 'signingIn'
+        ? s.signingInLine
+        : state === 'lapsed'
+          ? s.lapsed
+          : failedWords(app, s);
+  return (
+    <li className="ag-app" data-app={app.name} data-state={state}>
+      <AppTile name={app.name} />
+      <div className="ag-app-text">
+        <span className="ag-app-name">{app.name}</span>
+        <span className="ag-app-state" data-state={state}>
+          {state === 'signingIn' && <Spinner size={12} />}
+          {(state === 'lapsed' || state === 'failed') && <Icon name="triangle-alert" size={12} />}
+          {state === 'signingIn' ? s.signingIn : line}
+        </span>
+        {state === 'signingIn' && <span className="ag-app-where">{line}</span>}
+      </div>
+      {state === 'signingIn' && (
+        <Button
+          size={28}
+          variant="outline"
+          onClick={() => void host.call('agents.cancelSignIn', { id: app.id }).catch(fail)}
+        >
+          {s.stop}
+        </Button>
+      )}
+      {state === 'connected' && (
+        <Button size={28} variant="outline" loading={testing} onClick={test}>
+          {s.test}
+        </Button>
+      )}
+      {state === 'lapsed' && (
+        <Button size={28} variant="primary" data-action="reconnect" onClick={reconnect}>
+          {s.reconnect}
+        </Button>
+      )}
+      {state === 'failed' && (
+        <Button size={28} variant="outline" data-action="try-again" onClick={reconnect}>
+          {s.tryAgain}
+        </Button>
+      )}
+      {state !== 'signingIn' && (
+        <Button size={28} variant="quiet" onClick={() => removeApp(app, s)}>
+          {s.remove}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+// ---------------------------------------------------------- custom apps
+
+/** `NAME=value` or `Name: value` lines as a record; lines without a name are left out. */
+function pairs(text: string, separator: '=' | ':'): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const at = line.indexOf(separator);
+    if (at <= 0) continue;
+    const name = line.slice(0, at).trim();
+    if (name !== '') out[name] = line.slice(at + 1).trim();
+  }
+  return out;
+}
+
+/** A command line split at spaces, keeping what is inside double quotes together. */
+function words(line: string): string[] {
+  return (line.match(/"[^"]*"|\S+/g) ?? []).map((word) => word.replace(/^"|"$/g, ''));
+}
+
+export function summary(app: ConnectedApp): string {
+  return app.transport.kind === 'command'
+    ? [app.transport.command, ...app.transport.args].join(' ')
+    : app.transport.url;
+}
+
+/** Why the last test failed, in the page's language; an unknown cause keeps the engine's words. */
+function testWords(test: AppTest, s: AgentsStrings): string {
+  switch (test.reason) {
+    case 'unreachable':
+      return s.appUnreachable;
+    case 'status':
+      return s.appStatus(test.error ?? '');
+    case 'timeout':
+      return s.appTimeout;
+    case 'notStarted':
+      return s.appNotStarted;
+    case 'stopped':
+      return s.appStopped;
+    default:
+      return s.appFailed(test.error ?? '');
+  }
+}
+
+/** An app added by its address or its command: tested and removed here. */
+function CustomRow({ app }: { readonly app: ConnectedApp }) {
+  const s = useStrings(agentsStrings);
+  const w = useStrings(appsStrings);
+  const [testing, setTesting] = useState(false);
+  const test = (): void => {
+    setTesting(true);
+    host
+      .call('agents.testApp', { id: app.id })
+      .catch(fail)
+      .finally(() => setTesting(false));
+  };
+  const last = app.lastTest;
+  return (
+    <li className="ag-app" data-app={app.name}>
+      <AppTile name={app.name} />
+      <div className="ag-app-text">
+        <span className="ag-app-name">
+          {app.name}
+          <span className="ag-app-tag">{w.custom}</span>
+        </span>
+        <span className="ag-app-where">{summary(app)}</span>
+        {last !== null && (
+          <span className="ag-app-test" data-ok={last.ok ? '' : undefined}>
+            {last.ok ? s.appOk(last.tools.length) : testWords(last, s)}
+          </span>
+        )}
+      </div>
+      <Button size={28} variant="outline" loading={testing} onClick={test}>
+        {s.appTest}
+      </Button>
+      <Button size={28} variant="quiet" onClick={() => removeApp(app, w)}>
+        {s.appRemove}
+      </Button>
+    </li>
+  );
+}
+
+function AddApp({ onAdded }: { readonly onAdded: () => void }) {
+  const s = useStrings(agentsStrings);
+  const [kind, setKind] = useState<'http' | 'command'>('http');
+  const [name, setName] = useState('');
+  const [where, setWhere] = useState('');
+  const [secrets, setSecrets] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [missing, setMissing] = useState<'name' | 'where' | null>(null);
+
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    const given = name.trim();
+    const target = where.trim();
+    // What is missing is said for the field that lacks it, and that field is marked.
+    if (given === '' || target === '') {
+      setMissing(given === '' ? 'name' : 'where');
+      setProblem(
+        given === '' ? s.appNeedsName : kind === 'http' ? s.appNeedsUrl : s.appNeedsCommand,
+      );
+      return;
+    }
+    setMissing(null);
+    let transport: AppTransportDraft;
+    if (kind === 'http') {
+      transport = { kind: 'http', url: target, headers: pairs(secrets, ':') };
+    } else {
+      const [command = '', ...args] = words(target);
+      transport = { kind: 'command', command, args, cwd: null, env: pairs(secrets, '=') };
+    }
+    setBusy(true);
+    setProblem(null);
+    host
+      .call('agents.addApp', { name: given, transport })
+      .then(() => {
+        setName('');
+        setWhere('');
+        setSecrets('');
+        onAdded();
+      })
+      .catch((error: unknown) => setProblem(messageOf(error)))
+      .finally(() => setBusy(false));
+  };
+
+  // What is missing is said under the field that lacks it; anything else, above the button.
+  const said = problem !== null && (
+    <p className="ag-form-problem" role="alert">
+      {problem}
+    </p>
+  );
+  return (
+    <form className="ag-app-add" onSubmit={submit}>
+      <span className="ag-detail-label">{s.appAdd}</span>
+      <Segmented
+        label={s.appAdd}
+        value={kind}
+        onValueChange={setKind}
+        options={[
+          { value: 'http', label: s.appHttp },
+          { value: 'command', label: s.appCommand },
+        ]}
+      />
+      <Input
+        size={28}
+        value={name}
+        maxLength={60}
+        placeholder={s.appName}
+        aria-label={s.appName}
+        invalid={missing === 'name'}
+        onChange={(event) => setName(event.currentTarget.value)}
+      />
+      {missing === 'name' && said}
+      <Input
+        size={28}
+        value={where}
+        placeholder={kind === 'http' ? s.appUrl : s.appCommandLine}
+        aria-label={kind === 'http' ? s.appUrl : s.appCommandLine}
+        spellCheck={false}
+        invalid={missing === 'where'}
+        onChange={(event) => setWhere(event.currentTarget.value)}
+      />
+      {missing === 'where' && said}
+      <Textarea
+        rows={2}
+        maxHeight="8rem"
+        value={secrets}
+        placeholder={kind === 'http' ? s.appSecretsHttp : s.appSecrets}
+        aria-label={kind === 'http' ? s.appSecretsHttp : s.appSecrets}
+        spellCheck={false}
+        onChange={(event) => setSecrets(event.currentTarget.value)}
+      />
+      {missing === null && said}
+      <div className="ag-form-actions">
+        <span className="ag-form-gap" />
+        <Button type="submit" size={28} variant="primary" loading={busy}>
+          {s.appSave}
+        </Button>
+      </div>
+    </form>
+  );
+}

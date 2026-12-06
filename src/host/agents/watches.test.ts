@@ -108,7 +108,7 @@ describe('a watch on a connected mail account', () => {
     await look();
     expect(log()[0]).toMatchObject({ outcome: 'nothingNew', looks: 2 });
     expect(wakes()).toEqual([]);
-    expect(sessions.threads({ scope: null }).length).toBeLessThanOrEqual(1);
+    expect(sessions.threads({ scope: null, archived: false }).length).toBeLessThanOrEqual(1);
 
     server.drop({ from: 'bo@example.com', subject: 'Invoice April', body: 'Please pay.' });
     await look();

@@ -128,6 +128,7 @@ export function authorOf(row: TimelineRow): Author {
       const origin = row.item.origin ?? null;
       switch (origin?.kind) {
         case 'routine':
+        case 'watch':
           return 'routine';
         case 'agent':
           return 'peer';
@@ -406,6 +407,7 @@ const SECTIONS: readonly DetailsSection[] = [
   'model',
   'memory',
   'routines',
+  'watches',
   'computer',
   'tools',
   'danger',
@@ -417,7 +419,12 @@ const SECTIONS: readonly DetailsSection[] = [
  * browser: with the switch off none of it applies.
  */
 export function detailSections(agent: Pick<Agent, 'tools'>): readonly DetailsSection[] {
-  return agent.tools.browser ? SECTIONS : SECTIONS.filter((section) => section !== 'computer');
+  return SECTIONS.filter(
+    (section) =>
+      (section !== 'computer' || agent.tools.browser) &&
+      // A watch wakes the agent with what an app found: only while it may use apps.
+      (section !== 'watches' || agent.tools.apps),
+  );
 }
 
 /** A folder path as Windows compares it: either slash, any case, no slash at the end. */

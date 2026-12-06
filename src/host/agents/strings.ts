@@ -89,11 +89,10 @@ export const agentStrings = defineStrings({
     roomFailed: (name: string, error: string) => `${name} could not answer: ${error}`,
     // Apps a person signs in to.
     appApproval: (app: string, tool: string) => `Let ${app} run ${tool}?`,
-    appLapsed: (app: string) =>
-      `The sign-in to ${app} lapsed. Reconnect it in Settings › Connected apps.`,
+    appLapsed: (app: string) => `The sign-in to ${app} lapsed. Reconnect it in Settings.`,
     signInDone: 'Signed in',
     signInFailed: 'The sign-in did not finish',
-    signInClose: 'You can close this tab and go back to Complot.',
+    signInClose: 'You can close this tab and go back to Complot',
   },
   es: {
     remembered: (text: string) => `Recordado: ${text}`,
@@ -172,9 +171,9 @@ export const agentStrings = defineStrings({
     roomFailed: (name: string, error: string) => `${name} no pudo responder: ${error}`,
     appApproval: (app: string, tool: string) => `¿Permitir que ${app} ejecute ${tool}?`,
     appLapsed: (app: string) =>
-      `La sesión de ${app} caducó. Se puede volver a conectar en Configuración › Aplicaciones conectadas.`,
+      `La sesión de ${app} caducó. Se puede volver a conectar en Configuración.`,
     signInDone: 'Sesión iniciada',
     signInFailed: 'El inicio de sesión no terminó',
-    signInClose: 'Ya se puede cerrar esta pestaña y volver a Complot.',
+    signInClose: 'Ya se puede cerrar esta pestaña y volver a Complot',
   },
 });

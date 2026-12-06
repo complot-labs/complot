@@ -1669,6 +1669,97 @@
   .ag-routine[data-running] .ag-routine-when-words {
     color: var(--busy);
   }
+  /* Watches: a connected app looked at on a timer, and its last looks. */
+  .ag-watch {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+    padding: var(--space-6) 0;
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+    &:not([data-active]) .ag-routine-name {
+      color: var(--text-2);
+    }
+  }
+  .ag-watch-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    & > .ag-tile {
+      align-self: flex-start;
+      margin-block-start: 1px;
+      margin-inline-end: var(--space-4);
+    }
+  }
+  .ag-watch-acts {
+    color: var(--warn);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  /* The log lines up under the text, past the tile. */
+  .ag-watch-log,
+  .ag-watch-log-none {
+    margin: 0;
+    padding: 0 0 0 calc(20px + var(--space-4) + var(--space-6));
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    list-style: none;
+  }
+  .ag-watch-log > li {
+    display: flex;
+    gap: var(--space-8);
+    min-width: 0;
+    &[data-outcome="woke"] .ag-watch-log-what {
+      color: var(--text);
+    }
+    &[data-outcome="failed"] .ag-watch-log-what {
+      color: var(--bad);
+    }
+    &[data-outcome="ceiling"] .ag-watch-log-what {
+      color: var(--warn);
+    }
+  }
+  .ag-watch-log-at {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .ag-watch-log-what {
+    min-width: 0;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .ag-watch-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-12);
+  }
+  .ag-watch-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    & > span {
+      color: var(--text);
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+    }
+  }
+  .ag-watch-dash {
+    color: var(--text-3);
+  }
+  .ag-watch-hint {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+    &[data-warn] {
+      color: var(--warn);
+    }
+  }
   .ag-routine-pop {
     width: min(360px, calc(100vw - var(--space-32)));
   }
@@ -1935,6 +2026,164 @@
     overflow-wrap: anywhere;
     &[data-ok] {
       color: var(--ok);
+    }
+  }
+  /* ── Settings › Apps: the catalogue ──────────────────────────────────── */
+  .ag-apps {
+    gap: var(--space-24);
+    container: ag-apps / inline-size;
+  }
+  .ag-apps-search {
+    width: 12.5rem;
+  }
+  .ag-apps-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .ag-apps-empty {
+    margin: 0;
+    padding: var(--space-12) var(--space-2);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+  }
+  .ag-apps-back {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    margin-block-end: calc(-1 * var(--space-12));
+    padding-inline: var(--space-8);
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--type-ui);
+    cursor: pointer;
+    &:hover {
+      background: var(--fill-1);
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ag-kind-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    min-height: var(--h-control-xs);
+  }
+  .ag-kind-count {
+    margin-inline-start: var(--space-6);
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Two columns of services; one under 560 px of page (a 720 px window). */
+  .ag-catalog {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    list-style: none;
+  }
+  .ag-catalog-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    min-height: var(--h-settings-row);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    /* Rows after the first two start with a line; the right column with a line too. */
+    &:nth-child(n + 3) {
+      border-top: var(--hair) solid var(--line);
+    }
+    &:nth-child(2n) {
+      border-inline-start: var(--hair) solid var(--line);
+    }
+  }
+  @container ag-apps (width < 560px) {
+    .ag-catalog {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ag-catalog-row {
+      &:nth-child(n + 2) {
+        border-top: var(--hair) solid var(--line);
+      }
+      &:nth-child(2n) {
+        border-inline-start: 0;
+      }
+    }
+  }
+  .ag-catalog-state {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    &[data-state="lapsed"] {
+      color: var(--warn);
+    }
+  }
+  /* A service's initial on a neutral square: no service's logo is drawn. */
+  .ag-tile {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--r-sm);
+    background: var(--fill-2);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    font-weight: var(--weight-semibold);
+    line-height: 1;
+    &[data-size="20"] {
+      width: 20px;
+      height: 20px;
+      border-radius: var(--r-xs);
+      font-size: var(--type-meta);
+    }
+  }
+  .ag-app {
+    gap: var(--space-12);
+    & > .ui-btn + .ui-btn {
+      margin-inline-start: calc(-1 * var(--space-6));
+    }
+  }
+  .ag-app-tag {
+    margin-inline-start: var(--space-6);
+    color: var(--text-3);
+    font-weight: var(--weight-regular);
+  }
+  .ag-app-state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    &[data-state="connected"] {
+      color: var(--ok);
+    }
+    &[data-state="lapsed"] {
+      color: var(--warn);
+    }
+    &[data-state="failed"] {
+      color: var(--bad);
     }
   }
   .ag-app-add {

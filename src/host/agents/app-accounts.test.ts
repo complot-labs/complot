@@ -189,9 +189,7 @@ describe('an app signed in with its own account', () => {
     expect(stateOf(app.id)).toBe('lapsed');
     const said = results(items(await threadId())).at(-1) ?? '';
     expect(said).toContain('The sign-in to Mail lapsed');
-    expect(notified).toEqual([
-      'The sign-in to Mail lapsed. Reconnect it in Settings › Connected apps.',
-    ]);
+    expect(notified).toEqual(['The sign-in to Mail lapsed. Reconnect it in Settings.']);
     expect(
       events.filter(
         (e) =>
