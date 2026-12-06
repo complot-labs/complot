@@ -27,7 +27,7 @@ export const limitStrings = defineStrings({
   },
   es: {
     continueAt: (clock: string) => `Continuar ${aLaHora(clock)}`,
-    continueThen: 'Continuar entonces',
+    continueThen: 'Continuar a esa hora',
     continueAtTip:
       'Envía el mensaje en cola, o un breve «continúa», cuando el límite se restablezca. Antes no se envía nada.',
     continuing: (clock: string) => `Continuará ${aLaHora(clock)}`,

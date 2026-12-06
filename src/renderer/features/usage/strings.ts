@@ -38,7 +38,7 @@ export const usageStrings = defineStrings({
     creditsOf: (window: string) => `${window} credits`,
     creditLimitOf: (window: string) => `${window} credit limit`,
     // Settings
-    warnAt: 'Warn when a limit is this full',
+    warnAt: 'Warn at',
     warnAtTip:
       'The composer says so above the message once a plan window of its tool passes this share, and the usage ring turns to the warning color',
   },
@@ -78,7 +78,7 @@ export const usageStrings = defineStrings({
       /^\d/.test(window)
         ? `Límite de créditos de ${window}`
         : `Límite ${window.toLowerCase()} de créditos`,
-    warnAt: 'Avisar cuando un límite esté así de lleno',
+    warnAt: 'Avisar al llegar a',
     warnAtTip:
       'El editor lo dice encima del mensaje cuando una ventana del plan de su herramienta pasa de esta proporción, y el anillo de uso toma el color de aviso',
   },
