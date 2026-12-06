@@ -485,10 +485,13 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
             <MenuItem icon="zoom-out" keys="Ctrl+-" keepOpen onSelect={() => zoom('out')}>
               {s.zoomOut}
             </MenuItem>
-            <MenuItem icon="rotate-ccw" keepOpen onSelect={() => zoom('reset')}>
-              {s.resetZoom}
-              <span className="db-menu-note">{s.percent(Math.round(live.zoom * 100))}</span>
-            </MenuItem>
+            {/* At 100 % there is nothing to reset: the row is there only once the page is zoomed. */}
+            {Math.round(live.zoom * 100) !== 100 && (
+              <MenuItem icon="rotate-ccw" keys="Ctrl+0" keepOpen onSelect={() => zoom('reset')}>
+                {s.resetZoom}
+                <span className="db-menu-note">{s.percent(Math.round(live.zoom * 100))}</span>
+              </MenuItem>
+            )}
             <MenuItem icon="search" keys="Ctrl+F" onSelect={openFind}>
               {s.findInPage}
             </MenuItem>
