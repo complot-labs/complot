@@ -13,6 +13,10 @@ export const MOTION = {
   toastLife: 4000,
   /** A failure stays longer, long enough to be read twice; it leaves by itself too. */
   toastLifeError: 10_000,
+  /** While other toasts wait their turn, the one on screen stays only this long. */
+  toastLifeBusy: 2000,
+  /** The same for a failure: still long enough to be read once. */
+  toastLifeErrorBusy: 4000,
   /** --dur-toast-exit: a toast is removed after its fade. */
   toastExit: 200,
   /** The copy glyph stays a check this long. */
@@ -28,6 +32,3 @@ export const MOTION = {
   /** One frame of a stepped spinner: 12 frames at 10 fps. */
   spinnerFrame: 100,
 } as const;
-
-/** At most this many toasts are on screen. */
-export const TOAST_LIMIT = 3;
