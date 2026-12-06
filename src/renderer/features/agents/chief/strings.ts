@@ -225,7 +225,7 @@ export const chiefStrings = defineStrings({
     replyFrom: (name: string) => `Respuesta de ${name}`,
     noReplyFrom: (name: string) => `${name} no pudo responder`,
     noticeLimitedUntil: (name: string, when: string) =>
-      `${name} alcanzó el límite de su plan y no respondió · se restablece ${when}`,
+      `${name} alcanzó el límite de su plan y no respondió · se restablece ${aLaHora(when)}`,
     openConversationOf: (name: string) => `Abrir la conversación con ${name}`,
     someone: 'Un agente',
 

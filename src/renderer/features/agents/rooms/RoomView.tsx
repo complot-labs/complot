@@ -30,14 +30,14 @@ import {
 } from '../../composer';
 import { useHeaderNames, useSectionVisible } from '../../shell';
 import { Prose, ThreadStage } from '../../thread';
+import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
 import { fail, markRead } from '../actions';
 import { chiefStrings } from '../chief/strings';
 import { agentColor } from '../colors';
-import { clock, whenWords } from '../format';
+import { clock } from '../format';
 import { useRoomOnScreen } from '../services';
 import { type AgentsState, agentOf, useAgents } from '../store';
-import { agentsStrings } from '../strings';
 import { addToTalk, loadOlderTalk, openAt, openTalk, type RoomTalk, useTeam } from '../team';
 import { plainLine } from '../text';
 import { EVERYONE_WORDS, everyoneWord, mentionsIn, partsOf } from './mentions';
@@ -128,7 +128,6 @@ function MessageRow({
   onReply,
 }: RowProps) {
   const s = useStrings(chiefStrings);
-  const a = useStrings(agentsStrings);
   const language = useLanguage();
   const agent = agentOf(state, message.agentId);
   const name = agent?.name ?? message.name ?? s.someone;
@@ -137,7 +136,7 @@ function MessageRow({
     // Drawn from the notice's code (and, at a plan limit, when it resets), in the app's words and time.
     const words =
       message.code === 'limited' && message.resetsAt !== null
-        ? s.noticeLimitedUntil(name, whenWords(message.resetsAt, Date.now(), language, a))
+        ? s.noticeLimitedUntil(name, formatReset(message.resetsAt, Date.now(), language))
         : message.code === null
           ? message.text
           : s[NOTICE_WORDS[message.code]](name);
