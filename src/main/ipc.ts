@@ -1,6 +1,7 @@
 import { dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from 'electron';
 import type { Logger } from '../node/log';
 import { IPC, type RendererErrorReport, type WindowChrome } from '../shared/bridge';
+import type { WindowAsker } from './ask';
 import type { HostSupervisor } from './host-supervisor';
 import type { MainWindow } from './main-window';
 import { originOf } from './security';
@@ -9,6 +10,8 @@ export interface IpcOptions {
   readonly supervisor: HostSupervisor;
   readonly mainWindow: () => MainWindow | undefined;
   readonly allowedOrigins: readonly string[];
+  /** Questions main asks in the window: the page's answers go to it. */
+  readonly asker: WindowAsker;
   readonly log: Logger;
 }
 
@@ -48,6 +51,11 @@ export function registerIpc(options: IpcOptions): void {
       return;
     }
     isMain(event)?.applyChrome(chrome);
+  });
+
+  // An answer to a question main asked in the window: only from the main window's page.
+  ipcMain.on(IPC.windowAnswer, (event, payload: unknown) => {
+    if (fromApp(event) && isMain(event) !== undefined) options.asker.answer(payload);
   });
 
   // The folder dialog (adding a project). Only the main window may ask, and only for a folder.

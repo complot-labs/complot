@@ -39,6 +39,10 @@ export const IPC = {
   voiceOpen: 'voice:open',
   /** renderer → main (invoke): show the system's folder dialog; answers with the path or null. */
   dialogPickFolder: 'dialog:pick-folder',
+  /** main → renderer: ask this in the window's own dialog (a `WindowQuestion`), or take it back. */
+  windowAsk: 'window:ask',
+  /** renderer → main: the question is on screen, or the person's answer to it. */
+  windowAnswer: 'window:answer',
 } as const;
 
 /** Type of the `window.postMessage` the preload uses to hand the speech process port over. */
@@ -68,6 +72,25 @@ export interface WindowChrome {
   readonly backgroundColor: string;
 }
 
+/**
+ * A question main asks before it stops work (quit, restart for an update), drawn by the page as
+ * one of its own dialogs. `withdrawn`: main no longer waits for it and the page closes it.
+ */
+export interface WindowQuestion {
+  readonly id: number;
+  /** The question, with the thing named: "Quit Complot?" */
+  readonly title: string;
+  /** What stops, in one line. */
+  readonly body: string;
+  readonly confirm: string;
+  readonly cancel: string;
+}
+
+export type WindowAsk = WindowQuestion | { readonly id: number; readonly withdrawn: true };
+
+/** `shown`: the question is on screen. Then the person's answer. */
+export type WindowAnswer = 'shown' | 'yes' | 'no';
+
 export interface RendererErrorReport {
   readonly kind: 'error' | 'unhandledrejection' | 'render';
   readonly message: string;
@@ -83,6 +106,9 @@ export interface Bridge {
     ready(): void;
     setChrome(chrome: WindowChrome): void;
     onVisibility(listener: (visibility: WindowVisibility) => void): () => void;
+    /** A question from main to draw, or one it takes back. */
+    onAsk(listener: (ask: WindowAsk) => void): () => void;
+    answer(id: number, answer: WindowAnswer): void;
   };
   readonly log: {
     reportError(report: RendererErrorReport): void;

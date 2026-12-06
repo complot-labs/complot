@@ -6,6 +6,8 @@ import trayOnDarkAttention from '../../resources/tray-on-dark-attention.ico?asse
 import trayOnLight from '../../resources/tray-on-light.ico?asset';
 import trayOnLightAttention from '../../resources/tray-on-light-attention.ico?asset';
 import { createFileLogger } from '../node/log';
+import { IPC } from '../shared/bridge';
+import { createWindowAsker } from './ask';
 import { startBrowser } from './browser';
 import { HostSupervisor } from './host-supervisor';
 import { registerIpc } from './ipc';
@@ -83,6 +85,35 @@ async function start(): Promise<void> {
   const strings = () => mainStrings[settings.get('general.language')];
 
   let mainWindow: MainWindow | undefined;
+  // What main has to ask is asked in the window's own dialog while there is a page to ask in.
+  const asker = createWindowAsker({
+    log: log.child('ask'),
+    target: () => {
+      const main = mainWindow;
+      if (main === undefined || main.window.isDestroyed()) return undefined;
+      const contents = main.window.webContents;
+      return {
+        ready: () => !contents.isDestroyed() && !contents.isCrashed() && !contents.isLoading(),
+        show: () => main.show(),
+        send: (id, question) =>
+          contents.send(
+            IPC.windowAsk,
+            question === null ? { id, withdrawn: true } : { id, ...question },
+          ),
+        onGone: (listener) => {
+          contents.once('render-process-gone', listener);
+          contents.once('destroyed', listener);
+          contents.once('did-start-loading', listener);
+          return () => {
+            contents.removeListener('render-process-gone', listener);
+            contents.removeListener('destroyed', listener);
+            contents.removeListener('did-start-loading', listener);
+          };
+        },
+      };
+    },
+  });
+
   const quit = createQuitFlow({
     supervisor,
     log: log.child('quit'),
@@ -97,9 +128,24 @@ async function start(): Promise<void> {
         cancel: s.quitCancel,
       };
     },
+    ask: (count) => {
+      const s = strings();
+      return asker.ask({
+        title: s.quitTitle,
+        body: s.quitBody(count),
+        confirm: s.quitConfirm,
+        cancel: s.quitCancel,
+      });
+    },
   });
 
-  registerIpc({ supervisor, mainWindow: () => mainWindow, allowedOrigins, log: log.child('ipc') });
+  registerIpc({
+    supervisor,
+    mainWindow: () => mainWindow,
+    allowedOrigins,
+    asker,
+    log: log.child('ipc'),
+  });
   const browser = startBrowser({
     dataDir,
     log: log.child('browser'),
@@ -148,7 +194,8 @@ async function start(): Promise<void> {
     },
     labels: () => ({ open: strings().trayOpen, quit: strings().trayQuit }),
     onOpen: () => mainWindow?.show(),
-    onQuit: () => void quit.request(),
+    onQuit: () => void quit.request({ inWindow: true }),
+    testHook: !app.isPackaged,
   });
 
   // Desktop notifications, the taskbar badge and the tray's view of what is going on.
@@ -173,6 +220,7 @@ async function start(): Promise<void> {
     window: () => mainWindow?.window,
     log: log.child('updates'),
     quit: () => quit.force(),
+    ask: (question) => asker.ask(question),
   });
   app.on('before-quit', () => {
     if (quit.quitting) updater?.stop();

@@ -13,11 +13,20 @@ export interface QuitFlowOptions {
     readonly confirm: string;
     readonly cancel: string;
   };
+  /**
+   * Asks in the window's own dialog, with the count of what is working. `undefined`: it
+   * could not, and the system's box asks instead.
+   */
+  readonly ask?: (count: number) => Promise<boolean | undefined>;
 }
 
 export interface QuitFlow {
-  /** Quit from the tray: asks first when the host reports work in progress. */
-  request(): Promise<void>;
+  /**
+   * Quit from the tray: asks first when the host reports work in progress. `inWindow`: the
+   * person asked for it (the tray's row), so the question is the app's own dialog; any other
+   * `app.quit()` is asked about with the system's box.
+   */
+  request(from?: { readonly inWindow?: boolean }): Promise<void>;
   /** Quit without asking (the OS is ending the session). */
   force(): Promise<void>;
   readonly quitting: boolean;
@@ -54,28 +63,33 @@ export function createQuitFlow(options: QuitFlowOptions): QuitFlow {
     app.quit();
   };
 
-  const request = async (): Promise<void> => {
+  const box = async (count: number): Promise<boolean> => {
+    const labels = options.labels();
+    const box: MessageBoxOptions = {
+      type: 'warning',
+      title: labels.title,
+      message: labels.busy(count),
+      detail: labels.detail,
+      buttons: [labels.confirm, labels.cancel],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const parent = options.window();
+    const { response } =
+      parent?.isVisible() === true
+        ? await dialog.showMessageBox(parent, box)
+        : await dialog.showMessageBox(box);
+    return response === 0;
+  };
+
+  const request = async (from?: { readonly inWindow?: boolean }): Promise<void> => {
     if (phase !== 'running') return;
     phase = 'asking';
     const count = await busyCount();
     if (count > 0) {
-      const labels = options.labels();
-      const box: MessageBoxOptions = {
-        type: 'warning',
-        title: labels.title,
-        message: labels.busy(count),
-        detail: labels.detail,
-        buttons: [labels.confirm, labels.cancel],
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-      };
-      const parent = options.window();
-      const { response } =
-        parent?.isVisible() === true
-          ? await dialog.showMessageBox(parent, box)
-          : await dialog.showMessageBox(box);
-      if (response !== 0) {
+      const asked = from?.inWindow === true ? await options.ask?.(count) : undefined;
+      if (!(asked ?? (await box(count)))) {
         phase = 'running';
         options.log.info('quit cancelled', { busy: count });
         return;
