@@ -378,8 +378,8 @@ export function RoomView({ room }: { readonly room: Room }) {
             path: agent.name,
             name: agent.name,
             folder: false,
+            // A menu row is a mark and a name: the role is in the roster, not here.
             lead: <AgentFace agent={agent} size={16} still hint={false} />,
-            note: agent.role,
           })),
         ...(everyone.includes(asked) || EVERYONE_WORDS.some((word) => word.includes(asked))
           ? [
@@ -388,7 +388,6 @@ export function RoomView({ room }: { readonly room: Room }) {
                 name: s.everyone,
                 folder: false,
                 lead: <Icon name="users" />,
-                note: s.everyoneLine,
               },
             ]
           : []),
