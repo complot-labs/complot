@@ -33,6 +33,14 @@ export function dismissToast(id: string): void {
 }
 
 /**
+ * Renames what a toast is about while it is on screen or waits its turn, so it names its
+ * subject as it is named when it is seen. Its clock and its place stay. False once it is gone.
+ */
+export function renameToast(id: string, about: string): boolean {
+  return queue.rename(id, about);
+}
+
+/**
  * Mounted once by `UiProvider`. The clock stops under the pointer, with focus inside, and while
  * the window is in the background; the whole line holds while a dialog is open.
  */

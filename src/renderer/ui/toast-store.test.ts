@@ -218,6 +218,37 @@ describe('toast queue', () => {
     expect(queue.get()[0]?.leaving).toBe(false);
   });
 
+  it('renames what a toast is about where it stands, keeping its clock and its place', () => {
+    const queue = createToastQueue(TIMES);
+    const seen: (string | undefined)[] = [];
+    queue.subscribe(() => seen.push(queue.get()[0]?.about));
+    queue.push({ id: 'thread:a', text: 'Finished', about: 'Write the invoice export' });
+    queue.push({ id: 'thread:b', text: 'Finished', about: 'Fix the form' });
+    vi.advanceTimersByTime(1500);
+
+    // On screen: the new name at once, and the clock goes on where it was.
+    expect(queue.rename('thread:a', 'Invoice export')).toBe(true);
+    expect(queue.get()[0]).toMatchObject({ text: 'Finished', about: 'Invoice export' });
+    expect(seen.at(-1)).toBe('Invoice export');
+    vi.advanceTimersByTime(499);
+    expect(queue.get()[0]?.leaving).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(queue.get()[0]?.leaving).toBe(true);
+
+    // Waiting: it shows with the name it has by then.
+    expect(queue.rename('thread:b', 'Form validation')).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(queue.get()[0]).toMatchObject({ id: 'thread:b', about: 'Form validation' });
+
+    // Gone, or never about anything: nothing comes back.
+    vi.advanceTimersByTime(4200);
+    expect(queue.get()).toEqual([]);
+    expect(queue.rename('thread:a', 'Again')).toBe(false);
+    queue.push({ id: 'plain', text: 'Copied' });
+    expect(queue.rename('plain', 'Something')).toBe(false);
+    expect(queue.get()[0]?.about).toBeUndefined();
+  });
+
   it('tells subscribers about every change with a new list', () => {
     const queue = createToastQueue();
     const seen: number[] = [];
