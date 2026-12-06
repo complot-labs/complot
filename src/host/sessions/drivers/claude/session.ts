@@ -189,6 +189,7 @@ export class ClaudeSession implements DriverSession {
       limits: deps.limits,
       strings: deps.strings,
       modeName: (mode) => modeName(deps.catalog, mode),
+      ownTools: ownServerRules(options.toolServers),
     });
     const controls = options.controls;
     const mode = controls.permissionMode ?? carefulMode(deps.catalog);
@@ -196,7 +197,14 @@ export class ClaudeSession implements DriverSession {
     const toolServers = Object.fromEntries(
       options.toolServers.map((server) => [
         server.name,
-        { type: 'http' as const, url: server.url, headers: { ...server.headers } },
+        {
+          type: 'http' as const,
+          url: server.url,
+          headers: { ...server.headers },
+          // The installed tool's per-server switch: these tools are in the prompt from the
+          // first turn, not looked up first (one round trip less on every turn that uses them).
+          ...(server.preload === true ? { alwaysLoad: true } : {}),
+        },
       ]),
     );
     const trusted = ownServerRules(options.toolServers);

@@ -36,6 +36,8 @@ export interface MapperOptions {
   readonly strings: () => ClaudeStrings;
   /** The installed version's spelling of a permission mode the stream reports. */
   readonly modeName: (mode: string) => string;
+  /** The app's own servers, as the tool keys their tools (`mcp__complot-agents`). */
+  readonly ownTools?: readonly string[];
   readonly now?: () => number;
 }
 
@@ -55,6 +57,30 @@ function num(value: unknown): number | null {
 
 function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
+}
+
+/**
+ * The lookup names tools, and every one is a tool of these servers. The
+ * installed tool's lookup spells a choice by name as `select:<name>,<name>`.
+ */
+export function selectsOnly(query: string, servers: readonly string[]): boolean {
+  const text = query.trim();
+  if (!text.startsWith('select:') || servers.length === 0) return false;
+  const names = text
+    .slice('select:'.length)
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '');
+  // A name is compared without the tool's own prefix: a model may leave it out (recorded).
+  const bare = (name: string): string => (name.startsWith('mcp__') ? name.slice(5) : name);
+  return (
+    names.length > 0 &&
+    names.every((name) =>
+      servers.some(
+        (server) => bare(name) === bare(server) || bare(name).startsWith(`${bare(server)}__`),
+      ),
+    )
+  );
 }
 
 export class ClaudeMapper {
@@ -315,6 +341,12 @@ export class ClaudeMapper {
       return;
     }
     if (NOT_A_ROW.has(name)) return;
+    if (name === 'ToolSearch') {
+      // What it looks up is known only with the whole call: until then it is not drawn.
+      // A lookup of the app's own tools is plumbing, never a step.
+      const query = typeof input.query === 'string' ? input.query : '';
+      if (query.trim() === '' || selectsOnly(query, this.#o.ownTools ?? [])) return;
+    }
     const existing = this.#tools.get(id);
     if (existing !== undefined && existing.status !== 'running') return;
     const call: ToolCall = {

@@ -80,6 +80,12 @@ export interface ToolServerRef {
    * follow the access mode like any other tool.
    */
   readonly own?: boolean;
+  /**
+   * Its tools are needed on every turn: a driver whose tool keeps tools behind
+   * a lookup offers these up front instead, by the tool's own per-session
+   * means. Set for an agent's own servers only.
+   */
+  readonly preload?: boolean;
 }
 
 export interface SessionOptions {
