@@ -266,6 +266,28 @@ describe('buildRows', () => {
     );
   });
 
+  it('drops a stored stop reason that only repeats the status, whatever language wrote it', () => {
+    const said = (words: string) => {
+      const stored = notice('n', 't', 'interrupted', 'info') as Extract<Item, { kind: 'notice' }>;
+      const rows = buildRows(
+        [
+          user('u', 't'),
+          { ...stored, notice: { ...stored.notice, text: words } },
+          end('e', 't', 'interrupted'),
+        ],
+        { running: false },
+      );
+      return (rows.find((row) => row.kind === 'footer') as Extract<TimelineRow, { kind: 'footer' }>)
+        .reason;
+    };
+    // Written in English, read in Spanish (and the other way): the footer's own word, not twice.
+    expect(said('Stopped')).toBeNull();
+    expect(said('Detenido')).toBeNull();
+    expect(said('Complot restarted while this turn was running.')).toBe(
+      'Complot restarted while this turn was running.',
+    );
+  });
+
   it('tells a call the person stopped from one that failed by itself', () => {
     const work = (items: Item[]) => {
       const row = buildRows(items, { running: false }).find((entry) => entry.kind === 'work');

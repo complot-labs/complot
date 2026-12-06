@@ -9,7 +9,9 @@
  * Rows keep their identity from one build to the next when nothing they are
  * made of changed, so only the row that is streaming re-renders.
  */
+import { LANGUAGES } from '../../../shared/i18n';
 import type { Item, Notice } from '../../../shared/sessions';
+import { threadStrings } from './strings';
 
 export type UserItem = Extract<Item, { kind: 'user' }>;
 export type TextItem = Extract<Item, { kind: 'text' }>;
@@ -78,6 +80,18 @@ export function mustAct(notice: Notice): boolean {
 /** Notices that only repeat what the turn footer says. */
 function isTurnEndNotice(notice: Notice): boolean {
   return notice.code === 'interrupted' || notice.code === 'failed';
+}
+
+/**
+ * A stored reason that is only the footer's own status word. The engine writes
+ * it in the language set when the turn ended, so every language is asked.
+ */
+function onlyStatus(text: string, status: 'interrupted' | 'failed'): boolean {
+  const said = text.trim().replace(/\.$/, '').toLowerCase();
+  return LANGUAGES.some((language) => {
+    const words = threadStrings[language];
+    return (status === 'failed' ? words.turnFailed : words.turnInterrupted).toLowerCase() === said;
+  });
 }
 
 function startOf(item: WorkItem): number {
@@ -275,7 +289,9 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
           const last = notices.at(-1);
           if (last !== undefined && last.turnId === item.turnId && isTurnEndNotice(last.notice)) {
             notices.pop();
-            reason = reason ?? last.notice.text;
+            if (!onlyStatus(last.notice.text, item.summary.status)) {
+              reason = reason ?? last.notice.text;
+            }
           }
         }
         flushNotices();
