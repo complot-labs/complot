@@ -19,6 +19,7 @@ import {
   GalleryTokens,
   GalleryType,
 } from './gallery/Gallery';
+import { StatesPage } from './states/StatesPage';
 import { ThreadConversation } from './thread/Conversation';
 import { ThreadEmpty } from './thread/EmptyPage';
 import {
@@ -73,4 +74,5 @@ export const devPages = {
   'thread/media/running': { title: 'Thread · Pictures arriving', Component: ThreadMediaRunning },
   'thread/media/opened': { title: 'Thread · Steps opened', Component: ThreadMediaOpened },
   'thread/media/viewer': { title: 'Thread · Viewer', Component: ThreadMediaViewer },
+  states: { title: 'States for review', Component: StatesPage },
 } satisfies Record<string, DevPage>;

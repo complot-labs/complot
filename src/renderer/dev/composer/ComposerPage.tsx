@@ -205,6 +205,7 @@ const TOOLS: readonly { readonly value: ToolId; readonly label: string }[] = [
   { value: 'codex', label: 'Two access controls' },
   { value: 'opencode', label: 'Variant, long list' },
   { value: 'grok', label: 'No effort, no approvals' },
+  { value: 'cursor', label: 'A mode of its own' },
 ];
 
 const STATES: readonly { readonly value: ThreadState; readonly label: string }[] = [

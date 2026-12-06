@@ -62,7 +62,7 @@ const provider = (
   ...extra,
 });
 
-export type ToolId = 'claude' | 'codex' | 'opencode' | 'grok' | 'antigravity';
+export type ToolId = 'claude' | 'codex' | 'opencode' | 'grok' | 'antigravity' | 'cursor';
 
 /** One access control, an effort control, every capability. */
 const claude = provider('claude', 'Claude Code', [
@@ -96,7 +96,21 @@ const antigravity = provider('antigravity', 'Antigravity', [], {
   version: '2.4.0',
 });
 
-export const PROVIDERS: readonly ProviderStatus[] = [claude, codex, opencode, grok, antigravity];
+/** A mode of its own beside the access control; it takes no instructions per session. */
+const cursor = provider('cursor', 'Cursor', ['approvals', 'interrupt', 'images', 'resume'], {
+  missing: {
+    instructions: 'Cursor reads instructions only from its own rule files, not per session',
+  },
+});
+
+export const PROVIDERS: readonly ProviderStatus[] = [
+  claude,
+  codex,
+  opencode,
+  grok,
+  antigravity,
+  cursor,
+];
 
 export const providerOf = (id: ToolId): ProviderStatus =>
   PROVIDERS.find((entry) => entry.id === id) as ProviderStatus;
@@ -241,6 +255,45 @@ const REPORTED: Readonly<Record<ToolId, readonly SessionControl[]>> = {
     ),
   ],
   antigravity: [],
+  // As its driver lists them: the models by the names the tool gives, its modes, and the
+  // app's two words for what its `--force` flag does.
+  cursor: [
+    control(
+      'model',
+      'model',
+      'Model',
+      [
+        opt('auto', { label: 'Auto' }),
+        opt('composer-2', { label: 'Composer 2' }),
+        opt('composer-2-fast', { label: 'Composer 2 Fast' }),
+      ],
+      'auto',
+      'nextTurn',
+    ),
+    control(
+      'mode',
+      'other',
+      'Mode',
+      [
+        opt('agent', { label: 'Agent' }),
+        opt('plan', { label: 'Plan' }),
+        opt('ask', { label: 'Ask' }),
+      ],
+      'agent',
+      'now',
+    ),
+    control(
+      'permissionMode',
+      'access',
+      'Permissions',
+      [
+        opt('ask', { label: 'Ask first' }),
+        opt('force', { label: 'Run everything', risk: 'unrestricted' }),
+      ],
+      'ask',
+      'nextTurn',
+    ),
+  ],
 };
 
 /**
@@ -253,6 +306,7 @@ export const CONTROLS: Readonly<Record<ToolId, readonly SessionControl[]>> = {
   opencode: presentControls('opencode', REPORTED.opencode),
   grok: presentControls('grok', REPORTED.grok),
   antigravity: presentControls('antigravity', REPORTED.antigravity),
+  cursor: presentControls('cursor', REPORTED.cursor),
 };
 
 /** The same controls with some values changed. */
@@ -363,6 +417,7 @@ const TOOL_COMMANDS: Readonly<Record<ToolId, readonly string[]>> = {
   opencode: ['compact', 'init', 'share', 'undo'],
   grok: ['compact', 'init'],
   antigravity: [],
+  cursor: [],
 };
 
 export function commandsFor(tool: ToolId, run: (id: string) => void): readonly ComposerCommand[] {
