@@ -434,6 +434,9 @@ describe('a call that left its own line under itself', () => {
     expect(withoutSaidTwice(remembered)).toEqual([remembered[1], text]);
     const proposed = [text, step('complot-agents.propose_agent'), note('proposal')];
     expect(withoutSaidTwice(proposed)).toEqual([text, proposed[2]]);
+    // A task handed over is its event ("Asked Writer · …"), not also a step above it.
+    const assigned = [step('complot-agents.assign'), note('delegation'), text];
+    expect(withoutSaidTwice(assigned)).toEqual([assigned[1], text]);
   });
 
   it('keeps the step while it runs, when it failed, and when something else follows it', () => {

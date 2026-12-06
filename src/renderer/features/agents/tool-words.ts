@@ -385,6 +385,7 @@ const LEAVES: Readonly<Record<string, string>> = {
   'agents.propose_team': 'proposal',
   'routines.suggest_routine': 'proposal',
   'agents.send_message': 'message',
+  'agents.assign': 'delegation',
 };
 
 /**
