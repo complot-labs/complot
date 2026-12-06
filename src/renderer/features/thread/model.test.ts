@@ -173,6 +173,22 @@ describe('buildRows', () => {
     expect(live.activeId).toBe('b');
   });
 
+  it('gives no call the indicator while the turn waits for an answer about it', () => {
+    const rows = buildRows(
+      [
+        user('u', 't'),
+        tool('asked', 't', { name: 'Bash', status: 'running', endedAt: null }),
+        request('q', 't'),
+      ],
+      { running: true },
+    );
+    expect(kinds(rows)).toEqual(['user', 'work', 'request']);
+    const work = rows[1] as Extract<TimelineRow, { kind: 'work' }>;
+    expect(work.live).toBe(true);
+    // Nothing runs until the person answers: no indicator, no seconds counted on the call.
+    expect(work.activeId).toBeNull();
+  });
+
   it('adds one working line when the turn runs and nothing on screen shows it', () => {
     expect(kinds(buildRows([user('u', 't')], { running: true }))).toEqual(['user', 'working']);
     expect(kinds(buildRows([user('u', 't'), tool('a', 't')], { running: true }))).toEqual([

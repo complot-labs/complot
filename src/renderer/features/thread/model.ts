@@ -160,6 +160,9 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
       }
     }
   }
+  // A turn that waits for the person works on nothing: the call it asks about keeps its own
+  // glyph and counts no seconds until it is allowed.
+  if (tail?.kind === 'request' && tail.request.state === 'pending') activeId = null;
 
   const rows: TimelineRow[] = [];
   let group: WorkItem[] = [];

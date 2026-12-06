@@ -1476,6 +1476,14 @@
     gap: var(--space-2);
     /* The buttons are taller than the line; they must not push it apart. */
     margin-block: calc((var(--type-ui-line) - var(--h-control-xs)) / 2);
+    /*
+     * An action is written in the size of the sentence it closes and on its line: weight and
+     * ink alone say it is pressed, not a third difference.
+     */
+    & > .ui-btn[data-size] {
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+    }
   }
   /* The place of an offer that was taken, kept empty while the pointer rests on the line. */
   .th-notice-slot {
@@ -1960,10 +1968,7 @@
    * was covered and a stump of it showed beside the menu. They step back for as long as the
    * menu is open and come back the way they first came.
    */
-  .th-dock:has(
-      > .th-dock-pill
-        :is([data-popup-open], [aria-expanded="true"], .composer-editor[aria-controls])
-    )
+  .th-dock:has(> .th-dock-pill :is([aria-expanded="true"], .composer-editor[aria-controls]))
     > .th-suggestions {
     animation: none;
     opacity: 0;
