@@ -1521,7 +1521,8 @@
 
   .th-footer {
     display: flex;
-    align-items: center;
+    /* On a narrow thread the line wraps: the glyphs stay on its last line, beside the retry. */
+    align-items: flex-end;
     gap: var(--space-4);
     min-width: 0;
     min-height: var(--h-control-xs);
@@ -1552,6 +1553,10 @@
     clip-path: inset(
       calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--dot-room)
     );
+    /* Every line of it is as tall as the glyphs beside it. */
+    & > * {
+      min-height: var(--h-control-xs);
+    }
     & button {
       display: inline-flex;
       align-items: center;
