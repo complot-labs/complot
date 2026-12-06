@@ -23,6 +23,9 @@ import {
 import { useHeaderNames, useSectionVisible } from '../../shell';
 import { Prose, ThreadStage } from '../../thread';
 import { formatReset } from '../../thread/format';
+import { MicButton } from '../../voice/MicButton';
+import { RecorderStrip } from '../../voice/RecorderStrip';
+import { useDictation } from '../../voice/useDictation';
 import { AgentFace } from '../AgentFace';
 import { fail, markRead } from '../actions';
 import { chiefStrings } from '../chief/strings';
@@ -340,6 +343,8 @@ export function RoomView({ room }: { readonly room: Room }) {
   const members = membersOf(room, state.agents);
   const talk = team.talks[room.id];
   const composer = useRef<ComposerHandle>(null);
+  // The field row is the same wherever a message is written: a room's has the microphone too.
+  const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
   const [replyTo, setReplyTo] = useState<RoomMessage | null>(null);
   useEffect(() => openTalk(room.id), [room.id]);
   useRoomOnScreen(room.id);
@@ -547,6 +552,8 @@ export function RoomView({ room }: { readonly room: Room }) {
               onStop={stop}
               placeholder={s.messageRoom(room.name)}
               autoFocus
+              microphone={<MicButton dictation={dictation} />}
+              recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
             />
           }
         >
