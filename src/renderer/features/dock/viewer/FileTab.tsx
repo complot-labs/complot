@@ -1,7 +1,6 @@
 import {
   type KeyboardEvent,
   type ReactNode,
-  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -25,6 +24,7 @@ import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
 import { messageTarget, panel } from '../../code/workbench';
 import { Prose, ThreadScope } from '../../thread';
+import { closeTab } from '../actions';
 import { useIntent } from '../hooks';
 import type { DockTabProps } from '../kinds';
 import { FindBar } from '../parts/FindBar';
@@ -32,6 +32,7 @@ import { Loading } from '../parts/Waiting';
 import { CodeView, type CodeViewHandle, type LineSelection } from './CodeView';
 import { describeError, documents, useDocument } from './documents';
 import { EditView, type EditViewHandle } from './EditView';
+import { glyphsInRow, measureRow, type OptionalGlyph, type RowRoom } from './fit';
 import { pathOf } from './kind';
 import {
   buildLineIndex,
@@ -75,8 +76,6 @@ const SLOW_SEARCH = 200_000;
 const SEARCH_PAUSE_MS = 150;
 /** Lines one view holds: beyond it the page would be taller than a browser lays out. */
 const MAX_LINES = 1_000_000;
-/** Below this width the tool row keeps Save, Edit and More; the rest moves into More. */
-const NARROW = 420;
 
 /** How a file was being looked at, for when its tab comes back to the front. */
 interface Session {
@@ -91,21 +90,6 @@ const answered = new WeakSet<object>();
 
 function positive(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
-}
-
-function useNarrow(element: RefObject<HTMLElement | null>, below: number): boolean {
-  const [narrow, setNarrow] = useState(false);
-  useLayoutEffect(() => {
-    const target = element.current;
-    if (target === null) return;
-    setNarrow(target.clientWidth < below);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry !== undefined) setNarrow(entry.contentRect.width < below);
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [element, below]);
-  return narrow;
 }
 
 function usePaused<T>(value: T, pauseMs: number): T {
@@ -158,7 +142,10 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
   const view = useRef<CodeViewHandle>(null);
   const editor = useRef<EditViewHandle>(null);
   const findInput = useRef<HTMLInputElement>(null);
-  const narrow = useNarrow(root, NARROW);
+  const bar = useRef<HTMLDivElement>(null);
+  const titleBox = useRef<HTMLSpanElement>(null);
+  /** The tool row as measured: which glyphs stand in it follows from it. */
+  const [rowRoom, setRowRoom] = useState<RowRoom | null>(null);
   const wrapSetting = useSetting('dock.wrapLines');
 
   const [preview, setPreview] = useState(() => sessions.get(key)?.preview ?? vector);
@@ -508,6 +495,47 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
       ? s.firstLines(new Intl.NumberFormat(language).format(MAX_LINES))
       : null;
   const canAdd = messageTarget(context.threadId) !== null;
+
+  // Which glyphs stand in the tool row is decided by measure: the name keeps its room, the glyphs
+  // take what is left, and those that do not fit are rows of More.
+  const offered: OptionalGlyph[] = [];
+  if (canPreview) offered.push('preview');
+  if (canFind) offered.push('find');
+  if (canWrap) offered.push('wrap');
+  const inRow = glyphsInRow(offered, rowRoom);
+  const measureBar = useCallback((): void => {
+    const row = bar.current;
+    const title = titleBox.current;
+    const more = row?.querySelector<HTMLElement>(':scope > [data-more]');
+    if (row == null || title === null || more == null) return;
+    const next = measureRow(row, title, more, name);
+    setRowRoom((last) =>
+      last !== null &&
+      Math.abs(last.room - next.room) < 0.5 &&
+      Math.abs(last.kept - next.kept) < 0.5 &&
+      Math.abs(last.glyph - next.glyph) < 0.5
+        ? last
+        : next,
+    );
+  }, [name]);
+  useLayoutEffect(() => {
+    const row = bar.current;
+    if (row === null) return;
+    let live = true;
+    const observer = new ResizeObserver(() => measureBar());
+    observer.observe(row);
+    // The name is measured in the interface font: once more when it has loaded.
+    void document.fonts?.ready.then(() => {
+      if (live) measureBar();
+    });
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [measureBar]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what stands at every width changed (Save, Edit, the details): measured again
+  useLayoutEffect(() => measureBar(), [measureBar, dirty, editable, meta]);
+
   const togglePreview = (): void => {
     if (inEdit) stopEditing();
     wantFocus.current = false;
@@ -538,6 +566,10 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
         }
         action={s.retry}
         onAction={() => void documents.reload(path)}
+        // A file that is gone is most often gone for good: its tab can go too.
+        {...(doc.error?.code === 'files.not_found'
+          ? { close: { label: s.closeFile, onClose: () => void closeTab(context, tab.id) } }
+          : {})}
       />
     );
   } else if (doc.phase === 'binary') {
@@ -611,11 +643,11 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
       onKeyDownCapture={onKeysFirst}
       onKeyDown={onKeys}
     >
-      <div className="dock-bar">
-        <span className="dock-bar-title dv-title">
+      <div ref={bar} className="dock-bar">
+        <span ref={titleBox} className="dock-bar-title dv-title">
           {dirty && (
             <Tooltip label={s.unsaved}>
-              <span className="dv-dot" role="img" aria-label={s.unsaved} />
+              <span className="dv-dot" data-sign="" role="img" aria-label={s.unsaved} />
             </Tooltip>
           )}
           <MiddleTruncate text={shownPath} keep={Math.min(28, name.length)} />
@@ -630,8 +662,14 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
             onClick={() => void save()}
           />
         )}
-        {canPreview && !narrow && (
-          <IconButton label={s.preview} icon="eye" pressed={preview} onClick={togglePreview} />
+        {inRow.has('preview') && (
+          <IconButton
+            label={s.preview}
+            icon="eye"
+            pressed={preview}
+            data-optional=""
+            onClick={togglePreview}
+          />
         )}
         {editable && (
           <IconButton
@@ -642,26 +680,28 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
             onClick={inEdit ? stopEditing : startEditing}
           />
         )}
-        {canWrap && !narrow && (
+        {inRow.has('wrap') && (
           <IconButton
             label={s.wrap}
             icon="wrap-text"
             keys="Alt+Z"
             pressed={wrapSetting}
+            data-optional=""
             onClick={toggleWrap}
           />
         )}
-        {canFind && !narrow && (
+        {inRow.has('find') && (
           <IconButton
             label={s.find}
             icon="search"
             keys="Ctrl+F"
             pressed={findOpen}
+            data-optional=""
             onClick={findOpen ? closeFind : openFind}
           />
         )}
-        <Menu align="end" trigger={<IconButton label={s.more} icon="ellipsis" />}>
-          {narrow && canFind && (
+        <Menu align="end" trigger={<IconButton label={s.more} icon="ellipsis" data-more="" />}>
+          {canFind && !inRow.has('find') && (
             <MenuItem icon="search" keys="Ctrl+F" onSelect={openFind}>
               {s.find}
             </MenuItem>
@@ -678,12 +718,12 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
               {s.goToLine}
             </MenuItem>
           )}
-          {narrow && canPreview && (
+          {canPreview && !inRow.has('preview') && (
             <MenuItem icon="eye" current={preview} onSelect={togglePreview}>
               {s.preview}
             </MenuItem>
           )}
-          {narrow && canWrap && (
+          {canWrap && !inRow.has('wrap') && (
             <MenuItem icon="wrap-text" current={wrapSetting} onSelect={toggleWrap}>
               {s.wrap}
             </MenuItem>
@@ -818,16 +858,30 @@ interface TroubleProps {
   readonly bad?: boolean;
   readonly action: string;
   readonly onAction: () => void;
+  /** Closing the tab, offered before the action when there may be nothing left to show. */
+  readonly close?: { readonly label: string; readonly onClose: () => void };
 }
 
 /** A file that cannot be shown as text: one line that says why, and the one thing to do about it. */
-function Trouble({ text, bad = false, action, onAction }: TroubleProps) {
+function Trouble({ text, bad = false, action, onAction, close }: TroubleProps) {
+  const act = (
+    <Button size={28} variant="outline" onClick={onAction}>
+      {action}
+    </Button>
+  );
   return (
     <div className="dock-wait dv-trouble" data-bad={bad ? '' : undefined}>
       <span role={bad ? 'alert' : undefined}>{text}</span>
-      <Button size={28} variant="outline" onClick={onAction}>
-        {action}
-      </Button>
+      {close === undefined ? (
+        act
+      ) : (
+        <div className="dv-trouble-actions">
+          <Button size={28} variant="outline" onClick={close.onClose}>
+            {close.label}
+          </Button>
+          {act}
+        </div>
+      )}
     </div>
   );
 }

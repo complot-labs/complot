@@ -179,12 +179,14 @@ describe('the file tab, as drawn', () => {
     const tooLarge = draw(large);
     expect(tooLarge).toContain('This file is 8.6 MB');
     expect(tooLarge).toContain('>Load anyway</span></button>');
+  });
 
+  it('offers to close the tab of a file that no longer exists, beside Retry', async () => {
     const gone = 'C:\\repo\\gone.ts';
     await open(gone, null);
     const missing = draw(gone);
     expect(missing).toContain('This file no longer exists');
-    expect(missing).toContain('>Retry</span></button>');
+    expect(missing).toMatch(/>Close<\/span><\/button>.*>Retry<\/span><\/button>/s);
   });
 
   it('offers a preview for Markdown and shows the source first', async () => {

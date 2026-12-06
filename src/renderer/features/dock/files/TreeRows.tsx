@@ -13,6 +13,9 @@ import { type DraftRow, type EntryRow, MARK_LETTERS, type Mark, type NoteRow } f
 /** The id of the row at a place in the list: what the tree names as its active descendant. */
 export const rowDomId = (index: number): string => `df-row-${index}`;
 
+/** The id of the line that says why a name was refused: there is one field at a time. */
+const REFUSED_ID = 'df-refused';
+
 const indent = (depth: number): CSSProperties => ({ '--df-depth': depth }) as CSSProperties;
 
 export interface EntryRowViewProps {
@@ -27,11 +30,14 @@ export interface EntryRowViewProps {
   readonly tools: boolean;
   readonly menuOpen: boolean;
   readonly renaming: boolean;
+  /** The name typed in its field was refused: the field is marked, the reason is the row under it. */
+  readonly refused: boolean;
   readonly actions: TreeActions;
   /** The tree itself: where the focus goes back to when the row's menu closes. */
   readonly tree: RefObject<HTMLElement | null>;
   readonly onMenu: (key: string, open: boolean) => void;
   readonly onRename: (row: EntryRow, name: string) => boolean;
+  readonly onEdit: () => void;
   readonly onCancel: () => void;
 }
 
@@ -45,10 +51,12 @@ export const EntryRowView = memo(function EntryRowView({
   tools,
   menuOpen,
   renaming,
+  refused,
   actions,
   tree,
   onMenu,
   onRename,
+  onEdit,
   onCancel,
 }: EntryRowViewProps) {
   const s = useStrings(filesStrings);
@@ -88,7 +96,9 @@ export const EntryRowView = memo(function EntryRowView({
         <NameField
           initial={entry.name}
           label={s.newNameFor(entry.name)}
+          refusedBy={refused ? REFUSED_ID : null}
           onCommit={(name) => onRename(row, name)}
+          onEdit={onEdit}
           onCancel={onCancel}
         />
       ) : (
@@ -130,12 +140,15 @@ export const EntryRowView = memo(function EntryRowView({
 
 export interface DraftRowViewProps {
   readonly row: DraftRow;
+  /** The name typed was refused: the field is marked, the reason is the row under it. */
+  readonly refused: boolean;
   readonly onCommit: (name: string) => boolean;
+  readonly onEdit: () => void;
   readonly onCancel: () => void;
 }
 
 /** A new file or folder while it is being named. */
-export function DraftRowView({ row, onCommit, onCancel }: DraftRowViewProps) {
+export function DraftRowView({ row, refused, onCommit, onEdit, onCancel }: DraftRowViewProps) {
   const s = useStrings(filesStrings);
   return (
     <div className="ui-row df-row df-draft" style={indent(row.depth)}>
@@ -146,7 +159,9 @@ export function DraftRowView({ row, onCommit, onCancel }: DraftRowViewProps) {
       <NameField
         initial=""
         label={row.kind === 'dir' ? s.folderName : s.fileName}
+        refusedBy={refused ? REFUSED_ID : null}
         onCommit={onCommit}
+        onEdit={onEdit}
         onCancel={onCancel}
       />
     </div>
@@ -158,9 +173,25 @@ export interface NoteRowViewProps {
   readonly onRetry: (folder: string) => void;
 }
 
-/** One quiet line inside a folder: it is empty, it holds more than is shown, or it could not be read. */
+/**
+ * One quiet line inside a folder: it is empty, it holds more than is shown, or it could not be
+ * read. Or, under a name being typed, why that name was refused.
+ */
 export const NoteRowView = memo(function NoteRowView({ row, onRetry }: NoteRowViewProps) {
   const s = useStrings(filesStrings);
+  if (row.note === 'refused') {
+    return (
+      <div
+        id={REFUSED_ID}
+        className="df-note"
+        data-note={row.note}
+        role="alert"
+        style={indent(row.depth)}
+      >
+        <span className="df-note-text">{row.message}</span>
+      </div>
+    );
+  }
   return (
     <div className="df-note" data-note={row.note} style={indent(row.depth)}>
       <span className="df-note-text">

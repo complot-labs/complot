@@ -43,6 +43,7 @@ import {
   type NameProblem,
   nameProblem,
   openToRemember,
+  type Refusal,
   type Row,
   relativeOf,
   rememberedOpen,
@@ -52,6 +53,7 @@ import {
   samePath,
   stepFrom,
   typeAhead,
+  withRefusal,
 } from './tree';
 import './files.css';
 
@@ -130,13 +132,15 @@ function FilesTree({
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  /** A name typed in the field that was not taken, and why: said in place, under the field. */
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   /** The row whose own menu is open. */
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   /** What the secondary button was pressed on: a row's key, or the empty key for the folder itself. */
   const [target, setTarget] = useState<string>('');
 
-  const rows = useMemo(() => rowsOf(tree, draft), [tree, draft]);
+  const rows = useMemo(() => withRefusal(rowsOf(tree, draft), refusal), [tree, draft, refusal]);
   const byKey = useMemo(() => {
     const map = new Map<string, EntryRow>();
     for (const row of rows) if (row.type === 'entry') map.set(row.key, row);
@@ -210,6 +214,12 @@ function FilesTree({
     if (draft === null) return;
     bringIntoView(rows.findIndex((row) => row.type === 'draft'));
   }, [draft, rows, bringIntoView]);
+
+  // So is the reason a name was refused, under its field.
+  useEffect(() => {
+    if (refusal === null) return;
+    bringIntoView(rows.findIndex((row) => row.type === 'note' && row.note === 'refused'));
+  }, [refusal, rows, bringIntoView]);
 
   const focusTree = useCallback((): void => {
     scroller.current?.focus({ preventScroll: true });
@@ -300,6 +310,7 @@ function FilesTree({
 
   const startCreate = (folder: string, kind: 'file' | 'dir'): void => {
     setRenaming(null);
+    setRefusal(null);
     if (folder !== '') session.open(folder);
     setDraft({ folder, kind });
   };
@@ -318,11 +329,13 @@ function FilesTree({
     const { folder, kind } = draft;
     const listed = tree.folders.get(folder);
     const problem = nameProblem(name, listed?.entries ?? []);
+    const field = rows.find((row) => row.type === 'draft');
     if (problem !== null) {
-      fail(problemText(problem, name));
+      setRefusal({ key: field?.key ?? '', message: problemText(problem, name) });
       return false;
     }
     const base = listed?.path ?? (folder === '' ? cwd : entryOf(tree, folder)?.path);
+    setRefusal(null);
     setDraft(null);
     focusTree();
     if (base === undefined) return true;
@@ -339,6 +352,7 @@ function FilesTree({
 
   const commitRename = (row: EntryRow, name: string): boolean => {
     if (name === row.entry.name) {
+      setRefusal(null);
       setRenaming(null);
       focusTree();
       return true;
@@ -346,9 +360,10 @@ function FilesTree({
     const listed = tree.folders.get(row.parent);
     const problem = nameProblem(name, listed?.entries ?? [], row.entry.name);
     if (problem !== null) {
-      fail(problemText(problem, name));
+      setRefusal({ key: row.key, message: problemText(problem, name) });
       return false;
     }
+    setRefusal(null);
     setRenaming(null);
     focusTree();
     host
@@ -364,6 +379,7 @@ function FilesTree({
   };
 
   const cancelName = (): void => {
+    setRefusal(null);
     setDraft(null);
     setRenaming(null);
     focusTree();
@@ -419,6 +435,7 @@ function FilesTree({
     copyPath: copy,
     copyRelativePath: (path) => copy(relativeOf(cwd, path) ?? path),
     rename: (key) => {
+      setRefusal(null);
       setDraft(null);
       setRenaming(key);
     },
@@ -452,6 +469,8 @@ function FilesTree({
     [],
   );
   const onCancel = useCallback((): void => latest.current.cancelName(), []);
+  /** Typing again takes the refusal back: the next Enter says anew. */
+  const onEdit = useCallback((): void => setRefusal(null), []);
   const onMenu = useCallback((key: string, open: boolean): void => {
     setMenuKey((current) => (open ? key : current === key ? null : current));
   }, []);
@@ -695,7 +714,9 @@ function FilesTree({
                         <DraftRowView
                           key={row.key}
                           row={row}
+                          refused={refusal?.key === row.key}
                           onCommit={commitDraft}
+                          onEdit={onEdit}
                           onCancel={cancelName}
                         />
                       );
@@ -716,10 +737,12 @@ function FilesTree({
                         tools={selected || menuOpen || row.key === hover}
                         menuOpen={menuOpen}
                         renaming={row.key === renaming}
+                        refused={row.key === renaming && refusal?.key === row.key}
                         actions={actions}
                         tree={scroller}
                         onMenu={onMenu}
                         onRename={onRename}
+                        onEdit={onEdit}
                         onCancel={onCancel}
                       />
                     );

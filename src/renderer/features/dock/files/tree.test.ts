@@ -41,6 +41,7 @@ import {
   withError,
   withListing,
   withoutListings,
+  withRefusal,
 } from './tree';
 
 const disk: Disk = {
@@ -235,6 +236,40 @@ describe('rows', () => {
       '  styles.css',
       '  [truncated]',
     ]);
+  });
+
+  it('says under the field, in place, why a name was refused', () => {
+    const tree = open(rootOnly(), 'docs', 'src');
+    // A new file in Docs: the reason stands right under its field, at its depth.
+    const drafting = rowsOf(tree, { folder: 'docs', kind: 'file' });
+    const draft = drafting.find((row) => row.type === 'draft');
+    const refused = withRefusal(drafting, {
+      key: draft?.key ?? '',
+      message: 'A name cannot contain \\ / : * ? " < > |',
+    });
+    expect(drawn(refused).slice(0, 4)).toEqual([
+      'Docs v',
+      '  [new file]',
+      '  [refused]',
+      'node_modules >',
+    ]);
+    expect(refused[2]).toMatchObject({
+      type: 'note',
+      folder: 'docs',
+      message: 'A name cannot contain \\ / : * ? " < > |',
+    });
+
+    // A rename: under the row being renamed, never after what the folder holds.
+    const rows = rowsOf(tree);
+    const renamed = withRefusal(rows, { key: 'src', message: '“Docs” already exists here' });
+    const at = indexOfKey(renamed, 'src');
+    expect(drawn(renamed).slice(at, at + 3)).toEqual(['src v', '[refused]', '  util >']);
+    // The keys walk over it as over every note.
+    expect(stepFrom(renamed, at, 1)).toBe(at + 2);
+
+    // Nothing refused, or a row no longer there: the rows as they were.
+    expect(withRefusal(rows, null)).toBe(rows);
+    expect(withRefusal(rows, { key: 'gone.ts', message: 'x' })).toBe(rows);
   });
 
   it('keeps the ignored flag and the parent of every entry', () => {

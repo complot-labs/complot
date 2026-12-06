@@ -46,6 +46,7 @@ export const viewerStrings = defineStrings({
     missing: 'This file no longer exists',
     readFailed: (reason: string) => `Could not read the file: ${reason}`,
     retry: 'Retry',
+    closeFile: 'Close',
     firstLines: (count: string) => `Showing the first ${count} lines`,
     imageInfo: (width: number, height: number, size: string) => `${width} × ${height} · ${size}`,
 
@@ -102,6 +103,7 @@ export const viewerStrings = defineStrings({
     missing: 'Este archivo ya no existe',
     readFailed: (reason: string) => `No se pudo leer el archivo: ${reason}`,
     retry: 'Reintentar',
+    closeFile: 'Cerrar',
     firstLines: (count: string) => `Se muestran las primeras ${count} líneas`,
     imageInfo: (width: number, height: number, size: string) => `${width} × ${height} · ${size}`,
 

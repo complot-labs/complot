@@ -4,11 +4,10 @@ import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { useWindowVisibility } from '../../lib/visibility';
 import { Button } from '../../ui/Button';
+import { failureOf, failureWords } from './failure';
 import { browserViewStrings } from './strings';
 import { useBrowserTab, useViewsCovered, views } from './views';
 
-/** Chromium's code for a request the browser itself refused (blocked site or address). */
-const BLOCKED = -20;
 /** How long placement keeps following the box after something starts moving. */
 const FOLLOW_MS = 450;
 
@@ -19,6 +18,8 @@ export interface BrowserViewProps {
    * over any view call `coverBrowserViews()` instead.
    */
   readonly covered?: boolean;
+  /** The address stands right above the view (an address field): a failure does not write it again. */
+  readonly addressShown?: boolean;
   readonly className?: string;
 }
 
@@ -28,7 +29,12 @@ export interface BrowserViewProps {
  * frame, following it while the app animates), swaps to a still image while
  * an overlay covers it, and shows the crashed and failed states itself.
  */
-export function BrowserView({ tabId, covered = false, className = '' }: BrowserViewProps) {
+export function BrowserView({
+  tabId,
+  covered = false,
+  addressShown = false,
+  className = '',
+}: BrowserViewProps) {
   const s = useStrings(browserViewStrings);
   const box = useRef<HTMLDivElement>(null);
   const tab = useBrowserTab(tabId);
@@ -112,14 +118,20 @@ export function BrowserView({ tabId, covered = false, className = '' }: BrowserV
     void host.call('browser.go', { tabId, action: 'reload' }).catch(() => undefined);
   };
 
-  let state: { text: string; action: string | null } | null = null;
-  if (tab === null) state = { text: s.gone, action: null };
-  else if (tab?.crashed === true) state = { text: s.crashed, action: s.reload };
+  let state: { text: string; why: string | null; action: string | null } | null = null;
+  if (tab === null) state = { text: s.gone, why: null, action: null };
+  else if (tab?.crashed === true) state = { text: s.crashed, why: null, action: s.reload };
   else if (tab?.error != null && !tab.loading) {
-    state = {
-      text: tab.error.code === BLOCKED ? s.blocked : s.loadFailed(hostOf(tab.error.url || tab.url)),
-      action: s.tryAgain,
-    };
+    const failure = failureOf(tab.error);
+    const action = failure.retry ? s.tryAgain : null;
+    if (failure.kind === 'blocked') state = { text: s.blocked, why: null, action };
+    else {
+      state = {
+        text: addressShown ? s.pageFailed : s.loadFailed(hostOf(tab.error.url || tab.url)),
+        why: failureWords(failure.kind, s),
+        action,
+      };
+    }
   }
 
   return (
@@ -139,9 +151,9 @@ export function BrowserView({ tabId, covered = false, className = '' }: BrowserV
       {state !== null ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-8 p-24 text-center">
           <p className="text-ui text-ink-2">{state.text}</p>
-          {tab?.error != null && tab.error.code !== BLOCKED ? (
-            // The only reason given: readable, not the ink of what cannot be used.
-            <p className="font-code text-meta text-ink-3">{tab.error.description}</p>
+          {state.why !== null ? (
+            // The reason: readable, not the ink of what cannot be used.
+            <p className="text-meta text-ink-3">{state.why}</p>
           ) : null}
           {state.action !== null ? (
             <Button variant="outline" size={28} onClick={reload}>

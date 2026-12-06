@@ -380,7 +380,8 @@ export interface NoteRow {
   readonly type: 'note';
   readonly key: string;
   readonly depth: number;
-  readonly note: 'truncated' | 'empty' | 'error';
+  /** `refused`: why the name typed in the field right above it was not taken. */
+  readonly note: 'truncated' | 'empty' | 'error' | 'refused';
   /** The folder the note is about. */
   readonly folder: string;
   readonly message: string | null;
@@ -458,6 +459,35 @@ export function rowsOf(tree: Tree, draft: Draft | null = null): Row[] {
   };
   walk('', 0);
   return rows;
+}
+
+/** A name that was not taken: the row whose field it was typed in, and why. */
+export interface Refusal {
+  /** The draft row's key, or the key of the entry being renamed. */
+  readonly key: string;
+  readonly message: string;
+}
+
+/**
+ * The rows with the reason a name was refused standing right under its field,
+ * a row of its own at the field's depth: the list keeps one height per row.
+ */
+export function withRefusal(rows: Row[], refusal: Refusal | null): Row[] {
+  if (refusal === null) return rows;
+  const at = rows.findIndex(
+    (row) => row.key === refusal.key && (row.type === 'draft' || row.type === 'entry'),
+  );
+  const field = rows[at];
+  if (field === undefined || field.type === 'note') return rows;
+  const note: NoteRow = {
+    type: 'note',
+    key: `${field.key}\nrefused`,
+    depth: field.depth,
+    note: 'refused',
+    folder: field.type === 'draft' ? field.folder : field.parent,
+    message: refusal.message,
+  };
+  return [...rows.slice(0, at + 1), note, ...rows.slice(at + 1)];
 }
 
 export function indexOfKey(rows: readonly Row[], key: string | null): number {
