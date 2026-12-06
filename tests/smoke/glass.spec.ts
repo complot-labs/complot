@@ -73,8 +73,8 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
     // A thread without a project: the scripted tool answers in a folder of the data folder.
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog', { name: 'Command palette' });
-    await palette.getByRole('combobox').fill('without a project');
-    await palette.getByRole('option', { name: 'New thread without a project' }).click();
+    await palette.getByRole('combobox').fill('no project');
+    await palette.getByRole('option', { name: 'New thread, no project' }).click();
     await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
 
     await test.step('the pill: one field row, and in Code a foot inside the same surface', async () => {

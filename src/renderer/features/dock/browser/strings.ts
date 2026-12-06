@@ -41,7 +41,7 @@ export const browserTabStrings = defineStrings({
     badAddress: 'Only web addresses open here',
   },
   es: {
-    newPage: 'Página nueva',
+    newPage: 'Nueva página',
     back: 'Atrás',
     forward: 'Adelante',
     reload: 'Recargar',

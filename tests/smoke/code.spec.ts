@@ -626,8 +626,8 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     // A thread needs no project: it works in a folder of its own under the data folder.
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog', { name: 'Command palette' });
-    await palette.getByRole('combobox').fill('without a project');
-    await palette.getByRole('option', { name: 'New thread without a project' }).click();
+    await palette.getByRole('combobox').fill('no project');
+    await palette.getByRole('option', { name: 'New thread, no project' }).click();
     await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Workspace:/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Base branch:/ })).toHaveCount(0);

@@ -212,6 +212,8 @@ export const shortcutsPageStrings = defineStrings({
     recordTip: 'Click, then press the keys. Backspace leaves it without keys.',
     conflicts: (count: number) => (count === 1 ? '1 conflict' : `${count} conflicts`),
     conflict: 'Conflict',
+    // A name inside a line, in the marks of the language.
+    named: (name: string) => `“${name}”`,
     alsoUsedBy: (names: string) => `Also used by ${names}`,
     usedBy: (keys: string, names: string) => `${keys} is used by ${names}`,
     replace: 'Replace',
@@ -238,6 +240,7 @@ export const shortcutsPageStrings = defineStrings({
     recordTip: 'Hacer clic y presionar las teclas. Retroceso lo deja sin teclas.',
     conflicts: (count: number) => (count === 1 ? '1 conflicto' : `${count} conflictos`),
     conflict: 'Conflicto',
+    named: (name: string) => `«${name}»`,
     alsoUsedBy: (names: string) => `También lo usa ${names}`,
     usedBy: (keys: string, names: string) => `${keys} lo usa ${names}`,
     replace: 'Reemplazar',

@@ -282,7 +282,7 @@ function ShortcutRow({
 
   const risk = altGrRisk(entry.binding, layout);
   const namesOf = (list: readonly ShortcutEntry[]): string =>
-    list.map((other) => `“${other.label(language)}”`).join(', ');
+    list.map((other) => s.named(other.label(language))).join(', ');
 
   const helper =
     pending !== null ? (

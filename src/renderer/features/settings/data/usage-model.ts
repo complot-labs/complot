@@ -107,7 +107,11 @@ export function percentText(value: number): string {
   return `${Math.round(value)} %`;
 }
 
-/** "3:45 pm" today; "Thu 3:45 pm" within a week; "12 Mar 3:45 pm" beyond. */
+/**
+ * "3:45 pm" today, and for any time less than 20 hours away (the next time the clock reads so,
+ * the rule a thread's notice follows: one reset is never written two ways on one screen);
+ * "Thu 3:45 pm" within a week; "12 Mar 3:45 pm" beyond.
+ */
 export function clockText(at: number, now: number, language: Language): string {
   const locale = language === 'es' ? 'es' : 'en';
   const date = new Date(at);
@@ -120,7 +124,7 @@ export function clockText(at: number, now: number, language: Language): string {
     .format(date)
     .replace(/\s?([AP])\.?\s?M\.?/i, (_, half: string) => ` ${half.toLowerCase()}m`)
     .replace(/\s?([ap])\.\s?m\./i, (_, half: string) => ` ${half.toLowerCase()}. m.`);
-  if (sameDay) return time;
+  if (sameDay || Math.abs(at - now) < 20 * HOUR) return time;
   const near = Math.abs(at - now) < 6 * DAY;
   const day = new Intl.DateTimeFormat(
     locale,
