@@ -124,6 +124,22 @@ let app: ElectronApplication;
 async function shot(name: string): Promise<void> {
   // Menus, dialogs and sheets come to rest first.
   await page.waitForTimeout(450);
+  // So does what is still being asked for: a thread's header without its Git control, a menu
+  // whose list is a spinner. Under load both outlast the pause above; neither wait is fatal.
+  await page
+    .waitForFunction(
+      () => {
+        const head = document.querySelector('.code-head-tools');
+        const waitingHead = head !== null && head.querySelector('[data-ship]') === null;
+        const waitingList =
+          document.querySelector('[role="menu"] .ui-spinner, [role="listbox"] .ui-spinner') !==
+          null;
+        return !waitingHead && !waitingList;
+      },
+      undefined,
+      { timeout: 4000 },
+    )
+    .catch(() => undefined);
   await page.screenshot({ path: join(OUT, `${name}.png`) });
   log(`shot ${name}`);
 }

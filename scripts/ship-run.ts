@@ -245,6 +245,8 @@ let current = 'start';
 async function shot(name: string): Promise<void> {
   shots++;
   const file = join(outDir, `${name}.png`);
+  // A menu or a popover that has just been asked for is in the page before it is drawn.
+  await page.waitForTimeout(350);
   await page.screenshot({ path: file });
   say(`  shot  ${file}`);
 }
