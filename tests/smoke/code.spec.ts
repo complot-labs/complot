@@ -118,7 +118,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     ({ app, page } = await launchApp({ dataDir, env: box.env }));
 
     // With no project the sidebar says what to do, and the empty thread is ready to type in.
-    await expect(sidebar(page).getByText('Add a project folder to work on its code')).toBeVisible();
+    await expect(sidebar(page).getByText('No projects yet')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
 
     // A project is a folder: one press, one dialog.

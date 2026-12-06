@@ -206,31 +206,44 @@ export function CodeSidebar() {
 
   const place = (project: Project | undefined): string => project?.name ?? s.noProject;
   const together = chosen.size > 1 ? [...chosen] : NONE;
-  const attention = (label: string, threads: typeof grouped.needs) =>
-    threads.length > 0 && (
-      <section className="code-group">
-        <GroupLabel>{label}</GroupLabel>
-        <List label={label}>
-          {threads.map((thread) => {
-            const workspace = data.workspaces.get(thread.id);
-            return (
-              <ThreadRow
-                key={thread.id}
-                thread={thread}
-                workspace={workspace}
-                pullRequest={data.pullRequests.get(thread.id)}
-                open={openId === thread.id}
-                chosen={false}
-                together={NONE}
-                renaming={false}
-                place={place(projects.get(projectIdOf(thread, workspace) ?? ''))}
-                onPick={onPick}
-              />
-            );
-          })}
-        </List>
-      </section>
+  // A project every listed row shares says nothing: it is named only where projects are mixed.
+  const mixed = (ids: readonly (string | null)[]): boolean => new Set(ids).size > 1;
+  const hitsMixed = mixed(
+    hits.flatMap((hit) => (hit.kind === 'thread' ? [hit.project?.id ?? null] : [])),
+  );
+  const attention = (label: string, threads: typeof grouped.needs) => {
+    const named = mixed(
+      threads.map((thread) => projectIdOf(thread, data.workspaces.get(thread.id))),
     );
+    return (
+      threads.length > 0 && (
+        <section className="code-group">
+          <GroupLabel>{label}</GroupLabel>
+          <List label={label}>
+            {threads.map((thread) => {
+              const workspace = data.workspaces.get(thread.id);
+              return (
+                <ThreadRow
+                  key={thread.id}
+                  thread={thread}
+                  workspace={workspace}
+                  pullRequest={data.pullRequests.get(thread.id)}
+                  open={openId === thread.id}
+                  chosen={false}
+                  together={NONE}
+                  renaming={false}
+                  place={
+                    named ? place(projects.get(projectIdOf(thread, workspace) ?? '')) : undefined
+                  }
+                  onPick={onPick}
+                />
+              );
+            })}
+          </List>
+        </section>
+      )
+    );
+  };
 
   return (
     <nav
@@ -252,6 +265,7 @@ export function CodeSidebar() {
           <Input
             size={28}
             icon="search"
+            type="search"
             autoFocus
             role="combobox"
             aria-expanded={searching}
@@ -286,7 +300,7 @@ export function CodeSidebar() {
           </List>
         )}
       </div>
-      <ScrollArea className="code-side-scroll" viewportClassName="code-side-view">
+      <ScrollArea className="code-side-scroll" viewportClassName="code-side-view" fade>
         {searching ? (
           <List label={s.search}>
             <div id="code-search-results" className="contents">
@@ -312,7 +326,9 @@ export function CodeSidebar() {
                     }
                     title={titleOf(hit.thread, data.workspaces.get(hit.thread.id), s.newThread)}
                     trailing={
-                      <span className="code-row-place">{place(hit.project ?? undefined)}</span>
+                      hitsMixed ? (
+                        <span className="code-row-place">{place(hit.project ?? undefined)}</span>
+                      ) : undefined
                     }
                     selected={index === active}
                     onClick={() => openHit(hit)}
@@ -329,7 +345,7 @@ export function CodeSidebar() {
               <section className="code-group">
                 <GroupLabel
                   trailing={
-                    <>
+                    <span className="code-label-tools">
                       {(hasArchived || showArchived) && (
                         <IconButton
                           size={24}
@@ -348,7 +364,7 @@ export function CodeSidebar() {
                           onClick={() => void addProject()}
                         />
                       )}
-                    </>
+                    </span>
                   }
                 >
                   {s.projects}
