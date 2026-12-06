@@ -13,6 +13,7 @@ import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions
 import { chiefStrings } from './chief/strings';
 import { useControls } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
+import { forAgents } from './model';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
 import { agentsStrings } from './strings';
 import { RiskNotes, ToolControls } from './ToolControls';
@@ -66,7 +67,9 @@ interface FormProps {
 function CreateForm({ preset }: FormProps) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
-  const { agents, providers, phase } = useAgents();
+  const { agents, providers: tools, phase } = useAgents();
+  // A tool that cannot take an agent's instructions or the app's tools is not offered here.
+  const providers = forAgents(tools);
   const ids = useId();
   // The chief of staff comes from the app's own template: its role, its instructions and its tools are set there.
   const chief = preset.chief === true;

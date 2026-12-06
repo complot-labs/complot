@@ -6,12 +6,39 @@
  */
 
 import type { LimitWindow, ProviderLimits } from '../../../../shared/sessions.ts';
+import { planName } from '../../../../shared/wording.ts';
 import type { RateLimitSnapshot, RateLimitsRead, RateLimitWindow } from './protocol.ts';
 
 const WARNING_PERCENT = 80;
 const MINUTES_PER_DAY = 1_440;
 
-/** The window's name from its length, as the tool presents it: `5h`, `Daily`, `Weekly`, `Monthly`. */
+/**
+ * Codex's own names for the plans it reports by id, read from the installed
+ * tool (0.172.0 lists them next to its plan ids). Only the ids whose name is
+ * certain are here; any other id is written as words (`prolite` → "Prolite").
+ */
+const PLAN_NAMES: Readonly<Record<string, string>> = {
+  free: 'Free',
+  go: 'Go',
+  plus: 'Plus',
+  business: 'Business',
+  enterprise: 'Enterprise',
+  edu: 'Edu',
+  edu_plus: 'Edu Plus',
+  edu_pro: 'Edu Pro',
+  education: 'Education',
+};
+
+/** A plan id as Codex names the plan: `free` → "Free". */
+export function planNameOf(planType: string): string {
+  return planName(planType, PLAN_NAMES);
+}
+
+/**
+ * The window's name from its length, as the tool presents it: `5h`, `Daily`,
+ * `Weekly`. A month-long window is what Codex calls its "Monthly credit
+ * limit" (shown as "… of … credits used"): what it counts are credits.
+ */
 export function windowLabel(minutes: number | null): string {
   if (minutes === null || !Number.isFinite(minutes) || minutes <= 0) return '';
   if (minutes < 60) return `${Math.round(minutes)}m`;
@@ -19,7 +46,7 @@ export function windowLabel(minutes: number | null): string {
   const days = minutes / MINUTES_PER_DAY;
   if (Math.abs(days - 1) < 0.01) return 'Daily';
   if (Math.abs(days - 7) < 0.01) return 'Weekly';
-  if (days >= 28 && days <= 31) return 'Monthly';
+  if (days >= 28 && days <= 31) return 'Monthly credits';
   if (days >= 365 && days <= 366) return 'Annual';
   return `${Math.round(days)}d`;
 }

@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { presentControls } from '../../../../shared/wording.ts';
 import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
@@ -116,8 +117,25 @@ describe('grok driver, replayed', () => {
     expect(mode?.options.map((option) => [option.label, option.risk])).toEqual([
       ['Ask', 'none'],
       ['Auto-review', 'elevated'],
-      ['Always-approve', 'unrestricted'],
+      ['Always approve', 'unrestricted'],
     ]);
+  });
+
+  it("shows the modes of Grok 1.0.96's own settings, never the compatibility names of its --help", async () => {
+    const driver = setup(SCENARIOS.tiny());
+    const shown = presentControls('grok', await driver.controls({}));
+    const mode = shown.find((control) => control.id === 'permissionMode');
+    // `[ui] permission_mode` in Grok's settings: "Ask", "Auto-review", "Always approve".
+    expect(mode?.label).toBe('Permission mode');
+    expect(mode?.options.map((option) => [option.id, option.label])).toEqual([
+      ['ask', 'Ask'],
+      ['auto', 'Auto-review'],
+      ['always-approve', 'Always approve'],
+    ]);
+    // `--permission-mode` lists these for its print route; an agent session takes none of them.
+    for (const alias of ['default', 'acceptEdits', 'dontAsk', 'bypassPermissions', 'plan']) {
+      expect(mode?.options.map((option) => option.id)).not.toContain(alias);
+    }
   });
 
   it('opens in ask unless chosen otherwise, and asks for always-approve only when chosen', async () => {

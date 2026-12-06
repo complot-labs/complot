@@ -47,6 +47,8 @@ const { values } = parseArgs({
     fresh: { type: 'boolean', default: false },
     shots: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
+    /** A work folder of its own, when another run already uses the default one. */
+    work: { type: 'string' },
   },
 });
 const provider = values.provider ?? '';
@@ -73,7 +75,7 @@ const check = (what: string, ok: boolean): void => {
 
 // ------------------------------------------------------------- the folders
 
-const work = join(tmpdir(), 'complot-live', provider);
+const work = values.work ? resolve(values.work) : join(tmpdir(), 'complot-live', provider);
 const repo = join(work, 'live-check');
 const config = join(work, 'gitconfig');
 /**
@@ -771,21 +773,37 @@ async function stepFour(): Promise<void> {
 
 /**
  * The picture check: the tool itself opens a picture in the thread's folder, and
- * the thumbnail shows under its steps, drawn, and opens in the viewer. One turn.
+ * the thumbnail shows under its steps, drawn, and opens in the viewer. One turn:
+ * in the thread of step 1 when there is one, else as the first turn of a new
+ * thread, the picture committed to the project so its worktree holds it.
  */
 async function seen(): Promise<void> {
-  const tree = state.worktree ?? '';
-  if (tree === '') throw new Error('no thread yet: run step 1 first. Nothing was sent.');
-  await openThread();
   const name = 'blue-square.png';
-  writeFileSync(
-    join(tree, name),
-    encodePng(48, 48, (x, y) =>
-      x >= 12 && x < 36 && y >= 12 && y < 36 ? [30, 60, 220, 255] : [255, 255, 255, 255],
-    ),
+  const picture = encodePng(48, 48, (x, y) =>
+    x >= 12 && x < 36 && y >= 12 && y < 36 ? [30, 60, 220, 255] : [255, 255, 255, 255],
   );
   const prompt = `Use your Read tool on ./${name}, then name its main color in one word.`;
-  const turn = await runTurn(prompt, allowOnce);
+  let turn: Awaited<ReturnType<typeof runTurn>>;
+  if ((state.worktree ?? '') === '') {
+    if (!existsSync(join(repo, name))) {
+      writeFileSync(join(repo, name), picture);
+      git(repo, 'add', name);
+      git(repo, 'commit', '--quiet', '-m', 'Add a picture');
+    }
+    await choose();
+    turn = await runTurn(prompt, allowOnce, async () => {
+      if (state.branch === undefined && (await page.locator('.code-branch').count()) > 0) {
+        state.branch = ((await page.locator('.code-branch').textContent()) ?? '').trim();
+        state.worktree = worktreeOf(state.branch);
+        saveState();
+        say(`  branch ${state.branch} · worktree ${state.worktree}`);
+      }
+    });
+  } else {
+    await openThread();
+    writeFileSync(join(state.worktree ?? '', name), picture);
+    turn = await runTurn(prompt, allowOnce);
+  }
   const answer = ((await page.locator('.code-main .th-prose').last().textContent()) ?? '').trim();
   say(`picture answer: ${answer.slice(0, 200)}`);
   record(

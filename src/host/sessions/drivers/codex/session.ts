@@ -225,6 +225,15 @@ export function sessionConfig(options: SessionOptions): {
   return { config, env };
 }
 
+/**
+ * Codex's own names for the two kinds of Windows sandbox it sets up, as its
+ * terminal offers them (Codex 0.172.0). They are Codex's words: never translated.
+ */
+export const SETUP_ELEVATED = 'Set up default sandbox (requires Administrator permissions)';
+export const SETUP_UNELEVATED = 'Use non-admin sandbox (higher risk if prompt injected)';
+/** The default kind waits on Windows' administrator prompt: the person may take a while. */
+const SANDBOX_SETUP_WAIT_MS = 10 * 60_000;
+
 export class CodexSession implements DriverSession {
   private readonly deps: SessionDeps;
   private readonly options: CodexSessionOptions;
@@ -255,6 +264,13 @@ export class CodexSession implements DriverSession {
   private readingLimits = false;
   private closing: Promise<void> | null = null;
   private closedEmitted = false;
+  /** Codex's Windows sandbox readiness, read once when the session opens; null when not asked. */
+  private sandboxStatus: Promise<string | null> = Promise.resolve(null);
+  /** The setup is offered once per session: a "not now" is not asked again. */
+  private sandboxOffered = false;
+  /** The setup question or the setup itself, while one is open. */
+  private sandboxWait: AbortController | null = null;
+  private sandboxDone: ((result: { success: boolean; error: string | null }) => void) | null = null;
 
   constructor(deps: SessionDeps, options: CodexSessionOptions) {
     this.deps = deps;
@@ -342,7 +358,7 @@ export class CodexSession implements DriverSession {
       };
       this.emit({ type: 'session', providerSessionId: threadId });
       for (const [method, params] of this.early.splice(0)) this.notification(method, params);
-      void this.checkSandbox();
+      this.sandboxStatus = this.checkSandbox();
     } catch (error) {
       await this.close();
       throw error;
@@ -369,8 +385,14 @@ export class CodexSession implements DriverSession {
   }
 
   async send(input: TurnInput): Promise<void> {
-    const { rpc, threadId } = this.rpc();
+    this.rpc();
     if (this.activeTurn || this.starting) throw new Error(this.deps.strings.turnRunning);
+    if (!(await this.offerSandboxSetup())) {
+      // Stopped while the person was asked: the turn ends without reaching the tool.
+      this.emit({ type: 'turnEnded', status: 'interrupted', model: null, error: null });
+      return;
+    }
+    const { rpc, threadId } = this.rpc();
     const wanted = this.wanted;
     const params: Record<string, unknown> = { threadId, input: this.input(input) };
     if (wanted) {
@@ -418,6 +440,7 @@ export class CodexSession implements DriverSession {
   }
 
   async interrupt(): Promise<void> {
+    this.sandboxWait?.abort();
     if (this.starting) await this.starting.catch(() => undefined);
     const turnId = this.activeTurn;
     const connection = this.connection;
@@ -477,6 +500,7 @@ export class CodexSession implements DriverSession {
   close(): Promise<void> {
     if (this.closing) return this.closing;
     this.closing = (async () => {
+      this.sandboxWait?.abort();
       for (const entry of this.pending.values()) entry.controller.abort();
       if (this.flushTimer) clearTimeout(this.flushTimer);
       this.flushTimer = null;
@@ -506,17 +530,26 @@ export class CodexSession implements DriverSession {
     this.emit({ type: 'closed', error });
   }
 
-  private async checkSandbox(): Promise<void> {
-    if (this.deps.platform !== 'win32' || this.wanted?.sandbox === 'danger-full-access') return;
-    if (this.deps.missing.has('windowsSandbox/readiness')) return;
+  /**
+   * Codex's Windows sandbox, as Codex reports it (`windowsSandbox/readiness`:
+   * `ready`, `notConfigured`, `updateRequired`). Until it is ready, Codex runs
+   * no command in it: a turn that needs one waits on approvals and writes
+   * nothing. The notice says so as soon as the session opens.
+   */
+  private async checkSandbox(): Promise<string | null> {
+    if (this.deps.platform !== 'win32' || this.wanted?.sandbox === 'danger-full-access') {
+      return null;
+    }
+    if (this.deps.missing.has('windowsSandbox/readiness')) return null;
     const connection = this.connection;
-    if (!connection) return;
+    if (!connection) return null;
     try {
       const reply: { status?: unknown } = await connection.rpc.request(
         'windowsSandbox/readiness',
         null,
       );
-      if (typeof reply.status === 'string' && reply.status !== 'ready') {
+      if (typeof reply.status !== 'string') return null;
+      if (reply.status !== 'ready') {
         this.emit({
           type: 'notice',
           level: 'warn',
@@ -525,13 +558,107 @@ export class CodexSession implements DriverSession {
           resetsAt: null,
         });
       }
+      return reply.status;
     } catch (error) {
       if (!isMissingMethod(error, 'windowsSandbox/readiness')) {
         this.deps.log.debug('codex: sandbox readiness unknown', {
           error: error instanceof Error ? error.message : String(error),
         });
       }
+      return null;
     }
+  }
+
+  /**
+   * Before the first message of a session whose sandbox is not ready, offers
+   * Codex's own way out, in its own words: its setup (`windowsSandbox/setupStart`,
+   * the same two kinds Codex offers in its terminal: the default one, which
+   * asks Windows for administrator rights, or the non-admin one). Asked once per
+   * session; "Not now" lets the message go as it is. Resolves false when the
+   * person stopped the turn while asked.
+   */
+  private async offerSandboxSetup(): Promise<boolean> {
+    if (this.sandboxOffered) return true;
+    const status = await this.sandboxStatus;
+    if (status === null || status === 'ready') return true;
+    if (this.deps.missing.has('windowsSandbox/setupStart')) return true;
+    if (this.wanted?.sandbox === 'danger-full-access') return true;
+    this.sandboxOffered = true;
+    const strings = this.deps.strings;
+    const wait = new AbortController();
+    this.sandboxWait = wait;
+    try {
+      const answer = await this.options.onRequest(
+        {
+          id: `sandbox-${this.threadId ?? 'new'}`,
+          type: 'question',
+          title: strings.sandboxSetup(status),
+          detail: null,
+          questions: [],
+          choices: [
+            { id: 'elevated', label: SETUP_ELEVATED, role: 'allow' },
+            { id: 'unelevated', label: SETUP_UNELEVATED, role: 'other' },
+            { id: 'later', label: strings.sandboxLater, role: 'deny', dismisses: true },
+          ],
+          state: 'pending',
+          answeredWith: null,
+        },
+        wait.signal,
+      );
+      const mode = answer.choiceId;
+      if (mode !== 'elevated' && mode !== 'unelevated') return true;
+      const result = await this.setUpSandbox(mode, wait.signal);
+      if (result === null) return !wait.signal.aborted;
+      if (result.success) this.notice('info', 'sandboxReady', strings.sandboxReady);
+      else this.notice('error', 'sandboxSetupFailed', strings.sandboxFailed(result.error ?? ''));
+      return true;
+    } catch (error) {
+      if (wait.signal.aborted) return false;
+      this.deps.log.warn('codex: sandbox setup was not offered', {
+        error: maskSecrets(error instanceof Error ? error.message : String(error)),
+      });
+      return true;
+    } finally {
+      this.sandboxWait = null;
+      this.sandboxDone = null;
+    }
+  }
+
+  /**
+   * Runs Codex's setup and waits for `windowsSandbox/setupCompleted`. The
+   * default kind waits on the person at Windows' administrator prompt, so the
+   * wait is long; null when stopped or when Codex never said.
+   */
+  private async setUpSandbox(
+    mode: 'elevated' | 'unelevated',
+    signal: AbortSignal,
+  ): Promise<{ success: boolean; error: string | null } | null> {
+    const connection = this.connection;
+    if (!connection) return null;
+    const completed = new Promise<{ success: boolean; error: string | null } | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.notice('warn', 'sandboxSetupUnknown', this.deps.strings.sandboxNoAnswer);
+        resolve(null);
+      }, SANDBOX_SETUP_WAIT_MS);
+      timer.unref?.();
+      signal.addEventListener('abort', () => {
+        clearTimeout(timer);
+        resolve(null);
+      });
+      this.sandboxDone = (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      };
+    });
+    const started: { started?: unknown } = await connection.rpc.request(
+      'windowsSandbox/setupStart',
+      { mode, cwd: this.options.cwd },
+    );
+    if (started.started === false) {
+      // Codex said no setup started: it reports why in its completion, or not at all.
+      this.sandboxDone?.({ success: false, error: null });
+    }
+    return completed;
   }
 
   // ----------------------------------------------------- notifications
@@ -678,6 +805,13 @@ export class CodexSession implements DriverSession {
             method,
             [summary, details].filter(Boolean).join('\n'),
           );
+        return;
+      }
+      case 'windowsSandbox/setupCompleted': {
+        this.sandboxDone?.({
+          success: params.success === true,
+          error: typeof params.error === 'string' ? maskSecrets(params.error) : null,
+        });
         return;
       }
       case 'windows/worldWritableWarning': {

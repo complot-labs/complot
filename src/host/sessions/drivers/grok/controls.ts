@@ -21,19 +21,40 @@ export const CONFIG_IDS: Readonly<Record<string, string>> = {
   effort: 'reasoning_effort',
 };
 
-/** The permission modes the agent protocol can start a session in. Ids are Grok's `[ui] permission_mode` values. */
+/**
+ * The permission modes the agent protocol can start a session in.
+ *
+ * Grok does not report its modes over the agent protocol (a session's
+ * settings say `permission_mode: null`); they are written here from the
+ * installed tool itself (1.0.96). Its own settings name `permission_mode`
+ * "Permission mode" with the values `ask` "Ask", `auto` "Auto-review" and
+ * `always-approve` "Always approve" (plus `default`, "currently equivalent
+ * to Ask"); its guide says `grok agent` starts in ask mode, and the session's
+ * `_meta` (`autoMode`, `yoloMode`) switches to the other two.
+ *
+ * The values `grok --help` lists for `--permission-mode` (default,
+ * acceptEdits, auto, dontAsk, bypassPermissions, plan) belong to the
+ * interactive and print routes, as compatibility aliases (its guide: those
+ * names "have no grok equivalent"); none of them reaches an agent session, so
+ * none is offered here.
+ */
 export const PERMISSION_MODES = ['ask', 'auto', 'always-approve'] as const;
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
 export const CAREFUL_MODE: PermissionMode = 'ask';
 
-/** Grok's names for its modes, as its own documentation writes them. */
-const MODE_LABEL: Readonly<Record<PermissionMode, string>> = {
+/** Grok's names for its modes, as its own settings write them. */
+export const MODE_LABEL: Readonly<Record<PermissionMode, string>> = {
   ask: 'Ask',
   auto: 'Auto-review',
-  'always-approve': 'Always-approve',
+  'always-approve': 'Always approve',
 };
 
-const MODE_RISK: Readonly<Record<PermissionMode, ControlOption['risk']>> = {
+/**
+ * What each mode does to asking, in Grok's terms: Auto-review lets a
+ * classifier approve safe tools ("dangerous actions may still prompt or
+ * deny"); Always approve "skips all permission prompts".
+ */
+export const MODE_RISK: Readonly<Record<PermissionMode, ControlOption['risk']>> = {
   ask: 'none',
   auto: 'elevated',
   'always-approve': 'unrestricted',

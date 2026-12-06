@@ -1,5 +1,13 @@
 import { defineStrings } from '../../../shared/i18n';
 
+/** Spanish span adjectives agree with "créditos": "Créditos mensuales". */
+const CREDIT_SPANS: Readonly<Record<string, string>> = {
+  Diario: 'diarios',
+  Semanal: 'semanales',
+  Mensual: 'mensuales',
+  Anual: 'anuales',
+};
+
 export const usageStrings = defineStrings({
   en: {
     usage: 'Plan usage',
@@ -26,6 +34,9 @@ export const usageStrings = defineStrings({
     windowFor: (window: string, scope: string) => `${window} · ${scope}`,
     limitOf: (window: string) => `${window} limit`,
     limitFor: (window: string, scope: string) => `${window} limit for ${scope}`,
+    // A window the tool counts in credits ("Monthly credit limit", as Codex says it).
+    creditsOf: (window: string) => `${window} credits`,
+    creditLimitOf: (window: string) => `${window} credit limit`,
     // Settings
     warnAt: 'Warn when a limit is this full',
     warnAtTip:
@@ -58,6 +69,15 @@ export const usageStrings = defineStrings({
       /^\d/.test(window)
         ? `Límite de ${window} de ${scope}`
         : `Límite ${window.toLowerCase()} de ${scope}`,
+    // "Créditos mensuales", "Créditos de 5 horas"; "Límite mensual de créditos".
+    creditsOf: (window: string) =>
+      /^\d/.test(window)
+        ? `Créditos de ${window}`
+        : `Créditos ${CREDIT_SPANS[window] ?? window.toLowerCase()}`,
+    creditLimitOf: (window: string) =>
+      /^\d/.test(window)
+        ? `Límite de créditos de ${window}`
+        : `Límite ${window.toLowerCase()} de créditos`,
     warnAt: 'Avisar cuando un límite esté así de lleno',
     warnAtTip:
       'El editor lo dice encima del mensaje cuando una ventana del plan de su herramienta pasa de esta proporción, y el anillo de uso toma el color de aviso',

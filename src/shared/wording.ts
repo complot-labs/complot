@@ -59,6 +59,7 @@ export const PROPER_NAMES: readonly string[] = [
   'Claude',
   'Codex',
   'Complot',
+  'Cursor',
   'Gemini',
   'Geist',
   'Git',
@@ -389,6 +390,12 @@ export interface PlanWindowName {
   readonly scope: string | null;
   /** When nothing about its length could be read: the whole name, in words. */
   readonly plain: string;
+  /**
+   * What the window counts, when the tool says it counts something other than
+   * plain usage: `credits` for a window the tool calls a credit limit (Codex
+   * 0.172.0: "Monthly credit limit", "… of … credits used"). Absent otherwise.
+   */
+  readonly measure?: 'credits';
 }
 
 const NUMBER_WORDS: Readonly<Record<string, number>> = {
@@ -456,10 +463,16 @@ export function planWindowName(window: {
   const source = window.label.trim() !== '' ? window.label.trim() : window.id.trim();
   const words = isIdentifier(source) ? splitIdentifier(source) : source.split(/\s+/);
   let span: Span | null = null;
+  let measure: PlanWindowName['measure'];
   const rest: string[] = [];
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index] ?? '';
     const lower = word.toLowerCase();
+    // "credit limit", "credits": what the window counts, not what it is limited to.
+    if (lower === 'credit' || lower === 'credits') {
+      measure = 'credits';
+      continue;
+    }
     if (span === null) {
       const named = NAMED_SPANS[lower];
       if (named !== undefined) {
@@ -487,7 +500,25 @@ export function planWindowName(window: {
     if (lower !== 'limit' && lower !== 'window') rest.push(word);
   }
   const scope = rest.length === 0 ? null : asWords(rest.join(isIdentifier(source) ? '_' : ' '));
-  return { span, scope: span === null ? null : scope, plain: asWords(source) };
+  const name = { span, scope: span === null ? null : scope, plain: asWords(source) };
+  return measure === undefined || span === null ? name : { ...name, measure };
+}
+
+// -------------------------------------------------------------------- plans
+
+/**
+ * A plan's name as the screen shows it. A tool that names the plan (`Pro`,
+ * `X Premium`, `Claude Max`) keeps its name; one that sends an id (Codex's
+ * `free`, `edu_plus`) is written as words, so no plan reaches the screen as a
+ * raw lowercase id. `known` holds a tool's own names for its ids, when the
+ * installed tool has them.
+ */
+export function planName(plan: string, known: Readonly<Record<string, string>> = {}): string {
+  const trimmed = plan.trim();
+  if (trimmed === '') return '';
+  const own = known[trimmed] ?? known[trimmed.toLowerCase()];
+  if (own !== undefined) return own;
+  return isIdentifier(trimmed) ? humanize(trimmed) : trimmed;
 }
 
 /**
@@ -609,6 +640,11 @@ const ASKING: Readonly<
     },
   },
   opencode: {
+    permissionMode: {
+      ask: 'asks',
+    },
+  },
+  cursor: {
     permissionMode: {
       ask: 'asks',
     },

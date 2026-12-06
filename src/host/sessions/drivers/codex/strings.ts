@@ -25,8 +25,21 @@ export const codexStrings = defineStrings({
     unknownOption: (control: string, value: string) => `${value} is not an option of ${control}`,
     unknownControl: (control: string) => `Codex has no control named ${control}`,
     compacted: 'Context compacted',
+    // Codex's Windows sandbox readiness (`notConfigured`, `updateRequired`), said in words.
     sandboxNotReady: (status: string) =>
-      `The Windows sandbox of Codex reports: ${status}. Commands run only after it is set up in Codex.`,
+      status === 'updateRequired'
+        ? 'Codex reports that its Windows sandbox has to be set up again, and runs no command until it is'
+        : status === 'notConfigured'
+          ? 'Codex reports that its Windows sandbox is not set up, and runs no command until it is'
+          : 'Codex reports that its Windows sandbox is not ready, and runs no command until it is',
+    sandboxSetup: (status: string) =>
+      status === 'updateRequired'
+        ? 'Set up the Windows sandbox of Codex again, so Codex can run commands'
+        : 'Set up the Windows sandbox of Codex, so Codex can run commands',
+    sandboxLater: 'Not now',
+    sandboxReady: 'The Windows sandbox of Codex is set up',
+    sandboxFailed: (error: string) => `Codex could not set up its Windows sandbox: ${error}`,
+    sandboxNoAnswer: 'Codex did not say whether its Windows sandbox was set up',
     worldWritable: (paths: string, more: number) =>
       more > 0
         ? `Codex found folders anyone can write to: ${paths} and ${more} more`
@@ -72,7 +85,19 @@ export const codexStrings = defineStrings({
     unknownControl: (control: string) => `Codex no tiene un control llamado ${control}`,
     compacted: 'Contexto compactado',
     sandboxNotReady: (status: string) =>
-      `El sandbox de Windows de Codex indica: ${status}. Los comandos solo se ejecutan cuando está configurado en Codex.`,
+      status === 'updateRequired'
+        ? 'Codex indica que su sandbox de Windows se tiene que configurar de nuevo, y no ejecuta ningún comando hasta que lo esté'
+        : status === 'notConfigured'
+          ? 'Codex indica que su sandbox de Windows no está configurado, y no ejecuta ningún comando hasta que lo esté'
+          : 'Codex indica que su sandbox de Windows no está listo, y no ejecuta ningún comando hasta que lo esté',
+    sandboxSetup: (status: string) =>
+      status === 'updateRequired'
+        ? 'Configurar de nuevo el sandbox de Windows de Codex, para que Codex pueda ejecutar comandos'
+        : 'Configurar el sandbox de Windows de Codex, para que Codex pueda ejecutar comandos',
+    sandboxLater: 'Ahora no',
+    sandboxReady: 'El sandbox de Windows de Codex está configurado',
+    sandboxFailed: (error: string) => `Codex no pudo configurar su sandbox de Windows: ${error}`,
+    sandboxNoAnswer: 'Codex no dijo si su sandbox de Windows quedó configurado',
     worldWritable: (paths: string, more: number) =>
       more > 0
         ? `Codex encontró carpetas en las que cualquiera puede escribir: ${paths} y ${more} más`

@@ -26,6 +26,10 @@ export interface WindowWords {
   readonly windowFor: (window: string, scope: string) => string;
   readonly limitOf: (window: string) => string;
   readonly limitFor: (window: string, scope: string) => string;
+  /** A window the tool counts in credits: "Monthly credits". */
+  readonly creditsOf: (window: string) => string;
+  /** The same inside a sentence: "Monthly credit limit". */
+  readonly creditLimitOf: (window: string) => string;
 }
 
 function spanAndScope(window: LimitWindow, s: WindowWords): { span: string; scope: string | null } {
@@ -56,12 +60,16 @@ function spanAndScope(window: LimitWindow, s: WindowWords): { span: string; scop
  */
 export function windowName(window: LimitWindow, s: WindowWords): string {
   const { span, scope } = spanAndScope(window, s);
-  return scope === null ? span : s.windowFor(span, scope);
+  const counted = planWindowName(window).measure === 'credits' ? s.creditsOf(span) : span;
+  return scope === null ? counted : s.windowFor(counted, scope);
 }
 
 /** The same window inside a sentence: "5-hour limit", "Weekly limit for Opus". */
 export function limitName(window: LimitWindow, s: WindowWords): string {
   const { span, scope } = spanAndScope(window, s);
+  if (planWindowName(window).measure === 'credits') {
+    return scope === null ? s.creditLimitOf(span) : s.limitFor(s.creditsOf(span), scope);
+  }
   return scope === null ? s.limitOf(span) : s.limitFor(span, scope);
 }
 

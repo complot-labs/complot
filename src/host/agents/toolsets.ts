@@ -294,9 +294,9 @@ export function memoryToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
             content: [
               {
                 type: 'text',
-                text: result.already
-                  ? `Already remembered [${result.memory.id}].`
-                  : `Remembered [${result.memory.id}].`,
+                // No id: recall gives ids to forget by. Recorded with a real model: told
+                // the id here, it quoted it in its answer, and the person read it.
+                text: result.already ? 'Already remembered.' : 'Remembered.',
               },
             ],
             target: result.memory.kind,

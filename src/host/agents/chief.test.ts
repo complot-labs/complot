@@ -138,7 +138,14 @@ describe('one agent leads', () => {
     expect(told).toContain('propose a specialist for it; the person decides');
     expect(told).toContain('Bring the person in only for decisions that need their judgment');
     expect(told).toContain('Never do in secret what another agent was asked to do');
+    // A chief told only what assign does sent a task with send_message (real model, recorded).
+    expect(told).toContain('however small');
+    expect(told).toContain('is a task: hand it over with assign');
+    expect(told).toContain('send_message only to pass on news');
+    expect(told).toContain('Anything you want one of them to do goes through assign');
+    expect(told).not.toContain('send_message (to, text) asks one of them for something');
     expect(core.instructionsOf(core.require(writer.id), null)).not.toContain('# Your team');
+    expect(core.instructionsOf(core.require(writer.id), null)).not.toContain('with assign');
 
     // The chief's session is running; a new agent joins and another resumes: its next
     // session knows them without being told (the whole instructions, streamed back).

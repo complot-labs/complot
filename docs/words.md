@@ -61,22 +61,23 @@ No session was started to read them.
 
 | Control | Id | Label | Checked against |
 |---|---|---|---|
-| Approval policy | `untrusted` | Untrusted | `--ask-for-approval` choices in `--help` |
-| | `on-request` | On request | same |
-| | `on-failure` | On failure | its protocol's list of policies |
-| | `never` | Never | `--help` |
+| Approval policy | `untrusted` | Untrusted | its app-server protocol (`AskForApproval`); `--help` no longer lists it |
+| | `on-request` | On request | `--ask-for-approval` choices in `--help` |
+| | `never` | Never | same |
 | Sandbox | `read-only` | Read only | `--sandbox` choices in `--help`; "Read Only" in the installed files |
 | | `workspace-write` | Workspace write | `--help` |
 | | `danger-full-access` | Full access | `--help`; "Full Access" in the installed files |
 | Reasoning effort | as reported | Low, Medium, High, Extra high | reported by the tool per model |
+| Plan | `free`, `plus`, `edu_plus`… | Free, Plus, Edu Plus… | the plan names of its account protocol; any other id is drawn as words |
+| Plan window | a 28 to 31 day window | Monthly credits | the tool counts that window in credits, not in messages |
 
 ### Grok (checked on 1.0.96)
 
 | Control | Id | Label | Checked against |
 |---|---|---|---|
-| Permission mode | `ask` | Ask | the mode names in its interface text |
+| Permission mode | `ask` | Ask | the mode names in its settings text (they are not reported over its agent protocol) |
 | | `auto` | Auto-review | same |
-| | `always-approve` | Always approve | same |
+| | `always-approve` | Always approve | same; `--permission-mode` values beyond these three are aliases and are not offered |
 | Reasoning effort | as reported | Low, Medium, High, Extra high | the tool's label "Reasoning Effort" and its levels, in sentence case |
 
 ### Antigravity (checked on 1.4.4)
@@ -88,6 +89,7 @@ No session was started to read them.
 | | `auto` | Auto | same |
 | | `plan` | Plan | same |
 | | `dangerously-skip-permissions` | Dangerously skip permissions | the flag of that name in `--help` |
+| Effort | as listed | Low, Medium, High, Extra high, Max | the level in each model's name in `agy models`; a level is offered only for a model that lists it (none lists Max on 1.4.4) |
 
 ### OpenCode (checked on 1.19.0)
 
@@ -96,6 +98,16 @@ No session was started to read them.
 | Agent | `build`, `plan` | Build, Plan | the agents it lists |
 | Variant | as reported | as reported, in sentence case | the model's own variants |
 | Permissions | — | Ask first, As configured, Free | the app's words over the tool's `edit`, `bash` and `external_directory` permissions |
+| Model group | the provider id | OpenCode, Anthropic, OpenAI… | the provider names it lists |
+
+### Cursor (checked on 2026.09.02-c22c1a3)
+
+| Control | Id | Label | Checked against |
+|---|---|---|---|
+| Model | as listed | as listed | `agent models` (an id and a name per line) |
+| Mode | `agent`, `plan`, `ask` | Agent, Plan, Ask | the mode names of its agent protocol |
+| Permissions | `ask` | Ask first | the app's words for its default, which asks |
+| | `force` | Run everything | `--force` in `--help` ("Run Everything") |
 
 Model names are proper names and are drawn as the tool gives them; a model known only by its id
 is named from the id (`claude-haiku-4-5-20251001` → "Claude Haiku 4.5").
@@ -109,14 +121,14 @@ in Settings.
 
 | What the value does to asking | Glyph | Values |
 |---|---|---|
-| Asks before it acts | hand | Claude Code: Manual · Codex: Untrusted · Grok: Ask · Antigravity: Request review · OpenCode: Ask first |
+| Asks before it acts | hand | Claude Code: Manual · Codex: Untrusted · Grok: Ask · Antigravity: Request review · OpenCode: Ask first · Cursor: Ask first |
 | Edits files without asking | pencil | Claude Code: Accept edits · Antigravity: Accept edits |
 | Plans and changes nothing | checklist | Claude Code: Plan · Antigravity: Plan |
 | Decides by itself when to ask | sparkles | Claude Code: Auto · Codex: On request · Grok: Auto-review · Antigravity: Auto |
-| Never asks | bolt | every value the tool marks as the one without limits (Bypass permissions, Never, Full access, Always approve, Dangerously skip permissions) |
+| Never asks | bolt | every value the tool marks as the one without limits (Bypass permissions, Never, Full access, Always approve, Dangerously skip permissions, Run everything) |
 
 A value that is none of these has no glyph and keeps an empty place in the menu: Claude Code's
-"Don't ask" (it refuses what was not allowed beforehand), Codex's "On failure", the sandbox values
+"Don't ask" (it refuses what was not allowed beforehand), the sandbox values
 that keep a limit, OpenCode's "As configured". The bolt follows the tool's own mark and nothing
 else: a value is never drawn as the one that stops asking unless the tool reports it as that, and
 one the tool reports as that is never drawn as a careful one.
@@ -133,6 +145,7 @@ A limit's window is named from what the tool reports, never from its id:
 | a seven-day window | Weekly | Weekly limit |
 | a seven-day window for one model | Weekly · Deep | Weekly limit for Deep |
 | a day, a month, a year | Daily, Monthly, Annual | Daily limit, … |
+| a month counted in credits | Monthly credits | Monthly credit limit |
 
 ### Requests
 

@@ -11,9 +11,16 @@
  * they ask the person themselves.
  * Because the rules are fixed for a process, a change of agent or of
  * permissions that changes them restarts the session.
+ *
+ * An agent's instructions reach OpenCode the way its own configuration takes
+ * them: a file listed in `instructions`, passed in `OPENCODE_CONFIG_CONTENT`
+ * (merged last over the person's settings; instruction lists are joined, so
+ * their own rule files stay). OpenCode 1.19.0 reads an absolute path there and
+ * adds the file to the system prompt.
  */
 
-import { mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Capability, SessionControl } from '../../../../shared/sessions.ts';
 import type {
@@ -35,6 +42,7 @@ import {
   runCommand,
   startProcess,
 } from '../acp/process.ts';
+import { isRecord } from '../acp/protocol.ts';
 import { type AcpHooks, AcpSession } from '../acp/session.ts';
 import { acpWords } from '../acp/strings.ts';
 import { DriverLife } from '../lifecycle.ts';
@@ -105,6 +113,55 @@ export function permissionEnv(
   return Object.keys(rules).length === 0 ? {} : { OPENCODE_PERMISSION: JSON.stringify(rules) };
 }
 
+/** The first OpenCode version checked to read instructions from `OPENCODE_CONFIG_CONTENT`. */
+const INSTRUCTIONS_SINCE = [1, 19, 0] as const;
+
+/** Whether a version reported by OpenCode is at least `since`; an unreadable one is not. */
+export function versionAtLeast(version: string | null, since: readonly number[]): boolean {
+  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? '');
+  if (!parts) return false;
+  for (let index = 0; index < since.length; index += 1) {
+    const have = Number(parts[index + 1]);
+    const want = since[index] ?? 0;
+    if (have !== want) return have > want;
+  }
+  return true;
+}
+
+/**
+ * The environment that hands OpenCode an agent's instructions: the text in a
+ * file under `dir` (named by its content, so the same text is one file), the
+ * file listed in `OPENCODE_CONFIG_CONTENT`. Inline configuration already in
+ * the environment is kept and its own instruction list extended.
+ */
+export function instructionsEnv(
+  dir: string,
+  instructions: string | null,
+  inherited: string | undefined,
+): Record<string, string> {
+  if (instructions === null || instructions.trim() === '') return {};
+  const name = createHash('sha256').update(instructions).digest('hex').slice(0, 16);
+  const instructionsDir = join(dir, 'instructions');
+  mkdirSync(instructionsDir, { recursive: true });
+  const file = join(instructionsDir, `${name}.md`);
+  writeFileSync(file, instructions, 'utf8');
+  let config: Record<string, unknown> = {};
+  if (inherited !== undefined && inherited.trim() !== '') {
+    try {
+      const parsed: unknown = JSON.parse(inherited);
+      if (isRecord(parsed)) config = parsed;
+    } catch {
+      // Not JSON: OpenCode would refuse it too; ours replaces it.
+    }
+  }
+  const own = Array.isArray(config.instructions)
+    ? config.instructions.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  return {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, instructions: [...own, file] }),
+  };
+}
+
 function ownServerNames(options: SessionOptions): string[] {
   return options.toolServers.filter((server) => server.own === true).map((server) => server.name);
 }
@@ -119,6 +176,8 @@ export class OpenCodeDriver implements ProviderDriver {
   #loading: Promise<OpenCodeCatalog | null> | null = null;
   #looking: Promise<ProviderProbe> | null = null;
   #warm: ReturnType<typeof setTimeout> | null = null;
+  /** The version the last probe saw: instructions go through only where it was checked. */
+  #version: string | null = null;
   /** Every process and command this driver started, until it ends; refuses work after dispose. */
   readonly #life = new DriverLife('OpenCode');
 
@@ -175,7 +234,7 @@ export class OpenCodeDriver implements ProviderDriver {
         models: parsed,
         agents: parseAgents(agents.stdout),
         currentModel: previous?.currentModel ?? null,
-        providers: previous?.providers ?? {},
+        providers: previous?.providers ?? this.#savedProviders(),
         agentHints: previous?.agentHints ?? {},
         offeredAgents: previous?.offeredAgents ?? null,
       };
@@ -185,6 +244,34 @@ export class OpenCodeDriver implements ProviderDriver {
       this.#loading = null;
     });
     return this.#loading;
+  }
+
+  /** Provider names an earlier session showed, kept so a heading never waits for a session. */
+  #providersFile(): string {
+    return join(this.#context.cacheDir, 'providers.json');
+  }
+
+  #savedProviders(): Record<string, string> {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(this.#providersFile(), 'utf8'));
+      if (!isRecord(parsed)) return {};
+      return Object.fromEntries(
+        Object.entries(parsed).filter(
+          (entry): entry is [string, string] => typeof entry[1] === 'string',
+        ),
+      );
+    } catch {
+      return {};
+    }
+  }
+
+  #saveProviders(providers: Readonly<Record<string, string>>): void {
+    try {
+      mkdirSync(this.#context.cacheDir, { recursive: true });
+      writeFileSync(this.#providersFile(), JSON.stringify(providers), 'utf8');
+    } catch (error) {
+      this.#context.log.warn('provider names not saved', { error });
+    }
   }
 
   async probe(): Promise<ProviderProbe> {
@@ -241,7 +328,11 @@ export class OpenCodeDriver implements ProviderDriver {
       this.#warm.unref?.();
     }
     const caps = result.agentCapabilities ?? {};
+    const version = result.agentInfo?.version ?? null;
+    this.#version = version;
     const capabilities: Capability[] = ['approvals', 'interrupt'];
+    const instructions = versionAtLeast(version, INSTRUCTIONS_SINCE);
+    if (instructions) capabilities.push('instructions');
     if (caps.promptCapabilities?.image) capabilities.push('images');
     if (caps.sessionCapabilities?.resume || caps.loadSession) capabilities.push('resume');
     if (caps.sessionCapabilities?.fork) capabilities.push('fork');
@@ -249,7 +340,7 @@ export class OpenCodeDriver implements ProviderDriver {
     return {
       state: 'ready',
       reason: null,
-      version: result.agentInfo?.version ?? null,
+      version,
       path,
       account: null,
       capabilities,
@@ -257,7 +348,7 @@ export class OpenCodeDriver implements ProviderDriver {
         questions: words.questions,
         steer: words.steer,
         limits: words.limits,
-        instructions: words.instructions,
+        ...(instructions ? {} : { instructions: words.instructions }),
         sandbox: words.sandbox,
       },
     };
@@ -300,12 +391,19 @@ export class OpenCodeDriver implements ProviderDriver {
     const mode = controls[CONTROL.permissionMode] ?? 'ask';
     const own = ownServerNames(options);
     const env = permissionEnv(catalog, mode, controls[CONTROL.agent], own);
+    const told = versionAtLeast(this.#version, INSTRUCTIONS_SINCE)
+      ? instructionsEnv(
+          this.#context.cacheDir,
+          options.instructions,
+          options.env.OPENCODE_CONFIG_CONTENT ?? process.env.OPENCODE_CONFIG_CONTENT,
+        )
+      : {};
     const session = await AcpSession.open({
       launch: {
         path: located.path,
         args: OPENCODE_ARGS,
         cwd: options.cwd,
-        env: { ...options.env, ...env },
+        env: { ...options.env, ...env, ...told },
       },
       start: this.#start(),
       hooks: this.#hooks(env, mode, own),
@@ -317,7 +415,11 @@ export class OpenCodeDriver implements ProviderDriver {
       ...(this.#deps.now ? { now: this.#deps.now } : {}),
     });
     if (this.#catalog && session.setup.configOptions) {
+      const before = this.#catalog.providers;
       this.#catalog = learnFromOptions(this.#catalog, session.setup.configOptions);
+      if (JSON.stringify(before) !== JSON.stringify(this.#catalog.providers)) {
+        this.#saveProviders(this.#catalog.providers);
+      }
     }
     return session;
   }

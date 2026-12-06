@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Agent, AgentStatus } from '../../../shared/agents';
-import type { Item, ItemOp } from '../../../shared/sessions';
+import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
 import type { TimelineRow } from '../thread';
 import {
   applyOps,
   authorOf,
   faceStateOf,
   firstSentence,
+  forAgents,
   isSilent,
   lastActivity,
   placeRow,
@@ -277,5 +278,46 @@ describe('suggestions for an empty conversation', () => {
       { kind: 'memory', subject: '' },
       { kind: 'abilities', subject: '' },
     ]);
+  });
+});
+
+describe('the tools an agent is offered', () => {
+  const tool = (id: string, more: Partial<ProviderStatus>): ProviderStatus =>
+    ({
+      id,
+      name: id,
+      state: 'ready',
+      reason: null,
+      version: '1',
+      path: null,
+      account: null,
+      capabilities: ['instructions', 'tools'],
+      missing: {},
+      ...more,
+    }) as ProviderStatus;
+
+  it('offers a tool that takes both, and says why one that does not is not offered', () => {
+    const [both, neither, signedOut] = forAgents([
+      tool('a', {}),
+      tool('b', {
+        capabilities: [],
+        missing: { instructions: 'B reads instructions only from its own rule files' },
+      }),
+      tool('c', { state: 'signedOut', reason: 'Sign in', capabilities: [] }),
+    ]);
+    expect(both).toMatchObject({ state: 'ready', reason: null });
+    expect(neither).toMatchObject({
+      state: 'unsupported',
+      reason: 'B reads instructions only from its own rule files',
+    });
+    // A tool that is not ready keeps its own reason.
+    expect(signedOut).toMatchObject({ state: 'signedOut', reason: 'Sign in' });
+  });
+
+  it("says the tools' reason when only the app's tools are missing", () => {
+    const [onlyText] = forAgents([
+      tool('d', { capabilities: ['instructions'], missing: { tools: 'D takes no tool servers' } }),
+    ]);
+    expect(onlyText).toMatchObject({ state: 'unsupported', reason: 'D takes no tool servers' });
   });
 });
