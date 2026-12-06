@@ -606,7 +606,8 @@ function TimelineView({
     // The column too: its padding follows what floats over the thread's ends (the dock grows
     // when the text of the message wraps), and the view has to follow that like any other growth.
     const col = column.current;
-    if (col !== null) observer.observe(col);
+    // Its border box: what changes there is the padding, which a content box never reports.
+    if (col !== null) observer.observe(col, { box: 'border-box' });
     return () => {
       observer.unobserve(view);
       if (col !== null) observer.unobserve(col);
