@@ -1318,6 +1318,18 @@
       max-width: 100%;
     }
   }
+  /*
+   * A quiet choice has no box: on a row of its own its words start on the edge the boxes above
+   * start on. It hangs out by its side padding, which the choice before it gives back.
+   */
+  @container thread (width >= 420px) {
+    .th-request-actions > .ui-btn[data-variant="quiet"] {
+      margin-inline-start: calc(-1 * var(--btn-px));
+    }
+    .th-request-actions > .ui-btn:has(+ .ui-btn[data-variant="quiet"]) {
+      margin-inline-end: var(--btn-px);
+    }
+  }
   /* "Or say what to do instead": it takes the room the buttons leave, or a line of its own. */
   .th-request-note {
     flex: 1 1 calc(var(--space-48) * 4);
@@ -1361,9 +1373,12 @@
     gap: var(--space-8);
     min-width: 0;
     min-height: var(--h-control-sm);
+    /* The fill hangs out by the row's padding: the keys stand on the question's own left edge. */
+    margin-inline: calc(-1 * var(--space-8));
     padding: calc((var(--h-control-sm) - var(--type-ui-line)) / 2) var(--space-8);
     border-radius: var(--r-md);
-    color: var(--text-2);
+    /* A name; its explanation, when it has one, is the quiet ink beside it. */
+    color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     text-align: start;
@@ -1581,10 +1596,11 @@
       user-select: text;
     }
   }
-  .th-footer-retry {
+  /* An action word reads in the ink of a name; named through its line so the quiet ink of the line's buttons does not take it back. */
+  .th-footer-text > .th-footer-retry {
     /* It has no dot: the same room, so it is never the part that is cut. */
     margin-inline-start: var(--dot-room);
-    color: var(--text-2);
+    color: var(--text);
     font-weight: var(--weight-medium);
   }
   .th-footer-tools {
@@ -1761,9 +1777,10 @@
    */
   .th-dock {
     position: absolute;
-    right: 0;
+    /* Inside the room the scroller keeps for its scrollbar on both sides: the pill and the text share their edges at every width. */
+    right: var(--scrollbar);
     bottom: 0;
-    left: 0;
+    left: var(--scrollbar);
     z-index: 2;
     display: flex;
     flex-direction: column;

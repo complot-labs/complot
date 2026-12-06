@@ -199,7 +199,8 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
       const list = page.locator('.th-tasks-list');
       await expect(list).toBeVisible();
       await expect(list.locator('.th-plan-steps > li')).toHaveCount(3);
-      await expect(list).toContainText('1 of 3 tasks');
+      // The chip already says how far the plan is: its list does not say it again.
+      await expect(list).not.toContainText('1 of 3 tasks');
       await page.keyboard.press('Escape');
       await expect(list).toHaveCount(0);
 

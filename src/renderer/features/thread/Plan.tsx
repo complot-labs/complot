@@ -16,7 +16,7 @@ export interface PlanListProps {
   readonly steps: readonly PlanStep[];
   /** The turn runs: the step in progress carries the working indicator. */
   readonly live?: boolean;
-  /** No edge of its own: inside a surface that already is one (a popover). */
+  /** Inside the popover of the tasks chip: no edge of its own, and no count, which the chip says. */
   readonly bare?: boolean;
 }
 
@@ -25,9 +25,11 @@ export function PlanList({ steps, live = false, bare = false }: PlanListProps) {
   const label = { done: s.stepDone, active: s.stepActive, pending: s.stepPending };
   return (
     <div className="th-plan" data-bare={bare ? '' : undefined}>
-      <p className="th-plan-count" data-numeric="">
-        {s.tasksOf(countDone(steps), steps.length)}
-      </p>
+      {!bare && (
+        <p className="th-plan-count" data-numeric="">
+          {s.tasksOf(countDone(steps), steps.length)}
+        </p>
+      )}
       <ol className="th-plan-steps">
         {steps.map((step, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a plan is replaced whole; its steps have no identity but their position

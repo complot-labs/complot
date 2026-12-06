@@ -122,6 +122,8 @@ interface QuestionFieldProps {
   readonly disabled: boolean;
   /** Digits go to this question: its options show their numbers. */
   readonly numbered: boolean;
+  /** The card's head already asks it: the prompt only names the group. */
+  readonly headed: boolean;
   readonly onDraft: (draft: RequestDraft) => void;
   readonly onFocus: (questionId: string) => void;
 }
@@ -131,6 +133,7 @@ function QuestionField({
   draft,
   disabled,
   numbered,
+  headed,
   onDraft,
   onFocus,
 }: QuestionFieldProps) {
@@ -140,7 +143,7 @@ function QuestionField({
   const secret = question.secret === true;
   return (
     <fieldset className="th-question" disabled={disabled} onFocus={() => onFocus(question.id)}>
-      <legend>{question.prompt}</legend>
+      <legend className={headed ? 'sr-only' : undefined}>{question.prompt}</legend>
       {question.options.map((option, index) => (
         <button
           key={option.id}
@@ -319,6 +322,12 @@ export const RequestCard = memo(function RequestCard({
   }
 
   const locked = sent || onAnswer === undefined;
+  // One question is the card's own title: a title above it would only announce it.
+  const [only] = request.questions;
+  const sole =
+    request.type === 'question' && request.questions.length === 1 && only?.prompt.trim() !== ''
+      ? only
+      : undefined;
   return (
     <section
       ref={root}
@@ -329,7 +338,7 @@ export const RequestCard = memo(function RequestCard({
     >
       <header className="th-request-head">
         <Icon name={GLYPH[request.type]} size={16} />
-        <span>{request.title}</span>
+        <span>{sole?.prompt ?? request.title}</span>
       </header>
       <RequestDetail request={request} />
       {request.questions.map((question) => (
@@ -339,6 +348,7 @@ export const RequestCard = memo(function RequestCard({
           draft={draft}
           disabled={locked}
           numbered={digits?.id === question.id}
+          headed={sole !== undefined}
           onDraft={setDraft}
           onFocus={setFocused}
         />
