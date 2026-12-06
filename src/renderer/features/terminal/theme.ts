@@ -1,5 +1,6 @@
 import type { ITheme } from '@xterm/xterm';
 import { createStore, type Store } from '../../lib/store';
+import { type FindColors, opaqueHex } from './find';
 
 /**
  * The terminal's colors, from the design tokens. xterm needs concrete colors,
@@ -39,6 +40,18 @@ const SOURCES: Readonly<Record<keyof ITheme & string, string>> = {
   brightWhite: 'var(--text)',
 } as Record<keyof ITheme & string, string>;
 
+/**
+ * The matches of a find, as the files viewer marks them: every match in the warning tone over
+ * the terminal's ground, the one the keys are on in more of it with the tone as its outline.
+ * The text keeps the terminal's ink (the library cannot change it), so the selected match is
+ * not the tone whole.
+ */
+const FIND_SOURCES: Readonly<Record<keyof FindColors, string>> = {
+  match: 'color-mix(in srgb, var(--warn) 28%, var(--bg-inset))',
+  active: 'color-mix(in srgb, var(--warn) 55%, var(--bg-inset))',
+  border: 'var(--warn)',
+};
+
 let canvas: CanvasRenderingContext2D | null | undefined;
 
 /** Any CSS color (color-mix, color(), named) as `rgba(r, g, b, a)`. */
@@ -76,6 +89,25 @@ export function readTheme(): ITheme {
   return theme as ITheme;
 }
 
+/** The colors of a find's matches, as the opaque colors the library draws; null if one cannot be read. */
+function readFindColors(): FindColors | null {
+  const probe = document.createElement('div');
+  probe.style.position = 'absolute';
+  probe.style.visibility = 'hidden';
+  document.body.append(probe);
+  const colors: Partial<Record<keyof FindColors, string>> = {};
+  let read = true;
+  for (const [key, source] of Object.entries(FIND_SOURCES) as [keyof FindColors, string][]) {
+    probe.style.color = '';
+    probe.style.color = source;
+    const hex = opaqueHex(toRgba(getComputedStyle(probe).color));
+    if (hex === null) read = false;
+    else colors[key] = hex;
+  }
+  probe.remove();
+  return read ? (colors as FindColors) : null;
+}
+
 /** The design's monospace family, for when the setting leaves it empty. */
 function designMonospace(): string {
   return (
@@ -87,10 +119,12 @@ function designMonospace(): string {
 export interface TerminalLook {
   readonly colors: ITheme;
   readonly monospace: string;
+  /** The marks of a find; null when they cannot be read (the find then has no count). */
+  readonly find: FindColors | null;
 }
 
 function readLook(): TerminalLook {
-  return { colors: readTheme(), monospace: designMonospace() };
+  return { colors: readTheme(), monospace: designMonospace(), find: readFindColors() };
 }
 
 /** The `<html>` attributes that carry the appearance (theme runtime in styles/theme.ts). */

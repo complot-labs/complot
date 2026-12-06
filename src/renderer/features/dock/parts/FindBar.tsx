@@ -4,6 +4,7 @@ import { IconButton } from '../../../ui/IconButton';
 import { SearchField } from '../../../ui/SearchField';
 import type { Side } from '../../../ui/Tooltip';
 import { dockStrings } from '../strings';
+import { type FindRowCount, findCountWords } from './find-count';
 
 export interface FindBarProps {
   readonly value: string;
@@ -13,13 +14,10 @@ export interface FindBarProps {
   readonly onClose: () => void;
   /**
    * Which match is selected and how many there are; null when the tab cannot
-   * count them. `more`: counting stopped at `total`, there are more.
+   * count them. `more`: counting stopped at `total`, there are more. `active` is
+   * null when no match is selected, or the selected one lies past the count.
    */
-  readonly count?: {
-    readonly active: number;
-    readonly total: number;
-    readonly more?: boolean;
-  } | null;
+  readonly count?: FindRowCount | null;
   /** Something was searched and nothing matched. */
   readonly notFound?: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
@@ -45,6 +43,7 @@ export function FindBar({
   const s = useStrings(dockStrings);
   const own = useRef<HTMLInputElement>(null);
   const field = inputRef ?? own;
+  const counted = value === '' ? null : findCountWords(count, notFound, s);
 
   useEffect(() => {
     field.current?.focus();
@@ -73,13 +72,11 @@ export function FindBar({
           }
         }}
       />
-      {value !== '' && (count !== null || notFound) ? (
+      {counted !== null && (
         <span className="dock-find-count" aria-live="polite">
-          {count !== null && count.total > 0
-            ? s.matchCount(count.active, count.more === true ? `${count.total}+` : count.total)
-            : s.noMatches}
+          {counted}
         </span>
-      ) : null}
+      )}
       <IconButton
         label={s.previousMatch}
         icon="chevron-up"

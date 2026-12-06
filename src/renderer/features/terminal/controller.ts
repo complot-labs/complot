@@ -1,5 +1,5 @@
 import { FitAddon } from '@xterm/addon-fit';
-import { SearchAddon } from '@xterm/addon-search';
+import { type ISearchResultChangeEvent, SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -8,6 +8,7 @@ import { RpcError } from '../../../shared/rpc/errors';
 import { PTY_PROFILE, type TerminalInfo, type TerminalOutput } from '../../../shared/terminal';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
+import { FIND_HIGHLIGHT_LIMIT, findDecorations } from './find';
 import { filePathLinks } from './links';
 import { silenceQueries } from './queries';
 import { acknowledge, forgetAcks, onExit, onInfo, onOutput, sendInput } from './stream';
@@ -34,6 +35,8 @@ export interface ViewCallbacks {
   onInfo?(info: TerminalInfo): void;
   onExit?(exitCode: number | null): void;
   onTitle?(title: string): void;
+  /** What a find matched: after each step, and again when the output or the size changed. */
+  onFindResults?(results: ISearchResultChangeEvent): void;
 }
 
 export interface TerminalSearchOptions {
@@ -74,7 +77,9 @@ export class TerminalController {
   readonly #mount: HTMLElement;
   readonly #term: Terminal;
   readonly #fit = new FitAddon();
-  readonly #search = new SearchAddon();
+  readonly #search = new SearchAddon({ highlightLimit: FIND_HIGHLIGHT_LIMIT });
+  /** What is being looked for, so the marks can be drawn again in a new look. */
+  #finding: { readonly term: string; readonly options: TerminalSearchOptions } | null = null;
   readonly #disposers: (() => void)[] = [];
   #settings: ViewSettings;
   #look: TerminalLook;
@@ -156,12 +161,16 @@ export class TerminalController {
       if (this.#attached && !this.#gone) sendInput(this.#id, data);
     });
     const title = term.onTitleChange((value) => this.#callbacks.onTitle?.(value));
+    const found = this.#search.onDidChangeResults((results) =>
+      this.#callbacks.onFindResults?.(results),
+    );
     const bell = term.onBell(() => this.#ring());
     const selection = term.onSelectionChange(() => this.#onSelection());
     this.#disposers.push(() => {
       input.dispose();
       binary.dispose();
       title.dispose();
+      found.dispose();
       bell.dispose();
       selection.dispose();
     });
@@ -237,6 +246,12 @@ export class TerminalController {
     const previous = this.#look;
     this.#look = look;
     if (previous.colors !== look.colors) this.#term.options.theme = look.colors;
+    // The marks of a find were drawn in the old colors: drawn again, on the same match.
+    if (previous.find !== look.find && this.#finding !== null) {
+      const { term, options } = this.#finding;
+      this.#search.clearDecorations();
+      this.#search.findNext(term, this.#searchOptions(options, true));
+    }
     if (previous.monospace !== look.monospace && this.#settings.fontFamily.trim() === '') {
       this.#applyFont();
     }
@@ -254,15 +269,31 @@ export class TerminalController {
     this.#term.focus();
   }
 
+  /**
+   * With the marks of every match, the library counts them (`onFindResults`) and keeps
+   * counting while the output changes, until `clearSearch`.
+   */
+  #searchOptions(options: TerminalSearchOptions, incremental: boolean) {
+    const colors = this.#look.find;
+    return {
+      ...options,
+      incremental,
+      ...(colors === null ? {} : { decorations: findDecorations(colors) }),
+    };
+  }
+
   findNext(term: string, options: TerminalSearchOptions = {}): boolean {
-    return this.#search.findNext(term, { ...options, incremental: false });
+    this.#finding = { term, options };
+    return this.#search.findNext(term, this.#searchOptions(options, false));
   }
 
   findPrevious(term: string, options: TerminalSearchOptions = {}): boolean {
-    return this.#search.findPrevious(term, { ...options, incremental: false });
+    this.#finding = { term, options };
+    return this.#search.findPrevious(term, this.#searchOptions(options, false));
   }
 
   clearSearch(): void {
+    this.#finding = null;
     this.#search.clearDecorations();
     this.#term.clearSelection();
   }
