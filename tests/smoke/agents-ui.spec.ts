@@ -185,6 +185,43 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await expect(page.locator('.ag-page-url')).toContainText('/forms.html');
     });
 
+    await test.step('while the person holds the page, the last words stay clear of the line', async () => {
+      // "Waiting while you hold the page" floats over the end of the thread and makes what floats
+      // there taller: the thread follows its end at once, so the last words never go under it.
+      const hold = page.locator('.ag-computer [data-action="take-over"]').first();
+      await expect(hold).toBeVisible();
+      // The preview beside the button redraws as the page paints: the click does not wait for it to be still.
+      await hold.dispatchEvent('click');
+      await expect(page.locator('.ag-computer[data-held]')).toHaveCount(1);
+      const frames = await page.evaluate(
+        (scope) =>
+          new Promise<number[]>((resolve) => {
+            const gaps: number[] = [];
+            const start = performance.now();
+            const look = (): void => {
+              const line = document.querySelector(`${scope} .ag-activity`)?.closest('.th-furn');
+              const last = [...document.querySelectorAll(`${scope} .th-scroll .ab-bubble`)].at(-1);
+              if (line != null && last !== undefined) {
+                const top = line.getBoundingClientRect().top;
+                gaps.push(Math.round(top - last.getBoundingClientRect().bottom));
+              }
+              if (gaps.length < 40 && performance.now() - start < 4000) requestAnimationFrame(look);
+              else resolve(gaps);
+            };
+            requestAnimationFrame(look);
+          }),
+        room,
+      );
+      expect(frames.length, 'the line shows').toBeGreaterThan(10);
+      // The frame the line first shows in is measured before the stage has said its new height.
+      expect(
+        frames.slice(1).every((gap) => gap >= 0),
+        `${frames}`,
+      ).toBe(true);
+      await page.locator('[data-action="hand-back"]').click();
+      await expect(page.locator('.ag-computer[data-held]')).toHaveCount(0);
+    });
+
     await test.step('it asks the person to take the page, and gets it back', async () => {
       await send(page, 'call complot-browser.ask_person {"reason":"Please sign in to this page."}');
       // The computer is open: the request is said once, beside the page it is about.
