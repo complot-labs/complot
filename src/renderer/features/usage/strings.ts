@@ -53,7 +53,7 @@ export const usageStrings = defineStrings({
     updatedNow: 'Actualizado ahora',
     warning: (limit: string, percent: string) => `${limit}: ${percent} usado`,
     warningResets: (limit: string, percent: string, clock: string) =>
-      `${limit}: ${percent} usado · se restablece ${clock}`,
+      `${limit}: ${percent} usado · se restablece ${aLaHora(clock)}`,
     windowMinutes: (count: number) => (count === 1 ? '1 minuto' : `${count} minutos`),
     windowHours: (count: number) => (count === 1 ? '1 hora' : `${count} horas`),
     windowDays: (count: number) => (count === 1 ? '1 día' : `${count} días`),

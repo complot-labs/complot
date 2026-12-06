@@ -37,7 +37,7 @@ export const shellStrings = defineStrings({
     commandPalette: 'Paleta de comandos',
     settings: 'Configuración',
     groupView: 'Ver',
-    groupApp: 'Aplicación',
+    groupApp: 'App',
     reconnecting: 'Reconectando…',
     renderFailed: 'Algo falló. El error quedó registrado.',
   },

@@ -308,7 +308,7 @@ test('accounts and models show the tool in its own words, and never offer what i
   await expect(models).toContainText('threads start with');
   await expect(models).toContainText('Mode');
   // The value that leaves every check is chosen per thread: it is named, not offered.
-  await expect(models).toContainText('Never ask: chosen per thread, never kept as a default');
+  await expect(models).toContainText('Never ask: per thread only');
   await close();
 });
 
@@ -419,9 +419,7 @@ test('over fixtures: every state of an account, a project behind the scope switc
   // Models: each tool's own words, and its unrestricted values named, not offered.
   await open('models');
   await expect(body).toContainText('New Claude Code threads start with');
-  await expect(body).toContainText(
-    'Bypass permissions: chosen per thread, never kept as a default',
-  );
+  await expect(body).toContainText('Bypass permissions: per thread only');
 
   // Code: the project's own settings, behind the scope switch of the title line.
   await open('code');

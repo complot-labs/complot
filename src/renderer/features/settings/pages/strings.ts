@@ -97,7 +97,7 @@ export const codePageStrings = defineStrings({
     baseBranchAuto: (branch: string | null) =>
       branch === null ? 'La rama predeterminada' : `${branch} (predeterminada)`,
     setup: 'Script de preparación',
-    setupHelper: 'Se ejecuta en un shell dentro de cada uno nuevo',
+    setupHelper: 'Se ejecuta en un shell al crear cada uno',
     setupPlaceholder: 'pnpm install',
     copyFiles: 'Archivos que se copian',
     copyTip:
@@ -178,7 +178,7 @@ export const modelsPageStrings = defineStrings({
     startsWith: (name: string) => `New ${name} threads start with`,
     defaultsTip:
       'What a new thread starts with: the values you used last. Starting a thread with others changes them.',
-    perThread: (names: string) => `${names}: chosen per thread, never kept as a default`,
+    perThread: (names: string) => `${names}: per thread only`,
     readFailed: 'The choices could not be read',
     saveFailed: 'The choice could not be saved',
     writerAuto: 'The first tool that can',
@@ -191,7 +191,7 @@ export const modelsPageStrings = defineStrings({
     startsWith: (name: string) => `Los hilos nuevos de ${name} empiezan con`,
     defaultsTip:
       'Con qué empieza un hilo nuevo: los valores usados la última vez. Empezar un hilo con otros los cambia.',
-    perThread: (names: string) => `${names}: se elige en cada hilo, nunca queda como valor inicial`,
+    perThread: (names: string) => `${names}: solo en cada hilo`,
     readFailed: 'No se pudieron leer las opciones',
     saveFailed: 'No se pudo guardar la opción',
     writerAuto: 'La primera herramienta que pueda',
@@ -317,7 +317,7 @@ export const systemPageStrings = defineStrings({
       'Se ejecutan en este equipo y hablan con sus propios servicios, con las cuentas de cada una',
     factGit: 'Git y GitHub',
     factGitLine:
-      'Git trae y envía a los remotos configurados. A GitHub solo se le pregunta por pull requests mientras está conectado.',
+      'Git trae de los remotos configurados y hace push a ellos. A GitHub solo se le pregunta por pull requests mientras está conectado.',
     factBrowser: 'Navegador',
     factBrowserLine: 'Carga los sitios abiertos a mano o por un hilo',
     noSites: 'Ningún sitio tiene una regla todavía; su primera solicitud la crea',

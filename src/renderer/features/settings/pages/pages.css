@@ -472,7 +472,7 @@
   }
   .settings-fact {
     display: grid;
-    grid-template-columns: 9rem minmax(0, 1fr);
+    grid-template-columns: 11rem minmax(0, 1fr);
     gap: var(--space-12);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);

@@ -22,7 +22,7 @@ export const updateStrings = defineStrings({
     welcomeTip: 'Your tools, your first project and how the app looks, in three short steps',
   },
   es: {
-    section: 'Aplicación',
+    section: 'App',
     updates: 'Actualizaciones',
     notChecked: 'Aún sin verificar',
     notSetUp: 'No configuradas en esta compilación',
@@ -37,7 +37,7 @@ export const updateStrings = defineStrings({
     check: 'Buscar ahora',
     restart: 'Reiniciar para actualizar',
     restartTip: 'Pregunta antes si algo sigue en marcha',
-    welcome: 'Pantalla de bienvenida',
+    welcome: 'Primeros pasos',
     welcomeShow: 'Mostrar de nuevo',
     welcomeTip: 'Herramientas, primer proyecto y apariencia, en tres pasos breves',
   },
