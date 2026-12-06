@@ -34,7 +34,7 @@ export function Combobox({
   labelledBy,
   placeholder,
   icon,
-  size = 32,
+  size = 28,
   disabled,
   emptyText,
   id,

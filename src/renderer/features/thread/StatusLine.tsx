@@ -61,10 +61,10 @@ function QueuedRow({ message, onEdit, onRemove, onSendNow }: QueuedRowProps) {
           }}
         />
         <span className="th-queued-tools">
-          <Button size={24} onClick={() => setDraft(null)}>
+          <Button size={28} onClick={() => setDraft(null)}>
             {s.cancelEdit}
           </Button>
-          <Button size={24} variant="outline" onClick={save}>
+          <Button size={28} variant="outline" onClick={save}>
             {s.saveQueued}
           </Button>
         </span>

@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { GROUP_LABELS, type PageId } from '../../../shared/settings-schema';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { Icon, type IconName, Input, ScrollArea, Tooltip } from '../../ui';
+import { Icon, type IconName, ScrollArea, SearchField, Tooltip } from '../../ui';
 import type { ModelPage } from './model';
 import { settingsStrings } from './strings';
 
@@ -155,11 +155,8 @@ export function Navigation({
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the field itself takes the keys */}
       <div className="settings-nav-search" onClick={rail ? onOpenSearch : undefined}>
         <Tooltip label={s.search} side="right" disabled={!rail || !met}>
-          <Input
+          <SearchField
             ref={searchField}
-            size={28}
-            icon="search"
-            type="search"
             role="combobox"
             fieldClassName="settings-search"
             aria-expanded={children !== null}

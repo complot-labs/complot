@@ -63,6 +63,7 @@ export {
   type RowProps,
 } from './Row';
 export { ScrollArea, type ScrollAreaProps } from './ScrollArea';
+export { SearchField, type SearchFieldProps } from './SearchField';
 export { Segmented, type SegmentedOption, type SegmentedProps } from './Segmented';
 export { Select, type SelectOption, type SelectProps } from './Select';
 export {

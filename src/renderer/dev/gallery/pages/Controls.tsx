@@ -14,6 +14,7 @@ import { MenuItem, MenuSeparator } from '../../../ui/Menu';
 import { Meter } from '../../../ui/Meter';
 import { ProgressRing } from '../../../ui/ProgressRing';
 import { RadioGroup } from '../../../ui/RadioGroup';
+import { SearchField } from '../../../ui/SearchField';
 import { Segmented } from '../../../ui/Segmented';
 import { Select } from '../../../ui/Select';
 import { Slider } from '../../../ui/Slider';
@@ -265,22 +266,32 @@ export function Controls() {
 
       <Section
         title="Fields"
-        note="An inset well with a hairline. Focus strengthens the line and rings the whole field."
+        note="An inset well with a hairline. 28 px beside other controls, 32 px with a line to itself in a form. Whatever searches, finds or filters is the one search field: a capsule. Focus strengthens the line and rings the whole field."
       >
         <Grid min={300}>
-          <Specimen label="Input 32 · with a glyph · 28" column>
+          <Specimen label="Input 28 · beside a button · 32 in a form" column>
             <Input
               aria-label="Title"
               value={text}
               onChange={(event) => setText(event.target.value)}
             />
-            <Input
-              aria-label="Search"
-              icon="search"
-              placeholder="Search threads"
-              trailing={<Keycap keys="Ctrl+K" />}
+            <span className="flex items-center gap-8">
+              <Input aria-label="Token" placeholder="Access token" />
+              <Button size={28} variant="primary">
+                Connect
+              </Button>
+            </span>
+            <Input aria-label="Branch name" size={32} icon="git-branch" placeholder="Branch name" />
+          </Specimen>
+          <Specimen label="Search field: search, find, filter" column>
+            <SearchField aria-label="Search" placeholder="Search threads" />
+            <SearchField
+              aria-label="Find"
+              placeholder="Find"
+              defaultValue="total"
+              trailing={<Keycap keys="Enter" />}
             />
-            <Input aria-label="Branch name" size={28} placeholder="Branch name" />
+            <SearchField aria-label="Nothing found" defaultValue="zzz" invalid />
           </Specimen>
           <Specimen label="Invalid · disabled" column>
             <Input aria-label="Folder" defaultValue="C:\missing\folder" invalid />

@@ -1,13 +1,13 @@
 /**
  * Fails when renderer code writes a color, a corner radius or a duration by
- * hand instead of using a token. Part of `pnpm lint`. The rules and the way to
+ * hand instead of using a token, or draws a find field of its own. Part of `pnpm lint`. The rules and the way to
  * allow one line are in src/renderer/styles/guard.ts.
  *
  *   node scripts/design-guard.ts [folder]
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import { guardText, isGuarded } from '../src/renderer/styles/guard.ts';
+import { guardFields, guardText, isGuarded } from '../src/renderer/styles/guard.ts';
 
 const root = resolve(process.argv[2] ?? '.');
 const start = join(root, 'src', 'renderer');
@@ -26,7 +26,10 @@ for (const path of walk(start)) {
   const name = relative(root, path).split(sep).join('/');
   if (!isGuarded(name)) continue;
   files++;
-  for (const finding of guardText(readFileSync(path, 'utf8'))) {
+  const text = readFileSync(path, 'utf8');
+  // The kit is where the one search field is made.
+  const fields = name.includes('src/renderer/ui/') ? [] : guardFields(text);
+  for (const finding of [...guardText(text), ...fields]) {
     count++;
     process.stdout.write(
       `${name}:${finding.line}  ${finding.rule}: ${finding.text}\n    ${finding.hint}\n`,

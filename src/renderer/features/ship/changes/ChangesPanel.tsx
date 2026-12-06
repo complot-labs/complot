@@ -22,10 +22,10 @@ import {
   copyText,
   EmptyState,
   IconButton,
-  Input,
   MenuItem,
   MenuSeparator,
   RelativeTime,
+  SearchField,
   Segmented,
   type SegmentedOption,
   Skeleton,
@@ -848,10 +848,8 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       )}
       {showTools && find.open && (
         <div className="ship-bar ship-find-bar" data-ship="find">
-          <Input
+          <SearchField
             ref={findField}
-            size={28}
-            icon="search"
             fieldClassName="ship-find-field"
             aria-label={s.findInDiff}
             placeholder={s.findPlaceholder}

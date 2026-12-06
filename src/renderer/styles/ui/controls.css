@@ -146,9 +146,14 @@
     /* Loading keeps its look: the spinner already says it is busy. */
     &:is(:disabled, [data-disabled], [aria-disabled="true"]):not([data-loading]) {
       color: var(--text-4);
+      /*
+       * A filled button that waits (nothing chosen yet, nothing typed yet) keeps a quiet fill,
+       * and its label is drawn on that fill, not on the layer: `--text-4` holds 3:1 on the plain
+       * layers only and falls under it here. The label takes `--text-3`, which reads on every fill.
+       */
       &:is([data-variant="primary"], [data-fill]) {
         background: var(--fill-2);
-        color: var(--text-4);
+        color: var(--text-3);
       }
     }
   }
@@ -496,14 +501,17 @@
     }
   }
 
-  /* ── Input, textarea: 32 px, an inset well with a hairline ────────────── */
+  /*
+   * ── Input, textarea: an inset well with a hairline ───────────────────────
+   * 28 px beside other controls (the default), 32 px with a line to itself in a form.
+   */
   .ui-input {
     display: inline-flex;
     align-items: center;
     gap: var(--space-6);
     width: 100%;
     min-width: 0;
-    height: var(--h-control);
+    height: var(--h-control-sm);
     padding-inline: var(--space-8);
     border-radius: var(--r-md);
     background: var(--bg-inset);
@@ -514,8 +522,8 @@
     cursor: text;
     -webkit-app-region: no-drag;
 
-    &[data-size="28"] {
-      height: var(--h-control-sm);
+    &[data-size="32"] {
+      height: var(--h-control);
     }
     & > .ui-icon {
       color: var(--text-3);
@@ -534,7 +542,7 @@
         display: none;
       }
     }
-    /* A search field is a capsule. */
+    /* The search field (`SearchField`): a capsule, its glyph 12 px from the start. */
     &:has(> input[type="search"]) {
       padding-inline: var(--space-12);
       border-radius: var(--r-full);

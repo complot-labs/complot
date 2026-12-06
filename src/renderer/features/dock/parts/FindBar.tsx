@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef } from 'react';
 import { useStrings } from '../../../lib/i18n';
 import { IconButton } from '../../../ui/IconButton';
-import { Input } from '../../../ui/Input';
+import { SearchField } from '../../../ui/SearchField';
 import type { Side } from '../../../ui/Tooltip';
 import { dockStrings } from '../strings';
 
@@ -53,10 +53,8 @@ export function FindBar({
 
   return (
     <search className="dock-find">
-      <Input
+      <SearchField
         ref={field}
-        size={28}
-        icon="search"
         placeholder={s.find}
         aria-label={s.find}
         value={value}

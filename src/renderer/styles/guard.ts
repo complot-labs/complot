@@ -2,14 +2,15 @@
  * The rules of the design guard (`pnpm lint` runs `scripts/design-guard.ts`):
  * outside `src/renderer/styles/` nothing writes a color, a corner radius or a
  * duration by hand. Those come from tokens, so a mode, a contrast step or
- * reduced motion reaches every screen.
+ * reduced motion reaches every screen. And outside the kit nothing draws a
+ * find field of its own (`guardFields`).
  *
  * A line that has to break a rule says why, on the same line or the one above:
  * `design-guard: allow <reason>`.
  */
 export interface GuardFinding {
   readonly line: number;
-  readonly rule: 'color' | 'radius' | 'duration';
+  readonly rule: 'color' | 'radius' | 'duration' | 'field';
   readonly text: string;
   readonly hint: string;
 }
@@ -73,6 +74,52 @@ export function guardText(text: string): GuardFinding[] {
       break;
     }
   });
+  return findings;
+}
+
+const FIELD_HINT = 'use SearchField: one capsule, one height, one glyph inset for every find field';
+
+/** The opening tags of `<Name …>` in a file, each with the line it starts on. */
+function openingTags(text: string, name: string): { line: number; tag: string }[] {
+  const tags: { line: number; tag: string }[] = [];
+  const open = `<${name}`;
+  let at = text.indexOf(open);
+  while (at >= 0) {
+    const after = text[at + open.length] ?? '';
+    if (!/\s/.test(after)) {
+      at = text.indexOf(open, at + open.length);
+      continue;
+    }
+    let depth = 0;
+    let end = at;
+    for (; end < text.length; end++) {
+      const char = text[end];
+      if (char === '{') depth++;
+      else if (char === '}') depth--;
+      else if (char === '>' && depth === 0 && text[end - 1] !== '=') break;
+    }
+    tags.push({ line: text.slice(0, at).split('\n').length, tag: text.slice(at, end + 1) });
+    at = text.indexOf(open, end);
+  }
+  return tags;
+}
+
+/**
+ * A field that searches, finds or filters is the kit's `SearchField`. An `Input` that takes
+ * the search glyph or the search type by hand has to be the same drawing (both of them, at
+ * 28 px); anything else is a second style of find field.
+ */
+export function guardFields(text: string): GuardFinding[] {
+  const findings: GuardFinding[] = [];
+  for (const { line, tag } of openingTags(text, 'Input')) {
+    const glyph = /\bicon="search"/.test(tag);
+    const type = /\btype="search"/.test(tag);
+    if (!glyph && !type) continue;
+    if (glyph && type && /\bsize=\{28\}/.test(tag)) continue;
+    if (tag.includes(ALLOW)) continue;
+    const shown = tag.replace(/\s+/g, ' ').slice(0, 120);
+    findings.push({ line, rule: 'field', text: shown, hint: FIELD_HINT });
+  }
   return findings;
 }
 

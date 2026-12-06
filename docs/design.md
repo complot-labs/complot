@@ -114,7 +114,7 @@ Rules: weights are 400, 500, 600 and nothing else. Tracking is 0 except titles. 
 - **Corner smoothing:** other surfaces of radius ≥ 12 and avatars use `corner-shape: squircle`.
   A smoothed corner reads tighter than an arc of the same radius, so smoothed surfaces use `--r-xl-smooth`, `--r-2xl-smooth` and `--r-3xl-smooth` (the radius × 1.6 where the engine supports the shape, × 1 where it does not): the corner then matches the arc it replaces. Utilities: `smooth-xl`, `smooth-2xl`, `smooth-3xl`.
 - **Fewer lines.** Where the bigger radius and the material already separate a thing, it has no hairline of its own: the pill, the chips of the dock and "Jump to latest" carry only the material's rim.
-- **Control heights:** 24 (dense chips), 28 (toolbars, composer controls), 32 (default buttons and inputs), 36 (primary action in dialogs).
+- **Control heights:** 24 (dense chips), 28 (toolbars, composer controls, and every control of a settings row or a panel: buttons, selects, steppers, inputs), 32 (a button that stands by itself, a field with a line to itself in a form), 36 (primary action in dialogs). Controls that share a row share a height.
 - **Rows:** 28 (sidebar thread), 30 (menu item), 44 min (settings row), 52 (agent in the roster).
 - **Icons:** 16 px slot, stroke 1.5, 14 px in dense chips, 20 px only in empty states. Hit targets never below 24 × 24.
 - **Hairlines:** 1 device pixel (`--hair`: 1px at 100 %, 0.5px at 200 %).
@@ -236,7 +236,8 @@ Behavior and accessibility come from Base UI; the look is ours. A component's st
 - **Split button.** A primary action with a divider and a chevron segment. Used for the git action only.
 - **Switch** 30 × 18, thumb 14. **Checkbox** 16, radius 4. **Radio** 16.
 - **Segmented control.** 2 – 4 options in a capsule, 28 px, sliding thumb. The section switch is one in the regular material.
-- **Input / textarea.** 32 px, `--bg-inset`, hairline, radius 10; a search field is a capsule; focus = `--line-strong` border plus the focus ring. Placeholder `--text-3`.
+- **Input / textarea.** `--bg-inset`, hairline, radius 10; focus = `--line-strong` border plus the focus ring. Placeholder `--text-3`. 28 px wherever it shares a row with other controls (a settings row, a tool row, a panel: the kit's default, the height of the select, the stepper and the buttons beside it); 32 px where it has a line to itself in a form (a dialog, a popover, a request card).
+- **Search field.** Whatever searches, finds or filters is one control, `SearchField`: a 28 px capsule, the search glyph 12 px from its start, the same inset at its end. The sidebar's search, the search of Settings, the filter of a list and the find row of every panel are this one; none sets its own size, glyph or shape. A filter row inside a menu and the palette's own line are rows of their surface, not fields.
 - **Slider** with a value readout. **Stepper** for small integers.
 - **Keycap.** 18 px high, radius 4, `--fill-2`, micro type. Shortcuts are shown in tooltips and menus as keycaps.
 - **Badge / chip.** 20 px, a capsule, micro type. Neutral, or a state color in its soft form.
