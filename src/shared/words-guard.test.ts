@@ -154,7 +154,6 @@ const PROSE: ReadonlySet<string> = new Set<string>([
   // What the chief of staff is told to be and to write, in the person's voice.
   'host/agents/strings.ts:chiefInstructions',
   'host/agents/strings.ts:briefingInstruction',
-  'host/agents/strings.ts:greeting',
   // Messages the shipping lane writes to the agent for the person.
   ...[
     'syncRequest',
@@ -173,6 +172,7 @@ const PROSE: ReadonlySet<string> = new Set<string>([
 const SENT: ReadonlySet<string> = new Set<string>([
   'host/agents/strings.ts:chiefInstructions',
   'host/agents/strings.ts:briefingInstruction',
+  'host/agents/strings.ts:greeting',
   'host/ship/strings.ts:wakeReview',
   'host/limits/strings.ts:briefNothing',
   ...['reviewPrompt', 'checksPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
