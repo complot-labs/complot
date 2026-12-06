@@ -84,6 +84,9 @@ function RequestDetail({ request }: { readonly request: PersonRequest }) {
   const { detail } = request;
   if (detail === null) return null;
   if (detail.type === 'command') {
+    // A title that already holds the whole command says it: the well would only say it again.
+    const command = detail.command.trim();
+    if (!command.includes('\n') && request.title.includes(command)) return null;
     return (
       <div className="th-well">
         <div className="th-well-command">

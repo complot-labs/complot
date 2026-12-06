@@ -142,6 +142,7 @@ export function ThreadStage({
     if (empty) {
       root.style.removeProperty('--th-dock-h');
       root.style.removeProperty('--th-pill-h');
+      delete root.dataset.chips;
       liftToasts(root, null);
       return;
     }
@@ -151,10 +152,11 @@ export function ThreadStage({
       root.style.setProperty('--th-dock-h', `${height}px`);
       // A hidden section measures nothing: its stage lets go and the shown one takes over.
       liftToasts(root, height > 0 ? height : null);
-      root.style.setProperty(
-        '--th-pill-h',
-        `${Math.ceil(bottom - field.getBoundingClientRect().top)}px`,
-      );
+      const pillHeight = Math.ceil(bottom - field.getBoundingClientRect().top);
+      root.style.setProperty('--th-pill-h', `${pillHeight}px`);
+      // Chips stand above the pill: the fade under the dock starts above them (thread.css).
+      if (height > pillHeight) root.dataset.chips = '';
+      else delete root.dataset.chips;
     };
     measure();
     const observer = new ResizeObserver(measure);

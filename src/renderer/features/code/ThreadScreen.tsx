@@ -877,7 +877,12 @@ function Screen() {
                       state={state}
                       since={since}
                       queued={thread.queued}
-                      onStop={() => void onStop().catch(report)}
+                      // Stop is said once: the pill's own button stops the turn while the field
+                      // is empty, so the word stands here only when that button sends a message
+                      // (or the tool gives the pill no Stop at all).
+                      {...(hasText || provider?.capabilities.includes('interrupt') !== true
+                        ? { onStop: () => void onStop().catch(report) }
+                        : {})}
                       onEditQueued={(queuedId, text) => {
                         host
                           .call('sessions.editQueued', { threadId: thread.id, queuedId, text })
