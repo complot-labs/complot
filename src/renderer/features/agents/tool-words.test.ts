@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
-import { activityWords, faceLine } from './activity';
+import { activityWords, faceLine, hintWords } from './activity';
 import { agentsStrings } from './strings';
 import { actionWords, bareCall, callWords, outcomeIsDrawn, ownCall, siteOf } from './tool-words';
 
@@ -207,6 +207,26 @@ describe('words that reach the roster and the bubbles', () => {
     expect(activityWords(status({ activity: 'ask', activityKind: 'command' }), s)).toBe(
       'Running ask',
     );
+  });
+
+  it('never lets a hint repeat what stands beside the character', () => {
+    const agent = { role: 'Reads the news' };
+    const paused = status({ state: 'paused' });
+    const idle = status({ state: 'idle' });
+    // A roster row writes the state on its second line: the hint keeps to the role, at rest.
+    expect(hintWords(agent, idle, s, 'en', 'role')).toBe('Reads the news');
+    expect(hintWords(agent, paused, s, 'en', 'role')).toBe('');
+    expect(
+      hintWords(agent, status({ activity: 'a.ts', activityKind: 'read' }), s, 'en', 'role'),
+    ).toBe('');
+    // A header writes the role: the hint speaks only when there is a state to say.
+    expect(hintWords(agent, idle, s, 'en', 'state')).toBe('');
+    expect(hintWords(agent, undefined, s, 'en', 'state')).toBe('');
+    expect(hintWords(agent, paused, s, 'en', 'state')).toBe('Paused');
+    // A room's member has no name beside it: the hint says whose character it is first.
+    expect(hintWords(agent, idle, s, 'en', true, 'Vera')).toBe('Vera');
+    expect(hintWords(agent, paused, s, 'en', true, 'Vera')).toBe('Vera · Paused');
+    expect(hintWords(agent, paused, s, 'en', false)).toBe('');
   });
 
   it('gives a character one line to say on hover', () => {

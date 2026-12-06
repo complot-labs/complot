@@ -79,6 +79,12 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'outcomeNothingNew',
     // The unit after a number field: "every [2] hours".
     'routineHours',
+    // The unit after a number field in Settings: "[4000] characters", "[30] min".
+    'settingsBudgetUnit',
+    'settingsDepthUnit',
+    'settingsPerHourUnit',
+    'settingsMinutes',
+    'settingsTasksUnit',
   ].map((key) => `renderer/features/agents/strings.ts:${key}`),
   // After the version: "0.4.1 · development build".
   'renderer/features/settings/pages/strings.ts:development',
@@ -310,6 +316,56 @@ describe('every strings table', () => {
     expect(checked).toBeGreaterThan(40);
     // The check can fail: a tool's own sentence has no past tense here.
     expect(settledChoice('Yes, and do not ask again')).toBeNull();
+  });
+
+  // A feature that writes its own settings page is outside the schema, where a row's name is
+  // held to a few words. Its `settings…` words are names and units; only a tip is a sentence.
+  const longNames = (
+    namesOf: (table: Table) => string[],
+    most: Record<Language, number>,
+    under = '',
+  ) => {
+    const long: string[] = [];
+    let names = 0;
+    for (const { name, module } of loaded) {
+      if (!name.startsWith(under)) continue;
+      for (const [, value] of Object.entries(module).filter(([, entry]) => isTable(entry))) {
+        const table = value as Table;
+        for (const key of namesOf(table)) {
+          for (const language of LANGUAGES) {
+            const entry = table[language][key];
+            if (typeof entry !== 'string') continue;
+            names += 1;
+            if (wordCount(entry) > most[language])
+              long.push(`${name} ${language}.${key}: "${entry}"`);
+          }
+        }
+      }
+    }
+    return { long, names };
+  };
+
+  it('names a settings row in a few words where a feature writes its own page', () => {
+    const rowNames = (table: Table): string[] =>
+      Object.keys(table.en).filter((key) => key.startsWith('settings') && !key.endsWith('Tip'));
+    // Spanish needs an article or a preposition more than English for the same name.
+    const { long, names } = longNames(rowNames, { en: 4, es: 5 });
+    expect(long).toEqual([]);
+    expect(names).toBeGreaterThan(40);
+    // The check can fail: a sentence is not a name.
+    expect(wordCount('Longest chain of agents messaging agents')).toBeGreaterThan(4);
+  });
+
+  it('says that a list of the Agents section is empty in one short line', () => {
+    const emptyLines = (table: Table): string[] =>
+      Object.keys(table.en).filter((key) => /(Empty|None)$/.test(key));
+    const { long, names } = longNames(emptyLines, { en: 6, es: 7 }, 'renderer/features/agents/');
+    expect(long).toEqual([]);
+    expect(names).toBeGreaterThan(10);
+    // The check can fail: an explanation is not that line.
+    expect(wordCount('No routines yet. Add one, or ask the agent to suggest one')).toBeGreaterThan(
+      6,
+    );
   });
 });
 

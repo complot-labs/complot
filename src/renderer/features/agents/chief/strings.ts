@@ -121,7 +121,7 @@ export const chiefStrings = defineStrings({
     deleteRoomLine: 'Its messages go with it; each agent keeps its own conversation',
     messageRoom: (name: string) => `Message ${name}`,
     roomHello: (host: string) => `${host} answers; @ an agent to ask another`,
-    roomHasNoHost: '@ an agent to choose who answers',
+    roomHasNoHost: 'Type @ to choose who answers',
     everyone: 'Everyone',
     everyoneLine: 'Every member answers',
     reply: 'Reply',
