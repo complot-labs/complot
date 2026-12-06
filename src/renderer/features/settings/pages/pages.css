@@ -93,8 +93,6 @@
     position: relative;
     display: grid;
     place-items: center;
-    /* A picture wider than its frame is cut at both sides alike. */
-    justify-content: center;
     overflow: hidden;
     border-radius: var(--r-md);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
@@ -186,6 +184,14 @@
       opacity: 0;
       cursor: default;
     }
+  }
+  /*
+   * A fixed-size picture wider than its frame is cut at both sides alike. Only for those: a
+   * frame whose picture takes its width from the frame (a theme preview, a swatch) keeps its
+   * track stretched, or the picture has nothing to measure itself against and collapses.
+   */
+  .settings-picker[data-look="card"]:not([data-fill]) .settings-pick-frame {
+    justify-content: center;
   }
   /* The focus ring goes round the picture, where the chosen one's ring is: one ring, never two. */
   .settings-pick:focus-visible {
