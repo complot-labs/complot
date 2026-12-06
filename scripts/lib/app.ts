@@ -77,11 +77,17 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
   env.COMPLOT_TEST_SETTINGS = JSON.stringify({ 'onboarding.done': true, ...options.settings });
   Object.assign(env, options.env);
   const app = await _electron.launch({ args: [ROOT], cwd: ROOT, env, timeout: 60_000 });
-  const page = await app.firstWindow();
-  await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {
-    timeout: 30_000,
-  });
-  return { app, page };
+  try {
+    const page = await app.firstWindow();
+    await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {
+      timeout: 30_000,
+    });
+    return { app, page };
+  } catch (error) {
+    // A start that never got there is closed, so the caller can clear its data folder.
+    await app.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function windowVisible(app: ElectronApplication): Promise<boolean> {
