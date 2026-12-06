@@ -45,6 +45,17 @@
       background: var(--bg-raised);
       box-shadow: var(--shadow-pop);
     }
+    /*
+     * Open, the navigation floats: the page under it is dimmed like the content under a sheet.
+     * It takes no press, so a control still on screen answers as before.
+     */
+    &[data-expanded]::after {
+      position: absolute;
+      inset: 0;
+      background: var(--scrim);
+      content: "";
+      pointer-events: none;
+    }
   }
   .settings-nav-search {
     display: flex;
@@ -103,6 +114,8 @@
     line-height: var(--type-ui-line);
     text-align: start;
     cursor: default;
+    /* Brought into view (the chosen page of a short dialog), it stops clear of the list's fade. */
+    scroll-margin-block: var(--space-16);
     transition:
       background-color var(--dur-2) var(--ease-out),
       color var(--dur-2) var(--ease-out);
@@ -180,7 +193,7 @@
       color: var(--text);
     }
   }
-  /* One line per result: the name, then what matched when the name did not. */
+  /* One line per result: the name as its page writes it, then, as metadata, what matched when the name did not. */
   .settings-result-text {
     display: flex;
     flex: 1;
@@ -196,15 +209,17 @@
   }
   .settings-result-title {
     flex: 0 1 auto;
+    font-weight: var(--weight-semibold);
   }
   .settings-result-via {
     flex: 1 1 0;
-    color: var(--text-2);
+    color: var(--text-3);
   }
+  /* What was typed stands in the field right above: a match is not drawn in a second ink. */
   .settings-mark {
     background: none;
-    color: var(--text);
-    font-weight: var(--weight-semibold);
+    color: inherit;
+    font-weight: inherit;
   }
   .settings-results-empty {
     padding: var(--space-12) var(--space-16);
@@ -344,7 +359,8 @@
   }
   /* A block inside a card that is not a row: a sample, a list. */
   .settings-block {
-    padding: var(--space-12) var(--space-16);
+    /* The inset of a settings row: what fills the block ends where the rows' controls end. */
+    padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
     .ui-settings-row + & {
       border-top: var(--hair) solid var(--line);
     }

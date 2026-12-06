@@ -547,7 +547,8 @@ const systemRows: readonly RowSpec[] = [
     page: 'privacy',
     card: 'data',
     label: t('recentModels'),
-    setting: 'composer.recentModels',
+    // No `setting` here: the row's own Clear button is the reset, and a reset glyph beside the
+    // name would say it twice.
     control: { kind: 'custom', component: 'privacy.recentModels' },
     visible: (context) => Object.keys(context.get('composer.recentModels')).length > 0,
     keywords: { en: ['clear', 'history'], es: ['limpiar', 'historial'] },

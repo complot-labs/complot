@@ -79,7 +79,7 @@ export const codePageStrings = defineStrings({
     scripts: 'Run scripts',
     scriptName: 'Name',
     scriptCommand: 'Command',
-    addScript: 'Add a script',
+    addScript: 'Add script',
     removeScript: (name: string) => `Remove “${name}”`,
     detected: 'Found in the project’s package.json',
     useDetected: 'Use the ones found in the project',
@@ -106,7 +106,7 @@ export const codePageStrings = defineStrings({
     scripts: 'Scripts de ejecución',
     scriptName: 'Nombre',
     scriptCommand: 'Comando',
-    addScript: 'Agregar un script',
+    addScript: 'Agregar script',
     removeScript: (name: string) => `Quitar «${name}»`,
     detected: 'Encontrados en el package.json del proyecto',
     useDetected: 'Usar los encontrados en el proyecto',
@@ -132,7 +132,7 @@ export const gitPageStrings = defineStrings({
     notSet: 'Not set',
     saveFailed: 'Could not be saved',
     openFolder: 'Open the folder',
-    cleanUp: 'Clean up now',
+    cleanUp: 'Clean up',
     cleaned: (count: number) =>
       count === 0
         ? 'Nothing to clean up'
@@ -160,7 +160,7 @@ export const gitPageStrings = defineStrings({
     notSet: 'Sin definir',
     saveFailed: 'No se pudo guardar',
     openFolder: 'Abrir la carpeta',
-    cleanUp: 'Limpiar ahora',
+    cleanUp: 'Limpiar',
     cleaned: (count: number) =>
       count === 0
         ? 'No hay nada que limpiar'
@@ -224,7 +224,8 @@ export const shortcutsPageStrings = defineStrings({
     resetAllTitle: 'Reset every shortcut?',
     resetAllBody: 'Every shortcut goes back to the keys it came with',
     everywhere: 'Everywhere',
-    inSection: (name: string) => `In ${name}`,
+    inCode: 'In Code',
+    inAgents: 'In Agents',
     nothing: 'No shortcut matches',
     list: 'Shortcuts',
   },
@@ -249,7 +250,8 @@ export const shortcutsPageStrings = defineStrings({
     resetAllTitle: '¿Restablecer todos los atajos?',
     resetAllBody: 'Cada atajo vuelve a las teclas con las que venía',
     everywhere: 'En todas partes',
-    inSection: (name: string) => `En ${name}`,
+    inCode: 'En Código',
+    inAgents: 'En Agentes',
     nothing: 'Ningún atajo coincide',
     list: 'Atajos',
   },
@@ -276,8 +278,8 @@ export const systemPageStrings = defineStrings({
     deny: 'Block',
     forget: (origin: string) => `Forget ${origin}`,
     sitesFailed: 'The site rules could not be read',
-    exportFile: 'Export…',
-    importFile: 'Import…',
+    exportFile: 'Export',
+    importFile: 'Import',
     imported: (count: number) =>
       count === 1 ? '1 setting imported' : `${count} settings imported`,
     importFailed: 'That file is not a settings file of this app',
@@ -320,8 +322,8 @@ export const systemPageStrings = defineStrings({
     deny: 'Bloquear',
     forget: (origin: string) => `Olvidar ${origin}`,
     sitesFailed: 'No se pudieron leer las reglas de sitios',
-    exportFile: 'Exportar…',
-    importFile: 'Importar…',
+    exportFile: 'Exportar',
+    importFile: 'Importar',
     imported: (count: number) =>
       count === 1 ? '1 opción importada' : `${count} opciones importadas`,
     importFailed: 'Ese archivo no es un archivo de configuración de esta app',

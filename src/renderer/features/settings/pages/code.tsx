@@ -324,7 +324,8 @@ function ScriptsCard({ project, update }: RowProps) {
       label={s.scripts}
       trailing={
         own === null ? (
-          <span className="settings-quiet">{s.detected}</span>
+          // A note on the label's line reads at the label's size, never above it.
+          <span className="settings-note">{s.detected}</span>
         ) : project.detectedScripts.length > 0 ? (
           <Button size={24} variant="quiet" onClick={() => update({ runScripts: null })}>
             {s.useDetected}
@@ -366,10 +367,12 @@ function ScriptsCard({ project, update }: RowProps) {
             />
           </div>
         ))}
+        {/* Pulled out by its own padding: the glyph stands on the fields' left edge. */}
         <Button
           size={28}
           variant="quiet"
           icon="plus"
+          className="-ml-12"
           onClick={() => setRows([...rows, { name: '', command: '' }])}
         >
           {s.addScript}

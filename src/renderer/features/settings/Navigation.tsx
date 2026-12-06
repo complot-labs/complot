@@ -1,4 +1,11 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { GROUP_LABELS, type PageId } from '../../../shared/settings-schema';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Icon, type IconName, Input, ScrollArea, Tooltip } from '../../ui';
@@ -55,6 +62,18 @@ export function Navigation({
       window.removeEventListener('keydown', meet);
     };
   }, [met]);
+
+  // A short dialog scrolls the list: the chosen page is brought into view when the dialog
+  // opens, when the page changes and when the list comes back, at the nearest edge and at once.
+  const list = useRef<HTMLDivElement>(null);
+  const listed = children === null || children === undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chosen page or the list's shape changes
+  useEffect(() => {
+    if (!listed) return;
+    list.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [current, rail, listed]);
 
   const onListKey = (event: KeyboardEvent<HTMLElement>): void => {
     const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('button[data-page]')];
@@ -159,7 +178,7 @@ export function Navigation({
       <ScrollArea className="settings-nav-scroll" fade>
         {children ?? (
           // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the pages
-          <div className="settings-nav-list" onKeyDown={onListKey}>
+          <div ref={list} className="settings-nav-list" onKeyDown={onListKey}>
             {items}
           </div>
         )}

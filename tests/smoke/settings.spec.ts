@@ -131,7 +131,7 @@ test('the search finds rows by name, by another language, by an option and by ke
   // Every word must match.
   await search().fill('accent zzz');
   await expect(results()).toHaveCount(0);
-  await expect(dialog().locator('#settings-results')).toContainText('accent zzz');
+  await expect(dialog().locator('#settings-results')).toContainText('Nothing matches');
 
   // Escape peels one layer: first the text, then the dialog.
   await page.keyboard.press('Escape');
@@ -234,7 +234,7 @@ test('the settings go out as a file and come back through each setting’s own c
       item.setSavePath(path);
     });
   }, saved);
-  await row('privacy', 'settings-file').getByRole('button', { name: 'Export…' }).click();
+  await row('privacy', 'settings-file').getByRole('button', { name: 'Export' }).click();
   await expect.poll(() => existsSync(saved)).toBe(true);
   const exported = JSON.parse(readFileSync(saved, 'utf8')) as {
     kind: string;
@@ -274,7 +274,7 @@ test('the settings go out as a file and come back through each setting’s own c
   );
   await row('privacy', 'settings-file').getByRole('button', { name: 'Try again' }).click();
   await expect(
-    row('privacy', 'settings-file').getByRole('button', { name: 'Import…' }),
+    row('privacy', 'settings-file').getByRole('button', { name: 'Import' }),
   ).toBeVisible();
   await close();
 });
@@ -370,8 +370,8 @@ test('in a narrow window the navigation is a rail, and the search opens over it'
   await page.keyboard.press('Control+,');
   await expect(search()).toBeFocused();
   await expect(workspace).not.toHaveAttribute('data-expanded', '');
-  await page.keyboard.type('branch');
-  await expect(results().first()).toContainText('Branch prefix');
+  await page.keyboard.type('prefix');
+  await expect(results().first()).toContainText('Prefix');
   await close();
 });
 

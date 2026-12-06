@@ -9,6 +9,7 @@ import { ACCENTS, BACKDROPS, THEMES } from '../../../../shared/appearance';
 import { schemaStrings } from '../../../../shared/settings-schema';
 import { useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
+import { onAccent } from '../../../styles/appearance-model';
 import { isFontInstalled } from '../../../styles/theme';
 import { Icon } from '../../../ui';
 import { BackdropThumb } from '../../motif/backdrop/BackdropThumb';
@@ -116,7 +117,8 @@ export function AccentControl({ labelId }: RowProps) {
       >
         <span className="settings-pick-frame">
           <span className="settings-swatch" data-accent="custom" style={{ color: custom }}>
-            <Icon name="plus" size={12} />
+            {/* Black or white, whichever reads on the color chosen. */}
+            <Icon name="plus" size={12} style={{ color: onAccent(custom) }} />
           </span>
         </span>
         <input type="color" aria-label={s.customColor} value={custom} onChange={onCustom} />

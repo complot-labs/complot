@@ -249,7 +249,7 @@ export function ArchivedThreadsControl(_: RowProps) {
   return (
     <>
       <Value>{s.archivedCount(list.length)}</Value>
-      <Button size={28} variant="outline" loading={busy} onClick={() => void remove()}>
+      <Button size={28} variant="danger" loading={busy} onClick={() => void remove()}>
         {s.deleteAll}
       </Button>
     </>

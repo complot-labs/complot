@@ -133,6 +133,8 @@ export function ShortcutsTools() {
         ref={field}
         size={28}
         icon="search"
+        // A search field: the kit draws it as a capsule.
+        type="search"
         fieldClassName="settings-shortcut-filter"
         aria-label={s.filter}
         placeholder={state.findByKeys ? s.pressKeys : s.filter}
@@ -384,8 +386,6 @@ function ShortcutRow({
   );
 }
 
-const SECTION_NAMES: Readonly<Record<string, string>> = { code: 'Code', agents: 'Agents' };
-
 /** Every shortcut, grouped by where it works, each with a field that records new keys. */
 export function ShortcutsList() {
   const s = useStrings(strings);
@@ -433,7 +433,9 @@ export function ShortcutsList() {
                 label:
                   group.scope === 'global'
                     ? s.everywhere
-                    : s.inSection(SECTION_NAMES[group.scope] ?? group.scope),
+                    : group.scope === 'code'
+                      ? s.inCode
+                      : s.inAgents,
               }
             : {})}
         >

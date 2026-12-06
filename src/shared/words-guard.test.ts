@@ -3,7 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { LANGUAGES, type Language } from './i18n';
-import { CARDS, PAGES, ROWS } from './settings-schema';
+import { CARDS, GROUP_LABELS, PAGES, ROWS } from './settings-schema';
 import type { Words } from './settings-schema/types';
 import { settledChoice } from './wording';
 import {
@@ -59,6 +59,8 @@ function isTable(value: unknown): value is Table {
 const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   // "The limit is shared with another tool": the name of a tool nobody could name.
   'host/limits/strings.ts:unknownTool',
+  // A notice's second part: "The usage limit was reached · resets 3:45 pm".
+  'renderer/features/thread/strings.ts:resets',
   // A routine's second line: "Every weekday at 9:00 · next tomorrow at 9:00".
   ...[
     'routineRunning',
@@ -455,6 +457,19 @@ describe('the settings schema', () => {
       }),
     );
     expect(twice).toEqual([]);
+
+    // Nor is a navigation item named like the heading of its group, which stands right over it.
+    const headed = PAGES.flatMap((page) =>
+      LANGUAGES.flatMap((language) => {
+        const name = page.label(language);
+        const heading = GROUP_LABELS[page.group]?.(language);
+        return heading !== undefined &&
+          (repeatsName(name, heading) || name.toLowerCase() === heading.toLowerCase())
+          ? [`page ${page.id} (${language}): "${name}" under "${heading}"`]
+          : [];
+      }),
+    );
+    expect(headed).toEqual([]);
   });
 });
 
@@ -523,6 +538,9 @@ describe('the guard itself', () => {
     expect(repeatsName('Browser for Code threads', 'Code threads')).toBe(true);
     expect(repeatsName('Tamaño del texto', 'Texto')).toBe(true);
     expect(repeatsName('Folder', 'Worktrees')).toBe(false);
+    // The same check holds a navigation item against the heading of its group.
+    expect(repeatsName('Code', 'Code')).toBe(true);
+    expect(repeatsName('Git', 'Work')).toBe(false);
     // Whole words only, and in order.
     expect(repeatsName('GitHub', 'Git')).toBe(false);
     expect(repeatsName('Threads of Code', 'Code threads')).toBe(false);
