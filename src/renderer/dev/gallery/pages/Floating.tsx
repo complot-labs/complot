@@ -496,6 +496,26 @@ export function Floating() {
             </Button>
             <Button
               variant="outline"
+              data-toast="about"
+              onClick={() =>
+                toast({
+                  about: 'Write the invoice export for every customer of the March batch',
+                  text: 'Merged',
+                  tone: 'ok',
+                })
+              }
+            >
+              About something named
+            </Button>
+            <Button
+              variant="outline"
+              data-toast="about-short"
+              onClick={() => toast({ about: 'Fix the form', text: 'Merged', tone: 'ok' })}
+            >
+              About a short name
+            </Button>
+            <Button
+              variant="outline"
               onClick={() =>
                 toast({
                   text: 'Push failed: the remote rejected it',
