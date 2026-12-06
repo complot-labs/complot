@@ -388,6 +388,8 @@ const PairRow = memo(function PairRow(props: PairRowProps) {
 interface FileHeadProps {
   readonly model: FileModel;
   readonly top: number | null;
+  /** The first file of the list: the panel's own line above it is its top line. */
+  readonly first?: boolean;
   readonly words: ShipWords;
   readonly viewed: boolean;
   readonly staged: boolean;
@@ -399,6 +401,7 @@ interface FileHeadProps {
 const FileHead = memo(function FileHead({
   model,
   top,
+  first = false,
   words: s,
   viewed,
   staged,
@@ -416,6 +419,7 @@ const FileHead = memo(function FileHead({
       className="ship-row ship-file"
       data-file={file.path}
       data-stuck={top === null ? '' : undefined}
+      data-first={first && top !== null ? '' : undefined}
       data-collapsed={model.collapsed ? '' : undefined}
       style={top === null ? undefined : { top }}
     >
@@ -941,6 +945,7 @@ export function DiffView({
             key={row.key}
             model={file}
             top={top}
+            first={row.fileIndex === 0}
             words={s}
             viewed={viewed.has(row.path)}
             staged={staged.has(row.path)}

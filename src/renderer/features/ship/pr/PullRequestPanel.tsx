@@ -652,12 +652,13 @@ function Checks({ detail, words: s, onFix }: ChecksProps) {
               <span className="ship-check-name" title={check.name}>
                 {check.name}
               </span>
-              <span className="ship-check-state">{checkWord(check.state, s)}</span>
+              {/* The offer stands before the state, so every state keeps one column. */}
               {check.state === 'failed' && onFix !== null && (
                 <Button variant="outline" size={24} data-ship="fix" onClick={() => onFix(check)}>
                   {s.fixWithAgent}
                 </Button>
               )}
+              <span className="ship-check-state">{checkWord(check.state, s)}</span>
               {check.url !== null && (
                 <a
                   className="ui-btn ship-out"
