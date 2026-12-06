@@ -127,34 +127,37 @@ function WindowUsage({
 }
 
 /**
- * A tool whose check failed: the app says so in words and offers to look again. What the tool
- * reported (often only an exit code) is on hover.
+ * A tool whose check failed: the app says so in words. What the tool reported (often only an
+ * exit code) is on hover.
  */
 function FailedCheck({ name, detail }: { readonly name: string; readonly detail: string | null }) {
   const s = useStrings(strings);
-  const [checking, setChecking] = useState(false);
   const text = <span tabIndex={detail === null ? undefined : 0}>{s.checkFailed(name)}</span>;
+  return detail === null ? (
+    text
+  ) : (
+    <Tooltip label={detail} side="top">
+      {text}
+    </Tooltip>
+  );
+}
+
+/** Looking again stands at the row's end, as every action in a settings row does. */
+function CheckAgain() {
+  const s = useStrings(strings);
+  const [checking, setChecking] = useState(false);
   return (
-    <span className="settings-inline">
-      {detail === null ? (
-        text
-      ) : (
-        <Tooltip label={detail} side="top">
-          {text}
-        </Tooltip>
-      )}
-      <Button
-        size={24}
-        variant="outline"
-        loading={checking}
-        onClick={() => {
-          setChecking(true);
-          void refreshAccounts().finally(() => setChecking(false));
-        }}
-      >
-        {s.refresh}
-      </Button>
-    </span>
+    <Button
+      size={28}
+      variant="outline"
+      loading={checking}
+      onClick={() => {
+        setChecking(true);
+        void refreshAccounts().finally(() => setChecking(false));
+      }}
+    >
+      {s.refresh}
+    </Button>
   );
 }
 
@@ -197,7 +200,10 @@ function ToolCard({
             })}
       >
         {state !== null ? (
-          <Badge tone={provider.state === 'signedOut' ? 'warn' : 'bad'}>{state}</Badge>
+          <>
+            {note?.kind === 'failed' && <CheckAgain />}
+            <Badge tone={provider.state === 'signedOut' ? 'warn' : 'bad'}>{state}</Badge>
+          </>
         ) : (
           <>
             {account?.label != null && <Masked text={account.label} />}
