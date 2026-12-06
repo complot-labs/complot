@@ -13,6 +13,7 @@ import {
   placeRow,
   RUN_GAP_MS,
   reorderPinned,
+  retryOf,
   rosterGroups,
   suggestionsFor,
   TIME_GAP_MS,
@@ -415,5 +416,62 @@ describe('a task whose failure came back as a message', () => {
       message({ kind: 'message', id: 'm4', direction: 'reply' }, 'room'),
     ];
     expect(answeredMessages(items)).toEqual(['m2', 'm3']);
+  });
+});
+
+describe('a turn that stopped offers to send the same message again', () => {
+  const said = (turnId: string, text: string, origin: unknown = null): Item =>
+    ({ id: `u-${turnId}`, kind: 'user', turnId, text, origin, attachments: [] }) as never;
+  const ended = (turnId: string, status: string): Item =>
+    ({ id: `e-${turnId}`, kind: 'turnEnd', turnId, summary: { status } }) as never;
+  const answer = (turnId: string): Item =>
+    ({ id: `t-${turnId}`, kind: 'text', turnId, text: 'Working on it.' }) as never;
+
+  it('when the last turn failed or was stopped, with the words the person wrote', () => {
+    const failed = [
+      said('t1', 'Hello'),
+      ended('t1', 'completed'),
+      said('t2', 'Find the three sources'),
+      answer('t2'),
+      ended('t2', 'failed'),
+    ];
+    expect(retryOf(failed)).toEqual({ turnId: 't2', text: 'Find the three sources' });
+    const stopped = [said('t1', 'Summarise the notes'), ended('t1', 'interrupted')];
+    expect(retryOf(stopped)).toEqual({ turnId: 't1', text: 'Summarise the notes' });
+  });
+
+  it('never for a turn that went well, nor once another message went out after it', () => {
+    expect(retryOf([])).toBeNull();
+    expect(retryOf([said('t1', 'Hello'), answer('t1'), ended('t1', 'completed')])).toBeNull();
+    expect(retryOf([said('t1', 'Hello'), ended('t1', 'failed'), said('t2', 'Again')])).toBeNull();
+  });
+
+  it('never for words the person did not write: a routine, another agent, a room, an answer, the greeting', () => {
+    const origins = [
+      { kind: 'routine', routineId: 'r', name: 'Morning' },
+      { kind: 'agent', agentId: 'a', name: 'Vera' },
+      {
+        kind: 'room',
+        roomId: 'r',
+        room: 'Launch',
+        messageId: null,
+        agentId: null,
+        name: null,
+        said: 'Hi',
+      },
+      { kind: 'answer', questionId: 'q', said: 'Blue' },
+      { kind: 'briefing', briefingId: 'b', routineId: null },
+      { kind: 'greeting' },
+    ];
+    for (const origin of origins) {
+      expect(
+        retryOf([said('t1', 'Wrapped words', origin), ended('t1', 'failed')]),
+        origin.kind,
+      ).toBeNull();
+    }
+  });
+
+  it('never for a message with no words', () => {
+    expect(retryOf([said('t1', '  '), ended('t1', 'failed')])).toBeNull();
   });
 });

@@ -52,7 +52,13 @@ import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
-import { faceStateOf, type Suggestion, suggestionsFor, withoutMovedQuestions } from './model';
+import {
+  faceStateOf,
+  retryOf,
+  type Suggestion,
+  suggestionsFor,
+  withoutMovedQuestions,
+} from './model';
 import {
   answeredMessages,
   ReportedContext,
@@ -583,6 +589,17 @@ function AgentConversationView({
     return host.call('sessions.interrupt', { threadId }).catch(fail);
   }, [threadId]);
 
+  // A turn that stopped offers to send the person's message again, as a thread in Code does.
+  const retryTurn = useMemo(() => retryOf(items)?.turnId ?? null, [items]);
+  const onRetry = useCallback(
+    (turnId: string) => {
+      const again = retryOf(itemsRef.current);
+      if (again === null || again.turnId !== turnId) return;
+      void sendToAgent(agent.id, threadId, again.text).catch(fail);
+    },
+    [agent.id, threadId],
+  );
+
   const onAnswer = useCallback(
     (requestId: string, answer: RequestAnswer) => {
       if (threadId === null) return;
@@ -805,6 +822,7 @@ function AgentConversationView({
               onOpenLink={openExternal}
               onOpenFile={onOpenFile}
               onAnswer={onAnswer}
+              {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
               loadOutput={loadOutput}
             />
           )}

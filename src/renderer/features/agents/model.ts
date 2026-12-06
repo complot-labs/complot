@@ -297,6 +297,32 @@ export function applyOps(
   return next ?? items;
 }
 
+/**
+ * What Retry sends: the last turn, when it failed or was stopped, and the
+ * words the person wrote to start it. A turn that a routine, another agent,
+ * a room, an answer or the app started offers none: sending its text again
+ * would put words in the person's mouth. `null` once another message went out.
+ */
+export function retryOf(
+  items: readonly Item[],
+): { readonly turnId: string; readonly text: string } | null {
+  let turnId: string | null = null;
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index] as Item;
+    if (turnId === null) {
+      if (item.kind === 'user') return null;
+      if (item.kind !== 'turnEnd') continue;
+      if (item.summary.status === 'completed' || item.turnId === null) return null;
+      turnId = item.turnId;
+      continue;
+    }
+    if (item.kind !== 'user' || item.turnId !== turnId) continue;
+    if ((item.origin ?? null) !== null || item.text.trim() === '') return null;
+    return { turnId, text: item.text };
+  }
+  return null;
+}
+
 // -------------------------------------------------------------- suggestions
 
 export type SuggestionKind =

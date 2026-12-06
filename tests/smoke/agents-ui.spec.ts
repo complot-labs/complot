@@ -78,6 +78,18 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       expect(await page.locator('.ab-agent').count()).toBeGreaterThan(answers);
     });
 
+    await test.step('a turn that failed offers Retry, which sends the same words again', async () => {
+      await send(page, 'This one will fail.');
+      await idle(page);
+      const retry = page.locator(`${room} .th-footer-retry`);
+      await expect(retry).toHaveCount(1);
+      await retry.click();
+      await expect(page.locator('.ab-person', { hasText: 'This one will fail.' })).toHaveCount(2);
+      await idle(page);
+      // Only the last turn offers it.
+      await expect(retry).toHaveCount(1);
+    });
+
     await test.step('a question puts the agent under Needs you until it is answered', async () => {
       await send(page, 'I have a question for you.');
       const request = page.locator('.th-request');
