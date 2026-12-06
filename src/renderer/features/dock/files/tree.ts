@@ -162,9 +162,8 @@ export function withListing(
   const open = new Set(tree.open);
   const heavy = new Set(tree.heavy);
   const present = new Set<string>();
-  const entries = listing.entries.filter(
-    (entry) => !(entry.kind === 'dir' && entry.name === '.git'),
-  );
+  // Git's own folder, or in a worktree the file that points to it: never the person's files.
+  const entries = listing.entries.filter((entry) => entry.name !== '.git');
   for (const entry of entries) {
     if (entry.kind !== 'dir') continue;
     const child = childKey(key, entry.name);

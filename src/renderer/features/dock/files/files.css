@@ -68,7 +68,8 @@
   /* ── A row: the kit's row, indented by its depth ───────────────────────── */
   .ui-row.df-row {
     gap: var(--space-6);
-    padding-inline: calc(var(--space-4) + var(--df-depth, 0) * var(--space-12)) var(--space-4);
+    /* The end ends 2 px in, so its mark stands in the column of the head's glyphs above. */
+    padding-inline: calc(var(--space-4) + var(--df-depth, 0) * var(--space-12)) var(--space-2);
 
     &[data-ignored] {
       color: var(--text-3);
