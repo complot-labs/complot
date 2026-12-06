@@ -532,20 +532,22 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
   }
-  .ch-card[data-state="dismissed"] :is(.ch-card-name, .ch-card-line, .ch-card-text),
-  .ch-card[data-state="expired"] :is(.ch-card-name, .ch-card-line, .ch-card-text) {
+  /* An answered offer's words dim together: its kind never reads brighter than its name. */
+  .ch-card[data-state="dismissed"] :is(.ch-card-kind, .ch-card-name, .ch-card-line, .ch-card-text),
+  .ch-card[data-state="expired"] :is(.ch-card-kind, .ch-card-name, .ch-card-line, .ch-card-text) {
     color: var(--text-3);
   }
   .ch-team-member[data-left] :is(.ch-card-name, .ch-card-line) {
     color: var(--text-3);
   }
+  /* On the column of the card's words, as a request's choices stand on theirs. */
   .ch-card-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-8);
     min-width: 0;
-    padding-top: var(--space-4);
+    padding: var(--space-4) var(--space-4) 0;
   }
   .ch-team {
     display: flex;
