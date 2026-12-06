@@ -345,7 +345,12 @@ export default defineDomain('agents', {
     void agentsTestHooks(core, sessions, ctx.log);
     void chiefLiveCheck(core, sessions, ctx.log);
     void clearProfileTestHook(core, tools, ctx.log);
+    // What the states say in words follows the person's language.
+    const offLanguage = settings.subscribe((change) => {
+      if (change.key === 'general.language') core.languageChanged();
+    });
     ctx.onShutdown(() => {
+      offLanguage();
       offContributor();
       offRoots();
       for (const off of offToolsets) off();

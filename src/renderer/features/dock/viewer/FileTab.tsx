@@ -32,7 +32,7 @@ import { Loading } from '../parts/Waiting';
 import { CodeView, type CodeViewHandle, type LineSelection } from './CodeView';
 import { describeError, documents, useDocument } from './documents';
 import { EditView, type EditViewHandle } from './EditView';
-import { glyphsInRow, measureRow, type OptionalGlyph, type RowRoom } from './fit';
+import { glyphsInRow, measureRow, nameKept, type OptionalGlyph, type RowRoom } from './fit';
 import { pathOf } from './kind';
 import {
   buildLineIndex,
@@ -508,7 +508,7 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
     const title = titleBox.current;
     const more = row?.querySelector<HTMLElement>(':scope > [data-more]');
     if (row == null || title === null || more == null) return;
-    const next = measureRow(row, title, more, name);
+    const next = measureRow(row, title, more, shownPath);
     setRowRoom((last) =>
       last !== null &&
       Math.abs(last.room - next.room) < 0.5 &&
@@ -517,7 +517,7 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
         ? last
         : next,
     );
-  }, [name]);
+  }, [shownPath]);
   useLayoutEffect(() => {
     const row = bar.current;
     if (row === null) return;
@@ -650,7 +650,7 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
               <span className="dv-dot" data-sign="" role="img" aria-label={s.unsaved} />
             </Tooltip>
           )}
-          <MiddleTruncate text={shownPath} keep={Math.min(28, name.length)} />
+          <MiddleTruncate text={shownPath} keep={nameKept(shownPath)} />
         </span>
         {meta !== null && <span className="dv-meta">{meta}</span>}
         {dirty && (

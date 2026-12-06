@@ -18,6 +18,7 @@ import {
   SANDBOX_MODES,
   type SandboxMode,
 } from './protocol.ts';
+import type { CodexStrings } from './strings.ts';
 
 export const CONTROL = {
   model: 'model',
@@ -119,10 +120,17 @@ export function resolveValues(
   };
 }
 
+/** The controls' names, in the interface language. */
+export type ControlWords = Pick<
+  CodexStrings,
+  'model' | 'reasoningEffort' | 'approvalPolicy' | 'sandbox'
+>;
+
 export function buildControls(
   models: readonly Model[],
   defaults: ToolDefaults,
   values: Readonly<Record<string, string>>,
+  words: ControlWords,
 ): SessionControl[] {
   const resolved = resolveValues(models, defaults, values);
   const controls: SessionControl[] = [];
@@ -132,7 +140,7 @@ export function buildControls(
     controls.push({
       id: CONTROL.model,
       role: 'model',
-      label: 'Model',
+      label: words.model,
       options: pickable.map((model) => option(model.model, model.displayName, model.description)),
       value: resolved.model,
       defaultValue: fallback.model,
@@ -145,7 +153,7 @@ export function buildControls(
       controls.push({
         id: CONTROL.effort,
         role: 'effort',
-        label: 'Reasoning effort',
+        label: words.reasoningEffort,
         options: efforts.map((entry) =>
           option(entry.reasoningEffort, entry.reasoningEffort, entry.description),
         ),
@@ -158,7 +166,7 @@ export function buildControls(
   controls.push({
     id: CONTROL.approvalPolicy,
     role: 'access',
-    label: 'Approval policy',
+    label: words.approvalPolicy,
     options: APPROVAL_POLICIES.map((policy) => option(policy, policy, null, APPROVAL_RISK[policy])),
     value: resolved?.approvalPolicy ?? CAREFUL_APPROVAL,
     defaultValue: CAREFUL_APPROVAL,
@@ -167,7 +175,7 @@ export function buildControls(
   controls.push({
     id: CONTROL.sandbox,
     role: 'access',
-    label: 'Sandbox',
+    label: words.sandbox,
     options: SANDBOX_MODES.map((mode) => option(mode, mode, null, SANDBOX_RISK[mode])),
     value: resolved?.sandbox ?? CAREFUL_SANDBOX,
     defaultValue: CAREFUL_SANDBOX,

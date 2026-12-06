@@ -105,6 +105,7 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
   engine.start();
   const off = ctx.settings.subscribe((change) => {
     if (change.key === 'sessions.executablePaths') void providers.probe();
+    if (change.key === 'general.language') void engine?.languageChanged();
   });
   ctx.onShutdown(off);
   return engine;

@@ -282,6 +282,17 @@ export class SessionEngine {
     return probing;
   }
 
+  /**
+   * The tools' reasons (signed out, no plan usage) are written in the language
+   * of the moment the tool was asked: asked again, and the notes sent anew.
+   */
+  async languageChanged(): Promise<void> {
+    if (this.#stopping) return;
+    await this.#o.providers.probe();
+    if (this.#stopping) return;
+    this.#emit({ type: 'limitsChanged', limits: this.#o.limits.snapshot() });
+  }
+
   windowFocused(): void {
     if (this.#stopping) return;
     this.#o.providers.refreshIfOlder(FOCUS_REFRESH_MS);

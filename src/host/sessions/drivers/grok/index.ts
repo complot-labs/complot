@@ -236,7 +236,8 @@ export class GrokDriver implements ProviderDriver {
     if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
       await this.probe();
     }
-    return buildControls(this.#catalog, values);
+    const language = this.#context.language ?? 'en';
+    return buildControls(this.#catalog, values, this.#words(), language === 'en');
   }
 
   /** Keeps what a live session reported: the newest model list and the option labels. */

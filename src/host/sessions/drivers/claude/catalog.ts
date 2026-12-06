@@ -167,7 +167,7 @@ export function controlsFor(
     controls.push({
       id: 'model',
       role: 'model',
-      label: 'Model',
+      label: strings.model,
       options: catalog.models.map((row) => option(row.id, row.label, { hint: row.hint })),
       value: model?.id ?? '',
       defaultValue: fallback?.id ?? '',
@@ -182,7 +182,7 @@ export function controlsFor(
       controls.push({
         id: 'effort',
         role: 'effort',
-        label: 'Effort',
+        label: strings.effort,
         options: model.efforts.map((level) => option(level, level)),
         value,
         defaultValue,
@@ -207,7 +207,7 @@ export function controlsFor(
   controls.push({
     id: 'permissionMode',
     role: 'access',
-    label: 'Permission mode',
+    label: strings.permissionMode,
     options,
     value: requested !== undefined && requested.unavailable === null ? requested.id : careful,
     defaultValue: careful,

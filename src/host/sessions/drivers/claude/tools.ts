@@ -25,6 +25,23 @@ function oneLine(value: string, max = 200): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
+/**
+ * A plan offered to the person, in words: the plan's own first heading names
+ * it (and is not drawn again above the plan), else `word`. The call that
+ * offers it (`ExitPlanMode`) is the tool's identifier and never its name.
+ */
+export function planRequest(
+  plan: string | null,
+  word: string,
+): { readonly title: string; readonly body: string | null } {
+  if (plan === null || plan.trim() === '') return { title: word, body: null };
+  const heading = /^\s*#{1,6}[ \t]+(.+?)[ \t#]*(?:\r?\n|$)/.exec(plan);
+  const title = heading?.[1] === undefined ? '' : oneLine(heading[1], 120);
+  if (heading === null || title === '') return { title: word, body: plan.trim() };
+  const body = plan.slice(heading[0].length).trim();
+  return { title, body: body === '' ? null : body };
+}
+
 function lineCount(value: string | null): number {
   if (value === null || value === '') return 0;
   return value.split('\n').length;

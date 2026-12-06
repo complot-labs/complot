@@ -29,6 +29,7 @@ export interface AgyCatalog {
 }
 
 export interface ControlWords {
+  readonly model: string;
   readonly mode: string;
   readonly effort: string;
   readonly requestReviewHint: string;
@@ -130,7 +131,7 @@ export function buildControls(
       controls.push({
         id: CONTROL.model,
         role: 'model',
-        label: 'Model',
+        label: words.model,
         options: all.map((entry) => option(entry.id, entry.label, null)),
         value: family.id,
         defaultValue: first.id,

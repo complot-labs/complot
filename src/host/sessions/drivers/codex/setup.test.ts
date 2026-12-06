@@ -8,6 +8,7 @@ import type { CodexDriver } from './index.ts';
 import type { Model } from './protocol.ts';
 import { loadFixture } from './replay.ts';
 import { buildInput, sandboxPolicyFor, sessionConfig, TOOL_SERVER_TIMEOUT_SEC } from './session.ts';
+import { codexStrings } from './strings.ts';
 import { Collector, replayDriver } from './test-support.ts';
 
 let driver: CodexDriver | null = null;
@@ -76,7 +77,7 @@ describe('probe', () => {
 describe('controls', () => {
   it('offers the visible models by display name and the efforts the model lists', () => {
     const { models, defaults } = recordedCatalog();
-    const controls = buildControls(models, defaults, {});
+    const controls = buildControls(models, defaults, {}, codexStrings.en);
     const [model, effort, approval, sandbox] = controls;
     expect(model?.label).toBe('Model');
     expect(model?.options.map((option) => [option.id, option.label])).toEqual([
@@ -111,6 +112,21 @@ describe('controls', () => {
     expect(controls.every((control) => control.applies === 'nextTurn')).toBe(true);
   });
 
+  it('names its controls in the interface language; the values keep the words of the tool', () => {
+    const { models, defaults } = recordedCatalog();
+    const es = buildControls(models, defaults, {}, codexStrings.es);
+    expect(es.map((control) => control.label)).toEqual([
+      'Modelo',
+      'Esfuerzo de razonamiento',
+      'Política de aprobación',
+      'Sandbox',
+    ]);
+    const en = buildControls(models, defaults, {}, codexStrings.en);
+    expect(es.map((control) => control.options.map((option) => option.label))).toEqual(
+      en.map((control) => control.options.map((option) => option.label)),
+    );
+  });
+
   it('never resolves to a value the tool did not list', () => {
     const { models, defaults } = recordedCatalog();
     expect(
@@ -130,7 +146,12 @@ describe('controls', () => {
 
   it('offers a hidden model when the person’s configuration selects it', () => {
     const { models } = recordedCatalog();
-    const controls = buildControls(models, { model: 'gpt-5.6-terra', effort: null }, {});
+    const controls = buildControls(
+      models,
+      { model: 'gpt-5.6-terra', effort: null },
+      {},
+      codexStrings.en,
+    );
     expect(controls[0]?.value).toBe('gpt-5.6-terra');
     expect(controls[1]?.options.map((option) => option.id)).toContain('ultra');
   });

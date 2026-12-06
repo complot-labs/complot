@@ -24,6 +24,12 @@ export const agentStrings = defineStrings({
     deny: 'Deny',
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} is paused`,
+    // Why an agent cannot use something: the app's words (a tool's own reason is shown as given).
+    abilityNoTool: 'The tool is not available',
+    abilityTurnedOff: 'Turned off for this agent',
+    abilityBrowserOutside: 'The browser opens only inside the app',
+    abilityNoTools: (tool: string) => `${tool} cannot take the app's tools`,
+    abilityNoInstructions: (tool: string) => `${tool} cannot take the app's instructions`,
     // The chief of staff's template: the person can rename and reshape it.
     chiefName: 'Chief of staff',
     chiefRole: 'Leads the team',
@@ -114,6 +120,11 @@ export const agentStrings = defineStrings({
     deny: 'Denegar',
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} está en pausa`,
+    abilityNoTool: 'La herramienta no está disponible',
+    abilityTurnedOff: 'Desactivado para este agente',
+    abilityBrowserOutside: 'El navegador solo se abre dentro de la app',
+    abilityNoTools: (tool: string) => `${tool} no puede recibir las herramientas de la app`,
+    abilityNoInstructions: (tool: string) => `${tool} no puede recibir las instrucciones de la app`,
     chiefName: 'Jefe de gabinete',
     chiefRole: 'Dirige al equipo',
     chiefInstructions:

@@ -55,6 +55,7 @@ import { clockTime, type Language } from '../../shared/i18n';
 import type {
   Item,
   ItemOp,
+  MessageOrigin,
   Notice,
   ProviderLimits,
   ProviderStatus,
@@ -355,6 +356,8 @@ export class AgentsCore {
         const agentId = this.#agentOfThread(threadId);
         const agent = agentId === null ? null : this.store.get(agentId);
         if (agent === null || agent.paused) return;
+        // Answered in a member's conversation for a room: what it says next is said there.
+        if (this.#roomAnswer(agent, threadId, text, origin)) return;
         await sessions.send({ threadId, text, attachments: [], whenBusy: 'queue', origin });
       },
       note: (threadId, notice, replace) => sessions.note(threadId, notice, replace),
@@ -380,6 +383,7 @@ export class AgentsCore {
         questions: (agentId) => this.questions.pending(agentId),
         tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
         browserAvailable: () => this.#browser()?.available === true,
+        words: () => this.#words(),
       },
       (status) => this.#o.emit('statusChanged', status),
     );
@@ -983,7 +987,12 @@ export class AgentsCore {
   /** The instructions the agent's next session gets. */
   instructionsOf(agent: Agent, subject: string | null): string {
     const provider = this.#providers.get(agent.providerId) ?? null;
-    const abilities = abilitiesOf(agent, provider, this.#browser()?.available === true);
+    const abilities = abilitiesOf(
+      agent,
+      provider,
+      this.#browser()?.available === true,
+      this.#words(),
+    );
     const can = (id: string) => abilities.find((a) => a.id === id)?.available === true;
     const toolsMissing = can('person')
       ? null
@@ -2501,8 +2510,47 @@ export class AgentsCore {
     return woken;
   }
 
-  /** One member answers in its own conversation for the room; the answer is posted with its author. */
-  async #roomTurn(room: RoomRecord, agent: Agent, trigger: RoomMessageRecord): Promise<void> {
+  /**
+   * The person's answer to a question a member asked while answering in a room: it runs as
+   * that member's next turn there, and what it says is posted under the message that woke
+   * the asking turn. `false` when the conversation is not a room's.
+   */
+  #roomAnswer(agent: Agent, threadId: string, text: string, origin: MessageOrigin): boolean {
+    const inRoom = this.roomStore.roomOfThread(threadId);
+    const room = inRoom === null ? null : this.roomStore.get(inRoom.roomId);
+    if (room === null || inRoom?.agentId !== agent.id || !room.memberIds.includes(agent.id)) {
+      return false;
+    }
+    const { messages } = this.roomStore.messages(room.id, 200, null);
+    const asked = messages.findLast((m) => m.agentId === agent.id && m.threadId === threadId);
+    const trigger =
+      (asked?.replyTo == null ? null : this.roomStore.message(asked.replyTo)) ??
+      messages.findLast((m) => m.agentId === null && m.kind === 'message') ??
+      null;
+    if (trigger === null) return false;
+    this.#roomTurns.set(room.id, (this.#roomTurns.get(room.id) ?? 0) + 1);
+    void this.#roomTurn(room, agent, trigger, { text, origin })
+      .catch((error: unknown) => {
+        if (!this.#stopped) this.#o.log.warn('room turn failed', { error });
+      })
+      .finally(() => {
+        const left = (this.#roomTurns.get(room.id) ?? 1) - 1;
+        if (left > 0) this.#roomTurns.set(room.id, left);
+        else this.#roomTurns.delete(room.id);
+      });
+    return true;
+  }
+
+  /**
+   * One member answers in its own conversation for the room; the answer is posted with its
+   * author. `input`: other words than the room's prompt (the person's answer to its question).
+   */
+  async #roomTurn(
+    room: RoomRecord,
+    agent: Agent,
+    trigger: RoomMessageRecord,
+    input: { readonly text: string; readonly origin: MessageOrigin } | null = null,
+  ): Promise<void> {
     const thread = await this.#roomThread(room, agent);
     const wake: RoomWake = {
       roomId: room.id,
@@ -2517,8 +2565,8 @@ export class AgentsCore {
     try {
       outcome = await this.#o.sessions.sendAndWait({
         threadId: thread.id,
-        text: this.#roomPrompt(room, agent, trigger),
-        origin: {
+        text: input?.text ?? this.#roomPrompt(room, agent, trigger),
+        origin: input?.origin ?? {
           kind: 'room',
           roomId: room.id,
           room: room.name,
@@ -3228,6 +3276,11 @@ export class AgentsCore {
 
   #words() {
     return agentStrings[this.#o.settings.language()];
+  }
+
+  /** The person changed the language: what the states say in words is said again. */
+  languageChanged(): void {
+    for (const agent of this.store.list()) this.status.update(agent.id);
   }
 
   #browser(): BrowserService | null {

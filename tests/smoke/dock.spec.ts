@@ -186,6 +186,15 @@ test('the side panel keeps its tabs per thread and shows files, a large file, ed
       await p.keyboard.type('Start-Sleep -Seconds 120');
       await p.keyboard.press('Enter');
       await expect(front(p)).toHaveAttribute('data-mark', 'busy', { timeout: 30_000 });
+      // Its find counts what it matched, in the words of the file viewer's.
+      await p.getByRole('button', { name: 'Find in terminal' }).click();
+      await p.keyboard.type('Sleep');
+      await expect(p.locator('.dock-find-count')).toHaveText(/^1 of \d+$/);
+      await p.keyboard.press('Control+a');
+      await p.keyboard.type('nowhere-to-be-found');
+      await expect(p.locator('.dock-find-count')).toHaveText('No matches');
+      await p.keyboard.press('Escape');
+      await expect(p.locator('.dock-find')).toHaveCount(0);
       await p.locator('.shell-panel').getByRole('button', { name: 'Close' }).last().click();
       await expect(body(p)).toHaveCount(0);
       await p.getByRole('button', { name: 'Open terminal' }).click();
