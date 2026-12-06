@@ -278,12 +278,14 @@ async function pillOpens(prefix: string): Promise<void> {
 
 /** Toasts of an earlier act would stand over every later picture. */
 async function clearToasts(): Promise<void> {
+  // One is on screen at a time: closing it brings the next that waited, until none is left.
   const close = page.locator('.ui-toast-close');
-  for (let n = await close.count(); n > 0; n--) {
+  for (let turn = 0; turn < 40 && (await close.count()) > 0; turn++) {
     await close
       .first()
       .click({ timeout: 2000 })
       .catch(() => undefined);
+    await page.waitForTimeout(350);
   }
   await page.waitForTimeout(300);
 }
