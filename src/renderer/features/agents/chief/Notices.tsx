@@ -94,7 +94,10 @@ export function DelegationLine({
           formatReset(at, Date.now(), language),
         )
       : null;
-  const failure = delegation.state === 'failed' && !reported ? failureWords(delegation, s) : null;
+  const said = delegation.state === 'failed' && !reported ? failureWords(delegation, s) : null;
+  // In the specialist's own conversation the tool's error is read in the foot of the turn
+  // that failed, right under the event: the event says "Failed" alone.
+  const failure = !assigned && said !== null && said === delegation.toolError ? null : said;
   const openStart = (): void =>
     assigned
       ? openAt(delegation.toAgentId, delegation.toThreadId, delegation.toItemId)
