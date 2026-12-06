@@ -258,6 +258,19 @@ function dirty(repo: Repo): void {
 
 /** Puts the repository back as it was made: no worktree, no branch of an earlier take. */
 function tidy(repo: Repo): void {
+  // Worktrees an earlier take left (an app that did not finish, one still locked) go first.
+  const others = git(repo.root, 'worktree', 'list', '--porcelain')
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length).trim())
+    .slice(1);
+  for (const path of others) {
+    try {
+      git(repo.root, 'worktree', 'remove', '--force', '--force', path);
+    } catch {
+      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    }
+  }
   git(repo.root, 'worktree', 'prune');
   const keep = new Set(['main', ...BRANCHES]);
   const branches = git(repo.root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')
@@ -575,7 +588,8 @@ async function take(repo: Repo, index: number, build: Build): Promise<Take> {
     ]);
     const sendLoad = machineSample();
     await page.keyboard.press('Enter');
-    await waitMark(page, 'running', 120_000);
+    // A worktree of the large repository on a busy machine can take minutes.
+    await waitMark(page, 'running', 10 * 60_000);
     await waitMark(page, 'output', live === null ? 60_000 : 180_000);
     const sendLoadNow = sendLoad();
     await waitMark(page, 'ended', live === null ? 60_000 : 180_000);
