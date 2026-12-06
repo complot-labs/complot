@@ -1343,10 +1343,10 @@
    * start on. It hangs out by its side padding, which the choice before it gives back.
    */
   @container thread (width >= 420px) {
-    .th-request-actions > .ui-btn[data-variant="quiet"] {
+    .th-request-actions:not([data-stack]) > .ui-btn[data-variant="quiet"] {
       margin-inline-start: calc(-1 * var(--btn-px));
     }
-    .th-request-actions > .ui-btn:has(+ .ui-btn[data-variant="quiet"]) {
+    .th-request-actions:not([data-stack]) > .ui-btn:has(+ .ui-btn[data-variant="quiet"]) {
       margin-inline-end: var(--btn-px);
     }
   }
@@ -1362,6 +1362,26 @@
     }
     .th-request-note {
       flex: none;
+    }
+  }
+  /*
+   * Choices that do not all fit on one row stand one per row, at any width: a choice wrapped
+   * alone under the others read as a line of text. The card reads the row with every choice on
+   * one line (`data-measure`, for the length of one reading) and stacks it (`data-stack`).
+   */
+  .th-request-actions[data-stack] {
+    flex-direction: column;
+    align-items: stretch;
+    & > .th-request-note {
+      flex: none;
+    }
+  }
+  .th-request-actions[data-measure] {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    & > .th-request-note {
+      display: none;
     }
   }
   /* What an "always" choice will allow, said on the button itself. */

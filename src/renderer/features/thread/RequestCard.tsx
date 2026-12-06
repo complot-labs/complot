@@ -6,7 +6,7 @@
  * (Enter takes the plain "allow", Esc the tool's way out, digits pick options)
  * and never invents a choice the tool did not offer.
  */
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pathsFromFolder } from '../../../shared/paths';
 import type {
   PersonRequest,
@@ -71,6 +71,39 @@ export function scopeOf(request: PersonRequest, choice: RequestChoice): string |
   const first = subject.trim().split('\n')[0] ?? '';
   if (choice.label.toLowerCase().includes(first.toLowerCase())) return null;
   return first;
+}
+
+/**
+ * Whether the choices stand one under the other. They share one row while they all fit on it;
+ * when they do not, a choice that wrapped alone under the others read as a line of text rather
+ * than a choice, so then they all stand one per row, as they do in a narrow thread. The row is
+ * measured with every choice on one line (`data-measure`, the note left out) whenever its width
+ * or its words change; nothing is measured in between.
+ */
+function useStacked(row: RefObject<HTMLElement | null>, words: string): boolean {
+  const [stacked, setStacked] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: other words ask for another reading
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (element === null) return;
+    const measure = (): void => {
+      element.dataset.measure = '';
+      const overflows = element.scrollWidth > element.clientWidth + 1;
+      delete element.dataset.measure;
+      setStacked(overflows);
+    };
+    measure();
+    let width = element.clientWidth;
+    // Stacking changes the row's height, never its width: only a new width is read again.
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      measure();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [row, words]);
+  return stacked;
 }
 
 function isEditable(element: Element): boolean {
@@ -228,6 +261,7 @@ export const RequestCard = memo(function RequestCard({
   const s = useStrings(threadStrings);
   const { cwd = null } = useThread();
   const root = useRef<HTMLElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<RequestDraft>(EMPTY_DRAFT);
   const [note, setNote] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
@@ -308,6 +342,14 @@ export const RequestCard = memo(function RequestCard({
     return () => document.removeEventListener('keydown', onKey);
   }, [pending, keyboard, onAnswer]);
 
+  const stacked = useStacked(
+    actions,
+    [
+      s.sendAnswer,
+      ...request.choices.map((choice) => `${choice.label} ${scopeOf(request, choice) ?? ''}`),
+    ].join('\n'),
+  );
+
   const typed = asksOnlyText(request);
   useEffect(() => {
     if (!autoFocus || !pending) return;
@@ -373,7 +415,7 @@ export const RequestCard = memo(function RequestCard({
         />
       ))}
       {(asks || request.choices.length > 0) && (
-        <div className="th-request-actions">
+        <div ref={actions} className="th-request-actions" data-stack={stacked ? '' : undefined}>
           {asks && (
             <Button variant="primary" size={28} disabled={locked || !ready} onClick={submit}>
               {s.sendAnswer}
