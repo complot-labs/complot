@@ -1,8 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type {
   BranchInfo,
@@ -58,7 +58,15 @@ import { locateGit } from './locate';
 import type { OsBridge } from './os-bridge';
 import { parseRawNumstat } from './parse';
 import { decide } from './plan';
-import { existingRefs, inspectRepo, type RepoPaths, repoPaths, requirePaths } from './repo';
+import {
+  configValue,
+  currentBranch,
+  existingRefs,
+  inspectRepo,
+  type RepoPaths,
+  repoPaths,
+  requirePaths,
+} from './repo';
 import { GitRunner } from './runner';
 import {
   captureWorkingTree,
@@ -85,14 +93,23 @@ import {
 import { isInside, samePath } from './validate';
 import { TreeWatcher } from './watcher';
 import {
+  branchSlug,
+  checkedOut,
   cleanupWorktree,
   copyConfiguredFiles,
+  freeNameAmong,
   listWorktrees,
+  mainRootOf,
+  nameRefPatterns,
   removeWorktree,
+  SPARE_BRANCH,
+  SPARE_LEAF,
+  type SpareWorktree,
   startSetupScript,
   stopSetup,
   WorktreeStore,
   worktreePath,
+  worktreeRisk,
   worktreeUsage,
 } from './worktrees';
 
@@ -167,6 +184,9 @@ interface Operation {
 }
 
 const INSPECT_TTL_MS = 3000;
+
+const baseMissing = (ref: string): RpcError =>
+  new RpcError('git.branch_not_found', 'The base branch does not exist', { ref });
 const PATHS_TTL_MS = 60_000;
 
 export class GitService {
@@ -180,6 +200,11 @@ export class GitService {
   readonly #pathsCache = new Map<string, { at: number; paths: RepoPaths }>();
   readonly #refWrites = new Map<string, Promise<void>>();
   readonly #locks = new Map<string, string>();
+  /** Locks held by quiet work (a worktree made ahead of a thread), which steps aside. */
+  readonly #quiet = new Map<
+    string,
+    { readonly controller: AbortController; readonly done: Promise<void> }
+  >();
   readonly #operations = new Map<string, Operation>();
   readonly #holds = new Map<number, { folder: string; label: string }>();
   #nextHold = 1;
@@ -247,23 +272,43 @@ export class GitService {
     return { git, paths: await this.#paths(folder) };
   }
 
-  /** Runs `work` as the only app action in this working tree, holding the quit prompt. */
+  /**
+   * Runs `work` as the only app action in this working tree, holding the quit
+   * prompt. `quiet` work (what the app does ahead of time, as a worktree for
+   * the next thread) is not work in progress: it holds nothing, it does not
+   * make the repository look busy, and it steps aside for any other action,
+   * which stops it and runs once it has let go. Two quiet ones refuse each
+   * other as usual (`git.busy`). `signal` stops the work from outside.
+   */
   async #exclusive<T>(
     root: string,
     label: string,
     operationId: string | null,
     work: (signal: AbortSignal) => Promise<T>,
+    options: { readonly quiet?: boolean; readonly signal?: AbortSignal } = {},
   ): Promise<T> {
     const key = root.toLowerCase();
+    const quiet = options.quiet === true;
+    const yielding = this.#quiet.get(key);
+    if (yielding !== undefined && !quiet) {
+      yielding.controller.abort();
+      await yielding.done;
+    }
     const running = this.#locks.get(key);
     if (running !== undefined) {
       throw new RpcError('git.busy', 'Another git action is running in this repository', {
         running,
       });
     }
+    if (options.signal?.aborted === true) throw new RpcError('git.cancelled', 'Stopped');
     this.#locks.set(key, label);
-    const release = this.#options.busy(`git: ${label}`);
+    const release = quiet ? () => undefined : this.#options.busy(`git: ${label}`);
     const controller = new AbortController();
+    const ended = Promise.withResolvers<void>();
+    if (quiet) this.#quiet.set(key, { controller, done: ended.promise });
+    const outside = options.signal;
+    const stop = (): void => controller.abort();
+    outside?.addEventListener('abort', stop, { once: true });
     const id = operationId ?? randomUUID();
     const startedAt = Date.now();
     let cancelledAt = 0;
@@ -277,9 +322,12 @@ export class GitService {
       if (cancelledAt > 0) await this.#clearCancelledLock(root, startedAt, cancelledAt);
       throw error;
     } finally {
+      outside?.removeEventListener('abort', stop);
       this.#operations.delete(id);
       this.#locks.delete(key);
+      if (quiet && this.#quiet.get(key)?.controller === controller) this.#quiet.delete(key);
       release();
+      ended.resolve();
       this.#invalidate(root);
       void this.#refresh(root);
     }
@@ -309,7 +357,8 @@ export class GitService {
   }
 
   isBusy(root: string): boolean {
-    return this.#locks.has(root.toLowerCase());
+    const key = root.toLowerCase();
+    return this.#locks.has(key) && !this.#quiet.has(key);
   }
 
   cancel(operationId: string): boolean {
@@ -603,7 +652,7 @@ export class GitService {
     const now = Date.now();
     for (const tracked of this.#tracked.values()) {
       if (tracked.fetchRefs <= 0 || now - tracked.lastFetch < minutes * 60_000) continue;
-      if (this.isBusy(tracked.paths.root)) continue;
+      if (this.#locks.has(tracked.paths.root.toLowerCase())) continue;
       tracked.lastFetch = now;
       try {
         const info = await this.inspect(tracked.paths.root);
@@ -837,6 +886,94 @@ export class GitService {
     return listWorktrees(git, paths.root, this.#store);
   }
 
+  /**
+   * The ref a new worktree starts from: what the caller named, else the
+   * project's base, else the remote's default branch, fetched first when
+   * asked (offline, what is local is used). Throws when it does not exist.
+   */
+  async #resolveBase(
+    git: GitRunner,
+    mainRoot: string,
+    info: RepoInfo,
+    baseRef: string | null,
+    fetch: boolean,
+    signal: AbortSignal,
+  ): Promise<{ base: string; head: string; fetched: boolean }> {
+    const project = this.#options.projects()?.forFolder(mainRoot) ?? null;
+    const remote = info.primaryRemote;
+    let base = baseRef;
+    let fetched = false;
+    if (base === null) {
+      const branch = project?.baseBranch ?? info.defaultBranch;
+      if (remote !== null && branch !== null) {
+        if (fetch) {
+          try {
+            await fetchRemote(git, mainRoot, remote, {
+              signal,
+              refspec: `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`,
+            });
+            fetched = true;
+          } catch (error) {
+            if (signal.aborted) throw error;
+            this.#log.info('fetch before worktree failed; using what is local', {
+              code: error instanceof RpcError ? error.code : 'unknown',
+            });
+          }
+        }
+        const remoteRef = `${remote}/${branch}`;
+        const has = await existingRefs(git, mainRoot, [`refs/remotes/${remoteRef}`]);
+        base = has.size > 0 ? remoteRef : branch;
+      } else {
+        base = branch ?? 'HEAD';
+      }
+    } else if (fetch && remote !== null && base.startsWith(`${remote}/`)) {
+      const branch = base.slice(remote.length + 1);
+      try {
+        await fetchRemote(git, mainRoot, remote, {
+          signal,
+          refspec: `+refs/heads/${branch}:refs/remotes/${base}`,
+        });
+        fetched = true;
+      } catch (error) {
+        // Offline: the local copy of the remote branch is used.
+        if (signal.aborted) throw error;
+      }
+    }
+    const found = await git.run({
+      cwd: mainRoot,
+      args: ['rev-parse', '--verify', '--quiet', '--end-of-options', `${base}^{commit}`],
+      okCodes: [0, 1, 128],
+    });
+    const head = found.stdout.toString('utf8').trim();
+    if (found.code !== 0 || head === '') {
+      throw new RpcError('git.branch_not_found', 'The base branch does not exist', { ref: base });
+    }
+    return { base, head, fetched };
+  }
+
+  /** A free branch name for a new worktree, from free text and the branch prefix. */
+  async #newBranchName(
+    git: GitRunner,
+    mainRoot: string,
+    text: string,
+    remote: string | null,
+  ): Promise<string> {
+    const slug = slugify(text) || 'work';
+    const prefix = this.#options.settings.branchPrefix().trim();
+    const wanted = await checkBranchName(git, mainRoot, `${prefix}${slug}`);
+    return freeBranchName(git, mainRoot, wanted, remote);
+  }
+
+  async #mainRootOf(folder: string): Promise<{ info: RepoInfo; mainRoot: string }> {
+    const info = await this.inspect(folder);
+    if (!info.isRepository || info.root === null) {
+      throw new RpcError('git.not_repository', 'This folder is not inside a git repository', {
+        folder,
+      });
+    }
+    return { info, mainRoot: info.mainRoot ?? info.root };
+  }
+
   async createWorktree(params: {
     folder: string;
     operationId: string | null;
@@ -846,13 +983,7 @@ export class GitService {
     fetch: boolean;
   }): Promise<CreateWorktreeResult> {
     const git = await this.git();
-    const info = await this.inspect(params.folder);
-    if (!info.isRepository || info.root === null) {
-      throw new RpcError('git.not_repository', 'This folder is not inside a git repository', {
-        folder: params.folder,
-      });
-    }
-    const mainRoot = info.mainRoot ?? info.root;
+    const { info, mainRoot } = await this.#mainRootOf(params.folder);
     const operationId = params.operationId ?? randomUUID();
     const project =
       this.#options.projects()?.forFolder(mainRoot) ??
@@ -861,59 +992,15 @@ export class GitService {
     const remote = info.primaryRemote;
 
     return this.#exclusive(mainRoot, 'worktree', operationId, async (signal) => {
-      // Base: what the caller named, else the project's base, else the remote default (fetched first).
-      let base = params.baseRef;
-      let fetched = false;
-      if (base === null) {
-        const branch = project?.baseBranch ?? info.defaultBranch;
-        if (remote !== null && branch !== null) {
-          if (params.fetch) {
-            try {
-              await fetchRemote(git, mainRoot, remote, {
-                signal,
-                refspec: `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`,
-              });
-              fetched = true;
-            } catch (error) {
-              this.#log.info('fetch before worktree failed; using what is local', {
-                code: error instanceof RpcError ? error.code : 'unknown',
-              });
-            }
-          }
-          const remoteRef = `${remote}/${branch}`;
-          const has = await existingRefs(git, mainRoot, [`refs/remotes/${remoteRef}`]);
-          base = has.size > 0 ? remoteRef : branch;
-        } else {
-          base = branch ?? 'HEAD';
-        }
-      } else if (params.fetch && remote !== null && base.startsWith(`${remote}/`)) {
-        const branch = base.slice(remote.length + 1);
-        try {
-          await fetchRemote(git, mainRoot, remote, {
-            signal,
-            refspec: `+refs/heads/${branch}:refs/remotes/${base}`,
-          });
-          fetched = true;
-        } catch {
-          // Offline: the local copy of the remote branch is used.
-        }
-      }
-      if (
-        !(await git.ok(mainRoot, [
-          'rev-parse',
-          '--verify',
-          '--quiet',
-          '--end-of-options',
-          `${base}^{commit}`,
-        ]))
-      ) {
-        throw new RpcError('git.branch_not_found', 'The base branch does not exist', { ref: base });
-      }
-
-      const slug = slugify(params.slug) || 'work';
-      const prefix = this.#options.settings.branchPrefix().trim();
-      const wanted = await checkBranchName(git, mainRoot, `${prefix}${slug}`);
-      const branch = await freeBranchName(git, mainRoot, wanted, remote);
+      const { base, fetched } = await this.#resolveBase(
+        git,
+        mainRoot,
+        info,
+        params.baseRef,
+        params.fetch,
+        signal,
+      );
+      const branch = await this.#newBranchName(git, mainRoot, params.slug, remote);
       const path = worktreePath(this.#options.dataDir, mainRoot, branch);
       const adding = performance.now();
       await git.run({
@@ -946,6 +1033,465 @@ export class GitService {
       this.#log.info('worktree created', { addMs, copyMs, copied: copied.length, setup });
       return { operationId, worktree, branch, baseRef: base, fetched, copied, setup };
     });
+  }
+
+  // ---------------------------------------------------- spare worktrees
+
+  /**
+   * A worktree made ahead of a thread: the base fetched, then a detached
+   * worktree at it, checked out, the project's configured files copied. The
+   * setup script is not run (it is the person's command, run for a thread).
+   * Nothing here holds the quit prompt, and the repository is held only while
+   * git writes to it: the checkout, the long part, holds only the new folder.
+   * Recorded before it is made, so a crash leaves something `leftoverSpares`
+   * finds; on a failure the caller discards it (`onPath` gave it the folder).
+   */
+  async createSpare(params: {
+    readonly folder: string;
+    readonly baseRef: string | null;
+    readonly signal: AbortSignal;
+    readonly onPath?: (path: string) => void;
+    readonly onStep?: (step: 'fetch' | 'worktree') => void;
+  }): Promise<SpareWorktree> {
+    const git = await this.git();
+    const { info, mainRoot } = await this.#mainRootOf(params.folder);
+    const project = this.#options.projects()?.forFolder(mainRoot) ?? null;
+    const remote = info.primaryRemote;
+    const started = performance.now();
+    const made = await this.#exclusive(
+      mainRoot,
+      'spare worktree',
+      null,
+      async (signal) => {
+        params.onStep?.('fetch');
+        const { base, head, fetched } = await this.#resolveBase(
+          git,
+          mainRoot,
+          info,
+          params.baseRef,
+          true,
+          signal,
+        );
+        const fetchMs = Math.round(performance.now() - started);
+        params.onStep?.('worktree');
+        const path = worktreePath(this.#options.dataDir, mainRoot, SPARE_LEAF);
+        this.#store.add({
+          path,
+          repoRoot: mainRoot,
+          branch: SPARE_BRANCH,
+          baseRef: base,
+          threadId: null,
+          createdAt: Date.now(),
+        });
+        params.onPath?.(path);
+        const adding = performance.now();
+        await git.run({
+          cwd: mainRoot,
+          args: ['worktree', 'add', '--detach', '--no-checkout', '--', path, head],
+          signal,
+          timeoutMs: 2 * 60_000,
+        });
+        const addMs = Math.round(performance.now() - adding);
+        return { base, head, fetched, path, fetchMs, addMs };
+      },
+      { quiet: true, signal: params.signal },
+    );
+    const checking = performance.now();
+    await this.#exclusive(
+      made.path,
+      'spare checkout',
+      null,
+      (signal) =>
+        git.run({
+          cwd: made.path,
+          // Files written by every core at once: on Windows the checkout is the long part.
+          args: ['-c', 'checkout.workers=0', 'checkout', '--force', '--quiet'],
+          signal,
+          timeoutMs: 15 * 60_000,
+        }),
+      { quiet: true, signal: params.signal },
+    );
+    const checkoutMs = Math.round(performance.now() - checking);
+    const copying = performance.now();
+    const copied = project
+      ? await copyConfiguredFiles(git, mainRoot, made.path, project.copyFiles)
+      : [];
+    const copyMs = Math.round(performance.now() - copying);
+    // What the claim would otherwise ask git while a thread waits: the base's
+    // full ref name (one look then tells whether it moved) and whether the
+    // branch prefix makes valid names that nothing blocks.
+    const [baseFull, prefix, facts, paths] = await Promise.all([
+      git
+        .run({
+          cwd: mainRoot,
+          args: ['rev-parse', '--symbolic-full-name', made.base],
+          okCodes: [0, 128],
+        })
+        .then((result) => {
+          const name = result.stdout.toString('utf8').trim();
+          return /^refs\/(heads|remotes)\//.test(name) ? name : null;
+        }),
+      (async () => {
+        const wanted = this.#options.settings.branchPrefix().trim();
+        try {
+          await this.#newBranchName(git, mainRoot, SPARE_LEAF, remote);
+          return wanted;
+        } catch {
+          return null;
+        }
+      })(),
+      // What the folder is, as a thread's session will ask the moment it opens there.
+      this.inspect(made.path, true),
+      this.#paths(made.path, true),
+    ]);
+    if (params.signal.aborted) throw new RpcError('git.cancelled', 'Stopped');
+    this.#log.info('spare worktree ready', {
+      fetchMs: made.fetchMs,
+      addMs: made.addMs,
+      checkoutMs,
+      copyMs,
+      fetched: made.fetched,
+    });
+    return {
+      path: made.path,
+      mainRoot,
+      baseRef: made.base,
+      baseFull,
+      head: made.head,
+      remote,
+      prefix,
+      info: facts,
+      paths,
+      fetched: made.fetched,
+      copied,
+    };
+  }
+
+  /**
+   * Gives a spare worktree to a thread: a branch of its own, named from
+   * `text`, at the commit its base names now. A base that moved since the
+   * spare was made brings the files that changed along; nothing is fetched
+   * here. Then the project's setup script starts. Two git calls when nothing
+   * changed since the spare was made; throws when the spare is gone or the
+   * branch cannot be made (the caller discards the spare then).
+   */
+  async claimSpare(params: {
+    readonly spare: SpareWorktree;
+    readonly operationId: string | null;
+    readonly text: string;
+    readonly threadId: string;
+  }): Promise<CreateWorktreeResult> {
+    const git = await this.git();
+    const { spare } = params;
+    const record = this.#store.find(spare.path);
+    if (
+      record === null ||
+      record.threadId !== null ||
+      record.branch !== SPARE_BRANCH ||
+      !existsSync(spare.path)
+    ) {
+      throw new RpcError('git.failed', 'The prepared worktree is gone', { path: spare.path });
+    }
+    const project = this.#options.projects()?.forFolder(spare.mainRoot) ?? null;
+    const operationId = params.operationId ?? randomUUID();
+    return this.#exclusive(spare.mainRoot, 'worktree', operationId, async (signal) => {
+      const claiming = performance.now();
+      const run = (cwd: string, args: string[]) =>
+        git.run({ cwd, args, signal, timeoutMs: 10 * 60_000 });
+      const prefix = this.#options.settings.branchPrefix().trim();
+      const name = `${prefix}${branchSlug(params.text)}`;
+      const fullCheck = (): Promise<string> =>
+        this.#newBranchName(git, spare.mainRoot, branchSlug(params.text), spare.remote);
+      let branch = name;
+      let head = spare.head;
+      let moved = false;
+      if (prefix === spare.prefix) {
+        // At once, side by side: the branch where the spare stands, and one look at
+        // every ref that could take its name and at where the base is now. Mended
+        // after in the rare cases: the name was taken, or the base moved.
+        const [made, looked] = await Promise.allSettled([
+          run(spare.path, ['switch', '--quiet', '--no-track', '-c', name]),
+          git.text(spare.mainRoot, [
+            'for-each-ref',
+            '--format=%(refname)%00%(objectname)',
+            ...nameRefPatterns(name, spare.remote),
+            ...(spare.baseFull === null ? [] : [spare.baseFull]),
+          ]),
+        ]);
+        if (signal.aborted) throw new RpcError('git.cancelled', 'Stopped');
+        if (looked.status === 'rejected') throw looked.reason;
+        const refs = looked.value
+          .split(/\r?\n/)
+          .filter((line) => line !== '')
+          .map((line) => line.split('\0') as [string, string]);
+        head =
+          spare.baseFull === null
+            ? await this.#headOf(git, spare.mainRoot, spare.baseRef)
+            : (refs.find(([ref]) => ref === spare.baseFull)?.[1] ?? '');
+        if (head === '') throw baseMissing(spare.baseRef);
+        moved = head !== spare.head;
+        // The local branch just made is the one ref the look may have seen of ours.
+        const others = refs
+          .map(([ref]) => ref)
+          .filter((ref) => made.status === 'rejected' || ref !== `refs/heads/${name}`);
+        const free = freeNameAmong(name, others, spare.remote);
+        if (made.status === 'rejected') {
+          // Taken here, or blocked by a branch under it: a free name, checked in full when needed.
+          branch = free === name ? await fullCheck() : free;
+          await run(spare.path, [
+            'switch',
+            '--quiet',
+            '--no-track',
+            '-c',
+            branch,
+            ...(moved ? ['--end-of-options', head] : []),
+          ]);
+        } else {
+          if (free !== name) {
+            // The remote has a branch of that name: ours takes the next free one.
+            await run(spare.path, ['branch', '--move', name, free]);
+            branch = free;
+          }
+          // The base moved since the spare was made: the branch moves with it, files too.
+          if (moved) await run(spare.path, ['reset', '--quiet', '--keep', head]);
+        }
+      } else {
+        // The prefix changed since the spare was made: the name is checked in full.
+        branch = await fullCheck();
+        head = await this.#headOf(git, spare.mainRoot, spare.baseRef);
+        if (head === '') throw baseMissing(spare.baseRef);
+        moved = head !== spare.head;
+        await run(spare.path, [
+          'switch',
+          '--quiet',
+          '--no-track',
+          '-c',
+          branch,
+          ...(moved ? ['--end-of-options', head] : []),
+        ]);
+      }
+      this.#store.add({ ...record, branch, threadId: params.threadId });
+      // What the folder is was read when the spare was made: a session opening there reads it now.
+      const now = Date.now();
+      const key = spare.path.toLowerCase();
+      this.#pathsCache.set(key, { at: now, paths: spare.paths });
+      this.#inspectCache.set(key, { at: now, info: Promise.resolve(spare.info) });
+      const setup = project?.setupScript?.trim()
+        ? this.#runSetup(project.setupScript, spare.path, spare.mainRoot)
+        : 'none';
+      this.#log.info('spare worktree taken', {
+        ms: Math.round(performance.now() - claiming),
+        moved,
+        setup,
+      });
+      return {
+        operationId,
+        worktree: {
+          path: spare.path,
+          branch,
+          head,
+          main: false,
+          locked: false,
+          prunable: false,
+          managed: true,
+          threadId: params.threadId,
+          baseRef: record.baseRef,
+          createdAt: record.createdAt,
+        },
+        branch,
+        baseRef: spare.baseRef,
+        fetched: spare.fetched,
+        copied: [...spare.copied],
+        setup,
+      };
+    });
+  }
+
+  /**
+   * Fetches a spare's base again (it waited a while), quietly. Its files stay
+   * as they are: a base that moved is brought along when a thread takes it.
+   */
+  async refreshSpare(spare: SpareWorktree, signal: AbortSignal): Promise<void> {
+    const remote = spare.remote;
+    const full = spare.baseFull;
+    if (remote === null || full === null || !full.startsWith(`refs/remotes/${remote}/`)) return;
+    const git = await this.git();
+    const branch = full.slice(`refs/remotes/${remote}/`.length);
+    await this.#exclusive(
+      spare.mainRoot,
+      'refresh spare worktree',
+      null,
+      (inner) =>
+        fetchRemote(git, spare.mainRoot, remote, {
+          signal: inner,
+          refspec: `+refs/heads/${branch}:${full}`,
+        }),
+      { quiet: true, signal },
+    );
+  }
+
+  async #headOf(git: GitRunner, root: string, ref: string): Promise<string> {
+    const found = await git.run({
+      cwd: root,
+      args: ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`],
+      okCodes: [0, 1, 128],
+    });
+    return found.code === 0 ? found.stdout.toString('utf8').trim() : '';
+  }
+
+  /**
+   * Renames the branch of a thread's worktree to a name that arrived later
+   * (the one a model wrote). Kept as it is once it has an upstream or is on
+   * the remote (its name is known elsewhere then), or once it is no longer
+   * checked out there. Quiet: the app's own tidying. Resolves with the name.
+   */
+  async renameWorktreeBranch(path: string, from: string, text: string): Promise<string> {
+    const git = await this.git();
+    const record = this.#store.find(path);
+    if (record === null || record.branch !== from || !existsSync(path)) return from;
+    const remote = (await this.inspect(record.repoRoot)).primaryRemote;
+    return this.#exclusive(
+      record.repoRoot,
+      'rename',
+      null,
+      async () => {
+        if ((await currentBranch(git, path)) !== from) return from;
+        if ((await configValue(git, path, `branch.${from}.remote`)) !== null) return from;
+        if (
+          remote !== null &&
+          (await existingRefs(git, record.repoRoot, [`refs/remotes/${remote}/${from}`])).size > 0
+        ) {
+          return from;
+        }
+        const slug = slugify(text) || SPARE_LEAF;
+        const prefix = this.#options.settings.branchPrefix().trim();
+        const wanted = await checkBranchName(git, record.repoRoot, `${prefix}${slug}`);
+        // Already this name, or the same name with a number a taken one made it add.
+        const numbered =
+          from.startsWith(`${wanted}-`) && /^\d+$/.test(from.slice(wanted.length + 1));
+        if (from === wanted || numbered) return from;
+        const to = await freeBranchName(git, record.repoRoot, wanted, remote);
+        await git.run({ cwd: path, args: ['branch', '--move', from, to] });
+        const now = this.#store.find(path);
+        if (now !== null) this.#store.add({ ...now, branch: to });
+        return to;
+      },
+      { quiet: true },
+    );
+  }
+
+  /**
+   * Removes a spare worktree no thread took. Kept (and logged) when it holds
+   * anything a person could lose: commits no branch or remote has, or a file
+   * changed or added that the app did not copy there. The folder is moved
+   * aside first and deleted after, so the repository is held only a moment.
+   */
+  async discardSpare(path: string, copied: readonly string[] = []): Promise<boolean> {
+    const git = await this.git();
+    const record = this.#store.find(path);
+    if (record !== null && (record.threadId !== null || record.branch !== SPARE_BRANCH)) {
+      return false;
+    }
+    const exists = existsSync(path);
+    const mainRoot = record?.repoRoot ?? (exists ? await mainRootOf(git, path) : null);
+    if (mainRoot === null) {
+      this.#store.remove(path);
+      return true;
+    }
+    // A checkout that never finished was never anyone's to work in.
+    if (exists && checkedOut(path)) {
+      const risk = await worktreeRisk(git, path, null, new Set(copied)).catch(() => null);
+      if (risk === null || risk.uncommitted > 0 || risk.unpushed > 0) {
+        this.#log.warn('a spare worktree was kept: it holds changes', { path, risk });
+        return false;
+      }
+    }
+    return this.#exclusive(
+      mainRoot,
+      'remove spare worktree',
+      null,
+      async () => {
+        const aside = exists ? this.#setAside(path) : null;
+        if (exists && aside === null) {
+          await git.run({
+            cwd: mainRoot,
+            args: ['worktree', 'remove', '--force', '--', path],
+            okCodes: [0, 128],
+            timeoutMs: 120_000,
+          });
+          if (existsSync(path)) await rm(path, { recursive: true, force: true, maxRetries: 3 });
+        } else {
+          // The folder is gone (or moved aside): this only makes git forget it.
+          await git.run({
+            cwd: mainRoot,
+            args: ['worktree', 'remove', '--force', '--', path],
+            okCodes: [0, 128],
+          });
+        }
+        this.#store.remove(path);
+        if (aside !== null) this.#dropAside(aside);
+        return true;
+      },
+      { quiet: true },
+    );
+  }
+
+  /** Moves a folder out of the worktrees' way, at once; null when it cannot be moved now. */
+  #setAside(path: string): string | null {
+    const aside = join(this.#leavingDir, `${basename(path)}-${randomUUID().slice(0, 8)}`);
+    try {
+      mkdirSync(this.#leavingDir, { recursive: true });
+      renameSync(path, aside);
+      return aside;
+    } catch {
+      return null;
+    }
+  }
+
+  get #leavingDir(): string {
+    return join(this.#options.dataDir, 'worktrees', '.leaving');
+  }
+
+  #dropAside(aside: string): void {
+    void rm(aside, { recursive: true, force: true, maxRetries: 3 }).catch((error: unknown) => {
+      this.#log.info('a set-aside worktree folder stays until the next start', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
+
+  /**
+   * On the way out: spare worktrees that are ready are moved aside at once,
+   * with no git run; the next start makes git forget them and deletes them.
+   */
+  setAsideSpares(paths: readonly string[]): void {
+    for (const path of paths) {
+      const record = this.#store.find(path);
+      if (record === null || record.threadId !== null || record.branch !== SPARE_BRANCH) continue;
+      if (existsSync(path)) this.#setAside(path);
+    }
+  }
+
+  /**
+   * The spare worktrees an earlier run left (it crashed, or it quit with one
+   * ready), after deleting what was set aside then. `except`: the folders this
+   * run is making (lowercase).
+   */
+  leftoverSpares(except: ReadonlySet<string>): string[] {
+    if (existsSync(this.#leavingDir)) {
+      for (const entry of readdirSync(this.#leavingDir)) {
+        this.#dropAside(join(this.#leavingDir, entry));
+      }
+    }
+    return this.#store
+      .all()
+      .filter(
+        (record) =>
+          record.threadId === null &&
+          record.branch === SPARE_BRANCH &&
+          !except.has(record.path.toLowerCase()),
+      )
+      .map((record) => record.path);
   }
 
   #runSetup(script: string, path: string, projectRoot: string): 'running' {
