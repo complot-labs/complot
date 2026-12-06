@@ -89,7 +89,7 @@ export const agentStrings = defineStrings({
     rememberUndone: (text: string) => `Olvidado de nuevo: ${text}`,
     forgot: (text: string) => `Olvidado: ${text}`,
     questionOpen: (text: string) => `Esperando respuesta: ${text}`,
-    questionAnswered: (text: string, answer: string) => `${text} — respondiste: ${answer}`,
+    questionAnswered: (text: string, answer: string) => `${text} — respuesta: ${answer}`,
     questionDismissed: (text: string) => `Sin respuesta: ${text}`,
     answerLabel: 'Responder',
     noReply: (name: string, minutes: number) => `${name} no respondió en ${minutes} min`,
