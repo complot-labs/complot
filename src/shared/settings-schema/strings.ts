@@ -91,7 +91,7 @@ export const schemaStrings = defineStrings({
 
     // Models
     cardWriter: 'Writing',
-    writer: 'Writes names and messages',
+    writer: 'Names and messages',
     writerTip: 'Thread titles, branch names, commit messages and pull request texts',
 
     // Git
@@ -243,7 +243,7 @@ export const schemaStrings = defineStrings({
     px: (value: number) => `${value} px`,
 
     cardWriter: 'Redacción',
-    writer: 'Escribe nombres y mensajes',
+    writer: 'Nombres y mensajes',
     writerTip: 'Títulos de hilos, nombres de ramas, mensajes de commit y textos de pull request',
 
     cardHosting: 'GitHub',

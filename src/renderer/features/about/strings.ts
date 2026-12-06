@@ -12,7 +12,7 @@ export const aboutStrings = defineStrings({
     failed: 'The notices could not be read',
   },
   es: {
-    packages: (count: number) => `Hecha con ${count} paquetes de código abierto`,
+    packages: (count: number) => `Hecho con ${count} paquetes de código abierto`,
     other: 'Fuentes, modelos de voz y el runtime de C',
     noFile: (license: string) =>
       license === ''
