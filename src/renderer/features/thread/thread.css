@@ -1477,6 +1477,11 @@
     /* The buttons are taller than the line; they must not push it apart. */
     margin-block: calc((var(--type-ui-line) - var(--h-control-xs)) / 2);
   }
+  /* The place of an offer that was taken, kept empty while the pointer rests on the line. */
+  .th-notice-slot {
+    flex: none;
+    height: var(--h-control-xs);
+  }
   @container thread (width < 420px) {
     .th-notice {
       flex-wrap: wrap;
