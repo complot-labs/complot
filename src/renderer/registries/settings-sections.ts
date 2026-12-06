@@ -12,6 +12,7 @@ import { generalSection } from '../features/general/settings-section';
 import { notifySection, notifySoundsSection } from '../features/notify/settings-section';
 import type { SettingsSection } from '../features/settings/section';
 import { shipSection } from '../features/ship/settings-section';
+import { toolUpdatesSection } from '../features/toolUpdates/settings-section';
 import { aboutServicesSection } from '../features/updates/settings-section';
 import { usageSection } from '../features/usage/settings-section';
 import {
@@ -45,4 +46,5 @@ export const settingsSections = {
   agentsMemory: agentsMemorySection,
   agentsMessages: agentsMessagesSection,
   agentsChief: agentsChiefSection,
+  toolUpdates: toolUpdatesSection,
 } satisfies Record<string, SettingsSection>;
