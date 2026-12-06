@@ -7,8 +7,10 @@ import { Button } from '../../ui/Button';
 import { ContextMenu } from '../../ui/ContextMenu';
 import { EmptyState } from '../../ui/EmptyState';
 import { GroupLabel } from '../../ui/GroupLabel';
+import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
+import { Keycap } from '../../ui/Keycap';
 import { MenuItem, MenuSeparator } from '../../ui/Menu';
 import { RelativeTime } from '../../ui/RelativeTime';
 import { ScrollArea } from '../../ui/ScrollArea';
@@ -372,10 +374,25 @@ export function AgentsSidebar() {
     <nav aria-label={s.agents} className="ag-roster">
       {state.phase === 'ready' && <ChiefTile state={state} team={team} chief={chief} />}
       <div className="ag-roster-top">
-        <Button icon="plus" size={28} block data-action="new-agent" onClick={() => openCreate()}>
-          {s.newAgent}
-        </Button>
-        {state.agents.length > 0 && (
+        {/* A row like the ones under it: its glyph and its words start where theirs do. */}
+        <div className="ui-row" data-size="28" data-interactive="">
+          <button
+            type="button"
+            className="ui-row-hit"
+            data-action="new-agent"
+            onClick={() => openCreate()}
+          >
+            <span className="ui-row-lead">
+              <Icon name="plus" />
+            </span>
+            <span className="ui-row-title">{s.newAgent}</span>
+          </button>
+          <span className="ui-row-trail ui-row-reveal">
+            <Keycap shortcut="agents.new" />
+          </span>
+        </div>
+        {/* Search has something to find from the third agent on. */}
+        {state.agents.length > 2 && (
           <Input
             size={28}
             icon="search"
