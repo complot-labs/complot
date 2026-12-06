@@ -9,6 +9,7 @@ import {
   splitControls,
 } from '../composer';
 import { chosenOption, loadControls } from './controls';
+import { forAgents } from './model';
 import { agentsStrings } from './strings';
 
 export interface ToolControlsProps {
@@ -76,7 +77,7 @@ export function ToolControls({
       sets={sets}
       level={level}
       scope={scope}
-      providers={providers}
+      providers={forAgents(providers)}
       canSwitchProvider={onProviderChange !== undefined}
       onProviderChange={onProviderChange}
       loadControls={fromDefaults}

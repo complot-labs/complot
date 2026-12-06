@@ -21,7 +21,7 @@ export const agyStrings = defineStrings({
     images: 'The app sends Antigravity text only: its message stream takes no pictures here',
     fork: 'Antigravity cannot branch a conversation from the command line',
     limits: 'Antigravity reports no plan usage to the app',
-    instructions: 'Antigravity takes no extra instructions per session from the command line',
+    instructions: 'Antigravity reads instructions only from its own rule files, not per session',
     tools: 'Antigravity takes tool servers only from its own settings, not per session',
     mode: 'Mode',
     effort: 'Effort',
@@ -43,7 +43,8 @@ export const agyStrings = defineStrings({
     images: 'La app envía a Antigravity solo texto: su flujo de mensajes no lleva imágenes aquí',
     fork: 'Antigravity no puede ramificar una conversación desde la línea de comandos',
     limits: 'Antigravity no informa del uso del plan a la app',
-    instructions: 'Antigravity no acepta instrucciones extra por sesión desde la línea de comandos',
+    instructions:
+      'Antigravity lee instrucciones solo de sus propios archivos de reglas, no por sesión',
     tools:
       'Antigravity toma servidores de herramientas solo de su propia configuración, no por sesión',
     mode: 'Modo',
