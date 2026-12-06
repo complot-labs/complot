@@ -535,7 +535,7 @@ export const agentsStrings = defineStrings({
     duplicate: 'Duplicar',
     exportAgent: 'Exportar',
     deleteAgent: 'Eliminar',
-    renameTitle: (name: string) => `Cambiar el nombre de ${name}`,
+    renameTitle: (name: string) => `Renombrar a ${name}`,
     renameSave: 'Renombrar',
     cancel: 'Cancelar',
     duplicated: (name: string) => `Se creó ${name}`,
