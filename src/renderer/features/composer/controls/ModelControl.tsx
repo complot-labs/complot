@@ -207,7 +207,14 @@ function ModelPicker({
             <Tooltip
               key={entry.id}
               side="left"
-              label={entry.reason === null ? entry.name : `${entry.name} · ${entry.reason}`}
+              // A tool's own reason usually starts with its name: the name is said once.
+              label={
+                entry.reason === null
+                  ? entry.name
+                  : entry.reason.startsWith(entry.name)
+                    ? entry.reason
+                    : `${entry.name} · ${entry.reason}`
+              }
             >
               <button
                 type="button"
