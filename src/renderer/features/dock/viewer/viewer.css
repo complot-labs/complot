@@ -240,8 +240,9 @@
   }
 
   /* ── A Markdown file as a page ────────────────────────────────────────── */
+  /* Its words start on the column of the tool row's title, as the code's lines do. */
   .dv-page {
-    padding: var(--space-16) var(--space-20) var(--space-24);
+    padding: var(--space-16) var(--space-20) var(--space-24) var(--space-12);
     font-family: var(--font-ui);
   }
 
