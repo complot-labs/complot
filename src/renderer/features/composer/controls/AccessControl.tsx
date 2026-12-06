@@ -3,6 +3,7 @@ import type { SessionControl } from '../../../../shared/sessions';
 import { valueGlyphs } from '../../../../shared/wording';
 import { useStrings } from '../../../lib/i18n';
 import { Menu } from '../../../ui/Menu';
+import { useOpenSide } from '../../../ui/open-side';
 import { composerStrings } from '../strings';
 import { accessGlyph, controlTone, type RowLevel, valueLabel } from './model';
 import { type ControlScope, noteOf, OptionRows, TipControl, useNoteText, usePick } from './parts';
@@ -23,6 +24,7 @@ export interface AccessControlProps {
  */
 export function AccessControl({ control, index, level, scope }: AccessControlProps) {
   const s = useStrings(composerStrings);
+  const side = useOpenSide('top');
   const [open, setOpen] = useState(false);
   const pick = usePick(scope);
   const note = useNoteText()(noteOf(control, scope));
@@ -31,7 +33,7 @@ export function AccessControl({ control, index, level, scope }: AccessControlPro
   const noun = note === null ? control.label : s.withNote(control.label, note);
   return (
     <Menu
-      side="top"
+      side={side}
       align="start"
       open={open}
       onOpenChange={setOpen}

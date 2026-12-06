@@ -21,6 +21,7 @@ import { useStrings } from '../../lib/i18n';
 import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { Icon, type IconName } from '../../ui/Icon';
+import { OpenSideProvider } from '../../ui/open-side';
 import { TasksChip } from './Plan';
 import { StageContext, type StageLink } from './stage';
 import { threadStrings } from './strings';
@@ -212,7 +213,8 @@ export function ThreadStage({
             </div>
           )}
           <div ref={pill} className="th-dock-pill">
-            {composer}
+            {/* Mid-stage the pill has its greeting above it and the room below. */}
+            <OpenSideProvider value={empty ? 'bottom' : 'top'}>{composer}</OpenSideProvider>
           </div>
           {empty && suggestions.length > 0 && (
             <ul className="th-suggestions" aria-label={s.suggestions}>

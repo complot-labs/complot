@@ -9,6 +9,7 @@ import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useStrings } from '../../../lib/i18n';
 import { useSetting } from '../../../lib/settings';
 import { Icon } from '../../../ui/Icon';
+import { useOpenSide } from '../../../ui/open-side';
 import { Popover } from '../../../ui/Popover';
 import { Tooltip } from '../../../ui/Tooltip';
 import { WorkingMark } from '../motif';
@@ -45,6 +46,7 @@ export interface ModelControlProps {
 export function ModelControl(props: ModelControlProps) {
   const { sets, level, scope } = props;
   const s = useStrings(composerStrings);
+  const side = useOpenSide('top');
   const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const { provider } = scope;
@@ -65,7 +67,7 @@ export function ModelControl(props: ModelControlProps) {
     .join(' · ');
   return (
     <Popover
-      side="top"
+      side={side}
       align="start"
       open={open}
       onOpenChange={setOpen}

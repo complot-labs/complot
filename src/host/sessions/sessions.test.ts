@@ -83,7 +83,8 @@ async function boot(
   return { kernel, client };
 }
 
-describe('sessions domain over RPC', () => {
+// Each case starts the whole host, some of them twice: seconds on a busy machine.
+describe('sessions domain over RPC', { timeout: 30_000 }, () => {
   it('runs a turn end to end, holds the app busy meanwhile, and keeps it after a restart', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'complot-sessions-'));
     cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
