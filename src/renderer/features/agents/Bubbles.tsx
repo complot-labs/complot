@@ -333,6 +333,11 @@ function QuestionNotice({
       .finally(() => setBusy(false));
   };
   const free = question.allowText || question.options.length === 0;
+  const dismiss = (
+    <Button size={28} onClick={() => void host.call('agents.dismissQuestion', { id }).catch(fail)}>
+      {s.questionDismiss}
+    </Button>
+  );
   return (
     <AgentAside place={place}>
       {/* One shape for "the agent asks you": the request card of every thread. */}
@@ -348,16 +353,18 @@ function QuestionNotice({
                 {option}
               </Button>
             ))}
+            {/* With no field to write in, Dismiss stands with the answers, not alone on a row. */}
+            {!free && dismiss}
           </div>
         )}
-        <form
-          className="ab-question-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            answer(text);
-          }}
-        >
-          {free && (
+        {free && (
+          <form
+            className="ab-question-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              answer(text);
+            }}
+          >
             <Input
               size={28}
               value={text}
@@ -365,19 +372,12 @@ function QuestionNotice({
               aria-label={s.questionPlaceholder}
               onChange={(event) => setText(event.currentTarget.value)}
             />
-          )}
-          {free && (
             <Button type="submit" size={28} variant="primary" loading={busy}>
               {s.questionSend}
             </Button>
-          )}
-          <Button
-            size={28}
-            onClick={() => void host.call('agents.dismissQuestion', { id }).catch(fail)}
-          >
-            {s.questionDismiss}
-          </Button>
-        </form>
+            {dismiss}
+          </form>
+        )}
       </section>
     </AgentAside>
   );

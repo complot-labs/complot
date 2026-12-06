@@ -136,7 +136,7 @@ describe('agents', () => {
     expect((user as { text: string }).text).toContain('"Which color?"): Blue');
     expect(core.questions.get(question?.id as string)?.state).toBe('answered');
     expect(notices(items(thread)).find((n) => n.code === 'agentQuestion')?.text).toBe(
-      'Which color? · Blue',
+      'Answered · Which color? · Blue',
     );
     expect(core.status.get(agent.id)?.state).not.toBe('waiting');
   });
