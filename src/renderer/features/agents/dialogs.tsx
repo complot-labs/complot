@@ -59,10 +59,10 @@ function RenameForm({ agent }: { readonly agent: Agent }) {
       />
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
-        <Button size={32} onClick={close}>
+        <Button size={36} onClick={close}>
           {s.cancel}
         </Button>
-        <Button type="submit" variant="primary" size={32}>
+        <Button type="submit" variant="primary" size={36}>
           {s.renameSave}
         </Button>
       </div>
@@ -96,10 +96,10 @@ function ExportForm({ agent }: { readonly agent: Agent }) {
       </div>
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
-        <Button size={32} onClick={close}>
+        <Button size={36} onClick={close}>
           {s.cancel}
         </Button>
-        <Button type="submit" variant="primary" size={32} loading={busy} data-action="export">
+        <Button type="submit" variant="primary" size={36} loading={busy} data-action="export">
           {s.exportSave}
         </Button>
       </div>
@@ -138,10 +138,10 @@ function DeleteForm({ agent }: { readonly agent: Agent }) {
       </Checkbox>
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
-        <Button size={32} autoFocus onClick={close}>
+        <Button size={36} autoFocus onClick={close}>
           {s.cancel}
         </Button>
-        <Button type="submit" variant="danger" fill size={32} loading={busy} data-action="delete">
+        <Button type="submit" variant="danger" fill size={36} loading={busy} data-action="delete">
           {s.deleteConfirm}
         </Button>
       </div>

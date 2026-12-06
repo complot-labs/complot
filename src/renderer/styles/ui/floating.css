@@ -372,6 +372,11 @@
     justify-content: flex-end;
     gap: var(--space-8);
     padding: var(--space-20);
+    /* Dialog actions are 36 px, whatever size the button was given. */
+    & > .ui-btn {
+      --btn-h: var(--h-control-lg);
+      --btn-px: var(--space-20);
+    }
   }
 
   /*

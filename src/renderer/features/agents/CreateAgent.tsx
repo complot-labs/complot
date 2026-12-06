@@ -294,16 +294,16 @@ function CreateForm({ preset }: FormProps) {
       <div className="ag-form-actions">
         {/* The quiet label stands on the left edge of the fields above it, as in the welcome. */}
         {!chief && (
-          <Button size={32} className="-ml-16" onClick={importAgent}>
+          <Button size={36} className="-ml-20" onClick={importAgent}>
             {s.importAgent}
           </Button>
         )}
         <span className="ag-form-gap" />
-        <Button size={32} onClick={closeCreate}>
+        <Button size={36} onClick={closeCreate}>
           {s.cancel}
         </Button>
         {usable && (
-          <Button type="submit" variant="primary" size={32} loading={busy} data-action="create">
+          <Button type="submit" variant="primary" size={36} loading={busy} data-action="create">
             {chief ? c.createChiefAction : s.createAction}
           </Button>
         )}

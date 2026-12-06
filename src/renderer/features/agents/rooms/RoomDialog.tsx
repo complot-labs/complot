@@ -154,13 +154,13 @@ function RoomForm({
       )}
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
-        <Button size={32} onClick={close}>
+        <Button size={36} onClick={close}>
           {s.cancel}
         </Button>
         <Button
           type="submit"
           variant="primary"
-          size={32}
+          size={36}
           loading={busy}
           disabled={!fits}
           data-action="save-room"
