@@ -690,7 +690,13 @@ function AgentConversationView({
         status={
           <>
             {asked !== null && <TakeOverCard agent={agent} tab={asked} />}
-            <ActivityLine agent={agent} status={status} working={working} held={held} />
+            {/* While it asks the person to take over, the card above says what it waits for. */}
+            <ActivityLine
+              agent={agent}
+              status={status}
+              working={working && asked === null}
+              held={held}
+            />
             {threadId !== null && <ContinuingLine threadId={threadId} />}
             {queued.length > 0 && threadId !== null && (
               <StatusLine

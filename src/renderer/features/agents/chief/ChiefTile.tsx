@@ -207,6 +207,8 @@ function ChiefInvite({ state }: { readonly state: AgentsState }) {
       {state.agents.map((agent) => (
         <MenuItem
           key={agent.id}
+          // Every row of the menu starts with a mark, so the names share one edge.
+          leading={<AgentFace agent={agent} size={16} still hint={false} />}
           onSelect={() => void host.call('agents.setPrimary', { id: agent.id }).catch(fail)}
         >
           {agent.name}

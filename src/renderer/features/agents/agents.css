@@ -848,6 +848,11 @@
       padding-top: var(--space-12);
     }
   }
+  /* A bubble right under a card of the same run keeps a bubble's distance from it, not the
+     two pixels bubbles keep from each other. */
+  .th-item:has(> .ab-aside) + .th-item > .ab-row:not([data-start], .ab-aside) {
+    padding-top: var(--space-8);
+  }
   .ab-aside-body {
     min-width: 0;
     & > .th-request {
@@ -1392,16 +1397,20 @@
     flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
-    padding: var(--space-12) var(--space-16);
+    /* It ends where the controls of those rows end (12), so a field here and a field in a
+       row share their right edge. */
+    padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
     & + .ui-settings-row,
     .ui-settings-row + &,
     & + & {
       border-top: var(--hair) solid var(--line);
     }
   }
+  /* The name of a block, in the weight the kit gives the name of a row beside it. */
   .ag-detail-label {
     color: var(--text);
     font-size: var(--type-ui);
+    font-weight: var(--weight-semibold);
     line-height: var(--type-ui-line);
   }
   .ag-detail-note,
@@ -1565,6 +1574,10 @@
     & > .ui-field {
       flex: 1;
       min-width: 0;
+    }
+    /* Under the line that says there are none yet, the gap is that line's own. */
+    .ag-detail-note + & {
+      padding-top: 0;
     }
   }
 

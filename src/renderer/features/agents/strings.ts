@@ -211,7 +211,7 @@ export const agentsStrings = defineStrings({
     didLook: 'Looked at the page',
     didUpload: 'Uploaded a file',
     didScript: 'Ran a script on the page',
-    didAskTakeOver: 'Asked you to take over:',
+    didAskTakeOver: 'Asked you to take over',
     didAsk: 'Asked you:',
     didNotify: 'Notified you:',
     didRemember: 'Saved to its memory',
@@ -282,7 +282,7 @@ export const agentsStrings = defineStrings({
 
     // Details
     about: 'About',
-    model: 'Model',
+    model: 'Coding tool',
     memory: 'Memory',
     routines: 'Routines',
     tools: 'Tools',
@@ -690,7 +690,7 @@ export const agentsStrings = defineStrings({
     didLook: 'Miró la página',
     didUpload: 'Subió un archivo',
     didScript: 'Ejecutó un script en la página',
-    didAskTakeOver: 'Pidió que se tome el control:',
+    didAskTakeOver: 'Pidió que se tome el control',
     didAsk: 'Preguntó:',
     didNotify: 'Avisó:',
     didRemember: 'Guardó en su memoria',
@@ -756,7 +756,7 @@ export const agentsStrings = defineStrings({
     narrow: 'Estrechar el panel',
 
     about: 'Acerca de',
-    model: 'Modelo',
+    model: 'Herramienta de código',
     memory: 'Memoria',
     routines: 'Rutinas',
     tools: 'Herramientas',
@@ -876,7 +876,7 @@ export const agentsStrings = defineStrings({
     siteRemove: 'Quitar la regla',
     siteInvalid: 'Escribir una dirección web como https://example.com',
     clearBrowsing: 'Borrar datos de navegación',
-    clearBrowsingLine: 'Cierra su sesión en todas partes y cierra sus páginas',
+    clearBrowsingLine: 'Cierra su sesión en todos los sitios y sus páginas',
     clearBrowsingTitle: (name: string) => `¿Borrar los datos de navegación de ${name}?`,
     clearBrowsingBody:
       'Sus páginas se cierran y se borran sus inicios de sesión, cookies y datos de sitios',
@@ -892,7 +892,7 @@ export const agentsStrings = defineStrings({
     toolAgents: 'Otros agentes',
     toolAgentsLine: 'Verlos y enviarles mensajes',
     toolApps: 'Aplicaciones conectadas',
-    toolAppsLine: 'Las aplicaciones concedidas',
+    toolAppsLine: 'Las aplicaciones que puede usar',
     apps: 'Aplicaciones que puede usar',
     appsConnect: 'Conectar una aplicación en Configuración',
     appsManage: 'Administrar aplicaciones en Configuración',
@@ -903,7 +903,7 @@ export const agentsStrings = defineStrings({
     workspace: 'Espacio de trabajo',
     folderAdd: 'Agregar una carpeta de proyecto',
     folderRemove: 'Quitar la carpeta',
-    noProjects: 'Agregar antes un proyecto en Código',
+    noProjects: 'Primero agregar un proyecto en Código',
 
     settingsRoutines: 'Rutinas',
     settingsCatchUp: 'Recuperar ejecuciones perdidas',
