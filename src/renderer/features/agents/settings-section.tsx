@@ -33,9 +33,9 @@ function words(line: string): string[] {
 }
 
 function summary(app: ConnectedApp): string {
-  return app.transport.kind === 'http'
-    ? app.transport.url
-    : [app.transport.command, ...app.transport.args].join(' ');
+  return app.transport.kind === 'command'
+    ? [app.transport.command, ...app.transport.args].join(' ')
+    : app.transport.url;
 }
 
 function AppRow({ app }: { readonly app: ConnectedApp }) {

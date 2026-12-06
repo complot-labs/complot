@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import type {
   AppGrant,
+  AppSignIn,
   AppTest,
   AppTestReason,
   AppTransport,
@@ -28,6 +29,7 @@ interface Row {
   transport: string;
   secret: string | null;
   last_test: string | null;
+  sign_in: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -120,7 +122,7 @@ function toGrant(target: string): AppGrant | null {
 }
 
 /** A tool server name the coding tool shows: lowercase, prefixed, unique per app. */
-function serverName(app: ConnectedApp): string {
+export function connectedServerName(app: ConnectedApp): string {
   const slug = app.name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -130,9 +132,11 @@ function serverName(app: ConnectedApp): string {
 }
 
 /**
- * Connected apps: tool servers the person adds once and grants per agent and
- * per Code thread. Header and environment values are encrypted by the OS
- * store and never travel back to the interface or the logs.
+ * Connected apps: tool servers the person adds once. Every agent has every
+ * app unless the person turned it off for that agent (`agents_app_off`); a
+ * Code thread has the apps granted to it. Header and environment values, and
+ * the sign-in of an app a person signed in to, are encrypted by the OS store
+ * and never travel back to the interface or the logs.
  */
 export class AppStore {
   readonly #db: Database;
@@ -192,13 +196,83 @@ export class AppStore {
     return this.get(id) as ConnectedApp;
   }
 
+  /** A service the person signs in to, waiting for the sign-in. */
+  addAccount(name: string, url: string, service: string | null, now: number): ConnectedApp {
+    const clean = this.#name(name);
+    const id = crypto.randomUUID();
+    const transport: AppTransport = { kind: 'account', url, service };
+    const signIn: AppSignIn = {
+      state: 'signingIn',
+      reason: null,
+      detail: null,
+      at: now,
+      hosts: [],
+    };
+    this.#db
+      .prepare(
+        `INSERT INTO agents_apps (id, name, transport, secret, last_test, sign_in, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)`,
+      )
+      .run(id, clean, JSON.stringify(transport), JSON.stringify(signIn), now, now);
+    return this.get(id) as ConnectedApp;
+  }
+
+  /** The app a listed service was connected as, if it is. */
+  ofService(service: string): ConnectedApp | null {
+    return (
+      this.list().find(
+        (app) => app.transport.kind === 'account' && app.transport.service === service,
+      ) ?? null
+    );
+  }
+
+  setSignIn(id: string, signIn: AppSignIn, now: number): ConnectedApp {
+    this.#require(id);
+    this.#db
+      .prepare('UPDATE agents_apps SET sign_in = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(signIn), now, id);
+    return this.get(id) as ConnectedApp;
+  }
+
+  /** Stores an app's sign-in, sealed by the OS store. */
+  async sealSignIn(id: string, value: unknown): Promise<void> {
+    this.#require(id);
+    if (this.#box === null) throw new AppError('A sign-in can be stored only inside the app');
+    const sealed = await this.#box.encrypt(JSON.stringify(value));
+    this.#db.prepare('UPDATE agents_apps SET secret = ? WHERE id = ?').run(sealed, id);
+  }
+
+  /** An app's sign-in as stored, `null` when there is none. */
+  async openSignIn(id: string): Promise<unknown> {
+    const row = this.#require(id);
+    if (row.secret === null) return null;
+    if (this.#box === null) throw new AppError('A sign-in can be read only inside the app');
+    return JSON.parse(await this.#box.decrypt(row.secret)) as unknown;
+  }
+
   remove(id: string): void {
     this.#db.prepare('DELETE FROM agents_app_grants WHERE app_id = ?').run(id);
+    this.#db.prepare('DELETE FROM agents_app_off WHERE app_id = ?').run(id);
     this.#db.prepare('DELETE FROM agents_apps WHERE id = ?').run(id);
   }
 
   grant(id: string, grant: AppGrant, granted: boolean, now: number): ConnectedApp {
     this.#require(id);
+    // An agent has every app unless it was turned off for it.
+    if (grant.kind === 'agent') {
+      if (granted) {
+        this.#db
+          .prepare('DELETE FROM agents_app_off WHERE app_id = ? AND agent_id = ?')
+          .run(id, grant.agentId);
+      } else {
+        this.#db
+          .prepare(
+            'INSERT OR IGNORE INTO agents_app_off (app_id, agent_id, created_at) VALUES (?, ?, ?)',
+          )
+          .run(id, grant.agentId, now);
+      }
+      return this.get(id) as ConnectedApp;
+    }
     const target = grantTarget(grant);
     if (granted) {
       this.#db
@@ -216,6 +290,11 @@ export class AppStore {
 
   /** Drops every grant to a target (a deleted agent or thread). */
   forget(target: string): boolean {
+    if (target.startsWith('agent:')) {
+      this.#db.prepare('DELETE FROM agents_app_off WHERE agent_id = ?').run(target.slice(6));
+      // The agent's grants were its own row in every app's list.
+      return this.list().length > 0;
+    }
     return (
       Number(
         this.#db.prepare('DELETE FROM agents_app_grants WHERE target = ?').run(target).changes,
@@ -247,9 +326,11 @@ export class AppStore {
     const skipped: { name: string; reason: string }[] = [];
     const used = new Set<string>();
     for (const app of apps) {
+      // An app the person signed in to is reached by the host (`Accounts.remote`).
+      if (app.transport.kind === 'account') continue;
       try {
         const secrets = await this.#open(app.id);
-        let name = serverName(app);
+        let name = connectedServerName(app);
         if (used.has(name)) name = `${name}-${app.id.slice(0, 4)}`;
         used.add(name);
         if (app.transport.kind === 'http') {
@@ -265,18 +346,31 @@ export class AppStore {
     return { servers, relays, skipped };
   }
 
-  /** Connects, asks for the server's tools, disconnects. Stores the result. */
-  async test(id: string, now: () => number): Promise<AppTest> {
+  /**
+   * Connects, asks for the server's tools, disconnects. Stores the result.
+   * An app the person signed in to is asked through its account (`account`).
+   */
+  async test(
+    id: string,
+    now: () => number,
+    account: ((app: ConnectedApp) => Promise<string[]>) | null = null,
+  ): Promise<AppTest> {
     const app = this.get(id);
     if (app === null) throw new AppError(`No app ${id}`);
     const started = now();
     let result: AppTest;
     try {
-      const secrets = await this.#open(id);
-      const tools =
-        app.transport.kind === 'http'
-          ? await testHttp(app.transport.url, secrets)
-          : await testCommand(app.transport, secrets);
+      let tools: string[];
+      if (app.transport.kind === 'account') {
+        if (account === null) throw new AppError('This app is reached only through its sign-in');
+        tools = await account(app);
+      } else {
+        const secrets = await this.#open(id);
+        tools =
+          app.transport.kind === 'http'
+            ? await testHttp(app.transport.url, secrets)
+            : await testCommand(app.transport, secrets);
+      }
       result = { ok: true, tools, error: null, at: started, ms: now() - started };
     } catch (error) {
       result = {
@@ -331,15 +425,31 @@ export class AppStore {
   }
 
   #toApp(row: Row): ConnectedApp {
+    const agents = this.#db
+      .prepare(
+        `SELECT id FROM agents_agents
+         WHERE id NOT IN (SELECT agent_id FROM agents_app_off WHERE app_id = ?)
+         ORDER BY created_at`,
+      )
+      .all(row.id) as unknown as { id: string }[];
     const targets = this.#db
-      .prepare('SELECT target FROM agents_app_grants WHERE app_id = ? ORDER BY created_at')
+      .prepare(
+        "SELECT target FROM agents_app_grants WHERE app_id = ? AND target LIKE 'thread:%' ORDER BY created_at",
+      )
       .all(row.id) as unknown as { target: string }[];
+    const transport = JSON.parse(row.transport) as AppTransport;
     return {
       id: row.id,
       name: row.name,
-      transport: JSON.parse(row.transport) as AppTransport,
-      grants: targets.map((t) => toGrant(t.target)).filter((g): g is AppGrant => g !== null),
+      transport,
+      grants: [
+        ...agents.map((agent): AppGrant => ({ kind: 'agent', agentId: agent.id })),
+        ...targets.map((t) => toGrant(t.target)).filter((g): g is AppGrant => g !== null),
+      ],
       lastTest: row.last_test === null ? null : (JSON.parse(row.last_test) as AppTest),
+      ...(transport.kind === 'account'
+        ? { signIn: row.sign_in === null ? null : (JSON.parse(row.sign_in) as AppSignIn) }
+        : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

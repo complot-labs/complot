@@ -1,0 +1,270 @@
+/**
+ * The host as the client of a service's own tool server (streamable HTTP,
+ * bearer token): it starts the session, lists the tools and calls them. The
+ * token comes from the account's keeper on every request and goes nowhere
+ * else; a 401 asks the keeper to renew once, and a second 401 is a lapsed
+ * sign-in.
+ */
+import type { RemoteResult, RemoteTool } from '../tools/remote';
+import type { ToolContent } from '../tools/types';
+import type { Fetch } from './oauth';
+
+/** Where the bearer token comes from: the account's keeper (`accounts.ts`). */
+export interface TokenSource {
+  /** A token to use now (renewed first when it is about to end). */
+  token(signal: AbortSignal): Promise<string>;
+  /** The server refused the token: a new one, or a throw saying the sign-in lapsed. */
+  renew(signal: AbortSignal): Promise<string>;
+}
+
+export type RemoteFailure = 'lapsed' | 'unreachable' | 'status' | 'protocol';
+
+export class RemoteError extends Error {
+  override readonly name = 'RemoteError';
+  readonly reason: RemoteFailure;
+
+  constructor(reason: RemoteFailure, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+/** The server forgot the session: start a new one. */
+class SessionGone extends Error {}
+
+const REQUEST_MS = 30_000;
+/** A server's tool list is asked for again after this long. */
+const TOOLS_MS = 10 * 60_000;
+const TOOLS_LIMIT = 200;
+
+export interface CallResult extends RemoteResult {
+  /** The tool's `structuredContent`, when it gave one. */
+  readonly structured: unknown;
+}
+
+export class RemoteClient {
+  readonly #url: string;
+  readonly #auth: TokenSource;
+  readonly #fetch: Fetch;
+  readonly #now: () => number;
+  #session: string | null = null;
+  #initialized: Promise<void> | null = null;
+  #tools: { at: number; list: readonly RemoteTool[] } | null = null;
+  #nextId = 1;
+
+  constructor(url: string, auth: TokenSource, options: { fetch?: Fetch; now?: () => number } = {}) {
+    this.#url = url;
+    this.#auth = auth;
+    this.#fetch = options.fetch ?? fetch;
+    this.#now = options.now ?? Date.now;
+  }
+
+  /** Forgets the session and the tool list (after a new sign-in). */
+  reset(): void {
+    this.#session = null;
+    this.#initialized = null;
+    this.#tools = null;
+  }
+
+  async tools(signal: AbortSignal): Promise<readonly RemoteTool[]> {
+    if (this.#tools !== null && this.#now() - this.#tools.at < TOOLS_MS) return this.#tools.list;
+    const result = (await this.#request('tools/list', {}, signal)) as { tools?: unknown } | null;
+    const list = (Array.isArray(result?.tools) ? result.tools : [])
+      .map(toolOf)
+      .filter((tool): tool is RemoteTool => tool !== null)
+      .slice(0, TOOLS_LIMIT);
+    this.#tools = { at: this.#now(), list };
+    return list;
+  }
+
+  async call(name: string, input: unknown, signal: AbortSignal): Promise<CallResult> {
+    const result = (await this.#request(
+      'tools/call',
+      { name, arguments: input ?? {} },
+      signal,
+    )) as Record<string, unknown> | null;
+    const content = Array.isArray(result?.content) ? result.content.map(contentOf) : [];
+    return {
+      content,
+      isError: result?.isError === true,
+      structured: result?.structuredContent ?? null,
+    };
+  }
+
+  async #request(
+    method: string,
+    params: unknown,
+    signal: AbortSignal,
+    again = false,
+  ): Promise<unknown> {
+    if (this.#initialized === null) {
+      const starting = this.#initialize(signal);
+      this.#initialized = starting;
+      starting.catch(() => {
+        if (this.#initialized === starting) this.#initialized = null;
+      });
+    }
+    await this.#initialized;
+    try {
+      return await this.#send({ jsonrpc: '2.0', id: this.#nextId++, method, params }, signal);
+    } catch (error) {
+      // A server that forgot the session (404 with one) gets one new start, then the request again.
+      if (error instanceof SessionGone) {
+        if (again) throw new RemoteError('status', 'The app’s server answered 404');
+        this.reset();
+        return this.#request(method, params, signal, true);
+      }
+      throw error;
+    }
+  }
+
+  async #initialize(signal: AbortSignal): Promise<void> {
+    this.#session = null;
+    await this.#send(
+      {
+        jsonrpc: '2.0',
+        id: this.#nextId++,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'complot', version: '1' },
+        },
+      },
+      signal,
+    );
+    await this.#send({ jsonrpc: '2.0', method: 'notifications/initialized' }, signal);
+  }
+
+  /** One message; renews the token once on a 401. Returns the `result` of a request. */
+  async #send(message: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+    let token = await this.#auth.token(signal);
+    for (let attempt = 0; ; attempt++) {
+      let response: Response;
+      try {
+        response = await this.#fetch(this.#url, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${token}`,
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-protocol-version': '2025-06-18',
+            ...(this.#session === null ? {} : { 'mcp-session-id': this.#session }),
+          },
+          body: JSON.stringify(message),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
+        });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        throw new RemoteError('unreachable', 'The app’s server did not answer');
+      }
+      if (response.status === 401) {
+        await response.body?.cancel();
+        if (attempt > 0) throw new RemoteError('lapsed', 'The sign-in lapsed');
+        token = await this.#auth.renew(signal);
+        continue;
+      }
+      if (response.status === 404 && this.#session !== null) {
+        await response.body?.cancel();
+        throw new SessionGone();
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new RemoteError('status', `The app’s server answered ${response.status}`);
+      }
+      this.#session = response.headers.get('mcp-session-id') ?? this.#session;
+      if (message.id === undefined) {
+        await response.body?.cancel();
+        return null;
+      }
+      const reply = await readReply(response, message.id);
+      if (reply === null) throw new RemoteError('protocol', 'The app’s server gave no answer');
+      if (reply.error !== undefined) {
+        const said = (reply.error as { message?: unknown } | null)?.message;
+        throw new RemoteError(
+          'protocol',
+          typeof said === 'string' ? said.slice(0, 300) : 'The app refused the request',
+        );
+      }
+      return reply.result ?? null;
+    }
+  }
+}
+
+/** The answer to request `id`, from a JSON body or an event stream. */
+async function readReply(
+  response: Response,
+  id: unknown,
+): Promise<{ result?: unknown; error?: unknown } | null> {
+  const text = await response.text();
+  if (text.length > 4_000_000) throw new RemoteError('protocol', 'The app answered too much');
+  const type = response.headers.get('content-type') ?? '';
+  const messages: unknown[] = [];
+  if (type.includes('text/event-stream')) {
+    for (const block of text.split(/\r?\n\r?\n/)) {
+      const data = block
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trimStart())
+        .join('\n');
+      if (data === '') continue;
+      try {
+        messages.push(JSON.parse(data));
+      } catch {}
+    }
+  } else {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      messages.push(...(Array.isArray(parsed) ? parsed : [parsed]));
+    } catch {
+      return null;
+    }
+  }
+  const match = messages.find(
+    (m) => typeof m === 'object' && m !== null && (m as { id?: unknown }).id === id,
+  );
+  return (match as { result?: unknown; error?: unknown } | undefined) ?? null;
+}
+
+function toolOf(value: unknown): RemoteTool | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  if (typeof v.name !== 'string' || v.name.length > 128) return null;
+  const hints = (
+    typeof v.annotations === 'object' && v.annotations !== null ? v.annotations : {}
+  ) as Record<string, unknown>;
+  const annotations: {
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    openWorldHint?: boolean;
+  } = {};
+  for (const key of ['readOnlyHint', 'destructiveHint', 'openWorldHint'] as const) {
+    if (typeof hints[key] === 'boolean') annotations[key] = hints[key];
+  }
+  return {
+    name: v.name,
+    description: typeof v.description === 'string' ? v.description.slice(0, 4000) : '',
+    inputSchema:
+      typeof v.inputSchema === 'object' && v.inputSchema !== null
+        ? v.inputSchema
+        : { type: 'object', properties: {} },
+    ...(Object.keys(annotations).length === 0 ? {} : { annotations }),
+  };
+}
+
+/** A content block as the hub returns it: text, or an image; anything else as its text. */
+function contentOf(value: unknown): ToolContent {
+  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  if (v.type === 'text' && typeof v.text === 'string') return { type: 'text', text: v.text };
+  if (v.type === 'image' && typeof v.data === 'string' && typeof v.mimeType === 'string') {
+    return { type: 'image', data: v.data, mimeType: v.mimeType };
+  }
+  const resource = v.resource as { text?: unknown; uri?: unknown } | undefined;
+  if (v.type === 'resource' && typeof resource?.text === 'string') {
+    return { type: 'text', text: resource.text };
+  }
+  if (v.type === 'resource_link' && typeof v.uri === 'string') {
+    return { type: 'text', text: v.uri };
+  }
+  return { type: 'text', text: JSON.stringify(value).slice(0, 2000) };
+}

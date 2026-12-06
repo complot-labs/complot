@@ -1,3 +1,4 @@
+import { appendFile } from 'node:fs/promises';
 import {
   AGENT_COLORS,
   AGENT_TOOLS,
@@ -13,9 +14,10 @@ import {
   type RoutineDraft,
   type RoutinePatch,
 } from '../../shared/agents';
+import { catalogApp } from '../../shared/app-catalog';
 import { POLICY_MODES, type PolicyMode } from '../../shared/browser';
 import { RpcError } from '../../shared/rpc/errors';
-import { parentPortBridge } from '../git/os-bridge';
+import { type OsBridge, parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
@@ -224,6 +226,52 @@ function grantOf(value: unknown): AppGrant {
   throw new RpcError('invalid_params', 'grant.kind must be agent or thread');
 }
 
+/**
+ * How a sign-in page is opened: in the person's own browser. Test hook (main
+ * never passes `COMPLOT_TEST_*` to a packaged build): with
+ * `COMPLOT_TEST_SIGNIN_FILE` the address is written to that file instead, for
+ * a test to play the person.
+ */
+function signInOpener(os: OsBridge | null): ((url: string) => Promise<void>) | null {
+  const file = process.env.COMPLOT_TEST_SIGNIN_FILE;
+  if (file !== undefined && file !== '') return (url) => appendFile(file, `${url}\n`);
+  const open = os?.openUrl;
+  return open === undefined ? null : (url) => open(url);
+}
+
+/**
+ * A listed service's address. Test hook: `COMPLOT_TEST_APP_ADDRESSES`, a JSON
+ * object of service id → address, points a listed service at a stand-in.
+ */
+function serviceAddress(service: string): string {
+  const listed = catalogApp(service);
+  if (listed === null) throw new RpcError('invalid_params', `No listed service ${service}`);
+  const raw = process.env.COMPLOT_TEST_APP_ADDRESSES;
+  if (raw !== undefined && raw !== '') {
+    try {
+      const override = (JSON.parse(raw) as Record<string, unknown>)[service];
+      if (typeof override === 'string') return override;
+    } catch {}
+  }
+  return listed.url;
+}
+
+function quietOf(value: unknown): { from: string; to: string } | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const p = obj(value, 'quiet');
+  return { from: str(p.from, 'quiet.from', 5), to: str(p.to, 'quiet.to', 5) };
+}
+
+function intOrUndefined(
+  value: unknown,
+  what: string,
+  min: number,
+  max: number,
+): number | undefined {
+  return value === undefined || value === null ? undefined : int(value, what, min, max);
+}
+
 /** Domain refusals become RPC errors with their code; anything else stays internal. */
 async function guard<T>(work: () => T | Promise<T>): Promise<T> {
   try {
@@ -268,6 +316,7 @@ export default defineDomain('agents', {
       emit: (event, payload) => ctx.emit(event, payload),
       box: os,
       trash: os === null ? null : (path) => os.trash(path),
+      openUrl: signInOpener(os),
     });
     const tools = ctx.service('tools');
     const sessions = ctx.service('sessions');
@@ -496,18 +545,75 @@ export default defineDomain('agents', {
       },
       removeApp: (params) =>
         guard(() => {
-          const appId = id(obj(params).id);
-          const app = core.apps.get(appId);
-          core.apps.remove(appId);
-          for (const grant of app?.grants ?? []) core.appGrantChanged(grantTarget(grant));
+          core.removeApp(id(obj(params).id));
           appsChanged();
         }),
       testApp: (params) =>
         guard(async () => {
-          const result = await core.apps.test(id(obj(params).id), Date.now);
+          const result = await core.apps.test(id(obj(params).id), Date.now, async (app) =>
+            (await core.accounts.tools(app, AbortSignal.timeout(20_000))).map((tool) => tool.name),
+          );
           appsChanged();
           return result;
         }),
+      connectApp: (params) =>
+        guard(() => {
+          const service = id(obj(params).service, 'service');
+          return core.connectService(service, serviceAddress(service));
+        }),
+      reconnectApp: (params) => guard(() => core.reconnectApp(id(obj(params).id))),
+      cancelSignIn: (params) => guard(() => core.cancelSignIn(id(obj(params).id))),
+
+      watches: (params) => {
+        const agentId = obj(params).agentId;
+        return core.watchList(agentId === null || agentId === undefined ? null : id(agentId));
+      },
+      createWatch: (params) => {
+        const p = obj(params);
+        return guard(() => {
+          const quiet = quietOf(p.quiet);
+          const every = intOrUndefined(p.everyMinutes, 'everyMinutes', 1, 60);
+          const perHour = intOrUndefined(p.perHour, 'perHour', 1, 60);
+          return core.createWatch({
+            agentId: id(p.agentId, 'agentId'),
+            appId: id(p.appId, 'appId'),
+            instruction: str(p.instruction, 'instruction', 2000),
+            ...(quiet === undefined ? {} : { quiet }),
+            ...(every === undefined ? {} : { everyMinutes: every }),
+            ...(perHour === undefined ? {} : { perHour }),
+            ...(p.actsFreely === undefined ? {} : { actsFreely: bool(p.actsFreely, 'actsFreely') }),
+          });
+        });
+      },
+      updateWatch: (params) => {
+        const p = obj(params);
+        const patch = obj(p.patch, 'patch');
+        return guard(() => {
+          const quiet = quietOf(patch.quiet);
+          const every = intOrUndefined(patch.everyMinutes, 'everyMinutes', 1, 60);
+          const perHour = intOrUndefined(patch.perHour, 'perHour', 1, 60);
+          return core.updateWatch(id(p.id), {
+            ...(patch.instruction === undefined
+              ? {}
+              : { instruction: str(patch.instruction, 'instruction', 2000) }),
+            ...(quiet === undefined ? {} : { quiet }),
+            ...(every === undefined ? {} : { everyMinutes: every }),
+            ...(perHour === undefined ? {} : { perHour }),
+            ...(patch.actsFreely === undefined
+              ? {}
+              : { actsFreely: bool(patch.actsFreely, 'actsFreely') }),
+          });
+        });
+      },
+      removeWatch: (params) => guard(() => core.removeWatch(id(obj(params).id))),
+      setWatchActive: (params) => {
+        const p = obj(params);
+        return guard(() => core.setWatchActive(id(p.id), bool(p.active, 'active')));
+      },
+      watchLooks: (params) => {
+        const p = obj(params);
+        return core.watchLooks(id(p.watchId, 'watchId'), int(p.limit ?? 20, 'limit', 1, 100));
+      },
       grantApp: (params) => {
         const p = obj(params);
         return guard(() => {
