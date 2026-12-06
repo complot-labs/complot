@@ -181,8 +181,8 @@ function CreateForm({ preset }: FormProps) {
     <form className="ag-form" data-form="create-agent" onSubmit={submit} noValidate>
       <FaceChooser value={face} onChange={setFace} />
       <div className="ag-form-pair">
-        <label className="ag-field" htmlFor={`${ids}name`}>
-          <span>{s.fieldName}</span>
+        <div className="ag-field">
+          <label htmlFor={`${ids}name`}>{s.fieldName}</label>
           <Input
             id={`${ids}name`}
             size={32}
@@ -190,15 +190,17 @@ function CreateForm({ preset }: FormProps) {
             maxLength={60}
             autoFocus
             invalid={problem === s.nameMissing}
+            {...(problem === s.nameMissing ? { 'aria-describedby': `${ids}name-problem` } : {})}
             onChange={(event) => setName(event.currentTarget.value)}
           />
-          {/* What is wrong with a field is said at the field. */}
+          {/* What is wrong with a field is said at the field: beside its label, not inside
+              it (the field keeps its name), and the field is described by it. */}
           {problem === s.nameMissing && (
-            <span className="ag-form-problem" role="alert">
+            <span className="ag-form-problem" role="alert" id={`${ids}name-problem`}>
               {problem}
             </span>
           )}
-        </label>
+        </div>
         {!chief && (
           <label className="ag-field" htmlFor={`${ids}role`}>
             <span>{s.fieldRole}</span>
