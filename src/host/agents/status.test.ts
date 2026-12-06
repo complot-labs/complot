@@ -3,6 +3,7 @@ import type { Agent } from '../../shared/agents';
 import type { Item, ProviderLimits, Thread } from '../../shared/sessions';
 import { stateWords } from './chief';
 import { type StatusSources, StatusTracker } from './status';
+import { agentStrings } from './strings';
 
 interface World {
   paused?: boolean;
@@ -24,6 +25,7 @@ function tracker(world: World): StatusTracker {
     questions: () => [],
     tabs: () => [],
     browserAvailable: () => false,
+    words: () => agentStrings.en,
   };
   return new StatusTracker(sources, () => undefined);
 }

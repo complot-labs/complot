@@ -332,6 +332,7 @@ export class AgentsCore {
         questions: (agentId) => this.questions.pending(agentId),
         tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
         browserAvailable: () => this.#browser()?.available === true,
+        words: () => this.#words(),
       },
       (status) => this.#o.emit('statusChanged', status),
     );
@@ -913,7 +914,12 @@ export class AgentsCore {
   /** The instructions the agent's next session gets. */
   instructionsOf(agent: Agent, subject: string | null): string {
     const provider = this.#providers.get(agent.providerId) ?? null;
-    const abilities = abilitiesOf(agent, provider, this.#browser()?.available === true);
+    const abilities = abilitiesOf(
+      agent,
+      provider,
+      this.#browser()?.available === true,
+      this.#words(),
+    );
     const can = (id: string) => abilities.find((a) => a.id === id)?.available === true;
     const toolsMissing = can('person')
       ? null
@@ -2988,6 +2994,11 @@ export class AgentsCore {
 
   #words() {
     return agentStrings[this.#o.settings.language()];
+  }
+
+  /** The person changed the language: what the states say in words is said again. */
+  languageChanged(): void {
+    for (const agent of this.store.list()) this.status.update(agent.id);
   }
 
   #browser(): BrowserService | null {

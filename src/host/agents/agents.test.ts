@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentDraft, AgentStatus } from '../../shared/agents';
+import type { AgentAbility, AgentDraft, AgentStatus } from '../../shared/agents';
 import type { Item, ProviderStatus } from '../../shared/sessions';
 import { STDIO_APP } from '../tools/testing';
 import { abilitiesOf } from './status';
+import { agentStrings } from './strings';
 import { FakeClock, makeCore, results, until } from './testing';
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -424,7 +425,7 @@ describe('agents', () => {
     const agent = {
       tools: { browser: true, memory: true, routines: false, agents: true, apps: true },
     } as never;
-    const abilities = abilitiesOf(agent, provider, true);
+    const abilities = abilitiesOf(agent, provider, true, agentStrings.en);
     expect(abilities.find((a) => a.id === 'memory')).toEqual({
       id: 'memory',
       available: false,
@@ -432,6 +433,56 @@ describe('agents', () => {
     });
     expect(abilities.find((a) => a.id === 'routines')?.reason).toBe('Turned off for this agent');
     expect(abilities.find((a) => a.id === 'instructions')?.available).toBe(true);
+  });
+
+  it('says what the app cannot give in the person’s language, and a tool’s own reason as given', () => {
+    const tool = (capabilities: string[], missing: Record<string, string> = {}) =>
+      ({
+        id: 'x',
+        name: 'X',
+        state: 'ready',
+        reason: null,
+        version: '1',
+        path: null,
+        account: null,
+        capabilities,
+        missing,
+      }) as unknown as ProviderStatus;
+    const agent = {
+      tools: { browser: true, memory: true, routines: false, agents: true, apps: true },
+    } as never;
+    const es = agentStrings.es;
+    const reason = (abilities: AgentAbility[], id: string) =>
+      abilities.find((a) => a.id === id)?.reason;
+    const none = abilitiesOf(agent, null, true, es);
+    expect(reason(none, 'memory')).toBe('La herramienta no está disponible');
+    expect(reason(none, 'routines')).toBe('Desactivado para este agente');
+    const bare = abilitiesOf(agent, tool([]), true, es);
+    expect(reason(bare, 'memory')).toBe('X no puede recibir las herramientas de la app');
+    expect(reason(bare, 'instructions')).toBe('X no puede recibir las instrucciones de la app');
+    const ready = abilitiesOf(agent, tool(['tools', 'instructions']), false, es);
+    expect(reason(ready, 'browser')).toBe('El navegador solo se abre dentro de la app');
+    // The tool's own words stay as the tool wrote them.
+    const own = abilitiesOf(
+      agent,
+      tool([], { tools: 'This version cannot take tool servers' }),
+      true,
+      es,
+    );
+    expect(reason(own, 'memory')).toBe('This version cannot take tool servers');
+  });
+
+  it('says it again in the new language when the person changes it', async () => {
+    const { core, settings, events } = await setup();
+    await core.create(draft('Planner', { tools: { routines: false } }));
+    const routines = () =>
+      (
+        events.filter((e) => e.event === 'statusChanged').at(-1)?.payload as AgentStatus
+      ).abilities.find((a) => a.id === 'routines')?.reason;
+    await until(() => routines() === 'Turned off for this agent');
+    settings.language = 'es';
+    core.languageChanged();
+    expect(routines()).toBe('Desactivado para este agente');
   });
 
   it('keeps connected-app secrets sealed and grants apps per agent', async () => {
