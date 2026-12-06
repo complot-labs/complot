@@ -78,7 +78,7 @@ export function scopeOf(request: PersonRequest, choice: RequestChoice): string |
  * when they do not, a choice that wrapped alone under the others read as a line of text rather
  * than a choice, so then they all stand one per row, as they do in a narrow thread. The row is
  * measured with every choice on one line (`data-measure`, the note left out) whenever its width
- * or its words change; nothing is measured in between.
+ * or its words change, and once more when the fonts are in; nothing is measured in between.
  */
 function useStacked(row: RefObject<HTMLElement | null>, words: string): boolean {
   const [stacked, setStacked] = useState(false);
@@ -86,13 +86,17 @@ function useStacked(row: RefObject<HTMLElement | null>, words: string): boolean 
   useLayoutEffect(() => {
     const element = row.current;
     if (element === null) return;
+    let live = true;
     const measure = (): void => {
+      if (!live) return;
       element.dataset.measure = '';
       const overflows = element.scrollWidth > element.clientWidth + 1;
       delete element.dataset.measure;
       setStacked(overflows);
     };
     measure();
+    // Read in a fallback face, the words are another width once the interface's face arrives.
+    if (document.fonts.status !== 'loaded') void document.fonts.ready.then(measure);
     let width = element.clientWidth;
     // Stacking changes the row's height, never its width: only a new width is read again.
     const observer = new ResizeObserver(() => {
@@ -101,7 +105,10 @@ function useStacked(row: RefObject<HTMLElement | null>, words: string): boolean 
       measure();
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
   }, [row, words]);
   return stacked;
 }
