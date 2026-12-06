@@ -337,21 +337,24 @@ export function RoomView({ room }: { readonly room: Room }) {
   // conversation for it is read, so its answers wait for nobody and stay out of the counts.
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
+  // One string, so the effect runs when the set changes and not on every render.
   const unseen = useMemo(() => {
     const own = new Set(
       (talk?.messages ?? []).flatMap((m) => (m.threadId === null ? [] : [m.threadId])),
     );
-    return members.flatMap((agent) =>
-      (state.conversations[agent.id] ?? []).flatMap((entry) =>
-        entry.thread.unread && own.has(entry.thread.id) ? [entry.thread.id] : [],
-      ),
-    );
+    return members
+      .flatMap((agent) =>
+        (state.conversations[agent.id] ?? []).flatMap((entry) =>
+          entry.thread.unread && own.has(entry.thread.id) ? [entry.thread.id] : [],
+        ),
+      )
+      .join(' ');
   }, [talk?.messages, members, state.conversations]);
   useEffect(() => {
-    if (unseen.length === 0 || !visible || !windowShown) return;
+    if (unseen === '' || !visible || !windowShown) return;
     const mark = (): void => {
       if (!document.hasFocus()) return;
-      for (const threadId of unseen) markRead(threadId);
+      for (const threadId of unseen.split(' ')) markRead(threadId);
     };
     mark();
     window.addEventListener('focus', mark);
