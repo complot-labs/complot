@@ -238,6 +238,11 @@ describe('codex driver, replayed', () => {
       codexStrings.en.sandboxSetup('updateRequired'),
     ]);
     expect(written(replay, 'windowsSandbox/setupStart')).toEqual([]);
+    // Once, after it: what fails without the sandbox, and where the setup comes back.
+    const skipped = seen.of('notice').filter((notice) => notice.code === 'sandboxSkipped');
+    expect(skipped.map((notice) => [notice.level, notice.text])).toEqual([
+      ['warn', codexStrings.en.sandboxSkipped],
+    ]);
     await session.close();
   });
 
@@ -330,8 +335,11 @@ describe("codex's windows sandbox", () => {
     expect(request?.choices.map((choice) => [choice.id, choice.label, choice.role])).toEqual([
       ['elevated', SETUP_ELEVATED, 'allow'],
       ['unelevated', SETUP_UNELEVATED, 'other'],
-      ['later', codexStrings.en.sandboxLater, 'deny'],
+      ['later', codexStrings.en.sandboxLater, 'other'],
     ]);
+    // "Not now" is the way out (Esc), not a denial with a note that Codex would never read.
+    expect(request?.choices.find((choice) => choice.id === 'later')?.dismisses).toBe(true);
+    expect(request?.choices.some((choice) => choice.role === 'deny')).toBe(false);
     expect(written(replay, 'windowsSandbox/setupStart')[0]?.params).toMatchObject({
       mode: 'unelevated',
     });

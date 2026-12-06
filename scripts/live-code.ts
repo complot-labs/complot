@@ -14,7 +14,9 @@
  * the mode that asks first, allowed, its changes, undone · `2` stopped mid-way,
  * a message sent while it runs · `3` quit, start again, the tool resumes ·
  * `4` a picture, or a fork where the tool takes no pictures · `extras` (no
- * turn): the terminal opens in the worktree, a commit from the Changes tab.
+ * turn): the terminal opens in the worktree, a commit from the Changes tab ·
+ * `sandbox` (Codex on Windows) an edit while Codex's sandbox is not set up: its
+ * setup is offered once and answered "Not now", never started.
  * Every turn is added to `.tmp/live-ledger.jsonl`. Spends the tool's own
  * quota: run it by hand, never from a test.
  */
@@ -49,6 +51,8 @@ const { values } = parseArgs({
     'no-build': { type: 'boolean', default: false },
     /** A work folder of its own, when another run already uses the default one. */
     work: { type: 'string' },
+    /** The sandbox step's message, instead of the edit it asks for by default. */
+    prompt: { type: 'string' },
   },
 });
 const provider = values.provider ?? '';
@@ -58,7 +62,7 @@ if (!/^[a-z]+$/.test(provider)) {
 }
 const dry = values.dry || provider === 'demo';
 const steps = values.steps.split(',').map((step) => step.trim());
-const spends = steps.some((step) => /^([1-4]|seen)$/.test(step));
+const spends = steps.some((step) => /^([1-4]|seen|sandbox)$/.test(step));
 if (spends && !dry && values.model === undefined) {
   process.stderr.write('Give --model "<label>" for steps that send (run --steps look first)\n');
   process.exit(2);
@@ -834,6 +838,62 @@ async function seen(): Promise<void> {
   }
 }
 
+/**
+ * Codex on Windows while its sandbox is not set up: one edit asked for. Codex's
+ * own setup is offered before the message goes; the answer is "Not now" (the
+ * setup changes the person's Codex installation and is theirs to run). Any
+ * request Codex makes after that is allowed once, at most four.
+ */
+async function sandboxStep(): Promise<void> {
+  if (provider !== 'codex' && !dry) throw new Error('the sandbox step is for Codex');
+  await choose();
+  await shot('08-before');
+  // `--prompt` asks for something that needs no edit and no command, once the notice is known.
+  const prompt = values.prompt ?? 'Create hello.txt containing the word hi.';
+  const offers: string[] = [];
+  const answer = (card: string, choices: string[]): string | null => {
+    if (choices.some((choice) => /administrator/i.test(choice))) {
+      offers.push(card);
+      // Never the setup itself, in either kind.
+      return choices.find((choice) => choice === 'Not now') ?? null;
+    }
+    return allowOnce(card, choices);
+  };
+  const turn = await runTurn(prompt, answer, async () => {
+    if (state.branch === undefined && (await page.locator('.code-branch').count()) > 0) {
+      state.branch = ((await page.locator('.code-branch').textContent()) ?? '').trim();
+      state.worktree = worktreeOf(state.branch);
+      saveState();
+    }
+  });
+  // Notices are folded into one row when they come together: opened, then read.
+  const folded = page.locator('.code-main .th-item button[aria-expanded="false"]', {
+    hasText: /notice/,
+  });
+  for (let round = 0; round < 4 && (await folded.count()) > 0; round++) {
+    await folded.first().click();
+    await page.waitForTimeout(300);
+  }
+  const rows = (await page.locator('.code-main .th-item').allInnerTexts()).map((text) =>
+    text.replace(/\s+/g, ' ').trim(),
+  );
+  const said = rows.filter((text) => /sandbox/i.test(text));
+  record(
+    { step: 'sandbox', prompt, why: 'the sandbox notice and its setup offered, Not now' },
+    { footer: turn.footer, requests: turn.requests, notices: said, usage: await usage() },
+  );
+  say(`the turn ends with: ${turn.footer}`);
+  check(`the setup was offered once (${offers.length})`, offers.length === 1);
+  check(
+    'the thread says Codex runs no command until its sandbox is set up',
+    said.some((text) => /runs no command/i.test(text)),
+  );
+  const file = join(state.worktree ?? '', 'hello.txt');
+  say(`  hello.txt ${existsSync(file) ? 'was written' : 'was not written'}`);
+  await shot('08-turn');
+  for (const row of rows) say(`  | ${row.slice(0, 400)}`);
+}
+
 async function extras(): Promise<void> {
   await openThread();
   const tree = state.worktree ?? '';
@@ -1025,7 +1085,9 @@ try {
             ? '06'
             : step === 'spanish'
               ? '07'
-              : `0${step}`;
+              : step === 'sandbox'
+                ? '08'
+                : `0${step}`;
     say(`— step ${step}`);
     if (step === 'look') await look();
     else if (step === '1') await stepOne();
@@ -1033,6 +1095,7 @@ try {
     else if (step === '3') await stepThree();
     else if (step === '4') await stepFour();
     else if (step === 'seen') await seen();
+    else if (step === 'sandbox') await sandboxStep();
     else if (step === 'extras') await extras();
     else if (step === 'usage') {
       // No turn: what the rings say now.

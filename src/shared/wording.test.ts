@@ -479,6 +479,7 @@ describe('a choice once it was taken', () => {
     expect(settledChoice('Deny and stop')).toBe('Denied and stopped');
     expect(settledChoice('Start')).toBe('Started');
     expect(settledChoice('Keep planning')).toBe('Kept planning');
+    expect(settledChoice('Not now')).toBe('Left for later');
   });
 
   it('does the same in Spanish', () => {
@@ -492,6 +493,7 @@ describe('a choice once it was taken', () => {
     );
     expect(settledChoice('Denegar y detener')).toBe('Denegado y detenido');
     expect(settledChoice('Seguir planificando')).toBe('Se siguió planificando');
+    expect(settledChoice('Ahora no')).toBe('Dejado para después');
   });
 
   it("leaves a tool's own sentence alone", () => {

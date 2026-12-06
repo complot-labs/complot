@@ -598,7 +598,8 @@ export class CodexSession implements DriverSession {
           choices: [
             { id: 'elevated', label: SETUP_ELEVATED, role: 'allow' },
             { id: 'unelevated', label: SETUP_UNELEVATED, role: 'other' },
-            { id: 'later', label: strings.sandboxLater, role: 'deny', dismisses: true },
+            // The way out, not a denial: nothing typed with it would reach Codex.
+            { id: 'later', label: strings.sandboxLater, role: 'other', dismisses: true },
           ],
           state: 'pending',
           answeredWith: null,
@@ -606,7 +607,10 @@ export class CodexSession implements DriverSession {
         wait.signal,
       );
       const mode = answer.choiceId;
-      if (mode !== 'elevated' && mode !== 'unelevated') return true;
+      if (mode !== 'elevated' && mode !== 'unelevated') {
+        this.notice('warn', 'sandboxSkipped', strings.sandboxSkipped);
+        return true;
+      }
       const result = await this.setUpSandbox(mode, wait.signal);
       if (result === null) return !wait.signal.aborted;
       if (result.success) this.notice('info', 'sandboxReady', strings.sandboxReady);
