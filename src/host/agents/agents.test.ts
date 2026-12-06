@@ -45,6 +45,14 @@ const notices = (items: readonly Item[]) =>
   items.flatMap((i) => (i.kind === 'notice' ? [i.notice] : []));
 
 describe('agents', () => {
+  it('gives an agent made without a color one no other agent wears', async () => {
+    const { core } = await setup();
+    const first = await core.create(draft('First', { color: 'orange' }));
+    const second = await core.create(draft('Second', { color: 'red' }));
+    const made = await core.create(draft('Made'));
+    expect([first.color, second.color]).not.toContain(made.color);
+  });
+
   it('starts safe: the tool’s ask-first access, guided browsing, its own workspace', async () => {
     const { core, harness } = await setup();
     const agent = await core.create(draft('Planner'));

@@ -525,11 +525,14 @@ export class AgentsCore {
     const workspace = join(this.#o.dataDir, 'agents', id, 'workspace');
     mkdirSync(workspace, { recursive: true });
     const order = this.store.nextOrder();
+    // An agent made without a color wears one no other agent wears, while one is left.
+    const worn = new Set(this.store.list().map((other) => other.color));
+    const unworn = AGENT_COLORS.find((color) => !worn.has(color));
     const agent: Agent = {
       id,
       name,
       role: clean(draft.role, ROLE_LIMIT, 'The role', false),
-      color: draft.color ?? (AGENT_COLORS[order % AGENT_COLORS.length] as AgentColor),
+      color: draft.color ?? unworn ?? (AGENT_COLORS[order % AGENT_COLORS.length] as AgentColor),
       faceSeed: draft.faceSeed ?? crypto.randomUUID().slice(0, 8),
       instructions: clean(draft.instructions, INSTRUCTIONS_LIMIT, 'The instructions', false),
       providerId: draft.providerId,
