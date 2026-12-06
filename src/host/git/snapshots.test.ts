@@ -104,6 +104,29 @@ describe('snapshots', { timeout: 60_000 }, () => {
     expect(box.git(root, 'diff', '--cached', '--name-status')).toBe('D\tsrc/app.ts');
   });
 
+  it('says what a restore would put back, changing nothing, and agrees with the restore', async () => {
+    const { box, service } = setup();
+    const root = box.repo();
+    box.write(root, 'keep.txt', 'v1\n');
+    const snapshot = await service.snapshot(root, 'thread-5');
+
+    box.write(root, 'keep.txt', 'v2\n');
+    box.write(root, 'README.md', 'rewritten\n');
+    box.write(root, 'added-later.txt', 'later\n');
+    // Discarded since: already as it was in the snapshot, so nothing goes back for it.
+    box.write(root, 'README.md', '# Test\n\nfirst line\n');
+    const paths = ['keep.txt', 'README.md', 'added-later.txt'];
+    const status = box.git(root, 'status', '--porcelain');
+
+    const preview = await service.previewRestore(root, snapshot.id, paths);
+    expect(preview).toEqual({ restored: ['keep.txt'], removed: ['added-later.txt'] });
+    expect(box.git(root, 'status', '--porcelain')).toBe(status);
+    expect(readFileSync(join(root, 'keep.txt'), 'utf8')).toBe('v2\n');
+
+    const done = await service.restoreSnapshot(root, snapshot.id, paths);
+    expect(done).toEqual(preview);
+  });
+
   it('leaves out huge untracked files and prunes by thread', async () => {
     const { box, service } = setup();
     const root = box.repo();

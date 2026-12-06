@@ -60,7 +60,13 @@ import { parseRawNumstat } from './parse';
 import { decide } from './plan';
 import { existingRefs, inspectRepo, type RepoPaths, repoPaths, requirePaths } from './repo';
 import { GitRunner } from './runner';
-import { captureWorkingTree, pruneSnapshots, restoreSnapshot, takeSnapshot } from './snapshots';
+import {
+  captureWorkingTree,
+  planRestore,
+  pruneSnapshots,
+  restoreSnapshot,
+  takeSnapshot,
+} from './snapshots';
 import { readStatus } from './status';
 import { fetchRemote, pull, push } from './sync';
 import {
@@ -654,6 +660,18 @@ export class GitService {
         await this.#trash(paths.root, files);
       }),
     );
+  }
+
+  /** What `restoreSnapshot` would put back now, without doing it. */
+  async previewRestore(
+    folder: string,
+    snapshot: string,
+    only: readonly string[] | null,
+  ): Promise<RestoreResult> {
+    const { git, paths } = await this.#context(folder);
+    await this.#snapshotRefs(paths.root);
+    const { restored, removed } = await planRestore(git, paths, snapshot, only, this.#tempDir);
+    return { restored, removed };
   }
 
   async pruneSnapshots(folder: string, threadIds: readonly string[]): Promise<number> {

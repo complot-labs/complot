@@ -609,29 +609,22 @@ function Screen() {
   /** After a message went back to the composer: the files changed since it can go back too. */
   const offerRestore = async (id: string, fromTurn: string): Promise<void> => {
     const turns = await host.call('code.turns', { threadId: id });
-    const start = turns.findIndex((turn) => turn.turnId === fromTurn);
-    if (start < 0) return;
-    const later = turns.slice(start).filter((turn) => turn.after !== null);
-    const paths = new Set<string>();
-    for (const turn of later) {
-      const changes = await host.call('code.turnChanges', { threadId: id, turnId: turn.turnId });
-      for (const file of changes?.files ?? []) paths.add(file.path);
-    }
-    if (paths.size === 0) return;
+    const from = turns.find((turn) => turn.turnId === fromTurn);
+    if (from === undefined || from.after === null) return;
+    // Counted as the restore will do it now: each file once, and none discarded since.
+    const asked = { threadId: id, turnId: fromTurn, since: true };
+    const planned = await host.call('code.undoPreview', asked);
+    const count = planned.restored.length + planned.removed.length;
+    if (count === 0) return;
     const restore = await confirm({
       title: s.restoreFilesTitle,
-      body: s.restoreFilesBody(paths.size),
+      body: s.restoreFilesBody(count),
       confirmLabel: s.restoreFiles,
       cancelLabel: s.keepFiles,
     });
     if (!restore) return;
-    let count = 0;
-    // Newest first, so each turn finds the files as it left them.
-    for (const turn of [...later].reverse()) {
-      const result = await host.call('code.undoTurn', { threadId: id, turnId: turn.turnId });
-      count += result.restored.length + result.removed.length;
-    }
-    toast(s.filesPutBack(count));
+    const result = await host.call('code.undoTurn', asked);
+    toast(s.filesPutBack(result.restored.length + result.removed.length));
   };
 
   const media = useMediaActions(thread?.id ?? null, showInPanel);

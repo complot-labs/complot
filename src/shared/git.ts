@@ -646,6 +646,11 @@ export interface GitDomain {
       params: Folder & { readonly snapshot: string; readonly paths: readonly string[] | null };
       result: RestoreResult;
     };
+    /** What `restoreSnapshot` would put back now (a file discarded since is not counted); changes nothing. */
+    previewRestore: {
+      params: Folder & { readonly snapshot: string; readonly paths: readonly string[] | null };
+      result: RestoreResult;
+    };
     pruneSnapshots: {
       params: Folder & { readonly threadIds: readonly string[] };
       result: { readonly removed: number };

@@ -1,5 +1,5 @@
 import { RpcError } from '../../shared/rpc/errors';
-import { idSegment, oneOf, record, refName, str, strArray } from '../git/validate';
+import { bool, idSegment, oneOf, record, refName, str, strArray } from '../git/validate';
 import { defineDomain } from '../kernel/domain';
 import * as v from '../sessions/engine/validate';
 import { codeMigrations } from './migrations';
@@ -103,7 +103,17 @@ export default defineDomain('code', {
       turnChanges: (params) =>
         service.turnChanges(threadId(params), idSegment(record(params).turnId, 'turnId')),
       undoTurn: (params) =>
-        service.undoTurn(threadId(params), idSegment(record(params).turnId, 'turnId')),
+        service.undoTurn(
+          threadId(params),
+          idSegment(record(params).turnId, 'turnId'),
+          bool(record(params).since, 'since', false),
+        ),
+      undoPreview: (params) =>
+        service.undoPreview(
+          threadId(params),
+          idSegment(record(params).turnId, 'turnId'),
+          bool(record(params).since, 'since', false),
+        ),
 
       drafts: () => service.drafts(),
       setDraft: (params) => {

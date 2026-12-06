@@ -57,14 +57,21 @@ export function TurnChangesDialog() {
   const undo = async (): Promise<void> => {
     if (shown === null) return;
     target.set(null);
-    const confirmed = await confirm({
-      title: s.undoTurnTitle,
-      body: s.undoTurnBody(files.length),
-      confirmLabel: s.undoChanges,
-      danger: true,
-    });
-    if (!confirmed) return;
     try {
+      // Counted as the undo will do it now: a file discarded since the turn is not counted.
+      const planned = await host.call('code.undoPreview', shown);
+      const count = planned.restored.length + planned.removed.length;
+      if (count === 0) {
+        toast(s.nothingToUndo);
+        return;
+      }
+      const confirmed = await confirm({
+        title: s.undoTurnTitle,
+        body: s.undoTurnBody(count),
+        confirmLabel: s.undoChanges,
+        danger: true,
+      });
+      if (!confirmed) return;
       const result = await host.call('code.undoTurn', shown);
       toast(s.filesPutBack(result.restored.length + result.removed.length));
     } catch (error) {
