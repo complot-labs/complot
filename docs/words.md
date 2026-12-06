@@ -42,6 +42,11 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
     `aLaHora()`: "se restablece a las 6:00", "el mié a la 1:00".
 12. **A command does not end in three dots.** Three dots mean work still going on ("Pushing…");
     the guard's `dotsOnACommand()` holds it. The tray's menu names what it ends: "Quit Complot".
+13. **A count names what it counts.** The chief's tile counts the rows of the list it opens,
+    things that wait for the person, and says so: "2 things need you" / "2 cosas requieren
+    atención", never "2 need you", which reads as agents. The roster's "Needs you" holds the
+    agents those things belong to (`waitsByAgent()` in `src/renderer/features/agents/model.ts`),
+    so a number and a group under it never disagree.
 
 A table of visible text is a `defineStrings({ en, es })` in a file named `strings.ts`; the guard
 walks every one of them and every row of the settings schema, and fails on a lowercase start, a
@@ -201,6 +206,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Allow / Deny / Block | Permitir / Denegar / Bloquear | |
 | a request | una solicitud | una petición |
 | Needs you | Requiere atención (over a list of several: Requieren atención) | Te necesita |
+| 2 things need you (a count of what waits) | 2 cosas requieren atención | 2 requieren atención |
 | Waiting for you | Espera respuesta | Te espera |
 | Stop / Stopped | Detener / Detenido | Interrumpido |
 | Failed | Falló | Se detuvo por un error |

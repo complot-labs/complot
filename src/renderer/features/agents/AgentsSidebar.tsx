@@ -1,5 +1,5 @@
 import { type DragEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
-import type { Agent, AgentQuestion, AgentStatus } from '../../../shared/agents';
+import type { Agent, AgentQuestion, AgentStatus, AttentionItem } from '../../../shared/agents';
 import type { Language } from '../../../shared/i18n';
 import type { Thread } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
@@ -22,7 +22,14 @@ import { activityWords } from './activity';
 import { ChiefTile } from './chief/ChiefTile';
 import { openAgentDialog } from './dialogs';
 import { clock } from './format';
-import { lastActivity, reorderPinned, rosterGroups, type Verb, verbOf } from './model';
+import {
+  lastActivity,
+  reorderPinned,
+  rosterGroups,
+  type Verb,
+  verbOf,
+  waitsByAgent,
+} from './model';
 import { RoomRows } from './rooms/RoomRows';
 import {
   type AgentsState,
@@ -64,14 +71,21 @@ interface Preview {
   readonly tone?: 'bad' | 'busy';
 }
 
-/** The second line of a row: what the agent is doing or asking, else its last message. */
+/**
+ * The second line of a row: what the agent is doing or asking, else what else of it waits for
+ * the person (why the row stands under "Needs you"), else its last message.
+ */
 function previewOf(
   status: AgentStatus | undefined,
   thread: Thread | null,
   questions: Readonly<Record<string, AgentQuestion>>,
+  wait: AttentionItem | undefined,
   language: Language,
   s: AgentsStrings,
 ): Preview {
+  // A pause, a plan limit and a failure keep their own words; anything calmer gives way.
+  const calm = status === undefined || ['idle', 'doneUnread', 'working'].includes(status.state);
+  if (wait !== undefined && calm) return { text: wait.text };
   switch (status?.state) {
     // A pause and a plan limit stand in front of a failed turn and say it too.
     case 'paused':
@@ -112,6 +126,8 @@ interface RowProps {
   readonly agent: Agent;
   readonly state: AgentsState;
   readonly group: 'needsYou' | 'pinned' | 'rest';
+  /** Its oldest thing in the list of what waits for the person, if any. */
+  readonly wait: AttentionItem | undefined;
   /** Its neighbors among the pinned agents, for "Move up" and "Move down". */
   readonly before: Agent | null;
   readonly after: Agent | null;
@@ -120,7 +136,17 @@ interface RowProps {
   readonly onDropped: (drag: Drag) => void;
 }
 
-function RosterRow({ agent, state, group, before, after, drag, onDrag, onDropped }: RowProps) {
+function RosterRow({
+  agent,
+  state,
+  group,
+  wait,
+  before,
+  after,
+  drag,
+  onDrag,
+  onDropped,
+}: RowProps) {
   const s = useStrings(agentsStrings);
   const language = useLanguage();
   const status = state.statuses[agent.id];
@@ -129,7 +155,7 @@ function RosterRow({ agent, state, group, before, after, drag, onDrag, onDropped
   const holding = useHolding(agent.id);
   const preview: Preview = holding
     ? { text: s.youAreInControl, tone: 'busy' }
-    : previewOf(status, thread, state.questions, language, s);
+    : previewOf(status, thread, state.questions, wait, language, s);
   const unread = status?.state === 'doneUnread' || thread?.unread === true;
   const selected = state.roomId === null && state.selectedId === agent.id;
   const at = lastActivity(agent, state.conversations[agent.id]);
@@ -297,6 +323,8 @@ export function AgentsSidebar() {
   // The chief of staff has its own place on top; the groups hold everyone else.
   const chief = chiefOf(state);
   const others = useMemo(() => state.agents.filter((agent) => !agent.primary), [state.agents]);
+  // What the chief's tile counts, by agent: whoever has a thing in it stands under "Needs you".
+  const waits = useMemo(() => waitsByAgent(team.attention.items), [team.attention.items]);
 
   const groups = useMemo(
     () =>
@@ -305,8 +333,9 @@ export function AgentsSidebar() {
         state.statuses,
         (agent) => lastActivity(agent, state.conversations[agent.id]),
         query,
+        waits,
       ),
-    [others, state.statuses, state.conversations, query],
+    [others, state.statuses, state.conversations, query, waits],
   );
   const shown = groups.needsYou.length + groups.pinned.length + groups.rest.length;
   const searching = query.trim() !== '';
@@ -354,6 +383,7 @@ export function AgentsSidebar() {
         agent={agent}
         state={state}
         group={group}
+        wait={waits.get(agent.id)}
         before={group === 'pinned' ? (agents[index - 1] ?? null) : null}
         after={group === 'pinned' ? (agents[index + 1] ?? null) : null}
         drag={drag}

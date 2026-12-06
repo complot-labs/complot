@@ -11,6 +11,7 @@ import type {
   AgentQuestion,
   AgentStatus,
   AgentTool,
+  AttentionItem,
 } from '../../../shared/agents';
 import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
 import { withoutFinalPeriod } from '../../../shared/wording';
@@ -53,7 +54,11 @@ export function verbOf(status: AgentStatus | undefined): Verb | null {
 // ------------------------------------------------------------------- roster
 
 export interface RosterGroups {
-  /** Waiting for the person, the one that waited longest first. */
+  /**
+   * Waiting for the person, the one that waited longest first: an agent that asks (an answer,
+   * a review, a page to take over) and one with anything else in the list of what waits (an
+   * offer, a paused routine, a tool signed out, a request left open while it is paused).
+   */
   readonly needsYou: readonly Agent[];
   /** In the order the person gave them. */
   readonly pinned: readonly Agent[];
@@ -78,11 +83,24 @@ function matches(agent: Agent, words: readonly string[]): boolean {
   return words.every((word) => text.includes(word));
 }
 
+/**
+ * What each agent waits on the person for, from the list of everything that waits (oldest
+ * first): its oldest thing. The chief's tile counts the things of that list; the roster's
+ * "Needs you" holds the agents they belong to, so the two never tell different stories.
+ */
+export function waitsByAgent(items: readonly AttentionItem[]): ReadonlyMap<string, AttentionItem> {
+  const waits = new Map<string, AttentionItem>();
+  for (const item of items) if (!waits.has(item.agentId)) waits.set(item.agentId, item);
+  return waits;
+}
+
 export function rosterGroups(
   agents: readonly Agent[],
   statuses: Readonly<Record<string, AgentStatus>>,
   activity: (agent: Agent) => number,
   query: string,
+  /** The agents with something in the list of what waits for the person. */
+  waiting: { has(agentId: string): boolean } = new Set<string>(),
 ): RosterGroups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = words.length === 0 ? agents : agents.filter((agent) => matches(agent, words));
@@ -90,7 +108,7 @@ export function rosterGroups(
   const pinned: Agent[] = [];
   const rest: Agent[] = [];
   for (const agent of shown) {
-    if (verbOf(statuses[agent.id]) !== null) needsYou.push(agent);
+    if (verbOf(statuses[agent.id]) !== null || waiting.has(agent.id)) needsYou.push(agent);
     else if (agent.pinned) pinned.push(agent);
     else rest.push(agent);
   }
