@@ -10,8 +10,9 @@ import { describe, expect, it } from 'vitest';
  * card shows two columns of text a few pixels apart.
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const sheet = readFileSync(join(here, 'agents.css'), 'utf8');
-const kit = readFileSync(join(here, '..', '..', 'styles', 'ui', 'lists.css'), 'utf8');
+const renderer = join(here, '..', 'renderer');
+const sheet = readFileSync(join(renderer, 'features', 'agents', 'agents.css'), 'utf8');
+const kit = readFileSync(join(renderer, 'styles', 'ui', 'lists.css'), 'utf8');
 
 /** The boxes that stand in a settings card next to the kit's rows. */
 const BOXES = ['.ag-detail-block', '.ag-danger', '.ag-apps-note', '.ag-app', '.ag-app-add'];
