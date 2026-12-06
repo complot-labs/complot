@@ -46,6 +46,12 @@ export interface ThreadStageProps {
   readonly status?: ReactNode;
   /** The words above the composer of an empty thread. */
   readonly greeting?: ReactNode;
+  /**
+   * One quiet line just above the composer of an empty thread: what the first
+   * message would meet (the tool near its plan's limit). It paints nothing and
+   * leaves with the first message; nothing is drawn while it renders nothing.
+   */
+  readonly note?: ReactNode;
   /** Up to three things to start from. */
   readonly suggestions?: readonly ThreadSuggestion[];
   readonly onSuggestion?: (suggestion: ThreadSuggestion) => void;
@@ -71,6 +77,7 @@ export function ThreadStage({
   composer,
   status,
   greeting,
+  note,
   suggestions = [],
   onSuggestion,
   background,
@@ -189,6 +196,7 @@ export function ThreadStage({
               ))}
             </div>
           )}
+          {empty && note !== undefined && <div className="th-stage-note">{note}</div>}
           <div ref={pill} className="th-dock-pill">
             {/* Mid-stage the pill has its greeting above it and the room below. */}
             <OpenSideProvider value={empty ? 'bottom' : 'top'}>{composer}</OpenSideProvider>

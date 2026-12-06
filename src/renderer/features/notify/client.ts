@@ -3,12 +3,12 @@
  * the sound, and opening what a clicked notification or tray entry is about.
  * The host decides; this only shows.
  */
-import type { Shown } from '../../../shared/notify';
+import type { NotifyTarget, Shown } from '../../../shared/notify';
 import { targetKey } from '../../../shared/notify';
 import { plainLine } from '../../../shared/plain';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
-import { toast } from '../../ui/Toast';
+import { renameToast, toast } from '../../ui/Toast';
 import { openTarget } from './seams';
 import { playSound, soundOf, soundProbe } from './sounds';
 import { notifyStrings } from './strings';
@@ -30,6 +30,11 @@ export function lineOf(shown: Pick<Shown, 'title' | 'body'>): {
   return { text: body, about: title };
 }
 
+/** The one in-app line per target: a newer one about the same thing replaces it. */
+export function toastIdOf(target: NotifyTarget | null): string {
+  return `notify:${targetKey(target)}`;
+}
+
 let started = false;
 
 export function startNotifyClient(): () => void {
@@ -40,8 +45,7 @@ export function startNotifyClient(): () => void {
       if (shown.delivery === 'inApp') {
         const target = shown.target;
         toast({
-          // One line per target: a newer one replaces it.
-          id: `notify:${targetKey(target)}`,
+          id: toastIdOf(target),
           ...lineOf(shown),
           tone: shown.kind === 'failed' ? 'error' : 'neutral',
           ...(target === null
@@ -60,6 +64,13 @@ export function startNotifyClient(): () => void {
       }
     }),
     host.on('notify.open', (target) => openTarget(target)),
+    // A line about a thread names it as it is named when it is seen: the name the thread is
+    // given after a quick first turn arrives once its line is already up, or waiting its turn.
+    // Only a line that is still there is renamed; nothing else is looked up.
+    host.on('sessions.threadChanged', (thread) => {
+      if (thread.title.trim() === '') return;
+      renameToast(toastIdOf({ kind: 'thread', threadId: thread.id }), thread.title);
+    }),
   ];
   if (import.meta.env.COMPLOT_DEV_PAGES) {
     (window as unknown as { __complotSounds?: typeof soundProbe }).__complotSounds = soundProbe;

@@ -4,7 +4,7 @@
  * from the tool's label or id and written in the app's words; a tool that
  * reports nothing has no indicator at all.
  */
-import type { LimitWindow, ProviderLimits } from '../../../shared/sessions';
+import type { Item, LimitWindow, ProviderLimits } from '../../../shared/sessions';
 import { planWindowName } from '../../../shared/wording';
 
 export type UsageTone = 'neutral' | 'warn' | 'bad';
@@ -113,4 +113,33 @@ export function warningWindow(
   const sorted = [...limits.windows].sort((a, b) => b.usedPercent - a.usedPercent);
   const first = sorted[0];
   return first !== undefined && first.usedPercent >= warnAt ? first : null;
+}
+
+/**
+ * The moment a notice of the thread's last turn writes ("· resets 3:00 pm"):
+ * the latest such notice after the person's last message, or `null`. The
+ * turn may go on after its notice (the tool's last words); once the person
+ * writes again, the notice belongs to an older turn.
+ */
+export function resetSaid(items: readonly Item[]): number | null {
+  for (let at = items.length - 1; at >= 0; at--) {
+    const item = items[at];
+    if (item === undefined || item.kind === 'user') return null;
+    if (item.kind === 'notice' && item.notice.resetsAt !== null) return item.notice.resetsAt;
+  }
+  return null;
+}
+
+const MINUTE = 60_000;
+
+/**
+ * When the warning line says the window resets: never once it is past, and
+ * not beside a notice that already writes that moment (`said`, to the
+ * minute, which is all a clock time shows). A moment is written once.
+ */
+export function resetToWrite(window: LimitWindow, said: number | null, now: number): number | null {
+  const reset = window.resetsAt;
+  if (reset === null || reset <= now) return null;
+  if (said !== null && Math.floor(said / MINUTE) === Math.floor(reset / MINUTE)) return null;
+  return reset;
 }

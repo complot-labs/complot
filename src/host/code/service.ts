@@ -815,7 +815,56 @@ export class CodeService {
     return { turnId, files: summary.files, totals: summary.totals };
   }
 
-  async undoTurn(threadId: string, turnId: string): Promise<RestoreResult> {
+  /**
+   * Puts the files a turn changed back as they were before it; with `since`,
+   * the files of that turn and of every later one, each as the oldest of
+   * those turns found it. Says what went back.
+   */
+  async undoTurn(threadId: string, turnId: string, since = false): Promise<RestoreResult> {
+    const plan = await this.#undoPlan(threadId, turnId, since);
+    const git = this.#o.git();
+    const restored: string[] = [];
+    const removed: string[] = [];
+    for (const step of plan.steps) {
+      const result = await this.#whenFree(null, () =>
+        git.restoreSnapshot(plan.folder, step.before, step.paths),
+      );
+      restored.push(...result.restored);
+      removed.push(...result.removed);
+    }
+    if (plan.steps.length > 0) {
+      this.#lastSnapshot.delete(threadId);
+      void this.#readChanges(threadId).catch(() => undefined);
+    }
+    return { restored, removed };
+  }
+
+  /**
+   * What `undoTurn` would put back now, without doing it: a file discarded or
+   * put back by hand since the turn is not counted. A read; nothing changes.
+   */
+  async undoPreview(threadId: string, turnId: string, since = false): Promise<RestoreResult> {
+    const plan = await this.#undoPlan(threadId, turnId, since);
+    const git = this.#o.git();
+    const restored: string[] = [];
+    const removed: string[] = [];
+    for (const step of plan.steps) {
+      const result = await git.previewRestore(plan.folder, step.before, step.paths);
+      restored.push(...result.restored);
+      removed.push(...result.removed);
+    }
+    return { restored, removed };
+  }
+
+  /** Which files go back to which snapshot: each path once, to the oldest turn that touched it. */
+  async #undoPlan(
+    threadId: string,
+    turnId: string,
+    since: boolean,
+  ): Promise<{
+    readonly folder: string;
+    readonly steps: readonly { readonly before: string; readonly paths: string[] }[];
+  }> {
     const record = this.#store.turn(turnId);
     const folder = this.#snapshotFolder(threadId);
     if (record === null || record.threadId !== threadId || folder === null) {
@@ -825,24 +874,30 @@ export class CodeService {
     if (record.after === null || thread === null || thread.state === 'running') {
       throw new RpcError('code.not_ready', 'The turn is still running', { state: 'running' });
     }
+    const all = this.#store.turns(threadId);
+    const from = all.findIndex((turn) => turn.turnId === turnId);
+    const turns = (since ? all.slice(from) : [record]).filter((turn) => turn.after !== null);
     const git = this.#o.git();
-    const summary = await git.diff(folder, {
-      kind: 'snapshots',
-      from: record.before,
-      to: record.after,
-    });
-    const paths = new Set<string>();
-    for (const file of summary.files) {
-      paths.add(file.path);
-      if (file.oldPath !== null) paths.add(file.oldPath);
+    const taken = new Set<string>();
+    const steps: { before: string; paths: string[] }[] = [];
+    // Oldest first: a path a later turn touched again goes back to how the first one found it.
+    for (const turn of turns) {
+      const summary = await git.diff(folder, {
+        kind: 'snapshots',
+        from: turn.before,
+        to: turn.after,
+      });
+      const paths: string[] = [];
+      for (const file of summary.files) {
+        for (const path of file.oldPath === null ? [file.path] : [file.path, file.oldPath]) {
+          if (taken.has(path)) continue;
+          taken.add(path);
+          paths.push(path);
+        }
+      }
+      if (paths.length > 0) steps.push({ before: turn.before, paths });
     }
-    if (paths.size === 0) return { restored: [], removed: [] };
-    const result = await this.#whenFree(null, () =>
-      git.restoreSnapshot(folder, record.before, [...paths]),
-    );
-    this.#lastSnapshot.delete(threadId);
-    void this.#readChanges(threadId).catch(() => undefined);
-    return result;
+    return { folder, steps };
   }
 
   // ------------------------------------------------- drafts and pictures

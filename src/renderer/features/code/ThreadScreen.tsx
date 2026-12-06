@@ -39,7 +39,7 @@ import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
-import { UsageWarning } from '../usage';
+import { resetSaid, UsageWarning } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -162,7 +162,7 @@ function useFolderBranch(folder: string | null, mark: unknown): string | null {
   return found !== null && found.folder === folder ? found.branch : null;
 }
 
-/** Where the backdrop must stay clear: the greeting, then the composer. */
+/** Where the backdrop must stay clear: the greeting, the line above the composer, the composer. */
 function useClearZones(
   stage: RefObject<HTMLDivElement | null>,
   empty: boolean,
@@ -173,7 +173,11 @@ function useClearZones(
     if (box === null || !empty) return;
     const measure = (): void => {
       const origin = box.getBoundingClientRect();
-      const parts = [box.querySelector('.th-greeting'), box.querySelector('.composer')];
+      const parts = [
+        box.querySelector('.th-greeting'),
+        box.querySelector('.th-stage-note'),
+        box.querySelector('.composer'),
+      ];
       setZones(
         parts.flatMap((element) => {
           if (element === null) return [];
@@ -193,6 +197,9 @@ function useClearZones(
     observer.observe(box);
     const composer = box.querySelector('.composer');
     if (composer !== null) observer.observe(composer);
+    // The line above the composer comes and goes: the dock changes size, and everything moves.
+    const dock = box.querySelector('.th-dock');
+    if (dock !== null) observer.observe(dock);
     measure();
     return () => observer.disconnect();
   }, [stage, empty]);
@@ -552,6 +559,9 @@ function Screen() {
   const turnTotals = useTurnTotals(thread?.id ?? null);
   const items = useMemo(() => withMeasuredChanges(listed, turnTotals), [listed, turnTotals]);
 
+  // The reset a notice of the last turn writes: the usage chip beside the pill does not repeat it.
+  const said = useMemo(() => resetSaid(items), [items]);
+
   const since = useMemo(() => {
     for (let at = items.length - 1; at >= 0; at--) {
       const item = items[at];
@@ -609,29 +619,22 @@ function Screen() {
   /** After a message went back to the composer: the files changed since it can go back too. */
   const offerRestore = async (id: string, fromTurn: string): Promise<void> => {
     const turns = await host.call('code.turns', { threadId: id });
-    const start = turns.findIndex((turn) => turn.turnId === fromTurn);
-    if (start < 0) return;
-    const later = turns.slice(start).filter((turn) => turn.after !== null);
-    const paths = new Set<string>();
-    for (const turn of later) {
-      const changes = await host.call('code.turnChanges', { threadId: id, turnId: turn.turnId });
-      for (const file of changes?.files ?? []) paths.add(file.path);
-    }
-    if (paths.size === 0) return;
+    const from = turns.find((turn) => turn.turnId === fromTurn);
+    if (from === undefined || from.after === null) return;
+    // Counted as the restore will do it now: each file once, and none discarded since.
+    const asked = { threadId: id, turnId: fromTurn, since: true };
+    const planned = await host.call('code.undoPreview', asked);
+    const count = planned.restored.length + planned.removed.length;
+    if (count === 0) return;
     const restore = await confirm({
       title: s.restoreFilesTitle,
-      body: s.restoreFilesBody(paths.size),
+      body: s.restoreFilesBody(count),
       confirmLabel: s.restoreFiles,
       cancelLabel: s.keepFiles,
     });
     if (!restore) return;
-    let count = 0;
-    // Newest first, so each turn finds the files as it left them.
-    for (const turn of [...later].reverse()) {
-      const result = await host.call('code.undoTurn', { threadId: id, turnId: turn.turnId });
-      count += result.restored.length + result.removed.length;
-    }
-    toast(s.filesPutBack(count));
+    const result = await host.call('code.undoTurn', asked);
+    toast(s.filesPutBack(result.restored.length + result.removed.length));
   };
 
   const media = useMediaActions(thread?.id ?? null, showInPanel);
@@ -863,6 +866,9 @@ function Screen() {
           <ThreadStage
             empty={empty}
             suggestions={suggestions}
+            // The tool chosen for the new thread near or at its plan's limit: said before the
+            // first message, in the words of the line a thread shows above its pill.
+            note={<UsageWarning providerId={provider?.id ?? null} />}
             onSuggestion={onSuggestion}
             background={
               <Backdrop
@@ -910,7 +916,7 @@ function Screen() {
                       }}
                     />
                   )}
-                  <LimitChips threadId={thread.id} providerId={provider?.id ?? null} />
+                  <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
                   {attached.length > 0 && (
                     <div className="code-extras">
                       {attached.map((attachment, index) =>
@@ -1001,19 +1007,23 @@ function Screen() {
 /**
  * The limit's chips over the message box. While a continuation is scheduled its line says the
  * moment, and the usage warning beside it would say the same moment again: it steps aside.
+ * While the last turn's notice writes when the limit resets, the warning keeps its meter and
+ * leaves the hour to the notice (`said`).
  */
 function LimitChips({
   threadId,
   providerId,
+  said,
 }: {
   readonly threadId: string;
   readonly providerId: string | null;
+  readonly said: number | null;
 }) {
   const continuing = useContinuation(threadId);
   return (
     <>
       <ContinuingLine threadId={threadId} />
-      {continuing === null && <UsageWarning providerId={providerId} />}
+      {continuing === null && <UsageWarning providerId={providerId} said={said} />}
     </>
   );
 }

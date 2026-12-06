@@ -1,7 +1,53 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderLimits } from '../../../shared/sessions';
-import { limitName, mostConstrained, reported, toneOf, warningWindow, windowName } from './model';
+import type { Item, Notice, ProviderLimits } from '../../../shared/sessions';
+import {
+  limitName,
+  mostConstrained,
+  reported,
+  resetSaid,
+  resetToWrite,
+  toneOf,
+  warningWindow,
+  windowName,
+} from './model';
 import { usageStrings } from './strings';
+
+const NOW = 1_800_000_000_000;
+const HOUR = 3_600_000;
+
+let seq = 0;
+const user = (turnId: string): Item => ({
+  id: `u${++seq}`,
+  seq,
+  turnId,
+  at: NOW,
+  kind: 'user',
+  text: 'You have reached the limit now',
+  attachments: [],
+});
+const text = (turnId: string): Item => ({
+  id: `t${++seq}`,
+  seq,
+  turnId,
+  at: NOW,
+  kind: 'text',
+  text: 'Noted.',
+  streaming: false,
+});
+const notice = (turnId: string, patch: Partial<Notice> = {}): Item => ({
+  id: `n${++seq}`,
+  seq,
+  turnId,
+  at: NOW,
+  kind: 'notice',
+  notice: {
+    level: 'warn',
+    code: 'limitReached',
+    text: 'You have reached the 5-hour limit.',
+    resetsAt: NOW + HOUR,
+    ...patch,
+  },
+});
 
 const limits = (
   providerId: string,
@@ -84,5 +130,32 @@ describe('plan usage', () => {
   it('warns the composer from the threshold on', () => {
     expect(warningWindow(limits('a', [50, 89]), 90)).toBeNull();
     expect(warningWindow(limits('a', [50, 92]), 90)?.usedPercent).toBe(92);
+  });
+
+  it('reads the reset a notice of the last turn writes, and no other', () => {
+    expect(resetSaid([])).toBeNull();
+    // The limit's notice and the tool's last words after it: the turn still ends on the notice.
+    expect(resetSaid([user('a'), notice('a'), text('a')])).toBe(NOW + HOUR);
+    // The latest of two notices speaks.
+    expect(
+      resetSaid([user('a'), notice('a'), notice('a', { resetsAt: NOW + 2 * HOUR }), text('a')]),
+    ).toBe(NOW + 2 * HOUR);
+    // A notice that writes no reset says no hour.
+    expect(resetSaid([user('a'), notice('a', { resetsAt: null }), text('a')])).toBeNull();
+    // Once the person writes again, the notice is an older turn's: the chip says the hour again.
+    expect(resetSaid([user('a'), notice('a'), text('a'), user('b'), text('b')])).toBeNull();
+  });
+
+  it('writes the reset once: not again beside a notice that says the same moment', () => {
+    const window = { id: 'five_hour', label: '5-hour', usedPercent: 100, resetsAt: NOW + HOUR };
+    expect(resetToWrite(window, null, NOW)).toBe(NOW + HOUR);
+    expect(resetToWrite(window, NOW + HOUR, NOW)).toBeNull();
+    // The same minute as the notice draws it.
+    expect(resetToWrite(window, NOW + HOUR + 20_000, NOW)).toBeNull();
+    // Another moment is news: the weekly window is the fuller one now, say, and resets later.
+    expect(resetToWrite(window, NOW + 3 * HOUR, NOW)).toBe(NOW + HOUR);
+    // A reset that is past is not written at all.
+    expect(resetToWrite({ ...window, resetsAt: NOW - 1 }, null, NOW)).toBeNull();
+    expect(resetToWrite({ ...window, resetsAt: null }, null, NOW)).toBeNull();
   });
 });

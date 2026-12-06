@@ -187,9 +187,17 @@ export interface CodeDomain {
       params: { readonly threadId: string; readonly turnId: string };
       result: TurnChanges | null;
     };
-    /** Puts the files a turn changed back as they were before it. */
+    /**
+     * Puts the files a turn changed back as they were before it. With `since`,
+     * the files of that turn and of every later one, each as the first of them found it.
+     */
     undoTurn: {
-      params: { readonly threadId: string; readonly turnId: string };
+      params: { readonly threadId: string; readonly turnId: string; readonly since?: boolean };
+      result: RestoreResult;
+    };
+    /** What `undoTurn` would put back now (a file discarded since is not counted); changes nothing. */
+    undoPreview: {
+      params: { readonly threadId: string; readonly turnId: string; readonly since?: boolean };
       result: RestoreResult;
     };
 

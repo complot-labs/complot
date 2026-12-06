@@ -300,7 +300,7 @@ As built (`src/renderer/features/thread`, gallery at `#/dev/thread`):
 - A command's own line stays at the top of its well; only the output scrolls, from the bottom, and "N earlier lines · Show all output" is where those lines would be. A command that was only asked about, or was denied, shows no output and no duration.
 - A call cut short by Stop reads "stopped" in the quiet color. `--bad` is for what failed by itself.
 - Notices that arrive together fold into one line ("3 notices") that opens; one the person must act on never folds. Compaction is a centered rule, not a line.
-- A request offers a free-text note only when the tool has a "deny" to carry it. A choice that allows more than this once says what it allows, in mono, after its label. Once settled, a request is one work row: "Allowed · Run npm test?", and a question shows its answer.
+- A request offers a free-text note only when the tool has a "deny" to carry it. A choice that allows more than this once says what it allows, in mono, after its label. Once settled, a request is one work row: "Allowed · Run npm test?", and a question shows its answer. Its choices share one row while they all fit on it; when they do not, they stand one per row at full width, as in a narrow thread: a choice never wraps alone under the others, where it read as a line of text.
 - "Jump to latest" is a chip of the regular material under the smallest shadow (`--drop-chip`), its own layer from the start, shown and hidden by opacity alone. It lands in the middle of a line, so besides its drop it carries a little of the dock's fade around it (`--dock-veil`, 12 px of blur over 8 px of spread, part of the same layer): the words it covers do not run into its own. No wide dark shadow may appear over the thread while it scrolls.
 - Inside the thread, a wheel over a code block, a table or a well moves the thread once that box has nowhere left to go. The app-wide rule that regions keep their scroll does not apply here.
 - Hover rules in the thread name what they hide by class (`.ui-btn`), never a bare `:not(…)`: the bare form restyles the whole hovered row, and rows pass under a resting pointer all the time.
@@ -318,7 +318,7 @@ One pill, the same family in both sections: the regular material (§2.6), radius
 
 ### 5.6 The empty thread
 
-The greeting ("What are we building?") in hero type, the composer centered at 38 % of the height, and up to three quiet suggestions drawn from the project (the last branch, failing checks, an open review). The optional background (§7) lives here and nowhere else. On the first send the composer travels to its docked position (240 ms) and the background dissolves.
+The greeting ("What are we building?") in hero type, the composer centered at 38 % of the height, and up to three quiet suggestions drawn from the project (the last branch, failing checks, an open review). The optional background (§7) lives here and nowhere else. On the first send the composer travels to its docked position (240 ms) and the background dissolves. While the chosen tool is near or at its plan's limit, one quiet line stands just above the pill, in the words of the line a thread shows there ("5-hour limit: 100 % used · resets 3:00 pm"); it leaves with the first message. In a thread that line keeps its meter and drops the hour while a notice of the last turn already writes that reset: a moment is written once.
 
 ### 5.7 Thread header
 

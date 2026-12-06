@@ -7,7 +7,7 @@ import { AttentionBook } from './attention';
 import { fromNotification } from './index';
 import { decide, Pace, PER_MINUTE, type RuleInput, SAME_TARGET_MS, TYPING_MS } from './rules';
 import { notifyStrings } from './strings';
-import { type WatchEvents, Watcher } from './watch';
+import { namedNow, type WatchEvents, Watcher } from './watch';
 
 const NOW = 1_800_000_000_000;
 
@@ -196,6 +196,31 @@ describe('notification rules', () => {
       body: 'Routine paused',
       target: { kind: 'agent', agentId: 'ada', threadId: 't9' },
     });
+  });
+
+  it('names a thread as it is named when the notification goes out', () => {
+    // A quick first turn ends, then its generated name arrives before the notification leaves.
+    const names: Record<string, string> = { t1: 'Demo: Fix the login form', t2: '' };
+    const titleOf = (threadId: string): string | null => names[threadId] ?? null;
+    expect(namedNow(request(), titleOf).title).toBe('Demo: Fix the login form');
+    // No name yet, or no such thread: the name it was raised with stays.
+    expect(namedNow(request({ target: { kind: 'thread', threadId: 't2' } }), titleOf).title).toBe(
+      'Fix the login form',
+    );
+    expect(namedNow(request({ target: { kind: 'thread', threadId: 't3' } }), titleOf).title).toBe(
+      'Fix the login form',
+    );
+    // What is not named after a thread keeps its own words.
+    const pull = request({
+      title: '#12 Fix the login form',
+      target: { kind: 'pullRequest', threadId: 't1', number: 12 },
+    });
+    expect(namedNow(pull, titleOf)).toBe(pull);
+    const agent = request({
+      title: 'Ada',
+      target: { kind: 'agent', agentId: 'ada', threadId: 't1' },
+    });
+    expect(namedNow(agent, titleOf)).toBe(agent);
   });
 });
 

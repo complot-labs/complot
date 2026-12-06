@@ -124,6 +124,14 @@ export default defineDomain('git', {
           p.paths === null || p.paths === undefined ? null : treePaths(p.paths),
         );
       },
+      previewRestore: (params) => {
+        const p = record(params);
+        return service.previewRestore(
+          folderPath(p.folder),
+          refName(p.snapshot, 'snapshot'),
+          p.paths === null || p.paths === undefined ? null : treePaths(p.paths),
+        );
+      },
       pruneSnapshots: async (params) => {
         const p = record(params);
         const ids = strArray(p.threadIds, 'threadIds', 10_000).map((id) =>

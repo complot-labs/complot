@@ -588,34 +588,44 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
 
   const undoTurn = (): void => {
     if (turn === null || allFiles.length === 0) return;
-    // A file the turn created did not exist before it: undoing takes it away.
-    const created = allFiles.filter(
-      (file) => file.status === 'added' || file.status === 'copied',
-    ).length;
-    void confirm({
-      title: s.undoTurnTitle,
-      body: s.undoTurnBody(allFiles.length - created, created),
-      confirmLabel: s.undo,
-      danger: true,
-    }).then((yes) => {
-      if (!yes) return;
-      const paths = allFiles.map((file) => file.path);
-      // What was staged of these files is the turn's work too: left staged, the next commit
-      // would bring back what was just undone. Unstaging loses nothing: the files are as
-      // they were before the turn either way.
-      const stagedNow = paths.filter((path) => changes.get(path)?.staged != null);
-      host
-        .call('git.restoreSnapshot', { folder, snapshot: turn.before, paths })
-        .then(async (result) => {
-          if (stagedNow.length > 0) {
-            await host.call('git.unstage', { folder, paths: stagedNow, hunk: null });
-          }
-          undoneTurns.add(turnKey);
-          undoneChanged((count) => count + 1);
-          toast({ text: s.turnUndone(result.restored.length, result.removed.length), tone: 'ok' });
-        })
-        .catch(fail);
-    });
+    const paths = allFiles.map((file) => file.path);
+    // The confirm counts what the restore will do now: a file discarded since the turn is
+    // already as it was, so it is not counted, and the toast after says the same numbers.
+    host
+      .call('git.previewRestore', { folder, snapshot: turn.before, paths })
+      .then(async (planned) => {
+        if (planned.restored.length === 0 && planned.removed.length === 0) {
+          toast(s.nothingToUndo);
+          return;
+        }
+        // A file the turn created did not exist before it: undoing takes it away.
+        const yes = await confirm({
+          title: s.undoTurnTitle,
+          body: s.undoTurnBody(planned.restored.length, planned.removed.length),
+          confirmLabel: s.undo,
+          danger: true,
+        });
+        if (yes) restoreTurn(turn.before, paths);
+      })
+      .catch(fail);
+  };
+
+  const restoreTurn = (before: string, paths: readonly string[]): void => {
+    // What was staged of these files is the turn's work too: left staged, the next commit
+    // would bring back what was just undone. Unstaging loses nothing: the files are as
+    // they were before the turn either way.
+    const stagedNow = paths.filter((path) => changes.get(path)?.staged != null);
+    host
+      .call('git.restoreSnapshot', { folder, snapshot: before, paths: [...paths] })
+      .then(async (result) => {
+        if (stagedNow.length > 0) {
+          await host.call('git.unstage', { folder, paths: stagedNow, hunk: null });
+        }
+        undoneTurns.add(turnKey);
+        undoneChanged((count) => count + 1);
+        toast({ text: s.turnUndone(result.restored.length, result.removed.length), tone: 'ok' });
+      })
+      .catch(fail);
   };
 
   // ----------------------------------------------------------------- render

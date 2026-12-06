@@ -297,6 +297,8 @@ export const shipStrings = defineStrings({
         .filter((part) => part !== '')
         .join(', '),
     turnUndoneTag: 'Undone',
+    // Every file of the turn was already put back by hand: the undo has nothing left to do.
+    nothingToUndo: 'The files are already as before the turn',
     backToCommits: 'All commits',
 
     // Review notes.
@@ -702,6 +704,7 @@ export const shipStrings = defineStrings({
         .filter((part) => part !== '')
         .join(', '),
     turnUndoneTag: 'Deshecho',
+    nothingToUndo: 'Los archivos ya están como antes del turno',
     backToCommits: 'Todos los commits',
 
     addNote: 'Agregar una nota',

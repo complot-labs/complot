@@ -161,18 +161,19 @@ export async function snapshotTree(
 }
 
 /**
- * Brings files back to how they were in a snapshot. Files the snapshot did
- * not have are removed through `remove` (the recycle bin when possible).
- * Only the working tree changes; the index stays as it is.
+ * What a restore would do now, file by file: the files that differ from the
+ * snapshot go back, the ones it did not have are removed. A file already as
+ * it was there (discarded since) is in neither list. Nothing in the folder,
+ * the index or the refs changes; the working tree is read the way a snapshot
+ * reads it (into the object store, where nothing refers to it).
  */
-export async function restoreSnapshot(
+export async function planRestore(
   git: GitRunner,
   paths: RepoPaths,
   snapshot: string,
   only: readonly string[] | null,
   tempDir: string,
-  remove: (absolutePaths: readonly string[]) => Promise<void>,
-): Promise<RestoreResult> {
+): Promise<RestoreResult & { readonly target: string }> {
   const target = await snapshotTree(git, paths.root, snapshot);
   const current = await captureWorkingTree(git, paths, tempDir);
   const fields = await git.nulFields(paths.root, [
@@ -198,6 +199,28 @@ export async function restoreSnapshot(
     if (letter === 'D') removed.push(path);
     else restore.push(path);
   }
+  return { target, restored: restore, removed };
+}
+
+/**
+ * Brings files back to how they were in a snapshot. Files the snapshot did
+ * not have are removed through `remove` (the recycle bin when possible).
+ * Only the working tree changes; the index stays as it is. What it does is
+ * what `planRestore` says it would do.
+ */
+export async function restoreSnapshot(
+  git: GitRunner,
+  paths: RepoPaths,
+  snapshot: string,
+  only: readonly string[] | null,
+  tempDir: string,
+  remove: (absolutePaths: readonly string[]) => Promise<void>,
+): Promise<RestoreResult> {
+  const {
+    target,
+    restored: restore,
+    removed,
+  } = await planRestore(git, paths, snapshot, only, tempDir);
   if (removed.length > 0) await remove(removed.map((path) => join(paths.root, path)));
   if (restore.length > 0) {
     await git.run({

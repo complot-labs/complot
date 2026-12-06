@@ -25,7 +25,7 @@ import { defineDomain } from '../kernel/domain';
 import { AttentionBook } from './attention';
 import { decide, onScreen, Pace } from './rules';
 import { notifyStrings } from './strings';
-import { Watcher } from './watch';
+import { namedNow, Watcher } from './watch';
 
 /** Decisions kept for the test hook. */
 const KEPT = 200;
@@ -87,13 +87,24 @@ export default defineDomain('notify', {
       if (decisions.length > KEPT) decisions.splice(0, decisions.length - KEPT);
     };
 
-    const deliver = async (request: NotifyRequest): Promise<boolean> => {
+    /** A thread's name as it is now; `null` when it cannot be read. */
+    const titleOf = (threadId: string): string | null => {
+      try {
+        return ctx.service('sessions').thread({ id: threadId })?.title ?? null;
+      } catch {
+        return null;
+      }
+    };
+
+    const deliver = async (raised: NotifyRequest): Promise<boolean> => {
       if (stopped) return false;
-      const choice = choiceOf(request.kind);
+      const choice = choiceOf(raised.kind);
       // Only asked when it can matter: a round trip to main per notification, never polled.
       const quiet =
         choice !== 'off' && os?.quiet !== undefined ? await os.quiet().catch(() => false) : false;
       if (stopped) return choice !== 'off';
+      // Named as it goes out: a name given while it was on its way is the one the person reads.
+      const request = namedNow(raised, titleOf);
       const now = Date.now();
       const outcome = decide(
         {

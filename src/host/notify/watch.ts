@@ -41,6 +41,21 @@ export interface WatcherOptions {
   readonly attention: AttentionBook;
 }
 
+/**
+ * A notification about a thread names the thread as it is named when the
+ * notification goes out, not when it was raised: a quick first turn gets its
+ * generated name a moment after it ends, while its notification is still on
+ * the way. `titleOf` reads a thread's name now (`null`: no such thread).
+ */
+export function namedNow(
+  request: NotifyRequest,
+  titleOf: (threadId: string) => string | null,
+): NotifyRequest {
+  if (request.target?.kind !== 'thread') return request;
+  const title = titleOf(request.target.threadId) ?? '';
+  return title.trim() === '' || title === request.title ? request : { ...request, title };
+}
+
 const BODY = 160;
 
 function clip(text: string, max = BODY): string {

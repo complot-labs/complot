@@ -98,6 +98,8 @@ export const codeStrings = defineStrings({
     fileNotFound: (path: string) => `${path} was not found`,
     commandCopied: 'Command copied. Run it in a terminal.',
     filesPutBack: (count: number) => (count === 1 ? '1 file put back' : `${count} files put back`),
+    // Every file was already put back by hand: there is nothing left to undo.
+    nothingToUndo: 'The files are already as before the turn',
     stopBeforeUndo: 'Stop the turn before undoing its changes',
     couldNot: (reason: string) => `That did not work: ${reason}`,
 
@@ -243,6 +245,7 @@ export const codeStrings = defineStrings({
     commandCopied: 'Comando copiado. Se ejecuta en una terminal.',
     filesPutBack: (count: number) =>
       count === 1 ? '1 archivo restaurado' : `${count} archivos restaurados`,
+    nothingToUndo: 'Los archivos ya están como antes del turno',
     stopBeforeUndo: 'Detener el turno antes de deshacer sus cambios',
     couldNot: (reason: string) => `No funcionó: ${reason}`,
 

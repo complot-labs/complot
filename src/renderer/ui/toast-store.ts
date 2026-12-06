@@ -45,6 +45,12 @@ export interface ToastQueue {
   subscribe(listener: () => void): () => void;
   push(input: ToastInput): string;
   dismiss(id: string): void;
+  /**
+   * Renames what a toast on screen or waiting is about (a thread renamed meanwhile), keeping
+   * its clock and its place. A toast about nothing is left alone. False when there is no such
+   * toast any more: nothing comes back.
+   */
+  rename(id: string, about: string): boolean;
   /** Stops the clock for a reason (`hover`, `focus`, `blur`); it resumes when every reason is gone. */
   pause(reason: string): void;
   resume(reason: string): void;
@@ -212,6 +218,21 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
       return entry.id;
     },
     dismiss,
+    rename: (id, about) => {
+      if (live !== null && live.entry.id === id) {
+        if (live.entry.about === undefined) return false;
+        if (live.entry.about !== about) {
+          live.entry = { ...live.entry, about };
+          emit();
+        }
+        return true;
+      }
+      const queued = waiting.findIndex((entry) => entry.id === id);
+      const entry = waiting[queued];
+      if (entry === undefined || entry.about === undefined) return false;
+      waiting[queued] = { ...entry, about };
+      return true;
+    },
     pause: (reason) => {
       disarm();
       pauses.add(reason);

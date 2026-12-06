@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ThreadWorkspace } from '../../shared/code';
@@ -221,6 +221,78 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     expect(await client.call('code.suggestions', { projectId: project.id })).toEqual([
       { kind: 'review', files: 1 },
     ]);
+  });
+
+  it('counts only the files an undo will put back, before it is confirmed', async () => {
+    const { client } = await boot();
+    const seen = follow(client);
+    const repo = box.repo('undo-count');
+    const project = await client.call('projects.add', { path: repo, name: null });
+
+    /** One turn that stops at an approval; `edit` changes the files while it waits. */
+    const turn = async (count: number, edit: () => void): Promise<string> => {
+      const waiting = await seen.thread(
+        threadId,
+        (thread) => thread.state === 'waiting' && thread.pendingRequestId !== null,
+      );
+      await seen.until(async () =>
+        (await client.call('code.turns', { threadId })).length === count ? true : undefined,
+      );
+      edit();
+      const request = (await itemsOf(client, threadId)).find(
+        (item) => item.kind === 'request' && item.request.id === waiting.pendingRequestId,
+      );
+      if (request?.kind !== 'request') throw new Error('the approval is missing');
+      const allow = request.request.choices.find((choice) => choice.role === 'allow');
+      await client.call('sessions.answer', {
+        threadId,
+        requestId: request.request.id,
+        answer: { choiceId: allow?.id ?? null, text: null, picks: {} },
+      });
+      await seen.thread(threadId, (thread) => thread.state === 'idle');
+      const turns = await seen.until(async () => {
+        const list = await client.call('code.turns', { threadId });
+        return list.length === count && list.at(-1)?.after != null ? list : undefined;
+      });
+      return turns.at(-1)?.turnId ?? '';
+    };
+
+    const started = await start(client, project.id, 'root', 'Please approve this');
+    const threadId = started.thread.id;
+    const first = await turn(1, () => {
+      writeFileSync(join(repo, 'notes.txt'), 'made in the turn\n');
+      writeFileSync(join(repo, 'README.md'), '# Test\n\nchanged line\n');
+    });
+    expect(
+      (await client.call('code.turnChanges', { threadId, turnId: first }))?.files,
+    ).toHaveLength(2);
+
+    // Discarded by hand since the turn: undoing has nothing to put back for it.
+    rmSync(join(repo, 'notes.txt'));
+    const preview = await client.call('code.undoPreview', { threadId, turnId: first });
+    expect(preview).toEqual({ restored: ['README.md'], removed: [] });
+    expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('# Test\n\nchanged line\n');
+
+    // A later turn touches the same file again and makes one more.
+    await client.call('sessions.send', {
+      threadId,
+      text: 'Please approve this too',
+      attachments: [],
+      whenBusy: 'auto',
+    });
+    const second = await turn(2, () => {
+      writeFileSync(join(repo, 'README.md'), '# Test\n\nchanged twice\n');
+      writeFileSync(join(repo, 'later.txt'), 'later\n');
+    });
+    expect(second).not.toBe(first);
+
+    // From the first turn on, each file is counted once, and the undo does what was counted.
+    const since = await client.call('code.undoPreview', { threadId, turnId: first, since: true });
+    expect(since).toEqual({ restored: ['README.md'], removed: ['later.txt'] });
+    const undone = await client.call('code.undoTurn', { threadId, turnId: first, since: true });
+    expect(undone).toEqual(since);
+    expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('# Test\n\nfirst line\n');
+    expect(existsSync(join(repo, 'later.txt'))).toBe(false);
   });
 
   it('prepares a worktree per thread, sends the first message there and removes it with the thread', async () => {
