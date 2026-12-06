@@ -1,11 +1,12 @@
 /** Settings: the Agents page (routines, memory, messages between agents, the chief of staff) and the Apps page (the connected apps). */
 import { type FormEvent, useState } from 'react';
-import type { AppTransportDraft, ConnectedApp } from '../../../shared/agents';
+import type { AppTest, AppTransportDraft, ConnectedApp } from '../../../shared/agents';
 import type { Language } from '../../../shared/i18n';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
 import { confirm } from '../../ui/ConfirmDialog';
+import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { Segmented } from '../../ui/Segmented';
 import { Textarea } from '../../ui/Textarea';
@@ -13,7 +14,7 @@ import { settingRow } from '../settings/controls';
 import type { SettingsSection } from '../settings/section';
 import { fail, messageOf } from './actions';
 import { appsNow, useApps } from './apps';
-import { agentsStrings } from './strings';
+import { type AgentsStrings, agentsStrings } from './strings';
 
 /** `NAME=value` or `Name: value` lines as a record; lines without a name are left out. */
 function pairs(text: string, separator: '=' | ':'): Record<string, string> {
@@ -66,18 +67,34 @@ function AppRow({ app }: { readonly app: ConnectedApp }) {
         <span className="ag-app-where">{summary(app)}</span>
         {last !== null && (
           <span className="ag-app-test" data-ok={last.ok ? '' : undefined}>
-            {last.ok ? s.appOk(last.tools.length) : s.appFailed(last.error ?? '')}
+            {last.ok ? s.appOk(last.tools.length) : failedWords(last, s)}
           </span>
         )}
       </div>
-      <Button size={24} loading={testing} onClick={test}>
+      <Button size={28} variant="outline" loading={testing} onClick={test}>
         {s.appTest}
       </Button>
-      <Button size={24} variant="danger" onClick={remove}>
-        {s.appRemove}
-      </Button>
+      <IconButton label={s.appRemove} icon="trash" size={28} onClick={remove} />
     </li>
   );
+}
+
+/** Why the last test failed, in the page's language; an unknown cause keeps the engine's words. */
+function failedWords(test: AppTest, s: AgentsStrings): string {
+  switch (test.reason) {
+    case 'unreachable':
+      return s.appUnreachable;
+    case 'status':
+      return s.appStatus(test.error ?? '');
+    case 'timeout':
+      return s.appTimeout;
+    case 'notStarted':
+      return s.appNotStarted;
+    case 'stopped':
+      return s.appStopped;
+    default:
+      return s.appFailed(test.error ?? '');
+  }
 }
 
 function AddApp() {
@@ -89,14 +106,21 @@ function AddApp() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const [missing, setMissing] = useState<'name' | 'where' | null>(null);
+
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     const given = name.trim();
     const target = where.trim();
+    // What is missing is said for the field that lacks it, and that field is marked.
     if (given === '' || target === '') {
-      setProblem(s.appInvalid);
+      setMissing(given === '' ? 'name' : 'where');
+      setProblem(
+        given === '' ? s.appNeedsName : kind === 'http' ? s.appNeedsUrl : s.appNeedsCommand,
+      );
       return;
     }
+    setMissing(null);
     let transport: AppTransportDraft;
     if (kind === 'http') {
       transport = { kind: 'http', url: target, headers: pairs(secrets, ':') };
@@ -135,6 +159,7 @@ function AddApp() {
         maxLength={60}
         placeholder={s.appName}
         aria-label={s.appName}
+        invalid={missing === 'name'}
         onChange={(event) => setName(event.currentTarget.value)}
       />
       <Input
@@ -143,6 +168,7 @@ function AddApp() {
         placeholder={kind === 'http' ? s.appUrl : s.appCommandLine}
         aria-label={kind === 'http' ? s.appUrl : s.appCommandLine}
         spellCheck={false}
+        invalid={missing === 'where'}
         onChange={(event) => setWhere(event.currentTarget.value)}
       />
       <Textarea

@@ -416,11 +416,21 @@ export type AppGrant =
   | { readonly kind: 'agent'; readonly agentId: string }
   | { readonly kind: 'thread'; readonly threadId: string };
 
+/**
+ * Why a test failed, for an interface to word in its own language: the address did not
+ * answer, the server answered with a status that is not success (`error` holds the number),
+ * nothing answered in time, the command did not start, or it stopped before it answered.
+ */
+export type AppTestReason = 'unreachable' | 'status' | 'timeout' | 'notStarted' | 'stopped';
+
 export interface AppTest {
   readonly ok: boolean;
   /** Tool names the server offered. */
   readonly tools: readonly string[];
+  /** The failure as the engine or the system worded it: a detail, never the whole message. */
   readonly error: string | null;
+  /** Absent on a test stored before reasons existed, and for a failure with no known cause. */
+  readonly reason?: AppTestReason | null;
   readonly at: number;
   readonly ms: number;
 }
