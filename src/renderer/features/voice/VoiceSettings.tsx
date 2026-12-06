@@ -455,6 +455,7 @@ export function MicTest({ labelId }: RowProps) {
       <Tooltip label={s.testHint}>
         <Button
           size={28}
+          variant="outline"
           icon={test.kind === 'recording' ? 'mic' : 'play'}
           aria-labelledby={labelId}
           loading={busy}
@@ -1055,7 +1056,12 @@ export function ModelsFolderControl({ state }: { readonly state: VoiceState | nu
   const s = useStrings(voiceStrings);
   return (
     <Tooltip label={state?.modelsFolder ?? s.modelsFolder}>
-      <Button size={28} icon="folder-open" onClick={() => bridge.voice.open('models')}>
+      <Button
+        size={28}
+        variant="outline"
+        icon="folder-open"
+        onClick={() => bridge.voice.open('models')}
+      >
         {s.openFolder}
       </Button>
     </Tooltip>
