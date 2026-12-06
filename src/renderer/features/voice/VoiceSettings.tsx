@@ -185,9 +185,11 @@ export function GlobalShortcutControl({ labelId }: RowProps) {
   return (
     <span className="flex items-center gap-8">
       {wanted && status === 'taken' ? (
-        <span className="text-meta text-warn" role="status">
-          {s.globalShortcutTaken(keys)}
-        </span>
+        <Tooltip label={s.globalShortcutTakenHint}>
+          <span className="text-meta text-warn" role="status">
+            {s.globalShortcutTaken(keys)}
+          </span>
+        </Tooltip>
       ) : (
         <Tooltip label={s.globalShortcutHint(keys)}>
           <span>

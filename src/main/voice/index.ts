@@ -8,12 +8,13 @@ import {
   shell,
 } from 'electron';
 import type { Logger } from '../../node/log';
-import { IPC, type VoiceShortcutStatus } from '../../shared/bridge';
+import { IPC } from '../../shared/bridge';
 import type { SettingKey } from '../../shared/settings';
 import { GLOBAL_TOGGLE_ACCELERATOR } from '../../shared/voice';
 import { voicePaths } from '../../voice/paths';
 import { originOf } from '../security';
 import type { SettingsMirror } from '../settings-mirror';
+import { GlobalShortcut } from './shortcut';
 import { engineLibrary, SpeechSupervisor } from './supervisor';
 
 /**
@@ -66,30 +67,30 @@ export function startVoice(options: VoiceOptions): { stop(): Promise<void> } {
 
   // ------------------------------------------------- system-wide shortcut
 
-  let status: VoiceShortcutStatus = 'off';
-  const broadcast = (): void => {
-    const contents = options.window()?.webContents;
-    if (contents !== undefined && !contents.isDestroyed()) contents.send(IPC.voiceShortcut, status);
-  };
-  const applyShortcut = (): void => {
-    const wanted = settings.get('voice.enabled') && settings.get('voice.globalShortcut');
-    if (wanted && status !== 'registered') {
-      const ok = globalShortcut.register(GLOBAL_TOGGLE_ACCELERATOR, () => {
-        options.show();
-        options.window()?.webContents.send(IPC.voiceToggle);
-      });
-      status = ok ? 'registered' : 'taken';
-      if (!ok) log.warn('the dictation shortcut is held by another program');
-    } else if (!wanted && status !== 'off') {
-      if (status === 'registered') globalShortcut.unregister(GLOBAL_TOGGLE_ACCELERATOR);
-      status = 'off';
-    }
-    broadcast();
-  };
-  applyShortcut();
+  const shortcut = new GlobalShortcut({
+    keys: globalShortcut,
+    accelerator: GLOBAL_TOGGLE_ACCELERATOR,
+    run: () => {
+      options.show();
+      options.window()?.webContents.send(IPC.voiceToggle);
+    },
+    onStatus: (status) => {
+      if (status === 'taken') log.warn('the dictation shortcut is held by another program');
+      const contents = options.window()?.webContents;
+      if (contents !== undefined && !contents.isDestroyed()) {
+        contents.send(IPC.voiceShortcut, status);
+      }
+    },
+  });
+  const wanted = (): boolean =>
+    settings.get('voice.enabled') && settings.get('voice.globalShortcut');
+  shortcut.apply(wanted());
+  // Another program held the chord: coming back to Complot asks for it again.
+  const onFocus = (): void => shortcut.retry();
+  app.on('browser-window-focus', onFocus);
 
   const offSettings = settings.onChange((key) => {
-    if (key === 'voice.enabled' || key === 'voice.globalShortcut') applyShortcut();
+    if (key === 'voice.enabled' || key === 'voice.globalShortcut') shortcut.apply(wanted());
     if (SETTINGS_THAT_RESTART.includes(key)) supervisor.drain();
   });
 
@@ -102,7 +103,9 @@ export function startVoice(options: VoiceOptions): { stop(): Promise<void> } {
     if (fromApp(event)) supervisor.reset();
   };
   const onShortcut = (event: IpcMainEvent): void => {
-    if (fromApp(event)) event.sender.send(IPC.voiceShortcut, status);
+    if (!fromApp(event)) return;
+    shortcut.retry();
+    event.sender.send(IPC.voiceShortcut, shortcut.status);
   };
   const onOpen = (event: IpcMainEvent, target: unknown): void => {
     if (!fromApp(event)) return;
@@ -123,11 +126,12 @@ export function startVoice(options: VoiceOptions): { stop(): Promise<void> } {
   return {
     stop: async () => {
       offSettings();
+      app.off('browser-window-focus', onFocus);
       ipcMain.off(IPC.voiceRequestPort, onRequestPort);
       ipcMain.off(IPC.voiceReset, onReset);
       ipcMain.off(IPC.voiceShortcut, onShortcut);
       ipcMain.off(IPC.voiceOpen, onOpen);
-      if (status === 'registered') globalShortcut.unregister(GLOBAL_TOGGLE_ACCELERATOR);
+      shortcut.dispose();
       await supervisor.stop();
     },
   };
