@@ -116,7 +116,7 @@ test('an edit makes the button the next step, and the chip counts the lines', as
   );
   box?.write(root, 'src/tax.ts', 'export const TAX = 0.21;\n');
   await ship('dev-turn-end').click();
-  await expect(action('commitPushOpen')).toHaveText('Commit, push & open pull request', {
+  await expect(action('commitPushOpen')).toHaveText('Open pull request', {
     timeout: 30_000,
   });
   await expect(ship('chip')).toHaveText('+2−1');
@@ -267,7 +267,7 @@ test('in the real thread screen the action is in the header, and one press ships
 
   // The header of the real thread holds the action and the counts. Whether the counts
   // open anything depends on a side panel being registered, which is not this lane's call.
-  await expect(action('commitPushOpen')).toHaveText('Commit, push & open pull request', {
+  await expect(action('commitPushOpen')).toHaveText('Open pull request', {
     timeout: 30_000,
   });
   await expect(page.locator('[data-ship="chip"]')).toHaveText('+2−1');

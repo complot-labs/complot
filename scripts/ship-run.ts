@@ -431,7 +431,7 @@ async function main(): Promise<void> {
     await page.getByRole('button', { name: 'More git actions' }).click();
     await page.waitForSelector('[role="menu"]');
     await shot('12-more-actions');
-    await page.getByRole('menuitem', { name: 'Commit…' }).click();
+    await page.getByRole('menuitem', { name: 'Commit', exact: true }).click();
     await page.waitForFunction(
       () =>
         (document.querySelector<HTMLTextAreaElement>('#ship-commit-text')?.value ?? '') !== '' &&
@@ -818,7 +818,7 @@ async function hands(): Promise<void> {
       .click();
     await page.waitForSelector('[role="menu"]');
     await shot('62-file-actions');
-    await page.getByRole('menuitem', { name: 'Discard changes…' }).click();
+    await page.getByRole('menuitem', { name: 'Discard changes', exact: true }).click();
     await page.waitForSelector('.ui-dialog');
     await shot('63-discard-confirm');
     await dialogButton('Discard').click();

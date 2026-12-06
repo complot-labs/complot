@@ -34,6 +34,8 @@ export interface ActionView {
   readonly action: RunnableAction | null;
   readonly label: string | null;
   readonly icon: IconName | null;
+  /** What the press does on the way to what the label names ("Commits and pushes first"), for the hover. */
+  readonly tip: string | null;
   /** Shown instead of the button, or beside nothing at all (`null` with no action: render nothing). */
   readonly quiet: QuietState | null;
   /** The press first asks where the commit goes (on the default branch, nothing remembered). */
@@ -68,6 +70,13 @@ const ICONS: Readonly<Record<RunnableAction, IconName>> = {
 
 export function actionIcon(action: RunnableAction): IconName {
   return ICONS[action];
+}
+
+/** The steps a label leaves out: a button names its outcome, the hover says what happens first. */
+export function actionTip(action: RunnableAction, s: ShipWords): string | null {
+  if (action === 'commitPushOpen') return s.firstCommitPush;
+  if (action === 'pushOpen') return s.firstPush;
+  return null;
 }
 
 function operationText(operation: GitOperation | null, s: ShipWords): string {
@@ -146,6 +155,7 @@ export function describePlan(plan: ShipPlan, choice: Choice, s: ShipWords): Acti
       action: null,
       label: null,
       icon: null,
+      tip: null,
       quiet: quietOf(plan, s),
       asksBranch: false,
       newBranch: false,
@@ -155,6 +165,7 @@ export function describePlan(plan: ShipPlan, choice: Choice, s: ShipWords): Acti
     action,
     label: actionLabel(action, s),
     icon: actionIcon(action),
+    tip: actionTip(action, s),
     quiet: null,
     asksBranch: plan.newBranch && choice === null,
     newBranch: plan.newBranch && choice !== 'direct',

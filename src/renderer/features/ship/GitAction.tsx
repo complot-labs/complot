@@ -563,6 +563,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           icon={view.icon ?? undefined}
           menuLabel={s.moreActions}
           menu={items}
+          tip={view.tip ?? undefined}
           data-ship="action"
           data-action={view.action}
           onClick={press}

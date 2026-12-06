@@ -119,7 +119,7 @@ const MATRIX: readonly Row[] = [
   {
     row: '8 changes on default, hosted',
     plan: plan({ ...onMain, changes }),
-    label: 'Commit, push & open pull request',
+    label: 'Open pull request',
     quiet: null,
   },
   {
@@ -161,7 +161,7 @@ const MATRIX: readonly Row[] = [
   {
     row: '15 changes on a feature branch',
     plan: plan({ changes }),
-    label: 'Commit, push & open pull request',
+    label: 'Open pull request',
     quiet: null,
   },
   {
@@ -193,7 +193,7 @@ const MATRIX: readonly Row[] = [
   {
     row: '20 ahead, nothing open',
     plan: plan({ ahead: 1, aheadOfBase: 3 }),
-    label: 'Push & open pull request',
+    label: 'Open pull request',
     quiet: null,
   },
   {
@@ -205,7 +205,7 @@ const MATRIX: readonly Row[] = [
   {
     row: '21 unpublished branch',
     plan: plan({ upstream: null, unpublished: 2, aheadOfBase: 2 }),
-    label: 'Push & open pull request',
+    label: 'Open pull request',
     quiet: null,
   },
   {
@@ -283,16 +283,41 @@ describe('the git action', () => {
     }
   });
 
+  it('names the outcome in at most four words and says the steps before it on hover', () => {
+    for (const words of [shipStrings.en, shipStrings.es]) {
+      for (const { plan: decided, row } of MATRIX) {
+        const view = describePlan(decided, null, words);
+        if (view.label === null) continue;
+        const count = view.label.split(/\s+/).filter((word) => /\p{L}/u.test(word)).length;
+        expect(count, `${row}: "${view.label}"`).toBeLessThanOrEqual(4);
+      }
+    }
+    // Changes on a feature branch: the press commits and pushes on the way.
+    expect(describePlan(plan({ changes }), null, s)).toMatchObject({
+      action: 'commitPushOpen',
+      label: 'Open pull request',
+      tip: 'Commits and pushes first',
+    });
+    expect(describePlan(plan({ ahead: 1, aheadOfBase: 3 }), null, s)).toMatchObject({
+      action: 'pushOpen',
+      label: 'Open pull request',
+      tip: 'Pushes first',
+    });
+    // A label that already names every step says nothing more.
+    expect(describePlan(plan({ changes, repo: null }), null, s).tip).toBeNull();
+    expect(describePlan(plan({ behind: 2 }), null, s).tip).toBeNull();
+  });
+
   it('asks where the commit goes on the default branch, until an answer is remembered', () => {
     const onDefault = plan({ ...onMain, changes });
     expect(describePlan(onDefault, null, s)).toMatchObject({
-      label: 'Commit, push & open pull request',
+      label: 'Open pull request',
       asksBranch: true,
       newBranch: true,
     });
     // "New branch" remembered: the same step, no question.
     expect(describePlan(onDefault, 'branch', s)).toMatchObject({
-      label: 'Commit, push & open pull request',
+      label: 'Open pull request',
       asksBranch: false,
       newBranch: true,
     });
@@ -307,7 +332,7 @@ describe('the git action', () => {
     // Off the default branch the remembered answer changes nothing.
     const feature = plan({ changes });
     expect(describePlan(feature, 'direct', s)).toMatchObject({
-      label: 'Commit, push & open pull request',
+      label: 'Open pull request',
       asksBranch: false,
       newBranch: false,
     });
