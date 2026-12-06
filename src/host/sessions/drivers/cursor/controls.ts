@@ -158,7 +158,7 @@ export function buildControls(
     controls.push({
       id: CONTROL.model,
       role: 'model',
-      label: 'Model',
+      label: words.model,
       options: catalog.models.map((model) => option(model.id, model.name, null)),
       value: resolved.model,
       defaultValue: fallback.id,
@@ -168,7 +168,7 @@ export function buildControls(
   controls.push({
     id: CONTROL.mode,
     role: 'other',
-    label: 'Mode',
+    label: words.mode,
     options: MODES.map((mode) => option(mode.id, catalog?.modeLabels[mode.id] ?? mode.label, null)),
     value: resolved.mode ?? DEFAULT_MODE,
     defaultValue: DEFAULT_MODE,

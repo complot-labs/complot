@@ -25,6 +25,10 @@ export const grokStrings = defineStrings({
     toolServerFailed: (name: string, reason: string) => `${name}: ${reason}`,
     decidedAlone:
       'Grok decided a call itself instead of asking you. Settings outside the app (Auto-review, or an approval you saved in Grok) decide here, and the app cannot override them.',
+    // The controls' names; their values are the tool's own words.
+    model: 'Model',
+    reasoningEffort: 'Reasoning effort',
+    permissionMode: 'Permission mode',
   },
   es: {
     notInstalled: 'Grok no está instalado. Instalarlo y volver a verificar.',
@@ -46,6 +50,9 @@ export const grokStrings = defineStrings({
     toolServerFailed: (name: string, reason: string) => `${name}: ${reason}`,
     decidedAlone:
       'Grok decidió una llamada por su cuenta en vez de preguntarte. Aquí decide una configuración de fuera de la app (Auto-review, o una aprobación que guardaste en Grok), y la app no puede anularla.',
+    model: 'Modelo',
+    reasoningEffort: 'Esfuerzo de razonamiento',
+    permissionMode: 'Modo de permisos',
   },
 });
 

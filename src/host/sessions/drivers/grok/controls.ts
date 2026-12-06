@@ -8,6 +8,7 @@
 
 import type { ControlOption, SessionControl } from '../../../../shared/sessions.ts';
 import { isRecord } from '../acp/protocol.ts';
+import type { GrokStrings } from './strings.ts';
 
 export const CONTROL = {
   model: 'model',
@@ -165,18 +166,29 @@ export function resolveValues(
   return out;
 }
 
+/** The controls' names, in the interface language. */
+export type ControlWords = Pick<GrokStrings, 'model' | 'reasoningEffort' | 'permissionMode'>;
+
 export function buildControls(
   catalog: GrokCatalog | null,
   values: Readonly<Record<string, string>>,
+  words: ControlWords,
+  /**
+   * Grok names its options in English in a session ("Model", "Reasoning Effort"): its own
+   * label is used when the interface is in English too, the interface's word otherwise.
+   */
+  toolLabels: boolean,
 ): SessionControl[] {
   const resolved = resolveValues(catalog, values);
+  const named = (key: string, ours: string): string =>
+    (toolLabels ? catalog?.labels[key] : undefined) ?? ours;
   const controls: SessionControl[] = [];
   const fallback = catalog ? defaultModel(catalog) : null;
   if (catalog && fallback && resolved.model) {
     controls.push({
       id: CONTROL.model,
       role: 'model',
-      label: catalog.labels.model ?? 'Model',
+      label: named('model', words.model),
       options: catalog.models.map((model) => option(model.id, model.name, model.description)),
       value: resolved.model,
       defaultValue: fallback.id,
@@ -188,7 +200,7 @@ export function buildControls(
       controls.push({
         id: CONTROL.effort,
         role: 'effort',
-        label: catalog.labels.reasoning_effort ?? 'Reasoning Effort',
+        label: named('reasoning_effort', words.reasoningEffort),
         options: model.efforts.map((effort) => option(effort.id, effort.label, effort.description)),
         value: resolved.effort,
         defaultValue: chosenDefault.id,
@@ -199,7 +211,7 @@ export function buildControls(
   controls.push({
     id: CONTROL.permissionMode,
     role: 'access',
-    label: 'Permission mode',
+    label: words.permissionMode,
     options: PERMISSION_MODES.map((mode) => option(mode, MODE_LABEL[mode], null, MODE_RISK[mode])),
     value: resolved.permissionMode ?? CAREFUL_MODE,
     defaultValue: CAREFUL_MODE,

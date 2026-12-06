@@ -58,7 +58,11 @@ names, acronyms, fragments that continue a line, typed examples) are in
 ## 2. The tools' own words
 
 `presentControls()` in `wording.ts` is the one place where what a driver reports becomes what the
-screen says; the host calls it once, in `src/host/sessions/engine/providers.ts`. Labels were
+screen says; the host calls it once, in `src/host/sessions/engine/providers.ts`. A control's name is
+the app's word in the interface language, each tool's control named as that tool names it
+("Effort" / "Esfuerzo" for Claude Code, "Reasoning effort" / "Esfuerzo de razonamiento" for Codex,
+"Model" / "Modelo" for all): the driver writes it from its `strings.ts`. The values in it are the
+tool's own words and stay as the tool writes them, in every language. Labels were
 checked against each installed tool's `--help` text and the interface text in its installed files.
 No session was started to read them.
 

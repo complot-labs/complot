@@ -84,6 +84,8 @@ driverContract({
 });
 
 const cleanup: (() => void | Promise<void>)[] = [];
+/** The interface language the driver reads, at the moment it reads it. */
+let language: 'en' | 'es' = 'en';
 afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
@@ -93,7 +95,9 @@ function setup(replayed: Replay, run?: CommandRunner): CursorDriver {
   const context: DriverContext = {
     cacheDir,
     executableOverride: null,
-    language: 'en',
+    get language() {
+      return language;
+    },
     log: {
       debug: () => undefined,
       info: () => undefined,
@@ -238,4 +242,23 @@ describe('cursor driver', () => {
 afterEach(() => undefined);
 process.on('exit', () => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+it('names its controls in the interface language; the values keep the words of the tool', async () => {
+  const driver = setup(SCENARIOS.tiny());
+  const en = await driver.controls({});
+  language = 'es';
+  try {
+    const shown = await driver.controls({});
+    const labels = shown.map((control) => control.label);
+    expect(labels).toEqual(['Modelo', 'Modo', 'Permisos']);
+    // Its permissions are the app's words over the tool's settings: they follow the language too.
+    const tools = (controls: typeof en) =>
+      controls
+        .filter((control) => control.id !== 'permissionMode')
+        .map((control) => control.options.map((option) => option.label));
+    expect(tools(shown)).toEqual(tools(en));
+  } finally {
+    language = 'en';
+  }
 });

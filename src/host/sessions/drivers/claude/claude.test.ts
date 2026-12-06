@@ -320,6 +320,17 @@ describe('claude driver', () => {
     expect(catalog.writerModel).toBe('claude-haiku-5-5');
   });
 
+  it('names its controls in the interface language; the values keep the words of the tool', () => {
+    const catalog = catalogFrom('2.1.337', MODELS, parseModes(HELP));
+    const es = controlsFor(catalog, NO_TOOL_SETTINGS, {}, claudeStrings.es);
+    expect(es.map((c) => c.label)).toEqual(['Modelo', 'Esfuerzo', 'Modo de permisos']);
+    const en = controlsFor(catalog, NO_TOOL_SETTINGS, {}, claudeStrings.en);
+    expect(en.map((c) => c.label)).toEqual(['Model', 'Effort', 'Permission mode']);
+    expect(es.map((c) => c.options.map((o) => o.label))).toEqual(
+      en.map((c) => c.options.map((o) => o.label)),
+    );
+  });
+
   it('starts the installed tool with its own prompt, settings and the asked controls', async () => {
     const log = replayLog();
     const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));
