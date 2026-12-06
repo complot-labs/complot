@@ -3,6 +3,7 @@
  * and which become rows of More. The path gives way first, down to the end of
  * the file's name; then the glyphs go, one by one (docs/design.md §6).
  */
+import { splitMiddle } from '../../../ui/truncate';
 
 /** The glyphs that may step into More, the one kept longest first. */
 export const OPTIONAL_GLYPHS = ['preview', 'find', 'wrap'] as const;
@@ -32,6 +33,22 @@ export function glyphsInRow(
 /** What of the name a cut path keeps in view (docs/design.md §5.3). */
 const NAME_KEPT = 12;
 
+/** How many characters of its end a path cut in the middle keeps: of the name, never more. */
+export function nameKept(path: string): number {
+  const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+  return Math.min(NAME_KEPT, name.length);
+}
+
+/**
+ * What of the path stands at every width: the dots and the tail the title keeps
+ * (`MiddleTruncate` with `nameKept`), or the whole path when it is too short to
+ * be cut in the middle, since cutting its end would cut the file's name.
+ */
+export function keptOfTitle(path: string): string {
+  const [, tail] = splitMiddle(path, nameKept(path));
+  return tail === '' ? path : `…${tail}`;
+}
+
 /**
  * The width of a line of text set inside `element`: in its own font, features
  * and spacing. The probe is out of the flow and gone before anything paints.
@@ -52,24 +69,22 @@ const px = (value: string): number => {
 };
 
 /**
- * Measures the tool row as drawn. `title` is the path's box: it keeps the end
- * of the file's name after the dots of a cut path. Children marked
- * `data-optional` are the glyphs that may go; `more` is the glyph every row keeps.
+ * Measures the tool row as drawn. `title` is the box of `path`: it keeps
+ * `keptOfTitle(path)` at every width. Children marked `data-optional` are the
+ * glyphs that may go; `more` is the glyph every row keeps.
  */
 export function measureRow(
   row: HTMLElement,
   title: HTMLElement,
   more: HTMLElement,
-  name: string,
+  path: string,
 ): RowRoom {
   const style = getComputedStyle(row);
   const gap = px(style.columnGap);
   const room = row.clientWidth - px(style.paddingLeft) - px(style.paddingRight);
   const titleStyle = getComputedStyle(title);
   let kept =
-    px(titleStyle.paddingLeft) +
-    px(titleStyle.paddingRight) +
-    textWidth(`…${name.slice(-NAME_KEPT)}`, title);
+    px(titleStyle.paddingLeft) + px(titleStyle.paddingRight) + textWidth(keptOfTitle(path), title);
   // The sign of unsaved edits stands before the path, inside its box.
   for (const child of title.children) {
     if (child instanceof HTMLElement && child.dataset.sign !== undefined) {

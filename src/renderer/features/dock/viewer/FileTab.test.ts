@@ -128,6 +128,15 @@ describe('the file tab, as drawn', () => {
     expect(html).not.toContain('dv-pick');
   });
 
+  it('cuts a long path before the end of the file name, never after it', async () => {
+    const notes = 'C:\\repo\\docs\\quarterly-planning-review-notes.md';
+    await open(notes, { text: '# Notes\n', mtime: 10 });
+    const html = draw(notes);
+    // The head of the path gives way; the last 12 characters of the name always stand.
+    expect(html).toContain('<span class="ui-mid-text">docs/quarterly-planning-rev</span>');
+    expect(html).toContain('<span class="ui-mid-tail">iew-notes.md</span>');
+  });
+
   it('shows unsaved edits and the way to save them', async () => {
     await open(APP, { text: 'const a = 1;\n', mtime: 10 });
     documents.edit(APP, 'const a = 2;\n');

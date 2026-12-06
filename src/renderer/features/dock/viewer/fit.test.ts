@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glyphsInRow, type OptionalGlyph } from './fit';
+import { glyphsInRow, keptOfTitle, type OptionalGlyph } from './fit';
 
 const ALL: readonly OptionalGlyph[] = ['preview', 'find', 'wrap'];
 const CODE: readonly OptionalGlyph[] = ['find', 'wrap'];
@@ -35,5 +35,22 @@ describe('which glyphs of the file tool row stand in it', () => {
   it('stands every glyph until the row is measured', () => {
     expect([...glyphsInRow(ALL, null)]).toEqual(['preview', 'find', 'wrap']);
     expect([...glyphsInRow([], room(324, 60))]).toEqual([]);
+  });
+});
+
+describe('what of the path the tool row keeps beside its glyphs', () => {
+  it('keeps the dots and the last 12 characters of a long name', () => {
+    expect(keptOfTitle('docs/quarterly-planning-review-notes.md')).toBe('…iew-notes.md');
+  });
+
+  it('keeps a short name whole, with the separator before it', () => {
+    expect(keptOfTitle('src/renderer/features/shell/SidePanelFrame.tsx')).toBe(
+      '…/SidePanelFrame.tsx',
+    );
+  });
+
+  it('keeps a path too short to cut in the middle whole: cutting its end would cut the name', () => {
+    expect(keptOfTitle('docs/quarterly-review.md')).toBe('docs/quarterly-review.md');
+    expect(keptOfTitle('app.ts')).toBe('app.ts');
   });
 });
