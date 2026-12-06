@@ -120,7 +120,7 @@ export const ProjectBlock = memo(function ProjectBlock({
       )}
       {!collapsed &&
         (threads.length === 0 ? (
-          <p className="code-none">{s.noThreadsHere}</p>
+          <p className="code-none">{group.hidden > 0 ? s.onlyArchived : s.noThreadsHere}</p>
         ) : (
           threads.map((thread) => (
             <ThreadRow
