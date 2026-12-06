@@ -180,7 +180,7 @@ export const threadStrings = defineStrings({
     resets: (time: string) => `Se restablece ${time}`,
     youRunIt: (command: string) => `Se ejecuta a mano en una terminal: ${command}`,
 
-    statusWaiting: 'Esperando respuesta',
+    statusWaiting: 'Espera respuesta',
     statusQueued: (count: number) => `En cola ${count}`,
     stop: 'Detener',
     queuedMessages: 'Mensajes en cola',

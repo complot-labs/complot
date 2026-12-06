@@ -417,7 +417,7 @@ export function MicTest({ labelId }: RowProps) {
           disabled={phase !== 'idle'}
           onClick={() => void run()}
         >
-          {s.test}
+          {s.testStart}
         </Button>
       </Tooltip>
     </span>

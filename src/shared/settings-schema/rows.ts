@@ -527,7 +527,7 @@ const systemCards: readonly CardSpec[] = [
   { id: 'sites', page: 'privacy', label: t('cardSites'), component: 'privacy.sites' },
   { id: 'data', page: 'privacy', label: t('cardData') },
   { id: 'tools', page: 'advanced', label: t('cardSessions') },
-  { id: 'reset', page: 'advanced', label: t('cardReset') },
+  { id: 'reset', page: 'advanced' },
   { id: 'app', page: 'about' },
   { id: 'folders', page: 'about' },
   { id: 'more', page: 'about' },

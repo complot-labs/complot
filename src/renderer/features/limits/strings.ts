@@ -37,7 +37,7 @@ export const limitStrings = defineStrings({
     switched: (model: string) => `El próximo mensaje va a ${model}`,
     handedOff: (tool: string) => `Pasado a ${tool}`,
     failed: 'No funcionó',
-    copied: (command: string) => `Copiado «${command}». Ejecútalo en una terminal.`,
+    copied: (command: string) => `Copiado «${command}». Se ejecuta en una terminal.`,
     openTerminal: 'Abrir una terminal',
     open: 'Abrir',
   },

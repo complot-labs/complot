@@ -6,7 +6,14 @@ import { LANGUAGES, type Language } from './i18n';
 import { CARDS, PAGES, ROWS } from './settings-schema';
 import type { Words } from './settings-schema/types';
 import { settledChoice } from './wording';
-import { checkWords, sample, type WordFinding, wordCount } from './words-guard';
+import {
+  addressesTu,
+  checkWords,
+  repeatsName,
+  sample,
+  type WordFinding,
+  wordCount,
+} from './words-guard';
 
 /**
  * Every visible word of the app, walked: each strings table (found by its
@@ -155,6 +162,42 @@ const PROSE: ReadonlySet<string> = new Set<string>([
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
 ]);
 
+/**
+ * Messages the app writes for the person to send to a tool or an agent (a suggestion, a first
+ * message, a brief): written the way a person writes them, so they may address a tú.
+ */
+const SENT: ReadonlySet<string> = new Set<string>([
+  'host/agents/strings.ts:chiefInstructions',
+  'host/agents/strings.ts:briefingInstruction',
+  'host/ship/strings.ts:wakeReview',
+  'host/limits/strings.ts:briefNothing',
+  ...['reviewPrompt', 'checksPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
+  ...[
+    'syncRequest',
+    'fixRequest',
+    'commentRequest',
+    'reviewRequest',
+    'commentOnPr',
+    'resolveRequest',
+  ].map((key) => `renderer/features/ship/strings.ts:${key}`),
+  ...[
+    'firstMessage',
+    'startNotesDo',
+    'startProjectDo',
+    'startResearchDo',
+    'suggestBrowser',
+    'suggestBrowserSend',
+    'suggestInstructionsSend',
+    'suggestRoutineSend',
+  ].map((key) => `renderer/features/agents/strings.ts:${key}`),
+]);
+
+/**
+ * Lines that still address a tú, in files another lane is working in: each is to be rewritten
+ * there and taken off this list. Nothing new is added here.
+ */
+const TU_LEFT: ReadonlySet<string> = new Set<string>(['host/agents/strings.ts:routinePaused']);
+
 /** What a person types, shown as an example: a command, a pattern, a line of code, an address. */
 const LITERALS: ReadonlySet<string> = new Set<string>([
   'renderer/features/agents/strings.ts:routineCron',
@@ -282,6 +325,31 @@ describe('every strings table', () => {
     expect(report(problems)).toBe('');
   });
 
+  it('does not address a tú in Spanish', () => {
+    const found: string[] = [];
+    const exempt = new Set<string>();
+    let checked = 0;
+    for (const { name, module } of loaded) {
+      for (const [, value] of Object.entries(module).filter(([, entry]) => isTable(entry))) {
+        const table = value as Table;
+        for (const [key, entry] of Object.entries(table.es)) {
+          const id = `${name}:${key}`;
+          for (const text of texts(entry, id)) {
+            checked += 1;
+            const word = addressesTu(text);
+            if (word === null) continue;
+            if (SENT.has(id) || TU_LEFT.has(id)) exempt.add(id);
+            else found.push(`${id}: "${word}" in "${text}"`);
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1500);
+    expect([...new Set(found)]).toEqual([]);
+    // A line that was fixed leaves the list of what is left.
+    expect([...TU_LEFT].filter((id) => !exempt.has(id))).toEqual([]);
+  });
+
   it('says every choice of a request in the past tense once it is taken', () => {
     const missing: string[] = [];
     let checked = 0;
@@ -377,11 +445,12 @@ describe('the settings schema', () => {
     const pageOf = new Map(PAGES.map((page) => [page.id, page]));
     const twice = ROWS.flatMap((row) =>
       LANGUAGES.flatMap((language) => {
-        const name = row.label(language).toLowerCase();
-        const card = cardOf.get(`${row.page}/${row.card}`)?.label?.(language).toLowerCase();
+        const name = row.label(language);
+        const card = cardOf.get(`${row.page}/${row.card}`)?.label?.(language);
         const page = pageOf.get(row.page)?.label(language).toLowerCase();
-        return name === card || name === page
-          ? [`row ${row.page}/${row.id} (${language}): "${row.label(language)}"`]
+        // Under its card a row does not hold the card's name at all; a page's name it may hold.
+        return (card !== undefined && repeatsName(name, card)) || name.toLowerCase() === page
+          ? [`row ${row.page}/${row.id} (${language}): "${name}" under "${card ?? page}"`]
           : [];
       }),
     );
@@ -447,6 +516,27 @@ describe('the guard itself', () => {
     expect(rules('Weekly · Opus')).toEqual([]);
     expect(rules('Send with Shift+Enter')).toEqual([]);
     expect(rules('Abrir en Configuración')).toEqual([]);
+  });
+
+  it('fails a row that holds the name of its card', () => {
+    expect(repeatsName('Worktrees folder', 'Worktrees')).toBe(true);
+    expect(repeatsName('Browser for Code threads', 'Code threads')).toBe(true);
+    expect(repeatsName('Tamaño del texto', 'Texto')).toBe(true);
+    expect(repeatsName('Folder', 'Worktrees')).toBe(false);
+    // Whole words only, and in order.
+    expect(repeatsName('GitHub', 'Git')).toBe(false);
+    expect(repeatsName('Threads of Code', 'Code threads')).toBe(false);
+  });
+
+  it('fails Spanish that addresses a tú, and lets the impersonal through', () => {
+    expect(addressesTu('Comando copiado. Ejecútalo en una terminal.')).toBe('Ejecútalo');
+    expect(addressesTu('Detén el turno antes de deshacer sus cambios')).toBe('Detén');
+    expect(addressesTu('Se guarda en tu cuenta')).toBe('tu');
+    expect(addressesTu('Reanúdala cuando esté arreglada')).toBe('Reanúdala');
+    expect(addressesTu('Detener el turno antes de deshacer sus cambios')).toBeNull();
+    expect(addressesTu('Espera respuesta')).toBeNull();
+    expect(addressesTu('El título del artículo')).toBeNull();
+    expect(addressesTu('Se ejecuta en una terminal')).toBeNull();
   });
 
   it('fails an empty text', () => {

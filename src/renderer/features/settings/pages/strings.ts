@@ -63,17 +63,17 @@ export const codePageStrings = defineStrings({
     project: 'Project',
     threads: 'New threads',
     worktreesOf: (name: string) => `Worktrees of ${name}`,
-    runIn: 'New threads run in',
+    runIn: 'Run in',
     runInTip: 'A worktree keeps each thread’s changes apart from the others',
     worktree: 'Their own worktree',
     root: 'The project folder',
-    baseBranch: 'Worktrees start from',
+    baseBranch: 'Start from',
     baseBranchAuto: (branch: string | null) =>
       branch === null ? 'The default branch' : `${branch} (default)`,
     setup: 'Setup script',
-    setupHelper: 'Runs in a shell inside every new worktree of this project',
+    setupHelper: 'Runs in a shell inside each new one',
     setupPlaceholder: 'pnpm install',
-    copyFiles: 'Files copied into a new worktree',
+    copyFiles: 'Files copied in',
     copyTip: 'Untracked files a worktree needs, as patterns: .env*, config/*.local.json',
     copyPlaceholder: '.env*',
     scripts: 'Run scripts',
@@ -89,17 +89,17 @@ export const codePageStrings = defineStrings({
     project: 'Proyecto',
     threads: 'Hilos nuevos',
     worktreesOf: (name: string) => `Worktrees de ${name}`,
-    runIn: 'Los hilos nuevos se ejecutan en',
+    runIn: 'Se ejecutan en',
     runInTip: 'Un worktree mantiene los cambios de cada hilo separados de los demás',
     worktree: 'Su propio worktree',
     root: 'La carpeta del proyecto',
-    baseBranch: 'Los worktrees parten de',
+    baseBranch: 'Parten de',
     baseBranchAuto: (branch: string | null) =>
       branch === null ? 'La rama predeterminada' : `${branch} (predeterminada)`,
     setup: 'Script de preparación',
-    setupHelper: 'Se ejecuta en un shell dentro de cada worktree nuevo de este proyecto',
+    setupHelper: 'Se ejecuta en un shell dentro de cada uno nuevo',
     setupPlaceholder: 'pnpm install',
-    copyFiles: 'Archivos que se copian a un worktree nuevo',
+    copyFiles: 'Archivos que se copian',
     copyTip:
       'Archivos sin seguimiento que un worktree necesita, como patrones: .env*, config/*.local.json',
     copyPlaceholder: '.env*',
@@ -198,7 +198,7 @@ export const modelsPageStrings = defineStrings({
     executables: 'Dónde están las herramientas',
     pathOf: (name: string) => `Ruta de ${name}`,
     pathAuto: 'Se busca automáticamente',
-    pathTip: 'Déjalo vacío para que la app encuentre la herramienta',
+    pathTip: 'Vacío, la app encuentra la herramienta',
   },
 });
 
@@ -289,7 +289,7 @@ export const systemPageStrings = defineStrings({
     deleteArchivedBody:
       'Their conversations are removed from this computer. This cannot be undone.',
     // Advanced
-    resetAll: 'Reset all settings',
+    resetAll: 'Reset',
     resetAllTitle: 'Reset every setting?',
     resetAllBody:
       'Every setting goes back to what it was when the app was installed. Accounts, projects and threads stay.',
@@ -332,7 +332,7 @@ export const systemPageStrings = defineStrings({
     deleteArchivedTitle: (count: number) =>
       count === 1 ? '¿Eliminar 1 hilo archivado?' : `¿Eliminar ${count} hilos archivados?`,
     deleteArchivedBody: 'Sus conversaciones se quitan de este equipo. No se puede deshacer.',
-    resetAll: 'Restablecer toda la configuración',
+    resetAll: 'Restablecer',
     resetAllTitle: '¿Restablecer toda la configuración?',
     resetAllBody:
       'Cada opción vuelve a como estaba al instalar la app. Las cuentas, los proyectos y los hilos se quedan.',

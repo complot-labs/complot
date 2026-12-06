@@ -85,7 +85,7 @@ export const composerStrings = defineStrings({
 
     project: 'Project',
     chooseProject: 'Choose a project',
-    addFolder: 'Add a folder',
+    addFolder: 'Add project',
     filterProjects: 'Filter projects',
     workspace: 'Workspace',
     workspaceRoot: 'Project folder',
@@ -178,7 +178,7 @@ export const composerStrings = defineStrings({
 
     project: 'Proyecto',
     chooseProject: 'Elegir un proyecto',
-    addFolder: 'Agregar una carpeta',
+    addFolder: 'Agregar proyecto',
     filterProjects: 'Filtrar proyectos',
     workspace: 'Espacio de trabajo',
     workspaceRoot: 'Carpeta del proyecto',
