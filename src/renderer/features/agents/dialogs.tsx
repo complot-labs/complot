@@ -129,7 +129,7 @@ function DeleteForm({ agent }: { readonly agent: Agent }) {
     <form className="ag-form" onSubmit={submit}>
       {lost.length > 0 && (
         <p className="ag-form-reason" data-field="rooms-lost">
-          {s.deleteRooms(lost.map((room) => room.name))}
+          {s.deleteRooms(lost.map((room) => room.name).join(', '), lost.length)}
         </p>
       )}
       <RadioGroup

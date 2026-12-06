@@ -63,10 +63,11 @@ export const agentsStrings = defineStrings({
     deleteTitle: (name: string) => `Delete ${name}?`,
     deleteBody:
       'Its conversations, what it remembers and its routines are deleted. This cannot be undone.',
-    deleteRooms: (rooms: readonly string[]) =>
-      rooms.length === 1
-        ? `The room ${rooms[0]} is deleted too: it would be left with one member.`
-        : `The rooms ${rooms.join(', ')} are deleted too: each would be left with one member.`,
+    /** `names`: the rooms' names, joined; `count`: how many. */
+    deleteRooms: (names: string, count: number) =>
+      count === 1
+        ? `The room ${names} is deleted too: it would be left with one member`
+        : `The rooms ${names} are deleted too: each would be left with one member`,
     deleteWorkspace: 'Its workspace folder',
     deleteKeep: 'Keep its folder',
     deleteTrash: 'Move it to the recycle bin',
@@ -558,10 +559,10 @@ export const agentsStrings = defineStrings({
     deleteTitle: (name: string) => `¿Eliminar a ${name}?`,
     deleteBody:
       'Se eliminan sus conversaciones, lo que recuerda y sus rutinas. No se puede deshacer.',
-    deleteRooms: (rooms: readonly string[]) =>
-      rooms.length === 1
-        ? `También se elimina la sala ${rooms[0]}: le quedaría un solo miembro.`
-        : `También se eliminan las salas ${rooms.join(', ')}: a cada una le quedaría un solo miembro.`,
+    deleteRooms: (names: string, count: number) =>
+      count === 1
+        ? `También se elimina la sala ${names}: le quedaría un solo miembro`
+        : `También se eliminan las salas ${names}: a cada una le quedaría un solo miembro`,
     deleteWorkspace: 'Su carpeta de trabajo',
     deleteKeep: 'Conservar su carpeta',
     deleteTrash: 'Moverla a la papelera',

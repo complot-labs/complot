@@ -25,17 +25,17 @@ describe('rooms lost with an agent', () => {
   });
 
   it('says so in the delete dialog, in both languages', () => {
-    expect(agentsStrings.en.deleteRooms(['Harbor desk'])).toBe(
-      'The room Harbor desk is deleted too: it would be left with one member.',
+    expect(agentsStrings.en.deleteRooms('Harbor desk', 1)).toBe(
+      'The room Harbor desk is deleted too: it would be left with one member',
     );
-    expect(agentsStrings.en.deleteRooms(['Harbor desk', 'Quay'])).toBe(
-      'The rooms Harbor desk, Quay are deleted too: each would be left with one member.',
+    expect(agentsStrings.en.deleteRooms('Harbor desk, Quay', 2)).toBe(
+      'The rooms Harbor desk, Quay are deleted too: each would be left with one member',
     );
-    expect(agentsStrings.es.deleteRooms(['Harbor desk'])).toBe(
-      'También se elimina la sala Harbor desk: le quedaría un solo miembro.',
+    expect(agentsStrings.es.deleteRooms('Harbor desk', 1)).toBe(
+      'También se elimina la sala Harbor desk: le quedaría un solo miembro',
     );
-    expect(agentsStrings.es.deleteRooms(['Harbor desk', 'Quay'])).toBe(
-      'También se eliminan las salas Harbor desk, Quay: a cada una le quedaría un solo miembro.',
+    expect(agentsStrings.es.deleteRooms('Harbor desk, Quay', 2)).toBe(
+      'También se eliminan las salas Harbor desk, Quay: a cada una le quedaría un solo miembro',
     );
   });
 });
