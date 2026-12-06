@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feedUrl, parseFeed } from './feed';
+import { feedUrl, installerUrl, parseFeed } from './feed';
 
 const SHA = `${'A'.repeat(86)}==`;
 
@@ -45,5 +45,16 @@ describe('the update feed', () => {
     expect(feedUrl('https://user:pass@updates.example.test/', true)).toBeNull();
     expect(feedUrl('', true)).toBeNull();
     expect(feedUrl(undefined, true)).toBeNull();
+  });
+
+  it('names where a release’s installer is, so a failed update can point at it', () => {
+    const feed = feedUrl('https://updates.example.test/win', true);
+    if (feed === null) throw new Error('the feed was refused');
+    const release = { version: '0.4.0', file: 'Complot-Setup-0.4.0.exe', sha512: SHA, size: null };
+    expect(installerUrl(feed, release)).toBe(
+      'https://updates.example.test/win/Complot-Setup-0.4.0.exe',
+    );
+    // No release read from the feed: there is no installer to point at.
+    expect(installerUrl(feed, null)).toBeNull();
   });
 });

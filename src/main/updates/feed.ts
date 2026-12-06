@@ -38,6 +38,11 @@ export function feedUrl(value: string | undefined, packaged: boolean): URL | nul
   return url;
 }
 
+/** Where a release's installer is: beside the feed file. `null` when no release was read. */
+export function installerUrl(feed: URL, release: FeedRelease | null): string | null {
+  return release === null ? null : new URL(release.file, feed).href;
+}
+
 const unquote = (text: string): string => {
   const trimmed = text.trim();
   return /^(['"]).*\1$/.test(trimmed) ? trimmed.slice(1, -1) : trimmed;

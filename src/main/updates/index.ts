@@ -23,7 +23,7 @@ import type { Language } from '../../shared/i18n';
 import type { RpcClient } from '../../shared/rpc/client';
 import { isNewer, type UpdateState } from '../../shared/updates';
 import type { Question } from '../ask';
-import { type FeedRelease, feedUrl, parseFeed } from './feed';
+import { type FeedRelease, feedUrl, installerUrl, parseFeed } from './feed';
 import { updateStrings } from './strings';
 
 declare global {
@@ -140,7 +140,12 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
       (release.size !== null && received !== release.size)
     ) {
       await rm(part, { force: true });
-      report({ kind: 'error', message: words().badFile, checkedAt });
+      report({
+        kind: 'error',
+        message: words().badFile,
+        checkedAt,
+        installer: installerUrl(feed, release),
+      });
       return;
     }
     await rename(part, target);
@@ -155,15 +160,17 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
     if (record !== null) record.checks++;
     const checkedAt = Date.now();
     report({ kind: 'checking', checkedAt: state.kind === 'idle' ? state.checkedAt : null });
+    // Once read, a failure can still say where the release's installer is, to be had by hand.
+    let release: FeedRelease | null = null;
     try {
       const response = await net.fetch(new URL('latest.yml', feed).href, {
         cache: 'no-store',
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(words().unreachable(String(response.status)));
-      const release = parseFeed(await response.text());
+      release = parseFeed(await response.text());
       if (release === null) {
-        report({ kind: 'error', message: words().badFeed, checkedAt });
+        report({ kind: 'error', message: words().badFeed, checkedAt, installer: null });
         return;
       }
       if (!isNewer(release.version, options.version)) {
@@ -175,7 +182,12 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
       if (stopped) return;
       const message = error instanceof Error ? error.message : String(error);
       log.warn('update check failed', { message });
-      report({ kind: 'error', message: message.slice(0, 300), checkedAt });
+      report({
+        kind: 'error',
+        message: message.slice(0, 300),
+        checkedAt,
+        installer: installerUrl(feed, release),
+      });
     }
   };
 

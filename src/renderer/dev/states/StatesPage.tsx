@@ -144,7 +144,23 @@ function updates(now: number): readonly { readonly id: string; readonly state: U
         kind: 'error',
         message: 'The update could not be verified',
         checkedAt: now - 5 * 60_000,
+        installer: 'https://updates.example.test/Complot-Setup-0.9.0.exe',
       },
+    },
+    // The updater gave no reason; the release had been read, so its installer is known.
+    {
+      id: 'error-silent',
+      state: {
+        kind: 'error',
+        message: '',
+        checkedAt: now - 5 * 60_000,
+        installer: 'https://updates.example.test/Complot-Setup-0.9.0.exe',
+      },
+    },
+    // No reason and no release read (the feed did not answer): trying again is what is left.
+    {
+      id: 'error-unread',
+      state: { kind: 'error', message: '', checkedAt: now - 5 * 60_000, installer: null },
     },
   ];
 }
