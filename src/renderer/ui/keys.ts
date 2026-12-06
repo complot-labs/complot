@@ -1,4 +1,6 @@
+import type { Section } from '../../shared/workspace';
 import { getSetting } from '../lib/settings';
+import type { ShortcutScope } from '../lib/shortcuts';
 import { type ShortcutId, shortcuts } from '../registries/shortcuts';
 
 /**
@@ -8,6 +10,12 @@ import { type ShortcutId, shortcuts } from '../registries/shortcuts';
  */
 export function bindingOf(id: ShortcutId): string {
   return getSetting('shortcuts.bindings')[id] ?? shortcuts[id].binding;
+}
+
+/** Whether the shortcut's keys do anything while `section` is on screen. */
+export function runsIn(id: ShortcutId, section: Section): boolean {
+  const scope: ShortcutScope = shortcuts[id].scope;
+  return scope === 'global' || scope === section;
 }
 
 const LEGENDS: Readonly<Record<string, string>> = {

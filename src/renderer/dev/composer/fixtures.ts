@@ -216,13 +216,17 @@ const REPORTED: Readonly<Record<ToolId, readonly SessionControl[]>> = {
       'high',
       'nextTurn',
     ),
+    // As its driver lists it: the same id, values and words.
     control(
-      'permission',
+      'permissionMode',
       'access',
-      'Permission',
-      [opt('ask'), opt('allow', { risk: 'unrestricted' })],
+      'Permissions',
+      [
+        opt('ask', { label: 'Ask first' }),
+        opt('config', { label: 'As configured', risk: 'elevated' }),
+      ],
       'ask',
-      'newSession',
+      'nextTurn',
     ),
     control('agent', 'other', 'Agent', [opt('build'), opt('plan')], 'build', 'nextTurn'),
   ],

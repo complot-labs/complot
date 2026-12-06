@@ -176,10 +176,7 @@ export function UsageList({
               const used = clampPercent(window.usedPercent);
               const reset =
                 window.resetsAt !== null && window.resetsAt > now
-                  ? s.resetsIn(
-                      clockText(window.resetsAt, now, language),
-                      durationText(window.resetsAt - now, language),
-                    )
+                  ? s.resets(clockText(window.resetsAt, now, language))
                   : null;
               return (
                 <div key={window.id} className="usage-row">

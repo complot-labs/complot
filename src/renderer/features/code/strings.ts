@@ -10,8 +10,8 @@ export const codeStrings = defineStrings({
     threads: 'Threads',
     newThread: 'New thread',
     newThreadIn: (project: string) => `New thread in ${project}`,
-    newThreadNoProject: 'New thread without a project',
-    newScratch: 'New thread without a project',
+    newThreadNoProject: 'New thread, no project',
+    newScratch: 'New thread, no project',
     search: 'Search',
     searchPlaceholder: 'Search threads and projects',
     noResults: 'Nothing matches',
@@ -23,7 +23,7 @@ export const codeStrings = defineStrings({
     filter: 'Filter',
     showArchived: 'Show archived',
     archived: 'Archived',
-    emptyProjects: 'Add a project folder to work on its code',
+    emptyProjects: 'No projects yet',
     noThreadsHere: 'No threads yet',
     more: 'More',
     rename: 'Rename',
@@ -149,7 +149,7 @@ export const codeStrings = defineStrings({
     groupCode: 'Code',
     groupThreads: 'Threads',
     groupTool: 'This thread',
-    setControl: (control: string, value: string) => `${control}: ${value}`,
+    setControl: (control: string, value: string) => `${control} → ${value}`,
   },
   es: {
     threads: 'Hilos',
@@ -168,7 +168,7 @@ export const codeStrings = defineStrings({
     filter: 'Filtrar',
     showArchived: 'Mostrar archivados',
     archived: 'Archivado',
-    emptyProjects: 'Agregar la carpeta de un proyecto para trabajar en su código',
+    emptyProjects: 'Todavía no hay proyectos',
     noThreadsHere: 'Todavía no hay hilos',
     more: 'Más',
     rename: 'Renombrar',
@@ -193,7 +193,7 @@ export const codeStrings = defineStrings({
     unread: 'No leído',
     pullRequest: 'Pull request',
 
-    deleteThreadTitle: (title: string) => `¿Eliminar el hilo “${title}”?`,
+    deleteThreadTitle: (title: string) => `¿Eliminar el hilo «${title}»?`,
     deleteThreadsTitle: (count: number) => `¿Eliminar ${count} hilos?`,
     deleteLost: (threads: number, worktrees: number, files: number) => {
       const what = threads === 1 ? 'La conversación' : 'Las conversaciones';
@@ -203,11 +203,11 @@ export const codeStrings = defineStrings({
         files === 0
           ? ''
           : files === 1
-            ? ', con 1 archivo sin confirmar'
-            : `, con ${files} archivos sin confirmar`;
+            ? ', con 1 archivo sin commit'
+            : `, con ${files} archivos sin commit`;
       return `${what}${trees} se ${threads === 1 && worktrees === 0 ? 'elimina' : 'eliminan'}${lost}. No se puede deshacer.`;
     },
-    removeProjectTitle: (name: string) => `¿Quitar el proyecto “${name}”?`,
+    removeProjectTitle: (name: string) => `¿Quitar el proyecto «${name}»?`,
     removeProjectKeeps: 'La carpeta y sus archivos se quedan donde están',
     removeProjectLost: (threads: number, worktrees: number, files: number) => {
       const count = threads === 1 ? 'Su hilo se elimina' : `Sus ${threads} hilos se eliminan`;
@@ -221,8 +221,8 @@ export const codeStrings = defineStrings({
         files === 0
           ? ''
           : files === 1
-            ? ' y 1 archivo sin confirmar'
-            : ` y ${files} archivos sin confirmar`;
+            ? ' y 1 archivo sin commit'
+            : ` y ${files} archivos sin commit`;
       return `La carpeta y sus archivos se quedan donde están. ${count}${trees}${lost}.`;
     },
     remove: 'Quitar',
@@ -233,10 +233,10 @@ export const codeStrings = defineStrings({
     waitForWorkspace: 'El worktree todavía se está creando',
     chooseWorkspaceFirst: 'Primero hay que elegir dónde se ejecuta este hilo',
     fileNotFound: (path: string) => `No se encontró ${path}`,
-    commandCopied: 'Comando copiado. Ejecútalo en una terminal.',
+    commandCopied: 'Comando copiado. Se ejecuta en una terminal.',
     filesPutBack: (count: number) =>
       count === 1 ? '1 archivo restaurado' : `${count} archivos restaurados`,
-    stopBeforeUndo: 'Detén el turno antes de deshacer sus cambios',
+    stopBeforeUndo: 'Detener el turno antes de deshacer sus cambios',
     couldNot: (reason: string) => `No funcionó: ${reason}`,
 
     creatingWorktree: 'Creando worktree…',
@@ -258,7 +258,7 @@ export const codeStrings = defineStrings({
     reviewChanges: (project: string) => `Revisar los cambios en ${project}`,
     fixChecks: (number: number) => `Arreglar las verificaciones fallidas de #${number}`,
     reviewPrompt:
-      'Revisa los cambios sin confirmar de este proyecto. Di qué hacen y señala lo que parezca incorrecto.',
+      'Revisa los cambios sin commit de este proyecto. Di qué hacen y señala lo que parezca incorrecto.',
     checksPrompt: (number: number) =>
       `Las verificaciones del pull request #${number} están fallando. Averigua por qué y arréglalas.`,
 
@@ -291,6 +291,6 @@ export const codeStrings = defineStrings({
     groupCode: 'Código',
     groupThreads: 'Hilos',
     groupTool: 'Este hilo',
-    setControl: (control: string, value: string) => `${control}: ${value}`,
+    setControl: (control: string, value: string) => `${control} → ${value}`,
   },
 });

@@ -65,6 +65,28 @@ describe('the palette order', () => {
     ]);
   });
 
+  it('lists the groups of the feature in front first', () => {
+    const mixed = [
+      command('agents.new', 'New agent', 'Agents'),
+      command('code.newThread', 'New thread', 'Code'),
+      command('shell.showCode', 'Show Code'),
+      command('code.fork', 'Fork thread', 'This thread'),
+    ];
+    const order = (front?: string) =>
+      arrangePalette({
+        commands: mixed,
+        sources: [],
+        recent: [],
+        query: '',
+        language: 'en',
+        recentLabel: 'Recent',
+        ...(front === undefined ? {} : { front }),
+      }).map((entry) => entry.title);
+    expect(order()).toEqual(['New agent', 'New thread', 'Show Code', 'Fork thread']);
+    expect(order('code')).toEqual(['New thread', 'Fork thread', 'New agent', 'Show Code']);
+    expect(order('agents')).toEqual(['New agent', 'New thread', 'Show Code', 'Fork thread']);
+  });
+
   it('hides a command whose rule says no', () => {
     const hidden = { ...command('shell.togglePanel', 'Toggle the panel'), when: () => false };
     const result = arrangePalette({

@@ -5,7 +5,7 @@ import { useStrings } from '../../../lib/i18n';
 import { ChevronControl, type ChevronControlProps } from '../../../ui/ChevronControl';
 import { confirm } from '../../../ui/ConfirmDialog';
 import { MenuRadioGroup, MenuRadioItem } from '../../../ui/Menu';
-import { Tooltip } from '../../../ui/Tooltip';
+import { type Side, Tooltip } from '../../../ui/Tooltip';
 import { composerStrings } from '../strings';
 import {
   type AppliesNote,
@@ -21,12 +21,14 @@ export interface TipControlProps extends ChevronControlProps {
   readonly tip: ReactNode;
   /** While its menu is open the tooltip stays away. */
   readonly tipOff?: boolean;
+  /** Where the tooltip stands. Above by default; beside the control when Send is right above it. */
+  readonly tipSide?: Side;
 }
 
 /** A chevron control that also says what it is under the pointer. Usable as a menu trigger. */
-export function TipControl({ tip, tipOff, ...rest }: TipControlProps) {
+export function TipControl({ tip, tipOff, tipSide = 'top', ...rest }: TipControlProps) {
   return (
-    <Tooltip label={tip} side="top" disabled={tipOff}>
+    <Tooltip label={tip} side={tipSide} disabled={tipOff}>
       <ChevronControl {...rest} />
     </Tooltip>
   );

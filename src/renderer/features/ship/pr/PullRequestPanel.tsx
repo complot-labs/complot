@@ -33,7 +33,6 @@ import {
 } from '../../../ui';
 import { messageTarget, type PanelRequest, type ThreadContext } from '../../code/workbench';
 import { Prose, ThreadScope } from '../../thread';
-import { Archive } from '../Archive';
 import { ConnectDialog } from '../ConnectDialog';
 import { useConnection } from '../connection';
 import { pullRequestRead, refresh, setThreadSummary, useThreadPullRequest } from '../store';
@@ -377,136 +376,130 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
           </p>
         )}
 
-        <section className="ship-pr-next" data-ship="pr-next">
-          {pull.state === 'merged' ? (
-            <>
-              <p className="ship-pr-state" data-tone="ok">
-                <Icon name="git-merge" size={14} />
-                {s.mergedLine(pull.baseBranch)}
+        {/* Merged, nothing is left to do here: the badge says it, and the header offers Archive. */}
+        {pull.state !== 'merged' && (
+          <section className="ship-pr-next" data-ship="pr-next">
+            {pull.state === 'closed' ? (
+              <p className="ship-pr-state">
+                <Icon name="git-pull-request-closed" size={14} />
+                {s.closedLine}
               </p>
-              <div className="ship-pr-actions">
-                <Archive threadId={threadId} primary />
-              </div>
-            </>
-          ) : pull.state === 'closed' ? (
-            <p className="ship-pr-state">
-              <Icon name="git-pull-request-closed" size={14} />
-              {s.closedLine}
-            </p>
-          ) : detail === null ? (
-            <Skeleton width="48%" />
-          ) : (
-            <>
-              {detail.blockedReason === 'conflicts' && (
-                <div className="ship-pr-callout" data-tone="warn" data-ship="conflicts">
-                  <p className="ship-pr-callout-title">
-                    <Icon name="triangle-alert" size={14} />
-                    {s.conflictsTitle}
-                  </p>
-                  <p>{s.conflictsLine(detail.baseBranch)}</p>
-                  {target !== null && (
+            ) : detail === null ? (
+              <Skeleton width="48%" />
+            ) : (
+              <>
+                {detail.blockedReason === 'conflicts' && (
+                  <div className="ship-pr-callout" data-tone="warn" data-ship="conflicts">
+                    <p className="ship-pr-callout-title">
+                      <Icon name="triangle-alert" size={14} />
+                      {s.conflictsTitle}
+                    </p>
+                    <p>{s.conflictsLine(detail.baseBranch)}</p>
+                    {target !== null && (
+                      <Button
+                        variant="outline"
+                        size={28}
+                        icon="send"
+                        data-ship="resolve"
+                        onClick={() => send(s.resolveRequest(number, detail.baseBranch))}
+                      >
+                        {s.resolveWithAgent}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {detail.blockedReason !== 'conflicts' && detail.mergeableState === 'behind' && (
+                  <div className="ship-pr-callout" data-ship="behind">
+                    <p className="ship-pr-callout-title">{s.behindTitle(detail.baseBranch)}</p>
+                    <p>{s.behindLine}</p>
                     <Button
                       variant="outline"
                       size={28}
-                      icon="send"
-                      data-ship="resolve"
-                      onClick={() => send(s.resolveRequest(number, detail.baseBranch))}
+                      icon="refresh"
+                      loading={busy === 'update'}
+                      disabled={busy !== null}
+                      data-ship="update-branch"
+                      onClick={() =>
+                        run('update', () =>
+                          host
+                            .call('hosting.updateBranch', {
+                              repo,
+                              number,
+                              expectedHead: detail.headSha,
+                            })
+                            .then(() => {
+                              toast({ text: s.branchUpdated, tone: 'ok' });
+                              return undefined;
+                            }),
+                        )
+                      }
                     >
-                      {s.resolveWithAgent}
+                      {s.updateBranch}
                     </Button>
-                  )}
-                </div>
-              )}
-              {detail.blockedReason !== 'conflicts' && detail.mergeableState === 'behind' && (
-                <div className="ship-pr-callout" data-ship="behind">
-                  <p className="ship-pr-callout-title">{s.behindTitle(detail.baseBranch)}</p>
-                  <p>{s.behindLine}</p>
-                  <Button
-                    variant="outline"
-                    size={28}
-                    icon="refresh"
-                    loading={busy === 'update'}
-                    disabled={busy !== null}
-                    data-ship="update-branch"
-                    onClick={() =>
-                      run('update', () =>
-                        host
-                          .call('hosting.updateBranch', {
-                            repo,
-                            number,
-                            expectedHead: detail.headSha,
-                          })
-                          .then(() => {
-                            toast({ text: s.branchUpdated, tone: 'ok' });
-                            return undefined;
-                          }),
-                      )
-                    }
-                  >
-                    {s.updateBranch}
-                  </Button>
-                </div>
-              )}
-              <p
-                className="ship-pr-state"
-                data-tone={detail.blockedReason === null ? 'ok' : undefined}
-                data-ship="merge-state"
-              >
-                {detail.blockedReason === null ? (
-                  <>
-                    <Icon name="circle-check" size={14} />
-                    {s.readyToMerge}
-                  </>
-                ) : (
-                  blockedWord(detail.blockedReason, s)
+                  </div>
                 )}
-              </p>
-              <div className="ship-pr-actions">
-                {detail.draft ? (
-                  <Button
-                    variant="primary"
-                    size={28}
-                    loading={busy === 'ready'}
-                    disabled={busy !== null}
-                    data-ship="ready"
-                    onClick={() =>
-                      run('ready', () => host.call('hosting.markReady', { repo, number }))
-                    }
-                  >
-                    {s.readyForReview}
-                  </Button>
-                ) : (
-                  // What cannot be merged has no Merge button: the line above says why.
-                  detail.allowedMergeMethods.length > 0 &&
-                  (detail.blockedReason === null || detail.blockedReason === 'unknown') && (
+                <p
+                  className="ship-pr-state"
+                  data-tone={detail.blockedReason === null ? 'ok' : undefined}
+                  data-ship="merge-state"
+                >
+                  {detail.blockedReason === null ? (
+                    <>
+                      <Icon name="circle-check" size={14} />
+                      {s.readyToMerge}
+                    </>
+                  ) : (
+                    blockedWord(detail.blockedReason, s)
+                  )}
+                </p>
+                <div className="ship-pr-actions">
+                  {detail.draft ? (
                     <Button
                       variant="primary"
                       size={28}
-                      icon="git-merge"
-                      loading={busy === 'merge'}
+                      loading={busy === 'ready'}
                       disabled={busy !== null}
-                      data-ship="merge"
-                      onClick={merge}
+                      data-ship="ready"
+                      onClick={() =>
+                        run('ready', () => host.call('hosting.markReady', { repo, number }))
+                      }
                     >
-                      {s.merge}
+                      {s.readyForReview}
                     </Button>
-                  )
-                )}
-                <span className="ship-grow" />
-                <Button
-                  variant="quiet"
-                  size={28}
-                  loading={busy === 'close'}
-                  disabled={busy !== null}
-                  data-ship="close"
-                  onClick={close}
-                >
-                  {s.closePr}
-                </Button>
-              </div>
-            </>
-          )}
-        </section>
+                  ) : (
+                    // What cannot be merged has no Merge button: the line above says why.
+                    detail.allowedMergeMethods.length > 0 &&
+                    (detail.blockedReason === null || detail.blockedReason === 'unknown') && (
+                      // The header's git control is the one filled Merge; here it is a regular button.
+                      <Button
+                        variant="outline"
+                        size={28}
+                        icon="git-merge"
+                        loading={busy === 'merge'}
+                        disabled={busy !== null}
+                        data-ship="merge"
+                        onClick={merge}
+                      >
+                        {s.merge}
+                      </Button>
+                    )
+                  )}
+                  <span className="ship-grow" />
+                  <Button
+                    variant="quiet"
+                    size={28}
+                    loading={busy === 'close'}
+                    disabled={busy !== null}
+                    data-ship="close"
+                    onClick={close}
+                  >
+                    {s.closePr}
+                  </Button>
+                </div>
+              </>
+            )}
+          </section>
+        )}
 
         {detail !== null && (
           <>
@@ -553,7 +546,8 @@ function StateBadge({
 }) {
   if (pull.state === 'merged') {
     return (
-      <Badge tone="accent" icon="git-merge">
+      // The color the header's "Merged" has: one state, one color.
+      <Badge tone="ok" icon="git-merge">
         {s.prMerged}
       </Badge>
     );

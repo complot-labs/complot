@@ -21,6 +21,8 @@ export interface MenuProps {
   readonly children: ReactNode;
   readonly side?: Side;
   readonly align?: Align;
+  /** What the menu is placed against, when its trigger sits inside a surface the menu must clear. */
+  readonly anchor?: RefObject<Element | null>;
   /** A filter row on top. Use it when the menu has more than ten items. */
   readonly filter?: boolean;
   /** Names the filter field, e.g. "Filter models". */
@@ -42,6 +44,7 @@ export function Menu({
   children,
   side = 'bottom',
   align = 'start',
+  anchor,
   filter = false,
   filterLabel,
   open,
@@ -64,6 +67,7 @@ export function Menu({
           align={align}
           sideOffset={6}
           collisionPadding={8}
+          {...(anchor === undefined ? {} : { anchor })}
         >
           <Base.Popup
             className={cx('ui-menu ui-glass', className)}
@@ -112,7 +116,8 @@ export function MenuBody({
         <Icon name="search" />
         <Base.Input aria-label={filterLabel ?? s.filter} placeholder={filterLabel ?? s.filter} />
       </div>
-      <Base.Empty className="ui-menu-empty">{s.noMatches}</Base.Empty>
+      {/* Only an answer to what was typed: a list that is empty or still loading says so itself. */}
+      {filtering && <Base.Empty className="ui-menu-empty">{s.noMatches}</Base.Empty>}
       <Base.List className="ui-menu-list" data-filtering={filtering ? '' : undefined}>
         {children}
       </Base.List>

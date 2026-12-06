@@ -27,8 +27,6 @@ export interface ViewSettings {
 }
 
 export interface ViewText {
-  readonly exited: string;
-  readonly exitedWithCode: (code: number) => string;
   readonly unavailable: string;
 }
 
@@ -88,7 +86,6 @@ export class TerminalController {
   #attached = false;
   #attaching: TerminalOutput[] | null = null;
   #gone = false;
-  #exitShown = false;
   #shown = false;
   #detachTimer: number | undefined;
   #fitFrame: number | undefined;
@@ -305,7 +302,6 @@ export class TerminalController {
       this.#callbacks.onInfo?.(info);
       this.#applied = { cols: info.cols, rows: info.rows };
       this.#term.reset();
-      this.#exitShown = false;
       this.#seq = seq;
       this.#term.write(snapshot);
       const early = this.#attaching ?? [];
@@ -349,13 +345,10 @@ export class TerminalController {
     this.#term.write(data, () => acknowledge(this.#id, seq));
   }
 
+  // The view writes nothing of its own when the process ends: whoever shows it says so once,
+  // beside the way to start it again (the side panel's foot).
   #onExit(exitCode: number | null): void {
     this.#callbacks.onExit?.(exitCode);
-    if (this.#exitShown) return;
-    this.#exitShown = true;
-    const message = exitCode === null ? this.#text.exited : this.#text.exitedWithCode(exitCode);
-    // After whatever output is still queued.
-    this.#term.write(`\r\n\x1b[2m${message}\x1b[22m\r\n`);
   }
 
   // ------------------------------------------------------------- size

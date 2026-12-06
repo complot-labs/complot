@@ -33,9 +33,9 @@ export const sessionStrings = defineStrings({
   es: {
     interrupted: 'Detenido',
     hostRestarted:
-      'Complot se reinició mientras este turno estaba en marcha. Envía un mensaje para seguir.',
+      'Complot se reinició mientras este turno estaba en marcha. Se retoma con un mensaje nuevo.',
     processExited: (detail: string) => `La herramienta se detuvo de forma inesperada: ${detail}`,
-    processExitedClean: 'La herramienta se cerró durante el turno. Envía un mensaje para seguir.',
+    processExitedClean: 'La herramienta se cerró durante el turno. Se retoma con un mensaje nuevo.',
     sendFailed: (detail: string) => `No se pudo enviar el mensaje: ${detail}`,
     openFailed: (detail: string) => `No se pudo iniciar la sesión: ${detail}`,
     stopTimedOut: 'La herramienta no confirmó la detención a tiempo; el turno se cerró',

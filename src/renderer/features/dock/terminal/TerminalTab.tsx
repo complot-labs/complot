@@ -20,6 +20,7 @@ import { EmptyState } from '../../../ui/EmptyState';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
 import { Menu, MenuItem, MenuSeparator, MenuSub } from '../../../ui/Menu';
+import { MiddleTruncate } from '../../../ui/Row';
 import { SplitButton } from '../../../ui/SplitButton';
 import { Splitter } from '../../../ui/Splitter';
 import { toast } from '../../../ui/Toast';
@@ -634,7 +635,10 @@ function TerminalBody({
             }}
           />
         ) : (
-          <span className="dock-bar-title">{title}</span>
+          <span className="dock-bar-title">
+            {/* A folder's name gives way in the middle: its end tells one worktree from another. */}
+            <MiddleTruncate text={title} />
+          </span>
         )}
         {scripts.length > 0 && (
           <Menu

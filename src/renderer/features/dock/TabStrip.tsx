@@ -44,6 +44,28 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
   /** The press that ended a drag must not also show the tab. */
   const swallowClick = useRef(false);
   const focusAfter = useRef<string | null>(null);
+  /** The ends of the strip with tabs scrolled out behind them: those ends fade. */
+  const [more, setMore] = useState('');
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the tabs' boxes are watched again when a tab comes or goes
+  useEffect(() => {
+    const strip = list.current;
+    if (strip === null) return;
+    const read = (): void => {
+      const start = strip.scrollLeft > 1;
+      const end = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+      setMore(start && end ? 'start end' : start ? 'start' : end ? 'end' : '');
+    };
+    const watch = new ResizeObserver(read);
+    watch.observe(strip);
+    for (const tab of strip.children) watch.observe(tab);
+    strip.addEventListener('scroll', read, { passive: true });
+    read();
+    return () => {
+      watch.disconnect();
+      strip.removeEventListener('scroll', read);
+    };
+  }, [tabs.length]);
 
   // The tab in front is always in view.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll again when the tabs change, too
@@ -159,6 +181,7 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
         aria-label={s.tabs}
         aria-orientation="horizontal"
         className="dock-tabs"
+        data-more={more === '' ? undefined : more}
         onKeyDown={onKeyDown}
         onWheel={(event) => {
           if (event.deltaY !== 0 && event.deltaX === 0)

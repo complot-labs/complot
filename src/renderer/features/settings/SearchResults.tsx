@@ -33,8 +33,6 @@ export function Marked({
 }
 
 export interface SearchResultsProps {
-  /** What was typed, for the line that says nothing matches. */
-  readonly query: string;
   readonly groups: readonly SearchGroup[];
   /** The preselected line: Enter opens it. */
   readonly active: SearchHit | undefined;
@@ -43,7 +41,7 @@ export interface SearchResultsProps {
 }
 
 /** What the search found, grouped by page: one line per row. They replace the navigation. */
-export function SearchResults({ query, groups, active, onHover, onOpen }: SearchResultsProps) {
+export function SearchResults({ groups, active, onHover, onOpen }: SearchResultsProps) {
   const s = useStrings(settingsStrings);
   const language = useLanguage();
   const list = useRef<HTMLDivElement>(null);
@@ -58,7 +56,7 @@ export function SearchResults({ query, groups, active, onHover, onOpen }: Search
   if (groups.length === 0) {
     return (
       <div id="settings-results" className="settings-results-empty" role="status">
-        {s.noResults(query.trim())}
+        {s.noResults}
       </div>
     );
   }

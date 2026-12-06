@@ -1,4 +1,11 @@
-import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { GROUP_LABELS, type PageId } from '../../../shared/settings-schema';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Icon, type IconName, Input, ScrollArea, Tooltip } from '../../ui';
@@ -41,6 +48,32 @@ export function Navigation({
 }: NavigationProps) {
   const s = useStrings(settingsStrings);
   const language = useLanguage();
+
+  // The dialog opens with the focus on the search field. In the rail that focus alone would
+  // raise the field's tooltip over the page's heading: it waits for the person's first move.
+  const [met, setMet] = useState(false);
+  useEffect(() => {
+    if (met) return;
+    const meet = (): void => setMet(true);
+    window.addEventListener('pointermove', meet);
+    window.addEventListener('keydown', meet);
+    return () => {
+      window.removeEventListener('pointermove', meet);
+      window.removeEventListener('keydown', meet);
+    };
+  }, [met]);
+
+  // A short dialog scrolls the list: the chosen page is brought into view when the dialog
+  // opens, when the page changes and when the list comes back, at the nearest edge and at once.
+  const list = useRef<HTMLDivElement>(null);
+  const listed = children === null || children === undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chosen page or the list's shape changes
+  useEffect(() => {
+    if (!listed) return;
+    list.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [current, rail, listed]);
 
   const onListKey = (event: KeyboardEvent<HTMLElement>): void => {
     const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('button[data-page]')];
@@ -121,7 +154,7 @@ export function Navigation({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a click anywhere on the glyph opens the field inside it */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the field itself takes the keys */}
       <div className="settings-nav-search" onClick={rail ? onOpenSearch : undefined}>
-        <Tooltip label={s.search} side="right" disabled={!rail}>
+        <Tooltip label={s.search} side="right" disabled={!rail || !met}>
           <Input
             ref={searchField}
             size={28}
@@ -145,7 +178,7 @@ export function Navigation({
       <ScrollArea className="settings-nav-scroll" fade>
         {children ?? (
           // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the pages
-          <div className="settings-nav-list" onKeyDown={onListKey}>
+          <div ref={list} className="settings-nav-list" onKeyDown={onListKey}>
             {items}
           </div>
         )}

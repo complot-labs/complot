@@ -66,7 +66,16 @@ const LIMITS: readonly ProviderLimits[] = [
     providerId: 'other',
     account: null,
     state: 'warning',
-    windows: [{ id: 'daily', label: 'Daily', usedPercent: 93, resetsAt: NOW + 5 * HOUR }],
+    // A window counted in credits, labelled as a tool reports it: the longest
+    // name the popover and the composer's warning have to hold.
+    windows: [
+      {
+        id: 'monthly',
+        label: 'Monthly credit limit',
+        usedPercent: 93,
+        resetsAt: NOW + 9 * 24 * HOUR,
+      },
+    ],
     updatedAt: NOW - 2 * 60_000,
     unavailable: null,
   },

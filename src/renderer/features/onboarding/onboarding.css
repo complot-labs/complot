@@ -31,9 +31,10 @@
     font-weight: var(--weight-semibold);
   }
 
-  .welcome-lead,
   .welcome-text {
     color: var(--text-2);
+    /* No word left alone on the last line. */
+    text-wrap: pretty;
   }
 
   .welcome-steps {
@@ -122,6 +123,8 @@
   .welcome-foot-end {
     display: flex;
     gap: var(--space-8);
+    /* Stays at the end when nothing stands at the start. */
+    margin-inline-start: auto;
   }
 
   .welcome-row {

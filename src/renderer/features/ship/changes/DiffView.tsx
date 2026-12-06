@@ -408,6 +408,9 @@ const FileHead = memo(function FileHead({
 }: FileHeadProps) {
   const { file } = model;
   const glyph = statusGlyph(file.status);
+  // The cut falls on the last slash, however short the path: the folders give way, the name stays.
+  const name = file.path.slice(file.path.lastIndexOf('/') + 1);
+  const keep = Math.min(28, Math.ceil((name.length + 1) / 2));
   return (
     <div
       className="ship-row ship-file"
@@ -426,7 +429,7 @@ const FileHead = memo(function FileHead({
         <span className="ship-glyph" data-kind={glyph.kind} aria-hidden>
           {glyph.letter}
         </span>
-        <MiddleTruncate text={file.path} keep={28} className="ship-file-path" />
+        <MiddleTruncate text={file.path} keep={keep} className="ship-file-path" />
         {file.oldPath !== null && file.oldPath !== file.path && (
           <span className="ship-file-from">{s.renamedFrom(file.oldPath)}</span>
         )}

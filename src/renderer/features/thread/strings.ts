@@ -83,7 +83,7 @@ export const threadStrings = defineStrings({
     retry: 'Retry',
 
     notices: (count: number) => (count === 1 ? '1 notice' : `${count} notices`),
-    resets: (time: string) => `Resets ${time}`,
+    resets: (time: string) => `resets ${time}`,
     youRunIt: (command: string) => `You run it in a terminal: ${command}`,
 
     statusWaiting: 'Waiting for you',
@@ -177,10 +177,10 @@ export const threadStrings = defineStrings({
     retry: 'Reintentar',
 
     notices: (count: number) => (count === 1 ? '1 aviso' : `${count} avisos`),
-    resets: (time: string) => `Se restablece ${time}`,
+    resets: (time: string) => `se restablece ${time}`,
     youRunIt: (command: string) => `Se ejecuta a mano en una terminal: ${command}`,
 
-    statusWaiting: 'Esperando respuesta',
+    statusWaiting: 'Espera respuesta',
     statusQueued: (count: number) => `En cola ${count}`,
     stop: 'Detener',
     queuedMessages: 'Mensajes en cola',

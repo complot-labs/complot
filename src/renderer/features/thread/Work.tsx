@@ -207,12 +207,18 @@ export const WorkRow = memo(function WorkRow({
         ))}
       </div>
     );
-    // A sub-agent's detail is often only its task again, which the row already says.
+    // A sub-agent's detail is often only its task again, which the row already says. So is a
+    // search's, when the row carries its query and its count: there is nothing to open.
     const repeats =
-      tool.detail?.type === 'generic' &&
-      node.children.length > 0 &&
-      tool.detail.output === null &&
-      tool.detail.input.trim() === tool.title.trim();
+      (tool.detail?.type === 'generic' &&
+        node.children.length > 0 &&
+        tool.detail.output === null &&
+        tool.detail.input.trim() === tool.title.trim()) ||
+      (tool.detail?.type === 'search' &&
+        words === null &&
+        typeof view.target === 'string' &&
+        view.target.trim() === tool.detail.query.trim() &&
+        (tool.detail.matches === null || (tool.status === 'done' && node.stopped !== true)));
     const detail = tool.detail !== null && !repeats && (
       <div className="th-detail">
         {words !== null && <div className="th-detail-line">{tool.name}</div>}

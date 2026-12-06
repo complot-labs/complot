@@ -2,7 +2,7 @@ import { defineStrings } from '../../../shared/i18n';
 
 export const updateStrings = defineStrings({
   en: {
-    section: 'Welcome and updates',
+    section: 'App',
     updates: 'Updates',
     notChecked: 'Not checked yet',
     notSetUp: 'Not set up in this build',
@@ -22,7 +22,7 @@ export const updateStrings = defineStrings({
     welcomeTip: 'Your tools, your first project and how the app looks, in three short steps',
   },
   es: {
-    section: 'Bienvenida y actualizaciones',
+    section: 'Aplicación',
     updates: 'Actualizaciones',
     notChecked: 'Aún sin verificar',
     notSetUp: 'No configuradas en esta compilación',

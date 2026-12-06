@@ -11,6 +11,11 @@ export interface ToastAction {
 export interface ToastInput {
   /** One line. */
   readonly text: string;
+  /**
+   * What the line is about, when that is a name of its own (a thread's): it is
+   * written first and cut on its own, so a long line never takes the name away.
+   */
+  readonly about?: string;
   readonly tone?: ToastTone;
   readonly action?: ToastAction;
   /** A toast with the id of one already shown replaces it instead of stacking. */
@@ -22,6 +27,7 @@ export interface ToastInput {
 export interface ToastEntry {
   readonly id: string;
   readonly text: string;
+  readonly about: string | undefined;
   readonly tone: ToastTone;
   readonly action: ToastAction | undefined;
   readonly sticky: boolean;
@@ -130,6 +136,7 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
       const entry: ToastEntry = {
         id: input.id ?? `toast-${++serial}`,
         text: input.text,
+        about: input.about,
         tone,
         action: input.action,
         sticky: input.sticky ?? tone === 'error',
