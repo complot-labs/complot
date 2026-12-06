@@ -19,7 +19,6 @@ export const usageStrings = defineStrings({
     lineIn: (left: string) => `in ${left}`,
     underMinute: 'under a minute',
     updated: (ago: string) => `Updated ${ago} ago`,
-    updatedNow: 'Updated just now',
     warning: (limit: string, percent: string) => `${limit}: ${percent} used`,
     warningResets: (limit: string, percent: string, clock: string) =>
       `${limit}: ${percent} used · resets ${clock}`,
@@ -50,7 +49,6 @@ export const usageStrings = defineStrings({
     lineIn: (left: string) => `en ${left}`,
     underMinute: 'menos de un minuto',
     updated: (ago: string) => `Actualizado hace ${ago}`,
-    updatedNow: 'Actualizado ahora',
     warning: (limit: string, percent: string) => `${limit}: ${percent} usado`,
     warningResets: (limit: string, percent: string, clock: string) =>
       `${limit}: ${percent} usado · se restablece ${aLaHora(clock)}`,

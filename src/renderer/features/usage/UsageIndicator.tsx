@@ -128,7 +128,10 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   );
 }
 
-/** "Updated 2 min ago": the oldest reading on show. */
+/** A reading this fresh is what the meters already say: no line is drawn for it. */
+const STALE_MS = 5 * 60_000;
+
+/** "Updated 12 min ago": the oldest reading on show, only once it is old enough to doubt. */
 function UpdatedLine({
   limits,
   receivedAt,
@@ -141,9 +144,10 @@ function UpdatedLine({
   const s = useStrings(usageStrings);
   const language = useLanguage();
   const oldest = Math.min(...limits.map((entry) => entry.updatedAt ?? receivedAt ?? now));
+  if (now - oldest < STALE_MS) return null;
   return (
     <p className="usage-updated" data-numeric="">
-      {now - oldest < 60_000 ? s.updatedNow : s.updated(durationText(now - oldest, language))}
+      {s.updated(durationText(now - oldest, language))}
     </p>
   );
 }

@@ -32,7 +32,7 @@ import {
   type ContextStripProps,
   type FileSearch,
 } from '../composer';
-import { ContinuingLine } from '../limits';
+import { ContinuingLine, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
@@ -910,8 +910,7 @@ function Screen() {
                       }}
                     />
                   )}
-                  <ContinuingLine threadId={thread.id} />
-                  <UsageWarning providerId={provider?.id ?? null} />
+                  <LimitChips threadId={thread.id} providerId={provider?.id ?? null} />
                   {attached.length > 0 && (
                     <div className="code-extras">
                       {attached.map((attachment, index) =>
@@ -996,5 +995,25 @@ function Screen() {
         </div>
       </SidePanelFrame>
     </div>
+  );
+}
+
+/**
+ * The limit's chips over the message box. While a continuation is scheduled its line says the
+ * moment, and the usage warning beside it would say the same moment again: it steps aside.
+ */
+function LimitChips({
+  threadId,
+  providerId,
+}: {
+  readonly threadId: string;
+  readonly providerId: string | null;
+}) {
+  const continuing = useContinuation(threadId);
+  return (
+    <>
+      <ContinuingLine threadId={threadId} />
+      {continuing === null && <UsageWarning providerId={providerId} />}
+    </>
   );
 }
