@@ -275,7 +275,7 @@ function LooksStep() {
   const accentId = useId();
   return (
     <>
-      <p className="welcome-text">{s.looksLead}</p>
+      {/* No lead: the theme and the accent show what they do as they are picked. */}
       <div className="welcome-field">
         <span id={themeId} className="welcome-label">
           {s.theme}

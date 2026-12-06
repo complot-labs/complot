@@ -33,7 +33,6 @@ export const onboardingStrings = defineStrings({
     existing: (count: number) =>
       count === 1 ? '1 project is already here' : `${count} projects are already here`,
     // Looks
-    looksLead: 'The app changes as you choose',
     theme: 'Theme',
     accent: 'Accent',
   },
@@ -66,7 +65,6 @@ export const onboardingStrings = defineStrings({
     add: 'Agregar',
     added: 'Agregado',
     existing: (count: number) => (count === 1 ? 'Ya hay un proyecto' : `Ya hay ${count} proyectos`),
-    looksLead: 'La app cambia al elegir',
     theme: 'Tema',
     accent: 'Acento',
   },
