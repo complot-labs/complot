@@ -13,13 +13,17 @@ import { openTarget } from './seams';
 import { playSound, soundOf, soundProbe } from './sounds';
 import { notifyStrings } from './strings';
 
-/** One line: what it is about, then what happened, in plain words (a message arrives with its markup). */
+/**
+ * One line, in plain words (a message arrives with its markup): what happened,
+ * then what it is about. A toast cuts its line at the end, and what happened is
+ * the part that has to be read; "Open" leads to the rest.
+ */
 export function lineOf(shown: Pick<Shown, 'title' | 'body'>): string {
   const title = shown.title.trim();
   const body = plainLine(shown.body);
   if (title === '') return body;
   if (body === '') return title;
-  return `${title} · ${body}`;
+  return `${body} · ${title}`;
 }
 
 let started = false;

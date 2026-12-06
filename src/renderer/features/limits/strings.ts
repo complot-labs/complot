@@ -13,7 +13,6 @@ export const limitStrings = defineStrings({
     handOff: (tool: string) => `Hand off to ${tool}`,
     handOffTip: (tool: string) =>
       `Starts a new thread on ${tool} in the same folder, with a brief of what was done and what is left`,
-    scheduled: (clock: string) => `The thread continues at ${clock}`,
     switched: (model: string) => `The next message goes to ${model}`,
     handedOff: (tool: string) => `Handed off to ${tool}`,
     failed: 'That did not work',
@@ -33,7 +32,6 @@ export const limitStrings = defineStrings({
     handOff: (tool: string) => `Pasar a ${tool}`,
     handOffTip: (tool: string) =>
       `Abre un hilo nuevo en ${tool} en la misma carpeta, con un resumen de lo hecho y lo que falta`,
-    scheduled: (clock: string) => `El hilo continuará a las ${clock}`,
     switched: (model: string) => `El próximo mensaje va a ${model}`,
     handedOff: (tool: string) => `Pasado a ${tool}`,
     failed: 'No funcionó',
