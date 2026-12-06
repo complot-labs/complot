@@ -13,7 +13,7 @@
 
 import { choice, flag, integer, type SettingSpec, text } from './setting';
 
-/** `claude`, `codex`, `grok`, `opencode`, `antigravity`, or another registered driver. */
+/** `claude`, `codex`, `grok`, `opencode`, `antigravity`, `cursor`, or another registered driver. */
 export type ProviderId = string;
 
 // ---------------------------------------------------------------- providers

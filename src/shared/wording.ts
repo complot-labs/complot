@@ -59,6 +59,7 @@ export const PROPER_NAMES: readonly string[] = [
   'Claude',
   'Codex',
   'Complot',
+  'Cursor',
   'Gemini',
   'Geist',
   'Git',
@@ -639,6 +640,11 @@ const ASKING: Readonly<
     },
   },
   opencode: {
+    permissionMode: {
+      ask: 'asks',
+    },
+  },
+  cursor: {
     permissionMode: {
       ask: 'asks',
     },
