@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { LocalModelId } from '../shared/voice';
+import { ENGINE_VERSION, type LocalModelId } from '../shared/voice';
 import { catalog, type LocalModel } from './catalog';
 
 /**
@@ -134,6 +134,14 @@ export function parseEngine(value: unknown): EngineRecord | null {
   const { backend, device, engine, at } = value as Record<string, unknown>;
   if (!isBackend(backend) || typeof device !== 'string' || typeof engine !== 'string') return null;
   return { backend, device, engine, at: typeof at === 'number' ? at : 0 };
+}
+
+/**
+ * What is remembered when the graphics processor stops the engine: the device,
+ * by the name Settings shows it under. The exit code belongs to the log.
+ */
+export function gpuFailureOf(device: string, at: number): GpuFailure {
+  return { at, engine: ENGINE_VERSION, reason: device };
 }
 
 export function parseGpuFailure(value: unknown): GpuFailure | null {

@@ -322,6 +322,22 @@ describe('the tools an agent is offered', () => {
     ]);
     expect(onlyText).toMatchObject({ state: 'unsupported', reason: 'D takes no tool servers' });
   });
+
+  it("says the tools' reason first when a tool lacks both", () => {
+    const [both] = forAgents([
+      tool('e', {
+        capabilities: [],
+        missing: {
+          instructions: 'E reads instructions only from rule files',
+          tools: "E refuses calls to the app's tools",
+        },
+      }),
+    ]);
+    expect(both).toMatchObject({
+      state: 'unsupported',
+      reason: "E refuses calls to the app's tools",
+    });
+  });
 });
 
 describe('a question that outlived its request', () => {
