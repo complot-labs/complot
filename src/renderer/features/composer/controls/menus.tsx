@@ -15,6 +15,8 @@ export interface PlusMenuProps {
   readonly onCommands: (() => void) | undefined;
   /** The editor: the focus returns to it, not to the button, so what was added can be typed after. */
   readonly editor: RefObject<HTMLElement | null>;
+  /** The pill: the menu stands clear of it, as the list the text opens does. */
+  readonly anchor: RefObject<Element | null>;
 }
 
 /** `+`: the ways to add something to the message, for the pointer. The keyboard has `@` and `/`. */
@@ -24,6 +26,7 @@ export function PlusMenu({
   onMention,
   onCommands,
   editor,
+  anchor,
 }: PlusMenuProps) {
   const s = useStrings(composerStrings);
   if (
@@ -38,6 +41,8 @@ export function PlusMenu({
     <Menu
       side="top"
       align="start"
+      anchor={anchor}
+      className="composer-add-menu"
       finalFocus={editor}
       trigger={<IconButton label={s.add} icon="plus" tooltipSide="top" data-control="add" />}
     >
@@ -52,12 +57,12 @@ export function PlusMenu({
         </MenuItem>
       )}
       {onMention !== undefined && (
-        <MenuItem icon="at-sign" onSelect={onMention} keys="@">
+        <MenuItem icon="file" onSelect={onMention} keys="@">
           {s.mentionFile}
         </MenuItem>
       )}
       {onCommands !== undefined && (
-        <MenuItem icon="slash" onSelect={onCommands} keys="/">
+        <MenuItem icon="command" onSelect={onCommands} keys="/">
           {s.commands}
         </MenuItem>
       )}

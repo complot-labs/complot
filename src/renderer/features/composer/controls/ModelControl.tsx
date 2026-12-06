@@ -53,6 +53,16 @@ export function ModelControl(props: ModelControlProps) {
   const said = [provider.name, sets.model === null ? null : model, effort]
     .filter((part) => part !== null)
     .join(' · ');
+  // The tooltip says only what the control does not draw: the tool behind the mark, and
+  // whatever word a narrow foot dropped.
+  const named = level < 3;
+  const unsaid = [
+    named && sets.model === null ? null : provider.name,
+    named || sets.model === null ? null : model,
+    level === 0 ? null : effort,
+  ]
+    .filter((part) => part !== null)
+    .join(' · ');
   return (
     <Popover
       side="top"
@@ -67,8 +77,9 @@ export function ModelControl(props: ModelControlProps) {
         <TipControl
           text="meta"
           className="composer-model"
-          tip={said}
-          tipOff={open}
+          tip={unsaid}
+          tipSide="left"
+          tipOff={open || unsaid === ''}
           aria-label={said}
           data-control="model"
           mark={<ProviderMark id={provider.id} size={14} />}
@@ -94,6 +105,9 @@ const STATE_DOT: Readonly<Record<ProviderStatus['state'], string | undefined>> =
   unsupported: 'error',
   error: 'error',
 };
+
+/** A search row only above this many models: the kit's number for a filter row. */
+const SEARCH_ABOVE = 10;
 
 /** The first option at or after `from`, walking by `step`, that can be picked. */
 function nextPickable(options: readonly ControlOption[], from: number, step: 1 | -1): number {
@@ -191,52 +205,57 @@ function ModelPicker({
     : providers.filter((entry) => entry.id === provider.id);
   const effort = own ? ownSets.effort : null;
   const modelNote = model === null || !own ? null : noteText(noteOf(model, scope));
+  // A short list has nothing to search: the field keeps the keyboard and is not drawn.
+  const searchable = (model?.options.length ?? 0) > SEARCH_ABOVE;
   let index = -1;
 
   return (
     <>
-      <div
-        className="composer-rail"
-        role="tablist"
-        aria-orientation="vertical"
-        aria-label={s.tools}
-      >
-        {rail.map((entry) => {
-          const ready = entry.state === 'ready';
-          return (
-            <Tooltip
-              key={entry.id}
-              side="left"
-              label={entry.reason === null ? entry.name : `${entry.name} · ${entry.reason}`}
-            >
-              <button
-                type="button"
-                role="tab"
-                className="composer-rail-tool"
-                aria-selected={entry.id === browsing}
-                aria-label={entry.name}
-                data-provider={entry.id}
-                data-state={STATE_DOT[entry.state]}
-                onClick={() => {
-                  if (ready) {
-                    setBrowsing(entry.id);
-                    setQuery('');
-                    setMoved(null);
-                    search.current?.focus();
-                  } else {
-                    onOpenProviderSettings?.(entry.id);
-                    close();
-                  }
-                }}
+      {/* A rail is a choice between tools: with one tool there is none to make. */}
+      {rail.length > 1 && (
+        <div
+          className="composer-rail"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label={s.tools}
+        >
+          {rail.map((entry) => {
+            const ready = entry.state === 'ready';
+            return (
+              <Tooltip
+                key={entry.id}
+                side="left"
+                label={entry.reason === null ? entry.name : `${entry.name} · ${entry.reason}`}
               >
-                <ProviderMark id={entry.id} size={16} />
-              </button>
-            </Tooltip>
-          );
-        })}
-      </div>
+                <button
+                  type="button"
+                  role="tab"
+                  className="composer-rail-tool"
+                  aria-selected={entry.id === browsing}
+                  aria-label={entry.name}
+                  data-provider={entry.id}
+                  data-state={STATE_DOT[entry.state]}
+                  onClick={() => {
+                    if (ready) {
+                      setBrowsing(entry.id);
+                      setQuery('');
+                      setMoved(null);
+                      search.current?.focus();
+                    } else {
+                      onOpenProviderSettings?.(entry.id);
+                      close();
+                    }
+                  }}
+                >
+                  <ProviderMark id={entry.id} size={16} />
+                </button>
+              </Tooltip>
+            );
+          })}
+        </div>
+      )}
       <div className="composer-picker-main">
-        <div className="ui-menu-filter">
+        <div className={searchable ? 'ui-menu-filter' : 'sr-only'}>
           <Icon name="search" />
           <input
             ref={search}
@@ -244,10 +263,11 @@ function ModelPicker({
             role="combobox"
             aria-expanded="true"
             aria-controls={listId}
-            aria-autocomplete="list"
+            aria-autocomplete={searchable ? 'list' : 'none'}
             aria-activedescendant={active < 0 ? undefined : `${listId}-${active}`}
-            aria-label={s.searchModels}
-            placeholder={s.searchModels}
+            aria-label={searchable ? s.searchModels : (model?.label ?? s.tools)}
+            placeholder={searchable ? s.searchModels : undefined}
+            readOnly={!searchable}
             spellCheck={false}
             autoComplete="off"
             value={query}

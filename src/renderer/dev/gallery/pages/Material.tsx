@@ -177,7 +177,7 @@ export function Material() {
             </div>
             <div className="ui-menu-item">
               <Icon name="image" />
-              <span className="ui-label">Attach image</span>
+              <span className="ui-label">Attach images</span>
             </div>
             <div className="ui-menu-item">
               <Icon name="at-sign" />

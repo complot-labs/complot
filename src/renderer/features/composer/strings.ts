@@ -16,7 +16,7 @@ export const composerStrings = defineStrings({
 
     add: 'Add',
     attachFiles: 'Attach files',
-    attachImage: 'Attach image',
+    attachImage: 'Attach images',
     mentionFile: 'Mention a file',
     commands: 'Commands',
     moreControls: 'More settings',
@@ -61,7 +61,7 @@ export const composerStrings = defineStrings({
     files: 'Files and folders',
     searching: 'Searching',
     noFiles: 'No files match',
-    noCommands: 'No commands match',
+    noCommands: 'Nothing matches',
 
     pastedText: 'Pasted text',
     pastedDetail: (chars: string, lines: string) => `${chars} characters · ${lines} lines`,
@@ -108,7 +108,7 @@ export const composerStrings = defineStrings({
 
     add: 'Agregar',
     attachFiles: 'Adjuntar archivos',
-    attachImage: 'Adjuntar imagen',
+    attachImage: 'Adjuntar imágenes',
     mentionFile: 'Mencionar un archivo',
     commands: 'Comandos',
     moreControls: 'Más opciones',
@@ -154,7 +154,7 @@ export const composerStrings = defineStrings({
     files: 'Archivos y carpetas',
     searching: 'Buscando',
     noFiles: 'Ningún archivo coincide',
-    noCommands: 'Ningún comando coincide',
+    noCommands: 'Nada coincide',
 
     pastedText: 'Texto pegado',
     pastedDetail: (chars: string, lines: string) => `${chars} caracteres · ${lines} líneas`,

@@ -13,9 +13,8 @@ type Listed<T> =
 
 /** Reads a list when its menu opens; an array is ready at once. */
 function useList<T>(source: ListSource<T>): readonly [Listed<T>, (open: boolean) => void] {
-  const [listed, setListed] = useState<Listed<T>>(
-    typeof source === 'function' ? { state: 'loading' } : { state: 'ready', items: source },
-  );
+  // A source that turns into a reader later (the branch control appears) has not been read yet.
+  const [listed, setListed] = useState<Listed<T>>({ state: 'loading' });
   const onOpen = (open: boolean): void => {
     if (!open || typeof source !== 'function') return;
     source().then(
@@ -30,6 +29,16 @@ function useList<T>(source: ListSource<T>): readonly [Listed<T>, (open: boolean)
   const current: Listed<T> =
     typeof source === 'function' ? listed : { state: 'ready', items: source };
   return [current, onOpen];
+}
+
+/** A filter row only above this many rows: the kit's number for a menu. */
+const FILTER_ABOVE = 10;
+
+/** `value`, held still while `frozen`: a menu is rebuilt when its filter row comes or goes. */
+function useHeld<T>(value: T, frozen: boolean): T {
+  const [held, setHeld] = useState(value);
+  if (!frozen && held !== value) setHeld(value);
+  return frozen ? held : value;
 }
 
 function Pending<T>({ listed, empty }: { readonly listed: Listed<T>; readonly empty: string }) {
@@ -50,7 +59,8 @@ function Pending<T>({ listed, empty }: { readonly listed: Listed<T>; readonly em
 /**
  * Under the composer of a thread that has not started: where it will run.
  * Project, workspace and base branch, each a quiet chevron control. Once the
- * thread starts its caller stops passing the strip.
+ * thread starts its caller stops passing the strip. The menus open under the
+ * strip, off the pill; with no room there the positioner turns them upward.
  */
 export function ContextStrip({ project, workspace, branch }: ContextStripProps) {
   const s = useStrings(composerStrings);
@@ -64,12 +74,18 @@ export function ContextStrip({ project, workspace, branch }: ContextStripProps) 
         )
       : [];
   const chosen = projectItems.find((option) => option.id === project.value);
+  // Branches are read late, so the count is asked for as soon as the control is aimed at.
+  const [branchOpen, setBranchOpen] = useState(false);
+  const branchFilter = useHeld(branchItems.length > FILTER_ABOVE, branchOpen);
+  const warmBranches = (): void => {
+    if (branches.state === 'loading') loadBranches(true);
+  };
   return (
     <div className="composer-context">
       <Menu
-        side="top"
+        side="bottom"
         align="start"
-        filter={projectItems.length > 10}
+        filter={projectItems.length > FILTER_ABOVE}
         filterLabel={s.filterProjects}
         onOpenChange={loadProjects}
         trigger={
@@ -102,7 +118,7 @@ export function ContextStrip({ project, workspace, branch }: ContextStripProps) 
       </Menu>
       {workspace !== undefined && (
         <Menu
-          side="top"
+          side="bottom"
           align="start"
           trigger={
             <ChevronControl
@@ -128,11 +144,14 @@ export function ContextStrip({ project, workspace, branch }: ContextStripProps) 
       )}
       {branch !== undefined && (
         <Menu
-          side="top"
+          side="bottom"
           align="start"
-          filter
+          filter={branchFilter}
           filterLabel={s.filterBranches}
-          onOpenChange={loadBranches}
+          onOpenChange={(open) => {
+            setBranchOpen(open);
+            loadBranches(open);
+          }}
           trigger={
             <ChevronControl
               size={24}
@@ -140,6 +159,8 @@ export function ContextStrip({ project, workspace, branch }: ContextStripProps) 
               label={branch.value ?? s.chooseBranch}
               aria-label={`${s.baseBranch}: ${branch.value ?? s.chooseBranch}`}
               data-control="branch"
+              onPointerEnter={warmBranches}
+              onFocus={warmBranches}
             />
           }
         >

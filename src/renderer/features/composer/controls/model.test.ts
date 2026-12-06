@@ -190,10 +190,11 @@ describe('the model list', () => {
 describe('the row', () => {
   it('starts further along the narrower it is', () => {
     expect(startLevel(900)).toBe(0);
-    expect(startLevel(560)).toBe(0);
-    expect(startLevel(559)).toBe(2);
-    expect(startLevel(420)).toBe(2);
-    expect(startLevel(419)).toBe(3);
+    expect(startLevel(400)).toBe(0);
+    expect(startLevel(380)).toBe(0);
+    expect(startLevel(379)).toBe(3);
+    expect(startLevel(360)).toBe(3);
+    expect(startLevel(300)).toBe(3);
     expect(startLevel(299)).toBe(4);
     expect(nextLevel(0)).toBe(1);
     expect(nextLevel(4)).toBe(4);

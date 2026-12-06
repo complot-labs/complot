@@ -937,6 +937,7 @@ export function Composer(props: ComposerProps) {
           bare={pill}
           plus={{
             editor: editorRoot,
+            anchor: card,
             onAttachFiles: hasAttach ? () => openPicker(fileInput) : undefined,
             onAttachImage: images ? () => openPicker(imageInput) : undefined,
             onMention: props.files === undefined ? undefined : whenBack(() => addText('@')),
