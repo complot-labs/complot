@@ -14,6 +14,10 @@ import { usageStrings } from './strings';
 
 interface Warning {
   readonly text: string;
+  /** Which window and how full: the part in the state's colour. */
+  readonly head: string;
+  /** When it resets, in the quiet ink: it carries no state. */
+  readonly reset: string | null;
   /** The window is full, not only close to it. */
   readonly full: boolean;
 }
@@ -32,11 +36,13 @@ function useWarning(providerId: string | null): Warning | null {
   const now = Date.now();
   const name = limitName(window, s);
   const percent = percentText(window.usedPercent);
-  const text =
+  const head = s.warning(name, percent);
+  const reset =
     window.resetsAt !== null && window.resetsAt > now
-      ? s.warningResets(name, percent, clockText(window.resetsAt, now, language))
-      : s.warning(name, percent);
-  return { text, full: window.usedPercent >= 100 };
+      ? s.lineResets(clockText(window.resetsAt, now, language))
+      : null;
+  const text = reset === null ? head : `${head} · ${reset}`;
+  return { text, head, reset, full: window.usedPercent >= 100 };
 }
 
 /** The line's words, or `null` when nothing is near its limit. */
@@ -50,7 +56,15 @@ export function UsageWarning({ providerId }: { readonly providerId: string | nul
   return (
     <p className="usage-warning" role="status" data-tone={warning.full ? 'bad' : 'warn'}>
       <Icon name="gauge" size={14} />
-      <span data-numeric="">{warning.text}</span>
+      <span data-numeric="">
+        {warning.head}
+        {warning.reset !== null && (
+          <span className="usage-warning-reset">
+            {'\u00a0· '}
+            {warning.reset}
+          </span>
+        )}
+      </span>
     </p>
   );
 }

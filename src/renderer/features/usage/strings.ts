@@ -20,8 +20,6 @@ export const usageStrings = defineStrings({
     underMinute: 'under a minute',
     updated: (ago: string) => `Updated ${ago} ago`,
     warning: (limit: string, percent: string) => `${limit}: ${percent} used`,
-    warningResets: (limit: string, percent: string, clock: string) =>
-      `${limit}: ${percent} used · resets ${clock}`,
     // Plan windows: the tool sends an id or a short label, the app writes the name.
     windowMinutes: (count: number) => `${count}-minute`,
     windowHours: (count: number) => `${count}-hour`,
@@ -50,8 +48,6 @@ export const usageStrings = defineStrings({
     underMinute: 'menos de un minuto',
     updated: (ago: string) => `Actualizado hace ${ago}`,
     warning: (limit: string, percent: string) => `${limit}: ${percent} usado`,
-    warningResets: (limit: string, percent: string, clock: string) =>
-      `${limit}: ${percent} usado · se restablece ${aLaHora(clock)}`,
     windowMinutes: (count: number) => (count === 1 ? '1 minuto' : `${count} minutos`),
     windowHours: (count: number) => (count === 1 ? '1 hora' : `${count} horas`),
     windowDays: (count: number) => (count === 1 ? '1 día' : `${count} días`),

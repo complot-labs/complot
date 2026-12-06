@@ -92,4 +92,7 @@
       color: var(--bad);
     }
   }
+  .usage-warning-reset {
+    color: var(--text-2);
+  }
 }
