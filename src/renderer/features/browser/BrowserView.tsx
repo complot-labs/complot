@@ -152,8 +152,8 @@ export function BrowserView({
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-8 p-24 text-center">
           <p className="text-ui text-ink-2">{state.text}</p>
           {state.why !== null ? (
-            // The reason: readable, not the ink of what cannot be used.
-            <p className="text-meta text-ink-3">{state.why}</p>
+            // The reason is read to act on it: an explanation's ink, never metadata's.
+            <p className="text-meta text-ink-2">{state.why}</p>
           ) : null}
           {state.action !== null ? (
             <Button variant="outline" size={28} onClick={reload}>
