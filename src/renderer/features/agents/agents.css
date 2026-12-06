@@ -1353,10 +1353,10 @@
       color: var(--bad);
     }
   }
+  /* What it did, in the app's words: the UI face. (Monospace was for the tool's id it once showed.) */
   .ag-act-tool {
     color: var(--text);
-    font-family: var(--font-mono);
-    font-size: var(--type-micro);
+    font-weight: var(--weight-medium);
   }
   .ag-act-target {
     min-width: 0;

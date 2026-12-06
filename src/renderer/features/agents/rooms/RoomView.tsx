@@ -491,7 +491,12 @@ export function RoomView({ room }: { readonly room: Room }) {
                 </div>
               )}
               {replyTo !== null && (
-                <div className="rm-replying ui-glass" role="status" data-replying={replyTo.id}>
+                <div
+                  className="rm-replying"
+                  role="status"
+                  data-chip="own"
+                  data-replying={replyTo.id}
+                >
                   <Icon name="reply" size={14} />
                   <span className="rm-replying-text">{s.replyingTo(replyName)}</span>
                   <IconButton

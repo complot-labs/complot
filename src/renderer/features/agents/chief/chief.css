@@ -721,14 +721,15 @@
     line-height: 0;
   }
   /* Whom the next message answers, above the composer until it is sent or let go. */
+  /* A chip of the dock: the dock gives it its surface (a capsule of glass); a surface of its
+     own inside that one drew two outlines. It lays out its row, the close button concentric
+     in the capsule's end. */
   .rm-replying {
-    --glass-drop: var(--drop-pill);
     display: inline-flex;
     align-items: center;
     gap: var(--space-6);
-    height: var(--h-control);
-    padding-inline: var(--space-12) var(--space-4);
-    border-radius: var(--r-full);
+    min-height: var(--h-control-sm);
+    padding-inline: var(--space-12) var(--space-2);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
