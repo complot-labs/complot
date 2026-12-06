@@ -59,8 +59,9 @@ export const voiceStrings = defineStrings({
     globalShortcut: 'Shortcut outside Complot',
     globalShortcutHint: (keys: string) =>
       `${keys} starts and stops dictation from any app. Click, then press other keys.`,
-    globalShortcutTaken: (keys: string) => `Another app uses ${keys} · choose other keys`,
-    globalShortcutTakenHint: 'Complot takes it as soon as that app lets it go',
+    // The keys stand beside it as keycaps: the line says only whose they are.
+    globalShortcutTaken: 'Taken by another app',
+    globalShortcutTakenHint: 'Choose other keys, or Complot takes these once that app lets them go',
     globalKeysRecord: 'Change the keys of the shortcut outside Complot',
     globalKeysNeedModifier: 'Add Ctrl, Alt or Win: a key alone would be taken from every app',
     globalKeysOwn: (keys: string, name: string) => `${keys} is Complot’s own “${name}”`,
@@ -201,8 +202,8 @@ export const voiceStrings = defineStrings({
     globalShortcut: 'Atajo fuera de Complot',
     globalShortcutHint: (keys: string) =>
       `${keys} inicia y detiene el dictado desde cualquier app. Hacer clic y presionar otras teclas.`,
-    globalShortcutTaken: (keys: string) => `Otra app usa ${keys} · elegir otras teclas`,
-    globalShortcutTakenHint: 'Complot lo toma en cuanto esa app lo libere',
+    globalShortcutTaken: 'Las usa otra app',
+    globalShortcutTakenHint: 'Elegir otras teclas, o Complot las toma en cuanto esa app las libere',
     globalKeysRecord: 'Cambiar las teclas del atajo fuera de Complot',
     globalKeysNeedModifier: 'Agregar Ctrl, Alt o Win: una tecla sola se quitaría a todas las apps',
     globalKeysOwn: (keys: string, name: string) => `${keys} ya es «${name}» de Complot`,

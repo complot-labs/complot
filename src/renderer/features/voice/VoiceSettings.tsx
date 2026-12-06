@@ -218,8 +218,8 @@ export function GlobalShortcutControl({ labelId }: RowProps) {
         status === 'taken' && (
           // Registered says nothing: the keys are the status.
           <Tooltip label={s.globalShortcutTakenHint}>
-            <span className="text-meta text-warn" role="status">
-              {s.globalShortcutTaken(keys)}
+            <span className="whitespace-nowrap text-meta text-warn" role="status">
+              {s.globalShortcutTaken}
             </span>
           </Tooltip>
         )
