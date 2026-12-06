@@ -62,6 +62,20 @@ export function CommandPalette() {
     list.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
   }, [current, results]);
 
+  // A list longer than its box says so: it fades at the end while there is more under it,
+  // instead of ending through the letters of a row.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the rows change
+  useEffect(() => {
+    const box = list.current;
+    if (box === null) return;
+    const read = (): void => {
+      box.toggleAttribute('data-more', box.scrollTop + box.clientHeight < box.scrollHeight - 1);
+    };
+    read();
+    box.addEventListener('scroll', read, { passive: true });
+    return () => box.removeEventListener('scroll', read);
+  }, [results]);
+
   const run = (entry: PaletteEntry | undefined): void => {
     if (entry === undefined) return;
     commandPalette.close();

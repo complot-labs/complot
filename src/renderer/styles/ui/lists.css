@@ -268,6 +268,17 @@
       max-width: none;
     }
   }
+  /*
+   * A segmented control cannot shrink either. Where it would leave the name less than a few
+   * words' room, it goes under the name instead of pressing it into a column of single words.
+   */
+  .ui-settings-row:has(> .ui-settings-control > .ui-seg) {
+    flex-wrap: wrap;
+    row-gap: var(--space-8);
+    & > .ui-settings-text {
+      min-width: min(100%, calc(var(--space-48) * 3));
+    }
+  }
   .ui-settings-head {
     display: flex;
     align-items: center;
