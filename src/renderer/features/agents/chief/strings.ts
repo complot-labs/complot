@@ -111,6 +111,7 @@ export const chiefStrings = defineStrings({
 
     // Rooms
     rooms: 'Rooms',
+    noRooms: 'No rooms yet',
     newRoom: 'New room',
     roomDefaultName: 'Team room',
     roomName: 'Name',
@@ -255,6 +256,7 @@ export const chiefStrings = defineStrings({
     open: 'Abrir',
 
     rooms: 'Salas',
+    noRooms: 'Aún no hay salas',
     newRoom: 'Nueva sala',
     roomDefaultName: 'Sala del equipo',
     roomName: 'Nombre',

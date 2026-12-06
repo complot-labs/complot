@@ -154,6 +154,8 @@ export function RoomRows({
       {team.rooms.map((room) => (
         <RoomRow key={room.id} room={room} state={state} />
       ))}
+      {/* Every list says when it is empty; its action is the + on the label. */}
+      {team.rooms.length === 0 && <p className="ag-rooms-none">{s.noRooms}</p>}
     </section>
   );
 }

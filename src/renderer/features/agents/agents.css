@@ -79,6 +79,15 @@
       background: var(--fill-1);
     }
   }
+  /* An empty group, in the size of the rows it stands for and at its label's edge. */
+  .ag-rooms-none {
+    margin: 0;
+    padding: var(--space-4) var(--space-8);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    user-select: none;
+  }
   .ag-dropzone {
     margin: 0;
     padding: var(--space-12) var(--space-8);
