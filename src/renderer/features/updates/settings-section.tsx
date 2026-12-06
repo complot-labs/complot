@@ -101,7 +101,7 @@ function FailedUpdate({
         <Tooltip label={installer} side="top">
           <Button
             size={28}
-            variant="quiet"
+            variant="outline"
             icon="external-link"
             onClick={() => window.open(installer, '_blank', 'noopener')}
           >
