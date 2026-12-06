@@ -191,6 +191,33 @@ describe('rooms', () => {
     expect(chief.primary).toBe(true);
   }, 30_000);
 
+  it('says in the room what a member answers once the person answered its question late', async () => {
+    const { core, items, writer, scout, messages, settled } = await team({ waitMs: 50 });
+    const room = core.createRoom({ name: 'Pair', memberIds: [writer.id, scout.id], hostId: null });
+    const posted = await core.postToRoom(
+      room.id,
+      'call complot-person.ask {"question":"Which color?","options":["Blue","Gray"]}',
+      [],
+      null,
+    );
+    const said = () => messages(room.id).filter((m) => m.kind === 'message' && m.agentId !== null);
+    // The asking call returns first: the member says so in the room, the question stays open.
+    await until(() => core.questions.list(writer.id)[0]?.state === 'open' && said().length === 1);
+    const before = await settled(room.id, 2);
+    const [question] = core.questions.list(writer.id);
+    const roomThread = said()[0]?.threadId as string;
+    expect(question?.threadId).toBe(roomThread);
+
+    core.questions.answer(question?.id as string, 'Blue');
+    await until(() => users(items(roomThread)).at(-1)?.origin?.kind === 'answer');
+    const after = await settled(room.id, before.length + 1);
+    // Its next words are said in the room, under the message that asked it.
+    expect(after.slice(before.length)).toMatchObject([
+      { kind: 'message', agentId: writer.id, threadId: roomThread, replyTo: posted.message.id },
+    ]);
+    expect(said()[1]?.text).toContain('Here is a short answer');
+  }, 30_000);
+
   it('points the room to a take-over the member asked for while answering there', async () => {
     let tabs: BrowserTab[] = [];
     const listeners: ((event: BrowserTabEvent) => void)[] = [];
