@@ -1,4 +1,4 @@
-import { defineStrings } from '../../../../shared/i18n';
+import { aLaHora, defineStrings } from '../../../../shared/i18n';
 
 /** The words of the chief of staff's interface: its place, what it hands out and offers, and the rooms. */
 export const chiefStrings = defineStrings({
@@ -212,7 +212,7 @@ export const chiefStrings = defineStrings({
     refusedPaused: (name: string) => `${name} está en pausa`,
     refusedLimit: (name: string) => `${name} alcanzó el límite de su plan`,
     refusedLimitUntil: (name: string, when: string) =>
-      `${name} alcanzó el límite de su plan · se restablece ${when}`,
+      `${name} alcanzó el límite de su plan · se restablece ${aLaHora(when)}`,
     refusedCapacity: (name: string) => `${name} ya tiene todos los encargos que admite a la vez`,
     refusedDuplicate: 'Otro agente ya tiene el mismo encargo',
     refusedChain: 'Demasiados agentes se pasaron ya este encargo',

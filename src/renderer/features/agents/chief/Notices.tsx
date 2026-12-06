@@ -14,6 +14,7 @@ import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { Checkbox } from '../../../ui/Checkbox';
 import { Icon } from '../../../ui/Icon';
+import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
 import { clock, scheduleWords, whenWords } from '../format';
@@ -72,7 +73,6 @@ export function DelegationLine({
   readonly fallback: ReactNode;
 }) {
   const s = useStrings(chiefStrings);
-  const a = useStrings(agentsStrings);
   const language = useLanguage();
   const { agent } = useRoom();
   const state = useAgents();
@@ -89,8 +89,9 @@ export function DelegationLine({
   const name = other?.name ?? (assigned ? specialistName : s.someone);
   const refusal =
     delegation.state === 'refused'
-      ? refusalWords(delegation, specialistName || s.someone, s, (at) =>
-          whenWords(at, Date.now(), language, a),
+      ? // The reset is written as every limit writes it: "resets 3:00 pm", "resets Wed 10:00 am".
+        refusalWords(delegation, specialistName || s.someone, s, (at) =>
+          formatReset(at, Date.now(), language),
         )
       : null;
   const failure = delegation.state === 'failed' && !reported ? failureWords(delegation, s) : null;
