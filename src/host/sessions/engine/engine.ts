@@ -123,8 +123,6 @@ type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId
 
 const STOP_TIMEOUT_MS = 5_000;
 const CLOSE_TIMEOUT_MS = 2_000;
-/** The whole engine stop: the app process gives the host 3 s, other domains included. */
-const ENGINE_STOP_MS = 2_500;
 const PREVIEW_LENGTH = 160;
 
 function abortError(): Error {
@@ -261,11 +259,13 @@ export class SessionEngine {
     // Callers waiting on a queued message hear that it will not run in this host.
     for (const queuedId of [...this.#queuedWaiters.keys()]) this.#resolveQueued(queuedId, null);
     this.#silent = true;
-    // Sessions close while the drivers stop what they started; both are bounded.
-    await atMost(
-      Promise.all([atMost(Promise.all(closing), CLOSE_TIMEOUT_MS), this.#o.providers.dispose()]),
-      ENGINE_STOP_MS,
-    );
+    // Sessions close while the drivers stop what they started. The drivers
+    // resolve once their processes are gone (with their own error-path
+    // limit); a session's close is waited for at most CLOSE_TIMEOUT_MS.
+    await Promise.all([
+      atMost(Promise.all(closing), CLOSE_TIMEOUT_MS),
+      this.#o.providers.dispose(),
+    ]);
     this.#runtimes.clear();
   }
 

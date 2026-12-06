@@ -51,6 +51,8 @@ export interface LaunchOptions {
   readonly settings?: Readonly<Record<string, unknown>>;
   /** Extra environment, e.g. `COMPLOT_TEST_BUSY`. */
   readonly env?: Readonly<Record<string, string>>;
+  /** Another build of the app (a folder with its package.json and out/), to compare against. */
+  readonly appDir?: string;
 }
 
 export interface RunningApp {
@@ -76,7 +78,8 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
   // The first-run welcome would cover the app; a run about it passes `'onboarding.done': false`.
   env.COMPLOT_TEST_SETTINGS = JSON.stringify({ 'onboarding.done': true, ...options.settings });
   Object.assign(env, options.env);
-  const app = await _electron.launch({ args: [ROOT], cwd: ROOT, env, timeout: 60_000 });
+  const dir = options.appDir ?? ROOT;
+  const app = await _electron.launch({ args: [dir], cwd: dir, env, timeout: 60_000 });
   try {
     const page = await app.firstWindow();
     await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {

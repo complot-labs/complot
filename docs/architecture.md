@@ -92,6 +92,26 @@ export default defineDomain('notes', {
 - Test hooks (ignored by packaged builds): `COMPLOT_TEST_SETTINGS='{"appearance.theme":"light"}'` seeds settings through validation; `COMPLOT_TEST_BUSY=2` starts the host with two busy holds. `COMPLOT_LOG_LEVEL=debug` adds debug lines.
 - Secrets never go to the repo, the database or logs. When they arrive, use Electron's async `safeStorage` API (`encryptStringAsync` / `decryptStringAsync`) in main; the sync one is deprecated.
 
+## Budget
+
+What the app may cost, read on the development machine (4 cores, shared with other work, so the load of the whole machine is printed next to every reading). Each line names what measures it; a change that moves a reading past its budget says why in its commit.
+
+| What | Budget | Last reading | Read with |
+|---|---|---|---|
+| Memory at rest, every process of the app (working set) | 650 MB, asserted by `pnpm smoke` | 459 – 465 MB (private 347 – 362: window 55 – 59, graphics 135 – 152, host 66 – 69, main 73 – 78); the window's script memory 8 MB | `pnpm smoke`, `node scripts/calm-memory.ts` |
+| Memory after a 3,000-item thread, then a shell, a page and the files list in the side panel, all closed | back within 150 MB of rest | 548 – 566 MB, 549 once the window's script memory is collected (private 363; script 13 MB); the page's process is gone | `node scripts/calm-memory.ts` |
+| One thread working, nothing arriving | 6 % of one core, 4 pictures a second | 5.1 – 5.8 % | `node scripts/calm-measure.ts --only working` |
+| A long answer streaming at 300 characters a second | 25 % of one core | 23 – 25 % | `--only stream` |
+| The chief of staff working, its character in the title bar over a resting section | 4 % of one core | 2.78 % at 3.4 pictures a second; idle 0.12 %; its computer at rest 0.28 % | `--only chief` |
+| Wheeling the 3,000-item thread end to end, glass on | 22 s of processor time | 19.1 s over 18.5 s (machine 94 %) | `--only scroll` |
+| Hidden to the tray with three threads working | under 1 % of one core; no pictures, no page timers, no style or layout; the threads still working | 0.55 % (window 0, graphics 0.03), machine 100 % | `--only hidden` |
+| Launch to a usable window | 2 s | 2.9 – 3.3 s (machine 90 – 100 %) | `node scripts/calm-launch.ts` |
+| Quit until the app's own processes are gone (host, tools, shells) | 2 s | 0.6 – 1.5 s; then the system ends Electron's own processes, 0.7 – 20 s on this machine | `node scripts/calm-quit.ts`, `node scripts/calm-stop.ts` |
+
+The test driver holds the page focused and as if on screen even when its window is hidden; the hidden reading takes the caret out first, as hiding to the tray does, and says what the page believed.
+
+These are the development build. The packaged app, as `pnpm package:check` read it: a start of 3.6 s the first time and 1.9 s after, and 328 MB private (564 MB working set) after 20 s at rest.
+
 ## Security baseline
 
 `contextIsolation`, `sandbox` (also `app.enableSandbox()`), no `nodeIntegration`; renderer served from `app://complot` with a strict CSP header (dev server gets a relaxed one); navigation and new windows blocked (http/https open in the system browser); webviews refused; permissions default-deny in `src/main/security.ts` (`PERMISSIONS`, with the line to add for the microphone); IPC accepted only from the app's top frame; packaged builds flip the Electron fuses (no run-as-node, no `NODE_OPTIONS`, no inspector, asar-only with integrity check).

@@ -12,7 +12,7 @@ import {
   recorder,
 } from '../contract.test-suite';
 import { settlesWithin } from '../lifecycle';
-import { type ClaudeDeps, ClaudeDriver } from '.';
+import { type ClaudeDeps, ClaudeDriver, planName } from '.';
 import {
   catalogFrom,
   controlsFor,
@@ -30,7 +30,7 @@ import {
 import { ClaudeLimits } from './limits';
 import { ClaudeMapper } from './mapper';
 import { runOnce, toolEnvironment } from './process';
-import { type QueryFactory, userMessage } from './session';
+import { offers, type QueryFactory, userMessage } from './session';
 import { claudeStrings } from './strings';
 
 // ------------------------------------------------------------------ fixtures
@@ -207,10 +207,40 @@ describe('claude driver', () => {
       state: 'ready',
       version: '2.1.337',
       path: 'C:/tools/claude.exe',
-      account: { label: null, plan: 'max' },
+      account: { label: null, plan: 'Claude Max' },
     });
     expect(probe.capabilities).toContain('limits');
     expect(JSON.stringify(probe)).not.toContain('@');
+  });
+
+  it('offers a mode switch in the words of the tool, never by its id', () => {
+    // Claude Code 2.1.337, a Write in its careful mode: the request suggested this one
+    // switch, and the card read "Allow and switch to acceptEdits".
+    const offered = offers(
+      [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+      claudeStrings.en,
+      null,
+    );
+    expect(offered.map((offer) => offer.choice.label)).toEqual([
+      'Allow and switch to Accept edits',
+    ]);
+    const spanish = offers(
+      [{ type: 'setMode', mode: 'plan', destination: 'session' }],
+      claudeStrings.es,
+      null,
+    );
+    expect(spanish.map((offer) => offer.choice.label)).toEqual(['Permitir y cambiar a Plan']);
+  });
+
+  it('names the plan as the tool does, never by its id', () => {
+    // `claude auth status --json` on 2.1.337 says `"subscriptionType": "max"`; its status
+    // screen says "Claude Max". The badge showed "max".
+    expect(planName('max')).toBe('Claude Max');
+    expect(planName('pro')).toBe('Claude Pro');
+    expect(planName('team')).toBe('Claude Team');
+    expect(planName('enterprise')).toBe('Claude Enterprise');
+    expect(planName('something_new')).toBeNull();
+    expect(planName(undefined)).toBeNull();
   });
 
   it('says why plan usage is missing, and when it is signed out or absent', async () => {

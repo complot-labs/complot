@@ -84,8 +84,9 @@ function looksAt(target: NotifyTarget, presence: Presence): boolean {
   }
 }
 
+/** Nobody types in a window that is in the tray or minimized, however recent the last key. */
 function typing(presence: Presence, now: number): boolean {
-  return presence.typedAt !== null && now - presence.typedAt < TYPING_MS;
+  return presence.visible && presence.typedAt !== null && now - presence.typedAt < TYPING_MS;
 }
 
 /** What was let through lately, to keep notifications from piling up. */

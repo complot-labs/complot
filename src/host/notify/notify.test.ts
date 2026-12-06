@@ -110,6 +110,22 @@ describe('notification rules', () => {
     expect(decide(input({ presence: later }), new Pace()).reason).toBe('desktop');
   });
 
+  it('speaks when the window went to the tray right after the message was typed', () => {
+    // Seen in the real app: a message sent, the window closed at once, the turn over in
+    // under six seconds — and no notification, because the last key still counted as typing.
+    const presence = {
+      ...away,
+      visible: false,
+      focused: false,
+      threadId: 't1',
+      typedAt: NOW - 1000,
+    };
+    expect(decide(input({ presence }), new Pace())).toMatchObject({
+      reason: 'desktop',
+      delivery: 'desktop',
+    });
+  });
+
   it('keeps quiet while the person types elsewhere in the window', () => {
     const presence = { ...away, focused: true, threadId: 'other', typedAt: NOW - 500 };
     expect(decide(input({ presence }), new Pace())).toMatchObject({

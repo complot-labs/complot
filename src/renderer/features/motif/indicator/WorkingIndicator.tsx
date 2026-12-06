@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { createStepper } from '../stepper';
+import { paceStats, stepWhileSeen } from '../../../lib/pacer';
 import { framesOf, INDICATOR_FRAME_MS, type IndicatorPattern, levelAt } from './patterns';
 import '../motif.css';
 
@@ -17,20 +17,20 @@ interface WorkingIndicatorProps {
 
 const DOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 
-/** Ten frames a second, for every indicator on screen at once. */
-const stepper = createStepper(INDICATOR_FRAME_MS);
-
-/** How many indicators are stepped right now, and how many frames were shown so far. */
+/** How many loops of the window are stepped right now, and how many frames were shown so far. */
 export function indicatorStats(): { loops: number; ticks: number } {
-  return stepper.stats();
+  const { live, frames } = paceStats();
+  return { loops: live, ticks: frames };
 }
 
 /**
  * The "working" glyph: three by three dots that light in a loop, in the
- * current color. Only the opacity of the dots changes, ten times a second,
- * from one timer shared by every indicator on screen: a dot is written only
- * when its level changes. Nothing runs off screen or while the window is
- * hidden, and under reduced motion the glyph holds its rest frame.
+ * current color. Only the opacity of the dots changes, four times a second,
+ * on the window's one pace (`pacer.ts`): every indicator on screen, and the
+ * seconds a thread counts, change in the same picture. A dot is written only
+ * when its level changes. Nothing runs off screen, while the window is hidden
+ * or covered, or while it is in the background, and under reduced motion the
+ * glyph holds its rest frame.
  */
 export function WorkingIndicator({
   size = 14,
@@ -58,7 +58,7 @@ export function WorkingIndicator({
       });
       shown = next;
     };
-    return stepper.add(element, show);
+    return stepWhileSeen(element, INDICATOR_FRAME_MS, show);
   }, [pattern]);
 
   const naming =
