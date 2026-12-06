@@ -72,12 +72,29 @@ export interface SettingsRow {
   /** Extra words the search should match, in the given language. */
   readonly keywords?: (language: Language) => readonly string[];
   readonly control: SettingsControl;
-  /** The setting a described control reads and writes; also what the reset glyph resets. */
+  /**
+   * The setting a described control reads and writes; also what the reset glyph resets. A custom
+   * control that edits one setting names it here to get the same reset.
+   */
   readonly setting?: SettingKey;
+  /** The default in words, for the reset glyph's tooltip of a custom row that names its setting. */
+  readonly defaultText?: Words;
+  /**
+   * The reset of a custom row whose value is more than one setting: what it puts back, or `null`
+   * while the value is its default (the glyph exists only then). A hook, called while it is drawn.
+   */
+  readonly useReset?: () => RowReset | null;
   /** The explanation, on hover. */
   readonly tooltip?: Words;
   /** Only for a row that grants power or cannot be undone. */
   readonly helper?: Words;
   /** Dependent rows appear and disappear; they are never shown disabled. */
   readonly visible?: (context: RowContext) => boolean;
+}
+
+/** What a custom row's reset glyph does, and the default it says in its tooltip. */
+export interface RowReset {
+  readonly reset: () => void;
+  /** "Reset to Ctrl+M · Auto". */
+  readonly defaultText: string;
 }
