@@ -55,7 +55,8 @@ function tools(): ProviderStatus[] {
     list.push({
       ...fourth,
       state: 'error',
-      reason: 'The tool answered with an error: exit code 2',
+      // The words a driver writes when the tool closes before it answers its check.
+      reason: `${fourth.name} did not answer: exit code 2`,
       account: null,
       version: '0.9.1',
     });

@@ -1,8 +1,8 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { Badge, Collapsible, IconButton, Meter, SettingsRow } from '../../../ui';
+import { Badge, Button, Collapsible, IconButton, Meter, SettingsRow, Tooltip } from '../../../ui';
 import { windowName } from '../../usage/model';
 import { usageStrings } from '../../usage/strings';
 import { useResource } from '../data/resource';
@@ -19,6 +19,7 @@ import {
 import { samplesOf } from '../data/usage-samples';
 import { rowDomId } from '../RowView';
 import { addLiveEntries, liveChanged } from '../runtime';
+import { toolNote } from './accounts-model';
 import { ErrorLine, Masked, useNow } from './parts';
 import { accountsPageStrings as strings } from './strings';
 
@@ -125,6 +126,38 @@ function WindowUsage({
   );
 }
 
+/**
+ * A tool whose check failed: the app says so in words and offers to look again. What the tool
+ * reported (often only an exit code) is on hover.
+ */
+function FailedCheck({ name, detail }: { readonly name: string; readonly detail: string | null }) {
+  const s = useStrings(strings);
+  const [checking, setChecking] = useState(false);
+  const text = <span tabIndex={detail === null ? undefined : 0}>{s.checkFailed(name)}</span>;
+  return (
+    <span className="settings-inline">
+      {detail === null ? (
+        text
+      ) : (
+        <Tooltip label={detail} side="top">
+          {text}
+        </Tooltip>
+      )}
+      <Button
+        size={24}
+        variant="outline"
+        loading={checking}
+        onClick={() => {
+          setChecking(true);
+          void refreshAccounts().finally(() => setChecking(false));
+        }}
+      >
+        {s.refresh}
+      </Button>
+    </span>
+  );
+}
+
 function ToolCard({
   provider,
   usage,
@@ -136,6 +169,7 @@ function ToolCard({
 }) {
   const s = useStrings(strings);
   const account = provider.account;
+  const note = toolNote(provider);
   const state =
     provider.state === 'ready'
       ? null
@@ -151,7 +185,16 @@ function ToolCard({
         leading={<ProviderMark id={provider.id} size={16} />}
         label={provider.name}
         {...(provider.version === null ? {} : { detail: provider.version })}
-        {...(state !== null && provider.reason !== null ? { helper: provider.reason } : {})}
+        {...(note === null
+          ? {}
+          : {
+              helper:
+                note.kind === 'reason' ? (
+                  note.text
+                ) : (
+                  <FailedCheck name={provider.name} detail={note.detail} />
+                ),
+            })}
       >
         {state !== null ? (
           <Badge tone={provider.state === 'signedOut' ? 'warn' : 'bad'}>{state}</Badge>
