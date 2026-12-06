@@ -673,6 +673,18 @@
       text-align: center;
       outline: none;
     }
+    /* The unit reads on with the number: "10 min". The number then ends where the unit starts. */
+    &:has(> .ui-stepper-unit) input {
+      text-align: end;
+    }
+    & > .ui-stepper-unit {
+      align-self: center;
+      padding-inline: var(--space-4) var(--space-8);
+      color: var(--text-2);
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+      white-space: nowrap;
+    }
     & button {
       display: inline-grid;
       place-items: center;
