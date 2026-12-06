@@ -40,7 +40,10 @@ export function MessageLine({
   const open = (): void => openAt(message.toAgentId, message.threadId, null);
   const waiting = message.state === 'delivering';
   const fits = fitsTheEvent(message.text);
-  const reply = message.reply === null ? '' : plainLine(message.reply);
+  // A reply of one paragraph is said under the event; one with a list or code would be
+  // flattened into a garbled line there, so it is read where it was written, by its link.
+  const said = message.reply?.trim() ?? '';
+  const reply = said.includes(String.fromCharCode(10)) ? '' : plainLine(said);
   return (
     <div
       className="ab-row ab-marker ch-deleg"
