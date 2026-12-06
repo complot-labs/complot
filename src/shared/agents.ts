@@ -492,7 +492,7 @@ export interface BriefingTime {
   readonly timeZone: string | null;
 }
 
-/** A waiting item as a briefing names it: `tag` (`w1`, `w2`…) is how the chief cites it in its text. */
+/** A waiting item as a briefing names it: `tag` (`1`, `2`…) is how the chief cites it in its text. */
 export interface BriefingItem extends AttentionItem {
   readonly tag: string;
 }
