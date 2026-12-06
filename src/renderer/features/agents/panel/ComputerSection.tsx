@@ -136,7 +136,8 @@ export function ComputerSection({ agent }: { readonly agent: Agent }) {
       title: s.modeFreeTitle(agent.name),
       body: s.modeFreeLine,
       confirmLabel: s.modeFreeConfirm,
-      danger: true,
+      // A limit lifted, nothing lost: the warning tone, as the value itself is drawn.
+      warn: true,
     }).then((yes) => {
       if (yes) void updateAgent(agent.id, { browserMode: mode });
     });

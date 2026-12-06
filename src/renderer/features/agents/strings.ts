@@ -64,7 +64,7 @@ export const agentsStrings = defineStrings({
     deleteBody:
       'Its conversations, what it remembers and its routines are deleted. This cannot be undone.',
     deleteWorkspace: 'Its workspace folder',
-    deleteKeep: 'Keep the folder',
+    deleteKeep: 'Keep its folder',
     deleteTrash: 'Move it to the recycle bin',
     deleteBrowser: 'Also delete its browser sign-ins and site data',
     deleteConfirm: 'Delete',
@@ -522,7 +522,7 @@ export const agentsStrings = defineStrings({
     loadFailed: 'No se pudieron leer los agentes',
     retry: 'Reintentar',
 
-    rename: 'Cambiar nombre',
+    rename: 'Renombrar',
     pin: 'Fijar',
     unpin: 'Dejar de fijar',
     moveUp: 'Subir',
@@ -532,8 +532,8 @@ export const agentsStrings = defineStrings({
     duplicate: 'Duplicar',
     exportAgent: 'Exportar',
     deleteAgent: 'Eliminar',
-    renameTitle: (name: string) => `Cambiar el nombre de ${name}`,
-    renameSave: 'Cambiar',
+    renameTitle: (name: string) => `Renombrar a ${name}`,
+    renameSave: 'Renombrar',
     cancel: 'Cancelar',
     duplicated: (name: string) => `Se creó ${name}`,
 
@@ -552,7 +552,7 @@ export const agentsStrings = defineStrings({
     deleteBody:
       'Se eliminan sus conversaciones, lo que recuerda y sus rutinas. No se puede deshacer.',
     deleteWorkspace: 'Su carpeta de trabajo',
-    deleteKeep: 'Conservar la carpeta',
+    deleteKeep: 'Conservar su carpeta',
     deleteTrash: 'Moverla a la papelera',
     deleteBrowser: 'Eliminar también sus inicios de sesión y datos de sitios',
     deleteConfirm: 'Eliminar',

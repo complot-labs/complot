@@ -292,8 +292,9 @@ function CreateForm({ preset }: FormProps) {
         </p>
       )}
       <div className="ag-form-actions">
+        {/* The quiet label stands on the left edge of the fields above it, as in the welcome. */}
         {!chief && (
-          <Button size={32} onClick={importAgent}>
+          <Button size={32} className="-ml-16" onClick={importAgent}>
             {s.importAgent}
           </Button>
         )}

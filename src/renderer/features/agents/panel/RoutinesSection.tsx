@@ -626,7 +626,13 @@ function BriefingOffer() {
           aria-label={c.briefDaily}
           onChange={(event) => setAt(event.currentTarget.value || '09:00')}
         />
-        <Button size={28} loading={busy} data-action="briefing-on" onClick={turnOn}>
+        <Button
+          size={28}
+          variant="outline"
+          loading={busy}
+          data-action="briefing-on"
+          onClick={turnOn}
+        >
           {c.briefTurnOn}
         </Button>
       </div>

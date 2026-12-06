@@ -23,6 +23,8 @@
   }
   .ag-head-name > .ch-mark {
     margin-inline-start: var(--space-6);
+    /* In the ink of the name it follows: the character beside it already wears the color. */
+    color: inherit;
     vertical-align: -1px;
   }
 

@@ -96,7 +96,7 @@ describe('one agent leads', () => {
     });
     expect(chief).toMatchObject({
       name: 'Chief of staff',
-      role: 'Leads your other agents and hands them the work',
+      role: 'Leads the team',
       primary: true,
       browserMode: 'guided',
     });
@@ -112,7 +112,7 @@ describe('one agent leads', () => {
     const other = await core.createPrimary({ providerId: 'demo', controls: {}, name: 'Ana' });
     expect(other).toMatchObject({
       name: 'Ana',
-      role: 'Dirige a los otros agentes y les reparte el trabajo',
+      role: 'Dirige al equipo',
       primary: true,
     });
     expect(other.instructions).toContain('único punto de contacto');
