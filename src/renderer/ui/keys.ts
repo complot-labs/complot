@@ -32,6 +32,8 @@ const LEGENDS: Readonly<Record<string, string>> = {
   tab: 'Tab',
   pageup: 'PgUp',
   pagedown: 'PgDn',
+  // Windows calls it the Windows key: bindings write it Meta.
+  meta: 'Win',
 };
 
 /** `Ctrl+Shift+K` → `['Ctrl', 'Shift', 'K']`; `Ctrl++` binds the plus key. */

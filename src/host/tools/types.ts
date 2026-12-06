@@ -178,6 +178,8 @@ export interface ToolDefinition<O> {
   };
   /** Offered only when this returns true for the grant's options. */
   readonly available?: (options: O) => boolean;
+  /** The description for the grant's options, when what the tool is for depends on them. */
+  readonly describeFor?: (options: O) => string;
   readonly run: (
     input: Readonly<Record<string, unknown>>,
     context: ToolCallContext<O>,

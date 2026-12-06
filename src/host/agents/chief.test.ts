@@ -142,6 +142,9 @@ describe('one agent leads', () => {
     expect(told).toContain('however small');
     expect(told).toContain('is a task: hand it over with assign');
     expect(told).toContain('send_message only to pass on news');
+    // Recorded again with the cheapest model: asked to "ask Research to remember", it took the
+    // person's verb for the tool's and sent a message.
+    expect(told).toContain('“Ask <agent> to …” or “have <agent> …” from the person is a task');
     expect(told).toContain('Anything you want one of them to do goes through assign');
     expect(told).not.toContain('send_message (to, text) asks one of them for something');
     expect(core.instructionsOf(core.require(writer.id), null)).not.toContain('# Your team');

@@ -39,6 +39,7 @@ import { failureWords } from './chief/refusal';
 import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { clock, dayLabel } from './format';
+import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace } from './model';
 import { useRoom } from './room-context';
@@ -512,6 +513,8 @@ function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): Reac
       return <RoutineNotice row={asRow(item)} place={place} content={content} />;
     case 'delegation':
       return <DelegationLine item={item} fallback={content} />;
+    case 'message':
+      return <MessageLine item={item} fallback={content} />;
     case 'briefing':
       return <BriefingMark item={item} fallback={content} />;
     case 'proposal':

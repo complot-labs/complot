@@ -4,9 +4,11 @@
  * output of a tool the thread knows nothing more about.
  */
 import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { pathInFolder, sameFolder } from '../../../shared/paths';
 import type { ToolDetail } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { CopyButton } from '../../ui/CopyButton';
+import { MiddleTruncate } from '../../ui/Row';
 import { type AnsiSpan, parseAnsi, stripAnsi, tailLines } from './ansi';
 import { useThread } from './context';
 import { type DiffLine, parsePatch } from './diff';
@@ -43,10 +45,21 @@ export const AnsiText = memo(function AnsiText({ text }: { readonly text: string
 });
 
 /** A path that opens the file, when the caller can open files. */
+/**
+ * A path as the thread writes it: from its working folder when it is under it, the whole
+ * path on hover; any other whole, cut in its middle by the kit when it does not fit.
+ */
+export function PathText({ path }: { readonly path: string }) {
+  const { cwd } = useThread();
+  const inside = pathInFolder(path, cwd ?? null);
+  if (inside !== null) return <span title={path}>{inside}</span>;
+  return <MiddleTruncate text={path} keep={18} />;
+}
+
 export function FileLink({ path }: { readonly path: string }) {
   const { actions } = useThread();
   const open = actions.onOpenFile;
-  if (open === undefined) return <span>{path}</span>;
+  if (open === undefined) return <PathText path={path} />;
   const ref = asFileRef(path) ?? { path, line: null, column: null };
   return (
     <a
@@ -57,7 +70,7 @@ export function FileLink({ path }: { readonly path: string }) {
         open(ref);
       }}
     >
-      {path}
+      <PathText path={path} />
     </a>
   );
 }
@@ -99,7 +112,12 @@ export const CommandDetail = memo(function CommandDetail({
   asked = false,
 }: CommandDetailProps) {
   const s = useStrings(threadStrings);
-  const { actions } = useThread();
+  const { actions, cwd = null } = useThread();
+  // Where it ran, unless it is the thread's own folder; under it, written from it.
+  const where =
+    detail.cwd === null || sameFolder(detail.cwd, cwd)
+      ? null
+      : (pathInFolder(detail.cwd, cwd) ?? detail.cwd);
   const [whole, setWhole] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -189,9 +207,9 @@ export const CommandDetail = memo(function CommandDetail({
           />
         </div>
       </div>
-      {(detail.cwd !== null || (durationMs !== null && !asked)) && (
+      {(where !== null || (durationMs !== null && !asked)) && (
         <div className="th-detail-line">
-          {detail.cwd !== null && <span>{s.inFolder(detail.cwd)}</span>}
+          {where !== null && <span>{s.inFolder(where)}</span>}
           {durationMs !== null && !asked && <span>{s.tookTime(formatDuration(durationMs))}</span>}
           {detail.exitCode !== null && detail.exitCode !== 0 && (
             <span>{s.exitCode(detail.exitCode)}</span>

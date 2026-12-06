@@ -29,7 +29,13 @@ import { chiefStrings } from './strings';
 type NoticeItem = Extract<Item, { kind: 'notice' }>;
 
 /** The notices this file draws; any other is the conversation's own. */
-export const TEAM_NOTICES: readonly string[] = ['delegation', 'proposal', 'briefing', 'checkIn'];
+export const TEAM_NOTICES: readonly string[] = [
+  'delegation',
+  'message',
+  'proposal',
+  'briefing',
+  'checkIn',
+];
 
 export function isTeamNotice(item: NoticeItem): boolean {
   return TEAM_NOTICES.includes(item.notice.subject?.kind ?? '');

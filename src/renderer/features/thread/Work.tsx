@@ -4,14 +4,14 @@
  */
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, type ReactNode } from 'react';
+import { pathsFromFolder } from '../../../shared/paths';
 import type { ToolCall, ToolCategory } from '../../../shared/sessions';
 import { actionName, repeatsAction } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
-import { MiddleTruncate } from '../../ui/Row';
 import { useSeconds } from './clock';
 import { type ToolWords, useThread } from './context';
-import { ToolDetailView } from './Detail';
+import { PathText, ToolDetailView } from './Detail';
 import { formatDuration, formatElapsed, MINUS } from './format';
 import { CallMedia, GroupMedia } from './media/Parts';
 import { stepCount, type WorkItem, type WorkNode } from './model';
@@ -93,6 +93,7 @@ function describe(
   active: boolean,
   stopped: boolean,
   words: ToolWords | null,
+  cwd: string | null,
 ): RowView {
   switch (item.kind) {
     case 'tool': {
@@ -108,13 +109,20 @@ function describe(
             : { result: words.result, bad: false }),
         };
       }
-      const path = tool.detail?.type === 'edit' || tool.detail?.type === 'read';
+      const path =
+        tool.detail?.type === 'edit' || tool.detail?.type === 'read' ? tool.detail.path : null;
       // A title that only repeats the action is not said a second time.
       const title = repeatsAction(tool.name, tool.title) ? '' : tool.title;
       return {
         icon: GLYPH[tool.category],
         name: actionName(tool.name),
-        target: title === '' ? null : path ? <MiddleTruncate text={title} keep={18} /> : title,
+        // A path is written from the thread's folder (the whole of it on hover).
+        target:
+          title === '' ? null : path !== null ? (
+            <PathText path={path.trim() === '' ? title : path} />
+          ) : (
+            title
+          ),
         mono: tool.category === 'command' || tool.detail?.type === 'search',
         ...toolResult(tool, s, stopped),
       };
@@ -150,7 +158,7 @@ function describe(
       return {
         icon: line.outcome === 'allowed' || line.outcome === 'answered' ? 'check' : 'x',
         name: line.verdict,
-        target: askedOf(item.request) ?? item.request.title,
+        target: pathsFromFolder(askedOf(item.request) ?? item.request.title, cwd),
         mono: false,
         result: null,
         bad: false,
@@ -182,13 +190,13 @@ export const WorkRow = memo(function WorkRow({
   activity = null,
 }: WorkRowProps) {
   const s = useStrings(threadStrings);
-  const { showReasoning, actions } = useThread();
+  const { showReasoning, actions, cwd = null } = useThread();
   const { item } = node;
   const words = item.kind === 'tool' ? (actions.toolWords?.(item.tool) ?? null) : null;
   const active = item.id === activeId;
   const inside = activeId !== null && !active && holds(node, activeId);
   const [chosen, setChosen] = useToggle(item.id);
-  const view = describe(item, s, active, node.stopped === true, words);
+  const view = describe(item, s, active, node.stopped === true, words, cwd);
 
   let panel: ReactNode = null;
   if (item.kind === 'tool') {
@@ -219,18 +227,34 @@ export const WorkRow = memo(function WorkRow({
         typeof view.target === 'string' &&
         view.target.trim() === tool.detail.query.trim() &&
         (tool.detail.matches === null || (tool.status === 'done' && node.stopped !== true)));
-    const detail = tool.detail !== null && !repeats && (
-      <div className="th-detail">
-        {words !== null && <div className="th-detail-line">{tool.name}</div>}
-        <ToolDetailView
-          detail={tool.detail}
-          itemId={item.id}
-          running={tool.status === 'running'}
-          durationMs={took}
-          asked={tool.status === 'denied'}
-        />
-      </div>
-    );
+    // A step in the caller's words opens to words too: what was sent and what came back,
+    // never the tool's identifier or its input as data. Nothing more to say: it does not open.
+    const said = words?.said ?? [];
+    const detail =
+      words !== null
+        ? said.length > 0 && (
+            <div className="th-detail th-said">
+              {said.map((line, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one call never move
+                <div key={index} className="th-said-line">
+                  <span className="th-well-label">{line.label}</span>
+                  <div className="th-said-text">{line.text}</div>
+                </div>
+              ))}
+            </div>
+          )
+        : tool.detail !== null &&
+          !repeats && (
+            <div className="th-detail">
+              <ToolDetailView
+                detail={tool.detail}
+                itemId={item.id}
+                running={tool.status === 'running'}
+                durationMs={took}
+                asked={tool.status === 'denied'}
+              />
+            </div>
+          );
     // What the call saw or made, larger than in the row under the group.
     const media = tool.media !== undefined && tool.media.length > 0 && (
       <div className="th-detail">

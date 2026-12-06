@@ -16,6 +16,7 @@
  */
 
 import { choice, flag, type SettingSpec } from './setting';
+import { isBinding } from './shortcuts';
 
 // -------------------------------------------------------------------- models
 
@@ -76,8 +77,66 @@ export type KeepLoaded = (typeof KEEP_LOADED)[number];
 export const GPU_MODES = ['auto', 'off'] as const;
 export type GpuMode = (typeof GPU_MODES)[number];
 
-/** The accelerator of the system-wide toggle (Electron's format). */
+/** The keys of the system-wide toggle until the person chooses others, as bindings are written. */
 export const GLOBAL_TOGGLE_ACCELERATOR = 'Ctrl+Alt+Space';
+
+/** Keys whose name in a binding differs from the system's name for them. */
+const SYSTEM_KEY_NAMES: Readonly<Record<string, string>> = {
+  space: 'Space',
+  tab: 'Tab',
+  enter: 'Return',
+  backspace: 'Backspace',
+  delete: 'Delete',
+  insert: 'Insert',
+  home: 'Home',
+  end: 'End',
+  pageup: 'PageUp',
+  pagedown: 'PageDown',
+  arrowup: 'Up',
+  arrowdown: 'Down',
+  arrowleft: 'Left',
+  arrowright: 'Right',
+  escape: 'Escape',
+  '+': 'Plus',
+};
+const PUNCTUATION = new Set([',', '.', '/', ';', "'", '[', ']', '\\', '-', '=', '`']);
+
+/**
+ * A binding (`Ctrl+Alt+Shift+F9`) as the system-wide shortcut is registered
+ * (Electron's accelerator), or `null` when it cannot be one: it needs Ctrl,
+ * Alt or Win (written `Meta`) with one key, or it would take that key away
+ * from every other program.
+ */
+export function acceleratorOf(binding: string): string | null {
+  if (!isBinding(binding)) return null;
+  const plusKey = binding === '+' || binding.endsWith('++');
+  const parts = (plusKey ? binding.slice(0, -1) : binding).split('+').filter((part) => part !== '');
+  const key = plusKey ? '+' : (parts.pop() ?? '');
+  const mods = new Set(parts);
+  if (!mods.has('Ctrl') && !mods.has('Alt') && !mods.has('Meta')) return null;
+  const lower = key.toLowerCase();
+  let name: string | null = null;
+  if (/^[a-z0-9]$/.test(lower)) name = lower.toUpperCase();
+  else if (/^f([1-9]|1\d|2[0-4])$/.test(lower)) name = lower.toUpperCase();
+  else if (SYSTEM_KEY_NAMES[lower] !== undefined) name = SYSTEM_KEY_NAMES[lower];
+  else if (PUNCTUATION.has(key)) name = key;
+  if (name === null) return null;
+  const order: readonly [string, string][] = [
+    ['Ctrl', 'Ctrl'],
+    ['Alt', 'Alt'],
+    ['Shift', 'Shift'],
+    ['Meta', 'Super'],
+  ];
+  return [...order.filter(([mod]) => mods.has(mod)).map(([, system]) => system), name].join('+');
+}
+
+function globalKeys(): SettingSpec<string> {
+  return {
+    default: GLOBAL_TOGGLE_ACCELERATOR,
+    parse: (value) =>
+      typeof value === 'string' && acceleratorOf(value) !== null ? value : undefined,
+  };
+}
 
 export interface MicrophoneChoice {
   readonly id: string;
@@ -124,6 +183,8 @@ export const voiceSettings = {
   mode: choice(DICTATION_MODES, 'auto'),
   mouseButton: choice(MOUSE_BUTTONS, 'none'),
   globalShortcut: flag(false),
+  /** The keys of the system-wide shortcut, as bindings are written (`Ctrl+Alt+Space`). */
+  globalKeys: globalKeys(),
   /** The languages the person speaks, the main one first. Never guessed. */
   languages: languageList(),
   /** The model in use; empty until the person picks one. */

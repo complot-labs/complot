@@ -37,6 +37,8 @@ export const agentStrings = defineStrings({
     delegationTaken: (chief: string, task: string) => `Task from ${chief}: ${task}`,
     delegationDone: (chief: string, task: string) => `Answered for ${chief}: ${task}`,
     delegationDropped: (chief: string, task: string) => `Not finished for ${chief}: ${task}`,
+    // A message to another agent: an event in the sender's conversation, as a task is.
+    messageSent: (name: string, text: string) => `Message to ${name}: ${text}`,
     atLimit: (name: string, time: string | null) =>
       time === null
         ? `${name} reached its plan limit`
@@ -116,6 +118,7 @@ export const agentStrings = defineStrings({
     delegationRefused: (name: string, reason: string) => `No se asignó a ${name}. ${reason}`,
     delegationTaken: (chief: string, task: string) => `Encargo de ${chief}: ${task}`,
     delegationDone: (chief: string, task: string) => `Respondido a ${chief}: ${task}`,
+    messageSent: (name: string, text: string) => `Mensaje a ${name}: ${text}`,
     delegationDropped: (chief: string, task: string) => `Sin terminar para ${chief}: ${task}`,
     atLimit: (name: string, time: string | null) =>
       time === null

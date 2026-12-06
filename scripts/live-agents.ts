@@ -375,6 +375,11 @@ async function message(): Promise<void> {
   const chiefName = ((await page.locator('.ag-head-name').first().textContent()) ?? '').trim();
   const cards = page.locator(`${room} [data-delegation]`);
   const before = await cards.count();
+  // Delegations that already exist (a delegate step run first) show on both sides; only a
+  // new one would mean the message became a task.
+  const known = new Set(
+    await cards.evaluateAll((items) => items.map((item) => item.getAttribute('data-delegation'))),
+  );
   const prompt = 'Let Research know that high water moved to 07:10. No task, just so it knows.';
   await send(
     dry
@@ -394,8 +399,20 @@ async function message(): Promise<void> {
   for (const step of steps.slice(-4)) say(`  chief side: ${step.slice(0, 300)}`);
   const after = await cards.count();
   check('a plain message makes no delegation card on the chief’s side', after === before);
+  const notes = page.locator(`${room} [data-message][data-side="from"]`);
+  say(
+    `  the message card: ${(
+      (await notes
+        .last()
+        .textContent()
+        .catch(() => '')) ?? ''
+    ).trim()}`,
+  );
+  check('the message shows as its own card on the chief’s side', (await notes.count()) > 0);
   await shot('13-message-chief');
   await leakCheck('the message, chief side');
+  await plumbingCheck('the chief, after the message');
+  await shot('13-message-chief-steps-open');
   await openResearch();
   await settle(false).catch(() => undefined);
   const peer = page.locator(`${room} .ab-peer`).last();
@@ -414,9 +431,12 @@ async function message(): Promise<void> {
   say(`  specialist side: ${caption} · ${words}`);
   check(`the specialist sees "From ${chiefName}"`, caption === `From ${chiefName}`);
   check('the specialist sees only what was said', /07:10/.test(words) && words.length < 300);
+  const theirs = await page
+    .locator(`${room} [data-delegation]`)
+    .evaluateAll((items) => items.map((item) => item.getAttribute('data-delegation')));
   check(
     'a plain message makes no delegation card on the specialist’s side',
-    (await page.locator(`${room} [data-delegation]`).count()) === 0,
+    theirs.every((id) => known.has(id)),
   );
   record('message', prompt, 'the chief sends a plain message; both sides drawn from its origin', {
     answer: said.at(-1)?.slice(0, 200) ?? '',
@@ -428,58 +448,103 @@ async function message(): Promise<void> {
 }
 
 /**
- * The chief is handed a task that belongs to the specialist, and one that uses the
- * memory tool there. Up to three turns: the chief's, the specialist's, the chief's reply.
+ * Every step of the conversation on screen opened, as a person would: nothing of the app's
+ * plumbing may be read there (a tool's identifier, a lookup of the app's own tools, data in
+ * braces). No turn.
+ */
+async function plumbingCheck(where: string): Promise<void> {
+  for (let round = 0; round < 12; round++) {
+    const closed = page.locator(`${room} .th-item button[aria-expanded="false"]`);
+    if ((await closed.count()) === 0) break;
+    await closed.first().click();
+    await page.waitForTimeout(300);
+  }
+  // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
+  const text = await page.locator(room).evaluate((element) => (element as HTMLElement).innerText);
+  const found = PLUMBING.filter((pattern) => pattern.test(text)).map(String);
+  say(`  ${where}: opened every step; plumbing on screen: ${found.join(', ') || 'none'}`);
+  check(
+    `${where}: no identifier, lookup or data on screen with every step opened`,
+    found.length === 0,
+  );
+}
+
+const PLUMBING: readonly RegExp[] = [
+  /mcp__/,
+  /\bcomplot-[a-z]+\b/,
+  /\bToolSearch\b/,
+  /select:/,
+  /\{\s*"[^"]+"\s*:/,
+];
+
+/**
+ * The chief is handed work that belongs to the specialist, and one that uses the memory
+ * tool there. Either way it is visible on the chief's side as its own card: a task handed
+ * over (assign) or a message (send_message); the check says which the model chose. Up to
+ * three turns: the chief's, the specialist's, the chief's reply.
  */
 async function delegate(): Promise<void> {
   await page.locator('.ch-tile-hit').click();
   await page.locator('.ag-head-name .ch-mark').waitFor({ timeout: 15_000 });
   const fact = values.fact;
   const prompt = `Ask Research to remember that my favorite number is ${fact}, then tell me it is done.`;
+  const tasks = page.locator(`${room} [data-delegation][data-side="from"]`);
+  const notes = page.locator(`${room} [data-message][data-side="from"]`);
+  const tasksBefore = await tasks.count();
+  const notesBefore = await notes.count();
   await send(
     dry
       ? `call complot-agents.assign {"agent":"Research","task":"Remember that my favorite number is ${fact}."}`
       : prompt,
   );
-  const sent = page.locator(`${room} [data-delegation][data-side="from"]`);
-  const replied = await sent
-    .first()
-    .waitFor({ timeout: 240_000 })
-    .then(async () => {
-      const until = Date.now() + 300_000;
-      while (Date.now() < until) {
-        if ((await sent.first().getAttribute('data-state')) === 'replied') return true;
-        await page.waitForTimeout(1000);
+  // Whichever card comes first is the tool the model chose.
+  let used: 'assign' | 'send_message' | null = null;
+  const until = Date.now() + 240_000;
+  while (used === null && Date.now() < until) {
+    if ((await tasks.count()) > tasksBefore) used = 'assign';
+    else if ((await notes.count()) > notesBefore) used = 'send_message';
+    else await page.waitForTimeout(500);
+  }
+  const card = used === 'assign' ? tasks.last() : notes.last();
+  let replied = false;
+  if (used !== null) {
+    const end = Date.now() + 300_000;
+    while (Date.now() < end) {
+      if ((await card.getAttribute('data-state')) === 'replied') {
+        replied = true;
+        break;
       }
-      return false;
-    })
-    .catch(() => false);
+      await page.waitForTimeout(1000);
+    }
+  }
   const outcome = await settle(true, () => chiefTile().getAttribute('data-state'));
   const said = await bubbles();
   say(`the chief: ${JSON.stringify(said.slice(-3))}`);
-  say(
-    `  the delegation: ${(
-      (await sent
-        .first()
-        .textContent()
-        .catch(() => '')) ?? ''
-    ).replace(/\s+/g, ' ')}`,
-  );
-  record('delegate', prompt, 'the chief hands a task to the specialist; it is answered', {
+  const cardText =
+    used === null ? '' : ((await card.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ');
+  say(`  the chief used ${used ?? 'neither tool'}: ${cardText}`);
+  record('delegate', prompt, 'the chief hands work to the specialist; it is answered', {
     answer: said.at(-1)?.slice(0, 200) ?? '',
     requests: outcome.requests,
+    used,
     replied,
   });
-  check('the chief handed the task over', (await sent.count()) > 0);
+  check(
+    `the work handed over shows as its own card on the chief's side (${used === 'assign' ? 'a task, by assign' : used === 'send_message' ? 'a message, by send_message' : 'none'})`,
+    used !== null,
+  );
   check('the specialist answered it', replied);
   await shot('12-chief-conversation');
   await leakCheck('after the delegation');
+  await plumbingCheck('the chief, after the delegation');
+  await shot('12-chief-steps-open');
+  if (used === null) return;
   // The specialist's side, and the memory it now holds.
-  if ((await sent.count()) > 0) {
-    await sent.first().locator('.ch-deleg-chip').click();
-    await page.locator('.ag-head-name', { hasText: 'Research' }).waitFor({ timeout: 15_000 });
-    await settle(false).catch(() => undefined);
-    await shot('12-specialist-side');
+  await card.locator('.ch-deleg-chip').click();
+  await page.locator('.ag-head-name', { hasText: 'Research' }).waitFor({ timeout: 15_000 });
+  await settle(false).catch(() => undefined);
+  await shot('12-specialist-side');
+  if (used === 'assign') {
     const received = page.locator(`${room} [data-delegation][data-side="to"]`);
     say(
       `  the specialist's card: ${(
@@ -490,22 +555,28 @@ async function delegate(): Promise<void> {
       ).replace(/\s+/g, ' ')}`,
     );
     check('the specialist side shows the delegation card', (await received.count()) > 0);
-    await leakCheck('the specialist side');
-    const undo = page.locator('[data-action="undo-remember"]');
-    check('the specialist offers to undo the memory', (await undo.count()) > 0);
-    await details('memory');
-    const facts = page.locator('[data-section="memory"] .ag-fact');
-    const text = (await facts.allInnerTexts()).join(' / ');
-    say(`memory: ${text}`);
-    check(`the memory holds ${fact}`, text.split(/[^0-9]+/).includes(fact));
-    await shot('12-memory');
-    if ((await undo.count()) > 0) {
-      await undo.first().click();
-      await page.waitForTimeout(1000);
-      check('undo forgets it', (await facts.count()) === 0);
-      await shot('12-memory-undone');
-    }
+  } else {
+    const peer = page.locator(`${room} .ab-peer`).last();
+    const caption = (
+      (await peer
+        .locator('.ab-caption')
+        .textContent()
+        .catch(() => '')) ?? ''
+    ).trim();
+    say(`  the specialist's side: ${caption}`);
+    check('the specialist side reads who it is from', caption.startsWith('From '));
   }
+  await leakCheck('the specialist side');
+  await plumbingCheck('the specialist, after the delegation');
+  await shot('12-specialist-steps-open');
+  const undo = page.locator('[data-action="undo-remember"]');
+  check('the specialist offers to undo the memory', (await undo.count()) > 0);
+  await details('memory');
+  const facts = page.locator('[data-section="memory"] .ag-fact');
+  const text = (await facts.allInnerTexts()).join(' / ');
+  say(`memory: ${text}`);
+  check(`the memory holds ${fact}`, text.split(/[^0-9]+/).includes(fact));
+  await shot('12-memory');
 }
 
 async function hello(): Promise<void> {

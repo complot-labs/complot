@@ -5,6 +5,7 @@ import { agentsStrings } from './strings';
 import {
   actionWords,
   bareCall,
+  callSaid,
   callWords,
   outcomeIsDrawn,
   ownCall,
@@ -193,6 +194,89 @@ describe('a step in plain words', () => {
   });
 });
 
+describe('a step of the app’s own tools, opened', () => {
+  const done = (name: string, input: unknown, output: string | null, state = 'done') => ({
+    name,
+    status: state as 'done' | 'failed',
+    detail: { type: 'generic', input: JSON.stringify(input), output },
+  });
+
+  it('says what was sent and what came back, in words', () => {
+    expect(
+      callSaid(
+        done('mcp__complot-agents__list_agents', {}, '- Research (Finds and checks facts): free'),
+        s,
+      ),
+    ).toEqual([{ label: 'Came back', text: '- Research (Finds and checks facts): free' }]);
+    expect(
+      callSaid(
+        done('mcp__complot-memory__recall', { query: 'favorite' }, '[a1b2] (fact) Likes 7.'),
+        es,
+      ),
+    ).toEqual([
+      { label: 'Enviado', text: 'favorite' },
+      { label: 'Recibido', text: 'Likes 7.' },
+    ]);
+    // What a message said: its reply is on its own card, right under the step.
+    expect(
+      callSaid(
+        done(
+          'mcp__complot-agents__send_message',
+          { to: 'Research', text: 'High water moved to 07:10.' },
+          'Reply from Research:\n\nNoted.',
+        ),
+        s,
+      ),
+    ).toEqual([{ label: 'Sent', text: 'High water moved to 07:10.' }]);
+    expect(
+      callSaid(
+        done(
+          'complot-agents.assign',
+          { agent: 'Research', task: 'Remember that my favorite number is 7.' },
+          'Assigned to Research (delegation 4c1f0e9a-2b7d-4f7e-9a51-0d6b2c8e1f3a). The answer arrives as your next message.',
+        ),
+        s,
+      ),
+    ).toEqual([{ label: 'Sent', text: 'Remember that my favorite number is 7.' }]);
+  });
+
+  it('never shows an identifier, braces or what was typed into a page; else it has nothing', () => {
+    expect(callSaid(done('complot-agents.list_agents', {}, '{"agents":[]}'), s)).toEqual([]);
+    expect(
+      callSaid(done('complot-agents.list_agents', {}, 'see mcp__complot-agents__assign'), s),
+    ).toEqual([]);
+    expect(callSaid(done('complot-browser.type', { text: 'hunter2' }, 'Typed.'), s)).toEqual([]);
+    expect(callSaid(done('complot-agents.delegations', {}, null), s)).toEqual([]);
+    expect(callSaid(done('Read', { file_path: 'a.ts' }, 'x'), s)).toEqual([]);
+    // Why a call failed, when it reads as words; never when it names an id.
+    expect(
+      callSaid(
+        done(
+          'complot-agents.send_message',
+          { to: 'Bob', text: 'Hi.' },
+          'There is no agent called Bob',
+          'failed',
+        ),
+        s,
+      ),
+    ).toEqual([
+      { label: 'Sent', text: 'Hi.' },
+      { label: 'Came back', text: 'There is no agent called Bob' },
+    ]);
+    expect(
+      callSaid(
+        done(
+          'complot-agents.assign',
+          { agent: 'R', task: 'T.' },
+          'Refused: paused (delegation 4c1f0e9a-2b7d-4f7e-9a51-0d6b2c8e1f3a)',
+          'failed',
+        ),
+        s,
+      ),
+    ).toEqual([{ label: 'Sent', text: 'T.' }]);
+  });
+});
+
 describe('words that reach the roster and the bubbles', () => {
   it('says what a working agent does with its own tools without their names', () => {
     expect(
@@ -347,5 +431,14 @@ describe('a call that left its own line under itself', () => {
     expect(withoutSaidTwice(alone)).toBe(alone);
     const recall = [step('complot-memory.recall'), note('memory')];
     expect(withoutSaidTwice(recall)).toBe(recall);
+  });
+
+  it('is a message to another agent: its card, in every state, never a step as well', () => {
+    for (const state of ['running', 'done', 'failed'] as const) {
+      const sent = [step('mcp__complot-agents__send_message', state), note('message'), text];
+      expect(withoutSaidTwice(sent)).toEqual([sent[1], text]);
+    }
+    const alone = [step('mcp__complot-agents__send_message'), text];
+    expect(withoutSaidTwice(alone)).toBe(alone);
   });
 });

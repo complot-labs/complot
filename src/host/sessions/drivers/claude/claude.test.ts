@@ -400,6 +400,72 @@ describe('claude driver', () => {
     expect(log.options.at(-1)?.allowedTools).toBeUndefined();
   });
 
+  it('offers the tools of a server marked preload up front, never behind the lookup', async () => {
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const session = await driver.open(
+      rec.options({
+        controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
+        toolServers: [
+          {
+            name: 'complot-agents',
+            url: 'http://127.0.0.1:9/mcp/agents',
+            headers: {},
+            own: true,
+            preload: true,
+          },
+          {
+            name: 'complot-browser',
+            url: 'http://127.0.0.1:9/mcp/browser',
+            headers: {},
+            own: true,
+          },
+          { name: 'app-notes', url: 'https://notes.example/mcp', headers: {} },
+        ],
+      }),
+    );
+    cleanup.push(() => session.close());
+    const servers = log.options.at(-1)?.mcpServers ?? {};
+    // The installed tool's own per-server switch (its bundled documentation: "always included
+    // in the prompt and never deferred behind tool search"); nothing global is touched.
+    expect(servers['complot-agents']).toMatchObject({ alwaysLoad: true });
+    expect(servers['complot-browser']).not.toHaveProperty('alwaysLoad');
+    expect(servers['app-notes']).not.toHaveProperty('alwaysLoad');
+  });
+
+  it('gives a resumed session the instructions as they are now, never the ones recorded at its start', async () => {
+    // Seen with a real turn: the tool records its prompt on a conversation's first request
+    // and, by default, sends that record on every resume ("a different append passed on a
+    // later launch of the same session is ignored", its bundled documentation). A chief
+    // restarted because an agent joined still read "There are no other agents yet".
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const agent = await driver.open(
+      rec.options({
+        controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
+        instructions: '# Your team\n- Research (finds facts). Now: free.',
+        resume: 'session-1',
+      }),
+    );
+    cleanup.push(() => agent.close());
+    expect(log.options.at(-1)?.systemPrompt).toEqual({
+      type: 'preset',
+      preset: 'claude_code',
+      append: '# Your team\n- Research (finds facts). Now: free.',
+      snapshot: false,
+    });
+    // A Code thread passes no instructions of its own: the tool's default stays.
+    const code = await driver.open(
+      rec.options({ controls: { model: 'claude-haiku-5-5', permissionMode: 'manual' } }),
+    );
+    cleanup.push(() => code.close());
+    expect(log.options.at(-1)?.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code' });
+  });
+
   it('asks the person with the tool offers kept apart, and passes back only the one picked', async () => {
     const log = replayLog();
     const driver = new ClaudeDriver(context(), fakeDeps(fixture('approval'), log));
@@ -657,6 +723,7 @@ function mapperFor(modes = ['acceptEdits', 'manual', 'plan']) {
     limits,
     strings: () => claudeStrings.en,
     modeName: (mode) => (mode === 'default' && modes.includes('manual') ? 'manual' : mode),
+    ownTools: ['mcp__complot-agents', 'mcp__complot-memory'],
     now: () => 1000,
   });
   return { mapper, limits };
@@ -864,6 +931,65 @@ describe('claude stream mapping', () => {
       patch: '--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,2 @@\n-a\n+b\n+c\n',
     });
     expect(done[1]?.tool.status).toBe('denied');
+  });
+
+  it('draws no lookup that only selects the app’s own tools, and keeps any other', () => {
+    const { mapper } = mapperFor();
+    const lookup = (id: string, query: string) => [
+      {
+        type: 'stream_event',
+        parent_tool_use_id: null,
+        event: { type: 'message_start', message: { id: `m-${id}`, model: 'x' } },
+      },
+      {
+        type: 'stream_event',
+        parent_tool_use_id: null,
+        event: {
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'tool_use', id, name: 'ToolSearch', input: {} },
+        },
+      },
+      {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          id: `m-${id}`,
+          model: 'x',
+          content: [{ type: 'tool_use', id, name: 'ToolSearch', input: { query } }],
+        },
+      },
+      {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'found' }] },
+      },
+    ];
+    const rows = (events: DriverEvent[]) =>
+      events.flatMap((e) =>
+        e.type === 'tool' ? [`${e.id} ${e.tool.title} ${e.tool.status}`] : [],
+      );
+    // The app's own tools, one or several: plumbing, never a step (nor while it runs).
+    expect(rows(play(mapper, lookup('s1', 'select:mcp__complot-agents__list_agents')))).toEqual([]);
+    // Recorded: a model left the prefix out on its first try, and looked again.
+    expect(rows(play(mapper, lookup('s0', 'select:complot-agents__list_agents')))).toEqual([]);
+    expect(
+      rows(
+        play(
+          mapper,
+          lookup('s2', 'select:mcp__complot-agents__send_message, mcp__complot-memory__remember'),
+        ),
+      ),
+    ).toEqual([]);
+    // Anything else stays as the tool writes it: another server, a mix, a search by words.
+    expect(rows(play(mapper, lookup('s3', 'select:mcp__notes__read')))).toEqual([
+      's3 select:mcp__notes__read running',
+      's3 select:mcp__notes__read done',
+    ]);
+    expect(
+      rows(play(mapper, lookup('s4', 'select:mcp__complot-agents__assign,mcp__notes__read'))),
+    ).toHaveLength(2);
+    expect(rows(play(mapper, lookup('s5', 'complot agents')))).toHaveLength(2);
   });
 
   it('turns a refused request into a limit notice with its reset time', () => {

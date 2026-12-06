@@ -16,7 +16,8 @@ export const RoomContext = createContext<Room | null>(null);
 /**
  * The tasks whose failure came back to this conversation as a message from the agent that
  * had them. That bubble says why ("Clerk could not finish" and the reason); the event of the
- * task then says only that it failed, so the reason is read once.
+ * task then says only that it failed, so the reason is read once. The same for a message
+ * whose reply came back as a message: its card then says only that it was answered.
  */
 export const ReportedContext = createContext<ReadonlySet<string>>(new Set());
 
@@ -32,6 +33,22 @@ export function reportedFailures(items: readonly Item[]): string[] {
     const about = item.origin.about ?? null;
     if (about?.kind !== 'delegation' || about.direction !== 'failure') continue;
     if (!ids.includes(about.id)) ids.push(about.id);
+  }
+  return ids;
+}
+
+/**
+ * The messages to another agent whose reply (or why there was none) came back to this
+ * conversation as a message: that bubble says it, so the message's card does not say it again.
+ */
+export function answeredMessages(items: readonly Item[]): string[] {
+  const ids: string[] = [];
+  for (const item of items) {
+    if (item.kind !== 'user' || item.origin?.kind !== 'agent') continue;
+    const about = item.origin.about ?? null;
+    if (about?.kind !== 'message' || (about.direction !== 'reply' && about.direction !== 'failure'))
+      continue;
+    if (about.id !== null && !ids.includes(about.id)) ids.push(about.id);
   }
   return ids;
 }

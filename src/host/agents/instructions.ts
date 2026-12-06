@@ -78,6 +78,9 @@ function teamSection(team: TeamInput): string[] {
       // Recorded with a real model: told only the line above, a chief asked to have
       // something remembered sent it with send_message, and no delegation existed.
       '- Anything you want an agent to do, however small (look something up, make something, remember something), is a task: hand it over with assign. Use send_message only to pass on news or a question that needs no work.',
+      // Recorded again with the cheapest model: asked to "ask Research to remember", it took
+      // the person's verb for the tool's and sent a message.
+      '- “Ask <agent> to …” or “have <agent> …” from the person is a task for that agent: assign it, never send_message.',
       '- You offer, the person decides: propose_agent proposes one new agent, propose_team a small team (up to five), suggest_routine a routine. Each becomes a card the person accepts or dismisses; nothing is created until they do.',
     );
   }

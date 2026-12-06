@@ -390,7 +390,11 @@ export class ToolHub implements ToolsService {
     const definition = this.#toolsets.get(toolset);
     if (definition === undefined) return [];
     const options = record.options.get(toolset);
-    return definition.tools.filter((tool) => tool.available?.(options) ?? true);
+    return definition.tools
+      .filter((tool) => tool.available?.(options) ?? true)
+      .map((tool) =>
+        tool.describeFor === undefined ? tool : { ...tool, description: tool.describeFor(options) },
+      );
   }
 
   async #run(

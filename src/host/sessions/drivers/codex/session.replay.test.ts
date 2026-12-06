@@ -107,6 +107,16 @@ describe('codex driver, replayed', () => {
     const toolIds = seen.of('tool').map((event) => event.id);
     expect(toolIds).toContain((first as { toolId?: string } | undefined)?.toolId);
     expect(first?.title).toContain('Set-Content -Path note.txt -Value hi');
+    // Titled by the command the tool parsed out of its shell wrapper, as its own interface
+    // shows it: the wrapper quotes the shell's path with every backslash doubled (recorded).
+    expect(first?.title).toBe('Set-Content -Path note.txt -Value hi');
+    const rows = seen.of('tool').map((event) => event.tool);
+    expect(rows.find((tool) => tool.name === 'commandExecution')?.title).toBe(
+      'Set-Content -Path note.txt -Value hi',
+    );
+    // The whole command stays in the detail, as the tool ran it.
+    expect(first?.detail).toMatchObject({ type: 'command' });
+    expect(first?.detail?.type === 'command' && first.detail.command).toContain('powershell.exe');
     expect(first?.detail).toMatchObject({ type: 'command', exitCode: null });
     // Exactly the tool's list, in its order: under `untrusted` it offers no
     // `decline`, so `cancel` is the way to refuse.

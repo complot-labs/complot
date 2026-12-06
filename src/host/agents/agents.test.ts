@@ -187,6 +187,15 @@ describe('agents', () => {
     });
     const [message] = core.messages.list(planner.id, 10);
     expect(message).toMatchObject({ state: 'replied', depth: 1, threadId: helperThread });
+    // The sender's conversation holds the message as its own event, never only inside a step.
+    const notices = items(thread).flatMap((i) => (i.kind === 'notice' ? [i.notice] : []));
+    expect(notices).toContainEqual(
+      expect.objectContaining({
+        code: 'message',
+        text: 'Message to Helper: Say hello.',
+        subject: { kind: 'message', id: message?.id },
+      }),
+    );
   });
 
   it('refuses messages past the hourly cap and past the chain depth', async () => {
@@ -198,6 +207,16 @@ describe('agents', () => {
     const thread = core.require(planner.id).mainThreadId as string;
     expect(results(items(thread)).at(-1)).toContain('1 messages to other agents in the last hour');
     expect(core.messages.list(planner.id, 10).map((m) => m.state)).toEqual(['refused', 'replied']);
+    // A message that was not sent is an event too: its card says so.
+    const refused = core.messages.list(planner.id, 10)[0];
+    expect(
+      items(thread).some(
+        (i) =>
+          i.kind === 'notice' &&
+          i.notice.subject?.kind === 'message' &&
+          i.notice.subject.id === refused?.id,
+      ),
+    ).toBe(true);
 
     // Depth: a conversation handling a message at the limit cannot pass one further.
     settings.perHour = 20;
@@ -476,6 +495,16 @@ describe('agents', () => {
     core.apps.grant(app.id, { kind: 'thread', threadId: code.id }, true, 3);
     const contribution = await core.contribute(sessions.thread({ id: code.id }) ?? code);
     expect(contribution?.toolServers?.map((server) => server.name)).toEqual(['app-notes']);
+    // An agent's own servers are offered up front on every turn; a connected app is not,
+    // and neither is anything of a Code thread.
+    const agentThread = sessions.thread({ id: thread });
+    if (agentThread === null) throw new Error('the agent has no conversation');
+    const servers = (await core.contribute(agentThread))?.toolServers ?? [];
+    expect(servers.filter((server) => server.own === true).length).toBeGreaterThan(0);
+    expect(servers.map((server) => [server.name, server.preload === true])).toEqual(
+      servers.map((server) => [server.name, server.own === true]),
+    );
+    expect(contribution?.toolServers?.some((server) => server.preload === true)).toBe(false);
     expect(hub.grantOf(`apps:thread:${code.id}`)).not.toBeNull();
 
     // Pausing the agent ends its grant: the app's process is stopped by its PID.

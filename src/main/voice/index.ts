@@ -10,11 +10,10 @@ import {
 import type { Logger } from '../../node/log';
 import { IPC } from '../../shared/bridge';
 import type { SettingKey } from '../../shared/settings';
-import { GLOBAL_TOGGLE_ACCELERATOR } from '../../shared/voice';
 import { voicePaths } from '../../voice/paths';
 import { originOf } from '../security';
 import type { SettingsMirror } from '../settings-mirror';
-import { GlobalShortcut } from './shortcut';
+import { acceleratorFor, GlobalShortcut } from './shortcut';
 import { engineLibrary, SpeechSupervisor } from './supervisor';
 
 /**
@@ -69,7 +68,7 @@ export function startVoice(options: VoiceOptions): { stop(): Promise<void> } {
 
   const shortcut = new GlobalShortcut({
     keys: globalShortcut,
-    accelerator: GLOBAL_TOGGLE_ACCELERATOR,
+    accelerator: acceleratorFor(settings.get('voice.globalKeys')),
     run: () => {
       options.show();
       options.window()?.webContents.send(IPC.voiceToggle);
@@ -91,6 +90,10 @@ export function startVoice(options: VoiceOptions): { stop(): Promise<void> } {
 
   const offSettings = settings.onChange((key) => {
     if (key === 'voice.enabled' || key === 'voice.globalShortcut') shortcut.apply(wanted());
+    // Other keys: the old ones are let go and the new ones taken at once, the switch untouched.
+    if (key === 'voice.globalKeys') {
+      shortcut.rebind(acceleratorFor(settings.get('voice.globalKeys')));
+    }
     if (SETTINGS_THAT_RESTART.includes(key)) supervisor.drain();
   });
 

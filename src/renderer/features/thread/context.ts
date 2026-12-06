@@ -28,6 +28,11 @@ export interface ToolWords {
    * `null` says nothing: the caller draws the outcome itself, right under the row.
    */
   readonly result?: string | null;
+  /**
+   * What the step says when opened, each line under its label, in place of the tool's own
+   * detail (its identifier, its input as data). Empty or absent: the step does not open.
+   */
+  readonly said?: readonly { readonly label: string; readonly text: string }[];
 }
 
 export interface ThreadActions {
@@ -83,6 +88,8 @@ export interface ThreadContextValue {
   readonly actions: ThreadActions;
   /** Whether the text of the tool's thinking can be opened. */
   readonly showReasoning: boolean;
+  /** The thread's working folder: a path under it is written from it. */
+  readonly cwd?: string | null;
 }
 
 const NOTHING: ThreadContextValue = { actions: {}, showReasoning: true };

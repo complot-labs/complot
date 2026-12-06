@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { pathsFromFolder } from '../../../../shared/paths.ts';
 import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import type { CommandRunner } from '../acp/process.ts';
 import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
@@ -313,6 +314,13 @@ describe('opencode driver, replayed', () => {
     });
     await rec.next('turnEnded');
     expect(rec.requests[0]?.detail).toMatchObject({ type: 'edit', added: 1, removed: 1 });
+    // As a thread draws it: the title holds the detail's path, so the card says it once,
+    // written from the thread's folder.
+    const asked = rec.requests[0];
+    const askedPath = asked?.detail?.type === 'edit' ? asked.detail.path : '';
+    expect(askedPath).not.toBe('');
+    expect(asked?.title).toContain(askedPath);
+    expect(pathsFromFolder(asked?.title ?? '', CWD)).toBe('note.txt');
     const edit = rec.events
       .flatMap((event) => (event.type === 'tool' ? [event.tool] : []))
       .filter((tool) => tool.name === 'edit')

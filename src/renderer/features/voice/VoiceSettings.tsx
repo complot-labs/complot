@@ -7,7 +7,6 @@ import {
   type CloudModelView,
   DICTATION_MODES,
   type DictationMode,
-  GLOBAL_TOGGLE_ACCELERATOR,
   GPU_MODES,
   type GpuMode,
   isCloudModel,
@@ -30,6 +29,7 @@ import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
 import { useWindowVisibility } from '../../lib/visibility';
+import { shortcuts } from '../../registries/shortcuts';
 import {
   Badge,
   Button,
@@ -51,9 +51,12 @@ import {
   Switch,
   Tooltip,
 } from '../../ui';
+import { KeyRecorder } from '../settings/KeyRecorder';
+import { entriesOf } from '../settings/pages/shortcuts-model';
 import { CaptureFailure, listMicrophones, Microphone, resolveMicrophone } from './capture';
 import { dictation } from './dictation';
 import { formatFigure, formatSize, languageName } from './format';
+import { globalKeysProblem } from './global-keys';
 import { speech } from './speech';
 import { voiceStrings } from './strings';
 import { useVoiceState } from './voice-state';
@@ -181,22 +184,55 @@ export function GlobalShortcutControl({ labelId }: RowProps) {
     bridge.voice.queryShortcut();
     return off;
   }, []);
-  const keys = GLOBAL_TOGGLE_ACCELERATOR;
+  const keys = useSetting('voice.globalKeys');
+  const overrides = useSetting('shortcuts.bindings');
+  const language = useLanguage();
+  const [problem, setProblem] = useState<string | null>(null);
+
+  // Keys are taken here only when they can work outside Complot; otherwise the reason stays
+  // on screen and the recorder keeps listening.
+  const onChord = (binding: string): boolean => {
+    const why = globalKeysProblem(binding, entriesOf(shortcuts, overrides));
+    if (why === null) {
+      void setSetting('voice.globalKeys', binding);
+      return true;
+    }
+    setProblem(
+      why.kind === 'needsModifier'
+        ? s.globalKeysNeedModifier
+        : why.kind === 'own'
+          ? s.globalKeysOwn(binding, why.entry.label(language))
+          : s.globalKeysUnsupported(binding),
+    );
+    return false;
+  };
+
   return (
     <span className="flex items-center gap-8">
-      {wanted && status === 'taken' ? (
-        <Tooltip label={s.globalShortcutTakenHint}>
-          <span className="text-meta text-warn" role="status">
-            {s.globalShortcutTaken(keys)}
-          </span>
-        </Tooltip>
+      {problem !== null ? (
+        <span className="text-meta text-warn" role="alert">
+          {problem}
+        </span>
       ) : (
-        <Tooltip label={s.globalShortcutHint(keys)}>
-          <span>
-            <Keycap keys={keys} />
-          </span>
-        </Tooltip>
+        wanted &&
+        status === 'taken' && (
+          // Registered says nothing: the keys are the status.
+          <Tooltip label={s.globalShortcutTakenHint}>
+            <span className="text-meta text-warn" role="status">
+              {s.globalShortcutTaken(keys)}
+            </span>
+          </Tooltip>
+        )
       )}
+      <KeyRecorder
+        binding={keys}
+        label={s.globalKeysRecord}
+        tip={s.globalShortcutHint(keys)}
+        onChord={onChord}
+        onRecording={(now) => {
+          if (!now) setProblem(null);
+        }}
+      />
       <Switch
         checked={wanted}
         labelledBy={labelId}

@@ -263,7 +263,86 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
 export interface CallLike {
   readonly name: string;
   readonly status: 'running' | 'done' | 'failed' | 'denied';
-  readonly detail: { readonly type: string; readonly input?: string } | null;
+  readonly detail: {
+    readonly type: string;
+    readonly input?: string;
+    readonly output?: string | null;
+  } | null;
+}
+
+/** One line of an opened step: what it is, and the words. */
+export interface SaidLine {
+  readonly label: string;
+  readonly text: string;
+}
+
+/** The field of a call's input that says what was sent, by tool. What is typed into a page never is. */
+const SENT: Readonly<Record<string, string>> = {
+  'agents.send_message': 'text',
+  'agents.assign': 'task',
+  'agents.create_agent': 'role',
+  'memory.remember': 'text',
+  'memory.recall': 'query',
+  'person.ask': 'question',
+  'person.notify': 'text',
+  'browser.navigate': 'url',
+  'browser.find': 'query',
+  'browser.press': 'key',
+  'browser.ask_person': 'reason',
+};
+
+/**
+ * The tools whose result is written for the person to read as well, and how it is made
+ * plain: a memory found comes with an id to forget it by, which is the tool's business.
+ * The rest return sentences for the model ("do not wait for it", a delegation's id) or
+ * what their card under the step already says (a message's reply).
+ */
+const CAME_BACK: Readonly<Record<string, (text: string) => string>> = {
+  'agents.list_agents': (text) => text,
+  'agents.team_status': (text) => text,
+  'memory.recall': (text) =>
+    text
+      .split('\n')
+      .map((line) => line.replace(/^\[[^\]]*\]\s*(\([^)]*\)\s*)?/, ''))
+      .join('\n'),
+  'person.ask': (text) => text,
+};
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+/** Text a person can read as it is: no braces of a data format, no identifier of a tool or a record. */
+function readable(text: string): boolean {
+  const trimmed = text.trim();
+  return (
+    trimmed !== '' &&
+    !/^[[{]/.test(trimmed) &&
+    !trimmed.includes('mcp__') &&
+    !trimmed.includes(appServerName('')) &&
+    !UUID.test(trimmed)
+  );
+}
+
+/**
+ * What a step of the app's own tools says when it is opened: what was sent and what came
+ * back, in words, each under its label. Empty when there is nothing more to say than the
+ * row: the step then does not open. Never the tool's identifier, never its input as data.
+ */
+export function callSaid(call: CallLike, s: AgentsStrings): readonly SaidLine[] {
+  const own = ownCall(call.name);
+  if (own === null || call.detail?.type !== 'generic') return [];
+  const key = `${own.toolset}.${own.tool}`;
+  const lines: SaidLine[] = [];
+  const field = SENT[key];
+  const sent = field === undefined ? null : inputOf(call.detail.input)[field];
+  if (typeof sent === 'string' && sent.trim() !== '') {
+    lines.push({ label: s.saidSent, text: sent.trim() });
+  }
+  const output = call.detail.output ?? null;
+  if (output !== null && call.status !== 'running') {
+    const plain = call.status === 'failed' ? output : (CAME_BACK[key]?.(output) ?? null);
+    if (plain !== null && readable(plain)) lines.push({ label: s.saidBack, text: plain.trim() });
+  }
+  return lines;
 }
 
 /**
@@ -297,20 +376,31 @@ const LEAVES: Readonly<Record<string, string>> = {
   'agents.propose_agent': 'proposal',
   'agents.propose_team': 'proposal',
   'routines.suggest_routine': 'proposal',
+  'agents.send_message': 'message',
 };
+
+/**
+ * Calls whose card stands under them from the moment they start, whatever happens next: a
+ * message to another agent is that card (to whom, the words, the reply or why there is
+ * none), never a step folded among the others.
+ */
+const CARD_FROM_THE_START: ReadonlySet<string> = new Set(['agents.send_message']);
 
 /**
  * A call that left its own line or card right under itself is drawn once, as that: "Saved to
  * its memory" above "Remembered: …", or "Proposed an agent" above the card "Proposed agent",
  * is one act said twice. The step stays while it runs, when it failed (nothing stands under
- * it then) and whenever what follows it is not what it left.
+ * it then) and whenever what follows it is not what it left; a message's card is there in
+ * every state.
  */
 export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
   const twice = (item: Item, index: number): boolean => {
-    if (item.kind !== 'tool' || item.tool.status !== 'done') return false;
+    if (item.kind !== 'tool') return false;
     const own = ownCall(item.tool.name);
     if (own === null) return false;
-    const subject = LEAVES[`${own.toolset}.${own.tool}`];
+    const key = `${own.toolset}.${own.tool}`;
+    if (item.tool.status !== 'done' && !CARD_FROM_THE_START.has(key)) return false;
+    const subject = LEAVES[key];
     const next = items[index + 1];
     return (
       subject !== undefined && next?.kind === 'notice' && next.notice.subject?.kind === subject

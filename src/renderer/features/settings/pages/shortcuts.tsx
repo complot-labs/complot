@@ -11,13 +11,13 @@ import {
   Chip,
   confirm,
   IconButton,
-  Keycap,
   SearchField,
   SettingsCard,
   SettingsRow,
   Tooltip,
 } from '../../../ui';
 import { settingsDialog } from '../dialog-store';
+import { KeyRecorder } from '../KeyRecorder';
 import { rowDomId } from '../RowView';
 import { addLiveEntries, pushEscapeLayer } from '../runtime';
 import {
@@ -30,7 +30,6 @@ import {
   filterEntries,
   type LayoutId,
   type LayoutMap,
-  modifiersOf,
   pruned,
   replaceBinding,
   type ShortcutEntry,
@@ -207,29 +206,11 @@ function ShortcutRow({
   const s = useStrings(strings);
   const language = useLanguage();
   const [recording, setRecording] = useState(false);
-  const [held, setHeld] = useState<readonly string[]>([]);
   const [problem, setProblem] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const name = entry.label(language);
 
-  const stop = (): void => {
-    setRecording(false);
-    setHeld([]);
-    setProblem(false);
-  };
-
-  // While recording, no shortcut fires and Escape only ends the recording.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `stop` only resets this row's state
-  useEffect(() => {
-    if (!recording) return;
-    const resume = suspendShortcuts();
-    const pop = pushEscapeLayer(stop);
-    return () => {
-      resume();
-      pop();
-    };
-  }, [recording]);
   useEffect(() => {
     if (pending === null) return;
     return pushEscapeLayer(() => setPending(null));
@@ -238,42 +219,20 @@ function ShortcutRow({
   const apply = (binding: string): void => {
     save(withBinding(registry, getSetting('shortcuts.bindings'), entry.id, binding));
     setPending(null);
-    stop();
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
-    if (!recording) return;
-    const plain = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
-    if (plain && event.key === 'Tab') {
-      stop();
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    if (plain && event.key === 'Escape') {
-      stop();
-      return;
-    }
-    if (plain && (event.key === 'Backspace' || event.key === 'Delete')) {
-      apply('');
-      return;
-    }
-    const binding = bindingFromEvent(event.nativeEvent);
-    if (binding === null) {
-      setHeld(modifiersOf(event.nativeEvent));
-      return;
-    }
+  const onChord = (binding: string): boolean => {
     if (bindingProblem(binding) !== null) {
       setProblem(true);
-      return;
+      return false;
     }
     const others = takenBy(entries, binding, entry.scope, entry.id);
     if (others.length > 0) {
       setPending({ binding, others });
-      stop();
-      return;
+      return true;
     }
     apply(binding);
+    return true;
   };
 
   const risk = altGrRisk(entry.binding, layout);
@@ -346,38 +305,19 @@ function ShortcutRow({
           </span>
         </Tooltip>
       )}
-      <Tooltip label={s.recordTip} side="top" disabled={recording}>
-        <button
-          ref={button}
-          type="button"
-          className="settings-recorder"
-          aria-label={s.record(name)}
-          data-recording={recording ? '' : undefined}
-          onClick={() => {
-            if (!recording) {
-              setPending(null);
-              setRecording(true);
-            }
-          }}
-          onKeyDown={onKeyDown}
-          onKeyUp={(event) => {
-            if (recording) setHeld(modifiersOf(event.nativeEvent));
-          }}
-          onBlur={() => {
-            if (recording) stop();
-          }}
-        >
-          {recording ? (
-            <span className="settings-recorder-text">
-              {held.length > 0 ? `${held.join('+')}+…` : s.pressKeys}
-            </span>
-          ) : entry.binding === '' ? (
-            <span className="settings-recorder-text">{s.none}</span>
-          ) : (
-            <Keycap keys={entry.binding} />
-          )}
-        </button>
-      </Tooltip>
+      <KeyRecorder
+        ref={button}
+        binding={entry.binding}
+        label={s.record(name)}
+        tip={s.recordTip}
+        onChord={onChord}
+        onClear={() => apply('')}
+        onRecording={(now) => {
+          setRecording(now);
+          if (now) setPending(null);
+          else setProblem(false);
+        }}
+      />
     </SettingsRow>
   );
 }

@@ -21,6 +21,7 @@ import type {
   UserInputParams,
 } from './protocol.ts';
 import type { CodexStrings } from './strings.ts';
+import { parsedCommand } from './tools.ts';
 
 /** A request ready for the person, with how to answer the tool. */
 export interface MappedRequest {
@@ -157,6 +158,7 @@ export function commandApproval(
   const command = params.command ?? null;
   const title =
     params.reason ??
+    parsedCommand(params.commandActions) ??
     command ??
     (host ? `${host.protocol}://${host.host}` : decisionLabel(params.kind ?? 'command'));
   const detail: ToolDetail | null = command

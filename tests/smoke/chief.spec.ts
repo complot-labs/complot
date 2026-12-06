@@ -188,6 +188,36 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       const said = 'Check the second source before noon';
       await send(page, call('complot-agents.send_message', { to: 'Research', text: said }));
       await idle(page);
+      // On the chief's side the message is its own card, never a step folded among the others.
+      const note = page.locator(`${room} [data-message][data-side="from"]`);
+      await expect(note).toHaveCount(1);
+      await expect(note).toContainText('Message to Research');
+      await expect(note).toContainText(said);
+      await expect(note).toHaveAttribute('data-state', 'replied');
+      await expect(note).toContainText('Research replied');
+      await expect(
+        page.locator(`${room} .th-row-name`, { hasText: 'Sent a message to' }),
+      ).toHaveCount(0);
+      // Every step opened, as a person would: words only, never the app's plumbing.
+      for (let round = 0; round < 12; round++) {
+        const closed = page.locator(`${room} .th-item button[aria-expanded="false"]`);
+        if ((await closed.count()) === 0) break;
+        await closed.first().click();
+      }
+      // What the person typed is theirs (here, the demo tool's script): everything else is read.
+      const opened = await page.locator(room).evaluate((element) => {
+        const copy = element.cloneNode(true) as HTMLElement;
+        for (const mine of copy.querySelectorAll('.ab-person')) mine.remove();
+        document.body.append(copy);
+        // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
+        const text = copy.innerText;
+        copy.remove();
+        return text;
+      });
+      expect(opened).not.toContain('mcp__');
+      expect(opened).not.toMatch(/complot-[a-z]/);
+      expect(opened).not.toContain('{"');
+      await expect(page.locator(`${room} .th-said`).first()).toContainText('Sent');
       await page.locator('.ag-row[data-agent]', { hasText: 'Research' }).first().click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
       await idle(page);

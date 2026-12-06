@@ -57,9 +57,14 @@ export const voiceStrings = defineStrings({
     mouseHint:
       'Works while Complot is in front. Outside it, Windows hands mouse buttons only to a system-wide hook, which Complot does not install.',
     globalShortcut: 'Shortcut outside Complot',
-    globalShortcutHint: (keys: string) => `${keys} starts and stops dictation from any app`,
-    globalShortcutTaken: (keys: string) => `Another app uses ${keys} · free it in that app`,
+    globalShortcutHint: (keys: string) =>
+      `${keys} starts and stops dictation from any app. Click, then press other keys.`,
+    globalShortcutTaken: (keys: string) => `Another app uses ${keys} · choose other keys`,
     globalShortcutTakenHint: 'Complot takes it as soon as that app lets it go',
+    globalKeysRecord: 'Change the keys of the shortcut outside Complot',
+    globalKeysNeedModifier: 'Add Ctrl, Alt or Win: a key alone would be taken from every app',
+    globalKeysOwn: (keys: string, name: string) => `${keys} is Complot’s own “${name}”`,
+    globalKeysUnsupported: (keys: string) => `${keys} cannot work outside Complot`,
     microphone: 'Microphone',
     device: 'Device',
     defaultMicrophone: 'Default microphone',
@@ -194,9 +199,14 @@ export const voiceStrings = defineStrings({
     mouseHint:
       'Funciona con Complot al frente. Fuera, Windows solo entrega los botones del mouse a un gancho de todo el sistema, y Complot no lo instala.',
     globalShortcut: 'Atajo fuera de Complot',
-    globalShortcutHint: (keys: string) => `${keys} inicia y detiene el dictado desde cualquier app`,
-    globalShortcutTaken: (keys: string) => `Otra app usa ${keys} · liberarlo en esa app`,
+    globalShortcutHint: (keys: string) =>
+      `${keys} inicia y detiene el dictado desde cualquier app. Hacer clic y presionar otras teclas.`,
+    globalShortcutTaken: (keys: string) => `Otra app usa ${keys} · elegir otras teclas`,
     globalShortcutTakenHint: 'Complot lo toma en cuanto esa app lo libere',
+    globalKeysRecord: 'Cambiar las teclas del atajo fuera de Complot',
+    globalKeysNeedModifier: 'Agregar Ctrl, Alt o Win: una tecla sola se quitaría a todas las apps',
+    globalKeysOwn: (keys: string, name: string) => `${keys} ya es «${name}» de Complot`,
+    globalKeysUnsupported: (keys: string) => `${keys} no puede funcionar fuera de Complot`,
     microphone: 'Micrófono',
     device: 'Dispositivo',
     defaultMicrophone: 'Micrófono predeterminado',

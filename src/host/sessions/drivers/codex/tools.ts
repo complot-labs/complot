@@ -117,7 +117,19 @@ function commandCategory(actions: readonly CommandAction[]): {
           : null;
     return { category: 'search', title: title ?? null };
   }
-  return { category: 'command', title: null };
+  return { category: 'command', title: parsedCommand(actions) };
+}
+
+/**
+ * The one command the tool parsed out of its shell wrapper, as its own interface shows it.
+ * The wrapper quotes the shell's path with every backslash doubled (recorded on Windows);
+ * the whole command stays in the detail. `null` for none or several.
+ */
+export function parsedCommand(actions: readonly CommandAction[] | null | undefined): string | null {
+  const [only] = actions ?? [];
+  if (actions?.length !== 1 || only === undefined) return null;
+  const command = only.command.trim();
+  return command === '' ? null : command;
 }
 
 export interface ItemTimes {
