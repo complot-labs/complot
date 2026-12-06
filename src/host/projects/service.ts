@@ -196,7 +196,12 @@ export class ProjectsService {
       throw new RpcError('projects.exists', 'This folder is already a project', {
         id: existing.id,
       });
+    const detecting = performance.now();
     const git = await this.#detect(path);
+    this.#options.log.info('project detected', {
+      ms: Math.round(performance.now() - detecting),
+      repository: git.isRepository,
+    });
     const id = randomUUID();
     const sort =
       ((

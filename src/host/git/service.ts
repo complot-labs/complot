@@ -915,12 +915,14 @@ export class GitService {
       const wanted = await checkBranchName(git, mainRoot, `${prefix}${slug}`);
       const branch = await freeBranchName(git, mainRoot, wanted, remote);
       const path = worktreePath(this.#options.dataDir, mainRoot, branch);
+      const adding = performance.now();
       await git.run({
         cwd: mainRoot,
         args: ['worktree', 'add', '--no-track', '-b', branch, '--', path, base],
         signal,
         timeoutMs: 10 * 60_000,
       });
+      const addMs = Math.round(performance.now() - adding);
       this.#store.add({
         path,
         repoRoot: mainRoot,
@@ -929,9 +931,11 @@ export class GitService {
         threadId: params.threadId,
         createdAt: Date.now(),
       });
+      const copying = performance.now();
       const copied = project
         ? await copyConfiguredFiles(git, mainRoot, path, project.copyFiles)
         : [];
+      const copyMs = Math.round(performance.now() - copying);
       const setup = project?.setupScript?.trim()
         ? this.#runSetup(project.setupScript, path, mainRoot)
         : 'none';
@@ -939,6 +943,7 @@ export class GitService {
         samePath(item.path, path),
       );
       if (!worktree) throw new RpcError('git.failed', 'The worktree was not created');
+      this.#log.info('worktree created', { addMs, copyMs, copied: copied.length, setup });
       return { operationId, worktree, branch, baseRef: base, fetched, copied, setup };
     });
   }

@@ -284,6 +284,9 @@ export class CodeService {
     const git = this.#o.git();
     const sessions = this.#o.sessions();
     let created: CreateWorktreeResult | null = null;
+    const began = performance.now();
+    const since = (): number => Math.round(performance.now() - began);
+    const timings: Record<string, number> = {};
     try {
       const workspace = this.#require(threadId);
       if (workspace.projectId === null) throw new RpcError('code.not_found', 'No project');
@@ -299,16 +302,24 @@ export class CodeService {
         .then(
           (result) => result.title,
           () => '',
-        );
+        )
+        .finally(() => {
+          timings.namingMs = since();
+        });
       const repoKey = (project.git.root ?? project.path).toLowerCase();
       const fetching = this.#inRepo(repoKey, () =>
         this.#whenFree(signal, () => git.fetch(project.path)),
-      ).then(
-        () => true,
-        () => false,
-      );
+      )
+        .then(
+          () => true,
+          () => false,
+        )
+        .finally(() => {
+          timings.fetchMs = since();
+        });
       const [name] = await Promise.all([naming, fetching]);
       if (signal.aborted) throw new Cancelled();
+      const creating = performance.now();
       created = await this.#inRepo(repoKey, () =>
         this.#whenFree(signal, () =>
           git.createWorktree({
@@ -321,6 +332,7 @@ export class CodeService {
           }),
         ),
       );
+      timings.worktreeMs = Math.round(performance.now() - creating);
       if (signal.aborted) throw new Cancelled();
       const path = created.worktree.path;
       await sessions.updateThread({
@@ -340,12 +352,14 @@ export class CodeService {
         step: created.setup === 'running' ? 'setup' : 'worktree',
       });
       if (created.setup === 'running') {
+        const waiting = performance.now();
         const started = Promise.withResolvers<'now'>();
         preparation.startNow = () => started.resolve('now');
         const aborted = new Promise<'aborted'>((resolve) => {
           signal.addEventListener('abort', () => resolve('aborted'), { once: true });
         });
         const exit = await Promise.race([git.setupEnd(path), started.promise, aborted]);
+        timings.setupMs = Math.round(performance.now() - waiting);
         preparation.startNow = null;
         if (exit === 'aborted' || signal.aborted) throw new Cancelled();
         if (this.#stopped) return;
@@ -367,6 +381,7 @@ export class CodeService {
         failure: null,
         pending: null,
       });
+      this.#o.log.info('worktree prepared', { ...timings, handoverMs: since() });
       if (pending !== null) await this.#sendFirst(current.threadId, pending);
     } catch (error) {
       if (this.#stopped) return;
