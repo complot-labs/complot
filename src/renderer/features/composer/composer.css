@@ -494,7 +494,8 @@
     align-items: center;
     height: var(--h-control-sm);
     padding-inline: var(--space-8);
-    border-radius: var(--r-md);
+    /* A value chip is a capsule, like every chip of the kit. */
+    border-radius: var(--r-full);
     color: var(--text-2);
     white-space: nowrap;
     cursor: default;
