@@ -10,7 +10,9 @@ import { Dialog } from '../../ui/Dialog';
 import { Input } from '../../ui/Input';
 import { RadioGroup } from '../../ui/RadioGroup';
 import { exportAgent, fail, updateAgent } from './actions';
+import { roomsLostWith } from './rooms/lost';
 import { agentsStrings } from './strings';
+import { useTeam } from './team';
 
 type Kind = 'rename' | 'export' | 'delete';
 
@@ -112,6 +114,7 @@ function DeleteForm({ agent }: { readonly agent: Agent }) {
   const [workspace, setWorkspace] = useState<'keep' | 'trash'>('keep');
   const [clearBrowser, setClearBrowser] = useState(false);
   const [busy, setBusy] = useState(false);
+  const lost = roomsLostWith(useTeam().rooms, agent.id);
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     setBusy(true);
@@ -124,6 +127,11 @@ function DeleteForm({ agent }: { readonly agent: Agent }) {
   };
   return (
     <form className="ag-form" onSubmit={submit}>
+      {lost.length > 0 && (
+        <p className="ag-form-reason" data-field="rooms-lost">
+          {s.deleteRooms(lost.map((room) => room.name))}
+        </p>
+      )}
       <RadioGroup
         label={s.deleteWorkspace}
         value={workspace}
