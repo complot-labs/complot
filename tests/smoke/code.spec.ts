@@ -386,7 +386,7 @@ test('the sidebar: threads in the background, rename, search, several at once, a
 
     // Removing a project says what goes with it and leaves the folder alone.
     await projectBlock(page, 'notes').locator('.code-project-head').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Remove project' }).click();
+    await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
     const removal = page.getByRole('alertdialog');
     await expect(removal).toContainText('Remove the project “notes”?');
     await expect(removal).toContainText('The folder and its files stay where they are');
