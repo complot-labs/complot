@@ -160,7 +160,7 @@ test('the side panel keeps its tabs per thread and shows files, a large file, ed
       // The middle button closes a tab; unsaved edits ask first and say what is lost.
       await front(p).click({ button: 'middle' });
       await expect(dialog(p)).toContainText('math.ts');
-      await expect(dialog(p)).toContainText('unsaved');
+      await expect(dialog(p)).toContainText('not saved');
       await p.keyboard.press('Escape');
       await expect(dialog(p)).toHaveCount(0);
       await expect(front(p)).toHaveAttribute('data-mark', 'dirty');

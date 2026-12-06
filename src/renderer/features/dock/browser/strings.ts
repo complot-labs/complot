@@ -33,7 +33,7 @@ export const browserTabStrings = defineStrings({
     captureLabel: 'Choose what to capture',
     captureHint: 'Drag to choose an area, or press Enter for the whole page',
     cancel: 'Cancel',
-    added: 'Added to the message',
+    added: 'Added to message',
     captureNoImage: 'The page could not be captured',
     captureNotStored: 'The screenshot could not be saved',
     captureNoMessage: 'There is no message to add the screenshot to',

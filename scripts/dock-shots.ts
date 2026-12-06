@@ -149,6 +149,10 @@ const steps: Record<string, (run: Run) => Promise<void>> = {
     await page.keyboard.type('notes?.md');
     await settle(page, 300);
     await shot('files-new-file');
+    // A name Windows refuses: what the field says when it is entered.
+    await page.keyboard.press('Enter');
+    await settle(page, 500);
+    await shot('files-name-refused');
     await page.keyboard.press('Escape');
     await row(/^debug[.]log/).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Move to recycle bin' }).click();
@@ -219,6 +223,11 @@ const steps: Record<string, (run: Run) => Promise<void>> = {
     await body(page).locator('img').first().waitFor();
     await settle(page);
     await shot('viewer-image');
+    // A file that is not there: the one line that says so and the one thing to do.
+    await open('src/gone.ts');
+    await body(page).locator('.dv-trouble').first().waitFor({ timeout: 8000 });
+    await settle(page);
+    await shot('viewer-missing');
     await open('src/util/math.ts');
     await body(page).getByText('export function add').first().waitFor();
     await body(page).locator('.dv-scroll').click();
@@ -261,7 +270,7 @@ const steps: Record<string, (run: Run) => Promise<void>> = {
     await page.getByRole('menuitem', { name: 'dev' }).click();
     // Words when there is room, a glyph when there is not: the same name either way.
     await body(page)
-      .getByRole('button', { name: 'Open in the browser tab' })
+      .getByRole('button', { name: 'Open in the browser' })
       .locator('visible=true')
       .first()
       .waitFor({ timeout: 30_000 });

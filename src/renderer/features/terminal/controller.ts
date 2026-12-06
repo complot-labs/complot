@@ -345,9 +345,11 @@ export class TerminalController {
     this.#term.write(data, () => acknowledge(this.#id, seq));
   }
 
-  // The view writes nothing of its own when the process ends: whoever shows it says so once,
-  // beside the way to start it again (the side panel's foot).
+  // The view writes no words of its own when the process ends: whoever shows it says so once,
+  // beside the way to start it again (the side panel's foot). It only puts the cursor away:
+  // a cursor says the shell still takes what is typed.
   #onExit(exitCode: number | null): void {
+    this.#term.write('\x1b[?25l');
     this.#callbacks.onExit?.(exitCode);
   }
 
