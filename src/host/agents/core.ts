@@ -53,6 +53,7 @@ import type {
   SessionControl,
   Thread,
 } from '../../shared/sessions';
+import { withoutFinalPeriod } from '../../shared/wording';
 import type { BrowserService } from '../browser/service';
 import type { Database } from '../kernel/database';
 import type {
@@ -2528,7 +2529,11 @@ export class AgentsCore {
         itemId: null,
         subjectId: turnId,
         since: this.#clock.now(),
-        text: this.#words().checkInFailed(agent.name, outcome.error ?? 'The turn failed'),
+        // The tool's own sentence ends in a period; inside this line it is a part, not a sentence.
+        text: this.#words().checkInFailed(
+          agent.name,
+          withoutFinalPeriod(outcome.error ?? 'The turn failed'),
+        ),
       },
     });
     this.#touch();
