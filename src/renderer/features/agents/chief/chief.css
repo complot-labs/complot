@@ -447,6 +447,11 @@
     color: var(--text-2);
     font-weight: var(--weight-medium);
   }
+  /* "Briefing · Since 5:10 pm": the two parts of the mark, set apart as every event's are. */
+  .ch-event-when::before {
+    content: "· ";
+    color: var(--text-3);
+  }
   /* The row a jump landed on, for a moment: a still mark, set and taken away. */
   .ag-thread .th-item[data-marked] > .ab-row {
     border-radius: var(--r-lg);

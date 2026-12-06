@@ -390,7 +390,7 @@ export function BriefingMark({
         <Icon name="calendar-clock" size={12} />
         <span className="ch-event-name">{s.briefing}</span>
         {/* Under an hour "since 5 min ago" reads oddly: the hour says it. */}
-        <span>
+        <span className="ch-event-when">
           {Date.now() - briefing.since < 3_600_000
             ? s.briefSinceClock(clock(briefing.since, language))
             : s.briefSince(whenWords(briefing.since, Date.now(), language, a))}
