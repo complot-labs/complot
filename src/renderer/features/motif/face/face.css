@@ -486,10 +486,13 @@
     padding: 0;
     border: 0;
   }
+  /* Six to a row where there is room, fewer where there is not (a narrow details panel):
+     every shape stays on screen, none is cut off at the edge. */
   .chr-picker-bodies {
     display: grid;
-    grid-template-columns: repeat(6, max-content);
+    grid-template-columns: repeat(auto-fill, var(--space-40));
     gap: var(--space-2);
+    max-width: calc(6 * var(--space-40) + 5 * var(--space-2));
   }
   .chr-picker-body {
     display: grid;
