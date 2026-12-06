@@ -36,7 +36,7 @@ import {
 } from '../composer';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
-import { shell, useSectionVisible } from '../shell';
+import { shell, useHeaderNames, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -185,6 +185,8 @@ function RoomHeader({
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
+  // The agent's name is written in this header, so the title bar's path does not write it again.
+  useHeaderNames('agents');
   const { providers, panelTab } = useAgents();
   const { briefings } = useTeam();
   const writing = Object.values(briefings).some((briefing) => briefing.state === 'writing');
@@ -645,10 +647,10 @@ function AgentConversationView({
         className="ag-stage"
         empty={empty}
         greeting={
+          // Its name and role are in the header right above: here the character alone greets.
           <span className="ag-hello">
             <AgentFace agent={agent} status={status} size={96} />
-            <span className="ag-hello-name">{agent.name}</span>
-            {agent.role !== '' && <span className="ag-hello-role">{agent.role}</span>}
+            <span className="sr-only">{agent.name}</span>
           </span>
         }
         suggestions={agent.paused ? [] : suggestions}

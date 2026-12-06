@@ -28,7 +28,7 @@ import {
   type ComposerMessage,
   type FileSearch,
 } from '../../composer';
-import { useSectionVisible } from '../../shell';
+import { useHeaderNames, useSectionVisible } from '../../shell';
 import { Prose, ThreadStage } from '../../thread';
 import { AgentFace } from '../AgentFace';
 import { fail, markRead } from '../actions';
@@ -423,6 +423,8 @@ export function RoomView({ room }: { readonly room: Room }) {
       ? ''
       : (agentOf(state, replyTo.agentId ?? '')?.name ?? replyTo.name ?? s.someone);
   const empty = talk?.phase === 'ready' && talk.messages.length === 0;
+  // The room's name is written in this header, so the title bar's path does not write it again.
+  useHeaderNames('agents');
 
   return (
     <div
@@ -461,7 +463,7 @@ export function RoomView({ room }: { readonly room: Room }) {
           greeting={
             <span className="ag-hello">
               <MemberStack members={members} state={state} size={56} />
-              <span className="ag-hello-name">{room.name}</span>
+              <span className="sr-only">{room.name}</span>
               <span className="ag-hello-role">
                 {hostAgent === null ? s.roomHasNoHost : s.roomHello(hostAgent.name)}
               </span>
