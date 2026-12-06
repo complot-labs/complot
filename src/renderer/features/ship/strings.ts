@@ -177,6 +177,9 @@ export const shipStrings = defineStrings({
     sourceGh: 'Sign in with the gh command line',
     sourceGit: 'Use the sign-in Git already has for github.com',
     sourceToken: 'Paste a token',
+    // Why a way to sign in is not offered on this computer.
+    ghMissing: 'gh is not installed',
+    gitMissing: 'Git is not installed',
     tokenField: 'Access token',
     tokenScopes:
       'A classic token with the scopes repo and workflow, or a fine-grained token that can read and write contents and pull requests',
@@ -191,7 +194,7 @@ export const shipStrings = defineStrings({
     missingScopes: (scopes: string) => `Missing scopes: ${scopes}`,
     reasonInvalid: 'The sign-in stopped working. Connect again.',
     reasonSourceGone: 'The sign-in it used is gone. Connect again.',
-    connectRefused: 'GitHub refused that sign-in',
+    connectRefused: 'GitHub refused that sign-in: it is wrong, expired or revoked',
     connectUnavailable: 'That sign-in is not available on this computer',
     connectNoStore: 'This computer has no protected storage, so a token cannot be kept',
     connectFailed: 'Could not connect',
@@ -302,7 +305,7 @@ export const shipStrings = defineStrings({
       start === end ? `${path}:${start}` : `${path}:${start}–${end}`,
     notePlaceholder: 'What should change here?',
     noteAdd: 'Add to message',
-    noteAdded: 'Added to the message',
+    noteAdded: 'Added to message',
 
     // Pull request view.
     pullRequest: 'Pull request',
@@ -364,7 +367,7 @@ export const shipStrings = defineStrings({
     updateBranch: 'Update branch',
     branchUpdated: 'Branch updated',
     readyForReview: 'Ready for review',
-    closePr: 'Close',
+    closePr: 'Close pull request',
     closePrTitle: (number: number) => `Close pull request #${number}?`,
     closePrBody: 'It is closed without merging. The branch and its commits stay.',
     blockedDraft: 'It is a draft',
@@ -577,6 +580,8 @@ export const shipStrings = defineStrings({
     sourceGh: 'Iniciar sesión con la línea de comandos gh',
     sourceGit: 'Usar la sesión que Git ya tiene para github.com',
     sourceToken: 'Pegar un token',
+    ghMissing: 'gh no está instalado',
+    gitMissing: 'Git no está instalado',
     tokenField: 'Token de acceso',
     tokenScopes:
       'Un token clásico con los scopes repo y workflow, o un token detallado que pueda leer y escribir contenidos y pull requests',
@@ -591,7 +596,7 @@ export const shipStrings = defineStrings({
     missingScopes: (scopes: string) => `Faltan scopes: ${scopes}`,
     reasonInvalid: 'La sesión dejó de funcionar. Hay que conectar de nuevo.',
     reasonSourceGone: 'La sesión que usaba ya no está. Hay que conectar de nuevo.',
-    connectRefused: 'GitHub rechazó esa sesión',
+    connectRefused: 'GitHub rechazó esa sesión: es incorrecta, venció o fue revocada',
     connectUnavailable: 'Esa sesión no está disponible en este equipo',
     connectNoStore:
       'Este equipo no tiene almacenamiento protegido, así que no se puede guardar un token',
@@ -766,7 +771,7 @@ export const shipStrings = defineStrings({
     updateBranch: 'Actualizar rama',
     branchUpdated: 'Rama actualizada',
     readyForReview: 'Listo para revisión',
-    closePr: 'Cerrar',
+    closePr: 'Cerrar pull request',
     closePrTitle: (number: number) => `¿Cerrar el pull request #${number}?`,
     closePrBody: 'Se cierra sin fusionar. La rama y sus commits se quedan.',
     blockedDraft: 'Es un borrador',

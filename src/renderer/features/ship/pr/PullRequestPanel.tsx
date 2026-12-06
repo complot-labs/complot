@@ -440,13 +440,27 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
                 )}
                 <p
                   className="ship-pr-state"
-                  data-tone={detail.blockedReason === null ? 'ok' : undefined}
+                  data-tone={
+                    detail.blockedReason === null
+                      ? 'ok'
+                      : detail.blockedReason === 'checksFailed' ||
+                          detail.blockedReason === 'conflicts'
+                        ? 'bad'
+                        : undefined
+                  }
                   data-ship="merge-state"
                 >
                   {detail.blockedReason === null ? (
                     <>
                       <Icon name="circle-check" size={14} />
                       {s.readyToMerge}
+                    </>
+                  ) : detail.blockedReason === 'checksFailed' ||
+                    detail.blockedReason === 'conflicts' ? (
+                    // What broke and needs the person is marked as the ready state is.
+                    <>
+                      <Icon name="circle-x" size={14} />
+                      {blockedWord(detail.blockedReason, s)}
                     </>
                   ) : (
                     blockedWord(detail.blockedReason, s)

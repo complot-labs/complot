@@ -123,8 +123,9 @@ export function ConnectDialog({ open, onOpenChange, onConnected }: ConnectDialog
       <li className="ship-source" data-off={item.available ? undefined : ''}>
         <span className="ship-source-text">
           <span>{label}</span>
-          {!item.available && item.reason !== null && (
-            <span className="ship-source-why">{item.reason}</span>
+          {/* Why it is not offered, in the app's words: the host's reason is English. */}
+          {!item.available && (
+            <span className="ship-source-why">{source === 'gh' ? s.ghMissing : s.gitMissing}</span>
           )}
         </span>
         {item.available && (
@@ -218,7 +219,8 @@ export function ConnectDialog({ open, onOpenChange, onConnected }: ConnectDialog
                   </Button>
                 </span>
                 <span className="ship-token-help" id="ship-token-scopes">
-                  {s.tokenScopes}{' '}
+                  {s.tokenScopes}
+                  {' · '}
                   <a href={TOKEN_PAGE} target="_blank" rel="noreferrer">
                     {s.createToken}
                   </a>

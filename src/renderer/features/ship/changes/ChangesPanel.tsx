@@ -612,7 +612,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           }
           undoneTurns.add(turnKey);
           undoneChanged((count) => count + 1);
-          toast({ text: s.turnUndone(result.restored.length, result.removed.length) });
+          toast({ text: s.turnUndone(result.restored.length, result.removed.length), tone: 'ok' });
         })
         .catch(fail);
     });
