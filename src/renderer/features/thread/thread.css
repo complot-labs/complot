@@ -873,9 +873,11 @@
     }
   }
   /* The answer the person gave: a shade nearer than the question it follows. */
+  /* The answer is what the line is for: it keeps its words, up to half the row, and the
+     question gives way. */
   .th-row-said {
-    flex: 0 2 auto;
-    min-width: 0;
+    flex: none;
+    max-width: 50%;
     overflow: hidden;
     color: var(--text-2);
     text-overflow: ellipsis;
