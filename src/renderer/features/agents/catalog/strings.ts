@@ -28,6 +28,7 @@ export const appsStrings = defineStrings({
     connectedTools: (count: number) =>
       count === 1 ? 'Connected · 1 tool' : `Connected · ${count} tools`,
     lapsed: 'Sign-in lapsed',
+    notSignedIn: 'Not signed in',
     failedDenied: 'The sign-in was declined',
     failedTimeout: 'Nobody finished the sign-in in time',
     failedCancelled: 'The sign-in was stopped',
@@ -130,6 +131,7 @@ export const appsStrings = defineStrings({
     connectedTools: (count: number) =>
       count === 1 ? 'Conectada · 1 herramienta' : `Conectada · ${count} herramientas`,
     lapsed: 'Sesión caducada',
+    notSignedIn: 'Sin iniciar sesión',
     failedDenied: 'Se rechazó el inicio de sesión',
     failedTimeout: 'Nadie terminó el inicio de sesión a tiempo',
     failedCancelled: 'Se detuvo el inicio de sesión',

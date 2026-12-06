@@ -23,10 +23,17 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
   const w = useStrings(appsStrings);
   const apps = useApps();
   return (
-    <SettingsCard label={s.apps}>
+    <SettingsCard label={s.apps} className="ag-apps-card">
       {apps.phase === 'error' && <p className="ag-detail-note">{apps.error}</p>}
       {apps.apps.map((app) => {
-        const lapsed = app.signIn?.state === 'lapsed';
+        // An app signed in with an account says when it cannot be used right now.
+        const state = app.signIn?.state ?? null;
+        const unusable =
+          state === 'lapsed'
+            ? w.lapsed
+            : state === 'failed' || state === 'signingIn'
+              ? w.notSignedIn
+              : null;
         return (
           <SettingsRow
             key={app.id}
@@ -36,7 +43,7 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
             helper={
               <>
                 {lineOf(app, w)}
-                {lapsed && <span className="ag-missing">{w.lapsed}</span>}
+                {unusable !== null && <span className="ag-missing">{unusable}</span>}
               </>
             }
           >

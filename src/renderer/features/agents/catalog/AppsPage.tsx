@@ -377,6 +377,7 @@ function AccountRow({ app }: { readonly app: ConnectedApp }) {
         <Button
           size={28}
           variant="outline"
+          data-action="stop-sign-in"
           onClick={() => void host.call('agents.cancelSignIn', { id: app.id }).catch(fail)}
         >
           {s.stop}
@@ -398,7 +399,12 @@ function AccountRow({ app }: { readonly app: ConnectedApp }) {
         </Button>
       )}
       {state !== 'signingIn' && (
-        <Button size={28} variant="quiet" onClick={() => removeApp(app, s)}>
+        <Button
+          size={28}
+          variant="quiet"
+          data-action="remove-app"
+          onClick={() => removeApp(app, s)}
+        >
           {s.remove}
         </Button>
       )}
@@ -480,7 +486,7 @@ function CustomRow({ app }: { readonly app: ConnectedApp }) {
       <Button size={28} variant="outline" loading={testing} onClick={test}>
         {s.appTest}
       </Button>
-      <Button size={28} variant="quiet" onClick={() => removeApp(app, w)}>
+      <Button size={28} variant="quiet" data-action="remove-app" onClick={() => removeApp(app, w)}>
         {s.appRemove}
       </Button>
     </li>

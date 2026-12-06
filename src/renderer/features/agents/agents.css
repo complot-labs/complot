@@ -1694,6 +1694,14 @@
       margin-inline-end: var(--space-4);
     }
   }
+  /* The watch's instruction is its name: read whole, up to two lines. */
+  .ag-watch-said {
+    display: -webkit-box;
+    white-space: normal;
+    text-wrap: pretty;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
   .ag-watch-acts {
     color: var(--warn);
     font-size: var(--type-meta);
@@ -2086,7 +2094,7 @@
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
-  /* Two columns of services; one under 560 px of page (a 720 px window). */
+  /* Two columns of services; one under 600 px of page (a window of about 720 px). */
   .ag-catalog {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2111,7 +2119,7 @@
       border-inline-start: var(--hair) solid var(--line);
     }
   }
-  @container ag-apps (width < 560px) {
+  @container ag-apps (width < 600px) {
     .ag-catalog {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -2123,6 +2131,15 @@
         border-inline-start: 0;
       }
     }
+  }
+  /* What a service lets an agent do is read whole: up to two lines beside its name. */
+  .ag-catalog-row .ag-app-where {
+    display: -webkit-box;
+    overflow: hidden;
+    white-space: normal;
+    text-wrap: pretty;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
   .ag-catalog-state {
     display: inline-flex;

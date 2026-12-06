@@ -262,9 +262,10 @@ function WatchEditor({
   );
 }
 
-/** How a watch looks, in one line: its interval, its ceiling, its quiet hours. */
-function howWords(watch: Watch, language: Language, s: AppsStrings): string {
+/** How a watch looks, in one line: the app, its interval, its ceiling, its quiet hours. */
+function howWords(watch: Watch, app: string, language: Language, s: AppsStrings): string {
   const parts = [s.watchEveryWords(watch.everyMinutes), s.watchPerHourWords(watch.perHour)];
+  if (app !== '') parts.unshift(app);
   if (watch.quiet !== null) {
     parts.push(
       s.watchQuietWords(clockOf(watch.quiet.from, language), clockOf(watch.quiet.to, language)),
@@ -358,11 +359,11 @@ function WatchRow({
       <div className="ag-watch-head">
         <AppTile name={name} size={20} />
         <div className="ag-routine-text">
-          <span className="ag-routine-name">{watch.instruction}</span>
+          <span className="ag-routine-name ag-watch-said">{watch.instruction}</span>
           <span className="ag-routine-when-words">
             {watch.active
-              ? howWords(watch, language, s)
-              : `${s.watchPaused} · ${howWords(watch, language, s)}`}
+              ? howWords(watch, name, language, s)
+              : `${s.watchPaused} · ${howWords(watch, name, language, s)}`}
           </span>
           {watch.actsFreely && <span className="ag-watch-acts">{s.watchActsWords}</span>}
         </div>
