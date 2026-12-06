@@ -223,6 +223,32 @@ describe('sessions domain at quit', () => {
     expect(driver.pids.filter(isRunning)).toEqual([]);
   });
 
+  it('asks the tools again when the language changes, and sends the plan-usage notes anew', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'complot-sessions-'));
+    cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+    const drivers: DemoDriver[] = [];
+    const { kernel, client } = await boot(dataDir, { drivers });
+    cleanup.push(() => kernel.stop());
+    let sent = 0;
+    client.on('sessions.limitsChanged', () => {
+      sent++;
+    });
+    await client.call('sessions.refreshProviders');
+    // What the first probe and its plan-usage read publish has settled.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const driver = drivers.at(-1);
+    if (driver === undefined) throw new Error('no demo driver');
+    const probe = vi.spyOn(driver, 'probe');
+    const before = sent;
+    // A reason a tool gave (signed out, no plan usage) was written in the language of that moment.
+    await client.call('settings.set', { key: 'general.language', value: 'es' });
+    for (let waited = 0; waited < 3000 && sent === before; waited += 50) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(sent).toBeGreaterThan(before);
+    expect(probe).toHaveBeenCalled();
+  });
+
   it('a first probe still running at quit reports nothing afterwards', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'complot-sessions-'));
     cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
