@@ -676,7 +676,8 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    & > span:last-child {
+    /* The name of what is open. A header that shows it takes it from the path, which stays quiet. */
+    &:not([data-headed]) > span:last-child {
       color: var(--text);
     }
     & > i {
