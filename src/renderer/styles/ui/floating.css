@@ -543,7 +543,14 @@
   }
   @container toast-slot (max-width: 95px) {
     .ui-toast {
+      /* Its glyph alone, in a circle as tall as the bar's capsules, in any language. */
+      flex: none;
       justify-content: center;
+      width: var(--h-control-sm);
+      padding-inline: 0;
+      &[data-close="slot"] {
+        padding-right: 0;
+      }
       & > .ui-toast-mark {
         display: block;
       }
