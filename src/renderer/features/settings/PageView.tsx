@@ -1,6 +1,8 @@
+import { useLayoutEffect, useRef } from 'react';
 import type { RowContext } from '../../../shared/settings-schema';
 import { useLanguage } from '../../lib/i18n';
 import { SettingsCard } from '../../ui';
+import { watchSteppers } from '../../ui/equal-steppers';
 import { cardShown, type ModelCard, type ModelPage, rowShown } from './model';
 import { RowView } from './RowView';
 
@@ -11,8 +13,11 @@ export interface PageViewProps {
 
 /** One page: its cards in a column of at most 640 px. */
 export function PageView({ page, context }: PageViewProps) {
+  const column = useRef<HTMLDivElement>(null);
+  // The steppers of the page share a width: their minus buttons line up down the page.
+  useLayoutEffect(() => (column.current === null ? undefined : watchSteppers(column.current)), []);
   return (
-    <div className="settings-column" data-page={page.spec.id}>
+    <div className="settings-column" data-page={page.spec.id} ref={column}>
       {page.cards
         .filter((card) => cardShown(card, context))
         .map((card) => (

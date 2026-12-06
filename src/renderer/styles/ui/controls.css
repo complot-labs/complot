@@ -677,7 +677,10 @@
       outline: var(--focus-w) solid var(--focus);
       outline-offset: var(--focus-off);
     }
+    /* The steppers of one page share the widest one's width (ui/equal-steppers.ts). */
+    min-width: var(--stepper-w, 0);
     & input {
+      flex: 1 0 auto;
       width: calc(var(--digits, 3) * 1ch + var(--space-8));
       background: transparent;
       color: var(--text);
