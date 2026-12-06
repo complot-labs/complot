@@ -294,6 +294,26 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       expect(await engineWordsOnScreen(page)).toEqual([]);
     });
 
+    await test.step("a member's request is said in the room, and settles once it is answered", async () => {
+      const view = page.locator('.rm-room');
+      await expect(view).not.toHaveAttribute('data-busy', /.*/, { timeout: 90_000 });
+      await view.locator('.composer-editor').click();
+      await page.keyboard.insertText('@Research approve');
+      await page.keyboard.press('Enter');
+      const asks = view.locator('.rm-notice[data-notice="request"]');
+      await expect(asks).toHaveCount(1, { timeout: 90_000 });
+      await expect(asks).not.toHaveAttribute('data-settled', /.*/);
+      await asks.locator('[data-action="open-own"]').click();
+      const request = page.locator(`${room} .th-request`);
+      await expect(request).toBeVisible();
+      await request.locator('.th-request-actions button').first().click();
+      await idle(page);
+      await page.locator('.rm-row[data-room]').click();
+      await expect(asks).toHaveAttribute('data-settled', '');
+      await expect(asks).toContainText('Research no longer needs you');
+      await expect(asks.locator('[data-action="open-own"]')).toHaveCount(0);
+    });
+
     await test.step('nothing written for a model reached a bubble, a preview, a toast or a notification', async () => {
       // Every conversation of every agent, each as the person would open it.
       for (const row of await page.locator('.ag-row[data-agent]').all()) {
