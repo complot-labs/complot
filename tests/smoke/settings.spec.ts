@@ -218,6 +218,39 @@ test('a shortcut is recorded, a conflict is replaced, and everything resets', as
   await close();
 });
 
+test('the keys of the shortcut outside Complot are recorded in its row, never Complot’s own', async () => {
+  await show('#/settings/voice');
+  const keys = row('voice', 'global-shortcut');
+  const recorder = keys.locator('.settings-recorder');
+  await expect(recorder).toContainText('Space');
+
+  // Escape while recording leaves the keys as they were.
+  await recorder.click();
+  await expect(recorder).toHaveAttribute('data-recording', '');
+  await page.keyboard.press('Escape');
+  await expect(recorder).not.toHaveAttribute('data-recording', '');
+  await expect(recorder).toContainText('Space');
+
+  // Keys Complot answers to, or a key alone, are refused with the reason; it keeps listening.
+  await recorder.click();
+  await page.keyboard.press('Control+k');
+  await expect(keys.getByRole('alert')).toHaveText('Ctrl+K is Complot’s own “Command palette”');
+  await page.keyboard.press('F9');
+  await expect(keys.getByRole('alert')).toHaveText(
+    'Add Ctrl, Alt or Win: a key alone would be taken from every app',
+  );
+  await expect(recorder).toHaveAttribute('data-recording', '');
+
+  // Keys nobody uses are taken at once.
+  await page.keyboard.press('Control+Alt+Shift+F9');
+  await expect(recorder).not.toHaveAttribute('data-recording', '');
+  await expect(recorder).toContainText('F9');
+  await expect(keys.getByRole('alert')).toHaveCount(0);
+  // The pointer leaves the dialog, as a person's would: nothing under it stays hovered.
+  await page.mouse.move(1, 1);
+  await close();
+});
+
 test('the Git identity is the one of the config the environment names, and the email is masked', async () => {
   await show('#/settings/git');
   const name = row('git', 'name').getByRole('textbox');

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { catalog } from '../voice/catalog';
-import { accuracyTier, rateAccuracy, recommendModel, speedBars, voiceSettings } from './voice';
+import {
+  acceleratorOf,
+  accuracyTier,
+  rateAccuracy,
+  recommendModel,
+  speedBars,
+  voiceSettings,
+} from './voice';
 
 describe('accuracy word', () => {
   it('follows the published limits, inclusive', () => {
@@ -121,5 +128,28 @@ describe('voice settings', () => {
     expect(voiceSettings.echoCancellation.default).toBe(false);
     expect(voiceSettings.globalShortcut.default).toBe(false);
     expect(voiceSettings.micReady.default).toBe('focused');
+  });
+});
+
+describe('the keys of the shortcut outside Complot', () => {
+  it('needs Ctrl, Alt or Win with one key, and names it as the system does', () => {
+    expect(acceleratorOf('Ctrl+Alt+Space')).toBe('Ctrl+Alt+Space');
+    expect(acceleratorOf('Ctrl+Alt+Shift+F9')).toBe('Ctrl+Alt+Shift+F9');
+    expect(acceleratorOf('Meta+K')).toBe('Super+K');
+    expect(acceleratorOf('Alt+ArrowLeft')).toBe('Alt+Left');
+    expect(acceleratorOf('Ctrl++')).toBe('Ctrl+Plus');
+    expect(acceleratorOf('Ctrl+Enter')).toBe('Ctrl+Return');
+    expect(acceleratorOf('F9')).toBeNull();
+    expect(acceleratorOf('Shift+K')).toBeNull();
+    expect(acceleratorOf('Ctrl+Alt')).toBeNull();
+    expect(acceleratorOf('Ctrl+Dead')).toBeNull();
+  });
+
+  it('is a setting of its own that refuses keys the system cannot take', () => {
+    const { parse } = voiceSettings.globalKeys;
+    expect(voiceSettings.globalKeys.default).toBe('Ctrl+Alt+Space');
+    expect(parse('Ctrl+Alt+Shift+F9')).toBe('Ctrl+Alt+Shift+F9');
+    expect(parse('F9')).toBeUndefined();
+    expect(parse(42)).toBeUndefined();
   });
 });
