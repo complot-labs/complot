@@ -480,8 +480,9 @@
   /* Beneath a hairline: the tool's effort-like control, its values in a row under its own noun. */
   .composer-effort {
     flex: none;
-    margin: var(--space-4) calc(-1 * var(--space-4)) 0;
-    padding: var(--space-4) var(--space-4) 0;
+    /* The hairline stands where a menu's separator does: 4 px in from the menu's rim. */
+    margin-top: var(--space-4);
+    padding-top: var(--space-4);
     border-top: var(--hair) solid var(--line);
   }
   .composer-values {
