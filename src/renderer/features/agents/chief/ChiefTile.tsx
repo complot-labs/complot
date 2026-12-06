@@ -4,7 +4,7 @@
  * the count of what waits for the person, which opens the list. Without a
  * chief, a quiet invitation stands in its place.
  */
-import { type CSSProperties, useState } from 'react';
+import { useState } from 'react';
 import type { Agent, AttentionItem, AttentionKind } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
@@ -17,7 +17,7 @@ import { Popover } from '../../../ui/Popover';
 import { RelativeTime } from '../../../ui/RelativeTime';
 import { AgentFace } from '../AgentFace';
 import { fail, setPaused } from '../actions';
-import { agentColor } from '../colors';
+import { agentPaint } from '../colors';
 import { openAgentDialog } from '../dialogs';
 import { type AgentsState, agentOf, openCreate, selectAgent } from '../store';
 import { agentsStrings } from '../strings';
@@ -268,7 +268,7 @@ export function ChiefTile({
           data-chief={chief.id}
           data-selected={selected ? '' : undefined}
           data-state={status?.state ?? 'idle'}
-          style={{ '--ag-color': agentColor(chief.color) } as CSSProperties}
+          style={agentPaint(chief.color)}
         >
           <button
             type="button"

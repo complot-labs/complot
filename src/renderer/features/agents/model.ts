@@ -7,6 +7,7 @@
 import type {
   Agent,
   AgentConversation,
+  AgentFolder,
   AgentQuestion,
   AgentStatus,
   AgentTool,
@@ -15,6 +16,7 @@ import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
 import { withoutFinalPeriod } from '../../../shared/wording';
 import type { FaceState } from '../motif/face/looks';
 import type { TimelineRow } from '../thread';
+import type { DetailsSection } from './store';
 
 // -------------------------------------------------------------------- state
 
@@ -297,6 +299,32 @@ export function applyOps(
   return next ?? items;
 }
 
+/**
+ * What Retry sends: the last turn, when it failed or was stopped, and the
+ * words the person wrote to start it. A turn that a routine, another agent,
+ * a room, an answer or the app started offers none: sending its text again
+ * would put words in the person's mouth. `null` once another message went out.
+ */
+export function retryOf(
+  items: readonly Item[],
+): { readonly turnId: string; readonly text: string } | null {
+  let turnId: string | null = null;
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index] as Item;
+    if (turnId === null) {
+      if (item.kind === 'user') return null;
+      if (item.kind !== 'turnEnd') continue;
+      if (item.summary.status === 'completed' || item.turnId === null) return null;
+      turnId = item.turnId;
+      continue;
+    }
+    if (item.kind !== 'user' || item.turnId !== turnId) continue;
+    if ((item.origin ?? null) !== null || item.text.trim() === '') return null;
+    return { turnId, text: item.text };
+  }
+  return null;
+}
+
 // -------------------------------------------------------------- suggestions
 
 export type SuggestionKind =
@@ -371,6 +399,42 @@ export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[
     const said = lacking.map((capability) => entry.missing[capability]).find(Boolean);
     return { ...entry, state: 'unsupported', reason: said ?? entry.reason };
   });
+}
+
+const SECTIONS: readonly DetailsSection[] = [
+  'about',
+  'model',
+  'memory',
+  'routines',
+  'computer',
+  'tools',
+  'danger',
+];
+
+/**
+ * The sections of an agent's details, in order. How it browses (its mode, its
+ * site rules, clearing what it stored) is there only while it may use its
+ * browser: with the switch off none of it applies.
+ */
+export function detailSections(agent: Pick<Agent, 'tools'>): readonly DetailsSection[] {
+  return agent.tools.browser ? SECTIONS : SECTIONS.filter((section) => section !== 'computer');
+}
+
+/** A folder path as Windows compares it: either slash, any case, no slash at the end. */
+const samePath = (path: string): string =>
+  path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+/**
+ * The folders an agent may use with a project's folder added, the project it
+ * came from kept beside it; `null` when the agent may already use that folder.
+ */
+export function withProjectFolder(
+  folders: readonly AgentFolder[],
+  project: { readonly id: string; readonly path: string },
+): readonly AgentFolder[] | null {
+  const path = samePath(project.path);
+  if (folders.some((folder) => samePath(folder.path) === path)) return null;
+  return [...folders, { path: project.path, projectId: project.id }];
 }
 
 // ------------------------------------------------------- questions that moved

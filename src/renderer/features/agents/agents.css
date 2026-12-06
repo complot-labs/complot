@@ -1514,15 +1514,6 @@
     display: block;
     color: var(--warn);
   }
-  .ag-menu-note {
-    max-width: 240px;
-    margin: 0;
-    padding: var(--space-6) var(--space-8);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    text-wrap: pretty;
-  }
   .ag-link {
     color: var(--link);
     cursor: default;

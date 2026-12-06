@@ -434,7 +434,7 @@ export const agentsStrings = defineStrings({
     workspace: 'Workspace',
     folderAdd: 'Add a project folder',
     folderRemove: 'Remove the folder',
-    noProjects: 'Add a project in Code first',
+    folderChoose: 'Choose a folder',
 
     // Settings section
     // Settings › Agents: a card per thing, a few words per row, the unit beside the number.
@@ -914,7 +914,7 @@ export const agentsStrings = defineStrings({
     workspace: 'Espacio de trabajo',
     folderAdd: 'Agregar una carpeta de proyecto',
     folderRemove: 'Quitar la carpeta',
-    noProjects: 'Primero agregar un proyecto en Código',
+    folderChoose: 'Elegir una carpeta',
 
     settingsRoutines: 'Rutinas',
     settingsCatchUp: 'Recuperar ejecuciones perdidas',

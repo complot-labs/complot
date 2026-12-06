@@ -2,15 +2,7 @@
  * An agent's room: its header, its conversation in bubbles, the line that says
  * what it is doing, and the composer.
  */
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
 import type { BrowserTab } from '../../../shared/browser';
 import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sessions';
@@ -49,10 +41,16 @@ import { renderBubbleRow } from './Bubbles';
 import { useJump } from './chief/jump';
 import { LeadMark } from './chief/mark';
 import { chiefStrings } from './chief/strings';
-import { agentColor } from './colors';
+import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
-import { faceStateOf, type Suggestion, suggestionsFor, withoutMovedQuestions } from './model';
+import {
+  faceStateOf,
+  retryOf,
+  type Suggestion,
+  suggestionsFor,
+  withoutMovedQuestions,
+} from './model';
 import {
   answeredMessages,
   ReportedContext,
@@ -583,6 +581,17 @@ function AgentConversationView({
     return host.call('sessions.interrupt', { threadId }).catch(fail);
   }, [threadId]);
 
+  // A turn that stopped offers to send the person's message again, as a thread in Code does.
+  const retryTurn = useMemo(() => retryOf(items)?.turnId ?? null, [items]);
+  const onRetry = useCallback(
+    (turnId: string) => {
+      const again = retryOf(itemsRef.current);
+      if (again === null || again.turnId !== turnId) return;
+      void sendToAgent(agent.id, threadId, again.text).catch(fail);
+    },
+    [agent.id, threadId],
+  );
+
   const onAnswer = useCallback(
     (requestId: string, answer: RequestAnswer) => {
       if (threadId === null) return;
@@ -805,6 +814,7 @@ function AgentConversationView({
               onOpenLink={openExternal}
               onOpenFile={onOpenFile}
               onAnswer={onAnswer}
+              {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
               loadOutput={loadOutput}
             />
           )}
@@ -828,7 +838,7 @@ export function AgentRoom({ agent }: { readonly agent: Agent }) {
       className="ag-room"
       data-agent={agent.id}
       data-busy={busy ? '' : undefined}
-      style={{ '--ag-color': agentColor(agent.color) } as CSSProperties}
+      style={agentPaint(agent.color)}
     >
       <RoomHeader agent={agent} status={status} shown={shown} busy={busy} />
       <AgentConversationView

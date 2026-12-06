@@ -52,6 +52,21 @@
   --agent-indigo: color-mix(in srgb, #6a70f4, var(--seed-ink) var(--agent-ink));
   --agent-violet: color-mix(in srgb, #a474f3, var(--seed-ink) var(--agent-ink));
   --agent-pink: color-mix(in srgb, #ea68b4, var(--seed-ink) var(--agent-ink));
+  /*
+   * An agent's color as words (an author's name, the lead mark): a step of each color that reads
+   * as small text, 4.5:1 on every layer (src/shared/agents-ink.test.ts). In the dark mode the color
+   * with the ink; the light mode gives each color its own share of ink.
+   */
+  --agent-slate-text: color-mix(in srgb, var(--agent-slate) 55%, var(--text));
+  --agent-red-text: color-mix(in srgb, var(--agent-red) 55%, var(--text));
+  --agent-orange-text: color-mix(in srgb, var(--agent-orange) 55%, var(--text));
+  --agent-amber-text: color-mix(in srgb, var(--agent-amber) 55%, var(--text));
+  --agent-green-text: color-mix(in srgb, var(--agent-green) 55%, var(--text));
+  --agent-teal-text: color-mix(in srgb, var(--agent-teal) 55%, var(--text));
+  --agent-blue-text: color-mix(in srgb, var(--agent-blue) 55%, var(--text));
+  --agent-indigo-text: color-mix(in srgb, var(--agent-indigo) 55%, var(--text));
+  --agent-violet-text: color-mix(in srgb, var(--agent-violet) 55%, var(--text));
+  --agent-pink-text: color-mix(in srgb, var(--agent-pink) 55%, var(--text));
   /* The ink of a character's eyes: dark on every agent color, in both modes. */
   --agent-eye: #15120e;
 
@@ -368,6 +383,17 @@
   --cb-add: #1f6fd1;
   --cb-del: #b85c00;
   --agent-ink: 5%;
+  /* Each color as far toward the ink as it needs, so every name reads alike (about 5.5:1 on the window). */
+  --agent-slate-text: color-mix(in srgb, var(--agent-slate), var(--seed-ink) 37%);
+  --agent-red-text: color-mix(in srgb, var(--agent-red), var(--seed-ink) 32%);
+  --agent-orange-text: color-mix(in srgb, var(--agent-orange), var(--seed-ink) 41%);
+  --agent-amber-text: color-mix(in srgb, var(--agent-amber), var(--seed-ink) 50%);
+  --agent-green-text: color-mix(in srgb, var(--agent-green), var(--seed-ink) 48%);
+  --agent-teal-text: color-mix(in srgb, var(--agent-teal), var(--seed-ink) 46%);
+  --agent-blue-text: color-mix(in srgb, var(--agent-blue), var(--seed-ink) 32%);
+  --agent-indigo-text: color-mix(in srgb, var(--agent-indigo), var(--seed-ink) 22%);
+  --agent-violet-text: color-mix(in srgb, var(--agent-violet), var(--seed-ink) 31%);
+  --agent-pink-text: color-mix(in srgb, var(--agent-pink), var(--seed-ink) 35%);
   --scrim: rgb(0 0 0 / 0.28);
   --scrim-k: 28%;
   --material-tint: 65%;

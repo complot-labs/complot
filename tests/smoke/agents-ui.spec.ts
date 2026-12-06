@@ -78,6 +78,18 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       expect(await page.locator('.ab-agent').count()).toBeGreaterThan(answers);
     });
 
+    await test.step('a turn that failed offers Retry, which sends the same words again', async () => {
+      await send(page, 'This one will fail.');
+      await idle(page);
+      const retry = page.locator(`${room} .th-footer-retry`);
+      await expect(retry).toHaveCount(1);
+      await retry.click();
+      await expect(page.locator('.ab-person', { hasText: 'This one will fail.' })).toHaveCount(2);
+      await idle(page);
+      // Only the last turn offers it.
+      await expect(retry).toHaveCount(1);
+    });
+
     await test.step('a question puts the agent under Needs you until it is answered', async () => {
       await send(page, 'I have a question for you.');
       const request = page.locator('.th-request');
@@ -129,6 +141,39 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await confirm.getByRole('button').last().click();
       await expect(confirm).toHaveCount(0);
       await expect(page.locator('[data-mode="free"]')).toBeChecked();
+    });
+
+    await test.step('with its browser off, its details hold no browser settings', async () => {
+      const computer = page.locator('[data-section="computer"]');
+      const browser = page
+        .locator('[data-section="tools"]')
+        .getByRole('switch', { name: 'Browser' });
+      await section(page, 'tools');
+      await browser.click();
+      await expect(browser).not.toBeChecked();
+      await expect(computer).toHaveCount(0);
+      await browser.click();
+      await expect(browser).toBeChecked();
+      await expect(computer).toHaveCount(1);
+      await expect(page.locator('[data-mode="free"]')).toBeChecked();
+    });
+
+    await test.step('a folder chosen from its details becomes a project it may use', async () => {
+      // The system's folder dialog answers with this folder: the real button, bridge and main path run.
+      const folder = join(work, 'site');
+      mkdirSync(folder, { recursive: true });
+      await app?.evaluate(({ dialog }, path) => {
+        dialog.showOpenDialog = (async () => ({
+          canceled: false,
+          filePaths: [path],
+        })) as typeof dialog.showOpenDialog;
+      }, folder);
+      await section(page, 'tools');
+      await page.locator('[data-action="add-folder"]').click();
+      await page.getByRole('menuitem', { name: 'Choose a folder' }).click();
+      const granted = page.locator('[data-section="tools"] [data-folder]');
+      await expect(granted).toHaveCount(1);
+      await expect(granted.locator('.ag-folder-name')).toHaveText('site');
     });
 
     await test.step('the Computer tab shows the page its browser opened', async () => {

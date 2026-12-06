@@ -4,16 +4,8 @@
  * at a glance; every message says who wrote it; a notice about a member
  * points to that member's own conversation, where requests are answered.
  */
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import type { Agent, Room, RoomMessage } from '../../../../shared/agents';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Agent, AttentionItem, Room, RoomMessage } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { useWindowVisibility } from '../../../lib/visibility';
@@ -34,7 +26,7 @@ import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
 import { fail, markRead } from '../actions';
 import { chiefStrings } from '../chief/strings';
-import { agentColor } from '../colors';
+import { agentPaint } from '../colors';
 import { clock } from '../format';
 import { useRoomOnScreen } from '../services';
 import { type AgentsState, agentOf, useAgents } from '../store';
@@ -43,6 +35,7 @@ import { plainLine } from '../text';
 import { EVERYONE_WORDS, everyoneWord, mentionsIn, partsOf } from './mentions';
 import { openRoomDialog } from './RoomDialog';
 import { MemberStack, membersOf } from './RoomRows';
+import { waitingNotices } from './settled';
 
 const NOTICE_WORDS = {
   paused: 'noticePaused',
@@ -106,6 +99,8 @@ interface RowProps {
   readonly quoted: RoomMessage | undefined;
   /** The next message shows a quote of its own, which ends this run. */
   readonly afterQuotes: boolean;
+  /** A notice about a request: whether that request still waits for the person. */
+  readonly waits: boolean;
   readonly onReply: (message: RoomMessage) => void;
 }
 
@@ -125,6 +120,7 @@ function MessageRow({
   state,
   quoted,
   afterQuotes,
+  waits,
   onReply,
 }: RowProps) {
   const s = useStrings(chiefStrings);
@@ -133,19 +129,27 @@ function MessageRow({
   const name = agent?.name ?? message.name ?? s.someone;
 
   if (message.kind === 'notice') {
+    // A request answered in the member's conversation asks nothing more here.
+    const settled = message.code === 'request' && !waits;
     // Drawn from the notice's code (and, at a plan limit, when it resets), in the app's words and time.
-    const words =
-      message.code === 'limited' && message.resetsAt !== null
+    const words = settled
+      ? s.noticeRequestSettled(name)
+      : message.code === 'limited' && message.resetsAt !== null
         ? s.noticeLimitedUntil(name, formatReset(message.resetsAt, Date.now(), language))
         : message.code === null
           ? message.text
           : s[NOTICE_WORDS[message.code]](name);
     const { agentId, threadId, itemId } = message;
     return (
-      <div className="ab-row ab-marker rm-notice" data-notice={message.code ?? ''}>
+      <div
+        className="ab-row ab-marker rm-notice"
+        data-notice={message.code ?? ''}
+        data-settled={settled ? '' : undefined}
+      >
         <span className="ab-marker-text">{words}</span>
         {agentId !== null &&
           agent !== null &&
+          !settled &&
           (message.code === 'request' || threadId !== null) && (
             <Button
               size={24}
@@ -195,9 +199,7 @@ function MessageRow({
       className="ab-row ab-agent rm-said"
       data-message={message.id}
       data-author={message.agentId}
-      style={
-        agent === null ? undefined : ({ '--ag-color': agentColor(agent.color) } as CSSProperties)
-      }
+      style={agent === null ? undefined : agentPaint(agent.color)}
       {...marks}
     >
       <span className="ab-gutter">
@@ -230,16 +232,22 @@ function Talk({
   talk,
   members,
   state,
+  attention,
   onReply,
 }: {
   readonly room: Room;
   readonly talk: RoomTalk;
   readonly members: readonly Agent[];
   readonly state: AgentsState;
+  readonly attention: readonly AttentionItem[];
   readonly onReply: (message: RoomMessage) => void;
 }) {
   const s = useStrings(chiefStrings);
   const scroller = useRef<HTMLDivElement>(null);
+  const waiting = useMemo(
+    () => waitingNotices(talk.messages, attention),
+    [talk.messages, attention],
+  );
   // The view follows what is said while the person reads the end of it.
   const follows = useRef(true);
   const count = talk.messages.length;
@@ -314,6 +322,7 @@ function Talk({
               state={state}
               quoted={quotedAt(index)}
               afterQuotes={quotedAt(index + 1) !== undefined}
+              waits={waiting.has(message.id)}
               onReply={onReply}
             />
           ))}
@@ -542,7 +551,14 @@ export function RoomView({ room }: { readonly room: Room }) {
           }
         >
           {talk?.phase === 'ready' && talk.messages.length > 0 && (
-            <Talk room={room} talk={talk} members={members} state={state} onReply={reply} />
+            <Talk
+              room={room}
+              talk={talk}
+              members={members}
+              state={state}
+              attention={team.attention.items}
+              onReply={reply}
+            />
           )}
         </ThreadStage>
       )}
