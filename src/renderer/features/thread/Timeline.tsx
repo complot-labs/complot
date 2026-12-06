@@ -286,6 +286,7 @@ const Slot = memo(
   function Slot({ gap, size, attach, render, previous, next, ...view }: SlotProps) {
     const { row } = view;
     const content = <RowView {...view} />;
+    const settled = isSettled(row);
     return (
       <div
         ref={attach}
@@ -293,8 +294,15 @@ const Slot = memo(
         data-key={row.key}
         data-kind={row.kind}
         data-gap={gap === 0 ? undefined : gap}
-        data-settled={isSettled(row) ? '' : undefined}
-        style={{ '--th-size': `${Math.max(0, Math.round(size - gap))}px` } as CSSProperties}
+        data-settled={settled ? '' : undefined}
+        // Only a settled row reads its size (thread.css). A row that is still growing does not
+        // carry it: written as the row grew, it restyled the whole row and drew a picture of its
+        // own between the reveal's.
+        style={
+          settled
+            ? ({ '--th-size': `${Math.max(0, Math.round(size - gap))}px` } as CSSProperties)
+            : undefined
+        }
       >
         {render === undefined
           ? content

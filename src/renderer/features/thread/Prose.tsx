@@ -188,15 +188,18 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
   const live = streaming || shown < source.length;
   const stream = useRef<BlockStream | null>(null);
   const firstPaint = useRef(true);
+  // What is on screen. Text that arrives while the reveal has not reached it yet changes nothing
+  // here: the blocks are read again only when what is shown changes (a string compares by value).
+  const visible = live && shown < source.length ? source.slice(0, shown) : source;
   const blocks = useMemo(() => {
     if (!live) {
       const open = stream.current;
       stream.current = null;
-      return open === null ? parseBlocks(source) : open.finish(source);
+      return open === null ? parseBlocks(visible) : open.finish(visible);
     }
     stream.current ??= new BlockStream();
-    return stream.current.update(shown < source.length ? source.slice(0, shown) : source);
-  }, [source, shown, live]);
+    return stream.current.update(visible);
+  }, [visible, live]);
   const instant = firstPaint.current;
   useEffect(() => {
     firstPaint.current = false;
