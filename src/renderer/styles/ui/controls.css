@@ -426,6 +426,8 @@
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
+    /* A label that takes two lines breaks into two fair ones, never one word alone. */
+    text-wrap: pretty;
     user-select: none;
     cursor: default;
     &:has([data-disabled]) {
@@ -661,7 +663,8 @@
   }
   .ui-slider-value {
     flex: none;
-    min-width: 4ch;
+    /* Room for the widest readout ("100 %"), so two sliders in one card have tracks of one length. */
+    min-width: 5ch;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);

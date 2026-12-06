@@ -455,6 +455,16 @@
     font-size: var(--type-code);
     line-height: var(--type-code-line);
   }
+  /* A folder's row is its path: the path takes the room its short name leaves, not a control's 60 %. */
+  .ui-settings-row:has(> .ui-settings-control > .settings-path-inline) {
+    & > .ui-settings-text {
+      flex: none;
+    }
+    & > .ui-settings-control {
+      flex: 1;
+      max-width: none;
+    }
+  }
   .settings-facts {
     display: flex;
     flex-direction: column;

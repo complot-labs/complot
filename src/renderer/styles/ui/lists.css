@@ -323,7 +323,8 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-8);
-    padding: var(--space-12) var(--space-16);
+    /* Its control ends where the controls of the rows around it end. */
+    padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
     & > .ui-settings-control {
       justify-content: flex-start;
       max-width: none;
