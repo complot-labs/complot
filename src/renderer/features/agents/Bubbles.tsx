@@ -19,6 +19,8 @@ import {
   FileCard as MediaFileCard,
   NoticeLine,
   Prose,
+  type RequestItem,
+  SettledRequest,
   type TimelineRow,
   type TimelineRowInfo,
 } from '../thread';
@@ -320,6 +322,31 @@ function QuestionNotice({
   const question = questions[id];
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  if (question?.state === 'answered' && question.answer !== null) {
+    // Answered late, it reads as a question answered in time: one settled line, one shape.
+    const settled: RequestItem = {
+      id: row.item.id,
+      seq: row.item.seq,
+      turnId: row.item.turnId,
+      at: row.item.at,
+      kind: 'request',
+      request: {
+        id,
+        type: 'question',
+        title: question.text,
+        detail: null,
+        questions: [{ id, prompt: question.text, options: [], multiple: false, allowText: true }],
+        choices: [],
+        state: 'answered',
+        answeredWith: question.answer,
+      },
+    };
+    return (
+      <AgentAside place={place}>
+        <SettledRequest item={settled} />
+      </AgentAside>
+    );
+  }
   if (question === undefined || question.state !== 'open') {
     return <AgentAside place={place}>{content}</AgentAside>;
   }
