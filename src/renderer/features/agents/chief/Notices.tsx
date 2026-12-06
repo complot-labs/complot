@@ -22,7 +22,7 @@ import { agentsStrings } from '../strings';
 import { openAt, teamStore, useTeam } from '../team';
 import { plainLine } from '../text';
 import { JumpRow } from './JumpRow';
-import { refusalWords } from './refusal';
+import { failureWords, refusalWords } from './refusal';
 import { chiefStrings } from './strings';
 
 type NoticeItem = Extract<Item, { kind: 'notice' }>;
@@ -38,21 +38,14 @@ const subjectOf = (item: NoticeItem): string => item.notice.subject?.id ?? '';
 
 // -------------------------------------------------------------- delegations
 
-/** The delegation a message between two agents carries, as the engine names it in the text. */
-export function delegationIdIn(text: string): string | null {
-  const found = /delegation ([0-9a-f]{8}-[0-9a-f-]{27})/i.exec(text);
-  return found?.[1] ?? null;
-}
-
 /** A task short enough for the event's one line to say it whole. */
 export function fitsTheEvent(task: string): boolean {
   const text = task.trim();
   return text.length <= 64 && !text.includes(String.fromCharCode(10));
 }
 
-/** The delegation a message between agents belongs to, once it is known. */
-export function useDelegationIn(text: string): Delegation | null {
-  const id = delegationIdIn(text);
+/** A delegation by the id a message's origin names, once it is known. */
+export function useDelegation(id: string | null): Delegation | null {
   return useSyncExternalStore(teamStore.subscribe, () =>
     id === null ? null : (teamStore.get().delegations[id] ?? null),
   );
@@ -82,14 +75,16 @@ export function DelegationLine({
 
   const assigned = delegation.fromAgentId === agent.id;
   const other = agentOf(state, assigned ? delegation.toAgentId : delegation.fromAgentId);
-  const name = other?.name ?? s.someone;
-  const specialist = agentOf(state, delegation.toAgentId);
+  // The specialist by its name as the task named it: one that does not exist has only that.
+  const specialistName = agentOf(state, delegation.toAgentId)?.name ?? delegation.toName;
+  const name = other?.name ?? (assigned ? specialistName : s.someone);
   const refusal =
     delegation.state === 'refused'
-      ? refusalWords(delegation, specialist?.name ?? s.someone, s, (at) =>
+      ? refusalWords(delegation, specialistName || s.someone, s, (at) =>
           whenWords(at, Date.now(), language, a),
         )
       : null;
+  const failure = delegation.state === 'failed' ? failureWords(delegation, s) : null;
   const openStart = (): void =>
     assigned
       ? openAt(delegation.toAgentId, delegation.toThreadId, delegation.toItemId)
@@ -133,13 +128,13 @@ export function DelegationLine({
       {delegation.state === 'replied' && (
         <button type="button" className="ch-deleg-end" data-action="open-reply" onClick={openEnd}>
           <Icon name="reply" size={12} />
-          <span>{s.delegationReplied(specialist?.name ?? s.someone)}</span>
+          <span>{s.delegationReplied(specialistName || s.someone)}</span>
         </button>
       )}
       {delegation.state === 'failed' && (
-        <span className="ch-deleg-problem" title={delegation.error ?? undefined}>
+        <span className="ch-deleg-problem">
           {s.delegationFailed}
-          {delegation.error !== null && ` · ${plainLine(delegation.error)}`}
+          {failure !== null && ` · ${plainLine(failure)}`}
         </span>
       )}
       {delegation.state === 'refused' && (

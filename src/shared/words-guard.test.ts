@@ -76,6 +76,7 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'outcomeRunCancelled',
     'outcomeMissed',
     'outcomeSkipped',
+    'outcomeNothingNew',
     // The unit after a number field: "every [2] hours".
     'routineHours',
   ].map((key) => `renderer/features/agents/strings.ts:${key}`),

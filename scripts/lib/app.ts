@@ -20,8 +20,29 @@ export function tempDataDir(): string {
   return mkdtempSync(join(tmpdir(), 'complot-test-'));
 }
 
-export function removeDir(dir: string): void {
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+/** What a folder still held by a process that is leaving fails with on Windows. */
+const HELD = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY', 'EMFILE', 'ENFILE']);
+
+/**
+ * Removes a run's folder once the app has let go of it. An app told to leave
+ * at once holds its files a moment longer on a busy machine (and `rmSync`'s own
+ * retries do not wait for a held folder), so a held folder is tried again with
+ * a growing pause, up to `waitMs`; one still held after that is a real failure
+ * and throws.
+ */
+export function removeDir(dir: string, waitMs = 20_000): void {
+  const end = Date.now() + waitMs;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let delay = 100; ; delay = Math.min(delay * 2, 1000)) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (!HELD.has(code) || Date.now() + delay > end) throw error;
+      Atomics.wait(pause, 0, 0, delay);
+    }
+  }
 }
 
 export interface LaunchOptions {
@@ -59,11 +80,17 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
   Object.assign(env, options.env);
   const dir = options.appDir ?? ROOT;
   const app = await _electron.launch({ args: [dir], cwd: dir, env, timeout: 60_000 });
-  const page = await app.firstWindow();
-  await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {
-    timeout: 30_000,
-  });
-  return { app, page };
+  try {
+    const page = await app.firstWindow();
+    await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {
+      timeout: 30_000,
+    });
+    return { app, page };
+  } catch (error) {
+    // A start that never got there is closed, so the caller can clear its data folder.
+    await app.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function windowVisible(app: ElectronApplication): Promise<boolean> {

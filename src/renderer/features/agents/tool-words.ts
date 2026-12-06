@@ -287,11 +287,3 @@ export function actionWords(tool: string, s: AgentsStrings): string {
   const name = didWords(own, {}, s).name.trim();
   return name.endsWith('·') || name.endsWith(':') ? name.slice(0, -1).trimEnd() : name;
 }
-
-/** An agent's words without the identifier some tools put in front of a result they repeat. */
-export function withoutCallName(text: string): string {
-  const colon = text.indexOf(':');
-  if (colon <= 0 || colon > 80) return text;
-  if (ownCall(text.slice(0, colon).trim()) === null) return text;
-  return text.slice(colon + 1).trimStart();
-}

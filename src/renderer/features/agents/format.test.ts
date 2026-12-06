@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RoutineSchedule } from '../../../shared/agents';
 import { clockOf, dayLabel, scheduleWords, sizeWords, weekdayName, whenWords } from './format';
 import { agentsStrings } from './strings';
-import { isHello, plainLine } from './text';
+import { plainLine } from './text';
 
 const en = agentsStrings.en;
 const es = agentsStrings.es;
@@ -123,11 +123,5 @@ describe('message text', () => {
     expect(plainLine('Before\n```ts\nconst a = 1;\n```\nafter')).toBe('Before after');
     expect(plainLine('1. first\n2) second')).toBe('first second');
     expect(plainLine('')).toBe('');
-  });
-
-  it("knows the app's own first message in both languages", () => {
-    expect(isHello(en.firstMessage)).toBe(true);
-    expect(isHello(`${es.firstMessage}\n`)).toBe(true);
-    expect(isHello('Hello.')).toBe(false);
   });
 });

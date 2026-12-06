@@ -5,7 +5,7 @@
  */
 import { type ComponentProps, useEffect } from 'react';
 import { useLimitActions } from '../limits';
-import { registerOpener, setVisibleAgent } from '../notify';
+import { registerOpener, setVisibleAgent, setVisibleRoom } from '../notify';
 import { useSectionVisible } from '../shell';
 import { Timeline } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
@@ -26,6 +26,16 @@ export function useAgentOnScreen(agentId: string): void {
     setVisibleAgent(agentId);
     return () => setVisibleAgent(null);
   }, [visible, agentId]);
+}
+
+/** Says which room is on screen while the section and the window show it. */
+export function useRoomOnScreen(roomId: string): void {
+  const visible = useSectionVisible('agents');
+  useEffect(() => {
+    if (!visible) return;
+    setVisibleRoom(roomId);
+    return () => setVisibleRoom(null);
+  }, [visible, roomId]);
 }
 
 /**
