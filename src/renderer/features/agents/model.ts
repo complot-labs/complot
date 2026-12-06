@@ -5,7 +5,7 @@
  * conversation can start from.
  */
 import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
-import type { Item, ItemOp } from '../../../shared/sessions';
+import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
 import type { FaceState } from '../motif/face/looks';
 import type { TimelineRow } from '../thread';
 
@@ -343,4 +343,22 @@ export function suggestionsFor(
   if (usable('memory')) all.push({ kind: 'memory', subject: '' });
   all.push({ kind: 'abilities', subject: '' });
   return all.slice(0, 3);
+}
+
+// -------------------------------------------------------------------- tools
+
+/**
+ * The tools as an agent can use them: a tool that cannot take an agent's
+ * instructions or the app's tools is not offered for an agent, and its reason,
+ * in the tool's terms, says why where the tool is picked.
+ */
+export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[] {
+  return providers.map((entry) => {
+    if (entry.state !== 'ready') return entry;
+    const lacking = (['instructions', 'tools'] as const).find(
+      (capability) => !entry.capabilities.includes(capability),
+    );
+    if (lacking === undefined) return entry;
+    return { ...entry, state: 'unsupported', reason: entry.missing[lacking] ?? entry.reason };
+  });
 }

@@ -66,6 +66,21 @@ describe('plan usage', () => {
     );
   });
 
+  it('says what a credit window counts, as the tool does', () => {
+    // Codex 0.172.0 calls its month-long window "Monthly credit limit"; its driver labels it so.
+    const credits = { id: 'primary', label: 'Monthly credits', usedPercent: 0, resetsAt: null };
+    expect(windowName(credits, usageStrings.en)).toBe('Monthly credits');
+    expect(limitName(credits, usageStrings.en)).toBe('Monthly credit limit');
+    expect(windowName(credits, usageStrings.es)).toBe('Créditos mensuales');
+    expect(limitName(credits, usageStrings.es)).toBe('Límite mensual de créditos');
+    const weekly = { id: 'x', label: 'Weekly credits', usedPercent: 0, resetsAt: null };
+    expect(windowName(weekly, usageStrings.es)).toBe('Créditos semanales');
+    const daily = { id: 'x', label: 'Daily credits', usedPercent: 0, resetsAt: null };
+    expect(windowName(daily, usageStrings.es)).toBe('Créditos diarios');
+    // A window that counts nothing in particular stays as it was.
+    expect(windowName({ ...credits, label: 'Monthly' }, usageStrings.en)).toBe('Monthly');
+  });
+
   it('warns the composer from the threshold on', () => {
     expect(warningWindow(limits('a', [50, 89]), 90)).toBeNull();
     expect(warningWindow(limits('a', [50, 92]), 90)?.usedPercent).toBe(92);
