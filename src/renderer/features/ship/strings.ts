@@ -420,7 +420,7 @@ export const shipStrings = defineStrings({
     merge: 'Fusionar',
     firstCommitPush: 'Antes hace commit y push',
     firstPush: 'Antes hace push',
-    shipCommand: 'Ejecutar siguiente paso de Git',
+    shipCommand: 'Ejecutar el siguiente paso de Git',
     groupGit: 'Git',
 
     naming: 'Nombrando…',
@@ -799,7 +799,7 @@ export const shipStrings = defineStrings({
     commentFailed: 'El comentario no se envió',
 
     settingsCard: 'Envío',
-    settingWatch: 'Pull request requiere atención',
+    settingWatch: 'Cuando un pull request requiere atención',
     settingWatchTip: 'Verificaciones que fallan y cambios pedidos en el pull request de un hilo',
     settingMaxWakes: 'Mensajes automáticos seguidos',
     settingMaxWakesTip:
