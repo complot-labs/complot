@@ -2,7 +2,7 @@ import '../ship.css';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { Attachment } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
-import { setSetting } from '../../../lib/settings';
+import { setSetting, useSetting } from '../../../lib/settings';
 import { Button, Input, Tab, TabList, TabPanel, Tabs } from '../../../ui';
 import {
   activeThread,
@@ -309,6 +309,8 @@ function Workbench({
   const list =
     context === null ? [] : kinds.filter((kind) => kind.when === undefined || kind.when(context));
   const current = list.some((kind) => kind.id === tab) ? tab : (list[0]?.id ?? '');
+  // As in the app: a tab is in front only while the panel that holds it is open.
+  const panelOpen = useSetting('workspace.panelOpen');
 
   const head = (
     <header className="ship-dev-head">
@@ -344,7 +346,7 @@ function Workbench({
           <TabPanel key={kind.id} value={kind.id} keepMounted className="ship-dev-panel">
             <kind.Component
               context={context}
-              active={kind.id === current}
+              active={panelOpen && kind.id === current}
               request={requests[kind.id] ?? null}
             />
           </TabPanel>

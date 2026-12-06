@@ -27,6 +27,7 @@ import { openSettings } from '../settings/dialog-store';
 import { Archive } from './Archive';
 import { CommitDialog } from './CommitDialog';
 import { ConnectDialog } from './ConnectDialog';
+import { useChangesInFront } from './changes-front';
 import { DefaultBranchDialog, NewBranchDialog } from './dialogs';
 import {
   type Choice,
@@ -143,6 +144,8 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const state = useFolder(folder);
   const choices = useSetting('ship.defaultBranch');
   const pr = useThreadPullRequest(threadId);
+  // The panel's Changes tab draws the counts of the scope it shows; the header's stay out then.
+  const countedInPanel = useChangesInFront(threadId);
   // Without a side panel the counts are only counts: there is nowhere to open them.
   const hasPanel = usePanelHost() !== null;
   const [dialog, setDialog] = useState<DialogKind>(null);
@@ -389,7 +392,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
 
   return (
     <div className="ship-head" data-ship="head">
-      {totals.files > 0 && hasPanel && (
+      {totals.files > 0 && hasPanel && !countedInPanel && (
         <Tooltip label={s.viewChanges}>
           <button
             type="button"

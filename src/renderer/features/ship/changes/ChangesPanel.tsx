@@ -1,4 +1,5 @@
 import { Counts } from '../Counts';
+import { showChangesInFront } from '../changes-front';
 import '../ship.css';
 import '../../thread/thread.css';
 import {
@@ -113,6 +114,8 @@ interface ChangesProps {
 
 function Changes({ threadId, folder, active, request }: ChangesProps) {
   const s = useStrings(shipStrings);
+  // The counts are drawn here, under their scope: the header's step aside meanwhile.
+  useEffect(() => (active ? showChangesInFront(threadId) : undefined), [active, threadId]);
   const state = useFolder(folder);
   const plan = state?.plan ?? null;
   const status = state?.status ?? null;
