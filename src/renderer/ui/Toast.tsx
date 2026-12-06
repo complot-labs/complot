@@ -10,9 +10,13 @@ import { createToastQueue, type ToastInput } from './toast-store';
 const queue = createToastQueue();
 
 /**
- * Says that something happened, in one line, bottom right of the content card:
- * `toast('Branch created')`, `toast({ text, tone: 'error', action })`.
- * Not for confirming a copy (the glyph does that) and not for explanations.
+ * Says that something happened, in one line: `toast('Branch created')`,
+ * `toast({ text, tone: 'error', action })`. Not for confirming a copy (the glyph does that)
+ * and not for explanations.
+ *
+ * Where it stands: in the middle of the title bar, the one place of the window with nothing
+ * to press; a second and a third stand under it. How it leaves: by itself, every one (a
+ * failure after a longer while), and at once through its close glyph, which every toast has.
  *
  * A toast never draws over a dialog: it stands under the scrim, and one raised while a dialog
  * is open waits until it closes. So what a dialog's own controls have to say is said inside
@@ -74,6 +78,7 @@ export function ToastViewport() {
           data-weight="thick"
           role={item.tone === 'error' ? 'alert' : 'status'}
           data-tone={item.tone}
+          data-close={item.tone === 'error' || item.action !== undefined ? 'slot' : 'over'}
           data-leaving={item.leaving ? '' : undefined}
         >
           {item.tone === 'error' && <Icon name="circle-alert" />}
@@ -97,17 +102,15 @@ export function ToastViewport() {
               {item.action.label}
             </Button>
           )}
-          {/* An error stays until closed. A toast with an action word has that one button and leaves by itself. */}
-          {(item.tone === 'error' || item.action === undefined) && (
-            <IconButton
-              label={s.close}
-              icon="x"
-              size={24}
-              tooltipSide="top"
-              className="ui-toast-close"
-              onClick={() => queue.dismiss(item.id)}
-            />
-          )}
+          {/* Every toast can be closed: the glyph shows under the pointer, and always on a failure. */}
+          <IconButton
+            label={s.close}
+            icon="x"
+            size={24}
+            tooltipSide="bottom"
+            className="ui-toast-close"
+            onClick={() => queue.dismiss(item.id)}
+          />
         </div>
       ))}
     </section>

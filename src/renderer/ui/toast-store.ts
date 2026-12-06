@@ -20,7 +20,10 @@ export interface ToastInput {
   readonly action?: ToastAction;
   /** A toast with the id of one already shown replaces it instead of stacking. */
   readonly id?: string;
-  /** Stays until dismissed. Errors do by default. */
+  /**
+   * Stays until dismissed. Nothing does by default, a failure included: a toast that stays
+   * stands over the app until someone closes it. For the rare line that must not be missed.
+   */
   readonly sticky?: boolean;
 }
 
@@ -62,16 +65,21 @@ interface Live {
 export interface ToastQueueOptions {
   readonly limit?: number;
   readonly life?: number;
+  /** How long a failure stays. */
+  readonly errorLife?: number;
   readonly exit?: number;
 }
 
 /**
  * At most `limit` toasts are shown; the rest wait their turn. A toast lives
- * `life` ms of unpaused time, then fades for `exit` ms and makes room.
+ * `life` ms of unpaused time (a failure `errorLife`), then fades for `exit` ms
+ * and makes room.
  */
 export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
   const limit = options.limit ?? TOAST_LIMIT;
   const life = options.life ?? MOTION.toastLife;
+  const errorLife = options.errorLife ?? MOTION.toastLifeError;
+  const lifeOf = (entry: ToastEntry): number => (entry.tone === 'error' ? errorLife : life);
   const exit = options.exit ?? MOTION.toastExit;
   const shown: Live[] = [];
   const waiting: ToastEntry[] = [];
@@ -104,7 +112,7 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
   };
 
   const show = (entry: ToastEntry): void => {
-    const live: Live = { entry, remaining: life, startedAt: 0, timer: undefined };
+    const live: Live = { entry, remaining: lifeOf(entry), startedAt: 0, timer: undefined };
     shown.push(live);
     arm(live);
   };
@@ -154,7 +162,7 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
         about: input.about,
         tone,
         action: input.action,
-        sticky: input.sticky ?? tone === 'error',
+        sticky: input.sticky ?? false,
         leaving: false,
       };
       const live = shown.find((item) => item.entry.id === entry.id && !item.entry.leaving);
@@ -163,7 +171,7 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
         // The same subject again: new words, a fresh clock, the same place.
         disarm(live);
         live.entry = entry;
-        live.remaining = life;
+        live.remaining = lifeOf(entry);
         arm(live);
       } else if (queued >= 0) {
         waiting[queued] = entry;

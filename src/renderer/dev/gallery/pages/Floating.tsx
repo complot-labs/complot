@@ -452,7 +452,7 @@ export function Floating() {
 
       <Section
         title="Toast"
-        note="Bottom right, one line and one action word. Four seconds; errors stay; three at most; the clock stops under the pointer and in a background window."
+        note="One line and one action word, in the middle of the title bar, where nothing is pressed. Four seconds, a failure ten; every one leaves by itself and can be closed; three at most; the clock stops under the pointer, in a background window and while a dialog is open."
       >
         <Grid min={340}>
           <Specimen label="Plain · with an action · about something named · an error" column>

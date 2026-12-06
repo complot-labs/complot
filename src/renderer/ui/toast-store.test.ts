@@ -44,11 +44,22 @@ describe('toast queue', () => {
     expect(queue.get()).toEqual([]);
   });
 
-  it('keeps errors until they are dismissed', () => {
-    const queue = createToastQueue({ life: 4000, exit: 200 });
-    const id = queue.push({ text: 'failed', tone: 'error' });
+  it('keeps a failure longer, and lets it leave by itself too', () => {
+    const queue = createToastQueue({ life: 4000, errorLife: 10_000, exit: 200 });
+    queue.push({ text: 'failed', tone: 'error' });
+    vi.advanceTimersByTime(9999);
+    expect(queue.get()[0]?.leaving).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(queue.get()[0]?.leaving).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(queue.get()).toEqual([]);
+  });
+
+  it('keeps only what asks to stay until it is dismissed', () => {
+    const queue = createToastQueue({ life: 4000, errorLife: 10_000, exit: 200 });
+    const id = queue.push({ text: 'must be read', sticky: true });
     vi.advanceTimersByTime(600_000);
-    expect(texts(queue)).toEqual(['failed']);
+    expect(texts(queue)).toEqual(['must be read']);
     queue.dismiss(id);
     vi.advanceTimersByTime(200);
     expect(queue.get()).toEqual([]);

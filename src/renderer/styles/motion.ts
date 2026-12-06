@@ -9,8 +9,10 @@ export const MOTION = {
   tipGroupWindow: 400,
   /** Hover intent before a submenu opens. */
   submenuDelay: 100,
-  /** A toast stays this long; errors stay until dismissed. */
+  /** A toast stays this long, then leaves by itself. */
   toastLife: 4000,
+  /** A failure stays longer, long enough to be read twice; it leaves by itself too. */
+  toastLifeError: 10_000,
   /** --dur-toast-exit: a toast is removed after its fade. */
   toastExit: 200,
   /** The copy glyph stays a check this long. */
