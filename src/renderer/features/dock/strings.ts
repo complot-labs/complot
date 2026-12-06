@@ -26,6 +26,7 @@ export const dockStrings = defineStrings({
     nextMatch: 'Next match',
     closeFind: 'Close find',
     matchCount: (active: number, total: number | string) => `${active} of ${total}`,
+    matchTotal: (total: number | string) => (total === 1 ? '1 match' : `${total} matches`),
     noMatches: 'No matches',
     more: 'More',
     settingsLabel: 'Side panel',
@@ -59,6 +60,8 @@ export const dockStrings = defineStrings({
     nextMatch: 'Coincidencia siguiente',
     closeFind: 'Cerrar la búsqueda',
     matchCount: (active: number, total: number | string) => `${active} de ${total}`,
+    matchTotal: (total: number | string) =>
+      total === 1 ? '1 coincidencia' : `${total} coincidencias`,
     noMatches: 'Sin coincidencias',
     more: 'Más',
     settingsLabel: 'Panel lateral',
@@ -69,3 +72,5 @@ export const dockStrings = defineStrings({
     wrapLines: 'Ajustar las líneas largas',
   },
 });
+
+export type DockStrings = (typeof dockStrings)['en'];

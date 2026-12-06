@@ -1,3 +1,4 @@
+import type { ISearchResultChangeEvent } from '@xterm/addon-search';
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { TerminalInfo } from '../../../shared/terminal';
 import { useStrings } from '../../lib/i18n';
@@ -17,6 +18,11 @@ export interface TerminalViewHandle {
   findNext(term: string, options?: TerminalSearchOptions): boolean;
   findPrevious(term: string, options?: TerminalSearchOptions): boolean;
   clearSearch(): void;
+  /**
+   * Hears what a find matched (`findCount` in `find.ts` turns it into the row's count): after
+   * each step, and again when the output changes while it is searched. Returns the way to stop.
+   */
+  onFindResults(listener: (results: ISearchResultChangeEvent) => void): () => void;
   focus(): void;
   /** The selected text; empty when nothing is selected. */
   selection(): string;
@@ -95,6 +101,11 @@ export function TerminalView({
   const rootRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<TerminalController | null>(null);
+  // Whoever listens to the find (the panel's find row); the controller of the moment reports to them.
+  const findListeners = useRef(new Set<(results: ISearchResultChangeEvent) => void>());
+  const [onFindResults] = useState(() => (results: ISearchResultChangeEvent) => {
+    for (const listener of findListeners.current) listener(results);
+  });
   const settings = useViewSettings();
   const look = useStore(terminalLook());
   const text = useStrings(terminalStrings);
@@ -107,7 +118,7 @@ export function TerminalView({
     text,
     shown,
     autoFocus,
-    callbacks: { onInfo, onExit, onTitle },
+    callbacks: { onInfo, onExit, onTitle, onFindResults },
   });
   latest.current = {
     settings,
@@ -115,7 +126,7 @@ export function TerminalView({
     text,
     shown,
     autoFocus,
-    callbacks: { onInfo, onExit, onTitle },
+    callbacks: { onInfo, onExit, onTitle, onFindResults },
   };
 
   useEffect(() => {
@@ -152,8 +163,8 @@ export function TerminalView({
   useEffect(() => controllerRef.current?.setLook(look), [look]);
   useEffect(() => controllerRef.current?.setText(text), [text]);
   useEffect(
-    () => controllerRef.current?.setCallbacks({ onInfo, onExit, onTitle }),
-    [onInfo, onExit, onTitle],
+    () => controllerRef.current?.setCallbacks({ onInfo, onExit, onTitle, onFindResults }),
+    [onInfo, onExit, onTitle, onFindResults],
   );
   useEffect(() => {
     if (autoFocus && shown) controllerRef.current?.focus();
@@ -165,6 +176,10 @@ export function TerminalView({
       findNext: (term, options) => controllerRef.current?.findNext(term, options) ?? false,
       findPrevious: (term, options) => controllerRef.current?.findPrevious(term, options) ?? false,
       clearSearch: () => controllerRef.current?.clearSearch(),
+      onFindResults: (listener) => {
+        findListeners.current.add(listener);
+        return () => findListeners.current.delete(listener);
+      },
       focus: () => controllerRef.current?.focus(),
       selection: () => controllerRef.current?.selection() ?? '',
       clear: () => controllerRef.current?.clear(),

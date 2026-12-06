@@ -18,6 +18,9 @@ export const cursorStrings = defineStrings({
     fork: 'Cursor cannot branch a conversation over its agent protocol',
     limits: 'Cursor reports no plan usage over its agent protocol',
     instructions: 'Cursor reads instructions only from its own rule files, not per session',
+    // The controls' names; their values are the tool's own words.
+    model: 'Model',
+    mode: 'Mode',
     permissions: 'Permissions',
     askFirst: 'Ask first',
     askFirstHint: 'Asks before commands and edits its own settings do not allow',
@@ -37,6 +40,8 @@ export const cursorStrings = defineStrings({
     fork: 'Cursor no puede ramificar una conversación por su protocolo de agentes',
     limits: 'Cursor no informa del uso del plan por su protocolo de agentes',
     instructions: 'Cursor lee instrucciones solo de sus propios archivos de reglas, no por sesión',
+    model: 'Modelo',
+    mode: 'Modo',
     permissions: 'Permisos',
     askFirst: 'Preguntar antes',
     askFirstHint: 'Pregunta antes de los comandos y las ediciones que su configuración no permite',

@@ -1,6 +1,6 @@
 import { defineStrings } from '../../../../shared/i18n';
 
-/** The few words the Claude driver writes itself: reasons and choice labels. */
+/** The few words the Claude driver writes itself: reasons, choice labels and the names of its controls. */
 export const claudeStrings = defineStrings({
   en: {
     notInstalled: 'Claude Code is not installed. Install it, then check again.',
@@ -11,6 +11,10 @@ export const claudeStrings = defineStrings({
     limitsOtherProvider: 'Plan usage is not reported for this account type',
     autoOff: 'Auto mode is turned off in your Claude Code settings',
     autoModel: 'This model does not support auto mode',
+    // The controls' names; their values are the tool's own words.
+    model: 'Model',
+    effort: 'Effort',
+    permissionMode: 'Permission mode',
     allow: 'Allow',
     allowAlways: (rules: string) => `Always allow ${rules}`,
     allowMode: (mode: string) => `Allow and switch to ${mode}`,
@@ -36,6 +40,9 @@ export const claudeStrings = defineStrings({
     limitsOtherProvider: 'El uso del plan no se informa para este tipo de cuenta',
     autoOff: 'El modo auto está desactivado en la configuración de Claude Code',
     autoModel: 'Este modelo no admite el modo auto',
+    model: 'Modelo',
+    effort: 'Esfuerzo',
+    permissionMode: 'Modo de permisos',
     allow: 'Permitir',
     allowAlways: (rules: string) => `Permitir siempre ${rules}`,
     allowMode: (mode: string) => `Permitir y cambiar a ${mode}`,

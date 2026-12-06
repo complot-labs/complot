@@ -227,11 +227,15 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       // The computer is open: the request is said once, beside the page it is about.
       await expect(page.locator('.ag-asks')).toContainText('Please sign in to this page.');
       await expect(page.locator('.ag-takeover')).toHaveCount(0);
+      // One act, drawn once: the step still asking is not drawn above what stands for it.
+      const asking = page.locator('.ag-room .th-row-name', { hasText: 'Asking you' });
+      await expect(asking).toHaveCount(0);
       await expect(row.first()).toHaveAttribute('data-state', 'waiting');
       // With the computer closed it stands above the field, and taking over opens the page again.
       await page.locator('[data-control="computer"]').click();
       const card = page.locator('.ag-takeover');
       await expect(card).toContainText('Please sign in to this page.');
+      await expect(asking).toHaveCount(0);
       await card.locator('[data-action="take-over"]').click();
       await expect(page.locator('.ag-computer[data-held]')).toHaveCount(1);
       await expect(page.locator('.ag-control-bar')).toContainText('You are in control');

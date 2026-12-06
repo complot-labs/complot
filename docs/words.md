@@ -42,6 +42,12 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
     `aLaHora()`: "se restablece a las 6:00", "el mié a la 1:00".
 12. **A command does not end in three dots.** Three dots mean work still going on ("Pushing…");
     the guard's `dotsOnACommand()` holds it. The tray's menu names what it ends: "Quit Complot".
+13. **A count names what it counts.** The chief's tile counts the rows of the list it opens,
+    things that wait for the person, and says so: "2 things need you" / "2 cosas pendientes"
+    (the tile's line is short: "2 cosas requieren atención" was cut), never "2 need you", which
+    reads as agents. The roster's "Needs you" holds the
+    agents those things belong to (`waitsByAgent()` in `src/renderer/features/agents/model.ts`),
+    so a number and a group under it never disagree.
 
 A table of visible text is a `defineStrings({ en, es })` in a file named `strings.ts`; the guard
 walks every one of them and every row of the settings schema, and fails on a lowercase start, a
@@ -53,7 +59,11 @@ names, acronyms, fragments that continue a line, typed examples) are in
 ## 2. The tools' own words
 
 `presentControls()` in `wording.ts` is the one place where what a driver reports becomes what the
-screen says; the host calls it once, in `src/host/sessions/engine/providers.ts`. Labels were
+screen says; the host calls it once, in `src/host/sessions/engine/providers.ts`. A control's name is
+the app's word in the interface language, each tool's control named as that tool names it
+("Effort" / "Esfuerzo" for Claude Code, "Reasoning effort" / "Esfuerzo de razonamiento" for Codex,
+"Model" / "Modelo" for all): the driver writes it from its `strings.ts`. The values in it are the
+tool's own words and stay as the tool writes them, in every language. Labels were
 checked against each installed tool's `--help` text and the interface text in its installed files.
 No session was started to read them.
 
@@ -201,6 +211,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Allow / Deny / Block | Permitir / Denegar / Bloquear | |
 | a request | una solicitud | una petición |
 | Needs you | Requiere atención (over a list of several: Requieren atención) | Te necesita |
+| 2 things need you (the chief's count of what waits) | 2 cosas pendientes | 2 requieren atención |
 | Waiting for you | Espera respuesta | Te espera |
 | Stop / Stopped | Detener / Detenido | Interrumpido |
 | Failed | Falló | Se detuvo por un error |

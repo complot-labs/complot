@@ -476,21 +476,25 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    /* A name and what happened to it: each is cut on its own. The name keeps up to half the
-       line, what happened takes the rest in the second ink. */
+    /* A name and what happened to it, each cut on its own, what happened in the second ink.
+       The name keeps up to half the line (its least width), never more than half the widest
+       line the toast can have (its cap). The cap is a length, not a percentage: a percentage
+       cannot be resolved while the capsule is measured for its words, so the capsule took the
+       whole name's width and was left with a gap after what happened once the name was cut.
+       Neither part grows: the capsule ends where its last word does. */
     &[data-parts] {
       display: flex;
       gap: var(--space-8);
       & > span {
-        flex: 1 1 0;
+        flex: 0 1 auto;
         min-width: 0;
         overflow: hidden;
         color: var(--text-2);
         text-overflow: ellipsis;
       }
       & > .ui-toast-about {
-        flex: 0 1 auto;
-        max-width: 50%;
+        min-width: calc-size(max-content, min(size, 50%));
+        max-width: calc(min(var(--toast-w), 100cqi) / 2 - var(--space-12));
         color: var(--text);
       }
     }

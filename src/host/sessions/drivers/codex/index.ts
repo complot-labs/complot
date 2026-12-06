@@ -381,7 +381,7 @@ export class CodexDriver implements ProviderDriver {
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
     this.life.check();
     const catalog = await this.readCatalog();
-    return buildControls(catalog.models, catalog.defaults, values);
+    return buildControls(catalog.models, catalog.defaults, values, this.strings);
   }
 
   // ------------------------------------------------------------ sessions

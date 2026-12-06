@@ -59,6 +59,7 @@ export function providerName(catalog: OpenCodeCatalog, providerId: string): stri
 }
 
 export interface ControlWords {
+  readonly model: string;
   readonly permissions: string;
   readonly askFirst: string;
   readonly askFirstHint: string;
@@ -153,7 +154,7 @@ export function buildControls(
       controls.push({
         id: CONTROL.model,
         role: 'model',
-        label: 'Model',
+        label: words.model,
         options: catalog.models.map((model) =>
           option(
             model.id,
