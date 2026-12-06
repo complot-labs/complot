@@ -154,7 +154,7 @@
   --menu-min-w: 180px;
   --popover-max-w: 360px;
   --tooltip-max-w: 280px;
-  --toast-w: 320px;
+  --toast-w: 440px;
   /* What stands at each end of the title bar, which a toast in its middle keeps clear of. */
   --toast-clear: 200px;
   --palette-w: 560px;

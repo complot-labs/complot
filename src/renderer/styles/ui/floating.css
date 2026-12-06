@@ -400,8 +400,9 @@
     grid-area: 1 / 1;
     min-width: 0;
     max-width: min(var(--toast-w), 100%);
-    min-height: var(--h-control-lg);
-    padding: var(--space-6) var(--space-16);
+    /* As tall as the section switch beside it: one row of capsules, clear of both edges of the bar. */
+    min-height: var(--h-control-sm);
+    padding: var(--space-2) var(--space-12);
     overflow: hidden;
     border-radius: var(--r-full);
     color: var(--text);
@@ -436,13 +437,13 @@
    * under the pointer or with focus inside, and the words fade out under it.
    */
   .ui-toast[data-close="slot"] {
-    padding-right: var(--space-6);
+    padding-right: var(--space-2);
   }
   .ui-toast[data-close="over"] {
     & > .ui-toast-close {
       position: absolute;
       top: 50%;
-      right: var(--space-6);
+      right: var(--space-2);
       translate: 0 -50%;
       opacity: 0;
     }
@@ -517,7 +518,7 @@
       &[data-close="slot"] > .ui-toast-close {
         position: absolute;
         top: 50%;
-        right: var(--space-6);
+        right: var(--space-2);
         translate: 0 -50%;
         opacity: 0;
       }
@@ -585,7 +586,8 @@
     align-items: center;
     gap: var(--space-12);
     height: var(--space-48);
-    padding-inline: var(--space-16);
+    /* The glyph and what is typed start where the rows' glyphs and names start. */
+    padding-inline: calc(var(--scrollbar) + var(--space-12)) var(--space-16);
     color: var(--text-3);
     & > input {
       flex: 1;
