@@ -780,23 +780,25 @@ async function remember(): Promise<void> {
 async function browser(): Promise<void> {
   await openResearch();
   const prompt = `Open ${siteUrl} and tell me its title.`;
-  await page.locator('[data-control="computer"]').click();
+  await page.locator('[data-control="browser"]').click();
   await send(dry ? `call complot-browser.navigate {"url":"${siteUrl}"}` : prompt);
   const outcome = await settle(true);
   const said = await bubbles();
-  record('browser', prompt, 'its browser, the computer tab, the title', {
+  record('browser', prompt, 'its browser, the Browser tab, the title', {
     answer: said.at(-1)?.slice(0, 200) ?? '',
     requests: outcome.requests,
   });
   check('the answer names the title', dry || (said.at(-1) ?? '').includes(TITLE));
-  const title = ((await page.locator('.ag-page-title').textContent()) ?? '').trim();
-  check('the computer tab shows the page', title === TITLE);
+  const title = ((await page.locator('.ag-card-title').first().textContent()) ?? '').trim();
+  check('the Browser tab shows the page as a card', title === TITLE);
   await shot('03-browser');
-  await page.locator('[data-action="take-over"]').first().click();
-  await page.locator('.ag-computer[data-held]').waitFor({ timeout: 15_000 });
+  await page.locator('.ag-card-open').first().click();
+  await page.locator('.ag-cs-pill [data-action="take-over"]').click();
+  await page.locator('.ag-cs-pill[data-held]').waitFor({ timeout: 15_000 });
   await shot('03-taken-over');
   await page.locator('[data-action="hand-back"]').click();
-  await page.locator('.ag-computer[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.locator('.ag-cs-pill[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.locator('[data-action="back-to-chat"]').click();
   check('taken over and handed back', true);
 }
 
@@ -1224,23 +1226,25 @@ async function failStep(): Promise<void> {
   });
   await leakCheck('the retry');
   await shot('i7-retried');
-  await page.locator('[data-control="computer"]').click();
+  await page.locator('[data-control="browser"]').click();
   await page.waitForTimeout(2000);
   const title = (
     (await page
-      .locator('.ag-page-title')
+      .locator('.ag-card-title')
+      .first()
       .textContent()
       .catch(() => '')) ?? ''
   ).trim();
-  check('its computer shows the page', title === TITLE);
+  check('its Browser tab shows the page', title === TITLE);
   await shot('i11-computer');
-  const takeOver = page.locator('[data-action="take-over"]').first();
-  if ((await takeOver.count()) > 0) {
-    await takeOver.click();
-    await page.locator('.ag-computer[data-held]').waitFor({ timeout: 15_000 });
+  if ((await page.locator('.ag-card').count()) > 0) {
+    await page.locator('.ag-card-open').first().click();
+    await page.locator('.ag-cs-pill [data-action="take-over"]').click();
+    await page.locator('.ag-cs-pill[data-held]').waitFor({ timeout: 15_000 });
     await shot('i11-taken-over');
     await page.locator('[data-action="hand-back"]').click();
-    await page.locator('.ag-computer[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+    await page.locator('.ag-cs-pill[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+    await page.locator('[data-action="back-to-chat"]').click();
     await shot('i11-handed-back');
   }
 }
@@ -1255,13 +1259,14 @@ async function holdProbe(): Promise<void> {
   await openResearch();
   await send(`call complot-browser.navigate {"url":"${siteUrl}"}`);
   await settle(true);
-  if ((await page.locator('.ag-computer').count()) === 0) {
-    await page.locator('[data-control="computer"]').click();
+  if ((await page.locator('.ag-browser, .ag-cs').count()) === 0) {
+    await page.locator('[data-control="browser"]').click();
   }
-  await page.locator('.ag-page-title', { hasText: TITLE }).waitFor({ timeout: 15_000 });
-  // The preview beside the button redraws as the page paints: the click does not wait for it to be still.
-  await page.locator('.ag-computer [data-action="take-over"]').first().dispatchEvent('click');
-  await page.locator('.ag-computer[data-held]').waitFor({ timeout: 15_000 });
+  await page.locator('.ag-card-title', { hasText: TITLE }).first().click({ timeout: 15_000 });
+  await page.locator('.ag-cs-pill [data-action="take-over"]').click();
+  await page.locator('.ag-cs-pill[data-held]').waitFor({ timeout: 15_000 });
+  // Back to the conversation with the page in hand: the line says the agent waits.
+  await page.locator('[data-action="back-to-chat"]').click();
   const gaps = await page.evaluate(
     (scope) =>
       new Promise<number[]>((resolve) => {
@@ -1289,8 +1294,10 @@ async function holdProbe(): Promise<void> {
     gaps.slice(1).every((gap) => gap >= 0),
   );
   await shot('i11-held-line');
+  await page.locator('.ag-card-open').first().click();
   await page.locator('[data-action="hand-back"]').click();
-  await page.locator('.ag-computer[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.locator('.ag-cs-pill[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+  await page.locator('[data-action="back-to-chat"]').click();
 }
 
 /**
@@ -1403,15 +1410,16 @@ async function scheduled(): Promise<void> {
   check('its end is a line in the window', arrived);
   check('the answer names the title', dry || (said.at(-1) ?? '').includes(TITLE));
   await shot('i9-routine-listed');
-  await page.locator('[data-control="computer"]').click();
+  await page.locator('[data-control="browser"]').click();
   await page.waitForTimeout(1500);
   const title = (
     (await page
-      .locator('.ag-page-title')
+      .locator('.ag-card-title')
+      .first()
       .textContent()
       .catch(() => '')) ?? ''
   ).trim();
-  check('its computer shows the page', title === TITLE);
+  check('its Browser tab shows the page', title === TITLE);
   await shot('i11-computer');
 }
 
@@ -1568,9 +1576,9 @@ async function tour(): Promise<void> {
   await shot('t-research-memory');
   await details('routines');
   await shot('t-research-routines');
-  await page.locator('[data-control="computer"]').click();
+  await page.locator('[data-control="browser"]').click();
   await page.waitForTimeout(1500);
-  await shot('t-research-computer');
+  await shot('t-research-browser');
 }
 
 const watchdog = setInterval(() => {
