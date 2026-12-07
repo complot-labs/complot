@@ -24,6 +24,8 @@ const DRIVE_LINGER_MS = 8000;
 interface Hold {
   held: boolean;
   request: { reason: string; at: number } | null;
+  /** The person was asked to sign in on it (by an agent or by Connect) and has not handed it back. */
+  signIn: boolean;
   /** Resolved when the person hands the page back (with their note) or declines a request. */
   waiters: Set<(outcome: HandBack) => void>;
 }
@@ -169,10 +171,11 @@ export class BrowserCore {
     return this.#holds.get(tabId)?.held ?? false;
   }
 
-  takeOver(tabId: string): BrowserTab {
+  takeOver(tabId: string, signIn = false): BrowserTab {
     const hold = this.#hold(tabId);
     hold.held = true;
     hold.request = null;
+    if (signIn) hold.signIn = true;
     return this.#changed(tabId);
   }
 
@@ -181,6 +184,7 @@ export class BrowserCore {
     const wasHeld = hold.held || hold.request !== null;
     hold.held = false;
     hold.request = null;
+    hold.signIn = false;
     if (wasHeld) this.#settle(hold, { kind: 'handedBack', note });
     return this.#changed(tabId);
   }
@@ -189,7 +193,10 @@ export class BrowserCore {
     const hold = this.#hold(tabId);
     if (hold.request !== null) {
       hold.request = null;
-      if (!hold.held) this.#settle(hold, { kind: 'dismissed' });
+      if (!hold.held) {
+        hold.signIn = false;
+        this.#settle(hold, { kind: 'dismissed' });
+      }
     }
     return this.#changed(tabId);
   }
@@ -205,10 +212,19 @@ export class BrowserCore {
     return outcome !== 'timeout' && !(this.#holds.get(tabId)?.held ?? false);
   }
 
-  /** An agent asks the person to take over; resolves when they hand back or decline. */
-  async askPerson(tabId: string, reason: string, signal: AbortSignal): Promise<HandBack> {
+  /**
+   * An agent asks the person to take over (`signIn`: to sign in there);
+   * resolves when they hand back or decline.
+   */
+  async askPerson(
+    tabId: string,
+    reason: string,
+    signal: AbortSignal,
+    signIn = false,
+  ): Promise<HandBack> {
     const hold = this.#hold(tabId);
     hold.request = { reason, at: Date.now() };
+    hold.signIn = signIn;
     this.#changed(tabId);
     try {
       const outcome = await this.#wait(hold, Number.POSITIVE_INFINITY, signal);
@@ -216,6 +232,7 @@ export class BrowserCore {
     } finally {
       if (hold.request?.reason === reason && signal.aborted) {
         hold.request = null;
+        hold.signIn = false;
         this.#changed(tabId);
       }
     }
@@ -357,7 +374,7 @@ export class BrowserCore {
     this.require(tabId);
     let hold = this.#holds.get(tabId);
     if (hold === undefined) {
-      hold = { held: false, request: null, waiters: new Set() };
+      hold = { held: false, request: null, signIn: false, waiters: new Set() };
       this.#holds.set(tabId, hold);
     }
     return hold;
@@ -405,6 +422,7 @@ export class BrowserCore {
       ...tab,
       held: hold?.held ?? false,
       request: hold?.request ?? null,
+      ...(hold?.signIn === true ? { signIn: true } : {}),
       agent: this.#agents.get(tab.id) ?? null,
     };
   }

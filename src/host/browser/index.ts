@@ -13,7 +13,7 @@ import type { SessionsEvent } from '../sessions/engine/service';
 import type { ApprovalHandler } from '../tools/types';
 import { BrowserCore } from './core';
 import { connectEngine } from './engine-link';
-import type { BrowserTabEvent } from './service';
+import type { BrowserTabEvent, SignedInTest } from './service';
 import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
 import { grantTestHook, liveTurnHook } from './test-hooks';
@@ -82,9 +82,33 @@ export default defineDomain('browser', {
             await core.call('close', { tabId: tab.id }).catch(() => undefined);
         }
       },
+      tab: (tabId) => core.get(tabId),
+      openHeld: async (profile, url) => {
+        const tab = await core.open(profile, url, 'person');
+        return core.takeOver(tab.id, true);
+      },
+      handBack: (tabId) => {
+        if (core.get(tabId) !== null) core.handBack(tabId, null);
+      },
+      fetchIn: (profile, url) => core.call('fetchIn', { profile, url }, 30_000),
+      clearSite: async (profile, origins, domains) => {
+        if (!core.available) return;
+        await core.call('clearSite', { profile, origins, domains });
+      },
+      setSignedIn: (test) => {
+        signedIn.add(test);
+        return () => signedIn.delete(test);
+      },
     });
     const strings = () => browserStrings[ctx.settings.get('general.language')];
-    const browserTools = new BrowserTools({ core, sites, log: ctx.log, strings });
+    const signedIn = new Set<SignedInTest>();
+    const browserTools = new BrowserTools({
+      core,
+      sites,
+      log: ctx.log,
+      strings,
+      signedIn: (profile, url) => [...signedIn].some((test) => test(profile, url)),
+    });
     const tools = ctx.service('tools');
     const sessions = ctx.service('sessions');
     const offToolset = tools.register(browserTools.definition());
