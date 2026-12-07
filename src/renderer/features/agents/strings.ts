@@ -826,7 +826,7 @@ export const agentsStrings = defineStrings({
     doingScroll: 'Desplazando la página…',
     doingReadPage: 'Leyendo la página…',
     doingLook: 'Mirando la página…',
-    doingWaitPage: 'Dando un momento a la página…',
+    doingWaitPage: 'Dando tiempo a la página…',
     doingTabs: 'Cambiando de página…',
     doingPress: 'Pulsando una tecla…',
     doingChoose: 'Eligiendo…',

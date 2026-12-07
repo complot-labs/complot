@@ -1503,24 +1503,21 @@
     --glass-drop: var(--drop-pill);
     border-radius: var(--r-full);
   }
+  /* What the pill says is read whole: where the room is short it wraps rather than being cut. */
   .ag-cs-pill-words {
     min-width: 0;
     padding-inline: var(--space-2) var(--space-4);
-    overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
-  /* Asked, the reason is the line, and all of it is read: it wraps rather than being cut. */
+  /* Asked, the reason is the line, and it is often longer than one: a card's corner, not a capsule's. */
   .ag-cs-pill[data-asks] {
     border-radius: var(--r-xl);
     & > .ag-cs-pill-words {
       padding-block: var(--space-4);
-      overflow-wrap: anywhere;
-      white-space: normal;
     }
   }
   /* The agent's details. */
