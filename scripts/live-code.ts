@@ -18,6 +18,17 @@
  * `sandbox` (Codex on Windows) an edit while Codex's sandbox is not set up: its
  * setup is offered once and answered "Not now", never started (`--setup
  * elevated|unelevated` runs that kind instead: only with the person's word).
+ * `queue` (two turns) a message queued behind a running turn starts by itself
+ * when that turn ends, and Stop ends the next one mid-way · `plan` (one turn)
+ * Claude's Plan mode, then its own way out · `fork` (one turn) a fork carries
+ * the conversation and answers on its own · `codex` (one turn) an edit and a
+ * command, then a commit from the Changes tab · `codex-after` (one turn) the
+ * tool reads that commit. No turn: `search` (a word of the fork's answer, across
+ * threads) · `commands` (the slash list against what the tool reports at its
+ * start) · `popover` (the usage ring's popover) · `settings` (Accounts, Models,
+ * Agents, Apps; words a fixture would leave) · `screens` (every thread, again).
+ * `--providers` loads other tools than `demo,<provider>`; `--theme`, `--language`
+ * start the app in them; pictures carry both in their names.
  * Every turn is added to `.tmp/live-ledger.jsonl`. Spends the tool's own
  * quota: run it by hand, never from a test.
  */
@@ -61,6 +72,10 @@ const { values } = parseArgs({
      * person's Codex installation: only ever with their word for that kind.
      */
     setup: { type: 'string' },
+    /** The tools the app loads, instead of `demo,<provider>` (a look at every installed one). */
+    providers: { type: 'string' },
+    theme: { type: 'string', default: 'dark' },
+    language: { type: 'string', default: 'en' },
   },
 });
 const provider = values.provider ?? '';
@@ -70,14 +85,20 @@ if (!/^[a-z]+$/.test(provider)) {
 }
 const dry = values.dry || provider === 'demo';
 const steps = values.steps.split(',').map((step) => step.trim());
-const spends = steps.some((step) => /^([1-4]|seen|sandbox)$/.test(step));
+const spends = steps.some((step) =>
+  /^([1-4]|seen|sandbox|queue|plan|fork|codex|codex-after)$/.test(step),
+);
+const providers = values.providers ?? (provider === 'demo' ? 'demo' : `demo,${provider}`);
+const withDemo = providers.split(',').includes('demo');
+const tag = `${provider}-${values.theme}-${values.language}`;
 if (spends && !dry && values.model === undefined) {
   process.stderr.write('Give --model "<label>" for steps that send (run --steps look first)\n');
   process.exit(2);
 }
 
 /** Nothing that looks like an address reaches the output: the accounts page names the person. */
-const masked = (text: string): string => text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>');
+/** A shortened address ("p…@host.com") is still one: anything up to the `@` goes too. */
+const masked = (text: string): string => text.replace(/[^\s@"'<>]*@[\w-]+(\.[\w-]+)+/g, '<email>');
 const say = (text: string): void => void process.stdout.write(`${masked(text)}\n`);
 let failed = false;
 const check = (what: string, ok: boolean): void => {
@@ -114,6 +135,8 @@ const git = (cwd: string, ...args: string[]): string =>
 interface State {
   branch?: string;
   worktree?: string;
+  /** The fork's answer, for the search step. */
+  forkAnswer?: string;
 }
 if (values.fresh) {
   for (const folder of [work, dataDir]) {
@@ -159,17 +182,19 @@ async function start(): Promise<void> {
   ({ app, page } = await launchApp({
     dataDir,
     settings: {
-      'appearance.theme': 'dark',
+      'appearance.theme': values.theme,
+      'general.language': values.language,
       'code.lastProvider': provider,
-      'sessions.writerProvider': 'demo',
+      ...(withDemo ? { 'sessions.writerProvider': 'demo' } : {}),
     },
     env: {
-      COMPLOT_PROVIDERS: provider === 'demo' ? 'demo' : `demo,${provider}`,
-      COMPLOT_DEMO_DRIVER: '1',
+      COMPLOT_PROVIDERS: providers,
+      COMPLOT_DEMO_DRIVER: withDemo ? '1' : '0',
       ...gitEnv,
     },
   }));
   page.on('pageerror', (error) => say(`PAGE ERROR: ${error.message}`));
+  await maskAddresses();
   await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
     win?.unmaximize();
@@ -193,10 +218,55 @@ async function quit(): Promise<void> {
   if (!(await Promise.race([closed, late]))) app.process().kill();
 }
 
+/**
+ * Every address on the page is written over, now and whenever the page draws
+ * again: the Accounts page and the usage popover name the person.
+ */
+async function maskAddresses(): Promise<void> {
+  await page.evaluate(() => {
+    const pattern = /[^\s@]*@[\w-]+(\.[\w-]+)+/g;
+    const fix = (node: Node): void => {
+      const text = node.nodeValue ?? '';
+      if (text.includes('@') && pattern.test(text)) {
+        node.nodeValue = text.replace(pattern, '•••@•••');
+      }
+      pattern.lastIndex = 0;
+    };
+    const mask = (root: Node): void => {
+      if (root.nodeType === Node.TEXT_NODE) {
+        fix(root);
+        return;
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) fix(node);
+      for (const field of document.querySelectorAll('input, textarea')) {
+        const input = field as HTMLInputElement;
+        if (pattern.test(input.value)) input.value = input.value.replace(pattern, '•••@•••');
+        pattern.lastIndex = 0;
+      }
+    };
+    mask(document.body);
+    const holder = window as unknown as { __maskAddresses?: MutationObserver };
+    holder.__maskAddresses?.disconnect();
+    holder.__maskAddresses = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === 'characterData') mask(record.target.parentNode ?? record.target);
+        for (const added of record.addedNodes) mask(added);
+      }
+    });
+    holder.__maskAddresses.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+  });
+}
+
 const shot = async (name: string): Promise<void> => {
   await page.waitForTimeout(400);
-  await page.screenshot({ path: join(shots, `${name}.png`) });
-  say(`  shot ${name}.png`);
+  await maskAddresses();
+  await page.screenshot({ path: join(shots, `${tag}-${name}.png`) });
+  say(`  shot ${tag}-${name}.png`);
 };
 
 const editor = () => page.locator('.code-main [role="textbox"]');
@@ -217,7 +287,8 @@ async function endedSince(before: string | null): Promise<boolean> {
   const key = await lastFooterKey().catch(() => null);
   return key !== null && key !== before;
 }
-const sidebar = () => page.getByRole('navigation', { name: 'Threads' });
+const sidebar = () =>
+  page.getByRole('navigation', { name: values.language === 'es' ? 'Hilos' : 'Threads' });
 const threadRow = () => page.locator('[data-project] [data-thread]').first();
 
 async function ensureProject(): Promise<void> {
@@ -248,9 +319,11 @@ function record(turn: Turn, outcome: Record<string, unknown>): void {
     `${masked(
       JSON.stringify({
         at: new Date().toISOString(),
+        section: 'code',
         tool: provider,
         model: values.model ?? null,
         level: values.level ?? null,
+        turns: 1,
         ...turn,
         ...outcome,
       }),
@@ -370,35 +443,44 @@ async function runTurn(
   }
   const requests: string[] = [];
   const deadline = Date.now() + 300_000;
-  let answered = 0;
   while (!(await endedSince(before))) {
     if (during !== undefined) await during();
     if (Date.now() > deadline) throw new Error('the turn did not end in 300 s');
-    const card = page.locator('.code-main .th-request').last();
-    const buttons = card.locator('.th-request-actions button:enabled');
-    if ((await buttons.count()) > 0 && (await buttons.first().isVisible())) {
-      const text = ((await card.textContent()) ?? '').replace(/\s+/g, ' ').trim();
-      const choices = (await buttons.allTextContents()).map((label) => label.trim());
-      requests.push(`${text} [${choices.join(' | ')}]`);
-      say(`  the tool asks: ${text}`);
-      say(`  its choices: ${choices.join(' | ')}`);
-      if (answered === 0) {
-        const needs = sidebar().locator('section', { hasText: 'Needs you' });
-        check('the sidebar lists the thread under Needs you', (await needs.count()) > 0);
-        await shot(`${stepName}-request`);
-      }
-      const pick = answer(text, choices);
-      if (pick === null || answered >= 4) throw new Error('stopped at a request (by design)');
-      await buttons.filter({ hasText: pick }).first().click();
-      answered++;
-      say(`  answered: ${pick}`);
-      await page.waitForTimeout(800);
-    }
+    await answerRequest(requests, answer);
     await page.waitForTimeout(400);
   }
   await page.waitForTimeout(2500);
   const footer = ((await footers().last().textContent()) ?? '').replace(/\s+/g, ' ').trim();
   return { footer, requests };
+}
+
+/**
+ * Answers the request on screen, if there is one: the first of a turn is
+ * pictured. Returns whether one was answered.
+ */
+async function answerRequest(
+  requests: string[],
+  answer: (card: string, choices: string[]) => string | null,
+): Promise<boolean> {
+  const card = page.locator('.code-main .th-request').last();
+  const buttons = card.locator('.th-request-actions button:enabled');
+  if ((await buttons.count()) === 0 || !(await buttons.first().isVisible())) return false;
+  const text = ((await card.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+  const choices = (await buttons.allTextContents()).map((label) => label.trim());
+  requests.push(`${text} [${choices.join(' | ')}]`);
+  say(`  the tool asks: ${text}`);
+  say(`  its choices: ${choices.join(' | ')}`);
+  if (requests.length === 1) {
+    const needs = sidebar().locator('section', { hasText: 'Needs you' });
+    check('the sidebar lists the thread under Needs you', (await needs.count()) > 0);
+    await shot(`${stepName}-request`);
+  }
+  const pick = answer(text, choices);
+  if (pick === null || requests.length > 5) throw new Error('stopped at a request (by design)');
+  await buttons.filter({ hasText: pick }).first().click();
+  say(`  answered: ${pick}`);
+  await page.waitForTimeout(800);
+  return true;
 }
 
 /** The tool's own "allow once" in its words: the narrowest choice that lets the call run. */
@@ -1098,24 +1180,624 @@ async function spanish(): Promise<void> {
   await shot('07-es-agents');
 }
 
+// ------------------------------------------------- the walk of the close
+
+const userRows = () => page.locator('.code-main .th-item[data-kind="user"]');
+/** The status line's word for the queue ("1 queued"). */
+const queuedWord = () =>
+  page.locator('.code-main .th-status-line button[aria-expanded]', { hasText: /\d/ });
+const flat = (text: string | null): string => (text ?? '').replace(/\s+/g, ' ').trim();
+
+async function send(text: string): Promise<void> {
+  await editor().click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+}
+
+/** The new thread's branch and worktree, once the first send made them. */
+async function captureBranch(): Promise<void> {
+  if (state.branch !== undefined || (await page.locator('.code-branch').count()) === 0) return;
+  state.branch = flat(await page.locator('.code-branch').textContent());
+  state.worktree = worktreeOf(state.branch);
+  saveState();
+  say(`  branch ${state.branch} · worktree ${state.worktree}`);
+}
+
+/** A thread on screen: the one there is, or a new one with the model chosen. */
+async function threadOrNew(): Promise<void> {
+  if ((await threadRow().count()) === 0) await choose();
+  else await openThread();
+}
+
+/** The rows of the newest turn, as text: what the thread says after it. */
+async function lastTurnRows(): Promise<string[]> {
+  const rows = await page.locator('.code-main .th-item').allInnerTexts();
+  const lastUser = (
+    await page
+      .locator('.code-main .th-item')
+      .evaluateAll((items) => items.map((item) => item.getAttribute('data-kind')))
+  ).lastIndexOf('user');
+  return rows.slice(Math.max(0, lastUser)).map((row) => flat(row).slice(0, 300));
+}
+
+/**
+ * Two turns: a command that takes a few seconds (allowed once when the tool
+ * asks), a second message sent while it runs, which waits in the queue and
+ * starts by itself when the first turn ends; the second one runs a long
+ * command and is stopped mid-way.
+ */
+async function queueStep(): Promise<void> {
+  await threadOrNew();
+  const first = dry
+    ? 'Please approve: run it'
+    : 'Run the command `ping -n 8 127.0.0.1`, then reply with the single word: done.';
+  const second = dry
+    ? 'Give me the slow answer'
+    : 'Run the command `ping -n 40 127.0.0.1`, then reply with the single word: over.';
+  const usersBefore = await userRows().count();
+  const footersBefore = await footers().count();
+  await send(first);
+  await page
+    .locator('.code-main [data-kind="working"], .code-main .th-request-actions button:enabled')
+    .first()
+    .waitFor({ timeout: 90_000 });
+  await captureBranch();
+  await send(second);
+  await queuedWord().waitFor({ timeout: 10_000 });
+  say(`  the status line: ${flat(await page.locator('.code-main .th-status-line').textContent())}`);
+  check('the second message waits in the queue', (await queuedWord().count()) === 1);
+  await shot('10-queued');
+  await queuedWord().click();
+  await page.locator('.code-main .th-queue').waitFor({ timeout: 5000 });
+  say(`  the queue: ${flat(await page.locator('.code-main .th-queue').textContent())}`);
+  await shot('10-queue-open');
+  await queuedWord().click();
+
+  // The first turn runs on, its requests allowed once; the queued message then starts by itself.
+  const requests: string[] = [];
+  const until = Date.now() + 300_000;
+  while ((await userRows().count()) < usersBefore + 2) {
+    if (Date.now() > until) throw new Error('the queued message did not start in 300 s');
+    await captureBranch();
+    await answerRequest(requests, allowOnce);
+    await page.waitForTimeout(300);
+  }
+  const firstFooter = flat(await footers().nth(footersBefore).textContent());
+  say(`turn 1 ends with: ${firstFooter}`);
+  check('the first turn ended by itself', firstFooter !== '' && !/Stopped/.test(firstFooter));
+  check('the queued message started without a click', (await queuedWord().count()) === 0);
+  record(
+    {
+      step: 'queue',
+      prompt: first,
+      why: 'a turn with a message queued behind it; the queued one starts when it ends',
+    },
+    { footer: firstFooter, requests },
+  );
+  await shot('10-queued-started');
+
+  // The second turn: its command allowed once, then Stop while it runs.
+  const second_requests: string[] = [];
+  let since = Date.now();
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    if (await answerRequest(second_requests, allowOnce)) since = Date.now();
+    if ((await footers().count()) > footersBefore + 1) break;
+    if (Date.now() - since > (dry ? 1500 : 6000)) break;
+    await page.waitForTimeout(300);
+  }
+  const running = (await footers().count()) === footersBefore + 1;
+  check('the second turn still runs when Stop is pressed', running);
+  await shot('10-before-stop');
+  if (running) {
+    // Send is Stop while a turn runs and the field is empty.
+    await page
+      .locator('.code-main')
+      .getByRole('button', { name: 'Stop', exact: true })
+      .first()
+      .click();
+  }
+  await footers()
+    .nth(footersBefore + 1)
+    .waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(2000);
+  const footer = flat(await footers().last().textContent());
+  say(`turn 2 ends with: ${footer}`);
+  const rows = await lastTurnRows();
+  for (const row of rows) say(`  | ${row}`);
+  record(
+    { step: 'queue-stop', prompt: second, why: 'the queued message, stopped mid-way' },
+    { footer, requests: second_requests, rows },
+  );
+  check('the turn says Stopped', /Stopped/.test(footer));
+  check('the composer takes text again', await editor().isEditable());
+  check('nothing is left in the queue', (await queuedWord().count()) === 0);
+  await shot('10-stopped');
+}
+
+/** One turn in Claude's Plan mode, left by the plan's own way out (or by the mode control). */
+async function planStep(): Promise<void> {
+  await openThread();
+  const control = page.locator('.code-main [data-control="permissionMode"]');
+  const before = await control.getAttribute('aria-label');
+  /** Opens the mode menu (again, when a click landed while another menu was closing). */
+  const pick = async (name: string, picture?: string): Promise<void> => {
+    const item = page.getByRole('menuitemradio', { name, exact: true });
+    for (let attempt = 0; attempt < 3 && !(await item.isVisible()); attempt++) {
+      await control.click();
+      await item.waitFor({ timeout: 3000 }).catch(() => undefined);
+    }
+    if (picture !== undefined) await shot(picture);
+    await item.click();
+  };
+  await pick('Plan', '11-plan-menu');
+  await page.waitForTimeout(800);
+  const chosen = await control.getAttribute('aria-label');
+  say(`  mode: ${before} → ${chosen}`);
+  check('the mode reads Plan', /Plan/.test(chosen ?? ''));
+  await shot('11-plan-chosen');
+  const prompt = dry
+    ? 'Make a plan'
+    : 'Plan how to add notes.txt containing the word hi. Two short steps.';
+  let started = false;
+  const answer = (card: string, choices: string[]): string | null => {
+    if (choices.includes('Start')) {
+      started = true;
+      return 'Start';
+    }
+    return allowOnce(card, choices);
+  };
+  const turn = await runTurn(prompt, answer, captureBranch);
+  const after = await control.getAttribute('aria-label');
+  const rows = await lastTurnRows();
+  for (const row of rows) say(`  | ${row}`);
+  say(`  mode after the turn: ${after}`);
+  record(
+    { step: 'plan', prompt, why: "Plan mode for one turn, left by the plan's own way out" },
+    { footer: turn.footer, requests: turn.requests, modeBefore: chosen, modeAfter: after, rows },
+  );
+  check('the plan was offered and started', started);
+  check('the mode left Plan', !/Plan/.test(after ?? ''));
+  const notes = join(state.worktree ?? '', 'notes.txt');
+  say(`  notes.txt ${existsSync(notes) ? 'was written' : 'was not written'}`);
+  await shot('11-plan-done');
+  if (!started && /Plan/.test(after ?? '')) {
+    // The tool did not use its way out: the mode control is the other one.
+    await pick('Manual');
+    await page.waitForTimeout(800);
+    say(`  mode switched back: ${await control.getAttribute('aria-label')}`);
+    await shot('11-plan-left');
+  }
+}
+
+/** A fork of the thread: it carries the conversation and answers on its own (one turn). */
+async function forkStep(): Promise<void> {
+  await openThread();
+  const ids = async (): Promise<string[]> =>
+    page
+      .locator('[data-project] [data-thread]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-thread') ?? ''));
+  const before = await ids();
+  const original = await page
+    .locator(
+      '[data-project] [data-thread][aria-current="page"], [data-project] [data-thread][data-selected]',
+    )
+    .first()
+    .getAttribute('data-thread')
+    .catch(() => null);
+  const originalUsers = await userRows().count();
+  const fork = page.getByRole('button', { name: 'Fork from here' });
+  await fork.last().click();
+  const until = Date.now() + 15_000;
+  while (Date.now() < until && (await ids()).length <= before.length) {
+    await page.waitForTimeout(300);
+  }
+  const forkId = (await ids()).find((id) => !before.includes(id)) ?? null;
+  check('the fork is a thread of its own', forkId !== null);
+  await page.waitForTimeout(1500);
+  const carried = await userRows().count();
+  say(
+    `  the fork draws ${carried} of the ${originalUsers} messages; title ${flat(await page.locator('.code-title').textContent())}`,
+  );
+  check('the fork carries the conversation', carried === originalUsers && carried > 0);
+  await shot('12-fork-open');
+  const prompt =
+    'Which file did you create in this conversation? One line, ending with the word marigold.';
+  const turn = await runTurn(prompt, () => null);
+  // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
+  const answer = flat(await page.locator('.code-main .th-prose').last().innerText());
+  say(`fork answer: ${answer.slice(0, 200)}`);
+  record(
+    { step: 'fork', prompt, why: 'the fork keeps the conversation and answers on its own' },
+    { footer: turn.footer, answer: answer.slice(0, 200) },
+  );
+  state.forkAnswer = answer;
+  saveState();
+  check('the fork answers from the conversation', dry || /notes\.txt/i.test(answer));
+  await shot('12-fork-answered');
+  const back = before.find((id) => id === original) ?? before[0];
+  if (back !== undefined) {
+    await page.locator(`[data-project] [data-thread="${back}"]`).click();
+    await page.waitForTimeout(1500);
+    const users = await userRows().count();
+    check('the original thread did not get the fork’s message', users === originalUsers);
+    await shot('12-original-after-fork');
+  }
+}
+
+/** No turn: a word of the fork's answer, searched across threads. */
+async function searchStep(): Promise<void> {
+  const answer = state.forkAnswer ?? '';
+  const word = /marigold/i.test(answer)
+    ? 'marigold'
+    : ([...answer.matchAll(/[A-Za-z]{6,12}/g)].map((m) => m[0]).at(-1) ?? 'hello');
+  const es = values.language === 'es';
+  await sidebar()
+    .getByText(es ? 'Buscar' : 'Search', { exact: true })
+    .first()
+    .click();
+  const field = page.getByRole('combobox', {
+    name: es ? 'Buscar hilos y proyectos' : 'Search threads and projects',
+  });
+  await field.waitFor({ timeout: 5000 });
+  await field.fill(word);
+  await page.waitForTimeout(800);
+  // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
+  const results = flat(await page.locator('#code-search-results').innerText());
+  say(`search "${word}": ${results}`);
+  check(
+    'search finds the thread whose answer says it',
+    results !== '' && !/Nothing matches|Nada coincide/.test(results),
+  );
+  await shot('13-search');
+  await field.fill('');
+  await page.keyboard.press('Escape');
+}
+
+/** What the installed Claude Code reports at a session's start, read without a turn. */
+async function claudeCommands(
+  cwd: string,
+): Promise<{ commands: string[]; terminal: string[]; models: string[] }> {
+  await import('./lib/ts-hooks.ts');
+  const { locateClaude } = await import('../src/host/sessions/drivers/claude/locate.ts');
+  const { killTree, toolEnvironment } = await import(
+    '../src/host/sessions/drivers/claude/process.ts'
+  );
+  const { spawn } = await import('node:child_process');
+  const sdk = await import('@anthropic-ai/claude-agent-sdk');
+  const located = locateClaude(null);
+  if (!located.found) throw new Error('Claude Code is not installed');
+  let child: import('node:child_process').ChildProcess | null = null;
+  const never: AsyncIterable<never> = {
+    [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => undefined) }),
+  };
+  const query = sdk.query({
+    prompt: never,
+    options: {
+      pathToClaudeCodeExecutable: located.path,
+      cwd,
+      env: toolEnvironment(),
+      persistSession: false,
+      // The sources a thread's session reads (src/host/sessions/drivers/claude/session.ts).
+      settingSources: ['user', 'project', 'local'],
+      permissionMode: 'default',
+      spawnClaudeCodeProcess: (options) => {
+        child = spawn(options.command, options.args, {
+          cwd: options.cwd,
+          env: options.env,
+          windowsHide: true,
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        return child as never;
+      },
+    },
+  });
+  try {
+    const init = await query.initializationResult();
+    const commands = init.commands.map((command) => command.name);
+    const raw = init as unknown as { terminal_commands?: unknown };
+    const terminal = Array.isArray(raw.terminal_commands)
+      ? (raw.terminal_commands as string[])
+      : [];
+    // The model rows as the tool names them; its "default" row only names the one used unnamed.
+    const models = init.models
+      .filter((model) => model.value !== 'default')
+      .map((model) => model.displayName);
+    return { commands, terminal, models };
+  } finally {
+    query.close();
+    const spawned = child as import('node:child_process').ChildProcess | null;
+    if (spawned !== null) await killTree(spawned);
+  }
+}
+
+/** No turn: the slash list in the composer against the tool's own commands. */
+async function commandsStep(): Promise<void> {
+  await openThread();
+  await editor().click();
+  await page.keyboard.type('/');
+  const list = page.getByRole('listbox');
+  await list.waitFor({ timeout: 5000 });
+  await page.waitForTimeout(600);
+  const entries = (await list.locator('[role="option"]').allInnerTexts()).map(flat);
+  say(`the slash list (${entries.length}): ${entries.join(' | ')}`);
+  await shot('14-slash');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Backspace');
+  if (provider !== 'claude' || dry) return;
+  const reported = await claudeCommands(state.worktree ?? repo);
+  say(`Claude reports at its start (${reported.commands.length}): ${reported.commands.join(' ')}`);
+  const shown = new Set(entries.map((entry) => entry.replace(/^\//, '').toLowerCase()));
+  const missing = reported.commands.filter((name) => !shown.has(name.toLowerCase()));
+  say(
+    `  of the tool's commands, missing from the list: ${missing.length} of ${reported.commands.length}`,
+  );
+}
+
+/** No turn: the usage ring's popover, every address masked. */
+async function popoverStep(): Promise<void> {
+  const ring = page.locator('.usage-indicator').first();
+  // The tools' plan usage is read after the start: the ring comes once a tool has reported.
+  await ring.waitFor({ timeout: 45_000 }).catch(() => undefined);
+  if ((await ring.count()) === 0) {
+    say('no usage ring: no tool reports plan usage');
+    await shot('15-no-ring');
+    return;
+  }
+  say(`the ring: ${(await ring.getAttribute('aria-label')) ?? ''}`);
+  await ring.hover();
+  const popover = page.locator('.usage-popover');
+  await popover.waitFor({ timeout: 5000 });
+  await page.waitForTimeout(800);
+  say(`the popover: ${flat(await popover.textContent())}`);
+  await shot('15-usage-popover');
+  await page.mouse.move(640, 400);
+}
+
+/** Words a fixture, a demo or a placeholder would leave on a page. */
+const FIXTURE_WORDS =
+  /\b(demo|fixture|example|sample|lorem|placeholder|dummy|acme|foo|test person)\b/gi;
+
+/**
+ * Each tool's Model list in Settings › Models, opened and read; Claude's against
+ * what the installed Claude Code reports at its start. The first list is pictured.
+ */
+async function modelLists(): Promise<void> {
+  const selects = page.locator('.settings-page-scroll button.ui-select');
+  let pictured = false;
+  for (let index = 0; index < (await selects.count()); index++) {
+    const select = selects.nth(index);
+    const label = await select.evaluate((element) => {
+      const id = element.getAttribute('aria-labelledby');
+      const named = id === null ? null : document.getElementById(id);
+      const card = element.closest('.ui-settings-card');
+      const head = card?.previousElementSibling;
+      return `${head?.textContent ?? ''} › ${named?.textContent ?? ''}`;
+    });
+    if (!/› (Model|Modelo)$/.test(label.trim())) continue;
+    await select.scrollIntoViewIfNeeded();
+    await select.click();
+    const options = page.getByRole('menuitemradio');
+    await options.first().waitFor({ timeout: 5000 });
+    const names = (await options.allInnerTexts()).map(flat);
+    say(`  ${label.trim()}: ${names.join(' | ')}`);
+    if (!pictured) {
+      await shot('16-settings-models-list');
+      pictured = true;
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  }
+  if (providers.split(',').includes('claude')) {
+    const reported = await claudeCommands(state.worktree ?? repo);
+    say(`  Claude Code reports these models at its start: ${reported.models.join(' | ')}`);
+  }
+}
+
+/** No turn: Settings › Accounts, Models, Agents, Apps, read and pictured, scrolled through. */
+async function settingsStep(): Promise<void> {
+  for (const where of ['accounts', 'models', 'agents', 'apps']) {
+    await page.evaluate(`window.location.hash = '#/settings/${where}'`);
+    const scroll = page.locator('.settings-page-scroll');
+    await scroll.waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(where === 'accounts' || where === 'models' ? 5000 : 1500);
+    // Words joined across rows would hide a stray word from the check: each line on its own.
+    // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
+    const text = (await scroll.innerText()).replace(/[ \t]+/g, ' ');
+    say(`${where}: ${flat(text)}`);
+    const hits = text.match(FIXTURE_WORDS) ?? [];
+    check(
+      `${where}: no fixture or demo words${hits.length > 0 ? ` (${hits.join(', ')})` : ''}`,
+      hits.length === 0,
+    );
+    await shot(`16-settings-${where}`);
+    for (let part = 2; part <= 4; part++) {
+      const more = await scroll.evaluate((root) => {
+        // The page itself, or the viewport inside it, whichever scrolls.
+        const all = [root, ...root.querySelectorAll('*')];
+        const element =
+          all.find(
+            (node) =>
+              node.scrollHeight > node.clientHeight + 4 &&
+              /auto|scroll/.test(getComputedStyle(node).overflowY),
+          ) ?? root;
+        const before = element.scrollTop;
+        element.scrollTop = before + element.clientHeight - 48;
+        return element.scrollTop > before;
+      });
+      if (!more) break;
+      await shot(`16-settings-${where}-${part}`);
+    }
+    if (where === 'models') await modelLists();
+  }
+  await page.keyboard.press('Escape');
+}
+
+/** No turn: every thread, opened and pictured (another theme or language). */
+async function screensStep(): Promise<void> {
+  const count = await page.locator('[data-project] [data-thread]').count();
+  for (let index = 0; index < count; index++) {
+    await page.locator('[data-project] [data-thread]').nth(index).click();
+    await page.locator('.code-title').waitFor();
+    await page.waitForTimeout(1500);
+    say(`thread ${index + 1}: ${flat(await page.locator('.code-title').textContent())}`);
+    await shot(`17-thread-${index + 1}`);
+  }
+}
+
+/** The Changes tab in front commits the worktree's changes; true once the tree is clean. */
+async function commitFromChanges(tree: string, name: string): Promise<boolean> {
+  const tab = page.locator('.dock-tab[data-kind="changes"]').first();
+  if ((await tab.count()) > 0) await tab.click();
+  await page
+    .locator('[data-ship="changes"]')
+    .getByText('hello.txt')
+    .first()
+    .waitFor({ timeout: 20_000 });
+  const action = page.locator('[data-ship="action"]').first();
+  await action.waitFor({ timeout: 20_000 });
+  say(`the git action: ${(await action.textContent()) ?? ''}`);
+  await shot(`${name}-changes`);
+  await action.click();
+  const confirm = page.locator('[data-ship="commit-confirm"]');
+  if (
+    await confirm
+      .waitFor({ timeout: 5000 })
+      .then(() => true)
+      .catch(() => false)
+  ) {
+    await shot(`${name}-commit-confirm`);
+    await confirm.click();
+  }
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline && git(tree, 'status', '--porcelain').trim() !== '') {
+    await page.waitForTimeout(500);
+  }
+  const clean = git(tree, 'status', '--porcelain').trim() === '';
+  say(`last commit: ${git(tree, 'log', '-1', '--format=%s').trim()}`);
+  await changesSettled();
+  await shot(`${name}-committed`);
+  return clean;
+}
+
+/** Codex: one turn with an edit and a command, then a commit from the Changes tab. */
+async function codexStep(): Promise<void> {
+  if (provider !== 'codex' && !dry) throw new Error('the codex step is for Codex');
+  await threadOrNew();
+  await shot('18-codex-before');
+  const prompt = dry
+    ? 'Please approve: create hello.txt'
+    : 'Create hello.txt containing the word hi, then run `git status --short` and reply with what it printed.';
+  const offers: string[] = [];
+  let tree = '';
+  const answer = (card: string, choices: string[]): string | null => {
+    if (choices.some((choice) => /administrator/i.test(choice))) {
+      offers.push(card);
+      return choices.find((choice) => choice === 'Not now') ?? null;
+    }
+    if (dry && tree !== '' && !existsSync(join(tree, 'hello.txt'))) {
+      writeFileSync(join(tree, 'hello.txt'), 'hi\n');
+    }
+    return allowOnce(card, choices);
+  };
+  const turn = await runTurn(prompt, answer, async () => {
+    await captureBranch();
+    tree = state.worktree ?? '';
+  });
+  tree = state.worktree ?? '';
+  const rows = await lastTurnRows();
+  for (const row of rows) say(`  | ${row}`);
+  record(
+    { step: 'codex', prompt, why: 'an edit and a command in one turn; then a commit from Changes' },
+    { footer: turn.footer, requests: turn.requests, rows },
+  );
+  say(`turn ends with: ${turn.footer}`);
+  await shot('18-codex-turn');
+  if (offers.length > 0) {
+    check("Codex's sandbox setup was not offered again (answered Not now)", false);
+    throw new Error('the sandbox offer appeared: the Codex part stops here');
+  }
+  const file = join(tree, 'hello.txt');
+  if (dry && tree !== '' && !existsSync(file)) writeFileSync(file, 'hi\n');
+  check('hello.txt is in the worktree', existsSync(file));
+  check(
+    'it holds the word hi',
+    existsSync(file) && /^hi$/i.test(readFileSync(file, 'utf8').trim()),
+  );
+  check('the turn shows the command it ran', dry || rows.some((row) => /git status/.test(row)));
+  // The command's row, opened.
+  const command = page.locator('.code-main .th-item', { hasText: 'git status' }).last();
+  if ((await command.count()) > 0) {
+    const toggle = command.locator('button[aria-expanded="false"]').first();
+    if ((await toggle.count()) > 0) await toggle.click();
+    await page.waitForTimeout(500);
+    await shot('18-codex-command');
+  }
+  await footers()
+    .last()
+    .locator('button', { hasText: /file/ })
+    .click()
+    .catch(() => say('  the footer has no files button'));
+  await page.waitForTimeout(1500);
+  check('hello.txt is committed from the Changes tab', await commitFromChanges(tree, '18-codex'));
+}
+
+/**
+ * Codex, one turn: a new file's request draws its lines, and the tool reads the
+ * commit the Changes tab made.
+ */
+async function codexAfter(): Promise<void> {
+  await openThread();
+  const subject = git(state.worktree ?? repo, 'log', '-1', '--format=%s').trim();
+  const prompt =
+    'Create bye.txt containing the word bye, then run `git log --oneline -1` and reply with its output only.';
+  let well = '';
+  const turn = await runTurn(prompt, (card, choices) => {
+    if (well === '') well = card;
+    return allowOnce(card, choices);
+  });
+  const answer = flat(await page.locator('.code-main .th-prose').last().textContent());
+  say(`answer: ${answer.slice(0, 200)} · the commit: ${subject}`);
+  record(
+    {
+      step: 'codex-after',
+      prompt,
+      why: "a new file's request draws its lines; the tool sees the commit made from Changes",
+    },
+    { footer: turn.footer, requests: turn.requests, answer: answer.slice(0, 200) },
+  );
+  check(
+    "the new file's request shows its line",
+    dry || /\+?\s*bye/.test(well.replace('bye.txt', '')),
+  );
+  check('the answer names the commit', dry || answer.includes(subject.slice(0, 20)));
+  await shot('18-codex-after');
+}
+
 // ------------------------------------------------------------------- run
 
 try {
   await start();
   await ensureProject();
   for (const step of steps) {
-    stepName =
-      step === 'look'
-        ? '00'
-        : step === 'extras'
-          ? '05'
-          : step === 'tray'
-            ? '06'
-            : step === 'spanish'
-              ? '07'
-              : step === 'sandbox'
-                ? '08'
-                : `0${step}`;
+    const named: Record<string, string> = {
+      look: '00',
+      extras: '05',
+      tray: '06',
+      spanish: '07',
+      sandbox: '08',
+      queue: '10',
+      plan: '11',
+      fork: '12',
+      search: '13',
+      commands: '14',
+      popover: '15',
+      settings: '16',
+      screens: '17',
+      codex: '18',
+      'codex-after': '18-after',
+    };
+    stepName = named[step] ?? `0${step}`;
     say(`— step ${step}`);
     if (step === 'look') await look();
     else if (step === '1') await stepOne();
@@ -1143,6 +1825,16 @@ try {
       await shot('zz-inspect');
     } else if (step === 'tray') await tray();
     else if (step === 'spanish') await spanish();
+    else if (step === 'queue') await queueStep();
+    else if (step === 'plan') await planStep();
+    else if (step === 'fork') await forkStep();
+    else if (step === 'search') await searchStep();
+    else if (step === 'commands') await commandsStep();
+    else if (step === 'popover') await popoverStep();
+    else if (step === 'settings') await settingsStep();
+    else if (step === 'screens') await screensStep();
+    else if (step === 'codex') await codexStep();
+    else if (step === 'codex-after') await codexAfter();
     else throw new Error(`unknown step ${step}`);
   }
 } catch (error) {

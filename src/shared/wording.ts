@@ -16,6 +16,7 @@
  */
 
 import type { ControlOption, SessionControl } from './sessions';
+import { CONNECTED_APP_PREFIX } from './tools';
 
 // ------------------------------------------------------------------ letters
 
@@ -573,7 +574,12 @@ export function actionName(name: string): string {
   const trimmed = name.trim();
   const pair = serverAction(trimmed);
   if (pair !== null) {
-    const server = humanize(pair[0]);
+    // A connected app's server is named by the app, without the prefix that keeps it apart.
+    const server = humanize(
+      pair[0].startsWith(CONNECTED_APP_PREFIX)
+        ? pair[0].slice(CONNECTED_APP_PREFIX.length)
+        : pair[0],
+    );
     const action = humanize(pair[1]);
     if (server !== '' && action !== '') {
       return `${server}: ${action.charAt(0).toLowerCase()}${action.slice(1)}`;

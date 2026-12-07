@@ -10,6 +10,7 @@ import {
 import type { ToolServerRef } from '../sessions/driver';
 import type { ActivityLog } from './activity';
 import { type RelaySpec, StdioRelay } from './relay';
+import { acts, asData, type RemoteApp } from './remote';
 import { checkInput } from './schema';
 import { HubServer } from './server';
 import {
@@ -47,11 +48,18 @@ interface GrantRecord {
   readonly controller: AbortController;
   /** Relayed command apps, by their path segment (`relay-0`). */
   readonly relays: ReadonlyMap<string, StdioRelay>;
+  /** Apps the host is the client of (a service signed in to), by their path segment (`remote-0`). */
+  readonly remotes: ReadonlyMap<string, RemoteApp>;
 }
 
 /** The path segment of a grant's n-th relayed app. Toolset ids never take this form. */
 const relayPath = (index: number): string => `relay-${index}`;
 const RELAY_PATH = /^relay-[0-9]+$/;
+/** The path segment of a grant's n-th remote app. Toolset ids never take this form either. */
+const remotePath = (index: number): string => `remote-${index}`;
+const REMOTE_PATH = /^remote-[0-9]+$/;
+/** What an approval shows of a call's input. */
+const DETAIL_LIMIT = 2000;
 
 export interface HubOptions {
   readonly log: Logger;
@@ -87,7 +95,11 @@ export class ToolHub implements ToolsService {
   }
 
   register<O>(toolset: ToolsetDefinition<O>): () => void {
-    if (!TOOLSET_ID.test(toolset.id) || RELAY_PATH.test(toolset.id)) {
+    if (
+      !TOOLSET_ID.test(toolset.id) ||
+      RELAY_PATH.test(toolset.id) ||
+      REMOTE_PATH.test(toolset.id)
+    ) {
       throw new Error(`Invalid toolset id "${toolset.id}"`);
     }
     if (this.#toolsets.has(toolset.id)) {
@@ -111,8 +123,9 @@ export class ToolHub implements ToolsService {
     if (!SESSION_KEY.test(request.sessionKey)) throw new Error('Invalid session key');
     const toolsets = [...new Set(request.toolsets)];
     const relaySpecs = request.relays ?? [];
-    if (toolsets.length === 0 && relaySpecs.length === 0) {
-      throw new Error('A grant needs at least one toolset or relayed app');
+    const remoteApps = request.remotes ?? [];
+    if (toolsets.length === 0 && relaySpecs.length === 0 && remoteApps.length === 0) {
+      throw new Error('A grant needs at least one toolset or connected app');
     }
     const options = new Map<string, unknown>();
     for (const id of toolsets) {
@@ -145,6 +158,7 @@ export class ToolHub implements ToolsService {
           new StdioRelay(spec, this.#o.log.child('relay')),
         ]),
       ),
+      remotes: new Map(remoteApps.map((app, index) => [remotePath(index), app])),
     };
     this.#byToken.set(record.tokenHash, record);
     this.#bySession.set(request.sessionKey, record);
@@ -163,6 +177,17 @@ export class ToolHub implements ToolsService {
         name: spec.name,
         url: `${server.origin}/mcp/${relayPath(index)}`,
         headers: { Authorization: `Bearer ${token}` },
+      });
+    });
+    // An app the host signed in to: the hub asks the person itself before an acting
+    // tool runs, so the session lets its calls through (`own`) without preloading them.
+    remoteApps.forEach((app, index) => {
+      servers.push({
+        name: app.name,
+        url: `${server.origin}/mcp/${remotePath(index)}`,
+        headers: { Authorization: `Bearer ${token}` },
+        own: true,
+        preload: false,
       });
     });
     return {
@@ -274,7 +299,9 @@ export class ToolHub implements ToolsService {
   authorize(token: string, toolset: string): GrantRecord | 'unknown' | 'forbidden' {
     const record = this.#byToken.get(hashToken(token));
     if (record === undefined) return 'unknown';
-    return record.info.toolsets.includes(toolset) || record.relays.has(toolset)
+    return record.info.toolsets.includes(toolset) ||
+      record.relays.has(toolset) ||
+      record.remotes.has(toolset)
       ? record
       : 'forbidden';
   }
@@ -294,6 +321,10 @@ export class ToolHub implements ToolsService {
     const relay = record.relays.get(toolset);
     if (relay !== undefined)
       return relay.dispatch(m, AbortSignal.any([signal, record.controller.signal]));
+    const remote = record.remotes.get(toolset);
+    if (remote !== undefined) {
+      return this.#remote(record, remote, m, AbortSignal.any([signal, record.controller.signal]));
+    }
     const id = m.id;
     const isRequest = typeof id === 'string' || typeof id === 'number';
     if (typeof m.method !== 'string') {
@@ -385,6 +416,151 @@ export class ToolHub implements ToolsService {
   }
 
   // ------------------------------------------------------------- internals
+
+  /** One JSON-RPC message for a remote app: its tools listed by it, its calls run by `#runRemote`. */
+  async #remote(
+    record: GrantRecord,
+    app: RemoteApp,
+    m: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<JsonRpcResponse | null> {
+    const id = m.id;
+    if (typeof m.method !== 'string' || (typeof id !== 'string' && typeof id !== 'number')) {
+      return null;
+    }
+    const params = (typeof m.params === 'object' && m.params !== null ? m.params : {}) as Record<
+      string,
+      unknown
+    >;
+    switch (m.method) {
+      case 'initialize': {
+        const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+            capabilities: { tools: { listChanged: false } },
+            serverInfo: { name: app.name, version: '1.0.0' },
+          },
+        };
+      }
+      case 'ping':
+        return { jsonrpc: '2.0', id, result: {} };
+      case 'tools/list':
+        try {
+          const tools = await app.tools(signal);
+          return {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              tools: tools.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                inputSchema: tool.inputSchema,
+                ...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
+              })),
+            },
+          };
+        } catch (error) {
+          return rpcError(id, -32603, error instanceof Error ? error.message : 'The app failed');
+        }
+      case 'tools/call': {
+        if (typeof params.name !== 'string') return rpcError(id, -32602, 'Unknown tool');
+        const result = await this.#runRemote(
+          record,
+          app,
+          params.name,
+          params.arguments ?? {},
+          signal,
+        );
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: { content: result.content, isError: result.isError === true },
+        };
+      }
+      default:
+        return rpcError(id, -32601, `Method not found: ${m.method}`);
+    }
+  }
+
+  /**
+   * A call to a remote app: an acting tool asks the person first (unless the
+   * app says it may act now), the result is framed as data and bounded, and
+   * the call is one activity record like any other.
+   */
+  async #runRemote(
+    record: GrantRecord,
+    app: RemoteApp,
+    name: string,
+    input: unknown,
+    signal: AbortSignal,
+  ): Promise<ToolResult> {
+    const started = this.#now();
+    record.info.calls++;
+    let result: ToolResult;
+    let outcome: ToolOutcome;
+    let error: string | null = null;
+    try {
+      const tool = (await app.tools(signal)).find((entry) => entry.name === name);
+      if (tool === undefined) throw new ToolError(`${app.label} has no tool ${name}`);
+      if (acts(tool) && app.actsFreely?.() !== true) {
+        const ask = record.requestApproval;
+        const detail = JSON.stringify(input ?? {}, null, 2) ?? '';
+        const decision =
+          ask === null
+            ? 'deny'
+            : await ask(
+                {
+                  title: app.approvalTitle?.(tool.name) ?? `${app.label}: ${tool.name}`,
+                  detail:
+                    detail.length > DETAIL_LIMIT ? `${detail.slice(0, DETAIL_LIMIT)}…` : detail,
+                  origin: null,
+                },
+                signal,
+              );
+        if (decision === 'deny') {
+          throw new ToolError(`The person did not allow ${tool.name} of ${app.label} this time.`, {
+            denied: true,
+          });
+        }
+      }
+      const raw = await app.call(tool.name, input, signal);
+      result = { ...bound(asData(app.label, raw)), target: app.label };
+      outcome = result.isError === true ? 'error' : 'ok';
+      if (raw.isError) error = firstText({ content: raw.content })?.slice(0, 300) ?? null;
+    } catch (thrown) {
+      const aborted = signal.aborted;
+      const message = aborted
+        ? reasonText(signal.reason)
+        : thrown instanceof Error
+          ? thrown.message
+          : 'The app failed unexpectedly';
+      const denied = thrown instanceof ToolError && thrown.denied;
+      result = {
+        content: [{ type: 'text', text: message }],
+        isError: true,
+        target: app.label,
+        denied,
+      };
+      outcome = aborted ? 'cancelled' : denied ? 'denied' : 'error';
+      error = message;
+    }
+    const entry = this.#o.activity.add({
+      at: started,
+      sessionKey: record.info.sessionKey,
+      label: record.info.label,
+      toolset: app.name,
+      tool: name.slice(0, 64),
+      target: app.label,
+      outcome,
+      durationMs: this.#now() - started,
+      error,
+    });
+    this.#o.onActivity(entry);
+    return result;
+  }
 
   #available(record: GrantRecord, toolset: string): readonly ToolDefinition<unknown>[] {
     const definition = this.#toolsets.get(toolset);

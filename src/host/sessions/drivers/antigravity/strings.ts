@@ -29,6 +29,8 @@ export const agyStrings = defineStrings({
     instructions: 'Antigravity reads instructions only from rule files, not per session',
     tools:
       "Antigravity asks before every call to the app's tools, and cannot ask when the app drives it",
+    // The controls' names; their values are the tool's own words.
+    model: 'Model',
     mode: 'Mode',
     effort: 'Effort',
     requestReviewHint: 'Refuses what needs approval: Antigravity cannot ask you here',
@@ -52,6 +54,7 @@ export const agyStrings = defineStrings({
     instructions: 'Antigravity lee instrucciones solo de archivos de reglas, no por sesión',
     tools:
       'Antigravity pide permiso antes de cada llamada a las herramientas de la app, y no puede pedirlo cuando lo maneja la app',
+    model: 'Modelo',
     mode: 'Modo',
     effort: 'Esfuerzo',
     requestReviewHint: 'Rechaza lo que necesita aprobación: Antigravity no puede preguntarte aquí',

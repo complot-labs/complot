@@ -120,6 +120,9 @@ export async function makeCore(
     notify?: NotifyService | null;
     browser?: BrowserService | null;
     dir?: string;
+    /** Where a sign-in page goes (a test plays the person there). */
+    openUrl?: ((url: string) => Promise<void>) | null;
+    signInMs?: number;
   } = {},
 ) {
   const harness = await makeHarness({
@@ -166,6 +169,8 @@ export async function makeCore(
     box: testBox,
     trash: null,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.openUrl === undefined ? {} : { openUrl: options.openUrl }),
+    ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
   });
   const host = core.toolHost();
   const offs = [

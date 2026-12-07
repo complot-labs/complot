@@ -14,6 +14,7 @@ import {
   type AgentStatus,
   type AgentsDomain,
   type AgentTool,
+  type AppSignState,
   type AttentionItem,
   type AttentionList,
   type Briefing,
@@ -21,6 +22,7 @@ import {
   type BriefingTime,
   type CheckIn,
   type CheckInFact,
+  type ConnectedApp,
   type CreatePrimary,
   type Delegation,
   type DelegationReason,
@@ -41,12 +43,19 @@ import {
   type RoutineRun,
   type RoutineSchedule,
   type SchedulerStatus,
+  type Watch,
+  type WatchDraft,
+  type WatchFailure,
+  type WatchLook,
+  type WatchPatch,
 } from '../../shared/agents';
+import { catalogApp } from '../../shared/app-catalog';
 import type { PolicyMode } from '../../shared/browser';
 import { clockTime, type Language } from '../../shared/i18n';
 import type {
   Item,
   ItemOp,
+  MessageOrigin,
   Notice,
   ProviderLimits,
   ProviderStatus,
@@ -73,7 +82,8 @@ import {
   clampTools,
   safeControls,
 } from './access';
-import { AppStore, type SecretBox } from './apps';
+import { Accounts } from './accounts';
+import { AppError, AppStore, connectedServerName, type SecretBox } from './apps';
 import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
 import { BriefingStore } from './briefings';
 import { attentionCauses, type Cause, CheckInStore, nextWait, statusCause } from './checkins';
@@ -98,13 +108,16 @@ import {
   replyForModel,
   roomForModel,
   taskForModel,
+  watchForModel,
 } from './framing';
 import { composeInstructions, purposeOf, type TeamMember } from './instructions';
 import { type LegacyLookups, legacyOrigin } from './legacy';
 import { MEMORY_COUNT_LIMIT, MEMORY_TEXT_LIMIT, MemoryStore } from './memory';
 import { MessageStore } from './messages';
+import type { Fetch } from './oauth';
 import { PROPOSAL_TTL_MS, ProposalStore, TEAM_LIMIT } from './proposals';
 import { Questions } from './questions';
+import { RemoteError } from './remote-client';
 import {
   hostOf,
   publicMessage,
@@ -128,6 +141,14 @@ import { abilitiesOf, StatusTracker } from './status';
 import { AgentStore } from './store';
 import { agentStrings } from './strings';
 import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
+import {
+  type Found,
+  publicWatch,
+  WatchError,
+  type WatchRecord,
+  WatchRunner,
+  WatchStore,
+} from './watches';
 
 type Events = AgentsDomain['events'];
 
@@ -180,6 +201,15 @@ export interface CoreOptions {
   readonly box: SecretBox | null;
   readonly trash: ((path: string) => Promise<void>) | null;
   readonly clock?: SchedulerClock;
+  /**
+   * Opens a service's sign-in page in the person's own browser; `null` where
+   * there is no browser to open (a sign-in then fails at once).
+   */
+  readonly openUrl?: ((url: string) => Promise<void>) | null;
+  /** How the host reaches apps the person signed in to (tests point it at a stand-in). */
+  readonly appFetch?: Fetch;
+  /** How long a sign-in waits for the person (tests shorten it). */
+  readonly signInMs?: number;
 }
 
 const NAME_LIMIT = 40;
@@ -259,6 +289,9 @@ export class AgentsCore {
   readonly checkInStore: CheckInStore;
   readonly roomStore: RoomStore;
   readonly apps: AppStore;
+  readonly accounts: Accounts;
+  readonly watches: WatchStore;
+  readonly watchRunner: WatchRunner;
   readonly questions: Questions;
   readonly status: StatusTracker;
   readonly scheduler: Scheduler;
@@ -297,6 +330,25 @@ export class AgentsCore {
     this.checkInStore = new CheckInStore(options.db);
     this.roomStore = new RoomStore(options.db);
     this.apps = new AppStore(options.db, options.box);
+    this.accounts = new Accounts({
+      apps: this.apps,
+      log: options.log.child('accounts'),
+      open: async (url) => {
+        if (options.openUrl === undefined || options.openUrl === null) {
+          throw new AppError('There is no browser to sign in with');
+        }
+        await options.openUrl(url);
+      },
+      words: () => {
+        const words = this.#words();
+        return { done: words.signInDone, failed: words.signInFailed, close: words.signInClose };
+      },
+      now: () => this.#clock.now(),
+      changed: (app, before) => this.#signInChanged(app, before),
+      ...(options.appFetch === undefined ? {} : { fetch: options.appFetch }),
+      ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
+    });
+    this.watches = new WatchStore(options.db);
     const sessions = options.sessions;
     this.questions = new Questions(options.db, {
       ask: (threadId, request, signal) => sessions.ask(threadId, request, signal),
@@ -304,6 +356,8 @@ export class AgentsCore {
         const agentId = this.#agentOfThread(threadId);
         const agent = agentId === null ? null : this.store.get(agentId);
         if (agent === null || agent.paused) return;
+        // Answered in a member's conversation for a room: what it says next is said there.
+        if (this.#roomAnswer(agent, threadId, text, origin)) return;
         await sessions.send({ threadId, text, attachments: [], whenBusy: 'queue', origin });
       },
       note: (threadId, notice, replace) => sessions.note(threadId, notice, replace),
@@ -329,6 +383,7 @@ export class AgentsCore {
         questions: (agentId) => this.questions.pending(agentId),
         tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
         browserAvailable: () => this.#browser()?.available === true,
+        words: () => this.#words(),
       },
       (status) => this.#o.emit('statusChanged', status),
     );
@@ -347,6 +402,20 @@ export class AgentsCore {
         onStatus: () => this.#o.emit('schedulerChanged', this.schedulerStatus()),
         deadline: () => this.#checkInDeadline(),
         onDeadline: () => this.#flush(),
+      },
+      this.#clock,
+    );
+    this.watchRunner = new WatchRunner(
+      {
+        store: this.watches,
+        app: (appId) => this.apps.get(appId),
+        paused: (agentId) => this.store.get(agentId)?.paused !== false,
+        tools: (app, signal) => this.accounts.tools(app, signal),
+        call: (app, tool, input, signal) => this.accounts.call(app, tool, input, signal),
+        wake: (watch, app, found) => this.#wakeForWatch(watch, app, found),
+        failure: (error) => watchFailure(error),
+        onLook: (look) => this.#o.emit('watchLook', look),
+        onWatch: (watch) => this.#o.emit('watchChanged', publicWatch(watch)),
       },
       this.#clock,
     );
@@ -391,6 +460,8 @@ export class AgentsCore {
       this.routines.saveRun({ ...run, outcome: 'interrupted', endedAt: now });
     }
     this.scheduler.start();
+    this.accounts.recover();
+    this.watchRunner.start();
     this.checkInStore.load(this.#clock.now());
     this.#flush();
   }
@@ -476,6 +547,8 @@ export class AgentsCore {
   stop(): void {
     this.#stopped = true;
     this.scheduler.stop();
+    this.watchRunner.stop();
+    this.accounts.stop();
     for (const off of this.#offs.splice(0)) off();
   }
 
@@ -775,6 +848,10 @@ export class AgentsCore {
     this.#teamChanged(id);
     if (this.apps.forget(`agent:${id}`)) this.#o.emit('appsChanged', this.apps.list());
     for (const routine of routines) this.#o.emit('routineRemoved', { id: routine.id, agentId: id });
+    for (const watch of this.watches.removeWhere('agent_id', id)) {
+      this.#o.emit('watchRemoved', { id: watch.id, agentId: id });
+    }
+    this.watchRunner.changed();
     this.scheduler.refresh();
     this.status.forget(id);
     if (workspace === 'trash' && this.#o.trash !== null) {
@@ -910,7 +987,12 @@ export class AgentsCore {
   /** The instructions the agent's next session gets. */
   instructionsOf(agent: Agent, subject: string | null): string {
     const provider = this.#providers.get(agent.providerId) ?? null;
-    const abilities = abilitiesOf(agent, provider, this.#browser()?.available === true);
+    const abilities = abilitiesOf(
+      agent,
+      provider,
+      this.#browser()?.available === true,
+      this.#words(),
+    );
     const can = (id: string) => abilities.find((a) => a.id === id)?.available === true;
     const toolsMissing = can('person')
       ? null
@@ -953,14 +1035,21 @@ export class AgentsCore {
       const key = `apps:thread:${thread.id}`;
       const granted = toolsOk ? this.apps.grantedTo([`thread:${thread.id}`]) : [];
       const { servers, relays } = await this.apps.servers(granted);
-      if (relays.length === 0) this.#o.tools.revoke(key);
+      const remotes = this.#remotes(granted, thread.id, [
+        ...servers.map((server) => server.name),
+        ...relays.map((relay) => relay.name),
+      ]);
+      if (relays.length === 0 && remotes.length === 0) this.#o.tools.revoke(key);
       else {
         const grant = await this.#o.tools.grant({
           sessionKey: key,
           toolsets: [],
           relays,
+          remotes,
           label: thread.title,
           threadId: thread.id,
+          // An app the person signed in to asks in the thread before it acts.
+          requestApproval: this.#askInThread(thread.id),
         });
         servers.push(...grant.servers);
       }
@@ -983,9 +1072,14 @@ export class AgentsCore {
     if (agent.tools.agents) toolsets.push('agents');
     const withBrowser = agent.tools.browser && browser?.available === true;
     if (withBrowser) toolsets.push('browser');
-    const apps = agent.tools.apps
-      ? await this.apps.servers(this.apps.grantedTo([`agent:${agent.id}`, `thread:${thread.id}`]))
-      : { servers: [], relays: [] };
+    const granted = agent.tools.apps
+      ? this.apps.grantedTo([`agent:${agent.id}`, `thread:${thread.id}`])
+      : [];
+    const apps = await this.apps.servers(granted);
+    const remotes = this.#remotes(granted, thread.id, [
+      ...apps.servers.map((server) => server.name),
+      ...apps.relays.map((relay) => relay.name),
+    ]);
     const grant = await this.#o.tools.grant({
       sessionKey: `thread:${thread.id}`,
       toolsets,
@@ -1013,6 +1107,7 @@ export class AgentsCore {
       },
       requestApproval: this.#askInThread(thread.id),
       relays: apps.relays,
+      remotes,
     });
     return {
       instructions,
@@ -1020,7 +1115,7 @@ export class AgentsCore {
       // up first (recorded: the lookup cost a chief two round trips before it could act).
       toolServers: [
         ...grant.servers.map((server) =>
-          server.own === true ? { ...server, preload: true } : server,
+          server.own === true && server.preload !== false ? { ...server, preload: true } : server,
         ),
         ...apps.servers,
       ],
@@ -1033,6 +1128,202 @@ export class AgentsCore {
 
   setToolOptions(options: Readonly<Record<string, unknown>>): void {
     this.#toolOptions = options;
+  }
+
+  // ---------------------------------------------------- apps signed in to
+
+  /**
+   * The apps a person signed in to, as the tool hub offers them to a
+   * session. One that never finished signing in is not offered; one that
+   * lapsed is, and its calls say so. An acting tool asks first, except in a
+   * watch's wake that was allowed to act.
+   */
+  #remotes(apps: readonly ConnectedApp[], threadId: string, taken: readonly string[]) {
+    const used = new Set(taken);
+    return apps
+      .filter(
+        (app) =>
+          app.transport.kind === 'account' &&
+          (app.signIn?.state === 'connected' || app.signIn?.state === 'lapsed'),
+      )
+      .map((app) => {
+        let name = connectedServerName(app);
+        if (used.has(name)) name = `${name}-${app.id.slice(0, 4)}`;
+        used.add(name);
+        return this.accounts.remote(app, name, {
+          actsFreely: () => this.#watchMayAct(threadId, app.id),
+          approvalTitle: (tool) => this.#words().appApproval(app.name, tool),
+        });
+      });
+  }
+
+  /** The turn running in this thread is a watch's wake on this app that may act without asking. */
+  #watchMayAct(threadId: string, appId: string): boolean {
+    const items = this.#o.sessions.items({ threadId, beforeSeq: null, limit: 50 }).items;
+    for (let index = items.length - 1; index >= 0; index--) {
+      const item = items[index];
+      if (item?.kind !== 'user') continue;
+      if (item.origin?.kind !== 'watch') return false;
+      const watch = this.watches.get(item.origin.watchId);
+      return watch !== null && watch.appId === appId && watch.actsFreely;
+    }
+    return false;
+  }
+
+  /** Adds a listed service and opens its sign-in (one app per service: a second asks again). */
+  connectService(service: string, url: string): ConnectedApp {
+    const listed = catalogApp(service);
+    if (listed === null) throw new AppError(`No listed service ${service}`);
+    const existing = this.apps.ofService(service);
+    if (existing !== null) return this.accounts.begin(existing.id);
+    const app = this.apps.addAccount(listed.name, url, service, this.#clock.now());
+    this.#o.emit('appsChanged', this.apps.list());
+    return this.accounts.begin(app.id);
+  }
+
+  /** Adds a tool server at an address the person typed that wants a sign-in. */
+  connectAddress(name: string, url: string): ConnectedApp {
+    const app = this.apps.addAccount(name, url, null, this.#clock.now());
+    this.#o.emit('appsChanged', this.apps.list());
+    return this.accounts.begin(app.id);
+  }
+
+  reconnectApp(id: string): ConnectedApp {
+    return this.accounts.begin(id);
+  }
+
+  cancelSignIn(id: string): ConnectedApp {
+    return this.accounts.cancel(id);
+  }
+
+  /** Removes an app, its watches, and what the host held of its sign-in. */
+  removeApp(id: string): void {
+    const app = this.apps.get(id);
+    this.accounts.forget(id);
+    this.apps.remove(id);
+    for (const watch of this.watches.removeWhere('app_id', id)) {
+      this.#o.emit('watchRemoved', { id: watch.id, agentId: watch.agentId });
+    }
+    this.watchRunner.changed();
+    for (const grant of app?.grants ?? []) {
+      this.appGrantChanged(
+        grant.kind === 'agent' ? `agent:${grant.agentId}` : `thread:${grant.threadId}`,
+      );
+    }
+  }
+
+  #signInChanged(app: ConnectedApp, before: AppSignState | null): void {
+    this.#o.emit('appsChanged', this.apps.list());
+    const state = app.signIn?.state ?? null;
+    // A first sign-in brings the app to every session that has it; a renewed one is already there.
+    if (state === 'connected' && before !== 'connected' && before !== 'lapsed') {
+      for (const grant of app.grants) {
+        this.appGrantChanged(
+          grant.kind === 'agent' ? `agent:${grant.agentId}` : `thread:${grant.threadId}`,
+        );
+      }
+    }
+    // One notice when a sign-in lapses, not one per call.
+    if (state === 'lapsed' && before !== 'lapsed') {
+      const service = this.#o.notify;
+      void (async () => {
+        try {
+          await service()?.notify({
+            title: app.name,
+            body: this.#words().appLapsed(app.name),
+            agentId: null,
+            threadId: null,
+            urgency: 'normal',
+          });
+        } catch (error) {
+          this.#o.log.warn('lapsed notice not shown', { error });
+        }
+      })();
+    }
+  }
+
+  // ---------------------------------------------------------------- watches
+
+  watchList(agentId: string | null): Watch[] {
+    return this.watches.list(agentId).map(publicWatch);
+  }
+
+  createWatch(draft: WatchDraft): Watch {
+    this.require(draft.agentId);
+    const app = this.apps.get(draft.appId);
+    if (app === null || app.transport.kind !== 'account') {
+      throw new AgentsError(
+        'agents.invalid',
+        'A watch needs an app signed in with its own account',
+      );
+    }
+    const watch = this.#watchCall(() => this.watches.create(draft, this.#clock.now()));
+    this.#o.emit('watchChanged', publicWatch(watch));
+    this.watchRunner.changed();
+    return publicWatch(watch);
+  }
+
+  updateWatch(id: string, patch: WatchPatch): Watch {
+    const watch = this.#watchCall(() => this.watches.update(id, patch, this.#clock.now()));
+    this.#o.emit('watchChanged', publicWatch(watch));
+    this.watchRunner.changed();
+    return publicWatch(watch);
+  }
+
+  setWatchActive(id: string, active: boolean): Watch {
+    const watch = this.#watchCall(() => this.watches.setActive(id, active, this.#clock.now()));
+    this.#o.emit('watchChanged', publicWatch(watch));
+    this.watchRunner.changed();
+    return publicWatch(watch);
+  }
+
+  removeWatch(id: string): void {
+    const watch = this.watches.get(id);
+    if (watch === null) return;
+    this.watches.remove(id);
+    this.#o.emit('watchRemoved', { id, agentId: watch.agentId });
+    this.watchRunner.changed();
+  }
+
+  watchLooks(watchId: string, limit: number): WatchLook[] {
+    return this.watches.looks(watchId, limit);
+  }
+
+  #watchCall<T>(work: () => T): T {
+    try {
+      return work();
+    } catch (error) {
+      if (error instanceof WatchError) throw new AgentsError('agents.invalid', error.message);
+      throw error;
+    }
+  }
+
+  /** A watch's wake, in the agent's main conversation, marked as the watch's. */
+  async #wakeForWatch(
+    watch: WatchRecord,
+    app: ConnectedApp,
+    found: readonly Found[],
+  ): Promise<{ readonly threadId: string | null; readonly done: Promise<unknown> }> {
+    const agent = this.store.get(watch.agentId);
+    if (agent === null || agent.paused)
+      throw new AgentsError('agents.paused', 'The agent is paused');
+    const thread = await this.#ensureMain(agent);
+    const done = this.#o.sessions.sendAndWait({
+      threadId: thread.id,
+      text: watchForModel(
+        app.name,
+        found.map((item) => item.data),
+        watch.instruction,
+      ),
+      origin: {
+        kind: 'watch',
+        watchId: watch.id,
+        app: app.name,
+        count: found.length,
+        said: watch.instruction,
+      },
+    });
+    return { threadId: thread.id, done };
   }
 
   // ------------------------------------------------------------------ memory
@@ -2219,8 +2510,47 @@ export class AgentsCore {
     return woken;
   }
 
-  /** One member answers in its own conversation for the room; the answer is posted with its author. */
-  async #roomTurn(room: RoomRecord, agent: Agent, trigger: RoomMessageRecord): Promise<void> {
+  /**
+   * The person's answer to a question a member asked while answering in a room: it runs as
+   * that member's next turn there, and what it says is posted under the message that woke
+   * the asking turn. `false` when the conversation is not a room's.
+   */
+  #roomAnswer(agent: Agent, threadId: string, text: string, origin: MessageOrigin): boolean {
+    const inRoom = this.roomStore.roomOfThread(threadId);
+    const room = inRoom === null ? null : this.roomStore.get(inRoom.roomId);
+    if (room === null || inRoom?.agentId !== agent.id || !room.memberIds.includes(agent.id)) {
+      return false;
+    }
+    const { messages } = this.roomStore.messages(room.id, 200, null);
+    const asked = messages.findLast((m) => m.agentId === agent.id && m.threadId === threadId);
+    const trigger =
+      (asked?.replyTo == null ? null : this.roomStore.message(asked.replyTo)) ??
+      messages.findLast((m) => m.agentId === null && m.kind === 'message') ??
+      null;
+    if (trigger === null) return false;
+    this.#roomTurns.set(room.id, (this.#roomTurns.get(room.id) ?? 0) + 1);
+    void this.#roomTurn(room, agent, trigger, { text, origin })
+      .catch((error: unknown) => {
+        if (!this.#stopped) this.#o.log.warn('room turn failed', { error });
+      })
+      .finally(() => {
+        const left = (this.#roomTurns.get(room.id) ?? 1) - 1;
+        if (left > 0) this.#roomTurns.set(room.id, left);
+        else this.#roomTurns.delete(room.id);
+      });
+    return true;
+  }
+
+  /**
+   * One member answers in its own conversation for the room; the answer is posted with its
+   * author. `input`: other words than the room's prompt (the person's answer to its question).
+   */
+  async #roomTurn(
+    room: RoomRecord,
+    agent: Agent,
+    trigger: RoomMessageRecord,
+    input: { readonly text: string; readonly origin: MessageOrigin } | null = null,
+  ): Promise<void> {
     const thread = await this.#roomThread(room, agent);
     const wake: RoomWake = {
       roomId: room.id,
@@ -2235,8 +2565,8 @@ export class AgentsCore {
     try {
       outcome = await this.#o.sessions.sendAndWait({
         threadId: thread.id,
-        text: this.#roomPrompt(room, agent, trigger),
-        origin: {
+        text: input?.text ?? this.#roomPrompt(room, agent, trigger),
+        origin: input?.origin ?? {
           kind: 'room',
           roomId: room.id,
           room: room.name,
@@ -2946,6 +3276,11 @@ export class AgentsCore {
 
   #words() {
     return agentStrings[this.#o.settings.language()];
+  }
+
+  /** The person changed the language: what the states say in words is said again. */
+  languageChanged(): void {
+    for (const agent of this.store.list()) this.status.update(agent.id);
   }
 
   #browser(): BrowserService | null {
@@ -3697,4 +4032,22 @@ export class AgentsCore {
         return;
     }
   }
+}
+
+/** Why a watch's look failed, in the log's terms, with the app's or the system's words. */
+function watchFailure(error: unknown): { reason: WatchFailure; detail: string | null } {
+  const message = error instanceof Error ? error.message.slice(0, 200) : null;
+  if (error instanceof RemoteError) {
+    return {
+      reason:
+        error.reason === 'lapsed'
+          ? 'lapsed'
+          : error.reason === 'unreachable'
+            ? 'unreachable'
+            : 'other',
+      detail: message,
+    };
+  }
+  if (message?.startsWith('The sign-in to ') === true) return { reason: 'lapsed', detail: null };
+  return { reason: 'other', detail: message };
 }

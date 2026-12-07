@@ -818,11 +818,11 @@ if (ACTS.has('native')) {
             width: menu.width + 24,
             height: menu.height + 24,
           });
-          // Under the pointer: the first row.
+          // Under the pointer: the first row, below the menu's shadow margin and its padding.
           win(
             'cursor',
             String(menu.x + Math.round(menu.width / 2)),
-            String(menu.y + Math.round(18 * scale)),
+            String(menu.y + Math.round(38 * scale)),
           );
           await page.waitForTimeout(500);
           grab('tray-menu-hover', {

@@ -6,7 +6,8 @@ export const chiefStrings = defineStrings({
     // The chief on top
     chiefOfStaff: 'Chief of staff',
     teamWorking: (count: number) => `${count} working`,
-    teamNeedsYou: (count: number) => (count === 1 ? '1 needs you' : `${count} need you`),
+    teamNeedsYou: (count: number) =>
+      count === 1 ? '1 thing needs you' : `${count} things need you`,
     teamFailed: (count: number) => `${count} failed`,
     teamLimited: (count: number) =>
       count === 1 ? '1 at its plan limit' : `${count} at their plan limit`,
@@ -157,7 +158,7 @@ export const chiefStrings = defineStrings({
     chiefOfStaff: 'Jefe de gabinete',
     teamWorking: (count: number) => `${count} trabajando`,
     teamNeedsYou: (count: number) =>
-      count === 1 ? '1 requiere atención' : `${count} requieren atención`,
+      count === 1 ? '1 cosa pendiente' : `${count} cosas pendientes`,
     teamFailed: (count: number) => (count === 1 ? '1 falló' : `${count} fallaron`),
     teamLimited: (count: number) => `${count} en el límite del plan`,
     teamQuiet: 'Todo en calma',

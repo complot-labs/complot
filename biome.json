@@ -14,7 +14,8 @@
       "!**/dist",
       "!**/test-results",
       "!**/*.md",
-      "!**/assets/marks/svg"
+      "!**/assets/marks/svg",
+      "!**/assets/apps"
     ]
   },
   "formatter": {

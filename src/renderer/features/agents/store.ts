@@ -47,6 +47,7 @@ export type DetailsSection =
   | 'model'
   | 'memory'
   | 'routines'
+  | 'watches'
   | 'computer'
   | 'tools'
   | 'danger';
@@ -171,6 +172,12 @@ const messageOf = (error: unknown): string =>
 
 let wired = false;
 let loading: Promise<void> | null = null;
+/**
+ * States the host announced while a read was out: newer than what that read
+ * returns (the read waits for the first look at the tools, and the states it
+ * got before that look still say the tool is missing).
+ */
+let announced: Map<string, AgentStatus> | null = null;
 
 async function conversationsOf(agentId: string): Promise<readonly AgentConversation[]> {
   try {
@@ -181,6 +188,8 @@ async function conversationsOf(agentId: string): Promise<readonly AgentConversat
 }
 
 async function load(): Promise<void> {
+  const heard = new Map<string, AgentStatus>();
+  announced = heard;
   try {
     const [agents, statuses, providers, questions] = await Promise.all([
       host.call('agents.list'),
@@ -199,7 +208,9 @@ async function load(): Promise<void> {
       phase: 'ready',
       error: null,
       agents: sorted,
-      statuses: Object.fromEntries(statuses.map((status) => [status.agentId, status])),
+      statuses: Object.fromEntries(
+        [...statuses, ...heard.values()].map((status) => [status.agentId, status]),
+      ),
       providers,
       questions: Object.fromEntries(questions.map((question) => [question.id, question])),
       conversations,
@@ -207,6 +218,8 @@ async function load(): Promise<void> {
     });
   } catch (error) {
     patch({ phase: 'error', error: messageOf(error) });
+  } finally {
+    if (announced === heard) announced = null;
   }
 }
 
@@ -302,6 +315,7 @@ export function wireAgents(): void {
     });
   });
   host.on('agents.statusChanged', (status) => {
+    announced?.set(status.agentId, status);
     patch({ statuses: { ...agentsStore.get().statuses, [status.agentId]: status } });
   });
   host.on('agents.questionChanged', (question) => {

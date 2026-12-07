@@ -64,7 +64,13 @@ import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs } from './tabs';
 import { useTeam } from './team';
-import { callSaid, callWords, outcomeIsDrawn, withoutSaidTwice } from './tool-words';
+import {
+  callSaid,
+  callWords,
+  outcomeIsDrawn,
+  withoutSaidTwice,
+  withoutStandingRequest,
+} from './tool-words';
 
 // ------------------------------------------------------------------ header
 
@@ -533,11 +539,23 @@ function AgentConversationView({
   // does not also end its row with "Failed".
   const { delegations } = useTeam();
   const questions = state.questions;
+  // A request to take over a page that stands: its card in the dock, or the banner beside the
+  // page while the computer is open.
+  const asked =
+    status?.waitingFor === 'takeOver' && status.tabId !== null
+      ? (tabs.tabs.find((tab) => tab.id === status.tabId && !tab.held) ?? null)
+      : null;
+  const standing = asked !== null;
   // A question that outlived its request is drawn once, as its card.
-  // And a call that left its own line or card under itself is drawn once too, as that.
+  // And a call that left its own line or card under itself is drawn once too, as that; a
+  // request to take over that stands is its card, not also the step still asking above it.
   const shownItems = useMemo(
-    () => withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
-    [items, questions, threadId],
+    () =>
+      withoutStandingRequest(
+        withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+        standing,
+      ),
+    [items, questions, threadId, standing],
   );
   const toolWords = useCallback(
     (tool: ToolCall) => {
@@ -672,10 +690,6 @@ function AgentConversationView({
     };
   });
 
-  const asked =
-    status?.waitingFor === 'takeOver' && status.tabId !== null
-      ? (tabs.tabs.find((tab) => tab.id === status.tabId && !tab.held) ?? null)
-      : null;
   const held = tabs.tabs.some((tab) => tab.held);
   const working = running || (status?.state === 'working' && status.threadId === threadId);
   const queued = thread?.queued ?? [];

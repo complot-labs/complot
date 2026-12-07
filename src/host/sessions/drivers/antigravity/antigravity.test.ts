@@ -86,6 +86,8 @@ driverContract({
 });
 
 const cleanup: (() => void | Promise<void>)[] = [];
+/** The interface language the driver reads, at the moment it reads it. */
+let language: 'en' | 'es' = 'en';
 afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
@@ -95,7 +97,9 @@ function setup(played: Replay, start: ProcessStarter = played.start): AgyDriver 
   const context: DriverContext = {
     cacheDir,
     executableOverride: null,
-    language: 'en',
+    get language() {
+      return language;
+    },
     log: {
       debug: () => undefined,
       info: () => undefined,
@@ -363,4 +367,20 @@ describe('antigravity driver, replayed', () => {
     await driver.probe();
     await expect(driver.open(recorder(CWD, CONTROLS).options())).rejects.toThrow(error);
   });
+});
+
+it('names its controls in the interface language; the values keep the words of the tool', async () => {
+  const driver = setup(SCENARIOS.tiny());
+  const en = await driver.controls(CONTROLS);
+  language = 'es';
+  try {
+    const shown = await driver.controls(CONTROLS);
+    const labels = shown.map((control) => control.label);
+    expect(labels).toEqual(['Modelo', 'Esfuerzo', 'Modo']);
+    expect(shown.map((control) => control.options.map((option) => option.label))).toEqual(
+      en.map((control) => control.options.map((option) => option.label)),
+    );
+  } finally {
+    language = 'en';
+  }
 });

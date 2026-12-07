@@ -90,7 +90,16 @@ export function changeStats(change: FileUpdateChange): {
   } else if (change.kind.type === 'delete') {
     removed = lines.length;
   }
-  let patch: string | null = diff === '' ? null : diff;
+  // A new or deleted file comes as its whole text: written as the hunk it is, so a diff draws it.
+  const whole =
+    unified || diff === ''
+      ? null
+      : change.kind.type === 'add'
+        ? `@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join('\n')}\n`
+        : change.kind.type === 'delete'
+          ? `@@ -1,${lines.length} +0,0 @@\n${lines.map((line) => `-${line}`).join('\n')}\n`
+          : null;
+  let patch: string | null = whole ?? (diff === '' ? null : diff);
   if (patch !== null && patch.length > PATCH_LIMIT) {
     const cut = patch.lastIndexOf('\n', PATCH_LIMIT);
     patch = patch.slice(0, cut > 0 ? cut + 1 : PATCH_LIMIT);

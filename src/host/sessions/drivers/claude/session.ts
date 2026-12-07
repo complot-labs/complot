@@ -31,7 +31,7 @@ import type { ClaudeLimits } from './limits';
 import { ClaudeMapper } from './mapper';
 import { killTree, toolEnvironment } from './process';
 import type { ClaudeStrings } from './strings';
-import { detailOf, titleOf } from './tools';
+import { detailOf, planRequest, titleOf } from './tools';
 
 /** The part of the SDK's query handle the driver uses; fixtures implement the same. */
 export interface QueryLike extends AsyncIterable<SDKMessage> {
@@ -379,18 +379,20 @@ export class ClaudeSession implements DriverSession {
       { id: 'deny', label: isPlan ? strings.planKeep : strings.deny, role: 'deny' },
     ];
     if (extra.defaultToNo === true) choices.unshift(...choices.splice(-1, 1));
-    const plan = typeof input.plan === 'string' ? input.plan : null;
+    const plan = isPlan
+      ? planRequest(typeof input.plan === 'string' ? input.plan : null, strings.planTitle)
+      : null;
     const request: DriverRequest = {
       id: extra.toolUseID,
       toolId: extra.toolUseID,
       type: isPlan ? 'plan' : 'approval',
-      title:
-        extra.title ?? (isPlan ? name : `${extra.displayName ?? name}: ${titleOf(name, input)}`),
-      detail: isPlan
-        ? plan === null
-          ? null
-          : { type: 'generic', input: plan, output: null }
-        : detailOf(name, input, this.#o.cwd),
+      title: plan?.title ?? extra.title ?? `${extra.displayName ?? name}: ${titleOf(name, input)}`,
+      detail:
+        plan !== null
+          ? plan.body === null
+            ? null
+            : { type: 'generic', input: plan.body, output: null }
+          : detailOf(name, input, this.#o.cwd),
       questions: [],
       choices,
       state: 'pending',

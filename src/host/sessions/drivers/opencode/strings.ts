@@ -21,6 +21,8 @@ export const openCodeStrings = defineStrings({
       'OpenCode takes extra instructions only from its own rule files, not per session over its agent protocol',
     sandbox:
       'OpenCode has no sandbox on Windows: commands it runs can reach everything your account can',
+    // The controls' names; their values are the tool's own words.
+    model: 'Model',
     permissions: 'Permissions',
     askFirst: 'Ask first',
     askFirstHint: 'Asks before edits, commands and work outside the project',
@@ -45,6 +47,7 @@ export const openCodeStrings = defineStrings({
       'OpenCode toma instrucciones extra solo de sus propios archivos de reglas, no por sesión en su protocolo de agentes',
     sandbox:
       'OpenCode no tiene sandbox en Windows: los comandos que ejecuta llegan a todo lo que alcanza esta cuenta de Windows',
+    model: 'Modelo',
     permissions: 'Permisos',
     askFirst: 'Preguntar antes',
     askFirstHint: 'Pregunta antes de editar, ejecutar comandos o salir del proyecto',

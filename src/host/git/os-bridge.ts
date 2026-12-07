@@ -21,6 +21,8 @@ export interface OsBridge {
   terminal?(folder: string): Promise<void>;
   /** The system's save dialog, suggesting this file name; `null` when the person cancels. */
   pickSave?(name: string): Promise<string | null>;
+  /** A web address in the person's own browser (a service's sign-in page). */
+  openUrl?(url: string): Promise<void>;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -95,6 +97,9 @@ export function createBridge(port: ParentPortLike): OsBridge {
     pickSave: (name) => ask('pickSave', name),
     terminal: async (folder) => {
       await ask('terminal', folder);
+    },
+    openUrl: async (url) => {
+      await ask('openUrl', url);
     },
   };
 }

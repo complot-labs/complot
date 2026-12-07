@@ -36,7 +36,8 @@ function CardView({ card, context }: { readonly card: ModelCard; readonly contex
   // A card without rows is drawn by its component alone, under the card's label.
   if (rows.length === 0) {
     if (Component === null) return null;
-    if (label === undefined) return <Component />;
+    // A component that heads its own parts (an empty label) is drawn bare.
+    if (label === undefined || label === '') return <Component />;
     return (
       <section className="ui-settings-group" aria-label={label}>
         <h3 className="ui-settings-label">{label}</h3>

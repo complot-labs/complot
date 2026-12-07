@@ -69,6 +69,11 @@ export const codexStrings = defineStrings({
     networkAccess: 'Network access',
     readAccess: (paths: string) => `Read ${paths}`,
     writeAccess: (paths: string) => `Write ${paths}`,
+    // The controls' names; their values are the tool's own words.
+    model: 'Model',
+    reasoningEffort: 'Reasoning effort',
+    approvalPolicy: 'Approval policy',
+    sandbox: 'Sandbox',
   },
   es: {
     notInstalled: 'Codex no está instalado. Instalarlo con npm y volver a verificar.',
@@ -129,6 +134,10 @@ export const codexStrings = defineStrings({
     networkAccess: 'Acceso a la red',
     readAccess: (paths: string) => `Leer ${paths}`,
     writeAccess: (paths: string) => `Escribir ${paths}`,
+    model: 'Modelo',
+    reasoningEffort: 'Esfuerzo de razonamiento',
+    approvalPolicy: 'Política de aprobación',
+    sandbox: 'Sandbox',
   },
 });
 

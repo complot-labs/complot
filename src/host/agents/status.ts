@@ -9,23 +9,38 @@ import type {
 import type { BrowserTab } from '../../shared/browser';
 import type { ItemOp, ProviderLimits, ProviderStatus, Thread } from '../../shared/sessions';
 
-/** What an agent can really use on its current tool, with the reason for what it cannot. */
+/** The app's words for what an agent cannot use, in the person's language. */
+export interface AbilityWords {
+  readonly abilityNoTool: string;
+  readonly abilityTurnedOff: string;
+  readonly abilityBrowserOutside: string;
+  readonly abilityNoTools: (tool: string) => string;
+  readonly abilityNoInstructions: (tool: string) => string;
+}
+
+/**
+ * What an agent can really use on its current tool, with the reason for what it cannot: the
+ * tool's own reason as the tool gave it, the app's in the person's language otherwise.
+ */
 export function abilitiesOf(
   agent: Agent,
   provider: ProviderStatus | null,
   browserAvailable: boolean,
+  words: AbilityWords,
 ): AgentAbility[] {
   const has = (capability: 'tools' | 'instructions') =>
     provider?.capabilities.includes(capability) === true;
   const missing = (capability: 'tools' | 'instructions'): string =>
     provider === null
-      ? 'The tool is not available'
+      ? words.abilityNoTool
       : (provider.missing[capability] ??
         provider.reason ??
-        `${provider.name} cannot take the app's ${capability === 'tools' ? 'tools' : 'instructions'}`);
+        (capability === 'tools'
+          ? words.abilityNoTools(provider.name)
+          : words.abilityNoInstructions(provider.name)));
   const tool = (id: AgentTool, extra: string | null = null): AgentAbility => {
     if (!agent.tools[id]) {
-      return { id, available: false, reason: 'Turned off for this agent' };
+      return { id, available: false, reason: words.abilityTurnedOff };
     }
     if (!has('tools')) return { id, available: false, reason: missing('tools') };
     if (extra !== null) return { id, available: false, reason: extra };
@@ -41,7 +56,7 @@ export function abilitiesOf(
       ? { id: 'person', available: true, reason: null }
       : { id: 'person', available: false, reason: missing('tools') },
     tool('memory'),
-    tool('browser', browserAvailable ? null : 'The browser opens only inside the app'),
+    tool('browser', browserAvailable ? null : words.abilityBrowserOutside),
     tool('routines'),
     tool('agents'),
     tool('apps'),
@@ -59,6 +74,8 @@ export interface StatusSources {
   /** Tabs of the agent's browser; empty without a browser. */
   tabs(agentId: string): readonly BrowserTab[];
   browserAvailable(): boolean;
+  /** The app's words, in the person's language now. */
+  words(): AbilityWords;
 }
 
 interface Activity {
@@ -195,7 +212,7 @@ export class StatusTracker {
       resetsAt: null,
       browserInUse: tabs.length > 0,
       running: busy.length,
-      abilities: abilitiesOf(agent, s.provider(agent.providerId), s.browserAvailable()),
+      abilities: abilitiesOf(agent, s.provider(agent.providerId), s.browserAvailable(), s.words()),
     };
     // A pause and a plan limit stand in front of a failed turn; neither hides it.
     const failure =

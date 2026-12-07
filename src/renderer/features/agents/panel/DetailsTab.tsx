@@ -18,9 +18,7 @@ import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
 import { addProjectAt } from '../../code/actions';
 import { type ProviderPick, splitControls } from '../../composer';
-import { openSettings } from '../../settings/dialog-store';
 import { fail, setPaused, updateAgent } from '../actions';
-import { useApps } from '../apps';
 import { loadControls, useControls } from '../controls';
 import { openAgentDialog } from '../dialogs';
 import { FaceChooser } from '../FaceChooser';
@@ -28,9 +26,11 @@ import { detailSections, reasonOf, withProjectFolder } from '../model';
 import { agentsStore, clearDetailsFocus, type DetailsSection, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { RiskNotes, ToolControls } from '../ToolControls';
+import { AgentAppsCard } from './AgentApps';
 import { ComputerSection } from './ComputerSection';
 import { MemorySection } from './MemorySection';
 import { RoutinesSection } from './RoutinesSection';
+import { WatchesSection } from './WatchesSection';
 
 /** A text field that saves when the person leaves it or presses Enter. */
 function SavedInput({
@@ -371,11 +371,6 @@ function ToolsSection({
   readonly status: AgentStatus | undefined;
 }) {
   const s = useStrings(agentsStrings);
-  const apps = useApps();
-  const granted = (appId: string): boolean =>
-    apps.apps
-      .find((app) => app.id === appId)
-      ?.grants.some((grant) => grant.kind === 'agent' && grant.agentId === agent.id) ?? false;
   return (
     <>
       <SettingsCard label={s.tools}>
@@ -409,37 +404,7 @@ function ToolsSection({
           );
         })}
       </SettingsCard>
-      {agent.tools.apps && (
-        <SettingsCard label={s.apps}>
-          {apps.phase === 'error' && <p className="ag-detail-note">{apps.error}</p>}
-          {apps.apps.map((app) => (
-            <SettingsRow key={app.id} className="ag-row-inline" label={app.name}>
-              {(labelId) => (
-                <Switch
-                  labelledBy={labelId}
-                  checked={granted(app.id)}
-                  onCheckedChange={(on) =>
-                    void host
-                      .call('agents.grantApp', {
-                        id: app.id,
-                        grant: { kind: 'agent', agentId: agent.id },
-                        granted: on,
-                      })
-                      .catch(fail)
-                  }
-                />
-              )}
-            </SettingsRow>
-          ))}
-          {apps.phase === 'ready' && (
-            <div className="ag-detail-block ag-detail-start">
-              <Button size={28} icon="settings" onClick={() => openSettings('apps')}>
-                {apps.apps.length === 0 ? s.appsConnect : s.appsManage}
-              </Button>
-            </div>
-          )}
-        </SettingsCard>
-      )}
+      {agent.tools.apps && <AgentAppsCard agent={agent} />}
       <Folders agent={agent} />
     </>
   );
@@ -512,6 +477,7 @@ export function DetailsTab({ agent }: { readonly agent: Agent }) {
             {id === 'model' && <ModelSection agent={agent} busy={busy} />}
             {id === 'memory' && <MemorySection agent={agent} />}
             {id === 'routines' && <RoutinesSection agent={agent} />}
+            {id === 'watches' && <WatchesSection agent={agent} />}
             {id === 'computer' && <ComputerSection agent={agent} />}
             {id === 'tools' && <ToolsSection agent={agent} status={status} />}
             {id === 'danger' && <DangerSection agent={agent} />}

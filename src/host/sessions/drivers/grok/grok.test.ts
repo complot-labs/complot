@@ -57,6 +57,8 @@ driverContract({
 });
 
 const cleanup: (() => void | Promise<void>)[] = [];
+/** The interface language the driver reads, at the moment it reads it. */
+let language: 'en' | 'es' = 'en';
 afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
@@ -66,7 +68,9 @@ function setup(played: Replay): GrokDriver {
   const context: DriverContext = {
     cacheDir,
     executableOverride: null,
-    language: 'en',
+    get language() {
+      return language;
+    },
     log: {
       debug: () => undefined,
       info: () => undefined,
@@ -246,4 +250,20 @@ describe('grok driver, replayed', () => {
     expect(last?.deniedBy).toBe('tool');
     expect(tools.slice(0, -1).every((call) => call.deniedBy === undefined)).toBe(true);
   });
+});
+
+it('names its controls in the interface language; the values keep the words of the tool', async () => {
+  const driver = setup(SCENARIOS.tiny());
+  const en = await driver.controls({ model: 'grok-4.5' });
+  language = 'es';
+  try {
+    const shown = await driver.controls({ model: 'grok-4.5' });
+    const labels = shown.map((control) => control.label);
+    expect(labels).toEqual(['Modelo', 'Esfuerzo de razonamiento', 'Modo de permisos']);
+    expect(shown.map((control) => control.options.map((option) => option.label))).toEqual(
+      en.map((control) => control.options.map((option) => option.label)),
+    );
+  } finally {
+    language = 'en';
+  }
 });

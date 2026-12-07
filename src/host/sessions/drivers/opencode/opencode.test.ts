@@ -68,6 +68,8 @@ driverContract({
 });
 
 const cleanup: (() => void | Promise<void>)[] = [];
+/** The interface language the driver reads, at the moment it reads it. */
+let language: 'en' | 'es' = 'en';
 afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
@@ -77,7 +79,9 @@ function setup(played: Replay, kept?: string): OpenCodeDriver {
   const context: DriverContext = {
     cacheDir,
     executableOverride: null,
-    language: 'en',
+    get language() {
+      return language;
+    },
     log: {
       debug: () => undefined,
       info: () => undefined,
@@ -382,4 +386,23 @@ describe('opencode driver, replayed', () => {
     cleanup.push(() => session.close());
     expect(await session.setControl('agent', 'plan')).toBe('restartNeeded');
   });
+});
+
+it('names its controls in the interface language; the values keep the words of the tool', async () => {
+  const driver = setup(SCENARIOS.tiny());
+  const en = await driver.controls({ model: 'opencode/deepseek-v4.1-flash-free' });
+  language = 'es';
+  try {
+    const shown = await driver.controls({ model: 'opencode/deepseek-v4.1-flash-free' });
+    const labels = shown.map((control) => control.label);
+    expect(labels).toEqual(['Modelo', 'Variante', 'Agente', 'Permisos']);
+    // Its permissions are the app's words over the tool's settings: they follow the language too.
+    const tools = (controls: typeof en) =>
+      controls
+        .filter((control) => control.id !== 'permissionMode')
+        .map((control) => control.options.map((option) => option.label));
+    expect(tools(shown)).toEqual(tools(en));
+  } finally {
+    language = 'en';
+  }
 });

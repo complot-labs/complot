@@ -25,6 +25,7 @@ import { SplitButton } from '../../../ui/SplitButton';
 import { Splitter } from '../../../ui/Splitter';
 import { toast } from '../../../ui/Toast';
 import { messageTarget, panel } from '../../code/workbench';
+import { type FindCount, findCount } from '../../terminal/find';
 import { TerminalView, type TerminalViewHandle } from '../../terminal/TerminalView';
 import { openTab } from '../actions';
 import { useIntent } from '../hooks';
@@ -201,6 +202,7 @@ function TerminalBody({
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState('');
   const [notFound, setNotFound] = useState(false);
+  const [count, setCount] = useState<FindCount | null>(null);
   const [selection, setSelection] = useState('');
   const findField = useRef<HTMLInputElement>(null);
 
@@ -484,12 +486,29 @@ function TerminalBody({
 
   // ------------------------------------------------------------ the tools
 
+  // While the find row is open, its count follows the shell in front: each step, and the
+  // output that goes on arriving.
+  useEffect(() => {
+    if (!finding || frontId === null) return;
+    const view = views.current.get(frontId);
+    if (view === undefined) return;
+    const stop = view.onFindResults((results) => {
+      setCount(findCount(results));
+      setNotFound(results.resultCount === 0);
+    });
+    return () => {
+      stop();
+      setCount(null);
+    };
+  }, [finding, frontId]);
+
   const search = (text: string, forward: boolean): void => {
     const view = frontView();
     if (view === undefined) return;
     if (text === '') {
       view.clearSearch();
       setNotFound(false);
+      setCount(null);
       return;
     }
     setNotFound(!(forward ? view.findNext(text) : view.findPrevious(text)));
@@ -778,6 +797,7 @@ function TerminalBody({
           onNext={() => search(query, true)}
           onPrevious={() => search(query, false)}
           onClose={closeFind}
+          count={query === '' ? null : count}
           notFound={notFound}
           inputRef={findField}
         />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Agent, AgentStatus } from '../../../shared/agents';
+import type { Agent, AgentStatus, AttentionItem } from '../../../shared/agents';
 import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
 import type { TimelineRow } from '../thread';
 import {
@@ -19,6 +19,7 @@ import {
   suggestionsFor,
   TIME_GAP_MS,
   verbOf,
+  waitsByAgent,
   withoutMovedQuestions,
   withProjectFolder,
 } from './model';
@@ -116,6 +117,37 @@ describe('the roster', () => {
     );
     expect(groups.needsYou.map((a) => a.id)).toEqual(['di', 'cy']);
     expect(groups.pinned.map((a) => a.id)).toEqual(['ada']);
+  });
+
+  it('puts under Needs you every agent with something in the list of what waits, not only one asking', () => {
+    // bo offered a routine, cy asks a question, di is paused with a request open: all three
+    // wait for the person, as the chief's list says.
+    const groups = rosterGroups(
+      agents,
+      { cy: status('waiting'), di: status('paused') },
+      activity,
+      '',
+      new Set(['bo', 'cy', 'di']),
+    );
+    expect(groups.needsYou.map((a) => a.id)).toEqual(['di', 'bo', 'cy']);
+    expect(groups.pinned.map((a) => a.id)).toEqual(['ada']);
+    expect(groups.rest.map((a) => a.id)).toEqual(['ed']);
+  });
+
+  it('keeps for each agent the oldest thing that waits for the person', () => {
+    const item = (key: string, agentId: string, since: number): AttentionItem => ({
+      key,
+      kind: 'proposal',
+      agentId,
+      threadId: null,
+      itemId: null,
+      subjectId: key,
+      since,
+      text: key,
+    });
+    const waits = waitsByAgent([item('a', 'bo', 1), item('b', 'cy', 2), item('c', 'bo', 3)]);
+    expect([...waits.keys()]).toEqual(['bo', 'cy']);
+    expect(waits.get('bo')?.key).toBe('a');
   });
 
   it('searches names and roles, every word', () => {
@@ -479,9 +511,9 @@ describe('a turn that stopped offers to send the same message again', () => {
 });
 
 describe("an agent's details", () => {
-  const tools = (browser: boolean) =>
+  const tools = (browser: boolean, apps = true) =>
     agent('a', {
-      tools: { browser, memory: true, routines: true, agents: true, apps: true },
+      tools: { browser, memory: true, routines: true, agents: true, apps },
     } as Partial<Agent>);
 
   it('hold its browser settings only while it may use its browser', () => {
@@ -490,6 +522,7 @@ describe("an agent's details", () => {
       'model',
       'memory',
       'routines',
+      'watches',
       'computer',
       'tools',
       'danger',
@@ -499,9 +532,14 @@ describe("an agent's details", () => {
       'model',
       'memory',
       'routines',
+      'watches',
       'tools',
       'danger',
     ]);
+  });
+
+  it('hold its watches only while it may use apps', () => {
+    expect(detailSections(tools(true, false))).not.toContain('watches');
   });
 });
 
