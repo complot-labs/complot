@@ -203,9 +203,9 @@ const call = (tool: string, args: object): string =>
 async function browserPanel(p: Page, open: boolean): Promise<void> {
   const toggle = p.locator('[data-control="browser"]');
   if (((await toggle.getAttribute('aria-pressed')) === 'true') !== open) {
-    // Laid over the conversation in a narrow window, it covers its own toggle: its scrim closes it.
-    const scrim = p.locator('.shell-split[data-sheet] > .shell-scrim[data-open]');
-    if (!open && (await scrim.count()) > 0) await scrim.first().click();
+    // Laid over the conversation in a narrow window, it covers its own toggle: it closes itself.
+    const sheet = p.locator('.shell-split[data-sheet] .shell-panel-head > button');
+    if (!open && (await sheet.count()) > 0) await sheet.last().click();
     else await toggle.click();
   }
   await settle(p, 400);
@@ -391,6 +391,7 @@ try {
             ].join('\n'),
           );
           await idle(p);
+          await browserPanel(p, true);
           const shop = await tabIdOf(p, 'Garden tools');
           await send(
             p,
@@ -513,7 +514,8 @@ try {
             .locator('[data-section="danger"]')
             .evaluate((element) => element.scrollIntoView({ block: 'start' }));
           await p.locator('[data-action="pause"]').click();
-          await p.locator('[data-control="details"]').click();
+          // The panel closes itself (in a narrow window it lies over the header's toggles).
+          await p.locator('.shell-panel-head > button').last().click();
           await p.waitForSelector('.ag-head-state[data-state="paused"]');
           await shot('header-paused', 'The header: Paused, neutral', head);
           await p.locator(`${room} .ag-paused [data-action="resume"]`).click();
