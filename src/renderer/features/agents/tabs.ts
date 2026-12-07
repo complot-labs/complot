@@ -1,8 +1,11 @@
 /** The pages of an agent's own browser, kept current by the host's events. */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { BrowserTab, ProfileId } from '../../../shared/browser';
 import { host } from '../../lib/host';
 import { createStore, type Store, useStore } from '../../lib/store';
+import { sortedTabs, withoutTab, withTab } from './panel/pages';
+import { actingPage } from './stage/stage';
+import { useAgents } from './store';
 
 export interface AgentTabs {
   readonly phase: 'loading' | 'ready' | 'error';
@@ -18,30 +21,21 @@ let wired = false;
 
 export const profileOf = (agentId: string): ProfileId => `agent:${agentId}`;
 
-const byAge = (a: BrowserTab, b: BrowserTab): number => a.createdAt - b.createdAt;
-
 function wire(): void {
   if (wired) return;
   wired = true;
   host.on('browser.tabChanged', (tab) => {
     const store = stores.get(tab.profile);
     if (store === undefined || store.get().phase !== 'ready') return;
-    store.set((before) => {
-      const known = before.tabs.some((entry) => entry.id === tab.id);
-      const tabs = known
-        ? before.tabs.map((entry) => (entry.id === tab.id ? tab : entry))
-        : [...before.tabs, tab].sort(byAge);
-      return { ...before, tabs };
-    });
+    store.set((before) => ({ ...before, tabs: withTab(before.tabs, tab) }));
   });
   host.on('browser.tabClosed', ({ tabId, profile }) => {
     const store = stores.get(profile);
     if (store === undefined) return;
-    store.set((before) =>
-      before.tabs.some((entry) => entry.id === tabId)
-        ? { ...before, tabs: before.tabs.filter((entry) => entry.id !== tabId) }
-        : before,
-    );
+    store.set((before) => {
+      const tabs = withoutTab(before.tabs, tabId);
+      return tabs === before.tabs ? before : { ...before, tabs };
+    });
   });
   // After the host comes back its tabs are read again.
   host.onStatus((status) => {
@@ -54,7 +48,7 @@ function read(profile: ProfileId): Promise<void> {
   const store = stores.get(profile);
   if (store === undefined) return Promise.resolve();
   return host.call('browser.tabs', { profile }).then(
-    (tabs) => store.set({ phase: 'ready', error: null, tabs: [...tabs].sort(byAge) }),
+    (tabs) => store.set({ phase: 'ready', error: null, tabs: sortedTabs(tabs) }),
     (error: unknown) =>
       store.set({
         phase: 'error',
@@ -94,14 +88,10 @@ export function useAgentTabs(agentId: string): AgentTabs {
   return state;
 }
 
-/** The page the Computer tab shows: the one the person holds or is asked to take, else the one being driven, else the newest. */
-export function mainTab(tabs: readonly BrowserTab[], asked: string | null): BrowserTab | null {
-  return (
-    tabs.find((tab) => tab.held) ??
-    tabs.find((tab) => tab.id === asked) ??
-    tabs.find((tab) => tab.request !== null) ??
-    [...tabs].reverse().find((tab) => tab.agent !== null) ??
-    tabs[tabs.length - 1] ??
-    null
-  );
+/** `actingPage` for one agent, kept from one drawing to the next. */
+export function useActingPage(agentId: string, tabs: readonly BrowserTab[]): string | null {
+  const working = useAgents().statuses[agentId]?.state === 'working';
+  const last = useRef<string | null>(null);
+  last.current = actingPage(tabs, working, last.current);
+  return last.current;
 }

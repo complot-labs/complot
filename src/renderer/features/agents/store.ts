@@ -41,7 +41,7 @@ export const BLANK_PRESET: CreatePreset = {
   face: null,
 };
 
-export type PanelTab = 'computer' | 'details';
+export type PanelTab = 'browser' | 'details';
 export type DetailsSection =
   | 'about'
   | 'model'
@@ -93,7 +93,7 @@ function remembered(): Remembered {
     selectedId: null,
     roomId: null,
     chosenThread: {},
-    panelTab: 'computer',
+    panelTab: 'browser',
   };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -110,7 +110,8 @@ function remembered(): Remembered {
       selectedId: typeof value.selectedId === 'string' ? value.selectedId : null,
       roomId: typeof value.roomId === 'string' ? value.roomId : null,
       chosenThread: chosen,
-      panelTab: value.panelTab === 'details' ? 'details' : 'computer',
+      // A tab remembered from before ("computer") is the browser now.
+      panelTab: value.panelTab === 'details' ? 'details' : 'browser',
     };
   } catch {
     return nothing;

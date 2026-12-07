@@ -1,0 +1,46 @@
+/**
+ * The state written beside an agent's name in the header of its conversation:
+ * what it is doing in one or two words, in the state's color. An agent at rest
+ * (idle, or done and read) has nothing to say there, so nothing is drawn.
+ */
+import type { AgentStatus } from '../../../shared/agents';
+import type { Language } from '../../../shared/i18n';
+import type { Tone } from '../../ui/Badge';
+import { clock } from './format';
+import type { AgentsStrings } from './strings';
+
+export interface HeaderState {
+  readonly tone: Tone;
+  readonly words: string;
+}
+
+export function headerState(
+  status: AgentStatus | undefined,
+  s: AgentsStrings,
+  language: Language,
+): HeaderState | null {
+  switch (status?.state) {
+    case 'working':
+      return { tone: 'busy', words: s.stateWorking };
+    case 'waiting':
+      return { tone: 'warn', words: s.stateWaiting };
+    // A pause and a plan limit stand in front of a failed turn and say it too, in red.
+    case 'paused':
+      return status.failed
+        ? { tone: 'bad', words: s.andFailed(s.statePaused) }
+        : { tone: 'neutral', words: s.statePaused };
+    case 'limited': {
+      const limit =
+        status.resetsAt === null
+          ? s.stateLimited
+          : s.stateLimitedUntil(clock(status.resetsAt, language));
+      return status.failed
+        ? { tone: 'bad', words: s.andFailed(limit) }
+        : { tone: 'warn', words: limit };
+    }
+    case 'failed':
+      return { tone: 'bad', words: s.stateFailed };
+    default:
+      return null;
+  }
+}

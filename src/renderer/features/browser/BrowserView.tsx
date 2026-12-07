@@ -20,6 +20,11 @@ export interface BrowserViewProps {
   readonly covered?: boolean;
   /** The address stands right above the view (an address field): a failure does not write it again. */
   readonly addressShown?: boolean;
+  /**
+   * Shown to be watched: the person's pointer and keys do not reach the page
+   * (an agent drives it). The page is the same real page, as sharp.
+   */
+  readonly readOnly?: boolean;
   readonly className?: string;
 }
 
@@ -33,6 +38,7 @@ export function BrowserView({
   tabId,
   covered = false,
   addressShown = false,
+  readOnly = false,
   className = '',
 }: BrowserViewProps) {
   const s = useStrings(browserViewStrings);
@@ -79,7 +85,13 @@ export function BrowserView({
       const key = rect === null ? 'none' : `${rect.x},${rect.y},${rect.width},${rect.height}`;
       if (key === last) return;
       last = key;
-      views.send({ type: 'place', tabId, rect, covered: isCovered });
+      views.send({
+        type: 'place',
+        tabId,
+        rect,
+        covered: isCovered,
+        ...(readOnly ? { readOnly: true } : {}),
+      });
     };
     const tick = (): void => {
       frame = 0;
@@ -109,7 +121,7 @@ export function BrowserView({
       for (const name of events) document.removeEventListener(name, follow, true);
       window.removeEventListener('resize', follow);
     };
-  }, [tabId, live, isCovered]);
+  }, [tabId, live, isCovered, readOnly]);
 
   // Off screen when this box goes away.
   useEffect(() => () => views.send({ type: 'place', tabId, rect: null, covered: false }), [tabId]);

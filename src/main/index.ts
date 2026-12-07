@@ -11,7 +11,7 @@ import { createWindowAsker } from './ask';
 import { startBrowser } from './browser';
 import { HostSupervisor } from './host-supervisor';
 import { registerIpc } from './ipc';
-import { MainWindow } from './main-window';
+import { MainWindow, prepareTestScale } from './main-window';
 import { serveMedia } from './media';
 import { startMainNotify } from './notify';
 import { APP_ID, configurePaths, resolveDataDir } from './paths';
@@ -38,6 +38,7 @@ configurePaths(dataDir);
 registerAppScheme();
 app.enableSandbox();
 prepareVoice();
+prepareTestScale();
 
 if (app.requestSingleInstanceLock()) {
   void start();

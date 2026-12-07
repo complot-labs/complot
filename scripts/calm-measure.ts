@@ -5,7 +5,10 @@
  *   working  the Code section at rest; one thread working with no text
  *            arriving (caret out of and in the composer); three working at once
  *   one      only the first two of those: at rest, and one thread working, caret out
- *   agents   the Agents section: one agent working with no text arriving
+ *   agents   the Agents section: one agent working with no text arriving; then
+ *            its browser: two pages open with its Browser tab on screen (idle,
+ *            the agent acting on a page, one page open large, the window
+ *            hidden while it acts) and a turn that holds with the tab open
  *   chief    the chief of staff: its character in the title bar over the Code
  *            section (idle, then working, then over a working thread), and
  *            its computer at rest (the wallpaper) in the Agents section
@@ -35,6 +38,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { serveTestSite } from './lib/browser-site.ts';
 
 /** A throwaway folder inside this checkout's .tmp/, for one app's data. */
 function tempDataDir(): string {
@@ -484,6 +488,159 @@ async function agentsSection(): Promise<void> {
   }
 }
 
+/** Sends a message to the agent on screen and waits until its turn has started. */
+async function tell(page: Page, room: string, text: string): Promise<void> {
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
+}
+
+/** Ends the agent's turn with the pill's Stop and waits until it rests. */
+async function stopTurn(page: Page, room: string): Promise<void> {
+  await page.locator(`${room} button[aria-label="Stop"]`).first().click();
+  await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 60_000 });
+}
+
+/**
+ * Counts, from now on, every picture main takes of a page (`capturePage`, on
+ * any web contents): returns how many were taken since the last call.
+ */
+async function pageCaptures(app: ElectronApplication): Promise<number> {
+  return app.evaluate(({ webContents }) => {
+    type Counted = { calmCaptures?: number };
+    const state = globalThis as Counted;
+    if (state.calmCaptures === undefined) {
+      state.calmCaptures = 0;
+      let proto: object | null = webContents.getAllWebContents()[0] ?? null;
+      while (proto !== null && !Object.hasOwn(proto, 'capturePage')) {
+        proto = Object.getPrototypeOf(proto);
+      }
+      if (proto !== null) {
+        const holder = proto as { capturePage: (...args: unknown[]) => unknown };
+        const original = holder.capturePage;
+        holder.capturePage = function (this: unknown, ...args: unknown[]) {
+          state.calmCaptures = (state.calmCaptures ?? 0) + 1;
+          return original.apply(this, args);
+        };
+      }
+    }
+    const count = state.calmCaptures;
+    state.calmCaptures = 0;
+    return count;
+  });
+}
+
+/**
+ * The agent's browser: two pages open and its Browser tab on screen, at rest;
+ * the agent acting on a page (a scroll and a pause, over and over); one page
+ * open large; the window hidden while it acts; then a turn that holds with
+ * the tab open. Against an earlier build (`--app`), the same steps open its
+ * Computer tab, which shows the page the agent drives.
+ */
+async function agentsBrowser(): Promise<void> {
+  const dataDir = tempDataDir();
+  const site = await serveTestSite();
+  const { app, page } = await launchApp({
+    dataDir,
+    appDir: APP,
+    settings: { 'workspace.section': 'agents' },
+  });
+  const room = '.ag-room';
+  try {
+    await placeWindow(app, 1440, 900);
+    await page.waitForSelector('.ag-starts[data-ready]');
+    await page.locator('[data-action="new-agent"]').click();
+    const form = page.locator('[data-form="create-agent"]');
+    await form.waitFor();
+    await form.getByLabel('Name').fill('Agent 1');
+    await form.getByLabel('Role').fill('Measured');
+    await form.getByLabel('Instructions').fill('Be brief.');
+    await form.locator('[data-action="create"]').click();
+    await page.waitForSelector('.ag-head-name:text-is("Agent 1")');
+    await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
+    await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 90_000 });
+
+    const call = (tool: string, args: object): string =>
+      `call complot-browser.${tool} ${JSON.stringify(args)}`;
+    await tell(
+      page,
+      room,
+      [
+        call('tabs', { action: 'new', url: `${site.origin}/forms.html` }),
+        call('tabs', { action: 'new', url: `${site.origin}/long.html` }),
+      ].join('\n'),
+    );
+    await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 60_000 });
+    await page.locator('[data-control="browser"], [data-control="computer"]').first().click();
+    await page.waitForTimeout(3000);
+    await blur(page);
+    await page.mouse.move(900, 500);
+    await page.waitForTimeout(2000);
+    await pageCaptures(app);
+    await measure(app, page, 'agents: two pages open, its browser tab on screen, idle');
+    say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+
+    // About two minutes of a scroll and a pause on the page it has open.
+    const acting = Array.from({ length: 60 }, (_, step) => [
+      call('scroll', { direction: step % 2 === 0 ? 'down' : 'up', amount: 600 }),
+      call('wait', { ms: 1500 }),
+    ]).flat();
+    await tell(page, room, acting.join('\n'));
+    await page.waitForTimeout(4000);
+    await blur(page);
+    await page.mouse.move(900, 500);
+    await pageCaptures(app);
+    await measure(app, page, 'agents: acting in its browser, its browser tab on screen');
+    say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+
+    // A card opens its page large (an earlier build has no cards: its tab already shows the page).
+    const card = page.locator('.ag-card').last();
+    if ((await card.count()) > 0) {
+      await card.click();
+      await page.waitForTimeout(2000);
+      await blur(page);
+      await page.mouse.move(900, 500);
+      await pageCaptures(app);
+      await measure(app, page, 'agents: acting in its browser, the page open large');
+      say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+      await page.locator('[data-action="back-to-chat"]').click();
+      await page.waitForTimeout(1500);
+    }
+
+    await blur(page);
+    await countTimers(page);
+    await setShown(app, page, false);
+    await countTimers(page);
+    await pageCaptures(app);
+    const hidden = await measure(
+      app,
+      page,
+      'agents: acting in its browser, window hidden',
+      SECONDS,
+      true,
+    );
+    say(`    pictures of its pages taken while hidden: ${await pageCaptures(app)}`);
+    hidden.timers = await firedTimers(page);
+    say(`    the page's timers while hidden: ${hidden.timers.join(', ') || 'none fired'}`);
+    hidden.pictures = await pictures(app, 5000);
+    say(`    ${hidden.pictures} pictures a second while hidden`);
+    await setShown(app, page, true);
+
+    await stopTurn(page, room);
+    await tell(page, room, HOLD);
+    await page.waitForTimeout(5000);
+    await blur(page);
+    await page.mouse.move(900, 500);
+    await page.waitForTimeout(1000);
+    await measure(app, page, 'agents: working, nothing arriving, its browser tab on screen');
+  } finally {
+    await close(app);
+    await site.close();
+    removeDir(dataDir);
+  }
+}
+
 // ---------------------------------------------------------------- the chief of staff
 
 async function chiefParts(): Promise<void> {
@@ -521,14 +678,14 @@ async function chiefParts(): Promise<void> {
     await measure(app, page, 'chief: idle, its conversation open, caret out');
     await timers();
 
-    // Its computer at rest: the wallpaper (the chief's browser is off until it is turned on).
-    await page.locator('[data-control="computer"]').click();
+    // Its browser with no page (the chief's browser is off until it is turned on).
+    await page.locator('[data-control="browser"]').click();
     const turnOn = page.getByRole('button', { name: 'Turn it on' });
-    await turnOn.or(page.locator('.ag-wall svg')).first().waitFor({ timeout: 15_000 });
+    await turnOn.waitFor({ timeout: 15_000 }).catch(() => undefined);
     if ((await turnOn.count()) > 0) await turnOn.click();
-    await page.waitForSelector('.ag-wall svg', { timeout: 30_000 });
+    await page.waitForSelector('.ag-panel .ui-empty', { timeout: 30_000 });
     await settle();
-    await measure(app, page, 'chief: idle, its computer at rest on screen');
+    await measure(app, page, 'chief: idle, its Browser tab with no page on screen');
     await timers();
 
     // The Code section with nothing working: the chief's character in the title bar.
@@ -648,7 +805,10 @@ async function gallery(glass: boolean): Promise<void> {
 
 try {
   if (PARTS.has('working') || PARTS.has('hidden') || PARTS.has('one')) await codeSection();
-  if (PARTS.has('agents')) await agentsSection();
+  if (PARTS.has('agents')) {
+    await agentsSection();
+    await agentsBrowser();
+  }
   if (PARTS.has('chief')) await chiefParts();
   if (PARTS.has('stream') || PARTS.has('scroll')) {
     await gallery(true);

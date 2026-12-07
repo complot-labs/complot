@@ -302,6 +302,16 @@ describe('words that reach the roster and the bubbles', () => {
     expect(activityWords(status({ activity: 'navigate', activityKind: 'browser' }), s)).toBe(
       'Using the browser',
     );
+    // What a page says the agent does on it: the browser's word, never shown as it is.
+    expect(activityWords(status({ activity: 'wait', activityKind: 'browser' }), s)).toBe(
+      'Using the browser',
+    );
+    expect(activityWords(status({ activity: 'scroll', activityKind: 'browser' }), s)).toBe(
+      'Using the browser',
+    );
+    expect(activityWords(status({ activity: 'wait', activityKind: 'command' }), s)).toBe(
+      'Running wait',
+    );
     expect(activityWords(status({ activity: 'ask', activityKind: 'other' }), s)).toBe('Asking you');
     expect(activityWords(status({ activity: 'remember', activityKind: 'other' }), s)).toBe(
       'Remembering',
