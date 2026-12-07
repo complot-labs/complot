@@ -2307,6 +2307,10 @@
     &:nth-child(2n) {
       border-inline-start: var(--hair) solid var(--line);
     }
+    /* A service alone on its line takes the whole line: no empty half, its action at the end. */
+    &:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
   }
   @container ag-apps (width < 600px) {
     .ag-catalog {

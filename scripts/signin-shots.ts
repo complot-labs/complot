@@ -398,6 +398,14 @@ for (const theme of ['dark', 'light'] as const) {
         // Research's details: its watch over Gmail and its log; its apps.
         await detailsOpen(page);
         await section(page, 'watches');
+        // The watch's instruction in the picture's language (the setup wrote it in English).
+        if (language !== 'en') {
+          await page.locator('.ag-watch-controls button:not([role="switch"])').first().click();
+          const form = page.locator('[data-form="watch"]');
+          await form.locator('textarea').fill(w.watch);
+          await form.locator('[data-action="save-watch"]').click();
+          await form.waitFor({ state: 'detached' });
+        }
         // One fixed state in every picture: resumed, the watch looks once at once, and that look
         // joins the last one ("Nothing new · 2 looks").
         await page.locator('.ag-watch-controls [role="switch"]').click();
