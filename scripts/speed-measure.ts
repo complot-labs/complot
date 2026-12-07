@@ -462,7 +462,17 @@ async function chooseModel(page: Page): Promise<void> {
   await model.waitFor({ timeout: 90_000 });
   await model.click();
   const picker = page.locator('.composer-picker');
-  await picker.getByRole('option', { name: values.model, exact: true }).click();
+  await picker.waitFor();
+  const names = (await picker.getByRole('option').allTextContents()).map((text) => text.trim());
+  say(`  models: ${names.join(' | ')}`);
+  // The tool names its models itself: the one asked for, by its words in any form.
+  const words = values.model.toLowerCase().split(/\s+/);
+  const name =
+    names.find((text) => text === values.model) ??
+    names.find((text) => words.every((word) => text.toLowerCase().includes(word))) ??
+    names.find((text) => words.slice(1).every((word) => text.toLowerCase().includes(word)));
+  if (name === undefined) throw new Error(`no model named ${values.model}`);
+  await picker.getByRole('option').filter({ hasText: name }).first().click();
   await page.keyboard.press('Escape');
   await page.waitForTimeout(1500);
   if (values.level !== undefined) {
@@ -621,7 +631,8 @@ async function take(repo: Repo, index: number, build: Build): Promise<Take> {
           .join('\n'),
       );
     }
-    if (live !== null) {
+    // The scripted tool rehearses a live take; only an installed tool's turn is written down.
+    if (live !== null && live !== 'demo') {
       appendFileSync(
         join(ROOT, '.tmp', 'live-ledger.jsonl'),
         `${JSON.stringify({
