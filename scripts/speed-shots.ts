@@ -80,6 +80,7 @@ const WORDS = {
     failed: 'The worktree could not be created',
     startNow: 'Start now',
     useFolder: 'Use the project folder',
+    quit: 'Quit',
   },
   es: {
     add: 'Agregar proyecto',
@@ -92,6 +93,7 @@ const WORDS = {
     failed: 'No se pudo crear el worktree',
     startNow: 'Empezar ya',
     useFolder: 'Usar la carpeta del proyecto',
+    quit: 'Salir',
   },
 } as const;
 
@@ -396,7 +398,21 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
       .screenshot({ path: join(OUT, `failed-${theme}-${language}.png`) })
       .catch(() => undefined);
   } finally {
-    await app.close();
+    // A thread still at work makes Quit ask first, in the window: answered here. An app
+    // that still has not closed is ended by its own process id.
+    const closed = app.close().then(
+      () => true,
+      () => true,
+    );
+    void page
+      .getByRole('button', { name: words.quit, exact: true })
+      .click({ timeout: 15_000 })
+      .catch(() => undefined);
+    const late = new Promise<boolean>((done) => setTimeout(() => done(false), 30_000));
+    if (!(await Promise.race([closed, late]))) {
+      log(`(${theme}, ${language}) the app did not close: ended by its process id`);
+      app.process().kill();
+    }
     // A setup script the app started can outlive it a few seconds.
     removeDir(box, 90_000);
   }
