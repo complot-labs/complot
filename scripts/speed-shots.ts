@@ -24,6 +24,8 @@ const { values } = parseArgs({
     'no-build': { type: 'boolean', default: false },
     /** Only these themes and languages (`dark-es`); the index keeps the other pictures' lines. */
     only: { type: 'string' },
+    /** Only these pictures: `01` (with `02`, its sequel), `03`, `04`. */
+    scenes: { type: 'string', default: '01,03,04' },
   },
 });
 if (values.out === undefined) {
@@ -31,6 +33,7 @@ if (values.out === undefined) {
   process.exit(2);
 }
 const OUT = resolve(values.out);
+const SCENES = new Set(values.scenes.split(',').map((scene) => scene.trim()));
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
 
 const LOCK = 'D:/Complot/research/tmp/heavy.lock';
@@ -60,6 +63,7 @@ const index: string[] = [];
 const WORDS = {
   en: {
     add: 'Add project',
+    newThread: 'New thread',
     sidebar: 'Toggle sidebar',
     newIn: (name: string) => `New thread in ${name}`,
     worktree: 'Workspace: New worktree',
@@ -69,6 +73,7 @@ const WORDS = {
   },
   es: {
     add: 'Agregar proyecto',
+    newThread: 'Nuevo hilo',
     sidebar: 'Alternar barra lateral',
     newIn: (name: string) => `Nuevo hilo en ${name}`,
     worktree: 'Espacio de trabajo: Nuevo worktree',
@@ -224,78 +229,94 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
       log(`${suffix}: the page is ${inner}`);
 
       // 1. A project just added: its row and the composer are there, the folder is still being read.
-      const addOne = async (): Promise<void> => {
-        made += 1;
-        await nextFolder(repo(`orbit-${width}-${made}`));
-        await (await addButton()).click();
-        await note.waitFor({ timeout: 10_000 }).catch(() => undefined);
-      };
-      await addOne();
-      await editor.click();
-      await page.keyboard.type('Add a retry to the upload');
-      ok =
-        (await shotWhile(
-          `01-add-reading-${suffix}`,
-          `Project just added (${theme}, ${language}, ${width}×${height}): row, composer and text at once; the strip under the composer says the folder is still being read.`,
-          async () => (await note.count()) > 0,
-          async () => {
-            await addOne();
-            await editor.click();
-            await page.keyboard.type('Add a retry to the upload');
-          },
-        )) && ok;
+      if (SCENES.has('01')) {
+        const addOne = async (): Promise<void> => {
+          made += 1;
+          await nextFolder(repo(`orbit-${width}-${made}`));
+          await (await addButton()).click();
+          await note.waitFor({ timeout: 10_000 }).catch(() => undefined);
+        };
+        // The draft stays when the project changes: written first, so the picture is taken
+        // the moment the project is added, while its folder is still being read.
+        const draft = async (): Promise<void> => {
+          // On a new thread's screen: the draft is that screen's.
+          await page
+            .locator('.code-side')
+            .getByRole('button', { name: words.newThread, exact: true })
+            .click();
+          await editor.click();
+          await page.keyboard.press('Control+a');
+          await page.keyboard.insertText('Add a retry to the upload');
+        };
+        await draft();
+        await addOne();
+        ok =
+          (await shotWhile(
+            `01-add-reading-${suffix}`,
+            `Project just added (${theme}, ${language}, ${width}×${height}): row, composer and text at once; the strip under the composer says the folder is still being read.`,
+            async () => (await note.count()) > 0,
+            async () => {
+              await draft();
+              await addOne();
+            },
+          )) && ok;
 
-      // 2. Sent before its worktree was ready: the line says what is being made.
-      await page.getByRole('button', { name: words.worktree }).waitFor();
-      await page.keyboard.press('Enter');
-      await prep.filter({ hasText: words.creating }).waitFor({ timeout: 20_000 });
-      ok =
-        (await shotWhile(
-          `02-worktree-creating-${suffix}`,
-          `Sent at once after adding the project (${theme}, ${language}, ${width}×${height}): the worktree made ahead is not ready yet, the line says it is being created.`,
-          async () => (await prep.filter({ hasText: words.creating }).count()) > 0,
-          async () => undefined,
-        )) && ok;
-      await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
+        // 2. Sent before its worktree was ready: the line says what is being made.
+        await page.getByRole('button', { name: words.worktree }).waitFor();
+        await page.keyboard.press('Enter');
+        await prep.filter({ hasText: words.creating }).waitFor({ timeout: 20_000 });
+        ok =
+          (await shotWhile(
+            `02-worktree-creating-${suffix}`,
+            `Sent at once after adding the project (${theme}, ${language}, ${width}×${height}): the worktree made ahead is not ready yet, the line says it is being created.`,
+            async () => (await prep.filter({ hasText: words.creating }).count()) > 0,
+            async () => undefined,
+          )) && ok;
+        await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
+      }
 
       // 3. The project's setup script runs in the new worktree: the line says so, with its output.
-      const block = page.locator('[data-project]', { hasText: 'lantern' });
-      await block.hover();
-      await block.getByRole('button', { name: words.newIn('lantern') }).click();
-      await page.getByRole('button', { name: words.worktree }).waitFor();
-      await editor.click();
-      await page.keyboard.type('Explain the retry policy');
-      await page.keyboard.press('Enter');
-      await prep.filter({ hasText: words.setup }).waitFor({ timeout: 30_000 });
-      const output = prep.locator('.code-prep-action[aria-expanded]');
-      await output.waitFor({ timeout: 10_000 }).catch(() => undefined);
-      if ((await output.count()) > 0) await output.click();
-      await shot(
-        `03-worktree-setup-${suffix}`,
-        `New worktree with a setup script (${theme}, ${language}, ${width}×${height}): the line says the script is running, its output open, with Start now and Stop.`,
-      );
-      // Start now: the thread goes on without waiting for the script.
-      await prep.locator('.code-prep-action').nth(1).click();
-      await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
+      if (SCENES.has('03')) {
+        const block = page.locator('[data-project]', { hasText: 'lantern' });
+        await block.hover();
+        await block.getByRole('button', { name: words.newIn('lantern') }).click();
+        await page.getByRole('button', { name: words.worktree }).waitFor();
+        await editor.click();
+        await page.keyboard.type('Explain the retry policy');
+        await page.keyboard.press('Enter');
+        await prep.filter({ hasText: words.setup }).waitFor({ timeout: 30_000 });
+        const output = prep.locator('.code-prep-action[aria-expanded]');
+        await output.waitFor({ timeout: 10_000 }).catch(() => undefined);
+        if ((await output.count()) > 0) await output.click();
+        await shot(
+          `03-worktree-setup-${suffix}`,
+          `New worktree with a setup script (${theme}, ${language}, ${width}×${height}): the line says the script is running, its output open, with Start now and Stop.`,
+        );
+        // Start now: the thread goes on without waiting for the script.
+        await prep.locator('.code-prep-action').nth(1).click();
+        await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
+      }
 
       // 4. A worktree that cannot be made: the thread stays, with what can be done.
-      const broken = `broken-${width}`;
-      const brokenRoot = repo(broken);
-      mkdirSync(join(dataDir, 'worktrees'), { recursive: true });
-      writeFileSync(join(dataDir, 'worktrees', broken), 'not a folder');
-      await nextFolder(brokenRoot);
-      await (await addButton()).click();
-      await page.getByRole('button', { name: words.worktree }).waitFor();
-      await editor.click();
-      await page.keyboard.type('Fix the flaky test');
-      await page.keyboard.press('Enter');
-      await page
-        .locator('.code-main .code-prep[data-tone="warn"]', { hasText: words.failed })
-        .waitFor({ timeout: 60_000 });
-      await shot(
-        `04-spare-failed-${suffix}`,
-        `A worktree that could not be made (${theme}, ${language}, ${width}×${height}): the message stays with Try again and Start in the project folder.`,
-      );
+      if (SCENES.has('04')) {
+        const broken = `broken-${width}`;
+        const brokenRoot = repo(broken);
+        mkdirSync(join(dataDir, 'worktrees'), { recursive: true });
+        writeFileSync(join(dataDir, 'worktrees', broken), 'not a folder');
+        await nextFolder(brokenRoot);
+        await (await addButton()).click();
+        await page.getByRole('button', { name: words.worktree }).waitFor();
+        await editor.click();
+        await page.keyboard.type('Fix the flaky test');
+        await page.keyboard.press('Enter');
+        await page
+          .locator('.code-main .code-prep[data-tone="warn"]', { hasText: words.failed })
+          .waitFor({ timeout: 60_000 });
+        await shot(
+          `04-spare-failed-${suffix}`,
+          `A worktree that could not be made (${theme}, ${language}, ${width}×${height}): the message stays with Try again and Start in the project folder.`,
+        );
+      }
     }
   } catch (error) {
     ok = false;
