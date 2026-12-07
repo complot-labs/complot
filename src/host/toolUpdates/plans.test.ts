@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '../../shared/sessions';
 import { TOOL_UPDATE_HOSTS } from '../../shared/toolUpdates';
 import { feedUrl } from './feeds';
-import { npmInstall, type PlanContext, planFor, quoted } from './plans';
+import { npmInstall, type PlanContext, planFor, quoted, typedCommand } from './plans';
 
 const HOME = join('C:', 'Users', 'someone');
 const APPDATA = join(HOME, 'AppData', 'Roaming');
@@ -112,6 +112,14 @@ describe('how a tool is checked and updated', () => {
       command: 'npm.cmd install -g @xai-official/grok@latest',
     });
     expect(planFor(provider('grok', grok), context())?.command).toBe(`& ${quoted(grok)} update`);
+  });
+
+  it('writes the update command as a person types it', () => {
+    expect(typedCommand('npm.cmd install -g @xai-official/grok@latest')).toBe(
+      'npm install -g @xai-official/grok@latest',
+    );
+    const own = `& ${quoted('C:/Users/ada/.local/bin/claude.exe')} update`;
+    expect(typedCommand(own)).toBe(own);
   });
 
   it('installs into the prefix the package is in, when it is not npm’s own', () => {

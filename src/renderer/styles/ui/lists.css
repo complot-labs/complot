@@ -497,12 +497,15 @@
     transition: opacity var(--dur-2) var(--ease-out);
     touch-action: none;
     user-select: none;
+    /* Clear of a rounded box's corners: the thumb's ends are never cut by them. */
     &[data-orientation="vertical"] {
       width: var(--scrollbar);
+      padding-block: var(--space-4);
     }
     &[data-orientation="horizontal"] {
       flex-direction: column;
       height: var(--scrollbar);
+      padding-inline: var(--space-4);
     }
     &:is([data-hovering], [data-scrolling]) {
       opacity: 1;

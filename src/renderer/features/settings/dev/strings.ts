@@ -1,23 +1,28 @@
 import { defineStrings } from '../../../../shared/i18n';
 
 /**
- * What the fixture tools of `#/dev/settings` say, in the words their drivers write in each
- * language (each driver's `strings.ts`, and `src/host/sessions/strings.ts`): a page
- * walked in Spanish shows no English the real app would not show.
+ * What the fixture tools of `#/dev/settings` say: exactly the words their drivers write in each
+ * language (each driver's `strings.ts`; `strings.test.ts` holds them equal), so a page walked in
+ * either language shows nothing the real app would not show. A failed check's detail is the
+ * process's own words, which no driver translates.
  */
 export const settingsDevStrings = defineStrings({
   en: {
-    signedOut: (tool: string) =>
-      `${tool} is not signed in. Run its login command in a terminal, then check again.`,
-    noAnswer: (tool: string) => `${tool} did not answer: exit code 2`,
-    notInstalled: (tool: string) => `${tool} is not installed. Install it, then check again.`,
+    // OpenCode, signed out: its driver's words name its login command.
+    signedOut:
+      'OpenCode has no model it can use. Run opencode auth login in a terminal, then check again.',
+    // Antigravity, when its check ends before it answers.
+    noAnswer: 'Antigravity did not answer: exit code 2',
+    // Cursor, not installed.
+    notInstalled: "Cursor's terminal agent is not installed. Install it, then check again.",
     usageLater: 'Usage appears after the first turn with this tool',
   },
   es: {
-    signedOut: (tool: string) =>
-      `${tool} no tiene sesión iniciada. Ejecutar su comando de inicio de sesión en una terminal y volver a verificar.`,
-    noAnswer: (tool: string) => `${tool} no respondió: código de salida 2`,
-    notInstalled: (tool: string) => `${tool} no está instalado. Instalarlo y volver a verificar.`,
+    signedOut:
+      'OpenCode no tiene ningún modelo que pueda usar. Ejecutar opencode auth login en una terminal y volver a verificar.',
+    noAnswer: 'Antigravity no respondió: código de salida 2',
+    notInstalled:
+      'El agente de terminal de Cursor no está instalado. Instalarlo y volver a verificar.',
     usageLater: 'El uso aparece tras el primer turno con esta herramienta',
   },
 });

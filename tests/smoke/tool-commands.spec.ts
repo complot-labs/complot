@@ -61,6 +61,8 @@ test('the slash menu offers the tool’s own commands once it reported them, and
     const before = await slashRows(page);
     expect(before.length).toBeGreaterThan(0);
     expect(before.some((row) => row.startsWith('/'))).toBe(false);
+    // A new thread that has not started is one already: no New thread in it.
+    expect(before).not.toContain('New thread');
     await closeMenu(page);
 
     await send(page, 'Just say hello');
@@ -73,6 +75,8 @@ test('the slash menu offers the tool’s own commands once it reported them, and
     const after = await slashRows(page);
     expect(after.slice(3).some((row) => row.startsWith('/'))).toBe(false);
     expect(after.length).toBeGreaterThan(3);
+    // One hairline parts the tool's commands from the app's.
+    await expect(page.locator('.composer-trigger .ui-menu-sep')).toHaveCount(1);
     // The description is the tool's, on hover; a command without one has no tooltip.
     await rows(page).nth(0).hover();
     await expect(page.locator('.ui-tip')).toHaveText('Review the changes in this folder');

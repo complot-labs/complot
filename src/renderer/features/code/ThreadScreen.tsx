@@ -393,20 +393,19 @@ function Screen() {
     workspace?.state !== 'failed';
   const toolCommands = useToolCommands(provider?.id ?? null, thread?.id ?? null);
   const commands = useMemo<readonly ComposerCommand[]>(() => {
-    // The tool's own commands first, as it reported them; then the app's.
-    const list: ComposerCommand[] = [
-      ...toolCommandRows(toolCommands),
-      {
+    // The tool's own commands first, as it reported them; then the app's. A new thread that
+    // has not started offers no New thread: it is one already.
+    const list: ComposerCommand[] = [...toolCommandRows(toolCommands)];
+    if (thread !== undefined) {
+      const id = thread.id;
+      list.push({
         id: 'code.new',
         name: 'new',
         source: 'app',
         title: s.newThread,
         icon: 'square-pen',
         run: () => openNew(),
-      },
-    ];
-    if (thread !== undefined) {
-      const id = thread.id;
+      });
       if (canFork) {
         list.push({
           id: 'code.fork',

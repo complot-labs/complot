@@ -37,7 +37,7 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
     await expect(dialog.locator('.tu-command')).toHaveCount(1);
     // The tools that are not installed fold into one row: open it, its lines are words too.
     await dialog.getByRole('button', { name: /sin instalar/ }).click();
-    await expect(dialog.getByText('no está instalado', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('Instalar desde una terminal:')).toBeVisible();
     // Each piece of text on the page, as drawn: one per element that holds text of its own.
     const lines = await dialog.locator('.settings-page-scroll').evaluate((root) => {
       const out: string[] = [];
@@ -50,7 +50,7 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
       }
       return out;
     });
-    const commands = await dialog.locator('.tu-command').allInnerTexts();
+    const commands = await dialog.locator('.tu-command, .settings-step-command').allInnerTexts();
     const english = lines.filter(
       (line) =>
         !commands.includes(line) &&
@@ -61,6 +61,12 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
     // The tooltips are words too: the failed update's exit code.
     await dialog.getByRole('status').filter({ hasText: 'falló' }).hover();
     await expect(page.locator('.ui-tip')).toHaveText('Código de salida 1');
+    // A failed check's detail too: the exit code in the person's words, not an error's.
+    await page.mouse.move(2, 2);
+    await dialog.getByText('La verificación de Antigravity falló').hover();
+    await expect(page.locator('.ui-tip[data-open]')).toHaveText(
+      'Antigravity no respondió: código de salida 2',
+    );
   } finally {
     await app?.close();
     removeDir(dataDir);

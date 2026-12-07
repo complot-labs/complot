@@ -319,7 +319,8 @@ function RoomHeader({
             onClick={briefNow}
           />
         ))}
-      {provider !== null && reading.controls !== null && (
+      {/* The details panel holds the same control: with it open, the head does not repeat it. */}
+      {provider !== null && reading.controls !== null && !(panelOpen && panelTab === 'details') && (
         <span className="ag-head-model" data-control="model">
           <ToolControls
             scopeKey={`agent:${agent.id}`}

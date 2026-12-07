@@ -14,6 +14,9 @@ export const agyStrings = defineStrings({
     unsupported:
       'This Antigravity version cannot take messages as a stream. Update Antigravity, then check again.',
     probeFailed: (detail: string) => `Antigravity did not answer: ${detail}`,
+    probeExit: (code: number | null) =>
+      `Antigravity did not answer: ${code === null ? 'no exit code' : `exit code ${code}`}`,
+    probeTimedOut: 'Antigravity did not answer: it took too long',
     approvals:
       'Antigravity cannot ask you for approval when the app drives it: whatever the chosen mode would ask about is refused, and the refusal is shown',
     questions: 'Antigravity cannot ask you questions when the app drives it',
@@ -44,6 +47,9 @@ export const agyStrings = defineStrings({
     unsupported:
       'Esta versión de Antigravity no acepta mensajes en flujo. Actualizar Antigravity y volver a verificar.',
     probeFailed: (detail: string) => `Antigravity no respondió: ${detail}`,
+    probeExit: (code: number | null) =>
+      `Antigravity no respondió: ${code === null ? 'sin código de salida' : `código de salida ${code}`}`,
+    probeTimedOut: 'Antigravity no respondió: tardó demasiado',
     approvals:
       'Antigravity no puede pedirte aprobación cuando lo maneja la app: lo que el modo elegido preguntaría se rechaza, y el rechazo se muestra',
     questions: 'Antigravity no puede hacerte preguntas cuando lo maneja la app',

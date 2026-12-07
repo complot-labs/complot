@@ -104,7 +104,7 @@ test('a newer version is found once the window is up, and one notice counts it',
   await notice.getByRole('button', { name: 'Show' }).click();
   await expect(dialog()).toBeVisible();
   await expect(page.locator('#settings-page-title')).toHaveText('Accounts');
-  await expect(card().locator('.ui-settings-detail')).toHaveText(`${INSTALLED} → ${LATEST}`);
+  await expect(card().locator('[data-update]')).toHaveText(`${INSTALLED} → ${LATEST}`);
   await expect(card().getByRole('button', { name: 'Update', exact: true })).toBeVisible();
 });
 
@@ -113,7 +113,8 @@ test('Update runs the tool’s own command in a terminal in its card, then the c
   const block = card().getByRole('region', { name: 'Update of Demo' });
   await expect(block.getByRole('status')).toHaveText('Updating…');
   await expect(block.locator('.tu-terminal .xterm')).toBeVisible();
-  await expect(block.getByRole('status')).toHaveText(`Updated to ${LATEST}`, { timeout: 30_000 });
+  // Said once: the row's version is the new one, the line under it only says it went well.
+  await expect(block.getByRole('status')).toHaveText('Updated', { timeout: 30_000 });
   // The terminal draws on a canvas: what ran is read from the stand-in's own record.
   expect(calls()).toEqual(['--version', 'update', '--version']);
   expect(readFileSync(join(folder, 'version.txt'), 'utf8').trim()).toBe(LATEST);
@@ -128,27 +129,27 @@ test('the same version is never announced twice; a failed update says so', async
   writeFileSync(join(folder, 'version.txt'), `${INSTALLED}\r\n`);
   writeFileSync(join(folder, 'fail.txt'), 'fail');
   const lastCheck = dialog().locator('[id="settings-row-accounts-last-check"]');
-  await lastCheck.getByRole('button', { name: 'Check now' }).click();
-  await expect(card().locator('.ui-settings-detail')).toHaveText(`${INSTALLED} → ${LATEST}`);
+  await lastCheck.getByRole('button', { name: 'Search now' }).click();
+  await expect(card().locator('[data-update]')).toHaveText(`${INSTALLED} → ${LATEST}`);
   await page.waitForTimeout(500);
   await expect(toasts().filter({ hasText: 'has an update' })).toHaveCount(0);
 
   await card().getByRole('button', { name: 'Update', exact: true }).click();
   const block = card().getByRole('region', { name: 'Update of Demo' });
-  // Words first: what failed and what to do. The exit code is the detail, on hover.
+  // Words first: what failed, once; Try again beside it is the card's one retry. The exit
+  // code is the detail, on hover.
   const status = block.getByRole('status');
-  await expect(status).toHaveText('The update failed. Try again or update it by hand.', {
-    timeout: 30_000,
-  });
+  await expect(status).toHaveText('The update failed', { timeout: 30_000 });
   expect(calls().slice(3)).toEqual(['--version', 'update', '--version']);
   await expect(block.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(card().getByRole('button', { name: 'Check again' })).toHaveCount(0);
   await status.hover();
   await expect(page.locator('.ui-tip')).toHaveText('Exit code 3');
-  // The exact line the app ran, to run by hand.
+  // The tool's own line, to run by hand.
   await expect(block.locator('.tu-command')).toHaveText(/^& '.+' update$/);
   await expect(block.getByRole('button', { name: 'Copy the command' })).toBeVisible();
   await block.getByRole('button', { name: 'Close' }).click();
-  await expect(card().locator('.ui-settings-detail')).toHaveText(`${INSTALLED} → ${LATEST}`);
+  await expect(card().locator('[data-update]')).toHaveText(`${INSTALLED} → ${LATEST}`);
 });
 
 test('with the switch off nothing is read and the card says nothing about updates', async () => {

@@ -19,20 +19,28 @@
     gap: var(--space-8);
     min-height: var(--space-24);
   }
-  /* After a failure: the exact line the app ran, to run by hand, on one line. */
+  /* The versions, with Update right after them: the action stands by what it acts on. */
+  .tu-version {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  /* After a failure: the tool's own line, to run by hand, on one line. */
   .tu-hand {
     display: flex;
     align-items: center;
     gap: var(--space-8);
     min-width: 0;
   }
+  .tu-hand-label {
+    flex: none;
+    white-space: nowrap;
+  }
   .tu-command {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
     color: var(--text-2);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     user-select: all;
   }
   /* Twelve lines of output, the terminal's own well; the card around it paints nothing more. */

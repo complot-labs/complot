@@ -384,3 +384,39 @@ it('names its controls in the interface language; the values keep the words of t
     language = 'en';
   }
 });
+
+it('says why its check failed in the interface language', async () => {
+  const failing: CommandRunner = async (spec) => ({
+    code: spec.args[0] === '--help' ? 2 : 0,
+    stdout: spec.args[0] === '--version' ? '1.4.4\n' : '',
+    stderr: '',
+    timedOut: false,
+  });
+  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-antigravity-test-'));
+  language = 'es';
+  try {
+    const driver = new AgyDriver(
+      {
+        cacheDir,
+        executableOverride: null,
+        get language() {
+          return language;
+        },
+        log: {
+          debug: () => undefined,
+          info: () => undefined,
+          warn: () => undefined,
+          error: () => undefined,
+        },
+      },
+      { ...deps(SCENARIOS.tiny().start), run: failing },
+    );
+    const status = await driver.probe();
+    expect(status.state).toBe('error');
+    expect(status.reason).toBe('Antigravity no respondió: código de salida 2');
+    await driver.dispose();
+  } finally {
+    language = 'en';
+    rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
