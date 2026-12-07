@@ -11,8 +11,7 @@ describe('the Settings fixtures', () => {
     for (const language of LANGUAGES) {
       const words = settingsDevStrings[language];
       expect(words.signedOut).toBe(openCodeStrings[language].signedOut);
-      const agy = agyStrings[language];
-      expect(words.noAnswer).toBe(agy.probeFailed(agy.exitCode(2)));
+      expect(words.noAnswer).toBe(agyStrings[language].probeExit(2));
       expect(words.notInstalled).toBe(cursorStrings[language].notInstalled);
       expect(words.usageLater).toBe(sessionStrings[language].limitsNotYet);
     }

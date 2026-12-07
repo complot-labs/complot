@@ -218,15 +218,13 @@ export class AgyDriver implements ProviderDriver {
       this.#features = null;
       features = await this.#learn(path);
     } catch (error) {
-      const detail =
+      const reason =
         error instanceof HelpFailed
           ? error.timedOut
-            ? words.timedOut
-            : words.exitCode(error.code)
-          : error instanceof Error
-            ? error.message
-            : String(error);
-      return { ...base, state: 'error', reason: words.probeFailed(detail), path };
+            ? words.probeTimedOut
+            : words.probeExit(error.code)
+          : words.probeFailed(error instanceof Error ? error.message : String(error));
+      return { ...base, state: 'error', reason, path };
     }
     if (!features.streamJson) {
       return {
