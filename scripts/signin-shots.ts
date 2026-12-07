@@ -17,6 +17,7 @@
  *
  * Pictures are named `<name>-<theme>-<language>-<width>.png`.
  */
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -193,6 +194,29 @@ const room = '.ag-room';
 const stage = '.ag-cs';
 const pill = `${stage} .ag-cs-pill`;
 const settings = (page: Page) => page.locator('.settings');
+
+/**
+ * Quit asks first while an agent is working, in the system's box, which no script answers:
+ * the open room is let finish first, and an app that still has not closed after that is ended
+ * by its own process id (never by name).
+ */
+async function closeApp(app: ElectronApplication, page: Page): Promise<void> {
+  await page
+    .waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 60_000 })
+    .catch(() => undefined);
+  const pid = app.process().pid;
+  const closed = await Promise.race([
+    app.close().then(
+      () => true,
+      () => true,
+    ),
+    new Promise<boolean>((done) => setTimeout(() => done(false), 20_000)),
+  ]);
+  if (!closed && pid !== undefined) {
+    say(`  the app did not close (an agent still working?): ended by its id ${pid}`);
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+  }
+}
 
 /** Waits until a page at this path has loaded in some browser of the app. */
 async function pageAt(app: ElectronApplication, path: string): Promise<void> {
@@ -391,7 +415,7 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     await page.waitForSelector(`${mine('Notion')}[data-state="failed"]`, { timeout: 15_000 });
     await closeDialogs(page);
   } finally {
-    await app.close().catch(() => undefined);
+    await closeApp(app, page);
   }
   return into;
 }
@@ -646,9 +670,12 @@ for (const theme of THEMES) {
         );
         await page.locator(`${pill} [data-action="signed-in-no"]`).click();
         await page.locator(`${pill}[data-held]`).waitFor({ state: 'detached' });
+        // Scout goes on with its turn: back in its room, the run lets it finish before closing.
+        await page.locator(`${stage} [data-action="back-to-chat"]`).click();
+        await page.waitForSelector(`${room}[data-busy]`, { timeout: 5_000 }).catch(() => undefined);
         if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
       } finally {
-        await app.close().catch(() => undefined);
+        await closeApp(app, page);
         if (!values.keep) await removeDir(runDir);
       }
     }
