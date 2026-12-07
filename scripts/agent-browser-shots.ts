@@ -172,9 +172,7 @@ async function idle(p: Page, timeout = 90_000): Promise<void> {
 
 async function send(p: Page, text: string): Promise<void> {
   // A narrow window lays the side panel over the conversation: it steps aside to be written to.
-  const toggle = p.locator('[data-control="browser"]');
-  const narrow = await p.evaluate(() => window.innerWidth < 900);
-  if (narrow && (await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
+  if (await p.evaluate(() => window.innerWidth < 900)) await browserPanel(p, false);
   await p.locator(`${room} .composer-editor`).click();
   await p.keyboard.insertText(text);
   await p.keyboard.press('Enter');
@@ -204,7 +202,12 @@ const call = (tool: string, args: object): string =>
 /** The browser panel's toggle pressed or not. */
 async function browserPanel(p: Page, open: boolean): Promise<void> {
   const toggle = p.locator('[data-control="browser"]');
-  if (((await toggle.getAttribute('aria-pressed')) === 'true') !== open) await toggle.click();
+  if (((await toggle.getAttribute('aria-pressed')) === 'true') !== open) {
+    // Laid over the conversation in a narrow window, it covers its own toggle: its scrim closes it.
+    const scrim = p.locator('.shell-split[data-sheet] > .shell-scrim[data-open]');
+    if (!open && (await scrim.count()) > 0) await scrim.first().click();
+    else await toggle.click();
+  }
   await settle(p, 400);
 }
 

@@ -4,8 +4,8 @@ import { views } from './views';
 
 /** Waits this long after a resize before asking main for another size. */
 const RESIZE_SETTLE_MS = 150;
-/** Sizes are asked in steps of this many device pixels: a pixel of resize asks for nothing. */
-const STEP = 32;
+/** The smallest picture asked for, in device pixels. */
+const MIN_SIZE = 32;
 
 export interface PageThumbProps {
   readonly tabId: string;
@@ -14,8 +14,11 @@ export interface PageThumbProps {
   readonly className?: string;
 }
 
-const stepUp = (value: number): number =>
-  Math.min(4096, Math.max(STEP, Math.ceil(value / STEP) * STEP));
+/**
+ * The box's own size in device pixels: the picture is cut to it exactly, so it
+ * is shown pixel for pixel and nothing of the page is lost past the box's edge.
+ */
+const deviceSize = (value: number): number => Math.min(4096, Math.max(MIN_SIZE, Math.round(value)));
 
 /**
  * A still picture of a page, kept current while it can be seen: main sends
@@ -35,7 +38,7 @@ export function PageThumb({ tabId, active, className = '' }: PageThumbProps) {
   const src = shot?.src ?? null;
   const live = active && windowShown && onScreen && size !== null;
 
-  // Where the box is, and how big (in device pixels, in steps).
+  // Where the box is, and how big (in device pixels).
   useEffect(() => {
     const element = box.current;
     if (element === null) return;
@@ -47,8 +50,8 @@ export function PageThumb({ tabId, active, className = '' }: PageThumbProps) {
         setSize(null);
         return;
       }
-      const width = stepUp(r.width * ratio);
-      const height = stepUp(r.height * ratio);
+      const width = deviceSize(r.width * ratio);
+      const height = deviceSize(r.height * ratio);
       setSize((before) =>
         before !== null && before.width === width && before.height === height
           ? before
@@ -104,8 +107,7 @@ export function PageThumb({ tabId, active, className = '' }: PageThumbProps) {
   return (
     <div ref={box} className={className} data-thumb={src === null ? 'empty' : 'shown'}>
       {shot !== null && (
-        // Shown pixel for pixel (its size in device pixels, over the screen's density): drawn
-        // from the top left, the box cuts the few pixels a size step leaves over.
+        // Shown pixel for pixel: its size in device pixels, over the screen's density.
         <img
           src={shot.src}
           alt=""
