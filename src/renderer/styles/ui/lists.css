@@ -478,6 +478,17 @@
       );
     }
   }
+  /* What the library watches for size. It lays the children out as the region does, and is
+     at least as tall as the region, so a child that fills the rest still fills it. */
+  .ui-scroll-content {
+    display: inherit;
+    flex-direction: inherit;
+    flex-wrap: inherit;
+    gap: inherit;
+    align-items: inherit;
+    justify-content: inherit;
+    min-height: 100%;
+  }
   .ui-scrollbar {
     display: flex;
     justify-content: center;
