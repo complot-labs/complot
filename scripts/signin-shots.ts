@@ -10,18 +10,14 @@
  * and 720×600. Throwaway data in `.tmp/`; nothing leaves this computer, and no
  * real account is signed in to.
  *
- *   node scripts/signin-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es]
+ *   node scripts/signin-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es] [--resume]
+ *
+ * `--resume` skips each run whose pictures are already in the folder (a batch stopped between
+ * runs); the index is written from the pictures the folder holds.
  *
  * Pictures are named `<name>-<theme>-<language>-<width>.png`.
  */
-import {
-  appendFileSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
@@ -39,6 +35,7 @@ const { values } = parseArgs({
     language: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
+    resume: { type: 'boolean', default: false },
   },
 });
 if (values.out === undefined) {
@@ -291,9 +288,10 @@ async function section(page: Page, id: string): Promise<void> {
 async function createAgent(page: Page, name: string, role: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Role', { exact: true }).fill(role);
-  await form.getByLabel('Instructions').fill(`You are ${name}. Be brief.`);
+  // By the fields' own ids: the labels are in the screen's language.
+  await form.locator('input[id$="name"]').fill(name);
+  await form.locator('[id$="role"]').fill(role);
+  await form.locator('[id$="do"]').fill(`You are ${name}. Be brief.`);
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
@@ -398,9 +396,23 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
   return into;
 }
 
+const THEMES = ['dark', 'light'] as const;
+const LANGUAGES = ['en', 'es'] as const;
+const SIZES = [
+  [1280, 800],
+  [720, 600],
+] as const;
+/** A run's last picture is there: with --resume the run is not taken again. */
+const done = (tag: string): boolean =>
+  values.resume === true && existsSync(join(out, `computer-sign-in-question-${tag}.png`));
+const wanted = (theme: string, language: string): boolean =>
+  (values.theme === undefined || values.theme === theme) &&
+  (values.language === undefined || values.language === language) &&
+  SIZES.some(([width]) => !done(`${theme}-${language}-${width}`));
+
 const prepared: Partial<Record<'en' | 'es', string>> = {};
-for (const language of ['en', 'es'] as const) {
-  if (values.language !== undefined && values.language !== language) continue;
+for (const language of LANGUAGES) {
+  if (!THEMES.some((theme) => wanted(theme, language))) continue;
   prepared[language] = await setUp(language);
 }
 
@@ -419,19 +431,16 @@ function resumeAtLaunch(dir: string): void {
 
 // ------------------------------------------------------------------ pictures
 
-const index: string[] = [];
-const SIZES = [
-  [1280, 800],
-  [720, 600],
-] as const;
+/** What each picture shows and the review line it answers, by picture name. */
+const described = new Map<string, string>();
 
-for (const theme of ['dark', 'light'] as const) {
-  if (values.theme !== undefined && values.theme !== theme) continue;
-  for (const language of ['en', 'es'] as const) {
+for (const theme of THEMES) {
+  for (const language of LANGUAGES) {
     const from = prepared[language];
-    if (from === undefined) continue;
+    if (from === undefined || !wanted(theme, language)) continue;
     const w = WORDS[language];
     for (const [width, height] of SIZES) {
+      if (done(`${theme}-${language}-${width}`)) continue;
       const runDir = join(work, `run-${theme}-${language}-${width}`);
       cpSync(from, runDir, { recursive: true });
       resumeAtLaunch(runDir);
@@ -455,7 +464,7 @@ for (const theme of ['dark', 'light'] as const) {
         await settle(page, 1200);
         const file = `${name}-${tag}.png`;
         await page.screenshot({ path: join(out, file) });
-        index.push(`${file}  ${what}`);
+        if (!described.has(name)) described.set(name, what);
         say(`  ${file}`);
       };
       /** The window as the screen shows it: the agent's page is drawn by main over the app. */
@@ -482,7 +491,7 @@ for (const theme of ['dark', 'light'] as const) {
         }
         const file = `${name}-${tag}.png`;
         writeFileSync(join(out, file), Buffer.from(png, 'base64'));
-        index.push(`${file}  ${what}`);
+        if (!described.has(name)) described.set(name, what);
         say(`  ${file} (window)`);
       };
       const mine = (name: string) => `[data-block="mine"] .ag-app[data-app="${name}"]`;
@@ -646,8 +655,19 @@ for (const theme of ['dark', 'light'] as const) {
   }
 }
 
-const whole = values.theme === undefined && values.language === undefined;
-(whole ? writeFileSync : appendFileSync)(join(out, 'index.txt'), `${index.join('\n')}\n`);
+// The index lists every picture the folder holds, run by run, each with what it answers.
+const index: string[] = [];
+for (const theme of THEMES) {
+  for (const language of LANGUAGES) {
+    for (const [width] of SIZES) {
+      for (const [name, what] of described) {
+        const file = `${name}-${theme}-${language}-${width}.png`;
+        if (existsSync(join(out, file))) index.push(`${file}  ${what}`);
+      }
+    }
+  }
+}
+writeFileSync(join(out, 'index.txt'), `${index.join('\n')}\n`);
 await site.close();
 for (const server of Object.values(standIns)) await server.close();
 if (!values.keep) await removeDir(work);
