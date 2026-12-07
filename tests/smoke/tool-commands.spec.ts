@@ -100,7 +100,8 @@ test('the slash menu offers the tool’s own commands once it reported them, and
     await expect(threads(page).filter({ hasText: 'Carry on in the fork' })).toHaveCount(1, {
       timeout: 30_000,
     });
-    await expect(main(page).getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+    // The fork holds its source's answer and its own.
+    await expect(main(page).getByText('That is all.')).toHaveCount(2, { timeout: 30_000 });
 
     // A new thread offers the tool's last list before its session starts, after a restart too.
     await app.close();
