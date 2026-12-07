@@ -314,10 +314,10 @@ function StagePill({
       </span>
       {signingIn && pending === null && (
         // Any other site: the person says they signed in, and the agent's computer keeps it.
+        // Words alone, so the pill's own words still fit beside both buttons in a narrow window.
         <Button
           size={28}
           variant="primary"
-          icon="check"
           loading={busy}
           data-action="signed-in"
           onClick={() => finish(true)}

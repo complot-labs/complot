@@ -349,6 +349,8 @@ for (const theme of ['dark', 'light'] as const) {
       page.on('pageerror', (error) => errors.push(error.message));
       const tag = `${theme}-${language}-${width}`;
       const shot = async (name: string, what: string): Promise<void> => {
+        // No hover left on whatever the last click was over, once the page has scrolled.
+        await page.mouse.move(4, 4);
         await settle(page);
         const file = `${name}-${tag}.png`;
         await page.screenshot({ path: join(out, file) });
@@ -518,9 +520,12 @@ for (const theme of ['dark', 'light'] as const) {
           .locator('[data-block="mine"] .ag-app[data-app="Gmail"] [data-action="sign-out"]')
           .click();
         await page.waitForSelector('.ag-app[data-app="Gmail"][data-state="lapsed"]');
+        await settings(page)
+          .locator('[data-block="mine"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
         await shot(
           'apps-signed-out',
-          'Your apps after Sign out: Gmail "Signed out" with Sign in again and Remove',
+          'Your apps after Sign out: Gmail "Signed out on Research’s computer" (amber, once) with Sign in again and Remove',
         );
 
         // Sign in again: Research's computer opens at the sign-in page, in the person's hands.
