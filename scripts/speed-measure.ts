@@ -591,6 +591,13 @@ async function take(repo: Repo, index: number, build: Build): Promise<Take> {
     const typed = (await editor.textContent())?.trim() ?? '';
     const started = await page.locator('.code-main .th-item[data-kind="user"]').count();
     if (typed !== MESSAGE || started > 0) {
+      // What the app did on its own is kept, to be read and written down by hand.
+      writeFileSync(
+        join(WORK, `refused-${build.label}-${repo.spec.key}-${index}.txt`),
+        hostLog(dataDir, 0)
+          .map((line) => `${line.at} ${line.msg} ${JSON.stringify(line.fields).slice(0, 200)}`)
+          .join('\n'),
+      );
       throw new Error(
         `not sent: the box holds "${typed}", ${started} message(s) already on screen`,
       );
