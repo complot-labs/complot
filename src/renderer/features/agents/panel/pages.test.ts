@@ -73,6 +73,9 @@ describe('the cards of an agent’s browser', () => {
   it('marks the page the agent is driving, and only that one', () => {
     const cards = pageCards([tab('a', 1), tab('b', 2, { agent: acting })]);
     expect(cards.map((card) => card.driven)).toEqual([false, true]);
+    // A page it used earlier and still has open, acting on nothing there now, is not marked.
+    const used = pageCards([tab('a', 1, { agent: { ...acting, action: null } })]);
+    expect(used[0]?.driven).toBe(false);
     // A page the person holds is theirs: the agent waits.
     const [held] = pageCards([tab('a', 1, { agent: acting, held: true })]);
     expect(held).toMatchObject({ driven: false, state: 'held' });

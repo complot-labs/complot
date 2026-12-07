@@ -86,7 +86,8 @@ export function pageCards(tabs: readonly BrowserTab[]): readonly PageCard[] {
       title: title === '' || title === address || title === tab.url ? null : title,
       host: hostOf(address),
       address: address === 'about:blank' ? '' : address,
-      driven: tab.agent !== null && !tab.held,
+      // The page it acts on now: a page it used earlier and still holds is not marked.
+      driven: tab.agent !== null && tab.agent.action !== null && !tab.held,
       state: stateOf(tab),
       error: tab.error,
     };
