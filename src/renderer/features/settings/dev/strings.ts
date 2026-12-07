@@ -20,7 +20,7 @@ export const settingsDevStrings = defineStrings({
   es: {
     signedOut:
       'OpenCode no tiene ningún modelo que pueda usar. Ejecutar opencode auth login en una terminal y volver a verificar.',
-    noAnswer: 'Antigravity no respondió: exit code 2',
+    noAnswer: 'Antigravity no respondió: código de salida 2',
     notInstalled:
       'El agente de terminal de Cursor no está instalado. Instalarlo y volver a verificar.',
     usageLater: 'El uso aparece tras el primer turno con esta herramienta',

@@ -158,13 +158,9 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
       </div>
       {byHand !== null && (
         <div className="tu-hand">
-          <span className="settings-quiet">{s.byHand}</span>
-          <Tooltip label={byHand} side="top">
-            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows the whole line, as hover does */}
-            <code className="tu-command" tabIndex={0}>
-              {byHand}
-            </code>
-          </Tooltip>
+          <span className="settings-quiet tu-hand-label">{s.byHand}</span>
+          {/* Whole, wrapped when long: it is typed, so it is never cut. */}
+          <code className="tu-command">{byHand}</code>
           <CopyButton text={byHand} label={s.copyCommand} size={24} tooltipSide="top" />
         </div>
       )}

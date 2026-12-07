@@ -60,6 +60,16 @@ function firstVersion(text: string): string | null {
   return /\d+\.\d+(\.\d+)*/.exec(text)?.[0] ?? null;
 }
 
+/** Its help could not be read: said in the person's language where the check reports it. */
+class HelpFailed extends Error {
+  constructor(
+    readonly timedOut: boolean,
+    readonly code: number | null,
+  ) {
+    super(timedOut ? 'timed out' : `exit code ${code ?? 'none'}`);
+  }
+}
+
 export class AgyDriver implements ProviderDriver {
   readonly id = 'antigravity';
   readonly name = 'Antigravity';
@@ -127,7 +137,7 @@ export class AgyDriver implements ProviderDriver {
     const text = `${help.stdout}\n${help.stderr}`;
     // A stopped or failed help may be partial: it is never taken as the flag list.
     if (help.code !== 0 || text.trim() === '') {
-      throw new Error(help.timedOut ? 'timed out' : `exit code ${help.code ?? 'none'}`);
+      throw new HelpFailed(help.timedOut, help.code ?? null);
     }
     this.#features = parseHelp(text, firstVersion(`${version.stdout}\n${version.stderr}`));
     this.#featuresFor = path;
@@ -208,7 +218,14 @@ export class AgyDriver implements ProviderDriver {
       this.#features = null;
       features = await this.#learn(path);
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail =
+        error instanceof HelpFailed
+          ? error.timedOut
+            ? words.timedOut
+            : words.exitCode(error.code)
+          : error instanceof Error
+            ? error.message
+            : String(error);
       return { ...base, state: 'error', reason: words.probeFailed(detail), path };
     }
     if (!features.streamJson) {

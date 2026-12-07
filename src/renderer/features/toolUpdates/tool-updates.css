@@ -32,13 +32,15 @@
     gap: var(--space-8);
     min-width: 0;
   }
+  .tu-hand-label {
+    flex: none;
+    white-space: nowrap;
+  }
   .tu-command {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
     color: var(--text-2);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     user-select: all;
   }
   /* Twelve lines of output, the terminal's own well; the card around it paints nothing more. */
