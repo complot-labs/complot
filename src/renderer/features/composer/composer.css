@@ -449,12 +449,12 @@
     }
     /*
      * Signed out, missing, broken: a dot says so; the tooltip says why. It sits in the item's
-     * corner, outside the mark's 16 px slot, so it never reads as part of a maker's mark.
+     * very corner, outside the mark's 16 px slot, so it never reads as part of a maker's mark.
      */
     &[data-state]::after {
       position: absolute;
-      top: var(--space-2);
-      right: var(--space-2);
+      top: 0;
+      right: 0;
       width: var(--space-6);
       height: var(--space-6);
       border-radius: var(--r-full);

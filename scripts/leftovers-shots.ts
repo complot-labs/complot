@@ -24,7 +24,7 @@
  * is started, read or updated: the stand-in is a script in a temporary folder.
  *
  *   node scripts/leftovers-shots.ts --out <folder> [--no-build] [--all]
- *     [--only code,plan,accounts,updates,marks,menus]
+ *     [--only code,plan,accounts,updates,marks,menus] [--combos dark-en-1280,light-es-720]
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -43,6 +43,7 @@ const { values } = parseArgs({
     'no-build': { type: 'boolean', default: false },
     all: { type: 'boolean', default: false },
     only: { type: 'string' },
+    combos: { type: 'string' },
   },
 });
 if (values.out === undefined) {
@@ -225,7 +226,8 @@ async function code(theme: string, language: string, width: number, height: numb
       { clip: page.locator('.code-main') },
     );
     await menu(page).getByRole('option', { name: '/review' }).hover();
-    const tip = page.locator('.ui-tip');
+    // The open one: the tooltip left a moment ago may still be closing.
+    const tip = page.locator('.ui-tip[data-open]');
     await tip.waitFor();
     await page.waitForTimeout(300);
     const [tipBox, menuBox, mainBox] = await Promise.all([
@@ -438,7 +440,8 @@ async function accounts(theme: string, language: string, width: number, height: 
       await page.waitForTimeout(300);
     }
 
-    const tip = page.locator('.ui-tip');
+    // The open one: the tooltip left a moment ago may still be closing.
+    const tip = page.locator('.ui-tip[data-open]');
     const failed = dialog.getByRole('status').filter({ hasText: es ? 'falló' : 'failed' });
     await failed.scrollIntoViewIfNeeded();
     await failed.hover();
@@ -464,10 +467,12 @@ async function accounts(theme: string, language: string, width: number, height: 
     await check.hover();
     await tip.waitFor();
     await page.waitForTimeout(250);
+    const [checkTip, checkLine] = await Promise.all([tip.boundingBox(), check.boundingBox()]);
+    const checkClear = checkTip !== null && checkLine !== null ? gapOf(checkTip, checkLine) : -1;
     await shot(
       page,
       `accounts-check-tip-${tag}`,
-      `Antigravity's failed check: "${oneLine(await check.textContent())}", the tool's own detail on hover "${oneLine(await tip.textContent())}" (${tag})`,
+      `Antigravity's failed check: "${oneLine(await check.textContent())}", the tool's own detail on hover "${oneLine(await tip.textContent())}" beside the line (${checkClear} px clear), its name uncovered (${tag})`,
       'leftovers REAL accounts: "Not working" + "…failed its check"; marks MINOR the failed-update card also failed its check',
       { clip: dialog, keepPointer: true },
     );
@@ -704,7 +709,7 @@ async function marks(theme: string, language: string, width: number, height: num
       return Math.round(element.getBoundingClientRect().height / lineHeight);
     });
     // Under 720 px wide the sidebar is a sheet: the window itself is pictured then.
-    const sidebar = page.locator('.shell-sidebar').first();
+    const sidebar = page.locator('.shell-section:not([hidden]) > .shell-sidebar');
     await shot(
       page,
       `agents-invite-${tag}`,
@@ -784,7 +789,7 @@ async function menus(theme: string, language: string, width: number, height: num
     const writer = dialog.locator('[id="settings-row-models-writer"]');
     await writer.scrollIntoViewIfNeeded();
     await writer.locator('button').first().click();
-    const list = page.locator('[role="listbox"]').last();
+    const list = page.locator('[role="menu"]').last();
     await list.waitFor();
     await page.waitForTimeout(400);
     await shot(
@@ -843,7 +848,9 @@ const every: [string, string, number, number][] = [
   ['dark', 'es', 720, 600],
   ['light', 'es', 720, 600],
 ];
+const picked = values.combos?.split(',');
 for (const combo of values.all ? every : cover) {
+  if (picked !== undefined && !picked.includes(`${combo[0]}-${combo[1]}-${combo[2]}`)) continue;
   if (only.has('code')) await code(...combo);
   if (only.has('plan')) await plan(...combo);
   if (only.has('accounts')) await accounts(...combo);

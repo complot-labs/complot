@@ -409,14 +409,17 @@
     gap: var(--space-8);
     min-width: 0;
   }
+  /* The words stay on one line; a command too long for the row wraps, never cut: it is typed. */
+  .settings-step-label {
+    flex: none;
+    white-space: nowrap;
+  }
   .settings-step-command {
     min-width: 0;
-    overflow: hidden;
     color: var(--text);
     font-size: var(--type-code);
     line-height: var(--type-code-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     user-select: all;
   }
   .settings-marks {

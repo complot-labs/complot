@@ -61,16 +61,16 @@ export function TriggerMenu({
   const list = useRef<HTMLDivElement>(null);
   const count = itemCount(items);
   // A row's tooltip is placed from the row: past the menu's padding and its scroll bar's room,
-  // measured, so it clears the menu's rim and not only the row.
+  // measured as the pointer comes in (the bar is there only once the menu has its height), so it
+  // clears the menu's rim and not only the row.
   const [tipOffset, setTipOffset] = useState(TIP_GAP);
-  useLayoutEffect(() => {
-    if (count === 0) return;
-    const row = list.current?.querySelector('[role="option"]');
-    const rim = list.current?.closest('.ui-menu');
-    if (row == null || rim == null) return;
-    const inside = rim.getBoundingClientRect().right - row.getBoundingClientRect().right;
+  const measureTip = (event: React.PointerEvent<HTMLElement>) => {
+    const rim = event.currentTarget.closest('.ui-menu');
+    if (rim === null) return;
+    const inside =
+      rim.getBoundingClientRect().right - event.currentTarget.getBoundingClientRect().right;
     setTipOffset(Math.max(0, Math.round(inside)) + TIP_GAP);
-  }, [count]);
+  };
 
   useLayoutEffect(() => {
     if (count === 0) return;
@@ -91,6 +91,7 @@ export function TriggerMenu({
         className="ui-menu-item"
         data-highlighted={index === active ? '' : undefined}
         onMouseDown={keepFocus}
+        onPointerEnter={tip === undefined ? undefined : measureTip}
         onMouseMove={index === active ? undefined : () => onActive(index)}
         onClick={() => onAccept(index)}
       >

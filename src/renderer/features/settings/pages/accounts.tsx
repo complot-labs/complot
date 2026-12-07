@@ -154,7 +154,8 @@ function FailedCheck({ name, detail }: { readonly name: string; readonly detail:
   return detail === null ? (
     text
   ) : (
-    <Tooltip label={detail} side="top">
+    // Beside the line, as a failed update's detail is: above, it covered the tool's own name.
+    <Tooltip label={detail} side="right">
       {text}
     </Tooltip>
   );
@@ -266,7 +267,7 @@ function InstallStep({ command }: { readonly command: string }) {
   const s = useStrings(strings);
   return (
     <span className="settings-step">
-      <span>{s.installWith}</span>
+      <span className="settings-step-label">{s.installWith}</span>
       <code className="settings-step-command">{command}</code>
       <CopyButton text={command} size={24} tooltipSide="top" />
     </span>
