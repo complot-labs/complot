@@ -125,6 +125,7 @@ export const appsStrings = defineStrings({
     lookPaused: 'Agent paused',
     lookLapsed: 'Sign-in lapsed',
     lookNoLister: 'The app has no tool that lists what arrives',
+    lookNoFeed: 'The site gives this browser no list of what arrives',
     lookUnreachable: 'The app did not answer',
     lookAppGone: 'The app was removed',
     lookFailed: (detail: string) =>
@@ -259,6 +260,7 @@ export const appsStrings = defineStrings({
     lookPaused: 'Agente en pausa',
     lookLapsed: 'Sesión caducada',
     lookNoLister: 'La aplicación no tiene una herramienta que liste lo que llega',
+    lookNoFeed: 'El sitio no le da a este navegador una lista de lo que llega',
     lookUnreachable: 'La aplicación no respondió',
     lookAppGone: 'Se quitó la aplicación',
     lookFailed: (detail: string) =>

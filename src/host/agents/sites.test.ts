@@ -83,6 +83,8 @@ class FakeComputer implements BrowserService {
   readonly signedIn = new Map<ProfileId, Set<string>>();
   readonly cleared: { profile: ProfileId; domains: readonly string[] }[] = [];
   readonly fetched: { profile: ProfileId; url: string }[] = [];
+  /** Signed in, but the site answers its feed with a refusal (an account it is not offered to). */
+  feedRefused = false;
   readonly inbox = new Map<ProfileId, Message[]>();
   readonly #tabs = new Map<string, BrowserTab>();
   readonly #listeners = new Set<(event: BrowserTabEvent) => void>();
@@ -118,6 +120,15 @@ class FakeComputer implements BrowserService {
   async fetchIn(profile: ProfileId, url: string): Promise<SiteResponse> {
     this.fetched.push({ profile, url });
     if (this.signedIn.get(profile)?.has('mail.example') === true) {
+      if (url !== MAIL.site.feed) {
+        return {
+          status: 200,
+          url: 'https://mail.example/mail/u/0/',
+          contentType: 'text/html',
+          body: '',
+        };
+      }
+      if (this.feedRefused) return { status: 401, url, contentType: 'text/html', body: '' };
       return {
         status: 200,
         url,
@@ -426,6 +437,18 @@ describe('a watch over a signed-in site', () => {
     await look();
     expect(computer.fetched.length).toBe(reads);
     expect(notices).toHaveLength(1);
+  });
+
+  it('tells a feed the site refuses from a sign-out: still signed in, the watch says so', async () => {
+    const { core, computer, profile, app, look, log, notices } = await watching();
+    await look(0);
+    computer.feedRefused = true;
+    await look();
+    // The inbox's own address says it is still signed in: nothing lapses.
+    expect(log()[0]).toMatchObject({ outcome: 'failed', reason: 'noLister' });
+    expect(core.apps.get(app.id)?.signIn).toMatchObject({ state: 'connected' });
+    expect(computer.fetched.at(-1)).toEqual({ profile, url: MAIL.url });
+    expect(notices).toHaveLength(0);
   });
 
   it('is refused to another agent, and to a site with nothing to read', async () => {

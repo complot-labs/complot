@@ -307,7 +307,7 @@ function howWords(watch: Watch, app: string, language: Language, s: AppsStrings)
 }
 
 /** One entry of the log: what the look found and did. */
-function lookWords(look: WatchLook, s: AppsStrings): string {
+function lookWords(look: WatchLook, s: AppsStrings, site: boolean): string {
   switch (look.outcome) {
     case 'first':
       return s.lookFirst(look.found);
@@ -326,7 +326,7 @@ function lookWords(look: WatchLook, s: AppsStrings): string {
         case 'lapsed':
           return s.lookLapsed;
         case 'noLister':
-          return s.lookNoLister;
+          return site ? s.lookNoFeed : s.lookNoLister;
         case 'unreachable':
           return s.lookUnreachable;
         case 'appGone':
@@ -337,7 +337,7 @@ function lookWords(look: WatchLook, s: AppsStrings): string {
   }
 }
 
-function WatchLog({ watch }: { readonly watch: Watch }) {
+function WatchLog({ watch, site }: { readonly watch: Watch; readonly site: boolean }) {
   const s = useStrings(appsStrings);
   const language = useLanguage();
   const looks = useWatchLooks(watch.id);
@@ -354,7 +354,7 @@ function WatchLog({ watch }: { readonly watch: Watch }) {
               ? `${clock(look.at, language)}–${clock(look.until, language)}`
               : clock(look.at, language)}
           </span>
-          <span className="ag-watch-log-what">{lookWords(look, s)}</span>
+          <span className="ag-watch-log-what">{lookWords(look, s, site)}</span>
         </li>
       ))}
     </ol>
@@ -427,7 +427,7 @@ function WatchRow({
           </MenuItem>
         </Menu>
       </div>
-      <WatchLog watch={watch} />
+      <WatchLog watch={watch} site={app?.transport.kind === 'site'} />
     </li>
   );
 }

@@ -205,8 +205,10 @@ export class SiteSignIns {
 
   /**
    * One look at a signed-in site for a watch: its unread-mail feed, read in
-   * the agent's own browser storage. A feed that answers with a sign-in page
-   * or a refusal means the site is signed out: the app says so once.
+   * the agent's own browser storage. When the feed is not there, whether the
+   * site is still signed in is read the way the sign-in was, from the address
+   * its own page lands on: signed out, the app says so once; still signed in,
+   * the site gives this browser no feed, and the watch says that instead.
    */
   async look(app: ConnectedApp, signal: AbortSignal): Promise<Found[]> {
     if (app.transport.kind !== 'site') throw new SiteError('noFeed', 'Not a site');
@@ -226,16 +228,23 @@ export class SiteSignIns {
     }
     const entries =
       response.status === 200 && sameHost(response.url, feed) ? parseFeed(response.body) : null;
-    if (entries === null) {
-      if (response.status === 401 || response.status === 403 || !sameHost(response.url, feed)) {
+    if (entries === null && listed !== null) {
+      if (response.status >= 500) throw new SiteError('unreachable', String(response.status));
+      let landed: string;
+      try {
+        landed = (
+          await abortable(browser.fetchIn(agentProfile(transport.agentId), listed.url), signal)
+        ).url;
+      } catch (error) {
+        throw new SiteError('unreachable', error instanceof Error ? error.message : String(error));
+      }
+      if (!signedInAt(listed.site.signedIn, landed)) {
         this.#lapse(app.id);
         throw new SiteError('lapsed', `${app.name} is signed out on this computer`);
       }
-      throw new SiteError(
-        'unreachable',
-        response.status === 200 ? 'The feed could not be read' : String(response.status),
-      );
+      throw new SiteError('noFeed', `${app.name} gives this browser no list of unread mail`);
     }
+    if (entries === null) throw new SiteError('noFeed', 'Nothing a watch can read');
     return entries.map((entry) => ({ id: entry.id, data: JSON.stringify(entry.shown) }));
   }
 
