@@ -3,7 +3,7 @@
  * minutes, waking the agent only with what is new. Each shows how it looks,
  * pauses, and its last looks.
  */
-import { type FormEvent, Fragment, type ReactElement, useId, useState } from 'react';
+import { type FormEvent, type ReactElement, useId, useState } from 'react';
 import type { Agent, ConnectedApp, Watch, WatchLook } from '../../../../shared/agents';
 import { catalogApp } from '../../../../shared/app-catalog';
 import type { Language } from '../../../../shared/i18n';
@@ -25,7 +25,7 @@ import { fail, messageOf } from '../actions';
 import { useApps } from '../apps';
 import { AppTile, serviceOf } from '../catalog/AppsPage';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
-import { clock, clockOf } from '../format';
+import { clock, clockOf, clockRange } from '../format';
 import { listedSiteOf, siteOf } from '../sites';
 import { agentsStrings } from '../strings';
 import { useWatches, useWatchLooks } from '../watches';
@@ -308,19 +308,21 @@ function howWords(watch: Watch, app: string, language: Language, s: AppsStrings)
 }
 
 /**
- * Parts of a line joined by " · ": the line breaks only between them, after the dot, and a
- * part is kept whole (a long one may still wrap inside rather than run out of the card).
+ * Parts of a line joined by "·": the line breaks only between them and a part is kept whole
+ * (a long one may still wrap inside rather than run out of the card). Each part carries its
+ * dot before it; the dot of a part that starts a line stands outside the box, so no line
+ * starts or ends with one.
  */
 function Parts({ parts }: { readonly parts: readonly string[] }) {
-  return parts.map((part, at) => (
-    <Fragment key={part}>
-      <span className={part.length <= 48 ? 'ag-part' : undefined}>
-        {part}
-        {at < parts.length - 1 && <>&nbsp;·</>}
-      </span>
-      {at < parts.length - 1 && ' '}
-    </Fragment>
-  ));
+  return (
+    <span className="ag-parts">
+      {parts.map((part) => (
+        <span key={part} className="ag-part" data-long={part.length > 48 ? '' : undefined}>
+          {part}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /** One entry of the log: what the look found and did. */
@@ -367,9 +369,7 @@ function WatchLog({ watch, site }: { readonly watch: Watch; readonly site: boole
       {looks.list.map((look) => (
         <li key={look.id} data-outcome={look.outcome}>
           <span className="ag-watch-log-at">
-            {look.looks > 1
-              ? `${clock(look.at, language)}–${clock(look.until, language)}`
-              : clock(look.at, language)}
+            {look.looks > 1 ? clockRange(look.at, look.until, language) : clock(look.at, language)}
           </span>
           <span className="ag-watch-log-what">{lookWords(look, s, site)}</span>
         </li>

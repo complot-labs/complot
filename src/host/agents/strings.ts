@@ -1,5 +1,5 @@
 import { defineStrings } from '../../shared/i18n';
-import { appAction } from '../../shared/wording';
+import { appAction, appActionSpanish, argumentLabelSpanish, humanize } from '../../shared/wording';
 
 /** Words the agents domain shows the person: notices in conversations and requests. */
 export const agentStrings = defineStrings({
@@ -101,6 +101,8 @@ export const agentStrings = defineStrings({
     },
     yes: 'Yes',
     no: 'No',
+    /** An argument's name on an approval's labelled line. */
+    argumentLabel: (key: string): string => humanize(key),
     appLapsed: (app: string) => `The sign-in to ${app} lapsed. Reconnect it in Settings.`,
     signInDone: 'Signed in',
     signInFailed: 'The sign-in did not finish',
@@ -186,9 +188,15 @@ export const agentStrings = defineStrings({
     roomRequest: (name: string, title: string) =>
       `${name} requiere atención en su conversación de esta sala: ${title}`,
     roomFailed: (name: string, error: string) => `${name} no pudo responder: ${error}`,
-    appApproval: (app: string, tool: string) => `¿Permitir «${appAction(tool).words}» en ${app}?`,
+    appApproval: (app: string, tool: string) => {
+      const action = appActionSpanish(tool);
+      return action === null
+        ? `¿Permitir «${appAction(tool).words}» en ${app}?`
+        : `¿Permitir a ${app} ${action}?`;
+    },
     yes: 'Sí',
     no: 'No',
+    argumentLabel: (key: string): string => argumentLabelSpanish(key),
     appLapsed: (app: string) =>
       `La sesión de ${app} caducó. Se puede volver a conectar en Configuración.`,
     signInDone: 'Sesión iniciada',

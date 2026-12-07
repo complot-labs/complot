@@ -67,7 +67,7 @@ export const appsStrings = defineStrings({
     siteSignedOutOn: (agent: string) => `Signed out on ${agent}’s computer`,
     siteExpiredOn: (agent: string) => `The site signed it out on ${agent}’s computer`,
     siteNotSignedIn: (agent: string) => `Not signed in on ${agent}’s computer`,
-    siteCan: (agent: string) => `${agent} can do there everything you can in that browser`,
+    siteCan: (agent: string, app: string) => `${agent} can do anything in ${app} that you can`,
     signOut: 'Sign out',
     signInAgain: 'Sign in again',
     openComputer: 'Open computer',
@@ -190,8 +190,8 @@ export const appsStrings = defineStrings({
     siteSignedOutOn: (agent: string) => `Sesión cerrada en la computadora de ${agent}`,
     siteExpiredOn: (agent: string) => `El sitio cerró la sesión en la computadora de ${agent}`,
     siteNotSignedIn: (agent: string) => `Sin sesión en la computadora de ${agent}`,
-    siteCan: (agent: string) =>
-      `${agent} puede hacer allí todo lo que permite esa sesión en ese navegador`,
+    siteCan: (agent: string, app: string) =>
+      `${agent} puede hacer en ${app} todo lo que permite la sesión`,
     signOut: 'Cerrar sesión',
     signInAgain: 'Volver a iniciar sesión',
     openComputer: 'Abrir la computadora',

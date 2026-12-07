@@ -34,6 +34,27 @@ export function enabled(): boolean {
   return process.env.COMPLOT_DEMO_DRIVER === '1' && !isPackaged();
 }
 
+/**
+ * `COMPLOT_TEST_DEMO_CALLS` (JSON: words → call lines): a prompt that holds those words plays
+ * those calls, as if the lines had been written. A picture's person then writes plain words
+ * and the conversation never shows a call. Never read in a packaged build (the demo tool is
+ * not in one).
+ */
+function scriptedCalls(text: string): string | null {
+  const raw = process.env.COMPLOT_TEST_DEMO_CALLS;
+  if (raw === undefined || raw === '') return null;
+  try {
+    const table: unknown = JSON.parse(raw);
+    if (typeof table !== 'object' || table === null) return null;
+    for (const [words, calls] of Object.entries(table as Record<string, unknown>)) {
+      if (typeof calls === 'string' && words !== '' && text.includes(words)) return calls;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /** A packaged app runs from inside an asar archive. */
 function isPackaged(): boolean {
   return /\.asar[\\/]/i.test(import.meta.url) || /\.asar[\\/]/i.test(process.argv[1] ?? '');
@@ -277,7 +298,7 @@ class DemoSession implements DriverSession {
     this.#emit({ type: 'turnStarted', model: model.label });
     let block = 0;
     try {
-      for (const step of scriptFor(input.text)) {
+      for (const step of scriptFor(scriptedCalls(input.text) ?? input.text)) {
         block++;
         await this.#step(step, `${block}`, signal);
         while (this.#steered.length > 0) {

@@ -260,16 +260,19 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await card.locator('[data-action="take-over"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(1);
       // The page shows a password field, so the hold is a sign-in: the pill says what to do
-      // there and offers Signed in beside Hand back; the agent's row says who has the page.
+      // there with one button, Hand back; the agent's row says who has the page.
       await expect(page.locator('.ag-cs-pill[data-sign-in]')).toContainText(
-        'Sign in, then hand it back',
+        'Sign in on this page, then hand it back',
       );
-      await expect(page.locator('.ag-cs-pill [data-action="signed-in"]')).toHaveCount(1);
+      await expect(page.locator('.ag-cs-pill button')).toHaveCount(1);
       await expect(row.first()).toContainText('You are in control');
       // One state: the pill says who has the page; no badge says otherwise, nothing offers Stop.
       await expect(page.locator('.ag-cs-head .ag-head-state')).toHaveCount(0);
       await expect(page.locator('.ag-cs [data-control="stop"]')).toHaveCount(0);
+      // A site with no listing: handed back, the person is asked once whether they signed in.
       await page.locator('[data-action="hand-back"]').click();
+      await expect(page.locator('.ag-cs-pill')).toContainText('Signed in to 127.0.0.1?');
+      await page.locator('[data-action="signed-in-no"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(0);
       await page.locator('[data-action="back-to-chat"]').click();
       await page.locator('[data-control="browser"]').click();

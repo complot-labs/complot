@@ -315,6 +315,36 @@ describe('a site signed in to on an agent’s computer', () => {
     });
   });
 
+  it('follows a sign-in an agent asked for on a listed service as one started from Settings', async () => {
+    const { core, computer, scout } = await setup();
+    // The agent asked; the person took the page over at the service's sign-in page.
+    const tab = computer.open(`agent:${scout.id}`, MAIL.site.signIn, true);
+    const [app] = core.apps.sitesOf(scout.id, 'gmail');
+    expect(app?.signIn).toMatchObject({ state: 'signingIn', tabId: tab.id });
+    // Decided by the page, as from Settings: the person only hands it back.
+    computer.signIn(tab.id);
+    await until(() => core.apps.get(app?.id ?? '')?.signIn?.state === 'connected');
+    expect(core.sites.finish(tab.id, false)?.signIn?.state).toBe('connected');
+    expect(computer.tab(tab.id)?.held).toBe(false);
+    // Asked again later (its sign-in went): the same app is followed again, one per agent and
+    // service, and a page handed back at the sign-in wall says it is not signed in.
+    const again = computer.open(`agent:${scout.id}`, MAIL.site.signIn, true);
+    expect(core.apps.sitesOf(scout.id, 'gmail').map((one) => one.id)).toEqual([app?.id]);
+    expect(core.sites.finish(again.id, false)?.signIn?.state).toBe('failed');
+  });
+
+  it('says an asked-for sign-in did not take when the page is handed back before the inbox', async () => {
+    const { core, computer, scout } = await setup();
+    const tab = computer.open(`agent:${scout.id}`, MAIL.site.signIn, true);
+    const app = core.sites.finish(tab.id, false);
+    expect(app?.signIn).toMatchObject({ state: 'failed', reason: 'cancelled' });
+    // A page held for anything but a sign-in, or the person's own browser, is not followed.
+    computer.open(`agent:${scout.id}`, MAIL.site.signIn, true, false);
+    computer.open('person', MAIL.site.signIn, true);
+    expect(core.apps.sitesOf(scout.id, 'gmail')).toHaveLength(1);
+    expect(core.apps.list().filter((one) => one.transport.kind === 'site')).toHaveLength(1);
+  });
+
   it('records any other site when the person says they signed in as they hand it back', async () => {
     const { core, computer, research } = await setup();
     const tab = computer.open(`agent:${research.id}`, 'https://shop.example/account', true);

@@ -24,6 +24,15 @@ import { choice, flag, integer } from './setting';
 export type ProfileId = 'person' | `agent:${string}`;
 
 export const PERSON_PROFILE: ProfileId = 'person';
+
+/**
+ * What the browser toolset answers to typing into a password or a one-time-code
+ * field: a sign-in is the person's, made by them in their own hands. The
+ * conversation draws a call that came back with it as the refusal it is.
+ */
+export const NO_CREDENTIALS =
+  'Passwords and sign-in codes are typed only by the person. Do not try any credentials: call ask_person with signIn true, and they will sign in on this page themselves.';
+
 const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export function agentProfile(agentId: string): ProfileId {
@@ -372,6 +381,8 @@ export type ViewsToMain =
     }
   /** The still image is painted: main may hide the live view. */
   | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }
+  /** The keyboard goes to the page (the person takes it over to sign in there). */
+  | { readonly type: 'focus'; readonly tabId: string }
   /** Starts or resizes a live preview of a tab, or of the tab an agent drives. */
   | {
       readonly type: 'preview';

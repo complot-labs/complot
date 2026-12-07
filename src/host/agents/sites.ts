@@ -328,7 +328,7 @@ export class SiteSignIns {
   }
 
   #onTab(event: BrowserTabEvent): void {
-    const appId = this.#pending.get(event.tabId);
+    const appId = this.#pending.get(event.tabId) ?? this.#adopt(event.tab);
     if (appId === undefined) return;
     const app = this.#o.apps.get(appId);
     if (app === null) {
@@ -348,6 +348,43 @@ export class SiteSignIns {
       const now = this.#o.apps.get(appId);
       if (now?.signIn?.state === 'signingIn') this.#set(appId, 'failed', 'cancelled');
     }
+  }
+
+  /**
+   * An agent asked the person to sign in, and the page in their hands is a listed service's:
+   * that sign-in is followed as one started from Settings is (the same pill, decided by the
+   * page). The app is that agent's for that service, made when it has none.
+   */
+  #adopt(tab: BrowserTab | null): string | undefined {
+    if (!tab?.held || tab.signIn !== true || !tab.profile.startsWith('agent:')) {
+      return undefined;
+    }
+    const agentId = tab.profile.slice(6);
+    for (const entry of APP_CATALOG) {
+      if (entry.site === undefined) continue;
+      const listed = this.#o.listed(entry.id);
+      if (listed === null || !onSite(listed.site, tab.url)) continue;
+      const app =
+        this.#o.apps.sitesOf(agentId, entry.id)[0] ??
+        this.#o.apps.addSite(
+          listed.name,
+          {
+            kind: 'site',
+            agentId,
+            service: entry.id,
+            url: listed.url,
+            signIn: listed.site.signIn,
+            origins: [...listed.site.origins],
+            domains: [...listed.site.domains],
+          },
+          this.#signIn('signingIn', null, null, hostsOf(listed.site.origins)),
+          this.#o.now(),
+        );
+      this.#pending.set(tab.id, app.id);
+      this.#set(app.id, 'signingIn', null, tab.id);
+      return app.id;
+    }
+    return undefined;
   }
 
   /** A listed service's page shows it is signed in: connected, as soon as it shows. */

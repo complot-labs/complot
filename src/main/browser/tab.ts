@@ -201,6 +201,10 @@ export class Tab {
   place(window: BrowserWindow | null, rect: Rect | null): void {
     if (window === null || rect === null || window.isDestroyed()) {
       if (this.#placement === null) return;
+      // Taken off screen with the keyboard in it: the keyboard goes back to the app itself,
+      // which would otherwise stay without it (and its own views without focus).
+      const held = this.#placement.window;
+      if (this.contents?.isFocused() === true && !held.isDestroyed()) held.webContents.focus();
       this.#placement = null;
       this.lastUsedAt = Date.now();
       this.#mount();
@@ -245,6 +249,12 @@ export class Tab {
    */
   setReadOnly(on: boolean): void {
     this.#readOnly = on;
+  }
+
+  /** The keyboard goes to the page, once it is on screen. */
+  focus(): void {
+    const contents = this.contents;
+    if (contents !== null && !contents.isDestroyed()) contents.focus();
   }
 
   get readOnly(): boolean {

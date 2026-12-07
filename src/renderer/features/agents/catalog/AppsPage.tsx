@@ -425,27 +425,22 @@ function SiteCatalogRow({
       .catch(fail)
       .finally(() => setBusy(false));
   };
-  const free = agents.filter(
-    (agent) => !signedIn.some((entry) => siteOf(entry)?.agentId === agent.id),
-  );
+  // Once it is in Your apps its state is there, once: here it only says so. Another agent's
+  // computer is signed in from that agent's own panel.
+  const added = signedIn.length > 0;
   return (
     <li className="ag-catalog-row" data-service={app.id} data-site="">
       <AppTile name={app.name} service={app.id} />
       <div className="ag-app-text">
         <span className="ag-app-name">{app.name}</span>
-        {/* One grey line: what it is for, then what its maker says about such a browser. */}
+        {/* One grey line: what it is for (what its maker says of such a browser is said where
+            the person signs in). */}
         <span className="ag-app-where">
-          {[
-            lineOf(app, s),
-            ...(app.id === 'gmail' ? [s.gmailRefusal] : []),
-            ...(agents.length === 0 ? [s.signInNeedsAgent] : []),
-          ].join(' · ')}
+          {agents.length === 0 ? `${lineOf(app, s)} · ${s.signInNeedsAgent}` : lineOf(app, s)}
         </span>
       </div>
-      {agents.length > 0 && free.length === 0 && (
-        <span className="ag-catalog-state">{s.inYourApps}</span>
-      )}
-      {free.length > 0 && (
+      {added && <span className="ag-catalog-state">{s.inYourApps}</span>}
+      {!added && agents.length > 0 && (
         <Menu
           side="bottom"
           align="end"
@@ -455,7 +450,7 @@ function SiteCatalogRow({
             </Button>
           }
         >
-          {free.map((agent) => (
+          {agents.map((agent) => (
             <MenuItem key={agent.id} icon="app-window" onSelect={() => signIn(agent.id)}>
               {s.onComputerOf(agent.name)}
             </MenuItem>
@@ -569,7 +564,12 @@ function SiteRow({ app }: { readonly app: ConnectedApp }) {
       <div className="ag-app-text">
         <span className="ag-app-name">{app.name}</span>
         <AppState state={state} words={siteStateWords(app, name, s)} />
-        {state === 'connected' && <span className="ag-app-where">{s.siteCan(name)}</span>}
+        {state === 'connected' && <span className="ag-app-where">{s.siteCan(name, app.name)}</span>}
+        {/* Not signed in: what Google says of a browser inside an app, said once, here, beside
+            Sign in again. */}
+        {state === 'failed' && serviceOf(app) === 'gmail' && (
+          <span className="ag-app-where">{s.gmailRefusal}</span>
+        )}
       </div>
       {state === 'connected' && (
         <Button

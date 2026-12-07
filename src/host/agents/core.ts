@@ -3504,7 +3504,7 @@ export class AgentsCore {
       const args =
         request.input === undefined
           ? null
-          : argumentLines(request.input, { yes: words.yes, no: words.no });
+          : argumentLines(request.input, { yes: words.yes, no: words.no }, words.argumentLabel);
       const answer = await this.#o.sessions.ask(
         threadId,
         {

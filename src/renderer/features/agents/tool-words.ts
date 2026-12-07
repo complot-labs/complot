@@ -9,6 +9,7 @@
  * its tool gave it.
  */
 import type { AgentQuestion, Delegation } from '../../../shared/agents';
+import { NO_CREDENTIALS } from '../../../shared/browser';
 import type { Item } from '../../../shared/sessions';
 import { appServerName } from '../../../shared/tools';
 import { actionName } from '../../../shared/wording';
@@ -434,6 +435,39 @@ export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
     );
   };
   return items.some(twice) ? items.filter((item, index) => !twice(item, index)) : items;
+}
+
+/**
+ * A call waiting for the person's answer is drawn once, as its request card: the step still
+ * running right before a pending approval is that card's act, and is not drawn above it.
+ */
+export function withoutAskedStep(items: readonly Item[]): readonly Item[] {
+  const hidden = new Set<number>();
+  items.forEach((item, at) => {
+    if (item.kind !== 'request') return;
+    if (item.request.type !== 'approval' || item.request.state !== 'pending') return;
+    for (let before = at - 1; before >= 0; before--) {
+      const earlier = items[before];
+      if (earlier?.kind === 'request') break;
+      if (earlier?.kind === 'tool') {
+        if (earlier.tool.status === 'running') hidden.add(before);
+        break;
+      }
+    }
+  });
+  return hidden.size === 0 ? items : items.filter((_, at) => !hidden.has(at));
+}
+
+/**
+ * A browser call refused because it would have typed a password or a sign-in code: nothing
+ * was typed, and it is not the agent's failure. Matched on the toolset's own answer, which
+ * the app writes, never on a model's words.
+ */
+export function refusedCredential(call: CallLike): boolean {
+  const own = ownCall(call.name);
+  if (own === null || own.toolset !== 'browser') return false;
+  if (own.tool !== 'type' && own.tool !== 'press') return false;
+  return call.status !== 'running' && (call.detail?.output ?? '').includes(NO_CREDENTIALS);
 }
 
 /**

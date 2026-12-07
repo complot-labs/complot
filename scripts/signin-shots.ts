@@ -10,19 +10,17 @@
  * and 720×600. Throwaway data in `.tmp/`; nothing leaves this computer, and no
  * real account is signed in to.
  *
- *   node scripts/signin-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es]
+ *   node scripts/signin-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es] [--resume]
+ *
+ * `--resume` skips each run whose pictures are already in the folder (a batch stopped between
+ * runs); the index is written from the pictures the folder holds.
  *
  * Pictures are named `<name>-<theme>-<language>-<width>.png`.
  */
-import {
-  appendFileSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
@@ -38,6 +36,7 @@ const { values } = parseArgs({
     language: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
+    resume: { type: 'boolean', default: false },
   },
 });
 if (values.out === undefined) {
@@ -51,7 +50,6 @@ mkdirSync(join(ROOT, '.tmp'), { recursive: true });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 
 const work = mkdtempSync(join(ROOT, '.tmp', 'signin-shots-'));
-const dataDir = join(work, 'data');
 const signIns = join(work, 'sign-ins.txt');
 
 const site = await startMailSite([
@@ -65,30 +63,92 @@ const standIns: Record<string, StandIn> = {
   notion: await startStandIn({ name: 'Notion stand-in' }),
   todoist: await startStandIn({ name: 'Todoist stand-in' }),
 };
-const env = {
+const WORDS = {
+  en: {
+    computer: (name: string) => `${name}’s computer`,
+    signedInTo: 'Signed in to Gmail',
+    test: 'Test',
+    closePanel: 'Close the side panel',
+    watch: 'Tell me if someone writes about lunch',
+    twoLooks: '2 looks',
+    billing: 'Tell billing the invoice is paid',
+    reply: 'Answer Bo that noon works',
+    newest: 'What does the newest email say?',
+    forum: 'Any new messages on the forum?',
+    ask: 'I need the inbox to find the newest email',
+    forumAsk: 'The forum shows messages only after a sign-in',
+    invoice: {
+      subject: 'Re: Invoice 2041',
+      body: 'Paid today. The receipt is attached to the invoice in the portal.',
+    },
+    lunch: { subject: 'Re: Lunch on Friday', body: 'Noon works.' },
+  },
+  es: {
+    computer: (name: string) => `La computadora de ${name}`,
+    signedInTo: 'Sesión iniciada en Gmail',
+    test: 'Probar',
+    closePanel: 'Cerrar el panel lateral',
+    watch: 'Avisar si alguien escribe sobre el almuerzo',
+    twoLooks: '2 miradas',
+    billing: 'Avisar a facturación que la factura está pagada',
+    reply: 'Responder a Bo que el mediodía va bien',
+    newest: '¿Qué dice el correo más reciente?',
+    forum: '¿Hay mensajes nuevos en el foro?',
+    ask: 'Hace falta la bandeja de entrada para encontrar el correo más reciente',
+    forumAsk: 'El foro muestra los mensajes solo tras iniciar sesión',
+    invoice: {
+      subject: 'Re: Factura 2041',
+      body: 'Pagada hoy. El recibo está adjunto a la factura en el portal.',
+    },
+    lunch: { subject: 'Re: Almuerzo del viernes', body: 'El mediodía va bien.' },
+  },
+} as const;
+
+const call = (tool: string, args: object): string =>
+  `call complot-browser.${tool} ${JSON.stringify(args)}`;
+/** A site with no listing: the stand-in again, at a name no service is listed under. */
+const forum = `http://localhost:${new URL(site.signIn).port}/signin`;
+/**
+ * The person writes plain words; the demo tool plays the calls those words stand for, so no
+ * picture shows a call (COMPLOT_TEST_DEMO_CALLS, never in a packaged build). The inbox's
+ * fields come after one Delete per message, so their refs follow the mailbox's size.
+ */
+function demoCalls(): string {
+  const table: Record<string, string> = {};
+  const field = (n: number): string => `e${site.mailbox.length + n}`;
+  for (const w of Object.values(WORDS)) {
+    table[w.billing] =
+      `call app-fastmail.send_mail ${JSON.stringify({ to: 'billing@client.example', ...w.invoice })}`;
+    table[w.reply] = [
+      call('tabs', { action: 'new', url: site.inbox }),
+      call('read', {}),
+      call('type', { ref: field(1), text: 'bo@example.com' }),
+      call('type', { ref: field(2), text: w.lunch.subject }),
+      call('type', { ref: field(3), text: w.lunch.body }),
+      call('click', { ref: field(4) }),
+    ].join('\n');
+    table[w.newest] = [
+      call('tabs', { action: 'new', url: site.signIn }),
+      call('read', {}),
+      call('type', { ref: 'e2', text: 'a guess' }),
+      call('ask_person', { reason: w.ask, signIn: true }),
+    ].join('\n');
+    table[w.forum] = [
+      call('tabs', { action: 'new', url: forum }),
+      call('ask_person', { reason: w.forumAsk, signIn: true }),
+    ].join('\n');
+  }
+  return JSON.stringify(table);
+}
+
+const env: Record<string, string> = {
+  COMPLOT_TEST_DEMO_CALLS: demoCalls(),
   COMPLOT_TEST_SITE_ADDRESSES: JSON.stringify(site.addresses()),
   COMPLOT_TEST_SIGNIN_FILE: signIns,
   COMPLOT_TEST_APP_ADDRESSES: JSON.stringify(
     Object.fromEntries(Object.entries(standIns).map(([id, server]) => [id, server.url])),
   ),
 };
-
-const WORDS = {
-  en: {
-    research: 'Research',
-    scout: 'Scout',
-    computer: (name: string) => `${name}’s computer`,
-    watch: 'Tell me if someone writes about lunch',
-    ask: 'The inbox wants a sign-in before I can read it',
-  },
-  es: {
-    research: 'Research',
-    scout: 'Scout',
-    computer: (name: string) => `La computadora de ${name}`,
-    watch: 'Avisar si alguien escribe sobre el almuerzo',
-    ask: 'La bandeja de entrada pide iniciar sesión antes de leerla',
-  },
-} as const;
 
 function opened(): string[] {
   try {
@@ -134,8 +194,29 @@ const room = '.ag-room';
 const stage = '.ag-cs';
 const pill = `${stage} .ag-cs-pill`;
 const settings = (page: Page) => page.locator('.settings');
-const call = (tool: string, args: object): string =>
-  `call complot-browser.${tool} ${JSON.stringify(args)}`;
+
+/**
+ * Quit asks first while an agent is working, in the system's box, which no script answers:
+ * the open room is let finish first, and an app that still has not closed after that is ended
+ * by its own process id (never by name).
+ */
+async function closeApp(app: ElectronApplication, page: Page): Promise<void> {
+  await page
+    .waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 60_000 })
+    .catch(() => undefined);
+  const pid = app.process().pid;
+  const closed = await Promise.race([
+    app.close().then(
+      () => true,
+      () => true,
+    ),
+    new Promise<boolean>((done) => setTimeout(() => done(false), 20_000)),
+  ]);
+  if (!closed && pid !== undefined) {
+    say(`  the app did not close (an agent still working?): ended by its id ${pid}`);
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+  }
+}
 
 /** Waits until a page at this path has loaded in some browser of the app. */
 async function pageAt(app: ElectronApplication, path: string): Promise<void> {
@@ -172,6 +253,8 @@ async function inPage(app: ElectronApplication, path: string, script: string): P
       const contents = webContents
         .getAllWebContents()
         .filter((entry) => new URL(entry.getURL() || 'about:blank').pathname === where)
+        // The newest page there: the one just opened for the person, not an older tab.
+        .sort((a, b) => a.id - b.id)
         .at(-1);
       if (contents === undefined) throw new Error(`no page at ${where}`);
       return contents.executeJavaScript(code, true);
@@ -229,9 +312,10 @@ async function section(page: Page, id: string): Promise<void> {
 async function createAgent(page: Page, name: string, role: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Role', { exact: true }).fill(role);
-  await form.getByLabel('Instructions').fill(`You are ${name}. Be brief.`);
+  // By the fields' own ids: the labels are in the screen's language.
+  await form.locator('input[id$="name"]').fill(name);
+  await form.locator('[id$="role"]').fill(role);
+  await form.locator('[id$="do"]').fill(`You are ${name}. Be brief.`);
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
@@ -240,14 +324,22 @@ async function createAgent(page: Page, name: string, role: string): Promise<void
 
 // ------------------------------------------------------------------ setup
 
-say('setting up: two agents, Gmail on one computer, a watch over it, four services');
-{
+/**
+ * One data folder per language, so the watch's words, its log and the conversation it woke
+ * agree: two agents, Gmail signed in on Research's computer, a watch over it whose log ends
+ * at two looks a minute apart that found nothing new, paused there; Fastmail connected,
+ * Linear lapsed, Notion declined.
+ */
+async function setUp(language: 'en' | 'es'): Promise<string> {
+  const w = WORDS[language];
+  const into = join(work, `data-${language}`);
+  say(`setting up (${language}): two agents, Gmail on one computer, a watch over it, services`);
   const { app, page } = await launchApp({
-    dataDir,
+    dataDir: into,
     env,
     settings: {
       'appearance.theme': 'dark',
-      'general.language': 'en',
+      'general.language': language,
       'workspace.section': 'agents',
     },
   });
@@ -262,33 +354,40 @@ say('setting up: two agents, Gmail on one computer, a watch over it, four servic
     await settings(page)
       .locator('.ag-catalog-row[data-service="gmail"] [data-action="sign-in-site"]')
       .click();
-    await page.getByRole('menuitem', { name: 'Research’s computer' }).click();
+    await page.getByRole('menuitem', { name: w.computer('Research') }).click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
     await pageAt(app, '/signin');
     await inPage(app, '/signin', PERSON_SIGNS_IN);
-    await page.locator(pill, { hasText: 'Signed in to Gmail' }).waitFor({ timeout: 15_000 });
+    await page.locator(pill, { hasText: w.signedInTo }).waitFor({ timeout: 15_000 });
     await page.locator(`${pill} [data-action="hand-back"]`).click();
     await page.locator(`${pill}[data-held]`).waitFor({ state: 'detached' });
     await page.locator(`${stage} [data-action="back-to-chat"]`).click();
 
-    // A watch over it: the first look learns what is there; new mail wakes Research once.
+    // A watch over it: the first look learns what is there; new mail wakes Research once;
+    // then two looks a minute apart find nothing new, and the watch is paused right there.
     await detailsOpen(page);
     await section(page, 'watches');
     await page.locator('[data-action="new-watch"]').click();
     const watch = page.locator('[data-form="watch"]');
-    await watch.locator('textarea').fill(WORDS.en.watch);
+    await watch.locator('textarea').fill(w.watch);
     await watch.locator('[data-action="save-watch"]').click();
     await page.waitForSelector('.ag-watch-log li[data-outcome="first"]', { timeout: 20_000 });
     site.drop({ from: 'bo@example.com', subject: 'Lunch moved to 1 pm', body: 'Same place.' });
     await page.waitForSelector('.ag-watch-log li[data-outcome="woke"]', { timeout: 100_000 });
     await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
     await idle(page);
-    await page.waitForSelector('.ag-watch-log li[data-outcome="nothingNew"]', {
-      timeout: 100_000,
-    });
-    // Paused here, so every picture's run starts from this one state of its log.
+    const nothing = page.locator('.ag-watch-log li[data-outcome="nothingNew"]').first();
+    await nothing.waitFor({ timeout: 100_000 });
+    await until(
+      async () => ((await nothing.textContent()) ?? '').includes(w.twoLooks),
+      100_000,
+      'a second look that found nothing new',
+    );
     await page.locator('.ag-watch-controls [role="switch"]').click();
     await page.waitForSelector('.ag-watch:not([data-active])');
+    say(
+      `  log: ${((await page.locator('.ag-watch-log').textContent()) ?? '').split('\n').join(' ')}`,
+    );
     await detailsClosed(page);
 
     // Services signed in with their own accounts in the person's browser: Fastmail connected,
@@ -305,37 +404,71 @@ say('setting up: two agents, Gmail on one computer, a watch over it, four servic
     const mine = (name: string) => `[data-block="mine"] .ag-app[data-app="${name}"]`;
     await connect('fastmail');
     await page.waitForSelector(`${mine('Fastmail')}[data-state="connected"]`, { timeout: 15_000 });
-    await settings(page).locator(mine('Fastmail')).getByRole('button', { name: 'Test' }).click();
+    await settings(page).locator(mine('Fastmail')).getByRole('button', { name: w.test }).click();
     await page.waitForTimeout(800);
     await connect('linear');
     await page.waitForSelector(`${mine('Linear')}[data-state="connected"]`, { timeout: 15_000 });
     (standIns.linear as StandIn).revoke();
-    await settings(page).locator(mine('Linear')).getByRole('button', { name: 'Test' }).click();
+    await settings(page).locator(mine('Linear')).getByRole('button', { name: w.test }).click();
     await page.waitForSelector(`${mine('Linear')}[data-state="lapsed"]`, { timeout: 15_000 });
     await connect('notion', 'deny');
     await page.waitForSelector(`${mine('Notion')}[data-state="failed"]`, { timeout: 15_000 });
     await closeDialogs(page);
   } finally {
-    await app.close().catch(() => undefined);
+    await closeApp(app, page);
+  }
+  return into;
+}
+
+const THEMES = ['dark', 'light'] as const;
+const LANGUAGES = ['en', 'es'] as const;
+const SIZES = [
+  [1280, 800],
+  [720, 600],
+] as const;
+/** A run's last picture is there: with --resume the run is not taken again. */
+const done = (tag: string): boolean =>
+  values.resume === true && existsSync(join(out, `computer-sign-in-question-${tag}.png`));
+const wanted = (theme: string, language: string): boolean =>
+  (values.theme === undefined || values.theme === theme) &&
+  (values.language === undefined || values.language === language) &&
+  SIZES.some(([width]) => !done(`${theme}-${language}-${width}`));
+
+const prepared: Partial<Record<'en' | 'es', string>> = {};
+for (const language of LANGUAGES) {
+  if (!THEMES.some((theme) => wanted(theme, language))) continue;
+  prepared[language] = await setUp(language);
+}
+
+/**
+ * The watch looks again a minute after it last looked: set active, with its last look "now",
+ * a picture's run shows the log the setup left, and the switch on, for its first minute.
+ */
+function resumeAtLaunch(dir: string): void {
+  const db = new DatabaseSync(join(dir, 'complot.db'));
+  try {
+    db.prepare('UPDATE agents_watches SET active = 1, last_look_at = ?').run(Date.now());
+  } finally {
+    db.close();
   }
 }
 
 // ------------------------------------------------------------------ pictures
 
-const index: string[] = [];
-const SIZES = [
-  [1280, 800],
-  [720, 600],
-] as const;
+/** What each picture shows and the review line it answers, by picture name. */
+const described = new Map<string, string>();
 
-for (const theme of ['dark', 'light'] as const) {
-  if (values.theme !== undefined && values.theme !== theme) continue;
-  for (const language of ['en', 'es'] as const) {
-    if (values.language !== undefined && values.language !== language) continue;
+for (const theme of THEMES) {
+  for (const language of LANGUAGES) {
+    const from = prepared[language];
+    if (from === undefined || !wanted(theme, language)) continue;
     const w = WORDS[language];
     for (const [width, height] of SIZES) {
-      const runDir = join(work, `data-${theme}-${language}-${width}`);
-      cpSync(dataDir, runDir, { recursive: true });
+      if (done(`${theme}-${language}-${width}`)) continue;
+      const runDir = join(work, `run-${theme}-${language}-${width}`);
+      cpSync(from, runDir, { recursive: true });
+      resumeAtLaunch(runDir);
+      env.COMPLOT_TEST_DEMO_CALLS = demoCalls();
       const { app, page } = await launchApp({
         dataDir: runDir,
         env,
@@ -348,18 +481,20 @@ for (const theme of ['dark', 'light'] as const) {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       const tag = `${theme}-${language}-${width}`;
+      /** Each picture names the review line it answers (reviews/scope-signin.md). */
       const shot = async (name: string, what: string): Promise<void> => {
-        // No hover left on whatever the last click was over, once the page has scrolled.
+        // No hover left on whatever the last click was over, and no scroll thumb mid-fade.
         await page.mouse.move(4, 4);
-        await settle(page);
+        await settle(page, 1200);
         const file = `${name}-${tag}.png`;
         await page.screenshot({ path: join(out, file) });
-        index.push(`${file}  ${what}`);
+        if (!described.has(name)) described.set(name, what);
         say(`  ${file}`);
       };
       /** The window as the screen shows it: the agent's page is drawn by main over the app. */
       const windowShot = async (name: string, what: string): Promise<void> => {
-        await settle(page, 700);
+        await page.mouse.move(4, 4);
+        await settle(page, 900);
         const png = await app.evaluate(async ({ BrowserWindow, desktopCapturer }) => {
           const win = BrowserWindow.getAllWindows()[0];
           if (win === undefined) return null;
@@ -380,175 +515,186 @@ for (const theme of ['dark', 'light'] as const) {
         }
         const file = `${name}-${tag}.png`;
         writeFileSync(join(out, file), Buffer.from(png, 'base64'));
-        index.push(`${file}  ${what}`);
+        if (!described.has(name)) described.set(name, what);
         say(`  ${file} (window)`);
       };
+      const mine = (name: string) => `[data-block="mine"] .ag-app[data-app="${name}"]`;
+      const gmailOf = (agent: string) =>
+        settings(page).locator(`${mine('Gmail')}`, { hasText: agent });
       try {
         await resize(app, width, height);
         await choose(page, 'Research');
 
-        // Your apps: Gmail signed in on Research's computer, and an app in every other state.
+        // Todoist left waiting for the browser, in this run (its sign-in page "opened").
         await openApps(page);
         await settings(page).locator('.ag-catalog-row[data-service="todoist"] button').click();
         await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="signingIn"]');
-        await settings(page)
-          .locator('[data-block="mine"]')
-          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-        await shot(
-          'apps-signed-in',
-          'Settings › Apps, Your apps: each app’s state written once, its actions one shape (hairline capsules, Remove in red): Gmail "Signed in on Research’s computer" with what Research can do there and Sign out; Fastmail connected (4 tools) with Test; Linear lapsed with Reconnect; Notion declined with Try again; Todoist waiting for the browser (one grey line, one spinner) with Stop',
-        );
-
-        // Gmail's row: what it is for, what Google's documents say, and Sign in on a computer.
-        await settings(page)
-          .locator('.ag-catalog-row[data-service="gmail"]')
-          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
-        await page.mouse.move(4, 4);
-        await shot(
-          'gmail-row',
-          'Gmail in Mail and calendar: one grey line, what it is for and then the refusal saying ("Google may refuse to sign in from a browser inside an app"), and Sign in; Fastmail beside it says only In your apps',
-        );
-        await settings(page)
-          .locator('.ag-catalog-row[data-service="gmail"] [data-action="sign-in-site"]')
-          .click();
-        await page.getByRole('menuitem').first().waitFor();
-        await shot(
-          'gmail-menu',
-          'Gmail’s Sign in open: one item per computer it is not signed in on yet (Scout’s; Research’s has its row in Your apps), no group label',
-        );
-        await page.keyboard.press('Escape');
-        await settings(page)
-          .locator('section[data-kind="productivity"]')
-          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-        await shot(
-          'apps-catalogue',
-          'The catalogue under Your apps: Linear, Notion and Todoist say only In your apps (their state is in Your apps, once), ClickUp Connect; what each lets the agent do read whole, never cut',
-        );
         await closeDialogs(page);
 
-        // Research's details: its watch over Gmail and its log; its apps.
+        // First, within the watch's first minute: its log as the setup left it.
         await detailsOpen(page);
         await section(page, 'watches');
-        // The watch's instruction in the picture's language (the setup wrote it in English).
-        if (language !== 'en') {
-          await page.locator('.ag-watch-controls button:not([role="switch"])').first().click();
-          const form = page.locator('[data-form="watch"]');
-          await form.locator('textarea').fill(w.watch);
-          await form.locator('[data-action="save-watch"]').click();
-          await form.waitFor({ state: 'detached' });
-        }
-        // One fixed state in every picture: resumed, the watch looks once at once, and that look
-        // joins the last one ("Nothing new · 2 looks").
-        await page.locator('.ag-watch-controls [role="switch"]').click();
-        await page.waitForSelector('.ag-watch[data-active]');
-        const logText = async () => (await page.locator('.ag-watch-log').textContent()) ?? '';
-        const before = await logText();
-        await until(async () => (await logText()) !== before, 75_000, 'the look after resuming');
-        say(`  log: ${(await logText()).replace(/\s+/g, ' ')}`);
-        await section(page, 'watches');
-        await page.mouse.move(4, 4);
         await shot(
           'watch-log',
-          'Research’s watch over Gmail: interval and ceiling (one verb with the log), the line saying the feed it reads is not a documented way, the switch, Edit and the menu on the title’s line, its log over the session (first look, woke it, nothing new · 2 looks), Add a watch on the rows’ edges',
+          'Research’s watch over Gmail, one fixed log from the setup (REAL "watch-log-* — not one fixed state"; "2 looks" now two looks a minute apart, one minute range); the meta line in the second ink (MINOR "metadata ink"), breaking only between parts with no line ending in a dot (REAL "watch-log-*-es-* — lines end in ·"); the times in one column, the range saying am once (MINOR "two left edges", "am twice"); the thread’s note and the panel name the watch in the same words (MINOR "thread names the watch…")',
         );
         await page
           .locator('.ag-apps-card')
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await shot(
           'agent-apps',
-          'Research’s apps: every mark in the leading slot, names and lines on one edge with the actions under them; Gmail signed in on its computer (what it can do there, Sign out; no switch: it is Research’s only); Fastmail, Linear (Sign-in lapsed, amber), Notion (The sign-in was declined, red) and Todoist (waiting) with their switches, the same words and colours as Settings',
+          'Research’s apps: Gmail "Research can do anything in Gmail that you can" (MINOR "awkward word order, that browser vague"); Todoist waiting with one grey line, its state in place of its description (REAL/MINOR "Todoist’s row two grey lines"); Linear and Notion their state in its colour',
         );
-        // Under about 900 px the panel takes the conversation's place: its own close button.
         if (width < 900 && (await page.locator('.shell-panel-head').count()) > 0) {
-          const close = language === 'en' ? 'Close the side panel' : 'Cerrar el panel lateral';
           await page
             .locator('aside.shell-panel')
-            .getByRole('button', { name: close, exact: true })
+            .getByRole('button', { name: w.closePanel, exact: true })
             .click();
         } else {
           await detailsClosed(page);
         }
 
-        // A connected app's action asks in words, with labelled lines.
-        await send(
-          page,
-          'call app-fastmail.send_mail {"to":"billing@client.example","subject":"Re: Invoice 2041","body":"Paid today. The receipt is attached to the invoice in the portal; tell me if anything is missing."}',
+        // Your apps and the catalogue.
+        await openApps(page);
+        await settings(page)
+          .locator('[data-block="mine"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+        await shot(
+          'apps-signed-in',
+          'Settings › Apps, Your apps: Gmail "Signed in on Research’s computer" with "Research can do anything in Gmail that you can" and Sign out; one state per app; under them Gmail’s catalogue row starts (REAL "Gmail has two states and two actions on one screen")',
         );
+        await settings(page)
+          .locator('.ag-catalog-row[data-service="gmail"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await shot(
+          'gmail-row',
+          'Gmail in Mail and calendar: what it is for in one line, then In your apps like Fastmail beside it, no Sign in under its Signed in (REAL "Gmail has two states…"; REAL "Gmail’s catalogue text runs 4 lines"); the two names level across the row',
+        );
+        await settings(page)
+          .locator('section[data-kind="developer"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await shot(
+          'apps-catalogue',
+          'The catalogue: two services side by side start level, names on one line across the row (MINOR "Sentry’s and Supabase’s names 8 px apart"); what each lets the agent do read whole; no scroll thumb at rest (MINOR "scroll thumb at rest")',
+        );
+        await closeDialogs(page);
+
+        // A connected app's action asks in words: the person wrote plain words.
+        await send(page, w.billing);
         await page.locator('.th-request').last().waitFor({ timeout: 30_000 });
         await shot(
           'app-approval',
-          'An app’s action asking first: "Let Fastmail send mail?" and its arguments as labelled lines (To, Subject, Body), never raw input',
+          'Fastmail’s action asking first: the person’s message in plain words (REAL "the person’s bubble is raw ids and JSON"); no step drawn above the card for the same act (REAL "the step right above the card"); in Spanish "¿Permitir a Fastmail enviar correo?" with Para, Asunto, Mensaje (REAL "To / Subject / Body and «send mail» in English")',
         );
         await page.locator('.th-request-actions button').last().click();
         await idle(page);
 
-        // Scout meets a sign-in wall: it never types a password, it asks.
-        await choose(page, 'Scout');
-        await send(
-          page,
-          [
-            call('tabs', { action: 'new', url: site.signIn }),
-            call('read', {}),
-            call('type', { ref: 'e2', text: 'a guess' }),
-            call('ask_person', { reason: w.ask, signIn: true }),
-          ].join('\n'),
+        // On the signed-in inbox, Send asks first.
+        await send(page, w.reply);
+        await page.locator('.th-request').last().waitFor({ timeout: 30_000 });
+        await shot(
+          'browser-send-asks',
+          'Research on its signed-in inbox: Send asks first, in words, before anything leaves (MINOR "Set — no picture of the browser asking before Send"); the step that asks is drawn once, as the card',
         );
-        await page.locator('.ag-takeover[data-sign-in]').waitFor({ timeout: 30_000 });
+        await page.locator('.th-request-actions button').last().click();
+        await idle(page);
+
+        // Scout meets a sign-in wall: the password it was told to type is refused; it asks.
+        await choose(page, 'Scout');
+        await send(page, w.newest);
+        await page.locator('.ag-takeover[data-sign-in]').last().waitFor({ timeout: 30_000 });
         await page
           .waitForSelector('.ag-takeover [data-thumb="shown"]', { timeout: 15_000 })
           .catch(() => undefined);
         await shot(
           'request-card',
-          'Scout at a sign-in wall: the card "Scout needs you to sign in to Gmail" with its reason, the page, Open computer and Not now',
+          'Scout at a sign-in wall: the person’s plain words (REAL "raw ids and JSON"); "Stopped from typing a password", no Failed (REAL "refused password typing drawn as Typed on the page, Failed"); the card says Take over like the roster (MINOR "roster says Take over while the card says Open computer"); its reason adds to the title (MINOR "the reason only repeats the title"); the page keeps a page’s shape (MINOR "thumbnail crops the form to a sliver")',
         );
-        await page.locator('.ag-takeover [data-action="take-over"]').click();
+        await page.locator('.ag-takeover [data-action="take-over"]').last().click();
         await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
-        await page.mouse.move(4, 4);
+        await pageAt(app, '/signin');
         await windowShot(
           'computer-sign-in-asked',
-          'Scout’s computer in the person’s hands at the sign-in page: the pill says "Sign in, then hand it back", with Signed in and Hand back',
+          'Scout’s computer at the sign-in page it asked about: the same pill as from Settings, "Sign in to Gmail, then hand it back" and one button, Hand back (REAL "the pill … Signed in, a state used as a button"); inset alike at both ends (MINOR "3 px vs 8–10 px"); the keyboard in the page, no ring on the address (MINOR "focus not in the page"); one line in Spanish (MINOR "the pill’s instruction wraps")',
         );
+        // The person gives it back without signing in (as after Google’s refusal).
         await page.locator(`${pill} [data-action="hand-back"]`).click();
         await page.locator(`${pill}[data-held]`).waitFor({ state: 'detached' });
         await page.locator(`${stage} [data-action="back-to-chat"]`).click();
         await idle(page);
-
-        // Sign out: Research's Gmail is erased from its browser; the row asks to sign in again.
-        await choose(page, 'Research');
         await openApps(page);
-        await settings(page)
-          .locator('[data-block="mine"] .ag-app[data-app="Gmail"] [data-action="sign-out"]')
-          .click();
-        await page.waitForSelector('.ag-app[data-app="Gmail"][data-state="lapsed"]');
+        await gmailOf('Scout').waitFor();
         await settings(page)
           .locator('[data-block="mine"]')
           .evaluate((element) => element.scrollIntoView({ block: 'start' }));
         await shot(
-          'apps-signed-out',
-          'Your apps after Sign out: Gmail "Signed out on Research’s computer" (amber, once) with Sign in again and Remove',
+          'apps-not-signed-in',
+          'Handed back without a sign-in (what a refusal leaves): Scout’s Gmail "Not signed in on Scout’s computer" and, once, what Google says of a browser inside an app, with Sign in again (MINOR "Set — no picture of a refused sign-in")',
         );
 
-        // Sign in again: Research's computer opens at the sign-in page, in the person's hands.
-        await settings(page)
-          .locator('[data-block="mine"] .ag-app[data-app="Gmail"] [data-action="sign-in-again"]')
-          .click();
+        // Sign out: Research's Gmail is erased from its browser; the row asks to sign in again.
+        await gmailOf('Research').locator('[data-action="sign-out"]').click();
+        await page.waitForSelector(`${mine('Gmail')}[data-state="lapsed"]`);
+        await shot(
+          'apps-signed-out',
+          'Your apps after Sign out: Research’s Gmail "Signed out on Research’s computer" (amber, once) with Sign in again and Remove; Scout’s not signed in',
+        );
+        await gmailOf('Research').locator('[data-action="sign-in-again"]').click();
         await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
-        await page.mouse.move(4, 4);
+        await pageAt(app, '/signin');
         await windowShot(
           'computer-sign-in',
-          'Research’s computer at Gmail’s sign-in page (the stand-in), in the person’s hands: the pill says "Sign in to Gmail, then hand it back"; the app typed nothing',
+          'Research’s computer at Gmail’s sign-in page (the stand-in) from Settings: the same pill, "Sign in to Gmail, then hand it back", Hand back; the keyboard in the page, no ring on the address (MINOR "focus not in the page"); the app typed nothing',
         );
+        await inPage(app, '/signin', PERSON_SIGNS_IN);
+        await page.locator(pill, { hasText: w.signedInTo }).waitFor({ timeout: 15_000 });
+        await windowShot(
+          'computer-signed-in',
+          'The person signed in: the inbox’s address tells it, and the pill says "Signed in to Gmail", Hand back (MINOR "Set — no picture of the pill after detection")',
+        );
+        await page.locator(`${pill} [data-action="hand-back"]`).click();
+        await page.locator(`${pill}[data-held]`).waitFor({ state: 'detached' });
+        await page.locator(`${stage} [data-action="back-to-chat"]`).click();
+
+        // A site with no listing: after Hand back the person is asked, once, whether they signed in.
+        await choose(page, 'Scout');
+        await send(page, w.forum);
+        await page.locator('.ag-takeover[data-sign-in]').last().waitFor({ timeout: 30_000 });
+        await page.locator('.ag-takeover [data-action="take-over"]').last().click();
+        await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
+        await page.locator(`${pill} [data-action="hand-back"]`).click();
+        await page.locator(`${pill} [data-action="signed-in-no"]`).waitFor();
+        await windowShot(
+          'computer-sign-in-question',
+          'A site with no listing (the stand-in at localhost): Hand back asks once, in the pill, "Signed in to localhost?" with Yes and No; kept only on Yes (REAL "one sign-in pill …", the director’s choice for sites with no listing)',
+        );
+        await page.locator(`${pill} [data-action="signed-in-no"]`).click();
+        await page.locator(`${pill}[data-held]`).waitFor({ state: 'detached' });
+        // Scout goes on with its turn: back in its room, the run lets it finish before closing.
+        await page.locator(`${stage} [data-action="back-to-chat"]`).click();
+        await page.waitForSelector(`${room}[data-busy]`, { timeout: 5_000 }).catch(() => undefined);
         if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
       } finally {
-        await app.close().catch(() => undefined);
+        await closeApp(app, page);
         if (!values.keep) await removeDir(runDir);
       }
     }
   }
 }
 
-const whole = values.theme === undefined && values.language === undefined;
-(whole ? writeFileSync : appendFileSync)(join(out, 'index.txt'), `${index.join('\n')}\n`);
+// The index lists every picture the folder holds, run by run, each with what it answers.
+const index: string[] = [];
+for (const theme of THEMES) {
+  for (const language of LANGUAGES) {
+    for (const [width] of SIZES) {
+      for (const [name, what] of described) {
+        const file = `${name}-${theme}-${language}-${width}.png`;
+        if (existsSync(join(out, file))) index.push(`${file}  ${what}`);
+      }
+    }
+  }
+}
+writeFileSync(join(out, 'index.txt'), `${index.join('\n')}\n`);
 await site.close();
 for (const server of Object.values(standIns)) await server.close();
 if (!values.keep) await removeDir(work);
