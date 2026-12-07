@@ -7,8 +7,6 @@ import { type Shot, type ThumbSink, Thumbs } from './thumbs';
 const MAX_FPS = 8;
 const FRAME_GAP_MS = 1000 / MAX_FPS;
 const QUALITY = 60;
-/** JPEG quality of a page's thumbnail: small, and read at a glance. */
-const THUMB_QUALITY = 72;
 
 interface Preview {
   readonly id: string;
@@ -136,14 +134,31 @@ export class Previews {
       const image = await contents.capturePage(undefined, { stayHidden: true });
       if (image.isEmpty()) return null;
       const size = image.getSize();
-      const scale = Math.min(1, width / size.width, height / size.height);
-      const small =
+      // The page is drawn at the screen's density, scaled down with the best filter until it
+      // covers the box asked for (never up), cut to that box from its top left, and kept without
+      // loss (PNG): one pixel of the picture is one pixel of the screen, and text keeps its edges.
+      const scale = Math.min(1, Math.max(width / size.width, height / size.height));
+      const resized =
         scale < 1
-          ? image.resize({ width: Math.max(1, Math.round(size.width * scale)), quality: 'good' })
+          ? image.resize({
+              width: Math.max(1, Math.round(size.width * scale)),
+              height: Math.max(1, Math.round(size.height * scale)),
+              quality: 'best',
+            })
           : image;
+      const full = resized.getSize();
+      const small =
+        full.width > width || full.height > height
+          ? resized.crop({
+              x: 0,
+              y: 0,
+              width: Math.min(width, full.width),
+              height: Math.min(height, full.height),
+            })
+          : resized;
       const shown = small.getSize();
       return {
-        data: small.toJPEG(THUMB_QUALITY).toString('base64'),
+        data: small.toPNG().toString('base64'),
         width: shown.width,
         height: shown.height,
       };

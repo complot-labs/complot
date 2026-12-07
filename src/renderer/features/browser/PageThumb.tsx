@@ -31,7 +31,8 @@ export function PageThumb({ tabId, active, className = '' }: PageThumbProps) {
   const windowShown = useWindowVisibility() !== 'hidden';
   const [onScreen, setOnScreen] = useState(false);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const [src, setSrc] = useState<string | null>(null);
+  const [shot, setShot] = useState<{ src: string; width: number; height: number } | null>(null);
+  const src = shot?.src ?? null;
   const live = active && windowShown && onScreen && size !== null;
 
   // Where the box is, and how big (in device pixels, in steps).
@@ -85,19 +86,37 @@ export function PageThumb({ tabId, active, className = '' }: PageThumbProps) {
   useEffect(
     () =>
       views.onThumb(thumbId, (message) => {
-        if (message.tabId === tabId) setSrc(`data:image/jpeg;base64,${message.data}`);
+        if (message.tabId !== tabId) return;
+        setShot({
+          src: `data:image/png;base64,${message.data}`,
+          width: message.width,
+          height: message.height,
+        });
       }),
     [thumbId, tabId],
   );
 
   // Scrolled out of view, the picture is let go: only what is on screen holds one.
   useEffect(() => {
-    if (!onScreen) setSrc(null);
+    if (!onScreen) setShot(null);
   }, [onScreen]);
 
   return (
     <div ref={box} className={className} data-thumb={src === null ? 'empty' : 'shown'}>
-      {src !== null && <img src={src} alt="" decoding="async" draggable={false} />}
+      {shot !== null && (
+        // Shown pixel for pixel (its size in device pixels, over the screen's density): drawn
+        // from the top left, the box cuts the few pixels a size step leaves over.
+        <img
+          src={shot.src}
+          alt=""
+          decoding="async"
+          draggable={false}
+          style={{
+            width: shot.width / (window.devicePixelRatio || 1),
+            height: shot.height / (window.devicePixelRatio || 1),
+          }}
+        />
+      )}
     </div>
   );
 }
