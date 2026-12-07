@@ -143,13 +143,12 @@ export function durationText(ms: number, language: Language): string {
   return `${rest} min`;
 }
 
-/** "62 % · resets 3:45 pm · in 1 h 12 min". Parts that are not known are left out. */
+/** "62 % · resets 3:45 pm". Parts that are not known are left out. */
 export function usageLine(window: LimitWindow, now: number, language: Language): string {
   const parts = [percentText(window.usedPercent)];
   if (window.resetsAt !== null && window.resetsAt > now) {
-    const clock = clockText(window.resetsAt, now, language);
-    const left = durationText(window.resetsAt - now, language);
-    parts.push(usageStrings[language].lineResets(clock), usageStrings[language].lineIn(left));
+    // One moment is written once: the clock, not also the time left until it.
+    parts.push(usageStrings[language].lineResets(clockText(window.resetsAt, now, language)));
   }
   return parts.join(' · ');
 }

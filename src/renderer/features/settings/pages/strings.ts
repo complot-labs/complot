@@ -14,8 +14,10 @@ export const accountsPageStrings = defineStrings({
     checkFailed: (name: string) => `${name} failed its check`,
     notInstalled: (count: number) =>
       count === 1 ? '1 tool not installed' : `${count} tools not installed`,
-    updatedAgo: (text: string) => `Updated ${text} ago`,
-    updatedNow: 'Updated just now',
+    // When the tools and their usage were last read: the refresh beside it is Check again.
+    checkedAgo: (text: string) => `Checked ${text} ago`,
+    checkedNow: 'Checked just now',
+    installWith: 'Install from a terminal:',
     refresh: 'Check again',
     forecast: (clock: string) => `At this pace the limit is reached around ${clock}`,
     reached: 'Limit reached',
@@ -31,8 +33,9 @@ export const accountsPageStrings = defineStrings({
     checkFailed: (name: string) => `La verificación de ${name} falló`,
     notInstalled: (count: number) =>
       count === 1 ? '1 herramienta sin instalar' : `${count} herramientas sin instalar`,
-    updatedAgo: (text: string) => `Actualizado hace ${text}`,
-    updatedNow: 'Actualizado ahora',
+    checkedAgo: (text: string) => `Verificado hace ${text}`,
+    checkedNow: 'Verificado ahora mismo',
+    installWith: 'Instalar desde una terminal:',
     refresh: 'Volver a verificar',
     forecast: (clock: string) => `A este ritmo el límite se alcanza ${aLaHora(clock)}`,
     reached: 'Límite alcanzado',

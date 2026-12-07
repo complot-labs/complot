@@ -37,7 +37,7 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
     await expect(dialog.locator('.tu-command')).toHaveCount(1);
     // The tools that are not installed fold into one row: open it, its lines are words too.
     await dialog.getByRole('button', { name: /sin instalar/ }).click();
-    await expect(dialog.getByText('no está instalado', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('Instalar desde una terminal:')).toBeVisible();
     // Each piece of text on the page, as drawn: one per element that holds text of its own.
     const lines = await dialog.locator('.settings-page-scroll').evaluate((root) => {
       const out: string[] = [];
@@ -50,7 +50,7 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
       }
       return out;
     });
-    const commands = await dialog.locator('.tu-command').allInnerTexts();
+    const commands = await dialog.locator('.tu-command, .settings-step-command').allInnerTexts();
     const english = lines.filter(
       (line) =>
         !commands.includes(line) &&
