@@ -1010,7 +1010,8 @@ export class GitService {
       const adding = performance.now();
       await git.run({
         cwd: mainRoot,
-        args: ['worktree', 'add', '--no-track', '-b', branch, '--', path, base],
+        // Quiet: a failure then says why, not what git was about to do.
+        args: ['worktree', 'add', '--quiet', '--no-track', '-b', branch, '--', path, base],
         signal,
         timeoutMs: 10 * 60_000,
       });
@@ -1068,7 +1069,7 @@ export class GitService {
       'spare worktree',
       null,
       async (signal) => {
-        params.onStep?.('fetch');
+        if (remote !== null) params.onStep?.('fetch');
         const { base, head, fetched } = await this.#resolveBase(
           git,
           mainRoot,
@@ -1092,7 +1093,7 @@ export class GitService {
         const adding = performance.now();
         await git.run({
           cwd: mainRoot,
-          args: ['worktree', 'add', '--detach', '--no-checkout', '--', path, head],
+          args: ['worktree', 'add', '--quiet', '--detach', '--no-checkout', '--', path, head],
           signal,
           timeoutMs: 2 * 60_000,
         });

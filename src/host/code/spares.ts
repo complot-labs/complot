@@ -221,7 +221,8 @@ export class Spares {
     const repoKey = repoKeyOf(project);
     const progress: Progress = {
       path: null,
-      step: 'fetch',
+      // Only a repository with a remote fetches its base first.
+      step: project.git.remotes.length > 0 ? 'fetch' : 'worktree',
       ready: false,
       fetchedAt: (this.#o.now ?? Date.now)(),
       listeners: new Set(),
