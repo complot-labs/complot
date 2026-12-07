@@ -321,8 +321,10 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
           `03-worktree-setup-${suffix}`,
           `New worktree with a setup script (${theme}, ${language}, ${width}×${height}): the whole line says the script is running (review: REAL, Spanish line cut at 720), Output shown pressed with its output open (review: MINOR, Output state), Start now, no Stop of its own (review: REAL, Stop twice), in the pill's columns (review: MINOR, columns).`,
         );
-        // Start now: the thread goes on without waiting for the script.
-        await prep.getByRole('button', { name: words.startNow }).click();
+        // Start now: the thread goes on without waiting for the script (unless it is over already).
+        const startNow = prep.getByRole('button', { name: words.startNow });
+        if ((await startNow.count()) > 0)
+          await startNow.click({ timeout: 5000 }).catch(() => undefined);
         await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
       }
 
