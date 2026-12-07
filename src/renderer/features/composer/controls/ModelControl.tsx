@@ -90,7 +90,9 @@ export function ModelControl(props: ModelControlProps) {
           aria-label={said}
           data-control="model"
           mark={<ProviderMark id={provider.id} size={14} />}
-          chevron={level < 3}
+          // Narrowest, the label goes but the chevron stays: it still reads as a menu, as the
+          // controls beside it do.
+          chevron
           {...(level < 3 ? { label: model } : {})}
           {...(level === 0 && effort !== null ? { detail: effort } : {})}
         />
