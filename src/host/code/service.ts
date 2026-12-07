@@ -14,14 +14,17 @@ import type {
   TurnChanges,
   TurnRecord,
   WorkspaceFailure,
+  WorkspaceStep,
 } from '../../shared/code';
 import type { CreateWorktreeResult, DiffFile, RestoreResult, Snapshot } from '../../shared/git';
 import type { Language } from '../../shared/i18n';
 import { mediaKindOf } from '../../shared/media';
 import { RpcError } from '../../shared/rpc/errors';
 import type { Thread } from '../../shared/sessions';
+import type { SpareWorktree } from '../git/worktrees';
 import type { HostServices } from '../services';
 import type { SessionsEvent } from '../sessions/engine/service';
+import { repoKeyOf, Spares } from './spares';
 import type { CodeStore } from './store';
 import { codeHostStrings } from './strings';
 
@@ -41,6 +44,8 @@ export interface CodeServiceOptions {
   readonly hosting: () => Pick<HostServices['hosting'], 'links' | 'summary'> | null;
   /** Times and waits, replaceable in tests. */
   readonly now?: () => number;
+  /** How long after the start the spare worktrees an earlier run left are removed. */
+  readonly recoverSparesAfterMs?: number;
 }
 
 interface Preparation {
@@ -59,6 +64,11 @@ const SNAPSHOT_FRESH_MS = 2000;
 const BUSY_RETRIES = 40;
 const BUSY_WAIT_MS = 250;
 const REFRESH_EVERY_MS = 10_000;
+/**
+ * How long the name a model writes keeps the repository's turn for the branch's
+ * rename, ahead of the next spare; one that comes later waits its turn in line.
+ */
+const NAME_TURN_MS = 5000;
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -104,7 +114,9 @@ export class CodeService {
   readonly #chains = new Map<string, Promise<void>>();
   readonly #holds = new Map<string, () => void>();
   readonly #lastSnapshot = new Map<string, { readonly snapshot: Snapshot; readonly at: number }>();
+  readonly #spares: Spares;
   #unsubscribe: (() => void) | null = null;
+  #offProjects: (() => void) | null = null;
   #stopped = false;
   #refreshedAt = 0;
 
@@ -112,6 +124,13 @@ export class CodeService {
     this.#o = options;
     this.#store = options.store;
     this.#now = options.now ?? Date.now;
+    this.#spares = new Spares({
+      git: options.git,
+      log: options.log,
+      inRepo: (key, work) => this.#inRepo(key, work),
+      whenFree: (signal, work) => this.#whenFree(signal, work),
+      recoverAfterMs: options.recoverSparesAfterMs,
+    });
   }
 
   // ------------------------------------------------------------ lifecycle
@@ -128,6 +147,10 @@ export class CodeService {
       });
     }
     this.#unsubscribe = this.#o.sessions().subscribe((event) => this.#onSessions(event));
+    this.#offProjects = this.#o.projects().onRemoved((projectId) => {
+      this.#spares.release(projectId);
+    });
+    this.#spares.start();
     // Turns a previous run left open get their closing snapshot now.
     for (const turn of this.#store.openTurns()) this.#closeTurn(turn.threadId, turn.turnId);
   }
@@ -137,6 +160,9 @@ export class CodeService {
     this.#stopped = true;
     this.#unsubscribe?.();
     this.#unsubscribe = null;
+    this.#offProjects?.();
+    this.#offProjects = null;
+    this.#spares.stop();
     for (const release of this.#holds.values()) release();
     this.#holds.clear();
     for (const preparation of this.#preparing.values()) preparation.controller.abort();
@@ -171,14 +197,22 @@ export class CodeService {
 
   async startThread(params: StartThreadParams): Promise<StartedThread> {
     const sessions = this.#o.sessions();
-    const project =
-      params.projectId === null ? null : await this.#o.projects().get(params.projectId);
+    const projects = this.#o.projects();
+    // A project added a moment ago may still be read: its facts decide the folder.
+    if (params.projectId !== null) await projects.whenDetected(params.projectId);
+    const project = params.projectId === null ? null : await projects.get(params.projectId);
     if (project !== null && !project.exists) {
       throw new RpcError('code.folder_missing', 'The project folder no longer exists', {
         path: project.path,
       });
     }
-    const worktree = project !== null && params.workspace === 'worktree';
+    const choice =
+      params.workspace === 'default'
+        ? project?.git.isRepository === true
+          ? project.settings.defaultWorkspace
+          : 'root'
+        : params.workspace;
+    const worktree = project !== null && choice === 'worktree';
     if (worktree && !project.git.isRepository) {
       throw new RpcError('code.not_repository', 'This project has no git repository');
     }
@@ -269,9 +303,11 @@ export class CodeService {
   }
 
   /**
-   * The worktree of a thread: a branch name from the first message and a fetch
-   * at the same time, then the worktree, the project's setup script, and the
-   * first message.
+   * The worktree of a thread: the project's spare (made ahead, or now when
+   * there is none), given a branch named from the first message, the
+   * project's setup script, and the first message. The name a model writes
+   * is asked for at the same time and renames the branch when it arrives,
+   * without holding the message back.
    */
   async #prepare(threadId: string): Promise<void> {
     const preparation: Preparation = {
@@ -283,7 +319,13 @@ export class CodeService {
     const { signal } = preparation.controller;
     const git = this.#o.git();
     const sessions = this.#o.sessions();
+    let spare: SpareWorktree | null = null;
     let created: CreateWorktreeResult | null = null;
+    const began = performance.now();
+    const since = (): number => Math.round(performance.now() - began);
+    const timings: Record<string, number | boolean> = {};
+    // The repository's turn held for the branch's later name, until that takes it over.
+    let nameTurn: (() => void) | null = null;
     try {
       const workspace = this.#require(threadId);
       if (workspace.projectId === null) throw new RpcError('code.not_found', 'No project');
@@ -293,34 +335,74 @@ export class CodeService {
         pending !== null && pending.text.trim() !== ''
           ? pending.text
           : (sessions.thread({ id: threadId })?.title ?? '');
-      // Neither waits for the other: the name is asked for while the remote is fetched.
       const naming = sessions
         .generate({ purpose: 'branchName', input: subject.slice(0, 4000), cwd: project.path })
         .then(
           (result) => result.title,
           () => '',
-        );
-      const repoKey = (project.git.root ?? project.path).toLowerCase();
-      const fetching = this.#inRepo(repoKey, () =>
-        this.#whenFree(signal, () => git.fetch(project.path)),
-      ).then(
-        () => true,
-        () => false,
-      );
-      const [name] = await Promise.all([naming, fetching]);
-      if (signal.aborted) throw new Cancelled();
-      created = await this.#inRepo(repoKey, () =>
-        this.#whenFree(signal, () =>
-          git.createWorktree({
-            folder: project.path,
+        )
+        .finally(() => {
+          timings.namingMs = since();
+        });
+      // A name that is already there when the thread takes its worktree is the branch's
+      // first name: nothing to rename later.
+      let named = '';
+      void naming.then((name) => {
+        named = name.trim();
+      });
+      let firstName = subject;
+      const repoKey = repoKeyOf(project);
+      const baseRef = this.#store.wantedBase(threadId);
+      const onStep = (step: WorkspaceStep): void => {
+        const current = this.#store.workspace(threadId);
+        if (current === null || current.state !== 'preparing' || current.step === step) return;
+        this.#save({ ...current, step });
+      };
+      // With no setup script to wait for, the thread takes its worktree before git makes
+      // its branch: the tool starts at once, and the branch is made right after.
+      const early = !project.settings.setupScript?.trim();
+      let branching: SpareWorktree | null = null;
+      for (let attempt = 0; created === null; attempt++) {
+        const taken = await this.#spares.take(project, baseRef, signal, onStep);
+        // The branch's later name has the repository's next turn, ahead of the next spare:
+        // the branch settles within seconds, before anyone acts on it.
+        if (nameTurn === null) {
+          const turn = Promise.withResolvers<void>();
+          nameTurn = turn.resolve;
+          void this.#inRepo(repoKey, () => turn.promise);
+        }
+        spare = taken.spare;
+        timings.spareReady = taken.ready;
+        timings.spareMs = since();
+        try {
+          const claimed = spare;
+          firstName = named === '' ? subject : named;
+          const claim = {
+            spare: claimed,
             operationId: preparation.operationId,
-            slug: name,
-            baseRef: this.#store.wantedBase(threadId),
+            text: firstName,
             threadId,
-            fetch: false,
-          }),
-        ),
-      );
+          };
+          const now = early ? git.takeSpare(claim) : null;
+          if (now !== null) branching = claimed;
+          // Not queued behind the app's work ahead of time: that steps aside for a thread.
+          created = now ?? (await this.#whenFree(signal, () => git.claimSpare(claim)));
+          this.#spares.taken(spare);
+        } catch (error) {
+          if (signal.aborted || error instanceof Cancelled) throw error;
+          // A spare that cannot be used goes; one more is made for this thread, once.
+          // The turn held for the name is let go first: that one is made in line.
+          nameTurn?.();
+          nameTurn = null;
+          this.#spares.drop(spare, repoKey);
+          spare = null;
+          if (attempt > 0) throw error;
+          this.#o.log.warn('a spare worktree could not be used', {
+            code: error instanceof RpcError ? error.code : 'unknown',
+          });
+        }
+      }
+      timings.worktreeMs = since();
       if (signal.aborted) throw new Cancelled();
       const path = created.worktree.path;
       await sessions.updateThread({
@@ -339,13 +421,24 @@ export class CodeService {
         baseRef: created.baseRef,
         step: created.setup === 'running' ? 'setup' : 'worktree',
       });
+      const branch =
+        branching === null
+          ? created.branch
+          : this.#branchLater(threadId, branching, firstName, created.branch);
+      // The first turn's snapshot is of the folder once its branch stands (a base that
+      // moved brings files along): it waits for the branch, the tool does not.
+      if (typeof branch !== 'string') this.#chain(threadId, () => branch.then(() => undefined));
+      this.#renameLater(threadId, repoKey, path, branch, naming, nameTurn ?? (() => undefined));
+      nameTurn = null;
       if (created.setup === 'running') {
+        const waiting = performance.now();
         const started = Promise.withResolvers<'now'>();
         preparation.startNow = () => started.resolve('now');
         const aborted = new Promise<'aborted'>((resolve) => {
           signal.addEventListener('abort', () => resolve('aborted'), { once: true });
         });
         const exit = await Promise.race([git.setupEnd(path), started.promise, aborted]);
+        timings.setupMs = Math.round(performance.now() - waiting);
         preparation.startNow = null;
         if (exit === 'aborted' || signal.aborted) throw new Cancelled();
         if (this.#stopped) return;
@@ -367,6 +460,7 @@ export class CodeService {
         failure: null,
         pending: null,
       });
+      this.#o.log.info('worktree prepared', { ...timings, handoverMs: since() });
       if (pending !== null) await this.#sendFirst(current.threadId, pending);
     } catch (error) {
       if (this.#stopped) return;
@@ -385,7 +479,96 @@ export class CodeService {
         this.#save({ ...workspace, state: 'failed', step: null, failure });
       }
     } finally {
+      nameTurn?.();
       this.#preparing.delete(threadId);
+    }
+  }
+
+  /**
+   * Makes the branch of a worktree a thread took before git made it. Resolves
+   * with the branch's name (another when that one was taken meanwhile), or null
+   * when it could not be made: the thread goes on, on the commit it started at.
+   */
+  #branchLater(
+    threadId: string,
+    spare: SpareWorktree,
+    text: string,
+    given: string,
+  ): Promise<string | null> {
+    const git = this.#o.git();
+    return this.#whenFree(null, () =>
+      git.branchSpare({ spare, operationId: null, text, threadId }),
+    ).then(
+      (branch) => {
+        const current = this.#store.workspace(threadId);
+        if (branch !== given && current !== null && current.folder === spare.path) {
+          this.#save({ ...current, branch });
+        }
+        return branch;
+      },
+      (error: unknown) => {
+        if (this.#stopped) return null;
+        this.#o.log.warn('the branch of a worktree made ahead was not made', {
+          threadId,
+          error: errorText(error),
+        });
+        const current = this.#store.workspace(threadId);
+        if (current !== null && current.folder === spare.path && current.branch === given) {
+          this.#save({ ...current, branch: null });
+        }
+        return null;
+      },
+    );
+  }
+
+  /**
+   * When the name a model wrote arrives, the thread's branch takes it, unless
+   * it is the same, the branch went to the remote meanwhile, or the thread
+   * moved on. Never fails the thread: the branch keeps the first name.
+   */
+  #renameLater(
+    threadId: string,
+    repoKey: string,
+    path: string,
+    made: string | Promise<string | null>,
+    naming: Promise<string>,
+    turn: () => void,
+  ): void {
+    const settled = Promise.all([naming, made]);
+    const late = new Promise<null>((resolve) => {
+      setTimeout(resolve, NAME_TURN_MS, null).unref();
+    });
+    void Promise.race([settled, late]).then(async (ready) => {
+      try {
+        // Inside the turn held for it: straight to git.
+        if (ready !== null) await this.#rename(threadId, path, ready);
+      } finally {
+        turn();
+      }
+      if (ready !== null) return;
+      const now = await settled;
+      await this.#inRepo(repoKey, () => this.#rename(threadId, path, now));
+    });
+  }
+
+  async #rename(
+    threadId: string,
+    path: string,
+    [name, branch]: readonly [string, string | null],
+  ): Promise<void> {
+    if (this.#stopped || name.trim() === '' || branch === null) return;
+    try {
+      const git = this.#o.git();
+      const renamed = await this.#whenFree(null, () =>
+        git.renameWorktreeBranch(path, branch, name),
+      );
+      if (renamed === branch || this.#stopped) return;
+      const current = this.#store.workspace(threadId);
+      if (current === null || current.folder !== path || current.branch !== branch) return;
+      this.#save({ ...current, branch: renamed });
+      this.#o.log.info('branch renamed', { threadId });
+    } catch (error) {
+      if (!this.#stopped) this.#o.log.warn('branch not renamed', { error: errorText(error) });
     }
   }
 
@@ -476,6 +659,26 @@ export class CodeService {
     });
     if (workspace.pending !== null) await this.#sendFirst(threadId, workspace.pending);
     return next;
+  }
+
+  // ------------------------------------------------------- spare worktrees
+
+  /**
+   * The window shows a new thread of this project set to start in a new
+   * worktree from `baseRef`: one is made ahead, so the first message does not
+   * wait for it. Nothing when the project has no repository.
+   */
+  async prepareSpare(projectId: string, baseRef: string | null): Promise<void> {
+    const projects = this.#o.projects();
+    await projects.whenDetected(projectId);
+    if (this.#stopped) return;
+    const project = await projects.get(projectId);
+    this.#spares.prepare(project, baseRef);
+  }
+
+  /** The project's next thread will not start in a new worktree: its spare goes. */
+  releaseSpare(projectId: string): void {
+    this.#spares.release(projectId);
   }
 
   stopPreparation(threadId: string, startNow: boolean): void {
@@ -948,6 +1151,8 @@ export class CodeService {
   // ---------------------------------------------------------- suggestions
 
   async suggestions(projectId: string): Promise<Suggestion[]> {
+    // A project added a moment ago is read first: what is suggested depends on its repository.
+    await this.#o.projects().whenDetected(projectId);
     const project = await this.#o.projects().get(projectId);
     const sessions = this.#o.sessions();
     const threads = new Map<string, Thread>();

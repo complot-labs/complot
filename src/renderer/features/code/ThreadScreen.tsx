@@ -739,6 +739,28 @@ function Screen() {
     };
   }, [empty, projectId, visible]);
 
+  // A new thread set to start in a new worktree has one made ahead, so Send
+  // does not wait for it. Choosing another project or the project folder lets
+  // the one asked for go; a thread on screen changes nothing.
+  const spareWanted =
+    empty && project !== null && resolved.canWorktree && resolved.workspace === 'worktree';
+  const spareBase = resolved.baseRef;
+  const spareOf = useRef<string | null>(null);
+  const startedCount = data.threads.size;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a thread started from here took the spare: one more is asked for
+  useEffect(() => {
+    if (!empty || !visible || resolved.reading) return;
+    const asked = spareOf.current;
+    if (asked !== null && (asked !== projectId || !spareWanted)) {
+      spareOf.current = null;
+      host.call('code.releaseSpare', { projectId: asked }).catch(() => undefined);
+    }
+    if (spareWanted && projectId !== null) {
+      spareOf.current = projectId;
+      host.call('code.prepareSpare', { projectId, baseRef: spareBase }).catch(() => undefined);
+    }
+  }, [empty, visible, resolved.reading, projectId, spareWanted, spareBase, startedCount]);
+
   const suggestions = useMemo<readonly ThreadSuggestion[]>(() => {
     if (suggested === null || suggested.projectId !== projectId || project === null) return [];
     return suggested.list.map((entry): ThreadSuggestion => {
@@ -798,6 +820,7 @@ function Screen() {
       host.call('projects.updateSettings', { id: project.id, settings }).catch(report);
     };
     return {
+      reading: resolved.reading,
       project: {
         value: project?.id ?? null,
         options: orderedProjects(data.projects)

@@ -539,6 +539,18 @@
       min-width: 0;
     }
   }
+  /* What is still being learned about the folder, where its controls will be. */
+  .composer-context-note {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-xs);
+    padding-inline: var(--space-6);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+  }
   /*
    * Mid-stage the card's menus open downward, over the strip: they covered half of it and
    * stumps of its chips showed beside the menu. While a menu of the card is open the strip
