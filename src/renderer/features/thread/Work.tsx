@@ -50,6 +50,11 @@ interface RowView {
   readonly bad: boolean;
   /** What the person answered, after the target. */
   readonly said?: string | null;
+  /**
+   * A settled request: its verdict and what it was about are two things, set apart as its
+   * answer is ("Started · Plan: Add a notes file", "Answered · Which color? · Blue").
+   */
+  readonly apart?: boolean;
 }
 
 function toolResult(
@@ -163,6 +168,7 @@ function describe(
         result: null,
         bad: false,
         said: line.answer,
+        apart: true,
       };
     }
   }
@@ -303,6 +309,7 @@ export const WorkRow = memo(function WorkRow({
       <span className="th-row-name">{view.name}</span>
       {view.target !== null && (
         <span className="th-row-target" data-mono={view.mono ? '' : undefined}>
+          {view.apart === true && <i aria-hidden="true">·</i>}
           {view.target}
         </span>
       )}

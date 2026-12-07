@@ -110,9 +110,8 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
   // After a path: "src/app.ts from src/main.ts".
   'renderer/features/ship/strings.ts:renamedFrom',
-  // Pieces of one line after a percentage: "62 % · resets 3:45 pm · in 1 h 12 min".
+  // A piece of one line after a percentage: "62 % · resets 3:45 pm".
   'renderer/features/usage/strings.ts:lineResets',
-  'renderer/features/usage/strings.ts:lineIn',
   'renderer/features/usage/strings.ts:underMinute',
   // Inside a sentence about where a voice model runs.
   'renderer/features/voice/strings.ts:graphics',

@@ -211,7 +211,7 @@ export function ExecutablePaths() {
           <SettingsRow
             key={provider.id}
             id={rowDomId('models', `path-${provider.id}`)}
-            leading={<ProviderMark id={provider.id} size={16} />}
+            leading={<ProviderMark id={provider.id} size={14} />}
             label={provider.name}
             tip={s.pathTip}
             {...(provider.version === null ? {} : { detail: provider.version })}

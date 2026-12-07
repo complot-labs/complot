@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { useStrings } from '../../lib/i18n';
 import { Anchored } from '../../ui/Anchored';
@@ -30,6 +30,9 @@ export interface TriggerMenuProps {
 
 export const rowId = (menuId: string, index: number): string => `${menuId}-${index}`;
 
+/** A row's tooltip stands this far from the menu's rim, as a tooltip does from its control. */
+const TIP_GAP = 6;
+
 export function itemCount(items: TriggerItems | null): number {
   if (items === null) return 0;
   return items.kind === 'mention' ? items.hits.length : items.commands.length;
@@ -57,6 +60,17 @@ export function TriggerMenu({
   const side = useOpenSide('top');
   const list = useRef<HTMLDivElement>(null);
   const count = itemCount(items);
+  // A row's tooltip is placed from the row: past the menu's padding and its scroll bar's room,
+  // measured as the pointer comes in (the bar is there only once the menu has its height), so it
+  // clears the menu's rim and not only the row.
+  const [tipOffset, setTipOffset] = useState(TIP_GAP);
+  const measureTip = (event: React.PointerEvent<HTMLElement>) => {
+    const rim = event.currentTarget.closest('.ui-menu');
+    if (rim === null) return;
+    const inside =
+      rim.getBoundingClientRect().right - event.currentTarget.getBoundingClientRect().right;
+    setTipOffset(Math.max(0, Math.round(inside)) + TIP_GAP);
+  };
 
   useLayoutEffect(() => {
     if (count === 0) return;
@@ -77,17 +91,26 @@ export function TriggerMenu({
         className="ui-menu-item"
         data-highlighted={index === active ? '' : undefined}
         onMouseDown={keepFocus}
+        onPointerEnter={tip === undefined ? undefined : measureTip}
         onMouseMove={index === active ? undefined : () => onActive(index)}
         onClick={() => onAccept(index)}
       >
         {body}
       </div>
     );
-    // A tool's own description of its command: on hover, never a second line in the row.
+    // A tool's own description of its command: on hover, never a second line in the row. It
+    // clears the menu's rim and stays in the content card: with no room beside the menu there,
+    // it goes under the row instead of over the sidebar.
     return tip === undefined ? (
       option
     ) : (
-      <Tooltip key={key} label={tip} side="right">
+      <Tooltip
+        key={key}
+        label={tip}
+        side="right"
+        offset={tipOffset}
+        boundary={anchor.current?.closest('.shell-main') ?? null}
+      >
         {option}
       </Tooltip>
     );
@@ -140,8 +163,12 @@ export function TriggerMenu({
           </div>
         )}
         {items?.kind === 'command' &&
-          items.commands.map((command, index) =>
-            row(
+          items.commands.map((command, index) => {
+            // A hairline where the tool's own commands meet the app's.
+            const before = index > 0 ? items.commands[index - 1] : undefined;
+            const first =
+              before !== undefined && (before.source === 'tool') !== (command.source === 'tool');
+            const item = row(
               index,
               <>
                 {command.source === 'tool' && command.icon === undefined ? (
@@ -155,8 +182,11 @@ export function TriggerMenu({
               </>,
               `${command.source}:${command.id}`,
               command.source === 'tool' ? command.description : undefined,
-            ),
-          )}
+            );
+            return first
+              ? [<div key="sep" className="ui-menu-sep" aria-hidden="true" />, item]
+              : item;
+          })}
         {items?.kind === 'command' && items.commands.length === 0 && (
           <div className="composer-trigger-note">{s.noCommands}</div>
         )}

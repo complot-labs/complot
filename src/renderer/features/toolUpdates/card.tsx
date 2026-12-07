@@ -1,7 +1,7 @@
 /**
- * What a tool's Accounts card says about its updates: the version line ("2.3.2 → 2.4.5"), the
- * Update action at the row's end, and, once an update ran, its terminal under the row with what
- * came of it. An install the app cannot update says how in one line instead of a button.
+ * What a tool's Accounts card says about its updates: the version line ("2.3.2 → 2.4.5") with
+ * Update right after it, and, once an update ran, its terminal under the row with what came of
+ * it. An install the app cannot update has no button; its version says why on hover.
  *
  * The update runs in the card: it is where the person pressed Update and where the version is
  * read again, and a terminal there can be watched and answered (a tool's updater may ask
@@ -18,25 +18,46 @@ import './tool-updates.css';
 
 const UpdateTerminal = lazy(() => import('./UpdateTerminal'));
 
+/** Every action of a tool's card has one shape and one height. */
+export const ACTION = 24;
+
 export function useToolUpdate(providerId: string): ToolUpdate | null {
   const state = useToolUpdates();
   if (!state.enabled && !state.tools.some((tool) => tool.terminalId !== null)) return null;
   return state.tools.find((tool) => tool.providerId === providerId) ?? null;
 }
 
-/** The version as the tool writes it, and the newer one when there is one. */
+/**
+ * The version as the tool writes it, and the newer one when there is one, with Update right
+ * after: the action stands by what it acts on, not by the account.
+ */
 export function ToolVersion({ provider }: { readonly provider: ProviderStatus }) {
   const s = useStrings(toolUpdatesStrings);
   const update = useToolUpdate(provider.id);
   if (update?.available && update.latest !== null) {
-    return <span data-update="">{s.newer(update.installed, update.latest)}</span>;
+    const versions = s.newer(update.installed, update.latest);
+    if (!update.updatable && update.terminalId === null) {
+      return (
+        <Tooltip label={s.elsewhere} side="top">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus says why there is no Update, as hover does */}
+          <span data-update="" tabIndex={0}>
+            {versions}
+          </span>
+        </Tooltip>
+      );
+    }
+    return (
+      <span className="tu-version">
+        <span data-update="">{versions}</span>
+        <UpdateAction provider={provider} />
+      </span>
+    );
   }
-  const version = update?.installed ?? provider.version;
-  return version;
+  return update?.installed ?? provider.version;
 }
 
-/** At the row's end, before the account: Update, while there is one the app can run. */
-export function UpdateAction({ provider }: { readonly provider: ProviderStatus }) {
+/** Update, while there is one the app can run. */
+function UpdateAction({ provider }: { readonly provider: ProviderStatus }) {
   const s = useStrings(toolUpdatesStrings);
   const update = useToolUpdate(provider.id);
   const [starting, setStarting] = useState(false);
@@ -45,7 +66,7 @@ export function UpdateAction({ provider }: { readonly provider: ProviderStatus }
   if (update.running || update.terminalId !== null || update.failure !== null) return null;
   return (
     <Button
-      size={28}
+      size={ACTION}
       variant="outline"
       loading={starting}
       onClick={() => {
@@ -77,26 +98,17 @@ function failureText(
   }
 }
 
-/** Under the row: the update's terminal and what came of it, or how to update elsewhere. */
+/** True while a card shows a failed update: its Try again is the card's one retry. */
+export function useUpdateFailed(providerId: string): boolean {
+  const update = useToolUpdate(providerId);
+  return update !== null && !update.running && update.failure !== null;
+}
+
+/** Under the row: the update's terminal and what came of it. */
 export function UpdateBlock({ provider }: { readonly provider: ProviderStatus }) {
   const s = useStrings(toolUpdatesStrings);
   const update = useToolUpdate(provider.id);
   if (update === null) return null;
-
-  if (update.available && !update.updatable && update.terminalId === null) {
-    const line = <span tabIndex={provider.path === null ? undefined : 0}>{s.elsewhere}</span>;
-    return (
-      <p className="settings-block settings-note tu-elsewhere">
-        {provider.path === null ? (
-          line
-        ) : (
-          <Tooltip label={provider.path} side="top">
-            {line}
-          </Tooltip>
-        )}
-      </p>
-    );
-  }
 
   const failed = failureText(update, s);
   if (update.terminalId === null && !update.running && failed === null) return null;
@@ -108,7 +120,7 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
   else if (failed !== null) {
     line = failed.line;
     tone = 'bad';
-  } else line = s.updated(update.installed);
+  } else line = s.updated;
   // After a failure, the exact line the app ran, to run by hand.
   const byHand = !update.running && failed !== null ? update.command : null;
 
@@ -116,7 +128,7 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
     <section className="settings-block tu-block" aria-label={s.terminal(provider.name)}>
       <div className="tu-head">
         {detail !== null ? (
-          <Tooltip label={detail} side="top">
+          <Tooltip label={detail} side="right">
             {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows why, as hover does */}
             <span className="settings-note" data-tone={tone} role="status" tabIndex={0}>
               {line}
@@ -131,14 +143,14 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
           <span className="settings-inline">
             {failed !== null && update.updatable && update.available && (
               <Button
-                size={24}
+                size={ACTION}
                 variant="outline"
                 onClick={() => void updateTool(provider.id).catch(() => undefined)}
               >
                 {s.retry}
               </Button>
             )}
-            <Button size={24} onClick={() => dismissUpdate(provider.id)}>
+            <Button size={ACTION} variant="outline" onClick={() => dismissUpdate(provider.id)}>
               {s.close}
             </Button>
           </span>
@@ -146,12 +158,9 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
       </div>
       {byHand !== null && (
         <div className="tu-hand">
-          <Tooltip label={byHand} side="top">
-            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows the whole line, as hover does */}
-            <code className="tu-command" tabIndex={0}>
-              {byHand}
-            </code>
-          </Tooltip>
+          <span className="settings-quiet tu-hand-label">{s.byHand}</span>
+          {/* Whole, wrapped when long: it is typed, so it is never cut. */}
+          <code className="tu-command">{byHand}</code>
           <CopyButton text={byHand} label={s.copyCommand} size={24} tooltipSide="top" />
         </div>
       )}

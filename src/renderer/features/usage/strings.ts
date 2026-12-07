@@ -14,9 +14,8 @@ export const usageStrings = defineStrings({
     usageOf: (tool: string) => `${tool} usage`,
     // A window's own line in the popover: the clock time says it once.
     resets: (clock: string) => `Resets ${clock}`,
-    // Pieces of one line after a percentage: "62 % · resets 3:45 pm · in 1 h 12 min".
+    // A piece of one line after a percentage: "62 % · resets 3:45 pm".
     lineResets: (clock: string) => `resets ${clock}`,
-    lineIn: (left: string) => `in ${left}`,
     underMinute: 'under a minute',
     updated: (ago: string) => `Updated ${ago} ago`,
     warning: (limit: string, percent: string) => `${limit}: ${percent} used`,
@@ -44,7 +43,6 @@ export const usageStrings = defineStrings({
     usageOf: (tool: string) => `Uso de ${tool}`,
     resets: (clock: string) => `Se restablece ${aLaHora(clock)}`,
     lineResets: (clock: string) => `se restablece ${aLaHora(clock)}`,
-    lineIn: (left: string) => `en ${left}`,
     underMinute: 'menos de un minuto',
     updated: (ago: string) => `Actualizado hace ${ago}`,
     warning: (limit: string, percent: string) => `${limit}: ${percent} usado`,

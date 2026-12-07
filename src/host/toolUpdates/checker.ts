@@ -13,7 +13,7 @@ import {
   type ToolUpdatesState,
   type UpdateFailure,
 } from '../../shared/toolUpdates';
-import type { Plan } from './plans';
+import { type Plan, typedCommand } from './plans';
 
 /** After the window is first shown, or shown again with a check due. */
 export const START_DELAY_MS = 30_000;
@@ -110,7 +110,7 @@ export class ToolUpdatesChecker {
         latest: enabled ? entry.latest : null,
         available: enabled && this.#available(entry),
         updatable: entry.plan.command !== null,
-        command: entry.plan.command,
+        command: entry.plan.command === null ? null : typedCommand(entry.plan.command),
         terminalId: entry.terminalId,
         running: entry.running,
         failure: entry.failure,

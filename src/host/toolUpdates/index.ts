@@ -51,8 +51,9 @@ function announcedStore(db: Database): AnnouncedStore {
 }
 
 /**
- * The command, then the shell leaves with its exit code: the terminal ends when the update
- * does (no shell is left running), and what it printed stays to be read until it is closed.
+ * The tool's own command, typed as the person would type it: no line of the app's around it.
+ * When the shell says it ended (its prompt reports the exit code), the shell is ended too, so
+ * no shell is left running, and what it printed stays to be read until it is closed.
  */
 async function runInTerminal(
   terminal: TerminalService,
@@ -71,17 +72,25 @@ async function runInTerminal(
   });
   let id: string | null = null;
   const early: [string, number | null][] = [];
+  const offEnd = terminal.onChange((info) => {
+    if (id === null || info.id !== id || info.lastCommand === null) return;
+    offEnd();
+    off();
+    resolveEnd(info.lastCommand.exitCode);
+    void terminal.kill(info.id).catch(() => undefined);
+  });
   const off = terminal.onExit((sessionId, exitCode) => {
     if (id === null) early.push([sessionId, exitCode]);
     else if (sessionId === id) {
       off();
+      offEnd();
       resolveEnd(exitCode);
     }
   });
   try {
     const info = await terminal.create({
       shellId: shell.id,
-      command: `${command}; exit $LASTEXITCODE`,
+      command,
       title,
       owner,
       cols: 100,
@@ -91,11 +100,13 @@ async function runInTerminal(
     const before = early.find(([sessionId]) => sessionId === info.id);
     if (before !== undefined) {
       off();
+      offEnd();
       resolveEnd(before[1]);
     }
     return { terminalId: info.id, ended };
   } catch (error) {
     off();
+    offEnd();
     throw error;
   }
 }

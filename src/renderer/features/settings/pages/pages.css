@@ -402,6 +402,26 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Under a tool that is not installed: the words, the command as typed, its copy button. */
+  .settings-step {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  /* The words stay on one line; a command too long for the row wraps, never cut: it is typed. */
+  .settings-step-label {
+    flex: none;
+    white-space: nowrap;
+  }
+  .settings-step-command {
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
   .settings-marks {
     display: inline-flex;
     align-items: center;

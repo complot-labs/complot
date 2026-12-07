@@ -2,8 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { Badge, Button, Collapsible, IconButton, Meter, SettingsRow, Tooltip } from '../../../ui';
-import { ToolVersion, UpdateAction, UpdateBlock } from '../../toolUpdates/card';
+import { useSetting } from '../../../lib/settings';
+import {
+  Badge,
+  Button,
+  Collapsible,
+  CopyButton,
+  IconButton,
+  Meter,
+  SettingsRow,
+  Tooltip,
+} from '../../../ui';
+import { ACTION, ToolVersion, UpdateBlock, useUpdateFailed } from '../../toolUpdates/card';
 import { windowName } from '../../usage/model';
 import { usageStrings } from '../../usage/strings';
 import { useResource } from '../data/resource';
@@ -20,7 +30,7 @@ import {
 import { samplesOf } from '../data/usage-samples';
 import { rowDomId } from '../RowView';
 import { addLiveEntries, liveChanged } from '../runtime';
-import { toolNote } from './accounts-model';
+import { MARK, missingStep, toolNote } from './accounts-model';
 import { ErrorLine, Masked, useNow } from './parts';
 import { accountsPageStrings as strings } from './strings';
 
@@ -52,7 +62,10 @@ function installed(provider: ProviderStatus): boolean {
   return provider.state !== 'notInstalled';
 }
 
-/** "Updated 2 min ago", with the refresh beside it. */
+/**
+ * "Checked 2 min ago": when the tools and their usage were last read, with Check again beside
+ * it. Not "Updated": that word belongs to a tool's new version.
+ */
 function Updated({ at, busy }: { readonly at: number | null; readonly busy: boolean }) {
   const s = useStrings(strings);
   const language = useLanguage();
@@ -61,7 +74,7 @@ function Updated({ at, busy }: { readonly at: number | null; readonly busy: bool
     <span className="settings-inline">
       {at !== null && (
         <span className="settings-quiet">
-          {now - at < 60_000 ? s.updatedNow : s.updatedAgo(durationText(now - at, language))}
+          {now - at < 60_000 ? s.checkedNow : s.checkedAgo(durationText(now - at, language))}
         </span>
       )}
       <IconButton
@@ -133,11 +146,16 @@ function WindowUsage({
  */
 function FailedCheck({ name, detail }: { readonly name: string; readonly detail: string | null }) {
   const s = useStrings(strings);
-  const text = <span tabIndex={detail === null ? undefined : 0}>{s.checkFailed(name)}</span>;
+  const text = (
+    <span className="settings-note" data-tone="bad" tabIndex={detail === null ? undefined : 0}>
+      {s.checkFailed(name)}
+    </span>
+  );
   return detail === null ? (
     text
   ) : (
-    <Tooltip label={detail} side="top">
+    // Beside the line, as a failed update's detail is: above, it covered the tool's own name.
+    <Tooltip label={detail} side="right">
       {text}
     </Tooltip>
   );
@@ -149,7 +167,7 @@ function CheckAgain() {
   const [checking, setChecking] = useState(false);
   return (
     <Button
-      size={28}
+      size={ACTION}
       variant="outline"
       loading={checking}
       onClick={() => {
@@ -174,8 +192,11 @@ function ToolCard({
   const s = useStrings(strings);
   const account = provider.account;
   const note = toolNote(provider);
+  // One retry per card: after a failed update, its Try again is the one.
+  const updateFailed = useUpdateFailed(provider.id);
+  // The state is said once: by the tool's own line when it has one, else by the badge.
   const state =
-    provider.state === 'ready'
+    provider.state === 'ready' || note !== null
       ? null
       : provider.state === 'signedOut'
         ? s.signedOut
@@ -186,7 +207,7 @@ function ToolCard({
     <div className="ui-settings-card">
       <SettingsRow
         id={rowDomId('accounts', provider.id)}
-        leading={<ProviderMark id={provider.id} size={16} />}
+        leading={<ProviderMark id={provider.id} size={MARK} />}
         label={provider.name}
         {...(provider.version === null ? {} : { detail: <ToolVersion provider={provider} /> })}
         {...(note === null
@@ -200,15 +221,15 @@ function ToolCard({
                 ),
             })}
       >
-        {state !== null ? (
+        {provider.state !== 'ready' ? (
           <>
-            <UpdateAction provider={provider} />
-            {note?.kind === 'failed' && <CheckAgain />}
-            <Badge tone={provider.state === 'signedOut' ? 'warn' : 'bad'}>{state}</Badge>
+            {!updateFailed && <CheckAgain />}
+            {state !== null && (
+              <Badge tone={provider.state === 'signedOut' ? 'warn' : 'bad'}>{state}</Badge>
+            )}
           </>
         ) : (
           <>
-            <UpdateAction provider={provider} />
             {account?.label != null && <Masked text={account.label} />}
             {account?.plan != null && <Badge>{account.plan}</Badge>}
           </>
@@ -241,9 +262,22 @@ function ToolCard({
   );
 }
 
+/** Under a tool that is not installed: the command that installs it, to copy. */
+function InstallStep({ command }: { readonly command: string }) {
+  const s = useStrings(strings);
+  return (
+    <span className="settings-step">
+      <span className="settings-step-label">{s.installWith}</span>
+      <code className="settings-step-command">{command}</code>
+      <CopyButton text={command} size={24} tooltipSide="top" />
+    </span>
+  );
+}
+
 /** Accounts: one card per tool on this computer, then the ones that are not installed, in one row. */
 export function AccountsPage() {
   const s = useStrings(strings);
+  const paths = useSetting('sessions.executablePaths');
   const tools = useResource(providers);
   const usage = useResource(limits);
   const list = tools.value ?? [];
@@ -293,19 +327,32 @@ export function AccountsPage() {
             trailing={
               <span className="settings-marks">
                 {missing.map((provider) => (
-                  <ProviderMark key={provider.id} id={provider.id} size={14} />
+                  <ProviderMark key={provider.id} id={provider.id} size={MARK} />
                 ))}
               </span>
             }
           >
-            {missing.map((provider) => (
-              <SettingsRow
-                key={provider.id}
-                leading={<ProviderMark id={provider.id} size={16} />}
-                label={provider.name}
-                {...(provider.reason === null ? {} : { helper: provider.reason })}
-              />
-            ))}
+            {missing.map((provider) => {
+              // The heading already says they are not installed: a row says only what to do.
+              const step = missingStep(provider, (paths[provider.id] ?? '') !== '');
+              return (
+                <SettingsRow
+                  key={provider.id}
+                  leading={<ProviderMark id={provider.id} size={MARK} />}
+                  label={provider.name}
+                  {...(step === null
+                    ? {}
+                    : {
+                        helper:
+                          step.kind === 'command' ? (
+                            <InstallStep command={step.command} />
+                          ) : (
+                            step.text
+                          ),
+                      })}
+                />
+              );
+            })}
           </Collapsible>
         </div>
       )}

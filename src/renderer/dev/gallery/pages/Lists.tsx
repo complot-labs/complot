@@ -11,6 +11,7 @@ import { IconButton } from '../../../ui/IconButton';
 import { RelativeTime } from '../../../ui/RelativeTime';
 import { List, MiddleTruncate, Row } from '../../../ui/Row';
 import { ScrollArea } from '../../../ui/ScrollArea';
+import { Segmented } from '../../../ui/Segmented';
 import { Select } from '../../../ui/Select';
 import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { Loading, Skeleton } from '../../../ui/Skeleton';
@@ -47,7 +48,7 @@ function SkeletonRows() {
 export function Lists() {
   const [selected, setSelected] = useState('a');
   const [tab, setTab] = useState('changes');
-  const [rowCount, setRowCount] = useState(18);
+  const [rowCount, setRowCount] = useState<'4' | '18' | '60'>('18');
   const [loading, setLoading] = useState(false);
   const [theme, setTheme] = useState<string | null>('dark');
   const [intensity, setIntensity] = useState(60);
@@ -378,25 +379,26 @@ export function Lists() {
               <Plate layer="window" className="flex h-[168px] w-full">
                 <ScrollArea fade className="flex-1" viewportClassName="p-8">
                   <List label="Rows that come and go">
-                    {Array.from({ length: rowCount }, (_, index) => `Thread ${index + 1}`).map(
-                      (title) => (
-                        <Row key={title} icon="message-square" title={title} onClick={() => {}} />
-                      ),
-                    )}
+                    {Array.from(
+                      { length: Number(rowCount) },
+                      (_, index) => `Thread ${index + 1}`,
+                    ).map((title) => (
+                      <Row key={title} icon="message-square" title={title} onClick={() => {}} />
+                    ))}
                   </List>
                 </ScrollArea>
               </Plate>
-              <div className="flex gap-8">
-                <Button size={28} onClick={() => setRowCount(6)}>
-                  6 rows
-                </Button>
-                <Button size={28} onClick={() => setRowCount(18)}>
-                  18 rows
-                </Button>
-                <Button size={28} onClick={() => setRowCount(60)}>
-                  60 rows
-                </Button>
-              </div>
+              {/* Four rows fit the box: the bar goes. The chosen count shows which list is drawn. */}
+              <Segmented
+                label="Rows in the list"
+                value={rowCount}
+                onValueChange={setRowCount}
+                options={[
+                  { value: '4', label: '4 rows' },
+                  { value: '18', label: '18 rows' },
+                  { value: '60', label: '60 rows' },
+                ]}
+              />
             </div>
           </Specimen>
           <Specimen label="Splitter: drag, double-click to reset, arrows when focused" column>

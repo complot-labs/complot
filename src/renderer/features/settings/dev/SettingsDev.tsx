@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { Project } from '../../../../shared/projects';
 import type { ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
-import { PAGE_IDS } from '../../../../shared/settings-schema';
+import { PAGES } from '../../../../shared/settings-schema';
 import { CONTROLS, PROVIDERS } from '../../../dev/composer/fixtures';
-import { useStrings } from '../../../lib/i18n';
+import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui';
 import { showToolUpdates } from '../../toolUpdates/store';
 import {
@@ -32,67 +32,48 @@ import { type SettingsDevWords, settingsDevStrings } from './strings';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
+/**
+ * One tool per state a card can be in, each alone: an update the app can run (Claude), one
+ * installed another way (Codex), signed out (OpenCode), a failed update (Grok), a failed check
+ * (Antigravity), not installed (Cursor).
+ */
 function tools(w: SettingsDevWords): ProviderStatus[] {
-  const [first, second, third, fourth, fifth] = PROVIDERS;
+  const byId = new Map(PROVIDERS.map((provider) => [provider.id, provider]));
   const list: ProviderStatus[] = [];
-  if (first) {
-    list.push({ ...first, account: { label: 'ada@example.com', plan: 'Max' }, version: '2.1.0' });
-  }
-  if (second) {
-    list.push({
-      ...second,
-      account: { label: 'ada@example.com', plan: 'Plus' },
-      version: '0.150.0',
-    });
-  }
-  if (third) {
-    list.push({
-      ...third,
-      state: 'signedOut',
-      reason: w.signedOut(third.name),
-      account: null,
-      version: '1.4.2',
-    });
-  }
-  if (fourth) {
-    list.push({
-      ...fourth,
-      state: 'error',
-      // The words a driver writes when the tool closes before it answers its check.
-      reason: w.noAnswer(fourth.name),
-      account: null,
-      version: '0.9.1',
-    });
-  }
-  if (fifth) {
-    list.push({
-      ...fifth,
-      state: 'notInstalled',
-      reason: w.notInstalled(fifth.name),
-      account: null,
-      version: null,
-      path: null,
-      capabilities: [],
-    });
-  }
+  const add = (id: string, patch: Partial<ProviderStatus>) => {
+    const provider = byId.get(id);
+    if (provider !== undefined) list.push({ ...provider, ...patch });
+  };
+  add('claude', { account: { label: 'ada@example.com', plan: 'Max' }, version: '2.1.0' });
+  add('codex', { account: { label: 'ada@example.com', plan: 'Plus' }, version: '0.150.0' });
+  add('opencode', { state: 'signedOut', reason: w.signedOut, account: null, version: '1.4.2' });
+  add('grok', { account: { label: 'ada@example.com', plan: null }, version: '0.9.1' });
+  add('antigravity', { state: 'error', reason: w.noAnswer, account: null, version: '1.4.4' });
+  add('cursor', {
+    state: 'notInstalled',
+    reason: w.notInstalled,
+    account: null,
+    version: null,
+    path: null,
+    capabilities: [],
+  });
   return list;
 }
 
-/**
- * Updates of the fixture tools: one the app can run, one installed another way, one whose
- * update failed, and one up to date. The notice counts the three that have one.
- */
-/** The lines the app would run for these tools, as `src/host/toolUpdates/plans.ts` writes them. */
+/** The lines these tools would update with, as `src/host/toolUpdates/plans.ts` writes them typed. */
 const UPDATE_COMMANDS: Readonly<Record<string, string>> = {
   claude: String.raw`& 'C:\Users\ada\.local\bin\claude.exe' update`,
-  opencode: String.raw`& 'C:\Users\ada\AppData\Roaming\npm\opencode.cmd' upgrade`,
-  grok: 'npm.cmd install -g @xai-official/grok@latest',
+  grok: 'npm install -g @xai-official/grok@latest',
 };
 
+/**
+ * Updates of the fixture tools: one the app can run, one installed another way, one whose
+ * update failed. The notice counts the three that have one.
+ */
 function freezeToolUpdates(list: readonly ProviderStatus[]): void {
-  const [first, second, third, fourth] = list;
-  const tool = (provider: ProviderStatus | undefined, latest: string, extra = {}) =>
-    provider === undefined || provider.version === null
+  const tool = (id: string, latest: string, extra = {}) => {
+    const provider = list.find((entry) => entry.id === id);
+    return provider === undefined || provider.version === null
       ? []
       : [
           {
@@ -109,11 +90,11 @@ function freezeToolUpdates(list: readonly ProviderStatus[]): void {
             ...extra,
           },
         ];
+  };
   const tools = [
-    ...tool(first, '2.1.5'),
-    ...tool(second, '0.174.0', { updatable: false, command: null }),
-    ...tool(third, third?.version ?? ''),
-    ...tool(fourth, '1.0.0', { failure: { kind: 'exit', code: 1 } }),
+    ...tool('claude', '2.1.5'),
+    ...tool('codex', '0.174.0', { updatable: false, command: null }),
+    ...tool('grok', '1.0.0', { failure: { kind: 'exit', code: 1 } }),
   ];
   const fresh = tools.filter((entry) => entry.available);
   showToolUpdates({
@@ -264,6 +245,7 @@ export function SettingsDev() {
   const [ready, setReady] = useState(false);
   // The tools say what they say in the language set, as the real drivers do.
   const w = useStrings(settingsDevStrings);
+  const language = useLanguage();
   useEffect(() => {
     freeze(w);
     setReady(true);
@@ -275,15 +257,16 @@ export function SettingsDev() {
       </p>
       <div className="flex flex-wrap gap-8">
         {ready &&
-          PAGE_IDS.map((page) => (
+          // Each page by its own title, in the language set: behind the dialog's scrim too.
+          PAGES.map((page) => (
             <Button
-              key={page}
+              key={page.id}
               size={28}
               variant="outline"
-              data-open={page}
-              onClick={() => openSettings(page)}
+              data-open={page.id}
+              onClick={() => openSettings(page.id)}
             >
-              {page}
+              {page.label(language)}
             </Button>
           ))}
       </div>
