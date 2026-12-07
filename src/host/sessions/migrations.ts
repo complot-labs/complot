@@ -73,4 +73,15 @@ export const sessionsMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // The last list of its own commands each tool reported: a thread not started yet offers it.
+    name: 'provider-commands',
+    up: `
+      CREATE TABLE sessions_provider_commands (
+        provider_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
 ];

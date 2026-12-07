@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logger } from '../../../node/log';
-import type { Capability, RequestAnswer, SessionControl } from '../../../shared/sessions';
+import type {
+  Capability,
+  GenerateRequest,
+  RequestAnswer,
+  SessionControl,
+} from '../../../shared/sessions';
 import { BusyTracker } from '../../kernel/busy';
 import { type Database, openDatabase } from '../../kernel/database';
 import { runMigrations } from '../../kernel/migrations';
@@ -49,6 +54,8 @@ export class ManualDriver implements ProviderDriver {
   endOnInterrupt = true;
   failOpen: Error | null = null;
   generated: string | null = null;
+  /** What each `generate` call was given to write from. */
+  readonly generatedFrom: string[] = [];
 
   constructor(id = 'manual', name = 'Manual') {
     this.id = id;
@@ -117,7 +124,8 @@ export class ManualDriver implements ProviderDriver {
     return session;
   }
 
-  async generate() {
+  async generate(request: GenerateRequest) {
+    this.generatedFrom.push(request.input);
     if (this.generated === null) throw new Error('no writer');
     return { title: this.generated, body: '' };
   }

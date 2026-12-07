@@ -47,6 +47,7 @@ function SkeletonRows() {
 export function Lists() {
   const [selected, setSelected] = useState('a');
   const [tab, setTab] = useState('changes');
+  const [rowCount, setRowCount] = useState(18);
   const [loading, setLoading] = useState(false);
   const [theme, setTheme] = useState<string | null>('dark');
   const [intensity, setIntensity] = useState(60);
@@ -371,6 +372,32 @@ export function Lists() {
                 </List>
               </ScrollArea>
             </Plate>
+          </Specimen>
+          <Specimen label="Scroll area: the bar follows a list that shrinks or grows" column>
+            <div className="flex w-full flex-col gap-8" data-case="scroll-shrink">
+              <Plate layer="window" className="flex h-[168px] w-full">
+                <ScrollArea fade className="flex-1" viewportClassName="p-8">
+                  <List label="Rows that come and go">
+                    {Array.from({ length: rowCount }, (_, index) => `Thread ${index + 1}`).map(
+                      (title) => (
+                        <Row key={title} icon="message-square" title={title} onClick={() => {}} />
+                      ),
+                    )}
+                  </List>
+                </ScrollArea>
+              </Plate>
+              <div className="flex gap-8">
+                <Button size={28} onClick={() => setRowCount(6)}>
+                  6 rows
+                </Button>
+                <Button size={28} onClick={() => setRowCount(18)}>
+                  18 rows
+                </Button>
+                <Button size={28} onClick={() => setRowCount(60)}>
+                  60 rows
+                </Button>
+              </div>
+            </div>
           </Specimen>
           <Specimen label="Splitter: drag, double-click to reset, arrows when focused" column>
             <Plate layer="surface" className="flex h-[168px] w-full overflow-hidden">

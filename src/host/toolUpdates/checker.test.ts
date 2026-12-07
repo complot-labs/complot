@@ -211,11 +211,14 @@ describe('when the tools are checked', () => {
       available: true,
       updatable: true,
     });
+    // The exact line it runs, for the person to run by hand after a failure.
+    expect(claude?.command).toEqual(expect.stringMatching(/ update$/));
     expect(codex).toMatchObject({
       installed: '0.172.0',
       latest: '0.172.0',
       available: false,
       updatable: false,
+      command: null,
     });
   });
 

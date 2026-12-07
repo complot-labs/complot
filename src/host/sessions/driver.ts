@@ -37,6 +37,7 @@ import type {
   RequestAnswer,
   SessionControl,
   ToolCall,
+  ToolCommand,
 } from '../../shared/sessions';
 
 export interface DriverContext {
@@ -213,6 +214,13 @@ export type DriverEvent =
    * one of the control's option ids. The engine stores it on the thread.
    */
   | { readonly type: 'control'; readonly id: string; readonly value: string }
+  /**
+   * The tool's own commands for this session, as it reported them; each report
+   * replaces the last. Only what the tool runs the way the driver drives it:
+   * leave out what the tool marks as bound to its own terminal. A tool that
+   * reports no list sends nothing.
+   */
+  | { readonly type: 'commands'; readonly commands: readonly ToolCommand[] }
   /** The tool's process is gone. `error` is null for a clean exit. */
   | { readonly type: 'closed'; readonly error: string | null };
 

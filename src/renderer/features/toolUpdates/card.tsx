@@ -11,7 +11,7 @@ import { lazy, Suspense, useState } from 'react';
 import type { ProviderStatus } from '../../../shared/sessions';
 import type { ToolUpdate } from '../../../shared/toolUpdates';
 import { useStrings } from '../../lib/i18n';
-import { Button, Tooltip } from '../../ui';
+import { Button, CopyButton, Tooltip } from '../../ui';
 import { dismissUpdate, updateTool, useToolUpdates } from './store';
 import { toolUpdatesStrings } from './strings';
 import './tool-updates.css';
@@ -60,16 +60,20 @@ export function UpdateAction({ provider }: { readonly provider: ProviderStatus }
   );
 }
 
-function failureText(update: ToolUpdate, s: (typeof toolUpdatesStrings)['en']): string | null {
+/** What failed and what to do, in words; the detail (exit code, error) goes on hover. */
+function failureText(
+  update: ToolUpdate,
+  s: (typeof toolUpdatesStrings)['en'],
+): { line: string; detail: string | null } | null {
   const failure = update.failure;
   if (failure === null) return null;
   switch (failure.kind) {
     case 'exit':
-      return s.failed(failure.code);
+      return { line: s.failed, detail: failure.code === null ? null : s.exitCode(failure.code) };
     case 'unchanged':
-      return s.unchanged;
+      return { line: s.unchanged, detail: null };
     case 'start':
-      return s.notStarted;
+      return { line: s.notStarted, detail: failure.message };
   }
 }
 
@@ -99,17 +103,20 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
 
   let line: string;
   let tone: 'bad' | undefined;
+  const detail = update.running ? null : (failed?.detail ?? null);
   if (update.running) line = s.updating;
   else if (failed !== null) {
-    line = failed;
+    line = failed.line;
     tone = 'bad';
   } else line = s.updated(update.installed);
+  // After a failure, the exact line the app ran, to run by hand.
+  const byHand = !update.running && failed !== null ? update.command : null;
 
   return (
     <section className="settings-block tu-block" aria-label={s.terminal(provider.name)}>
       <div className="tu-head">
-        {update.failure?.kind === 'start' ? (
-          <Tooltip label={update.failure.message} side="top">
+        {detail !== null ? (
+          <Tooltip label={detail} side="top">
             {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows why, as hover does */}
             <span className="settings-note" data-tone={tone} role="status" tabIndex={0}>
               {line}
@@ -137,6 +144,17 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
           </span>
         )}
       </div>
+      {byHand !== null && (
+        <div className="tu-hand">
+          <Tooltip label={byHand} side="top">
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows the whole line, as hover does */}
+            <code className="tu-command" tabIndex={0}>
+              {byHand}
+            </code>
+          </Tooltip>
+          <CopyButton text={byHand} label={s.copyCommand} size={24} tooltipSide="top" />
+        </div>
+      )}
       {update.terminalId !== null && (
         <Suspense fallback={<div className="tu-terminal" />}>
           <UpdateTerminal sessionId={update.terminalId} />

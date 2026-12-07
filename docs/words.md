@@ -216,6 +216,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Stop / Stopped | Detener / Detenido | Interrumpido |
 | Failed | Falló | Se detuvo por un error |
 | thread | hilo | |
+| Fork (a thread); a fork until its first message names it: Fork of “…” | Bifurcar; Bifurcación de «…» | |
 | tool / coding tool | herramienta / herramienta de código | |
 | terminal | la terminal | el terminal |
 | a limit resets | se restablece | se reinicia |

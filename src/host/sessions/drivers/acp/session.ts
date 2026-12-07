@@ -11,7 +11,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { PersonRequest, RequestChoice } from '../../../../shared/sessions.ts';
+import type { PersonRequest, RequestChoice, ToolCommand } from '../../../../shared/sessions.ts';
 import type {
   DriverEvent,
   DriverSession,
@@ -162,6 +162,21 @@ export function currentValue(option: ConfigOption): string | null {
   if (typeof value === 'string') return value;
   if (isRecord(value) && typeof value.value === 'string') return value.value;
   return null;
+}
+
+/**
+ * An `available_commands_update`'s list as the tool wrote it: each entry's
+ * name and description. Null when the list is not one (nothing to replace).
+ */
+export function availableCommands(value: unknown): ToolCommand[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: ToolCommand[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.name !== 'string') continue;
+    const description = typeof entry.description === 'string' ? entry.description : '';
+    out.push({ name: entry.name, description: description.trim() === '' ? null : description });
+  }
+  return out;
 }
 
 export function permissionRequest(
@@ -677,8 +692,13 @@ export class AcpSession implements DriverSession {
         }
         return;
       }
+      case 'available_commands_update': {
+        // The protocol's own list: each one runs when a prompt starts with `/name`.
+        const commands = availableCommands(record.availableCommands);
+        if (commands !== null) this.emit({ type: 'commands', commands });
+        return;
+      }
       case 'user_message_chunk':
-      case 'available_commands_update':
       case 'session_info_update':
         return;
       default:

@@ -3,6 +3,7 @@ import type { Project } from '../../../../shared/projects';
 import type { ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
 import { PAGE_IDS } from '../../../../shared/settings-schema';
 import { CONTROLS, PROVIDERS } from '../../../dev/composer/fixtures';
+import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui';
 import { showToolUpdates } from '../../toolUpdates/store';
 import {
@@ -20,6 +21,7 @@ import {
 import { setSamples } from '../data/usage-samples';
 import { openSettings } from '../dialog-store';
 import { setFact } from '../runtime';
+import { type SettingsDevWords, settingsDevStrings } from './strings';
 
 /**
  * The Settings dialog over data that never came from this computer: every
@@ -30,7 +32,7 @@ import { setFact } from '../runtime';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-function tools(): ProviderStatus[] {
+function tools(w: SettingsDevWords): ProviderStatus[] {
   const [first, second, third, fourth, fifth] = PROVIDERS;
   const list: ProviderStatus[] = [];
   if (first) {
@@ -47,7 +49,7 @@ function tools(): ProviderStatus[] {
     list.push({
       ...third,
       state: 'signedOut',
-      reason: 'Sign in from a terminal with the tool’s own login command',
+      reason: w.signedOut(third.name),
       account: null,
       version: '1.4.2',
     });
@@ -57,7 +59,7 @@ function tools(): ProviderStatus[] {
       ...fourth,
       state: 'error',
       // The words a driver writes when the tool closes before it answers its check.
-      reason: `${fourth.name} did not answer: exit code 2`,
+      reason: w.noAnswer(fourth.name),
       account: null,
       version: '0.9.1',
     });
@@ -66,7 +68,7 @@ function tools(): ProviderStatus[] {
     list.push({
       ...fifth,
       state: 'notInstalled',
-      reason: 'Not found in PATH or in the usual folders',
+      reason: w.notInstalled(fifth.name),
       account: null,
       version: null,
       path: null,
@@ -80,6 +82,13 @@ function tools(): ProviderStatus[] {
  * Updates of the fixture tools: one the app can run, one installed another way, one whose
  * update failed, and one up to date. The notice counts the three that have one.
  */
+/** The lines the app would run for these tools, as `src/host/toolUpdates/plans.ts` writes them. */
+const UPDATE_COMMANDS: Readonly<Record<string, string>> = {
+  claude: String.raw`& 'C:\Users\ada\.local\bin\claude.exe' update`,
+  opencode: String.raw`& 'C:\Users\ada\AppData\Roaming\npm\opencode.cmd' upgrade`,
+  grok: 'npm.cmd install -g @xai-official/grok@latest',
+};
+
 function freezeToolUpdates(list: readonly ProviderStatus[]): void {
   const [first, second, third, fourth] = list;
   const tool = (provider: ProviderStatus | undefined, latest: string, extra = {}) =>
@@ -92,6 +101,7 @@ function freezeToolUpdates(list: readonly ProviderStatus[]): void {
             latest,
             available: latest !== provider.version,
             updatable: true,
+            command: UPDATE_COMMANDS[provider.id] ?? null,
             terminalId: null,
             running: false,
             failure: null,
@@ -101,7 +111,7 @@ function freezeToolUpdates(list: readonly ProviderStatus[]): void {
         ];
   const tools = [
     ...tool(first, '2.1.5'),
-    ...tool(second, '0.174.0', { updatable: false }),
+    ...tool(second, '0.174.0', { updatable: false, command: null }),
     ...tool(third, third?.version ?? ''),
     ...tool(fourth, '1.0.0', { failure: { kind: 'exit', code: 1 } }),
   ];
@@ -118,7 +128,11 @@ function freezeToolUpdates(list: readonly ProviderStatus[]): void {
   });
 }
 
-function usage(list: readonly ProviderStatus[], now: number): ProviderLimits[] {
+function usage(
+  list: readonly ProviderStatus[],
+  now: number,
+  w: SettingsDevWords,
+): ProviderLimits[] {
   const [first, second] = list;
   const out: ProviderLimits[] = [];
   if (first) {
@@ -158,7 +172,7 @@ function usage(list: readonly ProviderStatus[], now: number): ProviderLimits[] {
       account: null,
       state: 'unknown',
       updatedAt: now - 2 * MINUTE,
-      unavailable: 'This tool reports usage only after its first turn',
+      unavailable: w.usageLater,
       windows: [],
     });
   }
@@ -200,11 +214,11 @@ function project(id: string, name: string, scripts: boolean): Project {
   };
 }
 
-function freeze(): void {
+function freeze(w: SettingsDevWords): void {
   const now = Date.now();
-  const list = tools();
+  const list = tools(w);
   providers.freeze(list);
-  limits.freeze(usage(list, now));
+  limits.freeze(usage(list, now, w));
   projects.freeze([project('p1', 'harbor', true), project('p2', 'lantern', false)]);
   hosting.freeze({ state: 'notConnected', reason: 'never', source: null });
   machine.freeze({
@@ -248,10 +262,12 @@ function freeze(): void {
 
 export function SettingsDev() {
   const [ready, setReady] = useState(false);
+  // The tools say what they say in the language set, as the real drivers do.
+  const w = useStrings(settingsDevStrings);
   useEffect(() => {
-    freeze();
+    freeze(w);
     setReady(true);
-  }, []);
+  }, [w]);
   return (
     <div className="flex flex-col gap-12 p-24 text-ui">
       <p className="text-ink-3">

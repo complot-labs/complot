@@ -26,6 +26,7 @@ import {
   type ToolSettings,
   toolSettingsFrom,
 } from './catalog';
+import { replayedClaudeDriver } from './dev-replay';
 import { ClaudeLimits } from './limits';
 import { type Located, locateClaude } from './locate';
 import { killTree, maskEmails, type RunResult, runOnce, toolEnvironment } from './process';
@@ -488,5 +489,10 @@ function lastLine(text: string): string | null {
 }
 
 export default function createClaudeDriver(context: DriverContext): ProviderDriver {
+  // Development builds only: recorded sessions in place of the tool (see dev-replay.ts).
+  if (import.meta.env.MODE !== 'package') {
+    const recording = process.env.COMPLOT_TEST_CLAUDE_REPLAY;
+    if (recording) return replayedClaudeDriver(ClaudeDriver, context, recording);
+  }
   return new ClaudeDriver(context);
 }
