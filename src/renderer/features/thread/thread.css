@@ -862,6 +862,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     font-weight: var(--weight-medium);
+    /* Alone on its row (no target, nothing said), the name has the row: half of a narrow
+       column cut "Stopped from typing a password" short. */
+    &:has(+ .th-row-fill) {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: none;
+    }
   }
   .th-row-target {
     flex: 0 1 auto;
