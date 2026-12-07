@@ -40,6 +40,7 @@ import {
 } from '../media/resolve';
 import type { MediaStore } from '../media/store';
 import type { SessionStrings } from '../strings';
+import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
 import type { LimitsBook } from './limits';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
@@ -163,6 +164,8 @@ export class SessionEngine {
   readonly #queuedOrigins = new Map<string, MessageOrigin>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
+  /** The tools' own commands, per thread and per tool. */
+  readonly #commands: CommandBook;
   /** Set when `stop` begins: nothing new starts afterwards. */
   #stopping = false;
   /** Set once `stop` has ended the turns: no event leaves the engine afterwards. */
@@ -174,6 +177,7 @@ export class SessionEngine {
     this.#store = options.store;
     this.#timers = options.timers ?? realTimers;
     this.#now = options.now ?? Date.now;
+    this.#commands = new CommandBook(options.store);
   }
 
   // ------------------------------------------------------------ lifecycle
@@ -321,6 +325,11 @@ export class SessionEngine {
     return this.#store.providerDefaults(params.providerId);
   }
 
+  /** The tool's own commands for a thread, or for one not started yet (see `CommandBook`). */
+  commands(params: Params<'commands'>): Result<'commands'> {
+    return this.#commands.of(params.providerId, params.threadId);
+  }
+
   isReady(providerId: ProviderId): boolean {
     return this.#o.providers.status(providerId)?.state === 'ready';
   }
@@ -432,6 +441,7 @@ export class SessionEngine {
       this.#resolveQueued(queued.id, null);
     }
     this.#extras.delete(params.id);
+    this.#commands.forget(params.id);
     this.#store.deleteThread(params.id);
     ItemLog.removeOutputs(join(this.#o.outputsDir, params.id));
     try {
@@ -457,6 +467,7 @@ export class SessionEngine {
     const record: ThreadRecord = {
       ...source,
       id: crypto.randomUUID(),
+      ...this.#forkTitle(source),
       providerSessionId: null,
       forkOf: branchFrom,
       state: 'idle',
@@ -495,6 +506,20 @@ export class SessionEngine {
     const thread = this.#toThread(record);
     this.#emit({ type: 'threadChanged', thread });
     return thread;
+  }
+
+  /**
+   * What a fork is called until it has a title of its own: "Fork of “<source>”".
+   * It stays a placeholder: its first message names it, as a new thread's
+   * does, and the title written after its first turn reads that message, not
+   * the copied ones. A fork of a fork that has not sent anything yet keeps
+   * that name rather than nesting it.
+   */
+  #forkTitle(source: ThreadRecord): Pick<ThreadRecord, 'title' | 'titleSource'> {
+    const unsent = source.titleSource === 'placeholder' && !this.#store.hasOtherTurn(source.id, '');
+    const title =
+      unsent && source.title !== '' ? source.title : this.#o.strings().forkTitle(source.title);
+    return { title: clip(title, 200), titleSource: 'placeholder' };
   }
 
   items(params: Params<'items'>): Result<'items'> {
@@ -915,7 +940,11 @@ export class SessionEngine {
     record.state = 'running';
     record.pendingRequestId = null;
     record.updatedAt = now;
-    if (record.titleSource === 'placeholder' && record.title === '') {
+    // The first message names a thread until its title is written; a fork's first one too.
+    if (
+      record.titleSource === 'placeholder' &&
+      (record.title === '' || !this.#store.hasOtherTurn(threadId, turn.id))
+    ) {
       record.title = clip(firstLine(input.text), 60);
     }
     this.#store.saveThread(record);
@@ -1214,6 +1243,14 @@ export class SessionEngine {
         record.controls = { ...record.controls, [event.id]: event.value };
         this.#store.saveThread(record);
         this.#emitThread(runtime.threadId, record);
+        return;
+      }
+      case 'commands': {
+        const providerId = this.#store.getThread(runtime.threadId)?.providerId;
+        if (providerId === undefined) return;
+        if (this.#commands.report(providerId, runtime.threadId, event.commands)) {
+          this.#emit({ type: 'commandsChanged', providerId, threadId: runtime.threadId });
+        }
         return;
       }
       case 'limits': {
@@ -1535,7 +1572,8 @@ export class SessionEngine {
   }
 
   async #generateTitle(threadId: string): Promise<void> {
-    const first = this.#store.firstUserText(threadId);
+    // A fork's own first message, not one it took over from its source.
+    const first = this.#store.firstOwnUserText(threadId) ?? this.#store.firstUserText(threadId);
     if (first === null || first.trim() === '') return;
     const record = this.#store.getThread(threadId);
     if (record === undefined) return;

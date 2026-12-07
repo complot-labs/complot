@@ -19,6 +19,22 @@
     gap: var(--space-8);
     min-height: var(--space-24);
   }
+  /* After a failure: the exact line the app ran, to run by hand, on one line. */
+  .tu-hand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .tu-command {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: all;
+  }
   /* Twelve lines of output, the terminal's own well; the card around it paints nothing more. */
   .tu-terminal {
     display: flex;

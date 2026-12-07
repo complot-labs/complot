@@ -76,6 +76,7 @@ import {
 import { codeStrings } from './strings';
 import { ThreadHeader } from './ThreadHeader';
 import { showTurnChanges } from './TurnChangesDialog';
+import { toolCommandRows, useToolCommands } from './tool-commands';
 import { useTurnTotals } from './turns';
 import {
   activeThread,
@@ -390,8 +391,11 @@ function Screen() {
     provider?.capabilities.includes('fork') === true &&
     workspace?.state !== 'preparing' &&
     workspace?.state !== 'failed';
+  const toolCommands = useToolCommands(provider?.id ?? null, thread?.id ?? null);
   const commands = useMemo<readonly ComposerCommand[]>(() => {
+    // The tool's own commands first, as it reported them; then the app's.
     const list: ComposerCommand[] = [
+      ...toolCommandRows(toolCommands),
       {
         id: 'code.new',
         name: 'new',
@@ -423,7 +427,7 @@ function Screen() {
       });
     }
     return list;
-  }, [thread, canFork, s]);
+  }, [thread, canFork, s, toolCommands]);
 
   const recall = useMemo(
     () =>

@@ -5,6 +5,7 @@ import { Anchored } from '../../ui/Anchored';
 import { Icon } from '../../ui/Icon';
 import { useOpenSide } from '../../ui/open-side';
 import { MiddleTruncate } from '../../ui/Row';
+import { Tooltip } from '../../ui/Tooltip';
 import { folderOf } from './attachments';
 import { WorkingMark } from './motif';
 import { composerStrings } from './strings';
@@ -64,23 +65,33 @@ export function TriggerMenu({
     });
   }, [id, active, count]);
 
-  const row = (index: number, body: React.ReactNode, key: string) => (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the editor holds the keyboard and accepts the active row with Enter
-    <div
-      key={key}
-      id={rowId(id, index)}
-      role="option"
-      tabIndex={-1}
-      aria-selected={index === active}
-      className="ui-menu-item"
-      data-highlighted={index === active ? '' : undefined}
-      onMouseDown={keepFocus}
-      onMouseMove={index === active ? undefined : () => onActive(index)}
-      onClick={() => onAccept(index)}
-    >
-      {body}
-    </div>
-  );
+  const row = (index: number, body: React.ReactNode, key: string, tip?: string) => {
+    const option = (
+      // biome-ignore lint/a11y/useKeyWithClickEvents: the editor holds the keyboard and accepts the active row with Enter
+      <div
+        key={tip === undefined ? key : undefined}
+        id={rowId(id, index)}
+        role="option"
+        tabIndex={-1}
+        aria-selected={index === active}
+        className="ui-menu-item"
+        data-highlighted={index === active ? '' : undefined}
+        onMouseDown={keepFocus}
+        onMouseMove={index === active ? undefined : () => onActive(index)}
+        onClick={() => onAccept(index)}
+      >
+        {body}
+      </div>
+    );
+    // A tool's own description of its command: on hover, never a second line in the row.
+    return tip === undefined ? (
+      option
+    ) : (
+      <Tooltip key={key} label={tip} side="right">
+        {option}
+      </Tooltip>
+    );
+  };
 
   return (
     <Anchored
@@ -143,6 +154,7 @@ export function TriggerMenu({
                 </span>
               </>,
               `${command.source}:${command.id}`,
+              command.source === 'tool' ? command.description : undefined,
             ),
           )}
         {items?.kind === 'command' && items.commands.length === 0 && (

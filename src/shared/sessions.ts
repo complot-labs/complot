@@ -80,6 +80,18 @@ export interface ControlOption {
   readonly unavailable: string | null;
 }
 
+/**
+ * One of a tool's own commands, typed after a slash, as the tool reports it for
+ * a session. Only commands the tool runs the way the app drives it: one the
+ * tool marks as bound to its own terminal is not among them.
+ */
+export interface ToolCommand {
+  /** What is typed after the slash, exactly as the tool names it. */
+  readonly name: string;
+  /** The tool's own description; `null` when it gives none. */
+  readonly description: string | null;
+}
+
 // ------------------------------------------------------------------ threads
 
 export type ThreadScope =
@@ -629,6 +641,15 @@ export interface SessionsDomain {
       params: { readonly threadId: string; readonly itemId: string };
       result: { readonly text: string } | null;
     };
+    /**
+     * The tool's own commands for a thread: what the thread's session reported,
+     * else the last list that tool reported for any thread (kept across
+     * restarts), else none. `threadId: null` asks for a thread not started yet.
+     */
+    commands: {
+      params: { readonly providerId: ProviderId; readonly threadId: string | null };
+      result: readonly ToolCommand[];
+    };
   };
   events: {
     providersChanged: readonly ProviderStatus[];
@@ -636,6 +657,8 @@ export interface SessionsDomain {
     threadRemoved: { readonly id: string };
     itemsChanged: { readonly threadId: string; readonly ops: readonly ItemOp[] };
     limitsChanged: readonly ProviderLimits[];
+    /** A session of this tool reported its commands: ask `commands` again. */
+    commandsChanged: { readonly providerId: ProviderId; readonly threadId: string };
   };
 }
 

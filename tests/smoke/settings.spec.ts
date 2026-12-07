@@ -438,7 +438,7 @@ test('over fixtures: every state of an account, a project behind the scope switc
   const body = dialog().locator('.settings-page-scroll');
   await expect(body).toContainText('62 % · resets');
   await expect(body).toContainText('At this pace the limit is reached around');
-  await expect(body).toContainText('This tool reports usage only after its first turn');
+  await expect(body).toContainText('Usage appears after the first turn with this tool');
   await expect(body).toContainText('Signed out');
   await expect(body).toContainText('1 tool not installed');
   // An address reads masked until the pointer is on it.

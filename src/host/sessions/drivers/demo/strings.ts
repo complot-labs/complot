@@ -28,6 +28,8 @@ export const demoStrings = defineStrings({
     question: 'A question',
     accessToken: 'Access token',
     setUpSandbox: 'Set up the sandbox',
+    reviewCommand: 'Review the changes in this folder',
+    explainCommand: 'Explain a file or a function',
   },
   es: {
     model: 'Modelo',
@@ -49,6 +51,8 @@ export const demoStrings = defineStrings({
     question: 'Una pregunta',
     accessToken: 'Token de acceso',
     setUpSandbox: 'Configurar el sandbox',
+    reviewCommand: 'Revisar los cambios de esta carpeta',
+    explainCommand: 'Explicar un archivo o una función',
   },
 });
 

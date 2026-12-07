@@ -664,6 +664,16 @@ export class DemoDriver implements ProviderDriver {
       this.#life.hold({ stop: () => session.close(), kill: () => session.close() }),
     );
     options.onEvent({ type: 'session', providerSessionId: sessionId });
+    // Its own commands, as a tool reports them when a session starts: one without a description.
+    const words = this.words();
+    options.onEvent({
+      type: 'commands',
+      commands: [
+        { name: 'review', description: words.reviewCommand },
+        { name: 'explain', description: words.explainCommand },
+        { name: 'tidy', description: null },
+      ],
+    });
     return session;
   }
 
