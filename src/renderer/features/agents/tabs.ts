@@ -1,9 +1,11 @@
 /** The pages of an agent's own browser, kept current by the host's events. */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { BrowserTab, ProfileId } from '../../../shared/browser';
 import { host } from '../../lib/host';
 import { createStore, type Store, useStore } from '../../lib/store';
 import { sortedTabs, withoutTab, withTab } from './panel/pages';
+import { actingPage } from './stage/stage';
+import { useAgents } from './store';
 
 export interface AgentTabs {
   readonly phase: 'loading' | 'ready' | 'error';
@@ -84,4 +86,12 @@ export function useAgentTabs(agentId: string): AgentTabs {
     void read(profile);
   }, [profile]);
   return state;
+}
+
+/** `actingPage` for one agent, kept from one drawing to the next. */
+export function useActingPage(agentId: string, tabs: readonly BrowserTab[]): string | null {
+  const working = useAgents().statuses[agentId]?.state === 'working';
+  const last = useRef<string | null>(null);
+  last.current = actingPage(tabs, working, last.current);
+  return last.current;
 }

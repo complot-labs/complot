@@ -59,7 +59,7 @@ export interface PageCard {
   readonly host: string;
   /** The whole address, for the page opened large. */
   readonly address: string;
-  /** The agent acts on it now: the one page it is driving. */
+  /** The page the agent acts on in its turn: the one page it is driving. */
   readonly driven: boolean;
   readonly state: PageState;
   /** Why it could not be opened, when it failed. */
@@ -75,8 +75,11 @@ function stateOf(tab: BrowserTab): PageState {
   return tab.loading ? 'loading' : 'ready';
 }
 
-/** One card per page, in the order the pages were opened. */
-export function pageCards(tabs: readonly BrowserTab[]): readonly PageCard[] {
+/**
+ * One card per page, in the order the pages were opened. `acting` is the page
+ * the agent acts on in its turn (see `actingPage`).
+ */
+export function pageCards(tabs: readonly BrowserTab[], acting: string | null): readonly PageCard[] {
   return tabs.map((tab) => {
     const title = tab.title.trim();
     const address = tab.error !== null && tab.url === 'about:blank' ? tab.error.url : tab.url;
@@ -86,8 +89,8 @@ export function pageCards(tabs: readonly BrowserTab[]): readonly PageCard[] {
       title: title === '' || title === address || title === tab.url ? null : title,
       host: hostOf(address),
       address: address === 'about:blank' ? '' : address,
-      // The page it acts on now: a page it used earlier and still holds is not marked.
-      driven: tab.agent !== null && tab.agent.action !== null && !tab.held,
+      // The page it acts on in its turn: a page it used earlier and still holds is not marked.
+      driven: tab.id === acting && !tab.held,
       state: stateOf(tab),
       error: tab.error,
     };

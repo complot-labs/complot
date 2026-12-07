@@ -203,6 +203,13 @@ test('the agent’s pages are cards; one opens large as the real page, watched, 
       await expect(page.locator('.ag-card[data-driven]')).toHaveCount(1);
       await expect(page.locator('.ag-card[data-driven] .ag-card-title')).toHaveText('Forms');
       await expect(page.locator('.ag-head-state')).toHaveText('Working');
+      // The mark stays between two actions: it does not come and go with each one.
+      const marks: number[] = [];
+      for (let look = 0; look < 15; look++) {
+        marks.push(await page.locator('.ag-card[data-driven]').count());
+        await page.waitForTimeout(200);
+      }
+      expect(marks, 'the driven mark, looked at every 200 ms').toEqual(marks.map(() => 1));
       // While it acts, its card's picture is taken again, a few seconds apart at most.
       await page.waitForTimeout(8000);
       const taken = await captures(app as ElectronApplication);

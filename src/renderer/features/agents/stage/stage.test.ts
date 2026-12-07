@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../../shared/agents';
 import type { BrowserTab } from '../../../../shared/browser';
 import { agentsStrings } from '../strings';
-import { browserToolOf, shownPage, stageWords } from './stage';
+import { actingPage, browserToolOf, shownPage, stageWords } from './stage';
 
 const s = agentsStrings.en;
 
@@ -59,30 +59,50 @@ describe('the page the large view shows', () => {
 describe('what the pill over the page says', () => {
   it('names what the agent does on this page in the app’s words', () => {
     const page = tab('a', { agent: acting });
-    expect(stageWords(page, [page], working('complot-browser.navigate'), s)).toBe('Navigating…');
-    expect(stageWords(page, [page], working('mcp__complot-browser__click'), s)).toBe('Clicking…');
+    expect(stageWords(page, 'a', working('complot-browser.navigate'), s)).toBe('Navigating…');
+    expect(stageWords(page, 'a', working('mcp__complot-browser__click'), s)).toBe('Clicking…');
     // A bare name is the browser's only while the agent browses.
-    expect(stageWords(page, [page], working('wait'), s)).toBe('Waiting for the page…');
-    expect(stageWords(page, [page], working(null), s)).toBe(s.doingBrowser);
-    expect(stageWords(page, [page], working('mystery'), s)).toBe(s.doingBrowser);
+    expect(stageWords(page, 'a', working('wait'), s)).toBe('Waiting for the page…');
+    expect(stageWords(page, 'a', working(null), s)).toBe(s.doingBrowser);
+    expect(stageWords(page, 'a', working('mystery'), s)).toBe(s.doingBrowser);
   });
 
   it('says when the agent works on another page, or not at all', () => {
     const page = tab('a');
-    const other = tab('b', { agent: acting });
-    expect(stageWords(page, [page, other], working('complot-browser.scroll'), s)).toBe(
-      'On another page',
-    );
-    expect(stageWords(page, [page], undefined, s)).toBe('Idle');
+    expect(stageWords(page, 'b', working('complot-browser.scroll'), s)).toBe('On another page');
+    expect(stageWords(page, null, undefined, s)).toBe('Idle');
   });
 
   it('says who has the page before anything else', () => {
     const held = tab('a', { held: true, agent: acting });
-    expect(stageWords(held, [held], working('complot-browser.click'), s)).toBe(
-      'You are in control',
-    );
+    expect(stageWords(held, null, working('complot-browser.click'), s)).toBe('You are in control');
     const asks = tab('a', { request: { reason: 'Sign in', at: 1 } });
-    expect(stageWords(asks, [asks], working('complot-browser.ask_person'), s)).toBe(s.asksTakeOver);
+    expect(stageWords(asks, null, working('complot-browser.ask_person'), s)).toBe(s.asksTakeOver);
+  });
+});
+
+describe('the page the agent acts on in its turn', () => {
+  it('is the page an action runs on, kept between two actions', () => {
+    const tabs = [tab('a', { agent: lingering }), tab('b', { agent: acting })];
+    expect(actingPage(tabs, true, null)).toBe('b');
+    // Between two actions nothing runs: the last page acted on stays the one.
+    const between = [tab('a', { agent: lingering }), tab('b', { agent: lingering })];
+    expect(actingPage(between, true, 'b')).toBe('b');
+    // An action on another page moves it there.
+    expect(
+      actingPage([tab('a', { agent: acting }), tab('b', { agent: lingering })], true, 'b'),
+    ).toBe('a');
+  });
+
+  it('is let go when the turn ends, the person takes the page, or it closes', () => {
+    const between = [tab('a', { agent: lingering }), tab('b', { agent: lingering })];
+    expect(actingPage(between, false, 'b')).toBeNull();
+    expect(
+      actingPage([tab('a'), tab('b', { agent: lingering, held: true })], true, 'b'),
+    ).toBeNull();
+    expect(actingPage([tab('a', { agent: lingering })], true, 'b')).toBeNull();
+    // A page used in an earlier turn is not marked when a new turn starts.
+    expect(actingPage(between, true, null)).toBeNull();
   });
 });
 

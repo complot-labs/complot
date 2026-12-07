@@ -33,20 +33,20 @@ describe('the cards of an agent’s browser', () => {
   it('a page opened gets a card, in the order the pages were opened', () => {
     let tabs = withTab([], tab('b', 20));
     tabs = withTab(tabs, tab('a', 10));
-    expect(pageCards(tabs).map((card) => card.id)).toEqual(['a', 'b']);
+    expect(pageCards(tabs, null).map((card) => card.id)).toEqual(['a', 'b']);
     expect(sortedTabs([tab('b', 20), tab('a', 10)]).map((entry) => entry.id)).toEqual(['a', 'b']);
   });
 
   it('a page that navigates keeps its card, with its new host and title', () => {
     let tabs = withTab([], tab('a', 10, { url: 'https://example.com/', loading: true }));
-    let [card] = pageCards(tabs);
+    let [card] = pageCards(tabs, null);
     expect(card).toMatchObject({ host: 'example.com', title: null, state: 'loading' });
     tabs = withTab(
       tabs,
       tab('a', 10, { url: 'https://www.news.example.org/today?x=1', title: 'Today’s news' }),
     );
     expect(tabs).toHaveLength(1);
-    [card] = pageCards(tabs);
+    [card] = pageCards(tabs, null);
     expect(card).toMatchObject({
       title: 'Today’s news',
       host: 'news.example.org',
@@ -56,10 +56,13 @@ describe('the cards of an agent’s browser', () => {
   });
 
   it('a page with no title of its own has none: its address is not a title', () => {
-    const [blank, bare] = pageCards([
-      tab('a', 1),
-      tab('b', 2, { url: 'http://127.0.0.1:5173/', title: 'http://127.0.0.1:5173/' }),
-    ]);
+    const [blank, bare] = pageCards(
+      [
+        tab('a', 1),
+        tab('b', 2, { url: 'http://127.0.0.1:5173/', title: 'http://127.0.0.1:5173/' }),
+      ],
+      null,
+    );
     expect(blank).toMatchObject({ title: null, host: '', address: '' });
     expect(bare).toMatchObject({ title: null, host: '127.0.0.1:5173' });
   });
@@ -71,24 +74,25 @@ describe('the cards of an agent’s browser', () => {
   });
 
   it('marks the page the agent is driving, and only that one', () => {
-    const cards = pageCards([tab('a', 1), tab('b', 2, { agent: acting })]);
+    const cards = pageCards([tab('a', 1), tab('b', 2, { agent: acting })], 'b');
     expect(cards.map((card) => card.driven)).toEqual([false, true]);
-    // A page it used earlier and still has open, acting on nothing there now, is not marked.
-    const used = pageCards([tab('a', 1, { agent: { ...acting, action: null } })]);
-    expect(used[0]?.driven).toBe(false);
+    expect(pageCards([tab('a', 1), tab('b', 2)], null).some((card) => card.driven)).toBe(false);
     // A page the person holds is theirs: the agent waits.
-    const [held] = pageCards([tab('a', 1, { agent: acting, held: true })]);
+    const [held] = pageCards([tab('a', 1, { agent: acting, held: true })], 'a');
     expect(held).toMatchObject({ driven: false, state: 'held' });
   });
 
   it('says what a page is: failed, crashed, asleep, asked for', () => {
     const error = { code: -102, description: 'ERR_CONNECTION_REFUSED', url: 'http://localhost:9/' };
-    const cards = pageCards([
-      tab('a', 1, { error, url: 'about:blank' }),
-      tab('b', 2, { crashed: true }),
-      tab('c', 3, { asleep: true, url: 'https://example.com/' }),
-      tab('d', 4, { request: { reason: 'Sign in', at: 5 } }),
-    ]);
+    const cards = pageCards(
+      [
+        tab('a', 1, { error, url: 'about:blank' }),
+        tab('b', 2, { crashed: true }),
+        tab('c', 3, { asleep: true, url: 'https://example.com/' }),
+        tab('d', 4, { request: { reason: 'Sign in', at: 5 } }),
+      ],
+      null,
+    );
     expect(cards.map((card) => card.state)).toEqual(['failed', 'crashed', 'asleep', 'asks']);
     // A page that failed is named by the address it could not open.
     expect(cards[0]).toMatchObject({ host: 'localhost:9', address: 'http://localhost:9/', error });

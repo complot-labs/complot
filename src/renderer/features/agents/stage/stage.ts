@@ -46,9 +46,27 @@ export function shownPage(tabs: readonly BrowserTab[], wanted: string): BrowserT
   );
 }
 
-/** The agent acts on this page right now. */
+/** An action of the agent runs on this page right now. */
 export const actingOn = (tab: BrowserTab): boolean =>
   tab.agent != null && tab.agent.action !== null;
+
+/**
+ * The page the agent acts on in its turn: the one an action runs on now, or,
+ * between two actions, the last one that did. It is let go when the turn
+ * ends, when the person takes the page, or when the page closes; a page used
+ * in an earlier turn is not it.
+ */
+export function actingPage(
+  tabs: readonly BrowserTab[],
+  working: boolean,
+  previous: string | null,
+): string | null {
+  if (!working) return null;
+  const now = tabs.find((tab) => actingOn(tab) && !tab.held);
+  if (now !== undefined) return now.id;
+  const kept = tabs.find((tab) => tab.id === previous);
+  return kept !== undefined && kept.agent != null && !kept.held ? kept.id : null;
+}
 
 type Doing = Extract<keyof AgentsStrings, `doing${string}`>;
 
@@ -87,7 +105,7 @@ export function browserToolOf(status: AgentStatus | undefined): string | null {
  */
 export function stageWords(
   page: BrowserTab,
-  tabs: readonly BrowserTab[],
+  acting: string | null,
   status: AgentStatus | undefined,
   s: AgentsStrings,
 ): string {
@@ -98,7 +116,7 @@ export function stageWords(
     const doing = tool === null ? undefined : BROWSER_DOING[tool];
     return doing === undefined ? s.doingBrowser : s[doing];
   }
-  if (tabs.some((tab) => tab.id !== page.id && actingOn(tab))) return s.onAnotherPage;
+  if (acting !== null && acting !== page.id) return s.onAnotherPage;
   if (status?.state === 'working') return activityWords(status, s);
   return s.stageIdle;
 }

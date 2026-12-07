@@ -32,8 +32,8 @@ import { useCoverUnderOverlays } from '../panel/overlays';
 import { hostOf } from '../panel/pages';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
-import { profileOf, useAgentTabs } from '../tabs';
-import { actingOn, closeStage, openStage, shownPage, stageWords } from './stage';
+import { profileOf, useActingPage, useAgentTabs } from '../tabs';
+import { closeStage, openStage, shownPage, stageWords } from './stage';
 
 // ---------------------------------------------------------------- title row
 
@@ -78,11 +78,14 @@ function StageHead({
 function StageTabs({
   agent,
   tabs,
+  acting,
   shown,
   canOpen,
 }: {
   readonly agent: Agent;
   readonly tabs: readonly BrowserTab[];
+  /** The page the agent acts on in its turn. */
+  readonly acting: string | null;
   readonly shown: BrowserTab;
   /** The person holds the page: they may open another. */
   readonly canOpen: boolean;
@@ -106,7 +109,8 @@ function StageTabs({
     <div ref={row} className="ag-cs-tabs" role="tablist" aria-label={s.pagesOf(agent.name)}>
       {tabs.map((tab) => {
         const title = tab.title.trim() || hostOf(tab.url) || s.emptyPage;
-        const mark = tab.request !== null ? 'warn' : actingOn(tab) ? 'busy' : null;
+        const driven = tab.id === acting && !tab.held;
+        const mark = tab.request !== null ? 'warn' : driven ? 'busy' : null;
         return (
           <button
             key={tab.id}
@@ -115,7 +119,7 @@ function StageTabs({
             aria-selected={tab.id === shown.id}
             className="ag-cs-tab"
             data-tab={tab.id}
-            data-driven={actingOn(tab) ? '' : undefined}
+            data-driven={driven ? '' : undefined}
             title={title}
             onClick={() => openStage(agent.id, tab.id)}
           >
@@ -273,12 +277,12 @@ function StagePill({
   agent,
   status,
   page,
-  tabs,
+  acting,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
   readonly page: BrowserTab;
-  readonly tabs: readonly BrowserTab[];
+  readonly acting: string | null;
 }) {
   const s = useStrings(agentsStrings);
   const [busy, setBusy] = useState(false);
@@ -286,7 +290,7 @@ function StagePill({
     setBusy(true);
     run.catch(fail).finally(() => setBusy(false));
   };
-  const words = stageWords(page, tabs, status, s);
+  const words = stageWords(page, acting, status, s);
   const asked = !page.held && page.request !== null;
   return (
     <div className="ag-cs-pill ui-glass" role="status" data-held={page.held ? '' : undefined}>
@@ -387,6 +391,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   const { statuses } = useAgents();
   const status = statuses[agent.id];
   const { tabs, phase } = useAgentTabs(agent.id);
+  const acting = useActingPage(agent.id, tabs);
   const page = shownPage(tabs, tabId);
   const pageId = page?.id ?? null;
 
@@ -406,7 +411,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
       <StageHead agent={agent} status={status} />
       {page !== null && (
         <>
-          <StageTabs agent={agent} tabs={tabs} shown={page} canOpen={page.held} />
+          <StageTabs agent={agent} tabs={tabs} acting={acting} shown={page} canOpen={page.held} />
           <StageNav page={page} />
           <div className="ag-cs-page">
             <BrowserView
@@ -418,7 +423,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
             />
           </div>
           <div className="ag-cs-dock">
-            <StagePill agent={agent} status={status} page={page} tabs={tabs} />
+            <StagePill agent={agent} status={status} page={page} acting={acting} />
             <StageComposer agent={agent} />
           </div>
         </>

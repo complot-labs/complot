@@ -1136,9 +1136,11 @@
     border: var(--hair) solid var(--line);
     border-radius: var(--r-lg);
     background: var(--bg-inset);
-    transition: border-color var(--dur-2) var(--ease-out);
   }
-  /* The page the agent is driving: its edge takes the working color, and nothing moves. */
+  /*
+   * The page the agent is driving: its edge takes the working color, and nothing moves. No
+   * transition on the edge either: a fade on every action kept the window drawing.
+   */
   .ag-card[data-driven] .ag-card-shot {
     border-color: color-mix(in srgb, var(--busy) 60%, transparent);
   }

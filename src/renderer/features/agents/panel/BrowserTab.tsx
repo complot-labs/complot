@@ -27,7 +27,7 @@ import { clock } from '../format';
 import { openStage, shownPage } from '../stage/stage';
 import { useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
-import { profileOf, useAgentTabs } from '../tabs';
+import { profileOf, useActingPage, useAgentTabs } from '../tabs';
 import { actionWords } from '../tool-words';
 import { type PageCard, pageCards } from './pages';
 
@@ -232,15 +232,18 @@ function PageCardView({
 function PageCards({
   agent,
   tabs,
+  acting,
   onOpen,
 }: {
   readonly agent: Agent;
   readonly tabs: readonly Page[];
+  /** The page the agent acts on in its turn. */
+  readonly acting: string | null;
   readonly onOpen: (tabId: string) => void;
 }) {
   const s = useStrings(agentsStrings);
   const seen = useSectionVisible('agents');
-  const cards = pageCards(tabs);
+  const cards = pageCards(tabs, acting);
   return (
     <div className="ag-browser">
       <ScrollArea className="ag-cards-scroll" label={s.pageTabs}>
@@ -298,6 +301,7 @@ export function BrowserTab({ agent }: { readonly agent: Agent }) {
   const { statuses } = useAgents();
   const status = statuses[agent.id];
   const { tabs, phase, error } = useAgentTabs(agent.id);
+  const acting = useActingPage(agent.id, tabs);
 
   const ability = status?.abilities.find((entry) => entry.id === 'browser');
   if (!agent.tools.browser) {
@@ -329,5 +333,12 @@ export function BrowserTab({ agent }: { readonly agent: Agent }) {
     );
   }
   // A card opens its page large, in place of the conversation.
-  return <PageCards agent={agent} tabs={tabs} onOpen={(tabId) => openStage(agent.id, tabId)} />;
+  return (
+    <PageCards
+      agent={agent}
+      tabs={tabs}
+      acting={acting}
+      onOpen={(tabId) => openStage(agent.id, tabId)}
+    />
+  );
 }
