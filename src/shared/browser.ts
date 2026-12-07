@@ -114,6 +114,11 @@ export interface BrowserTab extends EngineTab {
   readonly held: boolean;
   /** An agent asked the person to take over, and why. */
   readonly request: { readonly reason: string; readonly at: number } | null;
+  /**
+   * The person was asked to sign in on this page, and has not handed it back
+   * yet: they sign in themselves, before or after taking it over.
+   */
+  readonly signIn?: boolean;
   /** Set while an agent acts on the tab (and briefly after). */
   readonly agent: TabAgent | null;
 }
@@ -227,6 +232,18 @@ export interface Rect {
   readonly height: number;
 }
 
+/** What one GET in an agent's profile answered (`engine.fetchIn`). */
+export interface SiteResponse {
+  readonly status: number;
+  /** The address after redirects. */
+  readonly url: string;
+  readonly contentType: string | null;
+  /** The body as text, at most `SITE_BODY_LIMIT` characters. */
+  readonly body: string;
+}
+
+export const SITE_BODY_LIMIT = 256 * 1024;
+
 /** The engine in main, as the host's browser domain drives it. Internal. */
 export type BrowserEngineContract = {
   engine: {
@@ -285,6 +302,29 @@ export type BrowserEngineContract = {
        * (cookies and logins, site storage, cache). Refused for the person's profile.
        */
       clearProfile: { params: { readonly profile: ProfileId }; result: void };
+      /**
+       * Erases one site's sign-in from an agent's profile: the cookies of these
+       * domains (and their subdomains) and the storage of these origins, nothing
+       * else and no other profile. Refused for the person's profile.
+       */
+      clearSite: {
+        params: {
+          readonly profile: ProfileId;
+          readonly origins: readonly string[];
+          readonly domains: readonly string[];
+        };
+        result: { readonly cookies: number };
+      };
+      /**
+       * One GET in an agent's profile, with that profile's own sign-ins, through
+       * its own network stack: nothing is drawn. Only an agent's profile, an
+       * https address (or this computer's own), a bounded body. The body is the
+       * site's own and never logged.
+       */
+      fetchIn: {
+        params: { readonly profile: ProfileId; readonly url: string };
+        result: SiteResponse;
+      };
       /** Navigation rules main enforces for a profile's pages. */
       rules: {
         params: {

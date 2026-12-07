@@ -1,4 +1,5 @@
 import { defineStrings } from '../../shared/i18n';
+import { appAction } from '../../shared/wording';
 
 /** Words the agents domain shows the person: notices in conversations and requests. */
 export const agentStrings = defineStrings({
@@ -94,7 +95,12 @@ export const agentStrings = defineStrings({
       `${name} needs you in its conversation for this room: ${title}`,
     roomFailed: (name: string, error: string) => `${name} could not answer: ${error}`,
     // Apps a person signs in to.
-    appApproval: (app: string, tool: string) => `Let ${app} run ${tool}?`,
+    appApproval: (app: string, tool: string) => {
+      const action = appAction(tool);
+      return action.verb ? `Let ${app} ${action.words}?` : `Let ${app} use “${action.words}”?`;
+    },
+    yes: 'Yes',
+    no: 'No',
     appLapsed: (app: string) => `The sign-in to ${app} lapsed. Reconnect it in Settings.`,
     signInDone: 'Signed in',
     signInFailed: 'The sign-in did not finish',
@@ -180,7 +186,9 @@ export const agentStrings = defineStrings({
     roomRequest: (name: string, title: string) =>
       `${name} requiere atención en su conversación de esta sala: ${title}`,
     roomFailed: (name: string, error: string) => `${name} no pudo responder: ${error}`,
-    appApproval: (app: string, tool: string) => `¿Permitir que ${app} ejecute ${tool}?`,
+    appApproval: (app: string, tool: string) => `¿Permitir «${appAction(tool).words}» en ${app}?`,
+    yes: 'Sí',
+    no: 'No',
     appLapsed: (app: string) =>
       `La sesión de ${app} caducó. Se puede volver a conectar en Configuración.`,
     signInDone: 'Sesión iniciada',

@@ -3,7 +3,7 @@
  * minutes, waking the agent only with what is new. Each shows how it looks,
  * pauses, and its last looks.
  */
-import { type FormEvent, type ReactElement, useId, useState } from 'react';
+import { type FormEvent, Fragment, type ReactElement, useId, useState } from 'react';
 import type { Agent, ConnectedApp, Watch, WatchLook } from '../../../../shared/agents';
 import { catalogApp } from '../../../../shared/app-catalog';
 import type { Language } from '../../../../shared/i18n';
@@ -26,14 +26,34 @@ import { useApps } from '../apps';
 import { AppTile, serviceOf } from '../catalog/AppsPage';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
 import { clock, clockOf } from '../format';
+import { listedSiteOf, siteOf } from '../sites';
 import { agentsStrings } from '../strings';
 import { useWatches, useWatchLooks } from '../watches';
 
-/** Apps a watch can look at: signed in with their own account, and able to list what arrives. */
-function watchable(app: ConnectedApp): boolean {
+/**
+ * Apps a watch of this agent can look at: signed in with their own account and
+ * able to list what arrives, or a site signed in to on this agent's own
+ * computer that lists its unread mail.
+ */
+function watchable(app: ConnectedApp, agentId: string): boolean {
+  if (app.transport.kind === 'site') {
+    const service = app.transport.service;
+    return (
+      app.transport.agentId === agentId &&
+      service !== null &&
+      (catalogApp(service)?.site?.feed ?? null) !== null
+    );
+  }
   if (app.transport.kind !== 'account') return false;
   const service = app.transport.service;
   return service === null || catalogApp(service)?.watchable === true;
+}
+
+/** A site's feed the service does not document for this use: the watch says so. */
+function undocumentedFeed(app: ConnectedApp | undefined): boolean {
+  if (app === undefined) return false;
+  const site = listedSiteOf(app);
+  return site !== null && site.feed !== null && !site.feedDocumented;
 }
 
 interface Draft {
@@ -102,7 +122,7 @@ function WatchForm({
             everyMinutes: draft.everyMinutes,
             quiet,
             perHour: draft.perHour,
-            actsFreely: draft.actsFreely,
+            actsFreely: onSite ? false : draft.actsFreely,
           })
         : host.call('agents.updateWatch', {
             id: watch.id,
@@ -111,7 +131,7 @@ function WatchForm({
               everyMinutes: draft.everyMinutes,
               quiet,
               perHour: draft.perHour,
-              actsFreely: draft.actsFreely,
+              actsFreely: onSite ? false : draft.actsFreely,
             },
           });
     call.then(onDone, (error: unknown) => {
@@ -120,6 +140,9 @@ function WatchForm({
     });
   };
 
+  const chosen = apps.find((app) => app.id === draft.appId);
+  // In an agent's browser, sending and deleting always ask: there is no switch to say otherwise.
+  const onSite = chosen !== undefined && siteOf(chosen) !== null;
   return (
     <form className="ag-routine-form" onSubmit={submit} data-form="watch">
       {watch === null && apps.length > 1 && (
@@ -198,19 +221,28 @@ function WatchForm({
           </div>
         )}
       </div>
-      <div className="ag-field">
-        <div className="ag-watch-switch">
-          <span id={`${ids}acts`}>{s.watchActs}</span>
-          <Switch
-            labelledBy={`${ids}acts`}
-            checked={draft.actsFreely}
-            onCheckedChange={(actsFreely) => change({ actsFreely })}
-          />
+      {onSite ? (
+        <div className="ag-field">
+          <span className="ag-watch-hint">{s.watchSiteAsks}</span>
+          {undocumentedFeed(chosen) && (
+            <span className="ag-watch-hint">{s.watchSiteFeed(chosen?.name ?? '')}</span>
+          )}
         </div>
-        <span className="ag-watch-hint" data-warn={draft.actsFreely ? '' : undefined}>
-          {s.watchActsLine}
-        </span>
-      </div>
+      ) : (
+        <div className="ag-field">
+          <div className="ag-watch-switch">
+            <span id={`${ids}acts`}>{s.watchActs}</span>
+            <Switch
+              labelledBy={`${ids}acts`}
+              checked={draft.actsFreely}
+              onCheckedChange={(actsFreely) => change({ actsFreely })}
+            />
+          </div>
+          <span className="ag-watch-hint" data-warn={draft.actsFreely ? '' : undefined}>
+            {s.watchActsLine}
+          </span>
+        </div>
+      )}
       {problem !== null && (
         <p className="ag-routine-preview" role="status" data-problem="">
           {problem}
@@ -263,7 +295,7 @@ function WatchEditor({
 }
 
 /** How a watch looks, in one line: the app, its interval, its ceiling, its quiet hours. */
-function howWords(watch: Watch, app: string, language: Language, s: AppsStrings): string {
+function howWords(watch: Watch, app: string, language: Language, s: AppsStrings): string[] {
   const parts = [s.watchEveryWords(watch.everyMinutes), s.watchPerHourWords(watch.perHour)];
   if (app !== '') parts.unshift(app);
   if (watch.quiet !== null) {
@@ -271,11 +303,28 @@ function howWords(watch: Watch, app: string, language: Language, s: AppsStrings)
       s.watchQuietWords(clockOf(watch.quiet.from, language), clockOf(watch.quiet.to, language)),
     );
   }
-  return parts.join(' · ');
+  if (!watch.active) parts.unshift(s.watchPaused);
+  return parts;
+}
+
+/**
+ * Parts of a line joined by " · ": the line breaks only between them, after the dot, and a
+ * part is kept whole (a long one may still wrap inside rather than run out of the card).
+ */
+function Parts({ parts }: { readonly parts: readonly string[] }) {
+  return parts.map((part, at) => (
+    <Fragment key={part}>
+      <span className={part.length <= 48 ? 'ag-part' : undefined}>
+        {part}
+        {at < parts.length - 1 && <>&nbsp;·</>}
+      </span>
+      {at < parts.length - 1 && ' '}
+    </Fragment>
+  ));
 }
 
 /** One entry of the log: what the look found and did. */
-function lookWords(look: WatchLook, s: AppsStrings): string {
+function lookWords(look: WatchLook, s: AppsStrings, site: boolean): string {
   switch (look.outcome) {
     case 'first':
       return s.lookFirst(look.found);
@@ -294,7 +343,7 @@ function lookWords(look: WatchLook, s: AppsStrings): string {
         case 'lapsed':
           return s.lookLapsed;
         case 'noLister':
-          return s.lookNoLister;
+          return site ? s.lookNoFeed : s.lookNoLister;
         case 'unreachable':
           return s.lookUnreachable;
         case 'appGone':
@@ -305,7 +354,7 @@ function lookWords(look: WatchLook, s: AppsStrings): string {
   }
 }
 
-function WatchLog({ watch }: { readonly watch: Watch }) {
+function WatchLog({ watch, site }: { readonly watch: Watch; readonly site: boolean }) {
   const s = useStrings(appsStrings);
   const language = useLanguage();
   const looks = useWatchLooks(watch.id);
@@ -322,7 +371,7 @@ function WatchLog({ watch }: { readonly watch: Watch }) {
               ? `${clock(look.at, language)}–${clock(look.until, language)}`
               : clock(look.at, language)}
           </span>
-          <span className="ag-watch-log-what">{lookWords(look, s)}</span>
+          <span className="ag-watch-log-what">{lookWords(look, s, site)}</span>
         </li>
       ))}
     </ol>
@@ -360,39 +409,46 @@ function WatchRow({
         <AppTile name={name} service={app === undefined ? null : serviceOf(app)} size={20} />
         <div className="ag-routine-text">
           <span className="ag-routine-name ag-watch-said">{watch.instruction}</span>
+          {/* One grey line: how it looks, and for a site, that what it reads is not documented. */}
           <span className="ag-routine-when-words">
-            {watch.active
-              ? howWords(watch, name, language, s)
-              : `${s.watchPaused} · ${howWords(watch, name, language, s)}`}
+            <Parts
+              parts={[
+                ...howWords(watch, name, language, s),
+                ...(undocumentedFeed(app) ? s.watchSiteFeed(name).split(' · ') : []),
+              ]}
+            />
           </span>
           {watch.actsFreely && <span className="ag-watch-acts">{s.watchActsWords}</span>}
         </div>
-        <Switch
-          label={watch.active ? s.watchPause : s.watchResume}
-          checked={watch.active}
-          onCheckedChange={(active) =>
-            void host.call('agents.setWatchActive', { id: watch.id, active }).catch(fail)
-          }
-        />
-        <WatchEditor
-          agent={agent}
-          watch={watch}
-          apps={apps}
-          open={editing}
-          onOpenChange={setEditing}
-          trigger={<IconButton label={s.watchEdit} icon="pencil" size={24} />}
-        />
-        <Menu
-          side="bottom"
-          align="end"
-          trigger={<IconButton label={s.watchRemove} icon="ellipsis" size={24} />}
-        >
-          <MenuItem icon="trash" tone="danger" onSelect={remove}>
-            {s.watchRemove}
-          </MenuItem>
-        </Menu>
+        {/* The controls stand on the title's line, however many lines are under it. */}
+        <div className="ag-watch-controls">
+          <Switch
+            label={watch.active ? s.watchPause : s.watchResume}
+            checked={watch.active}
+            onCheckedChange={(active) =>
+              void host.call('agents.setWatchActive', { id: watch.id, active }).catch(fail)
+            }
+          />
+          <WatchEditor
+            agent={agent}
+            watch={watch}
+            apps={apps}
+            open={editing}
+            onOpenChange={setEditing}
+            trigger={<IconButton label={s.watchEdit} icon="pencil" size={24} />}
+          />
+          <Menu
+            side="bottom"
+            align="end"
+            trigger={<IconButton label={s.watchRemove} icon="ellipsis" size={24} />}
+          >
+            <MenuItem icon="trash" tone="danger" onSelect={remove}>
+              {s.watchRemove}
+            </MenuItem>
+          </Menu>
+        </div>
       </div>
-      <WatchLog watch={watch} />
+      <WatchLog watch={watch} site={app?.transport.kind === 'site'} />
     </li>
   );
 }
@@ -402,7 +458,7 @@ export function WatchesSection({ agent }: { readonly agent: Agent }) {
   const watches = useWatches(agent.id);
   const apps = useApps();
   const [creating, setCreating] = useState(false);
-  const usable = apps.apps.filter(watchable);
+  const usable = apps.apps.filter((app) => watchable(app, agent.id));
   return (
     <SettingsCard label={s.watches}>
       <div className="ag-detail-block">
@@ -435,7 +491,7 @@ export function WatchesSection({ agent }: { readonly agent: Agent }) {
               open={creating}
               onOpenChange={setCreating}
               trigger={
-                <Button size={28} icon="plus" data-action="new-watch">
+                <Button size={28} icon="plus" className="ag-slot-action" data-action="new-watch">
                   {s.watchAdd}
                 </Button>
               }

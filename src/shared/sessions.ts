@@ -334,7 +334,16 @@ export type ToolDetail =
   | { readonly type: 'read'; readonly path: string }
   | { readonly type: 'search'; readonly query: string; readonly matches: number | null }
   | { readonly type: 'fetch'; readonly url: string }
-  | { readonly type: 'generic'; readonly input: string; readonly output: string | null };
+  | { readonly type: 'generic'; readonly input: string; readonly output: string | null }
+  /**
+   * An action's arguments as labelled lines (a connected app's tool asking
+   * first): never drawn as code. `hidden`: lines left out past the last.
+   */
+  | {
+      readonly type: 'fields';
+      readonly fields: readonly { readonly label: string; readonly value: string }[];
+      readonly hidden: number;
+    };
 
 export interface PlanStep {
   readonly text: string;

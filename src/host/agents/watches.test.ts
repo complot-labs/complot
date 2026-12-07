@@ -193,7 +193,7 @@ describe('a watch on a connected mail account', () => {
     const off = answer(sessions, 'deny', asked);
     server.drop({ from: 'bo@example.com', subject: 'Invoice April', body: 'Please pay.' });
     await look();
-    expect(asked).toEqual(['Let Mail run send_mail?']);
+    expect(asked).toEqual(['Let Mail send mail?']);
     expect(server.sent).toEqual([]);
 
     core.updateWatch(watch.id, { actsFreely: true });

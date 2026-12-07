@@ -228,6 +228,7 @@ describe('rooms', () => {
         listeners.push(listener);
         return () => undefined;
       },
+      setSignedIn: () => () => undefined,
     } as unknown as BrowserService;
     const { core, chief, messages, settled } = await team({ browser });
     const surfer = await core.create({

@@ -53,6 +53,7 @@ export const threadStrings = defineStrings({
     showAllLines: (count: number) => `Show all ${count} lines`,
     showLess: 'Show less',
     showMore: 'Show more',
+    moreFields: (count: number) => (count === 1 ? '1 more' : `${count} more`),
     imageUnavailable: 'Image not available',
     closeViewer: 'Close',
 
@@ -147,6 +148,7 @@ export const threadStrings = defineStrings({
     showAllLines: (count: number) => `Mostrar las ${count} líneas`,
     showLess: 'Mostrar menos',
     showMore: 'Mostrar más',
+    moreFields: (count: number) => (count === 1 ? '1 más' : `${count} más`),
     imageUnavailable: 'Imagen no disponible',
     closeViewer: 'Cerrar',
 

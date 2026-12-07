@@ -429,12 +429,34 @@ export type AppTransport =
       readonly url: string;
       /** The listed service it came from (`APP_CATALOG`), `null` for an address the person typed. */
       readonly service: string | null;
+    }
+  | {
+      /**
+       * A site the person signed in to themselves, in one agent's own browser
+       * ("signed in on the agent's computer"). The sign-in lives only in that
+       * agent's browser storage; the app never sees, fills or keeps it. The
+       * agent uses the site in its browser, as the person could there.
+       */
+      readonly kind: 'site';
+      /** The agent whose browser holds the sign-in. */
+      readonly agentId: string;
+      /** The listed service (`APP_CATALOG`), `null` for any other site. */
+      readonly service: string | null;
+      /** The site's own page: where the agent goes to use it. */
+      readonly url: string;
+      /** Where the person signs in (Sign in again opens it). */
+      readonly signIn: string;
+      /** Sites and cookie domains whose storage Sign out clears, for that agent only. */
+      readonly origins: readonly string[];
+      readonly domains: readonly string[];
     };
 
 /**
  * Where the sign-in of an app that signs in stands: its page is open in the
  * person's browser (`signingIn`), it works (`connected`), the service stopped
- * taking it (`lapsed`: sign in again), or it did not finish (`failed`).
+ * taking it (`lapsed`: sign in again), or it did not finish (`failed`). For a
+ * site signed in to on an agent's computer, `signingIn` means the page is
+ * open there in the person's hands, and `lapsed` that it is signed out.
  */
 export type AppSignState = 'signingIn' | 'connected' | 'lapsed' | 'failed';
 
@@ -445,7 +467,8 @@ export type AppSignState = 'signingIn' | 'connected' | 'lapsed' | 'failed';
  * sign-in (`noSignIn`), the service lets no new app register itself
  * (`unsupported`), something did not answer (`unreachable`), the service
  * refused or answered something the app cannot trust (`refused`), the sign-in
- * could not be stored (`storage`), or the service no longer takes it (`expired`).
+ * could not be stored (`storage`), the service no longer takes it (`expired`),
+ * or the person signed out of a site on an agent's computer (`signedOut`).
  */
 export type AppSignReason =
   | 'denied'
@@ -456,7 +479,8 @@ export type AppSignReason =
   | 'unreachable'
   | 'refused'
   | 'storage'
-  | 'expired';
+  | 'expired'
+  | 'signedOut';
 
 export interface AppSignIn {
   readonly state: AppSignState;
@@ -466,6 +490,14 @@ export interface AppSignIn {
   readonly at: number;
   /** Every host the app talks to for this service, from its own discovery documents. */
   readonly hosts: readonly string[];
+  /** A site signing in on an agent's computer: the page the person signs in on. */
+  readonly tabId?: string | null;
+}
+
+/** A sign-in on an agent's computer that started: the app and the page in the person's hands. */
+export interface SiteSignInStart {
+  readonly app: ConnectedApp;
+  readonly tabId: string;
 }
 
 export type AppGrant =
@@ -1108,6 +1140,26 @@ export interface AgentsDomain {
     reconnectApp: { params: { readonly id: string }; result: ConnectedApp };
     /** Stops a sign-in that waits for the browser. */
     cancelSignIn: { params: { readonly id: string }; result: ConnectedApp };
+    /**
+     * Opens an agent's computer at a listed service's sign-in page, in the
+     * person's hands (`agentId` + `service`), or at an app's again (`id`).
+     * The person signs in there themselves; how it ends arrives as
+     * `appsChanged`.
+     */
+    signInSite: {
+      params: { readonly agentId: string; readonly service: string } | { readonly id: string };
+      result: SiteSignInStart;
+    };
+    /**
+     * The person hands back a page they were asked to sign in on, saying
+     * whether they did (a listed service decides from its page instead).
+     */
+    finishSiteSignIn: {
+      params: { readonly tabId: string; readonly signedIn: boolean };
+      result: ConnectedApp | null;
+    };
+    /** Signs a site out of its agent's browser: that site's storage, for that agent only. */
+    signOutSite: { params: { readonly id: string }; result: ConnectedApp };
 
     watches: { params: { readonly agentId: string | null }; result: readonly Watch[] };
     createWatch: { params: WatchDraft; result: Watch };

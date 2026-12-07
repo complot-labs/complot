@@ -21,6 +21,8 @@ export interface InstructionInput {
     readonly person: boolean;
     /** Names of the connected apps granted to this session. */
     readonly apps: readonly string[];
+    /** Sites the person signed in to in this agent's browser, with their page. */
+    readonly sites?: readonly { readonly name: string; readonly url: string }[];
   };
   /** Why the app's tools are missing, when the tool cannot take them. */
   readonly toolsMissing: string | null;
@@ -154,8 +156,14 @@ export function composeInstructions(input: InstructionInput): string {
   }
   if (tools.browser) {
     how.push(
-      `- Browser (${appServerName('browser')}): the browser is your own and keeps its sign-ins. When a page needs the person to sign in or pass a check, ask them to take over the page; never ask for a password in the conversation.`,
+      `- Browser (${appServerName('browser')}): the browser is your own and keeps its sign-ins. When a page needs the person to sign in or pass a check, ask them to take over the page (ask_person, with signIn for a sign-in): they sign in themselves. Never type a password or a code, never try credentials, never ask for a password in the conversation.`,
     );
+    const sites = tools.sites ?? [];
+    if (sites.length > 0) {
+      how.push(
+        `- Signed in for you in your browser: ${sites.map((site) => `${site.name} (${site.url})`).join(', ')}. The person signed in there themselves; you act as them, so anything that sends, deletes, buys or changes the account asks them first.`,
+      );
+    }
   }
   if (tools.routines) {
     how.push(
