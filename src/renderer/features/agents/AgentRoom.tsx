@@ -7,9 +7,10 @@ import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../
 import type { BrowserTab } from '../../../shared/browser';
 import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sessions';
 import { host } from '../../lib/host';
-import { useStrings } from '../../lib/i18n';
+import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { useWindowVisibility } from '../../lib/visibility';
+import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { ChevronControl } from '../../ui/ChevronControl';
 import { confirm } from '../../ui/ConfirmDialog';
@@ -44,6 +45,7 @@ import { chiefStrings } from './chief/strings';
 import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
 import { useConversation } from './conversation';
+import { headerState } from './header-state';
 import {
   faceStateOf,
   retryOf,
@@ -186,6 +188,8 @@ function ConversationSwitcher({
  * of the controls. The agent's name is the last thing to be cut.
  */
 const NAMED_FROM = 600;
+/** Under this width the character alone says the state: the words beside the name step out. */
+const STATE_FROM = 420;
 
 function levelFor(width: number): RowLevel {
   if (width >= 680) return 0;
@@ -206,6 +210,7 @@ function RoomHeader({
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
+  const language = useLanguage();
   // The agent's name is written in this header, so the title bar's path does not write it again.
   useHeaderNames('agents');
   const { providers, panelTab } = useAgents();
@@ -261,6 +266,9 @@ function RoomHeader({
     });
   };
 
+  // What it is doing, beside its name: the role gives way first, then this.
+  const state = headerState(status, s, language);
+
   return (
     <header ref={head} className="ag-head ui-glass" data-weight="bar">
       <AgentFace agent={agent} status={status} size={24} hint="state" />
@@ -269,21 +277,13 @@ function RoomHeader({
           {agent.name}
           {agent.primary && <LeadMark label={c.chiefOfStaff} />}
         </span>
+        {state !== null && width >= STATE_FROM && (
+          <span className="ag-head-state" role="status" data-state={status?.state}>
+            <Badge tone={state.tone}>{state.words}</Badge>
+          </span>
+        )}
         {agent.role !== '' && <span className="ag-head-role">{agent.role}</span>}
       </div>
-      {status?.browserInUse === true && width >= 600 && (
-        <button
-          type="button"
-          className="ag-head-lit"
-          onClick={() => {
-            showPanelTab('computer');
-            if (!panelOpen) shell.togglePanel();
-          }}
-        >
-          <span className="ag-lit-dot" aria-hidden="true" />
-          {s.browserInUse}
-        </button>
-      )}
 
       {agent.primary &&
         !agent.paused &&
@@ -326,11 +326,11 @@ function RoomHeader({
       {provider !== null && <UsageIndicator providerId={provider.id} />}
       <ConversationSwitcher agent={agent} shown={shown} named={width >= NAMED_FROM} />
       <IconButton
-        label={s.showComputer}
-        icon="monitor"
-        pressed={panelOpen && panelTab === 'computer'}
-        data-control="computer"
-        onClick={() => toggle('computer')}
+        label={s.showBrowser}
+        icon="globe"
+        pressed={panelOpen && panelTab === 'browser'}
+        data-control="browser"
+        onClick={() => toggle('browser')}
       />
       <IconButton
         label={s.showDetails}
@@ -405,7 +405,7 @@ function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: Bro
     host
       .call('browser.takeOver', { tabId: tab.id })
       .then(() => {
-        showPanelTab('computer');
+        showPanelTab('browser');
         if (!panelOpen) shell.togglePanel();
       })
       .catch(fail)
@@ -505,7 +505,7 @@ function AgentConversationView({
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
   const state = useAgents();
-  const onComputer = useSetting('workspace.panelOpen') && state.panelTab === 'computer';
+  const onBrowser = useSetting('workspace.panelOpen') && state.panelTab === 'browser';
   const conversation = useConversation(thread?.id ?? null);
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
@@ -540,7 +540,7 @@ function AgentConversationView({
   const { delegations } = useTeam();
   const questions = state.questions;
   // A request to take over a page that stands: its card in the dock, or the banner beside the
-  // page while the computer is open.
+  // page while its Browser tab is open.
   const asked =
     status?.waitingFor === 'takeOver' && status.tabId !== null
       ? (tabs.tabs.find((tab) => tab.id === status.tabId && !tab.held) ?? null)
@@ -732,9 +732,9 @@ function AgentConversationView({
             <>
               {/*
               The request is said once where the person is looking: beside the page while the
-              agent's computer is open (its banner and its "Take over"), here otherwise.
+              agent's Browser tab is open (its banner and its "Take over"), here otherwise.
             */}
-              {asked !== null && !onComputer && <TakeOverCard agent={agent} tab={asked} />}
+              {asked !== null && !onBrowser && <TakeOverCard agent={agent} tab={asked} />}
               {/* While it asks the person to take over, the card above says what it waits for. */}
               <ActivityLine
                 agent={agent}

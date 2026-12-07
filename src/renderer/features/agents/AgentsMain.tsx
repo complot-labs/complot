@@ -15,7 +15,7 @@ import './commands';
 import { AgentRoom } from './AgentRoom';
 import { AgentDialogs } from './dialogs';
 import { FirstRun } from './FirstRun';
-import { ComputerTab, ComputerTools } from './panel/ComputerTab';
+import { BrowserTab, BrowserTools } from './panel/BrowserTab';
 import { DetailsTab } from './panel/DetailsTab';
 import { RoomDialog } from './rooms/RoomDialog';
 import { MemberStack, membersOf } from './rooms/RoomRows';
@@ -101,19 +101,19 @@ function Room({ agent }: { readonly agent: Agent }) {
         label={s.panelLabel(agent.name)}
         tabs={
           <TabList label={s.panelLabel(agent.name)}>
-            <Tab value="computer" icon="monitor">
-              {s.computer}
+            <Tab value="browser" icon="globe">
+              {s.browser}
             </Tab>
             <Tab value="details" icon="sliders">
               {s.details}
             </Tab>
           </TabList>
         }
-        tools={panelTab === 'computer' ? <ComputerTools /> : undefined}
+        tools={panelTab === 'browser' ? <BrowserTools /> : undefined}
         panel={
           <>
-            <TabPanel value="computer" className="ag-panel">
-              <ComputerTab key={agent.id} agent={agent} />
+            <TabPanel value="browser" className="ag-panel">
+              <BrowserTab key={agent.id} agent={agent} />
             </TabPanel>
             <TabPanel value="details" className="ag-panel">
               <DetailsTab key={agent.id} agent={agent} />

@@ -17,6 +17,12 @@ export interface AgentPreviewProps {
   /** Shows this tab instead of following the one the agent drives. */
   readonly tabId?: string | null;
   readonly className?: string;
+  /**
+   * `screen` (default): the page centred in the box. `page`: the page at the
+   * top of the box with rounded corners and a hairline edge, as a page laid on
+   * the surface rather than a screen in a frame.
+   */
+  readonly shape?: 'screen' | 'page';
 }
 
 interface Fit {
@@ -31,7 +37,12 @@ interface Fit {
  * where it clicks, the element it acts on outlined, and its current action in
  * words. Nothing is sent while the box is off screen or the window is hidden.
  */
-export function AgentPreview({ agentId, tabId = null, className = '' }: AgentPreviewProps) {
+export function AgentPreview({
+  agentId,
+  tabId = null,
+  className = '',
+  shape = 'screen',
+}: AgentPreviewProps) {
   const s = useStrings(browserViewStrings);
   const previewId = `p${useId().replace(/[^A-Za-z0-9]/g, '')}`;
   const box = useRef<HTMLDivElement>(null);
@@ -39,7 +50,10 @@ export function AgentPreview({ agentId, tabId = null, className = '' }: AgentPre
   const cursor = useRef<HTMLDivElement>(null);
   const ripple = useRef<HTMLDivElement>(null);
   const highlight = useRef<HTMLDivElement>(null);
+  const edge = useRef<HTMLDivElement>(null);
   const fit = useRef<Fit | null>(null);
+  const shapeRef = useRef(shape);
+  shapeRef.current = shape;
   const windowShown = useWindowVisibility() !== 'hidden';
   const [onScreen, setOnScreen] = useState(false);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -113,21 +127,39 @@ export function AgentPreview({ agentId, tabId = null, className = '' }: AgentPre
           if (target.width !== Math.round(w * ratio)) target.width = Math.round(w * ratio);
           if (target.height !== Math.round(h * ratio)) target.height = Math.round(h * ratio);
           const scale = Math.min(w / frame.vw, h / frame.vh);
+          const page = shapeRef.current === 'page';
           const x = (w - frame.vw * scale) / 2;
-          const y = (h - frame.vh * scale) / 2;
+          const y = page ? 0 : (h - frame.vh * scale) / 2;
           fit.current = { x, y, scale };
           const context = target.getContext('2d');
           if (context !== null) {
+            const dw = frame.vw * scale;
+            const dh = frame.vh * scale;
             context.setTransform(1, 0, 0, 1, 0, 0);
             context.clearRect(0, 0, target.width, target.height);
             context.imageSmoothingQuality = 'high';
-            context.drawImage(
-              image,
-              x * ratio,
-              y * ratio,
-              frame.vw * scale * ratio,
-              frame.vh * scale * ratio,
-            );
+            context.save();
+            if (page) {
+              // The page's own corners, the radius of a card.
+              context.beginPath();
+              context.roundRect(
+                x * ratio,
+                y * ratio,
+                dw * ratio,
+                dh * ratio,
+                tokenPx('--r-lg', 12) * ratio,
+              );
+              context.clip();
+            }
+            context.drawImage(image, x * ratio, y * ratio, dw * ratio, dh * ratio);
+            context.restore();
+            const line = edge.current;
+            if (line !== null) {
+              line.style.transform = `translate(${x}px, ${y}px)`;
+              line.style.width = `${dw}px`;
+              line.style.height = `${dh}px`;
+              line.style.opacity = '1';
+            }
           }
         }
         image.close();
@@ -183,6 +215,7 @@ export function AgentPreview({ agentId, tabId = null, className = '' }: AgentPre
             const target = canvas.current;
             target?.getContext('2d')?.clearRect(0, 0, target.width, target.height);
             fit.current = null;
+            if (edge.current !== null) edge.current.style.opacity = '0';
           }
           return;
         case 'frame':
@@ -202,6 +235,12 @@ export function AgentPreview({ agentId, tabId = null, className = '' }: AgentPre
   }, [previewId]);
 
   const title = shownTab?.title ?? '';
+  const words =
+    label !== null ? (
+      <p className="pointer-events-none absolute bottom-8 left-8 max-w-[calc(100%-16px)] truncate rounded-md bg-raised px-8 py-4 text-meta text-ink-2 hairline">
+        {label}
+      </p>
+    ) : null;
   return (
     <div
       ref={box}
@@ -211,6 +250,15 @@ export function AgentPreview({ agentId, tabId = null, className = '' }: AgentPre
       data-agent-preview={agentId}
     >
       <canvas ref={canvas} className="absolute inset-0 size-full" />
+      {shape === 'page' && (
+        // The page's edge; the action's words sit inside its lower corner.
+        <div
+          ref={edge}
+          className="pointer-events-none absolute top-0 left-0 rounded-lg opacity-0 hairline"
+        >
+          {words}
+        </div>
+      )}
       <div
         ref={highlight}
         className="pointer-events-none absolute top-0 left-0 rounded-sm opacity-0 outline-2 outline-(--accent) transition-opacity duration-(--dur-3)"
@@ -238,17 +286,21 @@ export function AgentPreview({ agentId, tabId = null, className = '' }: AgentPre
           {s.nothingOpen}
         </p>
       ) : null}
-      {label !== null ? (
-        <p className="pointer-events-none absolute bottom-8 left-8 max-w-[calc(100%-16px)] truncate rounded-md bg-raised px-8 py-4 text-meta text-ink-2 hairline">
-          {label}
-        </p>
-      ) : null}
+      {shape === 'screen' && words}
     </div>
   );
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** A length token in pixels. */
+function tokenPx(name: string, fallback: number): number {
+  const value = Number.parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue(name),
+  );
+  return Number.isFinite(value) ? value : fallback;
 }
 
 /** A duration token in milliseconds. */

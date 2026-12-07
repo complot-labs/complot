@@ -544,33 +544,16 @@
       line-height: var(--type-ui-line);
     }
   }
-  .ag-head-lit {
+  /* The state beside the name: one badge, kept whole, cut only past its words. */
+  .ag-head-state {
     display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-6);
-    height: var(--h-control-xs);
-    padding-inline: var(--space-8);
-    border-radius: var(--r-full);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    white-space: nowrap;
-    cursor: default;
-    &:hover {
-      background: var(--fill-1);
-      color: var(--text);
+    flex: 0 1 auto;
+    align-self: center;
+    min-width: 0;
+    & > .ui-badge {
+      min-width: 0;
+      overflow: hidden;
     }
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
-    }
-  }
-  .ag-lit-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: var(--r-full);
-    background: var(--busy);
   }
 
   .ag-stage {
@@ -1084,114 +1067,222 @@
     container: ag-panel / inline-size;
   }
 
-  /* The agent's computer. */
-  .ag-computer {
+  /*
+   * The agent's browser, without a browser's frame: a card per page it has
+   * open (a picture of the page, its title, where it is), and a page opened
+   * large with one line above it. The cards sit on the panel's surface: the
+   * picture is the page itself, edged by a hairline; nothing paints a box.
+   */
+  .ag-browser {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
   }
-  .ag-page-bar,
-  .ag-control-bar {
+  .ag-cards-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+  .ag-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr));
+    gap: var(--space-20) var(--space-16);
+    margin: 0;
+    padding: var(--space-16);
+    list-style: none;
+  }
+  .ag-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: start;
+    cursor: default;
+    &:focus-visible {
+      outline: none;
+      & > .ag-card-shot {
+        outline: var(--focus-w) solid var(--focus);
+        outline-offset: var(--focus-off);
+      }
+    }
+  }
+  .ag-card-shot {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 10;
+    margin-bottom: var(--space-6);
+    overflow: hidden;
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--bg-inset);
+    transition: border-color var(--dur-2) var(--ease-out);
+  }
+  /* The page the agent is driving: its edge takes the working color, and nothing moves. */
+  .ag-card[data-driven] > .ag-card-shot {
+    border-color: color-mix(in srgb, var(--busy) 60%, transparent);
+  }
+  .ag-card[data-state="asks"] > .ag-card-shot {
+    border-color: color-mix(in srgb, var(--warn-mark) 70%, transparent);
+  }
+  .ag-card-thumb {
+    position: absolute;
+    inset: 0;
+    & > img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+    }
+  }
+  .ag-card[data-state="asleep"] .ag-card-thumb > img {
+    opacity: 0.5;
+  }
+  /* Where a picture would be when there is none to show: why, in words. */
+  .ag-card-mark {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-6);
+    max-width: 100%;
+    padding: var(--space-8) var(--space-12);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: center;
+    text-wrap: balance;
+    & > .ui-icon {
+      color: var(--bad);
+    }
+  }
+  .ag-card-rest {
+    position: absolute;
+    right: var(--space-8);
+    bottom: var(--space-8);
+    display: grid;
+    place-items: center;
+    width: var(--h-control-xs);
+    height: var(--h-control-xs);
+    border-radius: var(--r-full);
+    background: var(--bg-raised);
+    color: var(--text-2);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .ag-card-title,
+  .ag-card-host {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ag-card-title {
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    &[data-quiet] {
+      color: var(--text-2);
+      font-weight: var(--weight-regular);
+    }
+  }
+  .ag-card-where {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ag-card-dot {
+    flex: none;
+    width: 6px; /* design-guard: allow the panel tab's state dot */
+    height: 6px; /* design-guard: allow the panel tab's state dot */
+    border-radius: var(--r-full);
+    &[data-tone="busy"] {
+      background: var(--busy);
+    }
+    &[data-tone="warn"] {
+      background: var(--warn-mark);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ag-card:hover > .ag-card-shot {
+      border-color: var(--line-strong);
+    }
+  }
+
+  /* A page opened large: one line for where it is and the one thing to do. */
+  .ag-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .ag-page-line {
     display: flex;
     flex: none;
     align-items: center;
     gap: var(--space-8);
     min-width: 0;
-    min-height: var(--h-header);
-    padding: var(--space-6) var(--space-12);
-    border-bottom: var(--hair) solid var(--line);
+    height: var(--h-control-lg);
+    padding-inline: var(--space-8) var(--space-12);
+    margin-top: var(--space-4);
   }
-  .ag-control-bar {
-    background: var(--accent-soft);
-    color: var(--text);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    font-weight: var(--weight-medium);
+  .ag-page[data-held] > .ag-page-line {
+    padding-inline-start: var(--space-12);
   }
-  .ag-control-words {
-    flex: 1;
-    min-width: 0;
-  }
-  .ag-page-where {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .ag-page-title,
-  .ag-page-url {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    user-select: text;
-  }
-  .ag-page-title {
-    color: var(--text);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    font-weight: var(--weight-medium);
-  }
-  .ag-page-url {
-    color: var(--text-3);
-    font-size: var(--type-micro);
-    line-height: var(--type-micro-line);
-  }
-  .ag-pages {
-    display: flex;
-    flex: none;
-    gap: var(--space-2);
-    min-width: 0;
-    margin: 0;
-    padding: var(--space-4) var(--space-8);
-    border: 0;
-    border-bottom: var(--hair) solid var(--line);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .ag-page {
+  .ag-page-control {
     display: inline-flex;
-    flex: 0 1 180px;
+    flex: none;
     align-items: center;
     gap: var(--space-6);
-    min-width: 72px;
-    height: var(--h-control-xs);
-    padding-inline: var(--space-8);
-    border-radius: var(--r-sm);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+  .ag-page-address {
+    display: flex;
+    flex: 1;
+    min-width: 0;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    cursor: default;
-    & > :first-child {
-      flex: none;
-    }
-    & > span {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    &:hover {
-      background: var(--fill-1);
-      color: var(--text);
-    }
-    &[aria-pressed="true"] {
-      background: var(--fill-2);
-      color: var(--text);
-    }
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: calc(-1 * var(--focus-w));
-    }
+    user-select: text;
+  }
+  .ag-page-body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    padding: var(--space-8) var(--space-16) var(--space-16);
+  }
+  .ag-page[data-held] > .ag-page-body {
+    padding: 0;
+  }
+  .ag-page-real {
+    position: absolute;
+    inset: 0;
   }
   .ag-asks {
     display: flex;
     flex: none;
     align-items: center;
     gap: var(--space-8);
-    padding: var(--space-6) var(--space-12);
-    border-bottom: var(--hair) solid var(--line);
+    margin: var(--space-4) var(--space-16) 0;
+    padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
+    border-radius: var(--r-lg);
     background: var(--warn-soft);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -1209,140 +1300,6 @@
   .ag-asks-why {
     color: var(--text-2);
     overflow-wrap: anywhere;
-  }
-  .ag-screen {
-    position: relative;
-    display: flex;
-    flex: 1;
-    min-height: 160px;
-    overflow: hidden;
-    background: var(--bg-inset);
-  }
-  .ag-screen-live,
-  .ag-screen-real {
-    position: absolute;
-    inset: 0;
-  }
-  .ag-screen-live > * {
-    width: 100%;
-    height: 100%;
-  }
-  /*
-   * The computer at rest: a landscape in dots that follows the time of day.
-   * `--wall-day` (0 at night, 1 by day) and `--wall-warm` (the horizon at
-   * sunrise and sunset) come from the clock; every color is the mode's own
-   * surface and ink with the agent's color in it, so the picture is quiet in
-   * either mode. It is still: nothing in it moves.
-   */
-  .ag-wall {
-    --wall-day: 0.5;
-    --wall-warm: 0;
-    --wall-tone: var(--ag-color, var(--accent));
-    /* The ends of the sky in this mode (its night, its noon), what shines in it, and the ground. */
-    --wall-dark: color-mix(in oklab, var(--wall-tone) 12%, var(--bg-surface));
-    --wall-light: color-mix(
-      in oklab,
-      var(--wall-tone) 26%,
-      color-mix(in oklab, var(--text) 24%, var(--bg-surface))
-    );
-    --wall-shine: color-mix(in oklab, var(--text) 84%, var(--wall-tone));
-    --wall-deep: var(--bg-window-solid);
-    --wall-sky: color-mix(
-      in oklab,
-      var(--wall-light) calc(var(--wall-day) * 100%),
-      var(--wall-dark)
-    );
-    --wall-low: color-mix(
-      in oklab,
-      var(--accent-coral) calc(var(--wall-warm) * 30%),
-      color-mix(in oklab, var(--wall-shine) calc(4% + var(--wall-day) * 10%), var(--wall-sky))
-    );
-    --wall-land: color-mix(in oklab, var(--wall-deep) 72%, var(--wall-sky));
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    background: linear-gradient(to bottom, var(--wall-sky) 18%, var(--wall-low) 72%);
-    & > svg {
-      position: absolute;
-      top: 0;
-      left: 0;
-      display: block;
-      max-width: none;
-    }
-  }
-  :root[data-theme="light"] .ag-wall {
-    --wall-dark: color-mix(
-      in oklab,
-      var(--wall-tone) 22%,
-      color-mix(in oklab, var(--text) 52%, var(--bg-surface))
-    );
-    --wall-light: color-mix(in oklab, var(--wall-tone) 14%, var(--bg-surface));
-    --wall-shine: var(--bg-surface);
-    --wall-deep: color-mix(in oklab, var(--text) 70%, var(--wall-tone));
-  }
-  .ag-wall-haze {
-    fill: var(--wall-shine);
-    opacity: 0.16;
-  }
-  .ag-wall-star {
-    fill: var(--wall-shine);
-    opacity: 0.7;
-  }
-  .ag-wall-shine,
-  .ag-wall-halo {
-    fill: color-mix(
-      in oklab,
-      var(--accent-amber) calc(46% + var(--wall-warm) * 34%),
-      var(--wall-shine)
-    );
-  }
-  .ag-wall[data-body="moon"] :is(.ag-wall-shine, .ag-wall-halo) {
-    fill: var(--wall-shine);
-  }
-  .ag-wall-halo {
-    opacity: 0.4;
-  }
-  .ag-wall-far {
-    fill: color-mix(in oklab, var(--wall-land) 52%, var(--wall-low));
-  }
-  .ag-wall-near {
-    fill: var(--wall-land);
-  }
-  /* What the screen says while it rests, on a small piece of glass at its foot. */
-  .ag-rest {
-    --glass-drop: var(--drop-chip);
-    position: absolute;
-    right: var(--space-16);
-    bottom: var(--space-16);
-    left: var(--space-16);
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    width: fit-content;
-    max-width: calc(100% - var(--space-32));
-    margin-inline: auto;
-    min-height: var(--h-control);
-    padding: var(--space-6) var(--space-12);
-    border-radius: var(--r-xl);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    & > .ui-icon {
-      flex: none;
-    }
-    & > span {
-      min-width: 0;
-      text-wrap: balance;
-    }
-    &:has(> .ui-btn) {
-      padding-inline-end: var(--space-4);
-      border-radius: var(--r-full);
-      & > span {
-        color: var(--text);
-        font-weight: var(--weight-medium);
-        white-space: nowrap;
-      }
-    }
   }
   .ag-acts {
     flex: none;
