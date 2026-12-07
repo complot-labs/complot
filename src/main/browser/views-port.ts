@@ -83,6 +83,19 @@ export class ViewsPort {
       case 'previewStop':
         this.#previews.stop(message.previewId);
         return;
+      case 'thumb':
+        if (this.#engine.find(message.tabId) === undefined) return;
+        this.#previews.thumb(
+          message.thumbId,
+          this.#send,
+          message.tabId,
+          message.width,
+          message.height,
+        );
+        return;
+      case 'thumbStop':
+        this.#previews.thumbStop(message.thumbId);
+        return;
     }
   }
 
@@ -146,6 +159,17 @@ function parse(raw: unknown): ViewsToMain | null {
     }
     case 'previewStop':
       return isId(m.previewId) ? { type: 'previewStop', previewId: m.previewId } : null;
+    case 'thumb':
+      if (!isId(m.thumbId) || !isId(m.tabId) || !isSize(m.width) || !isSize(m.height)) return null;
+      return {
+        type: 'thumb',
+        thumbId: m.thumbId,
+        tabId: m.tabId,
+        width: Math.round(m.width as number),
+        height: Math.round(m.height as number),
+      };
+    case 'thumbStop':
+      return isId(m.thumbId) ? { type: 'thumbStop', thumbId: m.thumbId } : null;
     default:
       return null;
   }

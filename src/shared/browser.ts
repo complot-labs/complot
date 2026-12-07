@@ -337,7 +337,21 @@ export type ViewsToMain =
       readonly width: number;
       readonly height: number;
     }
-  | { readonly type: 'previewStop'; readonly previewId: string };
+  | { readonly type: 'previewStop'; readonly previewId: string }
+  /**
+   * A card shows a page's thumbnail while it is on screen: main sends the last
+   * picture of the page at once, then a new one only after the page changed,
+   * at a low rate. Sent again when the card's size changes.
+   */
+  | {
+      readonly type: 'thumb';
+      readonly thumbId: string;
+      readonly tabId: string;
+      /** Device pixels the thumbnail has room for. */
+      readonly width: number;
+      readonly height: number;
+    }
+  | { readonly type: 'thumbStop'; readonly thumbId: string };
 
 /** Messages main sends the renderer on the views port. */
 export type MainToViews =
@@ -359,7 +373,16 @@ export type MainToViews =
       readonly viewportWidth: number;
       readonly viewportHeight: number;
     }
-  | { readonly type: 'action'; readonly previewId: string; readonly action: PreviewAction };
+  | { readonly type: 'action'; readonly previewId: string; readonly action: PreviewAction }
+  /** A page's thumbnail: one JPEG, base64, no larger than the card asked for. */
+  | {
+      readonly type: 'thumbShot';
+      readonly thumbId: string;
+      readonly tabId: string;
+      readonly data: string;
+      readonly width: number;
+      readonly height: number;
+    };
 
 // ------------------------------------------------------------------ settings
 
