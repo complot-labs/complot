@@ -196,6 +196,8 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await expect(page.locator(pill)).toContainText('Sign in, then hand it back');
       await inPage(running, '/signin', PERSON_SIGNS_IN);
       await expect.poll(() => cookies(running, scout), { timeout: 15_000 }).toBe(1);
+      // The app knows the page reached the inbox before the person says so.
+      await expect(page.locator(`${stage} .ag-cs-field`)).toHaveValue(/\/mail\/u\/0\/$/);
       await page.locator(`${pill} [data-action="signed-in"]`).click();
       await expect(page.locator(pill)).not.toHaveAttribute('data-held', '');
       // Handed back, the agent's turn goes on and ends.

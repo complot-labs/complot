@@ -547,9 +547,9 @@ function SiteRow({ app }: { readonly app: ConnectedApp }) {
         ? s.siteSigningIn(name)
         : state === 'lapsed'
           ? app.signIn?.reason === 'signedOut'
-            ? s.siteSignedOut
-            : s.siteExpired
-          : failedWords(app, s);
+            ? s.siteSignedOutOn(name)
+            : s.siteExpiredOn(name)
+          : s.siteNotSignedIn(name);
   return (
     <li className="ag-app" data-app={app.name} data-state={state} data-site="">
       <AppTile name={app.name} service={serviceOf(app)} />
