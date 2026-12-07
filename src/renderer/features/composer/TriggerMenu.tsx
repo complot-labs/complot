@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { useStrings } from '../../lib/i18n';
 import { Anchored } from '../../ui/Anchored';
@@ -30,8 +30,8 @@ export interface TriggerMenuProps {
 
 export const rowId = (menuId: string, index: number): string => `${menuId}-${index}`;
 
-/** A row's tooltip from the row: past the menu's 4 px rim, then the usual 6 px gap. */
-const TIP_OFFSET = 10;
+/** A row's tooltip stands this far from the menu's rim, as a tooltip does from its control. */
+const TIP_GAP = 6;
 
 export function itemCount(items: TriggerItems | null): number {
   if (items === null) return 0;
@@ -60,6 +60,17 @@ export function TriggerMenu({
   const side = useOpenSide('top');
   const list = useRef<HTMLDivElement>(null);
   const count = itemCount(items);
+  // A row's tooltip is placed from the row: past the menu's padding and its scroll bar's room,
+  // measured, so it clears the menu's rim and not only the row.
+  const [tipOffset, setTipOffset] = useState(TIP_GAP);
+  useLayoutEffect(() => {
+    if (count === 0) return;
+    const row = list.current?.querySelector('[role="option"]');
+    const rim = list.current?.closest('.ui-menu');
+    if (row == null || rim == null) return;
+    const inside = rim.getBoundingClientRect().right - row.getBoundingClientRect().right;
+    setTipOffset(Math.max(0, Math.round(inside)) + TIP_GAP);
+  }, [count]);
 
   useLayoutEffect(() => {
     if (count === 0) return;
@@ -96,7 +107,7 @@ export function TriggerMenu({
         key={key}
         label={tip}
         side="right"
-        offset={TIP_OFFSET}
+        offset={tipOffset}
         boundary={anchor.current?.closest('.shell-main') ?? null}
       >
         {option}

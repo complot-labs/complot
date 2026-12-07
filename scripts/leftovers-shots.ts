@@ -56,6 +56,21 @@ if (!values['no-build']) buildApp();
 
 const PLAN = join(ROOT, 'src/host/sessions/drivers/claude/fixtures/constructed-plan.json');
 const index: string[] = [];
+const indexFile = join(out, 'index.txt');
+/**
+ * Written after every picture, so a run that stops keeps the lines of what it took. A run of
+ * some parts keeps the other parts' lines.
+ */
+const earlier = existsSync(indexFile)
+  ? readFileSync(indexFile, 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+  : [];
+function writeIndex(): void {
+  const fresh = new Set(index.map((line) => line.split(' ')[0]));
+  const kept = earlier.filter((line) => !fresh.has(line.split(' ')[0]));
+  writeFileSync(indexFile, `${[...kept, ...index].sort().join('\n')}\n`);
+}
 
 function dataDir(): string {
   mkdirSync(join(ROOT, '.tmp'), { recursive: true });
@@ -97,6 +112,7 @@ async function shot(
   if (options.clip === undefined) await page.screenshot({ path: join(out, file) });
   else await options.clip.screenshot({ path: join(out, file) });
   index.push(`${file}  ${what}  [answers: ${answers}]`);
+  writeIndex();
   process.stdout.write(`${file}\n`);
 }
 
@@ -111,7 +127,8 @@ const oneLine = (text: string | null): string =>
 /** What a locator's pieces read, as drawn, one after another. */
 const piecesOf = async (locator: Locator): Promise<string> =>
   (await locator.allInnerTexts())
-    .map((text) => oneLine(text))
+    // The app's own separating dots are drawn, not read: they are put back once, here.
+    .map((text) => oneLine(text).replace(/^(· ?)+/, ''))
     .filter((text) => text !== '')
     .join(' · ');
 
@@ -242,12 +259,12 @@ async function code(theme: string, language: string, width: number, height: numb
       .waitFor({ timeout: 30_000 });
     await send(page, es ? 'Seguir en la bifurcación' : 'Carry on in the fork');
     await page.getByText('That is all.').nth(1).waitFor({ timeout: 30_000 });
-    // The footer is whole once it says how long the turn took and with which model.
+    // A turn writes its duration only from one second up: under it, the footer names the model alone.
     await page.waitForFunction(
       () => {
         const footers = document.querySelectorAll('.code-main .th-footer');
         const last = footers[footers.length - 1];
-        return last !== undefined && last.querySelectorAll('.th-footer-part').length >= 2;
+        return last !== undefined && last.querySelectorAll('.th-footer-part').length >= 1;
       },
       null,
       { timeout: 30_000 },
@@ -260,7 +277,7 @@ async function code(theme: string, language: string, width: number, height: numb
       page,
       `fork-named-${tag}`,
       `the fork after its first message, its footer "${oneLine(footer)}" (${tag})`,
-      'leftovers MINOR fork-named: the footer had no duration in four pictures',
+      'leftovers MINOR fork-named: the footer had no duration in four pictures (a turn under 1 s writes none)',
     );
 
     await page.evaluate(`window.location.hash = '#/dev/gallery/lists'`);
@@ -356,11 +373,12 @@ const settingsDialog = (page: Page, es: boolean): Locator =>
 async function cardsSaid(dialog: Locator): Promise<string> {
   return dialog.evaluate((element) =>
     [...element.querySelectorAll('.ui-settings-card')]
-      .filter((card) => card.querySelector('[id^="settings-row-accounts-"]') !== null)
+      // A tool's card: its first row carries the tool's mark.
+      .filter((card) => card.querySelector('.ui-settings-name > .ui-mark') !== null)
       .map((card) => {
         const nameNode = card.querySelector('.ui-settings-name');
-        const title = [...(nameNode?.childNodes ?? [])]
-          .filter((node) => node.nodeType === Node.TEXT_NODE)
+        const title = [...(nameNode?.children ?? [])]
+          .filter((node) => !node.matches('.ui-mark, .ui-settings-detail, button'))
           .map((node) => node.textContent ?? '')
           .join('')
           .trim();
@@ -426,7 +444,9 @@ async function accounts(theme: string, language: string, width: number, height: 
     await failed.hover();
     await tip.waitFor();
     await page.waitForTimeout(250);
-    const failedCard = dialog.locator('.ui-settings-card', { has: failed });
+    const failedCard = dialog.locator('.ui-settings-card', {
+      has: page.getByRole('status').filter({ hasText: es ? 'falló' : 'failed' }),
+    });
     const [tipBox, lineBox] = await Promise.all([tip.boundingBox(), failed.boundingBox()]);
     const clear = tipBox !== null && lineBox !== null ? gapOf(tipBox, lineBox) : -1;
     await shot(
@@ -631,22 +651,6 @@ async function marks(theme: string, language: string, width: number, height: num
 
     await page.locator('#section-tab-agents').click();
     await page.waitForTimeout(500);
-    const invite = page.locator('.ch-tile-name').first();
-    await invite.waitFor();
-    const lines = await invite.evaluate((element) => {
-      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
-      return Math.round(element.getBoundingClientRect().height / lineHeight);
-    });
-    // Under 720 px wide the sidebar is a sheet: the window itself is pictured then.
-    const sidebar = page.locator('.shell-sidebar').first();
-    await shot(
-      page,
-      `agents-invite-${tag}`,
-      `the Agents sidebar's invite card: "${oneLine(await invite.textContent())}" on ${lines} line(s) (${tag})`,
-      'leftovers MINOR marks-agent-*-es: "Agregar un / jefe de gabinete" broke over two lines',
-      (await sidebar.isVisible()) ? { clip: sidebar } : {},
-    );
-
     await page.locator('[data-action="new-agent"]').first().click();
     const form = page.locator('[data-form="create-agent"]');
     await form.waitFor();
@@ -691,6 +695,22 @@ async function marks(theme: string, language: string, width: number, height: num
       `agent-head-${tag}`,
       `the room's head on Claude Code: its model control ${chevron > 0 ? 'keeps its chevron' : 'has NO chevron'}; marks ${await markSizes(page.locator('.ag-head'))} (${tag})`,
       'leftovers MINOR marks-agent-picker-720: the model control shrank to a bare mark with no chevron',
+    );
+    // With an agent and no chief, the sidebar invites one.
+    const invite = page.locator('.ch-tile-name').first();
+    await invite.waitFor();
+    const lines = await invite.evaluate((element) => {
+      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+      return Math.round(element.getBoundingClientRect().height / lineHeight);
+    });
+    // Under 720 px wide the sidebar is a sheet: the window itself is pictured then.
+    const sidebar = page.locator('.shell-sidebar').first();
+    await shot(
+      page,
+      `agents-invite-${tag}`,
+      `the Agents sidebar's invite card: "${oneLine(await invite.textContent())}" on ${lines} line(s) (${tag})`,
+      'leftovers MINOR marks-agent-*-es: "Agregar un / jefe de gabinete" broke over two lines',
+      (await sidebar.isVisible()) ? { clip: sidebar } : {},
     );
     await page.locator('[data-control="details"]').click();
     const section = page.locator('[data-section="model"]');
@@ -832,13 +852,4 @@ for (const combo of values.all ? every : cover) {
   if (only.has('menus')) await menus(...combo);
 }
 
-// A run of some parts keeps the other parts' lines.
-const indexFile = join(out, 'index.txt');
-const fresh = new Set(index.map((line) => line.split(' ')[0]));
-const kept = existsSync(indexFile)
-  ? readFileSync(indexFile, 'utf8')
-      .split('\n')
-      .filter((line) => line.trim() !== '' && !fresh.has(line.split(' ')[0]))
-  : [];
-writeFileSync(indexFile, `${[...kept, ...index].sort().join('\n')}\n`);
 process.stdout.write(`${index.length} pictures, index.txt\n`);
