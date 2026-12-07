@@ -41,7 +41,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from '@playwright/test';
 import { NOTICES_FILE, parseNotices } from '../src/shared/notices.ts';
-import { TOOL_UPDATE_HOSTS } from '../src/shared/toolUpdates.ts';
+import { TOOL_UPDATE_HOSTS } from '../src/shared/toolUpdateHosts.ts';
 import {
   executableHoldsHash,
   headerHash,
