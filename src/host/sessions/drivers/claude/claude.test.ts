@@ -20,6 +20,7 @@ import {
   parseModes,
   toolSettingsFrom,
 } from './catalog';
+import { readReplay, replayedClaudeDriver } from './dev-replay';
 import {
   type FixtureSession,
   type ReplayLog,
@@ -648,6 +649,39 @@ describe('claude driver', () => {
       detail: { type: 'generic', input: '1. Write notes.txt\n2. Check it' },
     });
     expect(rec.requests.map((request) => request.title)).not.toContain('ExitPlanMode');
+  });
+
+  it('plays a recording in a development build in place of the tool, a plan named in words', async () => {
+    const file = join(import.meta.dirname, 'fixtures', 'constructed-plan.json');
+    expect(readReplay(file).models.length).toBeGreaterThan(0);
+    expect(readReplay(join(import.meta.dirname, 'fixtures', 'tiny.json')).models).toEqual([]);
+    const driver = replayedClaudeDriver(ClaudeDriver, context(), file);
+    cleanup.push(() => driver.dispose());
+    // Nothing writes titles: that would start the tool.
+    expect(driver.generate).toBeUndefined();
+    expect(await driver.probe()).toMatchObject({ state: 'ready', version: '2.1.337' });
+    const rec = recorder('C:/work');
+    const session = await driver.open(
+      rec.options({
+        onRequest: async (request): Promise<RequestAnswer> => {
+          rec.requests.push(request);
+          return { choiceId: 'allow', text: null, picks: {} };
+        },
+      }),
+    );
+    cleanup.push(() => session.close());
+    await session.send({ text: 'Plan a notes file for this project', attachments: [] });
+    expect((await rec.next('turnEnded')).status).toBe('completed');
+    expect(rec.requests[0]).toMatchObject({
+      type: 'plan',
+      title: 'Plan: Add a notes file',
+      choices: [
+        { id: 'allow', label: 'Start' },
+        { id: 'deny', label: 'Keep planning' },
+      ],
+    });
+    const said = rec.events.flatMap((e) => (e.type === 'textDone' ? [e.text] : []));
+    expect(said).toEqual(['Starting with notes.md, then the link from the README.']);
   });
 
   it('sends images as image blocks and other attachments as notes', async () => {
