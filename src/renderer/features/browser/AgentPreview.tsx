@@ -54,6 +54,8 @@ export function AgentPreview({
   const fit = useRef<Fit | null>(null);
   const shapeRef = useRef(shape);
   shapeRef.current = shape;
+  /** The radius of the page's corners, read once: not every frame. */
+  const radius = useRef<number | null>(null);
   const windowShown = useWindowVisibility() !== 'hidden';
   const [onScreen, setOnScreen] = useState(false);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -141,13 +143,14 @@ export function AgentPreview({
             context.save();
             if (page) {
               // The page's own corners, the radius of a card.
+              if (radius.current === null) radius.current = tokenPx('--r-lg', 12);
               context.beginPath();
               context.roundRect(
                 x * ratio,
                 y * ratio,
                 dw * ratio,
                 dh * ratio,
-                tokenPx('--r-lg', 12) * ratio,
+                radius.current * ratio,
               );
               context.clip();
             }

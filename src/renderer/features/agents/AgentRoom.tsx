@@ -268,16 +268,23 @@ function RoomHeader({
 
   // What it is doing, beside its name: the role gives way first, then this.
   const state = headerState(status, s, language);
+  const stateShown = state !== null && width >= STATE_FROM;
 
   return (
     <header ref={head} className="ag-head ui-glass" data-weight="bar">
-      <AgentFace agent={agent} status={status} size={24} hint="state" />
+      {/* The badge says the state; the character's hover adds what it is doing, never "Paused" again. */}
+      <AgentFace
+        agent={agent}
+        status={status}
+        size={24}
+        hint={stateShown && status?.state === 'paused' ? false : 'state'}
+      />
       <div className="ag-head-who">
         <span className="ag-head-name">
           {agent.name}
           {agent.primary && <LeadMark label={c.chiefOfStaff} />}
         </span>
-        {state !== null && width >= STATE_FROM && (
+        {stateShown && (
           <span className="ag-head-state" role="status" data-state={status?.state}>
             <Badge tone={state.tone}>{state.words}</Badge>
           </span>
