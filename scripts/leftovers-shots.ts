@@ -245,8 +245,15 @@ async function accounts(theme: string, language: string, width: number, height: 
     await page.locator('[data-open="accounts"]').click();
     const dialog = page.getByRole('dialog', { name: es ? 'Configuración' : 'Settings' });
     await dialog.waitFor();
+    // The tools that are not installed fold into one row: open, so the walk shows their line.
+    await dialog.getByRole('button', { name: es ? /sin instalar/ : /not installed/ }).click();
     await page.waitForTimeout(600);
     const view = dialog.locator('.settings-page-scroll .ui-scroll-view').first();
+    // Opening the row scrolled to it: the walk starts at the top.
+    await view.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await page.waitForTimeout(300);
     let part = 1;
     for (;;) {
       await shot(
