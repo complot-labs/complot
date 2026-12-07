@@ -23,10 +23,10 @@ import { Textarea } from '../../../ui/Textarea';
 import { openSettings } from '../../settings/dialog-store';
 import { fail, messageOf } from '../actions';
 import { useApps } from '../apps';
-import { listedSiteOf, siteOf } from '../sites';
 import { AppTile, serviceOf } from '../catalog/AppsPage';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
 import { clock, clockOf } from '../format';
+import { listedSiteOf, siteOf } from '../sites';
 import { agentsStrings } from '../strings';
 import { useWatches, useWatchLooks } from '../watches';
 
