@@ -114,7 +114,10 @@ async function fixtures(theme: string, language: string, width: number, height: 
       `composer-model-control-${tag}`,
       `composer: the model control carries the tool's mark (${tag})`,
     );
-    await claude.locator('[data-control="model"]').click();
+    // The specimen whose picker can switch tools: its rail holds every tool's mark.
+    const strip = page.locator('[data-specimen="strip"]');
+    await strip.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await strip.locator('[data-control="model"]').click();
     await page.waitForTimeout(300);
     await shot(
       page,
@@ -151,6 +154,13 @@ async function fixtures(theme: string, language: string, width: number, height: 
       await page.locator('[data-open="models"]').click();
       await settingsDialog(page).waitFor();
       await page.waitForTimeout(500);
+      // The tools' places, each with its mark, are at the end of the page.
+      await settingsDialog(page)
+        .locator('.settings-page-scroll .ui-scroll-view')
+        .evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+      await page.waitForTimeout(300);
       await shot(
         page,
         `models-${tag}`,
@@ -229,10 +239,9 @@ async function standIn(theme: string, language: string, width: number, height: n
 
     const update = es ? 'Actualizar' : 'Update';
     await card.getByRole('button', { name: update, exact: true }).click();
-    await card
-      .locator('.xterm-rows')
-      .filter({ hasText: 'stand-in: looking' })
-      .waitFor({ timeout: 20_000 });
+    // The terminal draws on a canvas: wait for its first line by time, the stand-in takes 4 s.
+    await card.locator('.tu-terminal .xterm').waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(2000);
     await card.scrollIntoViewIfNeeded();
     await shot(
       page,

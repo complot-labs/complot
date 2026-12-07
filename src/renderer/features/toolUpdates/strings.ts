@@ -49,14 +49,12 @@ export const toolUpdatesStrings = defineStrings({
     retry: 'Reintentar',
     terminal: (tool: string) => `Actualización de ${tool}`,
     notice: (count: number) =>
-      count === 1
-        ? '1 herramienta tiene una actualización'
-        : `${count} herramientas tienen actualizaciones`,
+      count === 1 ? '1 herramienta por actualizar' : `${count} herramientas por actualizar`,
     show: 'Ver',
     lastCheck: 'Última búsqueda',
     checking: 'Buscando…',
     notChecked: 'Aún sin buscar',
-    checkedAt: (when: string) => `Última búsqueda ${aLaHora(when)}`,
+    checkedAt: (when: string) => `Se buscó ${aLaHora(when)}`,
     checkNow: 'Buscar ahora',
   },
 });

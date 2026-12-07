@@ -41,7 +41,8 @@ export function UpdateAction({ provider }: { readonly provider: ProviderStatus }
   const update = useToolUpdate(provider.id);
   const [starting, setStarting] = useState(false);
   if (update === null || !update.available || !update.updatable) return null;
-  if (update.running || update.terminalId !== null) return null;
+  // While one runs, or after one, the block under the row holds the action (Try again).
+  if (update.running || update.terminalId !== null || update.failure !== null) return null;
   return (
     <Button
       size={28}

@@ -19,6 +19,7 @@ const MARK_NAMES: Readonly<Record<string, string>> = {
   grok: 'Grok',
   opencode: 'opencode',
   antigravity: 'Antigravity',
+  cursor: 'Cursor',
   github: 'GitHub',
 };
 
