@@ -473,7 +473,14 @@ export class CodeService {
             code: error instanceof RpcError ? error.code : 'code.failed',
             message: errorText(error),
           };
-      if (!cancelled) this.#o.log.warn('worktree not prepared', { threadId, code: failure.code });
+      // The screen says it in words; git's own text (paths and all) is kept here.
+      if (!cancelled) {
+        this.#o.log.warn('worktree not prepared', {
+          threadId,
+          code: failure.code,
+          detail: failure.message.slice(0, 2000),
+        });
+      }
       const workspace = this.#store.workspace(threadId);
       if (workspace !== null) {
         this.#save({ ...workspace, state: 'failed', step: null, failure });

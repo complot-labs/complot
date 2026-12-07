@@ -909,7 +909,7 @@ function Screen() {
               thread !== undefined && (
                 <>
                   {workspace !== undefined && workspace.state !== 'ready' ? (
-                    <PrepStatus workspace={workspace} />
+                    <PrepStatus workspace={workspace} stop={hasText} />
                   ) : (
                     <StatusLine
                       state={state}

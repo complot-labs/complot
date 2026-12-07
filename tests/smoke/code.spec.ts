@@ -709,8 +709,10 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     await send(page, 'Fix the tests');
 
     // The thread stays with its message, says what failed, and offers two ways on.
-    const inFolder = main.getByRole('button', { name: 'Start in the project folder' });
+    const inFolder = main.getByRole('button', { name: 'Use the project folder' });
     await expect(inFolder).toBeVisible({ timeout: 30_000 });
+    // One line in words: git's own text (a path in it) stays in the log.
+    await expect(main.locator('.code-prep-text')).toHaveText('The worktree could not be created');
     await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible();
     const message = main.locator('.th-user-text', { hasText: 'Fix the tests' });
     await expect(message).toHaveCount(1);

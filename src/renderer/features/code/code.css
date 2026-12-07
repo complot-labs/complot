@@ -326,23 +326,31 @@
   .code-prep {
     display: flex;
     align-items: center;
-    gap: var(--space-6);
     min-width: 0;
     min-height: var(--h-control-sm);
-    padding-inline: var(--space-12) var(--space-6);
+    /*
+     * In the columns of the pill under it: the glyph's centre over the centre of its +,
+     * the words where its text starts (a 14 px glyph in a control's width).
+     */
+    gap: var(--space-6);
+    padding-inline: calc(var(--pill-inset) + (var(--h-control-sm) - 14px) / 2) var(--space-6);
+    & > :first-child {
+      flex: none;
+      margin-inline-end: calc((var(--h-control-sm) - 14px) / 2);
+    }
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     user-select: none;
-    /* A failure can be long (git names the folder): the actions go under it when narrow. */
-    &[data-tone="warn"] {
+    /* A failure is red, as the thread's dot in the sidebar; narrow, its actions go under it. */
+    &[data-tone="bad"] {
       flex-wrap: wrap;
       row-gap: var(--space-2);
       padding-block: var(--space-4);
     }
-    &[data-tone="warn"] > .ui-icon {
+    &[data-tone="bad"] > .ui-icon {
       flex: none;
-      color: var(--warn);
+      color: var(--bad);
     }
   }
   .code-prep-text {
@@ -351,7 +359,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    [data-tone="warn"] > & {
+    [data-tone="bad"] > & {
       flex: 1 1 24ch;
       color: var(--text-2);
       white-space: normal;
@@ -383,7 +391,9 @@
       color: var(--text);
       transition-duration: var(--dur-0);
     }
+    /* Open: the output under the line is this button's. */
     &[aria-expanded="true"] {
+      background: var(--fill-2);
       color: var(--text);
     }
   }

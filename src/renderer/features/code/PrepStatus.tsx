@@ -27,7 +27,7 @@ function failureText(s: (typeof codeStrings)['en'], workspace: ThreadWorkspace):
     case 'git.no_remote':
       return s.prepNoRemote;
     default:
-      return s.prepFailed(failure.message);
+      return s.prepFailed;
   }
 }
 
@@ -52,13 +52,18 @@ function useSetupOutput(path: string | null, following: boolean): string {
 
 export interface PrepStatusProps {
   readonly workspace: ThreadWorkspace;
+  /**
+   * Stop is on screen once: the pill's own button stops the preparation while the
+   * field is empty, so the word stands here only while that button sends a message.
+   */
+  readonly stop: boolean;
 }
 
 /**
  * The line above the composer while a thread's worktree is being made, and
  * what to do when it could not be: try again, or start in the project folder.
  */
-export function PrepStatus({ workspace }: PrepStatusProps) {
+export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
   const s = useStrings(codeStrings);
   const [shown, setShown] = useState(false);
   const setup = workspace.state === 'preparing' && workspace.step === 'setup';
@@ -74,7 +79,7 @@ export function PrepStatus({ workspace }: PrepStatusProps) {
   if (workspace.state === 'failed') {
     const canRetry = workspace.failure?.code !== 'code.folder_missing' && workspace.repository;
     return (
-      <div className="code-prep" data-tone="warn" role="status">
+      <div className="code-prep" data-tone="bad" role="status">
         <Icon name="triangle-alert" size={14} />
         <span className="code-prep-text">{failureText(s, workspace)}</span>
         {workspace.projectId !== null && (
@@ -120,9 +125,11 @@ export function PrepStatus({ workspace }: PrepStatusProps) {
               {s.startNow}
             </button>
           )}
-          <button type="button" className="code-prep-action" onClick={() => stop(false)}>
-            {s.stop}
-          </button>
+          {showStop && (
+            <button type="button" className="code-prep-action" onClick={() => stop(false)}>
+              {s.stop}
+            </button>
+          )}
         </span>
       </div>
       {setup && shown && output !== '' && <pre className="code-prep-output">{output}</pre>}
