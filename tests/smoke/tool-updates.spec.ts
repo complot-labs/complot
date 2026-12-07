@@ -21,22 +21,24 @@ const LATEST = '2.4.5';
 /** Prints its version; `update` waits a moment, then writes the newer one (or fails). */
 const STAND_IN = [
   '@echo off',
-  'if /i "%~1"=="--version" (',
-  '  type "%~dp0version.txt"',
-  '  exit /b 0',
-  ')',
-  'if /i "%~1"=="update" (',
-  '  echo stand-in: looking for a newer version',
-  '  ping -n 3 127.0.0.1 >nul',
-  '  if exist "%~dp0fail.txt" (',
-  '    echo stand-in: the download failed',
-  '    exit /b 3',
-  '  )',
-  `  >"%~dp0version.txt" echo ${LATEST}`,
-  `  echo stand-in: updated to ${LATEST}`,
-  '  exit /b 0',
-  ')',
+  '>>"%~dp0calls.txt" echo %*',
+  'if /i "%~1"=="--version" goto version',
+  'if /i "%~1"=="update" goto update',
   'exit /b 1',
+  // A label, not a block: `exit /b` inside parentheses loses its code under `cmd /c`.
+  ':version',
+  'type "%~dp0version.txt"',
+  'exit /b 0',
+  ':update',
+  'echo stand-in: looking for a newer version',
+  'ping -n 3 127.0.0.1 >nul',
+  'if exist "%~dp0fail.txt" goto fail',
+  `>"%~dp0version.txt" echo ${LATEST}`,
+  `echo stand-in: updated to ${LATEST}`,
+  'exit /b 0',
+  ':fail',
+  'echo stand-in: the download failed',
+  'exit /b 3',
   '',
 ].join('\r\n');
 
@@ -86,11 +88,19 @@ const dialog = (): Locator => page.getByRole('dialog', { name: 'Settings' });
 const card = (): Locator =>
   dialog().locator('.ui-settings-card', { has: page.locator('[id="settings-row-accounts-demo"]') });
 const toasts = (): Locator => page.locator('.ui-toast');
+/** How the stand-in was called, in order. */
+const calls = (): string[] =>
+  readFileSync(join(folder, 'calls.txt'), 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
 
 test('a newer version is found once the window is up, and one notice counts it', async () => {
   const notice = toasts().filter({ hasText: '1 tool has an update' });
   await expect(notice).toHaveCount(1, { timeout: 20_000 });
   expect(requests).toEqual(['/latest']);
+  // Its version was read with `--version`, as a driver reads a tool's: nothing else ran.
+  expect(calls()).toEqual(['--version']);
   await notice.getByRole('button', { name: 'Show' }).click();
   await expect(dialog()).toBeVisible();
   await expect(page.locator('#settings-page-title')).toHaveText('Accounts');
@@ -103,14 +113,9 @@ test('Update runs the tool’s own command in a terminal in its card, then the c
   const block = card().getByRole('region', { name: 'Update of Demo' });
   await expect(block.getByRole('status')).toHaveText('Updating…');
   await expect(block.locator('.tu-terminal .xterm')).toBeVisible();
-  await expect(block.locator('.xterm-rows')).toContainText(
-    'stand-in: looking for a newer version',
-    {
-      timeout: 20_000,
-    },
-  );
   await expect(block.getByRole('status')).toHaveText(`Updated to ${LATEST}`, { timeout: 30_000 });
-  await expect(block.locator('.xterm-rows')).toContainText(`stand-in: updated to ${LATEST}`);
+  // The terminal draws on a canvas: what ran is read from the stand-in's own record.
+  expect(calls()).toEqual(['--version', 'update', '--version']);
   expect(readFileSync(join(folder, 'version.txt'), 'utf8').trim()).toBe(LATEST);
   await expect(card().locator('.ui-settings-detail')).toHaveText(LATEST);
   await expect(card().getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
@@ -133,7 +138,7 @@ test('the same version is never announced twice; a failed update says so', async
   await expect(block.getByRole('status')).toHaveText('The update failed (exit code 3)', {
     timeout: 30_000,
   });
-  await expect(block.locator('.xterm-rows')).toContainText('stand-in: the download failed');
+  expect(calls().slice(3)).toEqual(['--version', 'update', '--version']);
   await expect(block.getByRole('button', { name: 'Try again' })).toBeVisible();
   await block.getByRole('button', { name: 'Close' }).click();
   await expect(card().locator('.ui-settings-detail')).toHaveText(`${INSTALLED} → ${LATEST}`);
