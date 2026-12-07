@@ -142,6 +142,11 @@ export interface ContextStripProps {
     /** Adds a folder as a project; shown as the last row of the menu. */
     readonly onAdd?: () => void;
   };
+  /**
+   * The project's folder is still being read: its workspace and branch come
+   * when it is known, and a quiet line says so meanwhile.
+   */
+  readonly reading?: boolean;
   /** Omit when the folder is not a repository: there is nothing to choose. */
   readonly workspace?: {
     readonly value: WorkspaceChoice;

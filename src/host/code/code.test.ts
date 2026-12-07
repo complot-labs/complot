@@ -139,7 +139,7 @@ async function itemsOf(client: Client, threadId: string): Promise<readonly Item[
 const start = (
   client: Client,
   projectId: string | null,
-  workspace: 'root' | 'worktree',
+  workspace: 'root' | 'worktree' | 'default',
   firstMessage: string,
   baseRef: string | null = null,
 ) =>
@@ -308,7 +308,11 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     ]);
     expect(one.workspace).toMatchObject({ kind: 'worktree', state: 'preparing', folder: null });
     expect(one.workspace.pending?.text).toBe('Add a health check');
-    const first = await seen.workspace(one.thread.id, (workspace) => workspace.state === 'ready');
+    // Ready, and the name the model wrote follows within seconds.
+    const first = await seen.workspace(
+      one.thread.id,
+      (workspace) => workspace.state === 'ready' && workspace.branch?.startsWith('demo-') === true,
+    );
     const second = await seen.workspace(two.thread.id, (workspace) => workspace.state === 'ready');
     expect(first.folder).not.toBeNull();
     expect(first.folder).not.toBe(second.folder);
@@ -500,6 +504,71 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     );
     expect(after).toMatchObject({ state: 'failed', failure: { code: 'code.interrupted' } });
     expect(after?.pending?.text).toBe('Survive a restart');
+  });
+
+  it('starts a thread in the worktree made ahead, and lets it go when the choice changes or the project goes', async () => {
+    const { client } = await boot();
+    const seen = follow(client);
+    const repo = box.repo('spare');
+    box.git(repo, 'remote', 'add', 'origin', box.bare('acme', 'spare'));
+    box.git(repo, 'push', '--quiet', '-u', 'origin', 'main');
+    const added = await client.call('projects.add', { path: repo, name: null });
+    // Answered before the folder is read; a thread started now gets what the settings say once it is.
+    expect(added.git.detectedAt).toBe(0);
+    const spares = async (): Promise<string[]> =>
+      (await client.call('git.worktrees', { folder: repo }))
+        .filter((item) => item.managed && item.threadId === null)
+        .map((item) => item.path);
+
+    await client.call('code.prepareSpare', { projectId: added.id, baseRef: null });
+    const [spare] = await seen.until(async () => {
+      const list = await spares();
+      return list.length === 1 && existsSync(join(list[0] ?? '', 'README.md')) ? list : undefined;
+    }, 'a spare worktree');
+    // Made ahead, it is not work in progress.
+    expect((await client.call('system.busy')).count).toBe(0);
+
+    const started = await start(client, added.id, 'default', 'Tighten the retry policy');
+    expect(started.workspace).toMatchObject({ kind: 'worktree', state: 'preparing' });
+    const ready = await seen.workspace(started.thread.id, (item) => item.state === 'ready');
+    expect(ready.folder).toBe(spare);
+    expect(box.git(spare ?? '', 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(ready.branch);
+    const thread = await seen.thread(
+      started.thread.id,
+      (item) => item.state === 'idle' && item.unread,
+    );
+    expect(thread.cwd).toBe(spare);
+    expect((await itemsOf(client, started.thread.id))[0]).toMatchObject({
+      kind: 'user',
+      text: 'Tighten the retry policy',
+    });
+    // The name the writer gave arrives after the message went out, and the branch takes it.
+    const renamed = await seen.workspace(started.thread.id, (item) =>
+      (item.branch ?? '').startsWith('demo-'),
+    );
+    expect(box.git(spare ?? '', 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(renamed.branch);
+    expect(await spares()).toEqual([]);
+
+    // The project folder chosen instead: the one made ahead goes.
+    await client.call('code.prepareSpare', { projectId: added.id, baseRef: null });
+    const [another] = await seen.until(async () => {
+      const list = await spares();
+      return list.length === 1 ? list : undefined;
+    }, 'another spare');
+    await client.call('code.releaseSpare', { projectId: added.id });
+    await seen.until(async () => ((await spares()).length === 0 ? true : undefined), 'no spare');
+    expect(existsSync(another ?? '')).toBe(false);
+
+    // The project removed: its spare goes with it, its files stay.
+    await client.call('code.prepareSpare', { projectId: added.id, baseRef: null });
+    const [last] = await seen.until(async () => {
+      const list = await spares();
+      return list.length === 1 && existsSync(join(list[0] ?? '', 'README.md')) ? list : undefined;
+    }, 'a last spare');
+    await client.call('projects.remove', { id: added.id });
+    await seen.until(async () => ((await spares()).length === 0 ? true : undefined), 'no spare');
+    expect(existsSync(last ?? '')).toBe(false);
+    expect(existsSync(join(repo, 'README.md'))).toBe(true);
   });
 
   it('keeps drafts across a restart and stores pasted pictures under the data folder', async () => {

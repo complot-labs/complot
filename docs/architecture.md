@@ -109,6 +109,7 @@ What the app may cost, read on the development machine (4 cores, shared with oth
 | Hidden to the tray with three threads working | under 1 % of one core; no pictures, no page timers, no style or layout; the threads still working | 2026-12-06, median of three: 0.12 % (window 0, graphics 0.01), the threads still working; one take at 7.41 % with no picture and no timer, the machine at 55 % | `--only hidden` |
 | Launch to a usable window | 2 s | 2.9 – 3.3 s (machine 90 – 100 %) | `node scripts/calm-launch.ts` |
 | Quit until the app's own processes are gone (host, tools, shells) | 2 s | 0.6 – 1.5 s; then the system ends Electron's own processes, 0.7 – 20 s on this machine | `node scripts/calm-quit.ts`, `node scripts/calm-stop.ts` |
+| Adding a project until it can be typed in; Send in a new worktree until the turn has started (the message handed to the tool in the worktree) | none set | 2026-12-06, paired with the build before, medians of three (machine at rest 5 – 83 %): row and composer 29 – 30 ms after the click (before 396 – 432 ms); started 113 ms after Send in a small repository (before 3.0 s), 92 ms in one of 30,000 files once its worktree made ahead is ready (24 – 26 s after adding it); sent 8 s after adding that one, 12.1 s (before 41.0 s) | `node scripts/speed-measure.ts --against <build>` |
 
 The test driver holds the page focused and as if on screen even when its window is hidden; the hidden reading takes the caret out first, as hiding to the tray does, and says what the page believed.
 

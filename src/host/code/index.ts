@@ -66,7 +66,7 @@ export default defineDomain('code', {
             p.projectId === null || p.projectId === undefined
               ? null
               : idSegment(p.projectId, 'projectId'),
-          workspace: oneOf(p.workspace, 'workspace', ['root', 'worktree'] as const),
+          workspace: oneOf(p.workspace, 'workspace', ['root', 'worktree', 'default'] as const),
           baseRef: p.baseRef === null || p.baseRef === undefined ? null : refName(p.baseRef),
           providerId: v.id(p.providerId, 'providerId'),
           controls: v.stringMap(p.controls ?? {}, 'controls'),
@@ -74,6 +74,15 @@ export default defineDomain('code', {
           attachments: v.attachments(p.attachments ?? []),
         });
       },
+      prepareSpare: (params) => {
+        const p = record(params);
+        return service.prepareSpare(
+          idSegment(p.projectId, 'projectId'),
+          p.baseRef === null || p.baseRef === undefined ? null : refName(p.baseRef),
+        );
+      },
+      releaseSpare: (params) =>
+        service.releaseSpare(idSegment(record(params).projectId, 'projectId')),
       resolveWorkspace: (params) =>
         service.resolveWorkspace(
           threadId(params),

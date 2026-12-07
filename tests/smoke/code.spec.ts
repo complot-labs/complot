@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
@@ -331,12 +331,11 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await expect(search).toHaveCount(0);
 
     // What a thread changed in its own worktree shows on its row, and deleting says what is lost.
-    const trees = join(dataDir, 'worktrees');
-    const tree = readdirSync(trees, { recursive: true, withFileTypes: true }).find(
-      (entry) => entry.isDirectory() && /retry/.test(entry.name),
-    );
-    expect(tree).toBeDefined();
-    const treePath = join(tree?.parentPath ?? '', tree?.name ?? '');
+    // Its folder is the one on its branch (worktrees made ahead are named before the thread is).
+    const blocks = box.git(repo, 'worktree', 'list', '--porcelain').split(/\r?\n\r?\n/);
+    const block = blocks.find((entry) => /^branch refs\/heads\/\S*retry/m.test(entry));
+    const treePath = /^worktree (.+)$/m.exec(block ?? '')?.[1]?.trim() ?? '';
+    expect(treePath).not.toBe('');
     writeFileSync(join(treePath, 'draft.md'), 'not committed\n');
     await threadRow(page, 'Retries').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete' }).click();
@@ -599,6 +598,97 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
   }
 });
 
+/** The host's log lines after `from` (epoch ms) with this message. */
+function hostLines(dataDir: string, msg: string, from = 0): { at: number }[] {
+  const file = join(dataDir, 'logs', 'host.log');
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('{'))
+    .map((line) => JSON.parse(line) as { time: string; msg: string })
+    .filter((line) => line.msg === msg)
+    .map((line) => ({ at: Date.parse(line.time) }))
+    .filter((line) => line.at >= from);
+}
+
+test('a project is there at once, and a thread in a new worktree starts within a second of Send', async () => {
+  const dataDir = tempDataDir();
+  const box = gitBox();
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchApp({ dataDir, env: box.env }));
+    const repo = box.repo('swift');
+    const remote = join(box.dir, 'swift.git');
+    box.git(box.dir, 'init', '--quiet', '--bare', '--initial-branch=main', remote);
+    box.git(repo, 'remote', 'add', 'origin', remote);
+    box.git(repo, 'push', '--quiet', '-u', 'origin', 'main');
+
+    // The row and the composer come at once: typing does not wait for the folder to be read.
+    await addProject(app, page, repo);
+    await expect(projectBlock(page, 'swift')).toBeVisible();
+    await editor(page).click();
+    await page.keyboard.type('Explain the retry policy');
+    await expect(editor(page)).toHaveText('Explain the retry policy');
+    // What the folder is fills its place when it is known.
+    await expect(page.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Base branch: main' })).toBeVisible();
+    await expect(page.locator('.composer-context-note')).toHaveCount(0);
+
+    // While the person writes, a worktree is made ahead.
+    await expect
+      .poll(() => hostLines(dataDir, 'spare worktree ready').length, { timeout: 60_000 })
+      .toBe(1);
+
+    // Send: within a second the message stands in the thread and the tool has it, in the worktree.
+    await page.evaluate(() => {
+      const seen: Record<string, number> = {};
+      const look = (): void => {
+        const at = Date.now();
+        if (seen.message === undefined && document.querySelector('.code-main .th-user-text')) {
+          seen.message = at;
+        }
+        if (
+          seen.running === undefined &&
+          document.querySelector('.code-main .th-item[data-kind="working"]')
+        ) {
+          seen.running = at;
+        }
+      };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true });
+      document.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key === 'Enter') seen.sent ??= Date.now();
+        },
+        { capture: true },
+      );
+      (window as unknown as { __speed: Record<string, number> }).__speed = seen;
+    });
+    await page.keyboard.press('Enter');
+    const main = page.locator('.code-main');
+    await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+    const seen = await page.evaluate(
+      () => (window as unknown as { __speed: Record<string, number> }).__speed,
+    );
+    const sent = seen.sent ?? 0;
+    const opened = hostLines(dataDir, 'session opened', sent)[0]?.at ?? Number.POSITIVE_INFINITY;
+    expect((seen.message ?? Number.POSITIVE_INFINITY) - sent).toBeLessThan(1000);
+    expect((seen.running ?? Number.POSITIVE_INFINITY) - sent).toBeLessThan(1000);
+    expect(opened - sent).toBeLessThan(1000);
+
+    // It ran in the worktree made ahead, on a branch of its own, and none is left waiting.
+    const trees = box.git(repo, 'worktree', 'list', '--porcelain').split(/\r?\n\r?\n/);
+    expect(trees.filter((block) => block.startsWith('worktree '))).toHaveLength(2);
+    expect(trees.some((block) => block.includes('detached'))).toBe(false);
+    await expect(page.locator('.code-branch')).toContainText('explain-the-retry-policy');
+  } finally {
+    await app?.close();
+    removeDir(dataDir);
+    removeDir(box.dir);
+  }
+});
+
 test('a worktree that cannot be made keeps the thread and offers the project folder; a thread needs no project', async () => {
   const dataDir = tempDataDir();
   const box = gitBox();
@@ -607,16 +697,15 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     let page: Page;
     ({ app, page } = await launchApp({ dataDir, env: box.env }));
     const repo = box.repo('atlas');
+    // Where worktrees are made there is a file in the way: none can be created, ahead of time or at Send.
+    expect(existsSync(join(dataDir, 'worktrees'))).toBe(false);
+    writeFileSync(join(dataDir, 'worktrees'), 'not a folder');
     await addProject(app, page, repo);
     const main = page.locator('.code-main');
     const threads = page.locator('[data-project] [data-thread]');
     const needs = sidebar(page).locator('section', { hasText: 'Needs you' });
     await expect(page.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Base branch: main' })).toBeVisible();
-
-    // Where worktrees are made there is a file in the way: none can be created.
-    expect(existsSync(join(dataDir, 'worktrees'))).toBe(false);
-    writeFileSync(join(dataDir, 'worktrees'), 'not a folder');
     await send(page, 'Fix the tests');
 
     // The thread stays with its message, says what failed, and offers two ways on.

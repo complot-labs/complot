@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Contract } from '../../shared/contract';
 import type { GitStatus } from '../../shared/git';
+import type { Project } from '../../shared/projects';
 import { RpcClient } from '../../shared/rpc/client';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
 import { type Sandbox, sandbox, silent } from '../git/testing/sandbox';
@@ -45,6 +46,16 @@ async function boot(): Promise<{ kernel: Kernel; client: RpcClient<Contract> }> 
   return { kernel, client };
 }
 
+/** The project once its folder has been read: `add` answers before that. */
+async function detected(client: RpcClient<Contract>, id: string): Promise<Project> {
+  for (let tries = 0; tries < 200; tries++) {
+    const project = await client.call('projects.get', { id });
+    if (project.git.detectedAt > 0) return project;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('the project was never read');
+}
+
 describe('projects over RPC', { timeout: 60_000 }, () => {
   it('adds, orders, pins, renames, configures and removes projects without touching files', async () => {
     const { client } = await boot();
@@ -57,7 +68,10 @@ describe('projects over RPC', { timeout: 60_000 }, () => {
     const plain = join(box.dir, 'notes');
     box.write(plain, 'a.md', 'a\n');
 
-    const alpha = await client.call('projects.add', { path: repo, name: null });
+    const added = await client.call('projects.add', { path: repo, name: null });
+    // The row answers at once, before its folder is read.
+    expect(added).toMatchObject({ name: 'alpha', git: { isRepository: false, detectedAt: 0 } });
+    const alpha = await detected(client, added.id);
     expect(alpha).toMatchObject({
       name: 'alpha',
       path: repo,
@@ -70,7 +84,10 @@ describe('projects over RPC', { timeout: 60_000 }, () => {
         { name: 'test', command: 'pnpm run test' },
       ],
     });
-    const notes = await client.call('projects.add', { path: plain, name: 'My notes' });
+    const notes = await detected(
+      client,
+      (await client.call('projects.add', { path: plain, name: 'My notes' })).id,
+    );
     expect(notes).toMatchObject({
       name: 'My notes',
       git: { isRepository: false },

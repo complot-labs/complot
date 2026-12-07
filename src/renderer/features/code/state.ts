@@ -122,6 +122,11 @@ export interface Resolved {
   readonly project: Project | null;
   /** The project is a repository: a worktree is possible. */
   readonly canWorktree: boolean;
+  /**
+   * The project was added a moment ago and its folder is still being read: a
+   * thread started now gets what its settings say once that is known.
+   */
+  readonly reading: boolean;
   readonly workspace: WorkspaceChoice;
   /** The branch a new worktree starts from; null: the remote's default branch. */
   readonly baseRef: string | null;
@@ -143,6 +148,7 @@ export function resolveChoices(
         usable[0] ??
         null);
   const canWorktree = project?.git.isRepository === true;
+  const reading = project !== null && project.git.detectedAt === 0;
   const ready = data.providers.filter((provider) => provider.state === 'ready');
   const provider =
     data.providers.find((entry) => entry.id === chosen.providerId) ??
@@ -153,6 +159,7 @@ export function resolveChoices(
   return {
     project,
     canWorktree,
+    reading,
     workspace: canWorktree ? (project?.settings.defaultWorkspace ?? 'root') : 'root',
     baseRef: canWorktree ? (project?.settings.baseBranch ?? null) : null,
     provider,

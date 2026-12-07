@@ -1,11 +1,12 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { copyFile, lstat, mkdir, opendir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type {
   CleanupResult,
   RemoveWorktreeResult,
+  RepoInfo,
   WorktreeInfo,
   WorktreeUsage,
 } from '../../shared/git';
@@ -15,6 +16,7 @@ import { slugify } from './branches';
 import { globToRegExp, literalPrefix, matchesAny } from './glob';
 import { parseWorktreeList } from './parse';
 import { killTree } from './process';
+import type { RepoPaths } from './repo';
 import type { GitRunner } from './runner';
 import { samePath } from './validate';
 
@@ -97,6 +99,82 @@ export const worktreeMigrations = [
     `,
   },
 ] as const;
+
+/**
+ * A worktree made ahead of a thread (see `GitService.createSpare`): detached at
+ * its base, checked out, no thread's yet. In `git_worktrees` its branch is
+ * `SPARE_BRANCH` and its thread is null until a thread takes it.
+ */
+export interface SpareWorktree {
+  readonly path: string;
+  readonly mainRoot: string;
+  /** The ref it was made from (`origin/main`) and the commit that ref named then. */
+  readonly baseRef: string;
+  readonly head: string;
+  /** `refs/remotes/origin/main`; null when the base is not a branch (a commit, `HEAD`). */
+  readonly baseFull: string | null;
+  readonly remote: string | null;
+  /** The branch prefix found to make valid, unblocked names; null when it does not. */
+  readonly prefix: string | null;
+  /** What the folder is, read once it was checked out; a branch of its own changes none of it. */
+  readonly info: RepoInfo;
+  readonly paths: RepoPaths;
+  readonly fetched: boolean;
+  /** Files the app copied in from the project (its configured patterns). */
+  readonly copied: readonly string[];
+}
+
+/** No branch yet: what marks a spare worktree in the store. */
+export const SPARE_BRANCH = '';
+/** The folder name of a spare, before it is anyone's: `work-<hash>`. */
+export const SPARE_LEAF = 'work';
+
+/**
+ * A branch-name part from a first message, for the moment a thread starts:
+ * its first line, with no `/`, so that no folder of refs can block it.
+ */
+export function branchSlug(text: string): string {
+  const line = text.split(/\r?\n/).find((part) => part.trim() !== '') ?? '';
+  return slugify(line.replace(/[\\/]+/g, ' ')) || SPARE_LEAF;
+}
+
+/** `for-each-ref` patterns that list every ref a new branch `name` (or `name-2`…) would meet. */
+export function nameRefPatterns(name: string, remote: string | null): string[] {
+  return [
+    `refs/heads/${name}`,
+    `refs/heads/${name}-*`,
+    ...(remote === null
+      ? []
+      : [`refs/remotes/${remote}/${name}`, `refs/remotes/${remote}/${name}-*`]),
+  ];
+}
+
+/**
+ * `name`, or `name-2`, `name-3`…: the first that no listed branch (local, or
+ * on `remote`) takes, and that no branch under it (`name/x`) blocks. `refs`
+ * as `nameRefPatterns` lists them.
+ */
+export function freeNameAmong(
+  name: string,
+  refs: readonly string[],
+  remote: string | null,
+): string {
+  const remotePrefix = remote === null ? null : `refs/remotes/${remote}/`;
+  const names = refs.flatMap((ref) => {
+    if (ref.startsWith('refs/heads/')) return [ref.slice('refs/heads/'.length)];
+    if (remotePrefix !== null && ref.startsWith(remotePrefix))
+      return [ref.slice(remotePrefix.length)];
+    return [];
+  });
+  const blocked = (candidate: string): boolean =>
+    names.some((taken) => taken === candidate || taken.startsWith(`${candidate}/`));
+  if (!blocked(name)) return name;
+  for (let n = 2; n < 100; n++) {
+    const candidate = `${name}-${n}`;
+    if (!blocked(candidate)) return candidate;
+  }
+  return `${name}-${Date.now().toString(36)}`;
+}
 
 /** `<dataDir>/worktrees/<project>/<name>-<hash>`: short, to stay clear of Windows path limits. */
 export function worktreePath(dataDir: string, repoRoot: string, branch: string): string {
@@ -274,11 +352,15 @@ export interface WorktreeRisk {
   readonly unpushed: number;
 }
 
-/** What removing this worktree would lose: changed files, and commits no remote has. */
+/**
+ * What removing this worktree would lose: changed files, and commits no remote
+ * has. `ignore`: files the app put there itself, not counted.
+ */
 export async function worktreeRisk(
   git: GitRunner,
   path: string,
   mergedHead: string | null,
+  ignore: ReadonlySet<string> = new Set(),
 ): Promise<WorktreeRisk> {
   const status = await git.nulFields(
     path,
@@ -288,7 +370,8 @@ export async function worktreeRisk(
     },
   );
   const uncommitted = status.filter(
-    (entry) => /^[ MADRCUT?!]{2} /.test(entry) && !entry.startsWith('!!'),
+    (entry) =>
+      /^[ MADRCUT?!]{2} /.test(entry) && !entry.startsWith('!!') && !ignore.has(entry.slice(3)),
   ).length;
   const head = await git.run({
     cwd: path,
@@ -323,6 +406,21 @@ export async function worktreeRisk(
     '--remotes',
   ]);
   return { uncommitted, unpushed: Number(count.trim()) || 0 };
+}
+
+/**
+ * Whether a worktree's checkout ever finished: git writes its index at the
+ * end. A spare stopped before that was never anyone's to work in.
+ */
+export function checkedOut(path: string): boolean {
+  try {
+    const pointer = readFileSync(join(path, '.git'), 'utf8');
+    const gitDir = /^gitdir:\s*(.+?)\s*$/m.exec(pointer)?.[1];
+    if (gitDir === undefined) return existsSync(join(path, '.git', 'index'));
+    return existsSync(join(resolve(path, gitDir), 'index'));
+  } catch {
+    return false;
+  }
 }
 
 /** The main checkout a worktree belongs to. */

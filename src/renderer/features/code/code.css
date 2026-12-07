@@ -334,6 +334,12 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     user-select: none;
+    /* A failure can be long (git names the folder): the actions go under it when narrow. */
+    &[data-tone="warn"] {
+      flex-wrap: wrap;
+      row-gap: var(--space-2);
+      padding-block: var(--space-4);
+    }
     &[data-tone="warn"] > .ui-icon {
       flex: none;
       color: var(--warn);
@@ -346,14 +352,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     [data-tone="warn"] > & {
+      flex: 1 1 24ch;
       color: var(--text-2);
       white-space: normal;
+      overflow-wrap: anywhere;
     }
   }
   .code-prep-actions {
     display: inline-flex;
     flex: none;
     gap: var(--space-2);
+    margin-inline-start: auto;
   }
   .code-prep-action {
     height: var(--h-control-xs);
