@@ -678,6 +678,70 @@ describe('session engine: threads, controls and lifecycle', () => {
     expect(harness.events.some((e) => e.type === 'threadRemoved')).toBe(true);
   });
 
+  it('names a fork after its source, then after its own first message', async () => {
+    const driver = new ManualDriver();
+    driver.generated = 'Greeting in Spanish';
+    const { harness, engine } = await setup({ driver });
+    const thread = await engine.createThread(threadParams());
+    await engine.send({
+      threadId: thread.id,
+      text: 'Fix the greeting',
+      attachments: [],
+      whenBusy: 'auto',
+    });
+    await settle();
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await engine.updateThread({
+      id: thread.id,
+      title: 'Greeting fix',
+      controls: null,
+      cwd: null,
+      archived: null,
+      unread: null,
+    });
+
+    const fork = await engine.forkThread({ id: thread.id });
+    expect(fork).toMatchObject({ title: 'Fork of “Greeting fix”', titleSource: 'placeholder' });
+    // A fork of a fork that sent nothing yet is not "Fork of “Fork of …”".
+    const again = await engine.forkThread({ id: fork.id });
+    expect(again.title).toBe('Fork of “Greeting fix”');
+    expect(engine.thread({ id: thread.id })?.title).toBe('Greeting fix');
+
+    await engine.send({
+      threadId: fork.id,
+      text: 'Now in Spanish\nplease',
+      attachments: [],
+      whenBusy: 'auto',
+    });
+    await settle();
+    expect(engine.thread({ id: fork.id })?.title).toBe('Now in Spanish');
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await sleep(20);
+    // The title is written from the fork's own message, not the copied one.
+    expect(driver.generatedFrom.at(-1)).toBe('Now in Spanish\nplease');
+    expect(engine.thread({ id: fork.id })).toMatchObject({
+      title: 'Greeting in Spanish',
+      titleSource: 'generated',
+    });
+    // A second message does not rename it.
+    await engine.send({
+      threadId: fork.id,
+      text: 'And shorter',
+      attachments: [],
+      whenBusy: 'auto',
+    });
+    await settle();
+    expect(engine.thread({ id: fork.id })?.title).toBe('Greeting in Spanish');
+    expect(harness.store.firstOwnUserText(thread.id)).toBe('Fix the greeting');
+  });
+
+  it('names a fork in both languages, and when its source has no title yet', () => {
+    expect(sessionStrings.en.forkTitle('Saludo')).toBe('Fork of “Saludo”');
+    expect(sessionStrings.es.forkTitle('Saludo')).toBe('Bifurcación de «Saludo»');
+    expect(sessionStrings.es.forkTitle('')).toBe('Bifurcación');
+    expect(sessionStrings.en.forkTitle('')).toBe('Fork');
+  });
+
   it('refuses to fork when the tool cannot', async () => {
     const driver = new ManualDriver();
     driver.capabilities = ['interrupt', 'resume'];

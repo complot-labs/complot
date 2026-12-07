@@ -306,6 +306,32 @@ export class SessionStore {
     return item.kind === 'user' ? item.text : null;
   }
 
+  /**
+   * The first message the thread sent in a turn of its own, for titles. A fork's
+   * copied messages belong to its source's turns, so they are passed over.
+   */
+  firstOwnUserText(threadId: string): string | null {
+    const row = this.#db
+      .prepare(
+        `SELECT i.data FROM sessions_items i
+           JOIN sessions_turns t ON t.id = i.turn_id AND t.thread_id = i.thread_id
+          WHERE i.thread_id = ? AND i.kind = 'user' ORDER BY i.seq LIMIT 1`,
+      )
+      .get(threadId) as { data: string } | undefined;
+    if (row === undefined) return null;
+    const item = JSON.parse(row.data) as Item;
+    return item.kind === 'user' ? item.text : null;
+  }
+
+  /** Whether the thread ran a turn of its own other than `turnId`. */
+  hasOtherTurn(threadId: string, turnId: string): boolean {
+    return (
+      this.#db
+        .prepare('SELECT 1 FROM sessions_turns WHERE thread_id = ? AND id <> ? LIMIT 1')
+        .get(threadId, turnId) !== undefined
+    );
+  }
+
   // --------------------------------------------------------------- turns
 
   insertTurn(turn: TurnRecord): void {
