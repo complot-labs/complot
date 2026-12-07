@@ -701,9 +701,6 @@
     & > svg {
       display: block;
     }
-    &[data-brand][data-mark="claude"] {
-      color: var(--mark-claude);
-    }
   }
 
   /* ── Breadcrumb ───────────────────────────────────────────────────────── */

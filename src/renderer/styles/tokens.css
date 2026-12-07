@@ -34,8 +34,20 @@
   --accent-rose: #ee5d8f;
   --accent-teal: #2fc4bd;
 
-  /* A provider mark in its maker's own color, where the provider is the subject. The others are monochrome brands. */
+  /*
+   * Provider marks in their makers' own colors, everywhere a mark is drawn (docs/assets.md).
+   * Claude's spark is clay on every background; Antigravity's icon carries its own colors, the
+   * same in both modes. The one-color marks of the others take the maker's file for the mode
+   * (below, in each mode).
+   */
   --mark-claude: #d97757;
+  --mark-antigravity-blue: #3186ff;
+  --mark-antigravity-sky: #749bff;
+  --mark-antigravity-yellow: #ffe432;
+  --mark-antigravity-lemon: #ffee48;
+  --mark-antigravity-amber: #fbbc04;
+  --mark-antigravity-red: #fc413d;
+  --mark-antigravity-green: #00b95c;
 
   /*
    * Agent colors: the names an agent's color can take (shared/agents). A face is drawn in it, its
@@ -355,6 +367,13 @@
   --knob: var(--text-2);
   --on-bad: #000000;
   --on-warn: #000000;
+  /* The makers' files for dark backgrounds. */
+  --mark-codex: #ffffff;
+  --mark-grok: #ffffff;
+  --mark-opencode: #eeeeee;
+  --mark-opencode-shade: 0.28;
+  --mark-cursor: #edecec;
+  --mark-github: #ffffff;
 }
 
 :root[data-theme="light"] {
@@ -416,6 +435,13 @@
   --knob: #ffffff;
   --on-bad: #ffffff;
   --on-warn: #ffffff;
+  /* The makers' files for light backgrounds. */
+  --mark-codex: #000000;
+  --mark-grok: #000000;
+  --mark-opencode: #1f1f1f;
+  --mark-opencode-shade: 0.2;
+  --mark-cursor: #26251e;
+  --mark-github: #000000;
 }
 
 /* ── Everything else is a mix of ink over a base ──────────────────────── */

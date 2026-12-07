@@ -3,6 +3,7 @@ import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../../sh
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Badge, Button, Collapsible, IconButton, Meter, SettingsRow, Tooltip } from '../../../ui';
+import { ToolVersion, UpdateAction, UpdateBlock } from '../../toolUpdates/card';
 import { windowName } from '../../usage/model';
 import { usageStrings } from '../../usage/strings';
 import { useResource } from '../data/resource';
@@ -187,7 +188,7 @@ function ToolCard({
         id={rowDomId('accounts', provider.id)}
         leading={<ProviderMark id={provider.id} size={16} />}
         label={provider.name}
-        {...(provider.version === null ? {} : { detail: provider.version })}
+        {...(provider.version === null ? {} : { detail: <ToolVersion provider={provider} /> })}
         {...(note === null
           ? {}
           : {
@@ -201,16 +202,19 @@ function ToolCard({
       >
         {state !== null ? (
           <>
+            <UpdateAction provider={provider} />
             {note?.kind === 'failed' && <CheckAgain />}
             <Badge tone={provider.state === 'signedOut' ? 'warn' : 'bad'}>{state}</Badge>
           </>
         ) : (
           <>
+            <UpdateAction provider={provider} />
             {account?.label != null && <Masked text={account.label} />}
             {account?.plan != null && <Badge>{account.plan}</Badge>}
           </>
         )}
       </SettingsRow>
+      <UpdateBlock provider={provider} />
       {provider.state === 'ready' && usage !== undefined && usage.windows.length > 0 && (
         <section className="settings-block settings-usages" aria-label={s.usage(provider.name)}>
           {usage.windows.map((window) => (

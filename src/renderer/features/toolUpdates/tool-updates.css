@@ -1,0 +1,32 @@
+/*
+ * A tool's update inside its Accounts card: what came of it, and its terminal. Every value is
+ * a token.
+ */
+
+/* This sheet can be linked before the main stylesheet: the layer order is stated here too. */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .tu-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+  .tu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    min-height: var(--space-24);
+  }
+  /* Twelve lines of output, the terminal's own well; the card around it paints nothing more. */
+  .tu-terminal {
+    display: flex;
+    height: calc(12 * var(--type-code-line) + 2 * var(--space-8));
+    overflow: hidden;
+    border-radius: var(--r-md);
+  }
+  .tu-terminal > .tu-view {
+    flex: 1;
+  }
+}

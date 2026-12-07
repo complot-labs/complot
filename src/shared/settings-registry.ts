@@ -17,6 +17,7 @@ import type { SettingSpec } from './setting';
 import { shipSettings } from './ship';
 import { shortcutsSettings } from './shortcuts';
 import { terminalSettings } from './terminal';
+import { toolUpdatesSettings } from './toolUpdates';
 import { voiceSettings } from './voice';
 import { workspaceSettings } from './workspace';
 
@@ -45,4 +46,5 @@ export const settingsRegistry = {
   code: codeSettings,
   dock: dockSettings,
   ship: shipSettings,
+  toolUpdates: toolUpdatesSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

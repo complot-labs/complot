@@ -4,6 +4,7 @@ import type { ProviderLimits, ProviderStatus } from '../../../../shared/sessions
 import { PAGE_IDS } from '../../../../shared/settings-schema';
 import { CONTROLS, PROVIDERS } from '../../../dev/composer/fixtures';
 import { Button } from '../../../ui';
+import { showToolUpdates } from '../../toolUpdates/store';
 import {
   archivedThreads,
   freezeToolDefaults,
@@ -73,6 +74,48 @@ function tools(): ProviderStatus[] {
     });
   }
   return list;
+}
+
+/**
+ * Updates of the fixture tools: one the app can run, one installed another way, one whose
+ * update failed, and one up to date. The notice counts the three that have one.
+ */
+function freezeToolUpdates(list: readonly ProviderStatus[]): void {
+  const [first, second, third, fourth] = list;
+  const tool = (provider: ProviderStatus | undefined, latest: string, extra = {}) =>
+    provider === undefined || provider.version === null
+      ? []
+      : [
+          {
+            providerId: provider.id,
+            installed: provider.version,
+            latest,
+            available: latest !== provider.version,
+            updatable: true,
+            terminalId: null,
+            running: false,
+            failure: null,
+            error: null,
+            ...extra,
+          },
+        ];
+  const tools = [
+    ...tool(first, '2.1.5'),
+    ...tool(second, '0.174.0', { updatable: false }),
+    ...tool(third, third?.version ?? ''),
+    ...tool(fourth, '1.0.0', { failure: { kind: 'exit', code: 1 } }),
+  ];
+  const fresh = tools.filter((entry) => entry.available);
+  showToolUpdates({
+    enabled: true,
+    checking: false,
+    checkedAt: Date.now() - 12 * MINUTE,
+    tools,
+    unannounced: {
+      key: fresh.map((entry) => `${entry.providerId}@${entry.latest}`).join(','),
+      count: fresh.length,
+    },
+  });
 }
 
 function usage(list: readonly ProviderStatus[], now: number): ProviderLimits[] {
@@ -197,6 +240,7 @@ function freeze(): void {
       defaults[tool.id] = { controls, error: null };
   }
   freezeToolDefaults(defaults);
+  freezeToolUpdates(list);
   setFact('projects', true);
   setFact('repositories', true);
   setFact('window-material', true);
