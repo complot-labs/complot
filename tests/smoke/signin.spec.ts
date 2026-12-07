@@ -1,0 +1,292 @@
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
+import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { type MailSite, startMailSite } from '../../scripts/lib/standin-site.ts';
+
+/**
+ * Gmail signed in to on an agent's computer, in the real built app with the
+ * demo tool and a local stand-in for the mail website (a sign-in page, an
+ * inbox, an unread-mail feed; 127.0.0.1 only). The test plays the person: it
+ * signs in on the page the app put in their hands, and the app types nothing
+ * there. Then: the app tells a signed-in inbox from its address; a send on the
+ * signed-in site asks first; another agent at the sign-in wall never types a
+ * password, asks, and goes on once the page is handed back; a watch reads the
+ * unread feed in the agent's own browser, wakes it with what is new and spends
+ * no turn while nothing is; Sign out erases that site for that agent only.
+ * Nothing leaves this computer.
+ */
+
+const room = '.ag-room';
+const stage = '.ag-cs';
+const pill = `${stage} .ag-cs-pill`;
+
+const call = (tool: string, args: object): string =>
+  `call complot-browser.${tool} ${JSON.stringify(args)}`;
+
+async function send(page: Page, text: string): Promise<void> {
+  const large = (await page.locator(`${stage} .composer-editor`).count()) > 0;
+  await page.locator(`${large ? stage : room} .composer-editor`).click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+}
+
+async function idle(page: Page): Promise<void> {
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 90_000 });
+}
+
+/** Runs a script in the newest page at this path, from main (the person's own hands). */
+async function inPage<T>(app: ElectronApplication, path: string, script: string): Promise<T> {
+  return app.evaluate(
+    async ({ webContents }, [where, code]) => {
+      const contents = webContents
+        .getAllWebContents()
+        .filter((entry) => new URL(entry.getURL() || 'about:blank').pathname === where)
+        .at(-1);
+      if (contents === undefined) throw new Error(`no page at ${where}`);
+      return contents.executeJavaScript(code, true);
+    },
+    [path, script] as const,
+  ) as Promise<T>;
+}
+
+/** Waits until a page at this path has loaded in some browser of the app. */
+async function pageAt(app: ElectronApplication, path: string): Promise<void> {
+  const end = Date.now() + 20_000;
+  while (Date.now() < end) {
+    const ready = await app.evaluate(
+      ({ webContents }, where) =>
+        webContents
+          .getAllWebContents()
+          .some(
+            (entry) =>
+              !entry.isLoading() && new URL(entry.getURL() || 'about:blank').pathname === where,
+          ),
+      path,
+    );
+    if (ready) return;
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  throw new Error(`no page at ${path}`);
+}
+
+/** The person signs in on the stand-in's page: an address and a password of their own. */
+const PERSON_SIGNS_IN = `(() => {
+  document.querySelector('#email').value = 'ada@example.test';
+  document.querySelector('#password').value = 'stand-in-only';
+  document.querySelector('form').submit();
+  return true;
+})()`;
+
+async function cookies(app: ElectronApplication, agentId: string): Promise<number> {
+  return app.evaluate(
+    async ({ session }, id) =>
+      (await session.fromPartition(`persist:agent-${id}`).cookies.get({})).length,
+    agentId,
+  );
+}
+
+async function createAgent(page: Page, name: string): Promise<string> {
+  await page.locator('[data-action="new-agent"]').first().click();
+  const form = page.locator('[data-form="create-agent"]');
+  await form.getByLabel('Name', { exact: true }).fill(name);
+  await form.getByLabel('Role', { exact: true }).fill('Reads the inbox');
+  await form.getByLabel('Instructions').fill('Be brief.');
+  await form.locator('[data-action="create"]').click();
+  await expect(page.locator('.ag-head-name')).toHaveText(name);
+  await idle(page);
+  return (await page.locator('.ag-row', { hasText: name }).getAttribute('data-agent')) ?? '';
+}
+
+test('Gmail signed in to on an agent’s computer: by the person, watched, asked, signed out', async () => {
+  test.setTimeout(420_000);
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  const work = mkdtempSync(join(ROOT, '.tmp', 'signin-'));
+  let site: MailSite | undefined;
+  let app: ElectronApplication | undefined;
+  try {
+    site = await startMailSite([
+      { from: 'ada@example.com', subject: 'Lunch on Friday', body: 'Noon at the usual place?' },
+    ]);
+    const mail = site;
+    const launched = await launchApp({
+      dataDir: join(work, 'data'),
+      env: { COMPLOT_TEST_SITE_ADDRESSES: JSON.stringify(mail.addresses()) },
+      settings: { 'workspace.section': 'agents' },
+    });
+    app = launched.app;
+    const running = app;
+    const page = launched.page;
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const dialog = (): Locator => page.getByRole('dialog', { name: 'Settings' });
+    const mine = (who: string): Locator =>
+      dialog().locator('[data-block="mine"] .ag-app[data-app="Gmail"]', { hasText: who });
+    const openApps = async (): Promise<void> => {
+      await page.evaluate(`window.location.hash = '#/settings/apps'`);
+      await expect(dialog()).toBeVisible();
+    };
+    const closeApps = async (): Promise<void> => {
+      await page.keyboard.press('Escape');
+      await expect(dialog()).toHaveCount(0);
+    };
+
+    const research = await createAgent(page, 'Research');
+
+    await test.step('Connect opens the agent’s computer at the sign-in page, in the person’s hands', async () => {
+      await openApps();
+      const row = dialog().locator('.ag-catalog-row[data-service="gmail"]');
+      // What Google's own documents say about a browser inside an app is on its row.
+      await expect(row).toContainText('Google may refuse to sign in from a browser inside an app');
+      await row.locator('[data-action="sign-in-site"]').click();
+      await page.getByRole('menuitem', { name: 'Research’s computer' }).click();
+      await expect(dialog()).toHaveCount(0);
+      await expect(page.locator(pill)).toHaveAttribute('data-held', '');
+      await expect(page.locator(pill)).toContainText('Sign in to Gmail, then hand it back');
+      // The app typed nothing there.
+      await pageAt(running, '/signin');
+      expect(
+        await inPage<string>(
+          running,
+          '/signin',
+          `document.querySelector('#email').value + document.querySelector('#password').value`,
+        ),
+      ).toBe('');
+      expect(await cookies(running, research)).toBe(0);
+
+      await pageAt(running, '/signin');
+      await inPage(running, '/signin', PERSON_SIGNS_IN);
+      // Signed in is read from the inbox's address, never from what the site stored.
+      await expect(page.locator(pill)).toContainText('Signed in to Gmail', { timeout: 15_000 });
+      await page.locator(`${pill} [data-action="hand-back"]`).click();
+      await expect(page.locator(pill)).not.toHaveAttribute('data-held', '');
+      expect(await cookies(running, research)).toBe(1);
+
+      await openApps();
+      const account = mine('Research');
+      await expect(account).toHaveAttribute('data-state', 'connected');
+      await expect(account).toContainText('Signed in on Research’s computer');
+      await expect(account).toContainText(
+        'Research can do there everything you can in that browser',
+      );
+      // Its state is written once, in Your apps; the only agent has its row there.
+      await expect(row.locator('.ag-catalog-state')).toHaveText('In your apps');
+      await expect(row.locator('[data-action="sign-in-site"]')).toHaveCount(0);
+      await closeApps();
+      await page.locator('[data-action="back-to-chat"]').click();
+    });
+
+    await test.step('on the signed-in site, a send asks first and a no is final', async () => {
+      await send(
+        page,
+        [
+          call('tabs', { action: 'new', url: mail.inbox }),
+          call('read', {}),
+          call('type', { ref: 'e2', text: 'bo@example.com' }),
+          call('type', { ref: 'e3', text: 'Re: Lunch on Friday' }),
+          call('type', { ref: 'e4', text: 'Noon works.' }),
+          call('click', { ref: 'e5' }),
+        ].join('\n'),
+      );
+      const request = page.locator('.th-request').last();
+      await expect(request).toContainText('Click “Send”', { timeout: 30_000 });
+      await expect(request).toContainText('This looks like it sends a message or posts something');
+      await request.getByRole('button', { name: 'Deny' }).click();
+      await idle(page);
+      expect(mail.sent).toEqual([]);
+    });
+
+    const scout = await createAgent(page, 'Scout');
+
+    await test.step('at a sign-in wall another agent never types a password: it asks, and goes on', async () => {
+      await send(
+        page,
+        [
+          call('tabs', { action: 'new', url: mail.signIn }),
+          call('read', {}),
+          call('type', { ref: 'e2', text: 'a guess' }),
+          call('ask_person', { reason: 'The inbox wants a sign-in', signIn: true }),
+        ].join('\n'),
+      );
+      const card = page.locator('.ag-takeover[data-sign-in]');
+      await expect(card).toContainText('Scout needs you to sign in to Gmail', { timeout: 30_000 });
+      await expect(card).toContainText('The inbox wants a sign-in');
+      // The refused guess left the field empty.
+      await pageAt(running, '/signin');
+      expect(
+        await inPage<string>(running, '/signin', `document.querySelector('#password').value`),
+      ).toBe('');
+      await card.getByRole('button', { name: 'Open computer' }).click();
+      await expect(page.locator(pill)).toHaveAttribute('data-held', '');
+      await expect(page.locator(pill)).toContainText('Sign in, then hand it back');
+      await pageAt(running, '/signin');
+      await inPage(running, '/signin', PERSON_SIGNS_IN);
+      await expect.poll(() => cookies(running, scout), { timeout: 15_000 }).toBe(1);
+      // The app knows the page reached the inbox before the person says so.
+      await expect(page.locator(`${stage} .ag-cs-field`)).toHaveValue(/\/mail\/u\/0\/$/);
+      await page.locator(`${pill} [data-action="signed-in"]`).click();
+      await expect(page.locator(pill)).not.toHaveAttribute('data-held', '');
+      // Handed back, the agent's turn goes on and ends.
+      await idle(page);
+      await openApps();
+      await expect(mine('Scout')).toHaveAttribute('data-state', 'connected');
+      await expect(mine('Research')).toHaveAttribute('data-state', 'connected');
+      await closeApps();
+      await page.locator('[data-action="back-to-chat"]').click();
+    });
+
+    await test.step('a watch reads the feed in the agent’s browser, wakes with what is new, idles free', async () => {
+      await page.locator('.ag-row', { hasText: 'Research' }).click();
+      await expect(page.locator('.ag-head-name')).toHaveText('Research');
+      const details = page.locator('[data-control="details"]');
+      if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
+      await page
+        .locator('[data-section="watches"]')
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await page.locator('[data-action="new-watch"]').click();
+      const form = page.locator('[data-form="watch"]');
+      // In its browser, sending and deleting always ask: there is no switch to say otherwise.
+      await expect(form).toContainText('In its browser, sending and deleting always ask first');
+      await expect(form).toContainText('not a documented way');
+      await expect(form.getByRole('switch', { name: 'Act without asking' })).toHaveCount(0);
+      await form.locator('textarea').fill('Tell me if someone writes about lunch');
+      await form.locator('[data-action="save-watch"]').click();
+      const log = page.locator('.ag-watch-log li');
+      await expect(page.locator('.ag-watch-log li[data-outcome="first"]')).toHaveCount(1, {
+        timeout: 20_000,
+      });
+      const reads = mail.feedReads.length;
+      mail.drop({ from: 'bo@example.com', subject: 'Lunch moved to 1 pm', body: 'Same place.' });
+      await expect(page.locator('.ag-watch-log li[data-outcome="woke"]')).toHaveCount(1, {
+        timeout: 100_000,
+      });
+      await idle(page);
+      await expect(page.locator('.ag-watch-log li[data-outcome="nothingNew"]')).toHaveCount(1, {
+        timeout: 100_000,
+      });
+      // One wake for one message: the look that found nothing spent no turn.
+      await expect(page.locator(`${room} [data-marker="watch"]`)).toHaveCount(1);
+      expect(await log.count()).toBeGreaterThanOrEqual(3);
+      // Every look was a signed-in read of the feed, and no page was drawn for it.
+      expect(mail.feedReads.slice(reads).every((signedIn) => signedIn)).toBe(true);
+    });
+
+    await test.step('Sign out erases that site for that agent only, and the row says Sign in again', async () => {
+      await openApps();
+      await mine('Research').locator('[data-action="sign-out"]').click();
+      await expect(mine('Research')).toHaveAttribute('data-state', 'lapsed');
+      await expect(mine('Research')).toContainText('Signed out');
+      await expect(mine('Research').locator('[data-action="sign-in-again"]')).toBeVisible();
+      await expect(mine('Scout')).toHaveAttribute('data-state', 'connected');
+      expect(await cookies(running, research)).toBe(0);
+      expect(await cookies(running, scout)).toBe(1);
+      await closeApps();
+    });
+
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close().catch(() => undefined);
+    await site?.close();
+    await removeDir(work);
+  }
+});

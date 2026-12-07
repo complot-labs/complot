@@ -61,6 +61,7 @@ function answerApprovals(
   sessions: Awaited<ReturnType<typeof setup>>['sessions'],
   choiceId: 'allow' | 'deny',
   asked: string[],
+  details: unknown[] = [],
 ): () => void {
   return sessions.subscribe((event) => {
     if (event.type !== 'itemsChanged') return;
@@ -68,6 +69,7 @@ function answerApprovals(
       if (op.op === 'append' || op.item.kind !== 'request') continue;
       if (op.item.request.state !== 'pending' || op.item.request.type !== 'approval') continue;
       asked.push(op.item.request.title);
+      details.push(op.item.request.detail);
       const requestId = op.item.request.id;
       setTimeout(() =>
         sessions.answer({
@@ -137,13 +139,24 @@ describe('an app signed in with its own account', () => {
     await signIn(server);
     await until(() => stateOf(app.id) === 'connected');
     const asked: string[] = [];
-    const off = answerApprovals(sessions, 'deny', asked);
+    const details: unknown[] = [];
+    const off = answerApprovals(sessions, 'deny', asked, details);
     await say(
       agent.id,
       'call app-mail.send_mail {"to":"bo@example.com","subject":"Hi","body":"Hello"}',
     );
     off();
-    expect(asked).toEqual(['Let Mail run send_mail?']);
+    // In words, never the tool's name or its raw input.
+    expect(asked).toEqual(['Let Mail send mail?']);
+    expect(details[0]).toEqual({
+      type: 'fields',
+      fields: [
+        { label: 'To', value: 'bo@example.com' },
+        { label: 'Subject', value: 'Hi' },
+        { label: 'Body', value: 'Hello' },
+      ],
+      hidden: 0,
+    });
     expect(server.sent).toEqual([]);
     const threadId = core.require(agent.id).mainThreadId as string;
     expect(results(items(threadId)).at(-1)).toContain('The person did not allow send_mail of Mail');

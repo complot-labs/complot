@@ -516,6 +516,7 @@ export class ToolHub implements ToolsService {
                   title: app.approvalTitle?.(tool.name) ?? `${app.label}: ${tool.name}`,
                   detail:
                     detail.length > DETAIL_LIMIT ? `${detail.slice(0, DETAIL_LIMIT)}…` : detail,
+                  input: input ?? {},
                   origin: null,
                 },
                 signal,

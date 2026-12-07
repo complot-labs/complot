@@ -23,7 +23,14 @@ import { ToolError } from '../tools/types';
 import type { BrowserCore } from './core';
 import { clean, describeNode, findNodes, paginate, renderOutline } from './outline';
 import { delay, errorText, Pilot, type Settled, type Target } from './pilot';
-import { type ControlFacts, classify, decide, type GateInput } from './policy';
+import {
+  type ControlFacts,
+  classify,
+  decide,
+  type GateInput,
+  isLoopbackOrigin,
+  sendsByKey,
+} from './policy';
 import type { SiteRules } from './sites';
 import type { browserStrings } from './strings';
 
@@ -76,7 +83,19 @@ export interface BrowserToolsOptions {
   readonly sites: SiteRules;
   readonly log: Logger;
   readonly strings: () => Strings;
+  /** Whether a page is on a site the person signed in to in this browser (`SignedInTest`). */
+  readonly signedIn?: (profile: ProfileId, url: string) => boolean;
 }
+
+/**
+ * What the toolset answers to typing into a password or a one-time-code
+ * field: a sign-in is the person's, made by them in their own hands.
+ */
+export const NO_CREDENTIALS =
+  'Passwords and sign-in codes are typed only by the person. Do not try any credentials: call ask_person with signIn true, and they will sign in on this page themselves.';
+
+/** Fields whose value is a credential: never typed by a tool. */
+const CREDENTIAL_FIELDS = new Set(['current-password', 'new-password', 'one-time-code']);
 
 /** How long an action waits for the person to hand a page back. */
 const HOLD_WAIT_MS = 20_000;
@@ -121,7 +140,7 @@ const CONTROL_FACTS = String.raw`function (enter) {
 
 const ELEMENT_KIND = `function () {
   const el = this.nodeType === 1 ? this : this.parentElement;
-  if (!el) return { tag: '', type: '', editable: false, draggable: false, secret: false };
+  if (!el) return { tag: '', type: '', editable: false, draggable: false, secret: false, autocomplete: '' };
   const type = (el.getAttribute('type') || '').toLowerCase();
   return {
     tag: el.tagName,
@@ -129,6 +148,7 @@ const ELEMENT_KIND = `function () {
     editable: el.isContentEditable === true,
     draggable: el.closest('[draggable=true]') !== null,
     secret: type === 'password',
+    autocomplete: (el.getAttribute('autocomplete') || '').toLowerCase(),
   };
 }`;
 
@@ -178,6 +198,9 @@ const TEXT_OF = `function () {
 
 const PAGE_TEXT = `document.body ? document.body.innerText : ''`;
 
+/** Whether the page shows a password field (its value is never read). */
+const PASSWORD_SHOWN = `Array.from(document.querySelectorAll('input[type=password]')).some((el) => el.getClientRects().length > 0)`;
+
 const TEXT_INPUT_TYPES = new Set([
   '',
   'text',
@@ -223,6 +246,7 @@ export class BrowserTools {
         'Act with click, type, press, select, scroll, hover and drag using those references; after a page changes, read again (old references stop working).',
         'Use find to locate one element by description and text for the readable text of a page. Results come in pages: ask for the next page when told there is more.',
         'Some actions ask the person first; a "no" is final for that action. When a page needs the person (a sign-in, a captcha, a choice only they can make), call ask_person.',
+        'A sign-in is always theirs: never type a password or a code, never try credentials. Call ask_person with signIn true; they sign in on that page themselves, and you go on once they hand it back.',
       ].join(' '),
       parseOptions: parseBrowserOptions,
       onRevoke: (grant) => this.#grants.delete(grant.id),
@@ -547,6 +571,10 @@ export class BrowserTools {
               maxLength: 300,
               description: 'One sentence the person sees.',
             },
+            signIn: {
+              type: 'boolean',
+              description: 'The page wants a sign-in: the person signs in themselves.',
+            },
             tabId: tabIdProp,
           },
           required: ['reason'],
@@ -813,6 +841,9 @@ export class BrowserTools {
         kind.tag === 'TEXTAREA' ||
         (kind.tag === 'INPUT' && TEXT_INPUT_TYPES.has(kind.type));
       if (!typable) throw new ToolError(`${ref} is not a field you can type into.`);
+      if (credentialRefused(kind, context.options.profile, webOrigin(tab.url))) {
+        throw new ToolError(NO_CREDENTIALS, { target: targetOf(tab) });
+      }
       if (submit) {
         const facts = await pilot.call<ControlFacts>(target, CONTROL_FACTS, [true]);
         await this.#gateAct(tab, facts, this.#o.strings().verbType, context);
@@ -855,13 +886,35 @@ export class BrowserTools {
     const ref = str(input.ref);
     return this.#onTab(input, context, `Pressing ${key}`, true, async (pilot, tab) => {
       if (ref !== null) await pilot.focus(await pilot.target(ref));
+      // Keys are not a way around the rule on typing: a credential field takes none from a tool.
+      if (!/(^|\+)\s*(enter|return|tab|escape|esc)\s*$/i.test(key)) {
+        const focused = await pilot
+          .evaluate<ElementKind>(`(${ELEMENT_KIND}).call(document.activeElement || document.body)`)
+          .catch(() => null);
+        if (
+          focused !== null &&
+          credentialRefused(focused, context.options.profile, webOrigin(tab.url))
+        ) {
+          throw new ToolError(NO_CREDENTIALS, { target: targetOf(tab) });
+        }
+      }
       if (/(^|\+)\s*(enter|return)\s*$/i.test(key)) {
         const facts = await pilot
           .evaluate<ControlFacts>(
             `(${CONTROL_FACTS}).call(document.activeElement || document.body, true)`,
           )
           .catch(() => null);
-        if (facts !== null) await this.#gateAct(tab, facts, this.#o.strings().verbPress, context);
+        // Control+Enter sends what is being written on many mail and chat pages.
+        const sends = sendsByKey(key);
+        if (facts !== null || sends) {
+          await this.#gateAct(
+            tab,
+            facts ?? { name: key, submits: false, fields: [] },
+            this.#o.strings().verbPress,
+            context,
+            sends ? 'send' : null,
+          );
+        }
       }
       this.#show(
         pilot,
@@ -1200,7 +1253,13 @@ export class BrowserTools {
   async #askPerson(input: Input, context: Context): Promise<ToolResult> {
     const reason = clean(str(input.reason) ?? '', 300);
     const tab = this.#tabFor(context, str(input.tabId));
-    const outcome = await this.#o.core.askPerson(tab.id, reason, context.signal);
+    // A page that shows a password field wants a sign-in, whether or not the agent said so.
+    const signIn =
+      input.signIn === true ||
+      (await this.pilot(tab.id)
+        .evaluate<boolean>(PASSWORD_SHOWN)
+        .catch(() => false)) === true;
+    const outcome = await this.#o.core.askPerson(tab.id, reason, context.signal, signIn);
     switch (outcome.kind) {
       case 'handedBack':
         return result(
@@ -1330,17 +1389,23 @@ export class BrowserTools {
     );
   }
 
+  /**
+   * `sends`: what the call does when the page is on a signed-in site, whatever
+   * the control is named (a key that sends what is being written).
+   */
   async #gateAct(
     tab: EngineTab,
     facts: ControlFacts,
     verb: string,
     context: Context,
+    sends: 'send' | null = null,
   ): Promise<void> {
-    const consequence = classify(facts);
+    const signedIn = this.#o.signedIn?.(context.options.profile, tab.url) === true;
+    const consequence = sends !== null && signedIn ? sends : classify(facts);
     const origin = webOrigin(tab.url);
     const s = this.#o.strings();
     await this.#gate(
-      { kind: 'act', origin, consequence },
+      { kind: 'act', origin, consequence, signedIn },
       {
         title: s.act(verb, clean(facts.name, 60), hostOf(tab.url)),
         detail: consequence === null ? null : s[consequence],
@@ -1351,7 +1416,7 @@ export class BrowserTools {
   }
 
   async #gate(
-    call: Pick<GateInput, 'kind' | 'origin' | 'consequence'>,
+    call: Pick<GateInput, 'kind' | 'origin' | 'consequence' | 'signedIn'>,
     request: ApprovalRequest,
     context: Context,
   ): Promise<void> {
@@ -1474,6 +1539,25 @@ interface ElementKind {
   readonly editable: boolean;
   readonly draggable: boolean;
   readonly secret: boolean;
+  /** The field's own `autocomplete`, lowercased. */
+  readonly autocomplete: string;
+}
+
+/**
+ * Whether a field holds a credential no tool may type: a password field, or
+ * one the page marks for a password or a one-time code. Only a coding
+ * tool on the person's own browser, on this computer's own servers (a dev
+ * server's test sign-in), may; an agent never does.
+ */
+export function credentialRefused(
+  kind: Pick<ElementKind, 'secret' | 'autocomplete'>,
+  profile: ProfileId,
+  origin: string | null,
+): boolean {
+  const credential =
+    kind.secret || kind.autocomplete.split(/\s+/).some((token) => CREDENTIAL_FIELDS.has(token));
+  if (!credential) return false;
+  return !(profile === 'person' && origin !== null && isLoopbackOrigin(origin));
 }
 
 type SelectOutcome =

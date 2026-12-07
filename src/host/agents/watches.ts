@@ -5,7 +5,8 @@
  * since the last look wakes the agent, under the watch's instruction, at most
  * `perHour` times an hour, never in quiet hours. A computer that slept looks
  * once when it wakes, not once per missed minute: a look always covers
- * everything since the one before.
+ * everything since the one before. A site signed in to on the agent's
+ * computer is looked at in that agent's own browser instead (`sites.ts`).
  */
 import type {
   ConnectedApp,
@@ -457,6 +458,11 @@ export interface WatchHost {
   tools(app: ConnectedApp, signal: AbortSignal): Promise<readonly RemoteTool[]>;
   call(app: ConnectedApp, tool: string, input: unknown, signal: AbortSignal): Promise<CallResult>;
   /**
+   * What a site signed in to on the agent's computer lists now (its unread
+   * mail), read in that agent's own browser. Absent where there is no browser.
+   */
+  site?(app: ConnectedApp, signal: AbortSignal): Promise<Found[]>;
+  /**
    * Wakes the agent with what is new: resolves once the message is sent, with
    * its conversation and the end of the turn it started.
    */
@@ -595,17 +601,23 @@ export class WatchRunner {
       const signal = AbortSignal.timeout(LOOK_MS);
       let found: Found[] | null;
       try {
-        const lister = chooseLister(await this.#host.tools(app, signal));
-        if (lister === null) {
-          this.#host.store.looked(watch.id, null, at);
-          log('failed', 0, 'noLister');
-          return;
-        }
-        found = itemsOf(await this.#host.call(app, lister.tool.name, lister.args, signal));
-        if (found === null) {
-          this.#host.store.looked(watch.id, null, at);
-          log('failed', 0, 'noLister', `${lister.tool.name} gave no list`);
-          return;
+        if (app.transport.kind === 'site') {
+          // A site signed in to on the agent's computer: read in that agent's own browser.
+          if (this.#host.site === undefined) throw new Error('A site is read only inside the app');
+          found = await this.#host.site(app, signal);
+        } else {
+          const lister = chooseLister(await this.#host.tools(app, signal));
+          if (lister === null) {
+            this.#host.store.looked(watch.id, null, at);
+            log('failed', 0, 'noLister');
+            return;
+          }
+          found = itemsOf(await this.#host.call(app, lister.tool.name, lister.args, signal));
+          if (found === null) {
+            this.#host.store.looked(watch.id, null, at);
+            log('failed', 0, 'noLister', `${lister.tool.name} gave no list`);
+            return;
+          }
         }
       } catch (error) {
         const failure = this.#host.failure(error);

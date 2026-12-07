@@ -12,7 +12,9 @@ import { addressKind, type PolicyMode, type SiteRuleKind } from '../../shared/br
  * - `free`: nothing asks (the interface marks it unrestricted).
  *
  * A site the person blocked is refused in every mode; a site they always
- * allow never asks.
+ * allow never asks. On a site the person signed in to in this browser, an
+ * action that sends, deletes, buys or changes the account asks in every
+ * mode, whatever rule the site has: it acts as the person.
  */
 
 export type Consequence = 'purchase' | 'send' | 'delete' | 'account' | 'submit' | 'submitSensitive';
@@ -26,12 +28,25 @@ export interface GateInput {
   /** Sites the person already approved in this session. */
   readonly approved: ReadonlySet<string>;
   readonly consequence: Consequence | null;
+  /** The page is on a site the person signed in to in this browser. */
+  readonly signedIn?: boolean;
 }
 
 export type GateDecision = 'allow' | 'ask' | 'deny';
 
+/** What acting as the person on a signed-in site always asks before. */
+const AS_THE_PERSON: ReadonlySet<Consequence> = new Set(['purchase', 'send', 'delete', 'account']);
+
 export function decide(input: GateInput): GateDecision {
   if (input.rule === 'deny') return 'deny';
+  if (
+    input.kind === 'act' &&
+    input.signedIn === true &&
+    input.consequence !== null &&
+    AS_THE_PERSON.has(input.consequence)
+  ) {
+    return 'ask';
+  }
   if (input.mode === 'free' || input.rule === 'allow') return 'allow';
   switch (input.kind) {
     case 'navigate': {
@@ -50,6 +65,11 @@ export function decide(input: GateInput): GateDecision {
     case 'evaluate':
       return 'ask';
   }
+}
+
+/** A chord that sends what is being written on many mail and chat pages: Control or Meta with Enter. */
+export function sendsByKey(key: string): boolean {
+  return /(^|\+)\s*(control|ctrl|meta|cmd|command)\s*\+\s*(enter|return)\s*$/i.test(key.trim());
 }
 
 export function isLoopbackOrigin(origin: string): boolean {

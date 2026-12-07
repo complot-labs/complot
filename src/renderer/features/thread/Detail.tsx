@@ -315,6 +315,56 @@ export const GenericDetail = memo(function GenericDetail({
   );
 });
 
+/** A value longer than this, or of more lines, is folded until it is opened. */
+const FIELD_FOLD_CHARS = 280;
+const FIELD_FOLD_LINES = 4;
+
+function FieldLine({ label, value }: { readonly label: string; readonly value: string }) {
+  const s = useStrings(threadStrings);
+  const [open, setOpen] = useState(false);
+  const long = value.length > FIELD_FOLD_CHARS || value.split('\n').length > FIELD_FOLD_LINES;
+  return (
+    <div className="th-field">
+      {label !== '' && <dt>{label}</dt>}
+      <dd>
+        <span className="th-field-value" data-folded={long && !open ? '' : undefined}>
+          {value}
+        </span>
+        {long && (
+          <button type="button" className="th-field-toggle" onClick={() => setOpen(!open)}>
+            {open ? s.showLess : s.showMore}
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * What an action will be given, one labelled line per argument ("To",
+ * "Subject", "Body"): read as words, never as code.
+ */
+export function FieldsDetail({
+  detail,
+}: {
+  readonly detail: Extract<ToolDetail, { type: 'fields' }>;
+}) {
+  const s = useStrings(threadStrings);
+  if (detail.fields.length === 0) return null;
+  return (
+    <dl className="th-fields">
+      {detail.fields.map((field) => (
+        <FieldLine key={field.label} label={field.label} value={field.value} />
+      ))}
+      {detail.hidden > 0 && (
+        <div className="th-field">
+          <dd className="th-field-more">{s.moreFields(detail.hidden)}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
 export interface ToolDetailViewProps {
   readonly detail: ToolDetail;
   readonly itemId?: string;
@@ -398,5 +448,7 @@ export function ToolDetailView({
       );
     case 'generic':
       return <GenericDetail detail={detail} />;
+    case 'fields':
+      return <FieldsDetail detail={detail} />;
   }
 }

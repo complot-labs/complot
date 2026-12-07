@@ -184,6 +184,9 @@ export class AppStore {
     const clean = name === null ? row.name : this.#name(name);
     let transport = row.transport;
     let secret = row.secret;
+    if (draft !== null && (JSON.parse(row.transport) as AppTransport).kind === 'site') {
+      throw new AppError('A site signed in to on an agent’s computer has no address to change');
+    }
     if (draft !== null) {
       const split = splitDraft(draft);
       transport = JSON.stringify(split.transport);
@@ -216,6 +219,37 @@ export class AppStore {
       )
       .run(id, clean, JSON.stringify(transport), JSON.stringify(signIn), now, now);
     return this.get(id) as ConnectedApp;
+  }
+
+  /**
+   * A site signed in to on one agent's computer, waiting for the person. Its
+   * sign-in is never stored here: it lives in that agent's browser.
+   */
+  addSite(
+    name: string,
+    transport: Extract<AppTransport, { kind: 'site' }>,
+    signIn: AppSignIn,
+    now: number,
+  ): ConnectedApp {
+    const clean = this.#name(name);
+    const id = crypto.randomUUID();
+    this.#db
+      .prepare(
+        `INSERT INTO agents_apps (id, name, transport, secret, last_test, sign_in, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)`,
+      )
+      .run(id, clean, JSON.stringify(transport), JSON.stringify(signIn), now, now);
+    return this.get(id) as ConnectedApp;
+  }
+
+  /** The sites signed in to on an agent's computer (`service`: only that service's). */
+  sitesOf(agentId: string, service?: string | null): ConnectedApp[] {
+    return this.list().filter(
+      (app) =>
+        app.transport.kind === 'site' &&
+        app.transport.agentId === agentId &&
+        (service === undefined || app.transport.service === service),
+    );
   }
 
   /** The app a listed service was connected as, if it is. */
@@ -258,7 +292,11 @@ export class AppStore {
   }
 
   grant(id: string, grant: AppGrant, granted: boolean, now: number): ConnectedApp {
-    this.#require(id);
+    const transport = JSON.parse(this.#require(id).transport) as AppTransport;
+    if (transport.kind === 'site') {
+      // Its sign-in lives in one agent's browser: there is nothing to give anyone else.
+      throw new AppError('A site signed in to on an agent’s computer is that agent’s only');
+    }
     // An agent has every app unless it was turned off for it.
     if (grant.kind === 'agent') {
       if (granted) {
@@ -327,8 +365,9 @@ export class AppStore {
     const skipped: { name: string; reason: string }[] = [];
     const used = new Set<string>();
     for (const app of apps) {
-      // An app the person signed in to is reached by the host (`Accounts.remote`).
-      if (app.transport.kind === 'account') continue;
+      // An app the person signed in to is reached by the host (`Accounts.remote`); a site
+      // signed in to on an agent's computer, by that agent in its own browser.
+      if (app.transport.kind === 'account' || app.transport.kind === 'site') continue;
       try {
         const secrets = await this.#open(app.id);
         let name = connectedServerName(app);
@@ -362,6 +401,9 @@ export class AppStore {
     let result: AppTest;
     try {
       let tools: string[];
+      if (app.transport.kind === 'site') {
+        throw new AppError('A site signed in to on an agent’s computer has no tools to list');
+      }
       if (app.transport.kind === 'account') {
         if (account === null) throw new AppError('This app is reached only through its sign-in');
         tools = await account(app);
@@ -439,16 +481,22 @@ export class AppStore {
       )
       .all(row.id) as unknown as { target: string }[];
     const transport = JSON.parse(row.transport) as AppTransport;
+    // A site signed in to on an agent's computer is that agent's alone; no thread has it.
+    const site = transport.kind === 'site' ? transport.agentId : null;
     return {
       id: row.id,
       name: row.name,
       transport,
       grants: [
-        ...agents.map((agent): AppGrant => ({ kind: 'agent', agentId: agent.id })),
-        ...targets.map((t) => toGrant(t.target)).filter((g): g is AppGrant => g !== null),
+        ...agents
+          .filter((agent) => site === null || agent.id === site)
+          .map((agent): AppGrant => ({ kind: 'agent', agentId: agent.id })),
+        ...(site === null ? targets : [])
+          .map((t) => toGrant(t.target))
+          .filter((g): g is AppGrant => g !== null),
       ],
       lastTest: row.last_test === null ? null : (JSON.parse(row.last_test) as AppTest),
-      ...(transport.kind === 'account'
+      ...(transport.kind === 'account' || transport.kind === 'site'
         ? { signIn: row.sign_in === null ? null : (JSON.parse(row.sign_in) as AppSignIn) }
         : {}),
       createdAt: row.created_at,

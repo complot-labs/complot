@@ -109,8 +109,9 @@ export function stageWords(
   status: AgentStatus | undefined,
   s: AgentsStrings,
 ): string {
-  if (page.held) return s.youAreInControl;
-  if (page.request !== null) return s.asksTakeOver;
+  // A sign-in is the person's to make: the page says so while it is theirs.
+  if (page.held) return page.signIn === true ? s.signInThenHandBack : s.youAreInControl;
+  if (page.request !== null) return page.signIn === true ? s.asksSignIn : s.asksTakeOver;
   const tool = browserToolOf(status);
   if (actingOn(page)) {
     const doing = tool === null ? undefined : BROWSER_DOING[tool];

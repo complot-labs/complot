@@ -21,7 +21,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { isModalOpen } from '../../ui/modal-state';
 import { useThread } from './context';
-import { DiffView, FileLink, GenericDetail, ToolDetailView } from './Detail';
+import { DiffView, FieldsDetail, FileLink, GenericDetail, ToolDetailView } from './Detail';
 import type { RequestItem } from './model';
 import { Prose } from './Prose';
 import {
@@ -152,6 +152,7 @@ function RequestDetail({ request }: { readonly request: PersonRequest }) {
     );
   }
   if (detail.type === 'read' && said(detail.path)) return null;
+  if (detail.type === 'fields') return <FieldsDetail detail={detail} />;
   if (detail.type === 'generic') {
     if (request.type !== 'plan') return <GenericDetail detail={detail} />;
     return (
