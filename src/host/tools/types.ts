@@ -114,6 +114,11 @@ export interface ApprovalRequest {
   readonly title: string;
   /** What exactly will happen, when it helps the person decide. */
   readonly detail: string | null;
+  /**
+   * The arguments of the action, when it is a tool's: shown as labelled lines
+   * (`argumentLines`), never as code. `detail` stays for a handler that has no lines.
+   */
+  readonly input?: unknown;
   /** The site the action touches: `https://shop.example`. */
   readonly origin: string | null;
 }

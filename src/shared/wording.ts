@@ -754,3 +754,139 @@ export function settledChoice(label: string): string | null {
   }
   return null;
 }
+
+// ---------------------------------------------------------------- approvals
+
+/**
+ * Verbs a tool's action name may start with: such an action reads as what
+ * the app will do ("Let Fastmail send mail?"); any other reads as a name.
+ */
+const ACTION_VERBS = new Set([
+  'add',
+  'append',
+  'archive',
+  'assign',
+  'book',
+  'cancel',
+  'clear',
+  'close',
+  'comment',
+  'copy',
+  'create',
+  'delete',
+  'draft',
+  'edit',
+  'empty',
+  'forward',
+  'invite',
+  'label',
+  'mark',
+  'merge',
+  'move',
+  'open',
+  'pay',
+  'post',
+  'publish',
+  'purge',
+  'remove',
+  'rename',
+  'reply',
+  'run',
+  'save',
+  'schedule',
+  'send',
+  'set',
+  'share',
+  'star',
+  'submit',
+  'trash',
+  'unsubscribe',
+  'update',
+  'upload',
+  'write',
+]);
+
+/**
+ * A connected app's action as words: `send_mail` → "send mail", with whether
+ * it starts with a verb (then it reads after "Let <app> …"). The words stay
+ * the app's own: they are not translated.
+ */
+export function appAction(tool: string): { readonly words: string; readonly verb: boolean } {
+  const first = splitIdentifier(tool)[0]?.toLowerCase() ?? '';
+  return { words: lowerFirst(humanize(tool)), verb: ACTION_VERBS.has(first) };
+}
+
+/** Words that stand inside a sentence: the first loses its capital unless it is an acronym. */
+function lowerFirst(words: string): string {
+  return /^\p{Lu}\p{Ll}/u.test(words) || /^\p{Lu}$/u.test(words)
+    ? words.charAt(0).toLowerCase() + words.slice(1)
+    : words;
+}
+
+/** One argument of an action, as the approval card shows it: its name in words, its value as text. */
+export interface ArgumentLine {
+  readonly label: string;
+  readonly value: string;
+}
+
+const ARGUMENT_LINES = 24;
+const ARGUMENT_VALUE_LIMIT = 4000;
+
+function inlineValue(value: unknown, words: { yes: string; no: string }): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value);
+  if (typeof value === 'boolean') return value ? words.yes : words.no;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => inlineValue(item, words))
+      .filter((text) => text !== '')
+      .join(', ');
+  }
+  if (typeof value === 'object') {
+    // An address book entry and the like: its values, in order, on one line.
+    return Object.values(value as Record<string, unknown>)
+      .map((item) => inlineValue(item, words))
+      .filter((text) => text !== '')
+      .join(' · ');
+  }
+  return '';
+}
+
+/**
+ * An action's arguments as labelled lines, never as code: each name in
+ * words ("To", "Subject", "HTML body"), each value as text (a list joined, a
+ * yes or a no, an object one level down as lines of its own). A value too
+ * long is cut; `hidden` counts the lines left out past the last one shown.
+ */
+export function argumentLines(
+  input: unknown,
+  words: { readonly yes: string; readonly no: string },
+): { readonly lines: readonly ArgumentLine[]; readonly hidden: number } {
+  const all: ArgumentLine[] = [];
+  const add = (label: string, value: string): void => {
+    if (value === '') return;
+    const cut =
+      value.length > ARGUMENT_VALUE_LIMIT ? `${value.slice(0, ARGUMENT_VALUE_LIMIT)}…` : value;
+    all.push({ label, value: cut });
+  };
+  if (input === null || input === undefined) return { lines: [], hidden: 0 };
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    add('', inlineValue(input, words));
+  } else {
+    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+      const label = humanize(key);
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        for (const [inner, nested] of Object.entries(value as Record<string, unknown>)) {
+          add(`${label} · ${lowerFirst(humanize(inner))}`, inlineValue(nested, words));
+        }
+      } else {
+        add(label, inlineValue(value, words));
+      }
+    }
+  }
+  return {
+    lines: all.slice(0, ARGUMENT_LINES),
+    hidden: Math.max(0, all.length - ARGUMENT_LINES),
+  };
+}

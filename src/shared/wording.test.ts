@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ControlOption, SessionControl } from './sessions';
 import {
   actionName,
+  appAction,
+  argumentLines,
   askingOf,
   asWords,
   effortLabel,
@@ -503,5 +505,57 @@ describe('a choice once it was taken', () => {
     expect(settledChoice('Allowance')).toBeNull();
     expect(settledChoice('Denying')).toBeNull();
     expect(settledChoice('')).toBeNull();
+  });
+});
+
+describe('an app action asking first', () => {
+  it('reads as what will happen, in the app’s own words', () => {
+    expect(appAction('send_mail')).toEqual({ words: 'send mail', verb: true });
+    expect(appAction('deleteEvent')).toEqual({ words: 'delete event', verb: true });
+    expect(appAction('mail_settings')).toEqual({ words: 'mail settings', verb: false });
+    expect(appAction('send_html_mail')).toEqual({ words: 'send HTML mail', verb: true });
+  });
+
+  it('shows the arguments as labelled lines, never as code', () => {
+    const words = { yes: 'Yes', no: 'No' };
+    const body = 'x'.repeat(5000);
+    const { lines, hidden } = argumentLines(
+      {
+        to: ['ana@example.com', 'bo@example.com'],
+        cc: [],
+        subject: 'Invoice March',
+        html_body: body,
+        urgent: true,
+        reply_to: { name: 'Ana', email: 'ana@example.com' },
+        attachments: [{ name: 'a.pdf', size: 12 }],
+        draft_id: null,
+      },
+      words,
+    );
+    expect(hidden).toBe(0);
+    expect(lines.map((line) => line.label)).toEqual([
+      'To',
+      'Subject',
+      'HTML body',
+      'Urgent',
+      'Reply to · name',
+      'Reply to · email',
+      'Attachments',
+    ]);
+    expect(lines[0]?.value).toBe('ana@example.com, bo@example.com');
+    expect(lines[2]?.value).toHaveLength(4001);
+    expect(lines[2]?.value.endsWith('…')).toBe(true);
+    expect(lines[3]?.value).toBe('Yes');
+    expect(lines[6]?.value).toBe('a.pdf · 12');
+    // Nothing reads as JSON.
+    for (const line of lines) expect(line.value).not.toMatch(/[{}"]/);
+  });
+
+  it('keeps the card short when a tool takes many arguments', () => {
+    const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`field_${i}`, `v${i}`]));
+    const { lines, hidden } = argumentLines(many, { yes: 'Yes', no: 'No' });
+    expect(lines).toHaveLength(24);
+    expect(hidden).toBe(6);
+    expect(argumentLines(null, { yes: 'Yes', no: 'No' })).toEqual({ lines: [], hidden: 0 });
   });
 });
