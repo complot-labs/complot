@@ -122,6 +122,14 @@ function npmUpdate(prefix: string, name: string, context: PlanContext): string {
 }
 
 /**
+ * The update command as a person types it: `npm`, not the `npm.cmd` the app runs so that
+ * PowerShell's script policy cannot stop it.
+ */
+export function typedCommand(command: string): string {
+  return command.replace(/^npm\.cmd /, 'npm ');
+}
+
+/**
  * How a tool is checked and updated, or null when the app does not check it (no version, no
  * known place, a tool the app does not know).
  */

@@ -439,7 +439,9 @@ test('over fixtures: every state of an account, a project behind the scope switc
   await expect(body).toContainText('62 % · resets');
   await expect(body).toContainText('At this pace the limit is reached around');
   await expect(body).toContainText('Usage appears after the first turn with this tool');
-  await expect(body).toContainText('Signed out');
+  // A signed-out tool says it once, in its driver's words, with the command that signs it in.
+  await expect(body).toContainText('Run opencode auth login in a terminal');
+  await expect(body).not.toContainText('Signed out');
   await expect(body).toContainText('1 tool not installed');
   // An address reads masked until the pointer is on it.
   const address = body.locator('.settings-masked').first();

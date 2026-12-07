@@ -1,10 +1,11 @@
 /**
- * Settings › Accounts, after the tools: whether the app looks for new versions of them, and
- * when it last did. Off, nothing is contacted and the cards say nothing about updates.
+ * Settings › Accounts, after the tools: whether the app searches for new versions of them, and
+ * when it last did. Off, nothing is contacted and the cards say nothing about updates. Each row
+ * has one name: the second says the time and offers the search as an icon, not a word again.
  */
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { Button, Tooltip } from '../../ui';
+import { IconButton, Tooltip } from '../../ui';
 import { settingRow } from '../settings/controls';
 import { clockText } from '../settings/data/usage-model';
 import type { SettingsSection } from '../settings/section';
@@ -20,7 +21,7 @@ function LastCheck() {
     ? s.checking
     : state.checkedAt === null
       ? s.notChecked
-      : s.checkedAt(clockText(state.checkedAt, Date.now(), language));
+      : clockText(state.checkedAt, Date.now(), language);
   return (
     <span className="settings-inline">
       {failed.length > 0 && !state.checking ? (
@@ -35,15 +36,15 @@ function LastCheck() {
           {line}
         </span>
       )}
-      {!state.checking && (
-        <Button
-          size={28}
-          variant="outline"
-          onClick={() => void host.call('toolUpdates.check').catch(() => undefined)}
-        >
-          {s.checkNow}
-        </Button>
-      )}
+      <IconButton
+        label={s.checkNow}
+        icon="refresh"
+        size={24}
+        tooltipSide="top"
+        data-busy={state.checking ? '' : undefined}
+        className="settings-refresh"
+        onClick={() => void host.call('toolUpdates.check').catch(() => undefined)}
+      />
     </span>
   );
 }

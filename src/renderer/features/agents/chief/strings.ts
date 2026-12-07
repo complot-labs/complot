@@ -162,7 +162,7 @@ export const chiefStrings = defineStrings({
     replaceLine: 'Las herramientas del equipo y el informe diario pasan también',
     noChief: 'Nadie dirige',
     // Too long for the tile's one line: it breaks before the name, never inside it.
-    inviteTitle: 'Agregar un jefe\u00a0de\u00a0gabinete',
+    inviteTitle: 'Agregar jefe\u00a0de\u00a0gabinete',
     inviteLine: 'Reparte el trabajo',
     inviteCreate: 'Crear uno',
     handTo: (name: string) => `Encargar algo a ${name}`,

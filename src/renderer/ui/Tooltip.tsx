@@ -14,6 +14,10 @@ export interface TooltipProps {
   readonly keys?: string;
   readonly side?: Side;
   readonly align?: Align;
+  /** From the trigger's edge, in px. A row inside a menu clears the menu's own rim. */
+  readonly offset?: number;
+  /** Where it must stay (the content card for a menu in it); the window when not given. */
+  readonly boundary?: Element | null;
   readonly disabled?: boolean;
   /** The element the tooltip describes. It must accept a ref and spread its props. */
   readonly children: ReactElement<Record<string, unknown>>;
@@ -29,6 +33,8 @@ export function Tooltip({
   keys,
   side = 'bottom',
   align = 'center',
+  offset = 6,
+  boundary,
   disabled,
   children,
 }: TooltipProps) {
@@ -41,7 +47,8 @@ export function Tooltip({
           data-layer="tip"
           side={side}
           align={align}
-          sideOffset={6}
+          sideOffset={offset}
+          {...(boundary == null ? {} : { collisionBoundary: boundary })}
           // Clear of the card that fills the window, whose edge stands 8 px in: at 8 a tooltip
           // pushed in from the window's edge drew its rim on the card's.
           collisionPadding={12}

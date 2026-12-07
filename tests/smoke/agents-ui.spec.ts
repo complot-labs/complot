@@ -108,6 +108,8 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       const undo = page.locator('[data-action="undo-remember"]');
       await expect(undo).toBeVisible();
       await page.locator('[data-control="details"]').click();
+      // The details hold the model control: the head does not draw it a second time.
+      await expect(page.locator('.ag-head .composer-model')).toHaveCount(0);
       await section(page, 'memory');
       const facts = page.locator('[data-section="memory"] .ag-fact');
       await expect(facts).toHaveCount(1);

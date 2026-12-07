@@ -875,6 +875,12 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    /* A settled request's dot, as its answer's: verdict · what it was about. */
+    & > i {
+      margin-inline-end: var(--space-6);
+      color: var(--text-3);
+      font-style: normal;
+    }
     &[data-mono] {
       font-family: var(--font-mono);
       font-size: var(--type-code);

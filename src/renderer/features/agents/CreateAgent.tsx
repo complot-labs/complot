@@ -7,6 +7,7 @@ import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Checkbox';
 import { Dialog } from '../../ui/Dialog';
 import { Input } from '../../ui/Input';
+import { OpenSideProvider } from '../../ui/open-side';
 import { Textarea } from '../../ui/Textarea';
 import type { ProviderPick } from '../composer';
 import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions';
@@ -237,26 +238,29 @@ function CreateForm({ preset }: FormProps) {
             {phase === 'loading' ? s.toolsLoading : s.noTool}
           </p>
         ) : (
+          // Its menus open downward: up, the picker covered the field's own label.
           <div className="ag-form-controls" ref={controlsField}>
-            <ToolControls
-              scopeKey="agent:new"
-              providers={providers}
-              provider={provider}
-              controls={controls}
-              onControlChange={change}
-              onProviderChange={pickProvider}
-              field={controlsField}
-            />
-            {!chief && (
+            <OpenSideProvider value="bottom">
               <ToolControls
                 scopeKey="agent:new"
                 providers={providers}
                 provider={provider}
                 controls={controls}
-                show="access"
                 onControlChange={change}
+                onProviderChange={pickProvider}
+                field={controlsField}
               />
-            )}
+              {!chief && (
+                <ToolControls
+                  scopeKey="agent:new"
+                  providers={providers}
+                  provider={provider}
+                  controls={controls}
+                  show="access"
+                  onControlChange={change}
+                />
+              )}
+            </OpenSideProvider>
           </div>
         )}
         {provider !== null && !usable && (

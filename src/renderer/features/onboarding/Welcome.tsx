@@ -113,16 +113,19 @@ function ToolsStep({
           return (
             <li key={provider.id} className="welcome-tool">
               <div className="welcome-tool-row">
-                <ProviderMark id={provider.id} size={16} />
+                <ProviderMark id={provider.id} size={14} />
                 <span className="welcome-tool-name">{provider.name}</span>
                 {provider.version !== null && (
                   <span className="welcome-tool-version" data-numeric="">
                     {provider.version}
                   </span>
                 )}
-                <span className="welcome-tool-state">
-                  <Badge tone={STATE_TONE[provider.state]}>{stateWord(s, provider.state)}</Badge>
-                </span>
+                {/* The state is said once: by the tool's own line when it has one. */}
+                {(provider.state === 'ready' || provider.reason === null) && (
+                  <span className="welcome-tool-state">
+                    <Badge tone={STATE_TONE[provider.state]}>{stateWord(s, provider.state)}</Badge>
+                  </span>
+                )}
               </div>
               {provider.state !== 'ready' && provider.reason !== null && (
                 <p className="welcome-tool-reason">{provider.reason}</p>
