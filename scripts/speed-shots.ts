@@ -243,7 +243,7 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
     await dialog.waitFor();
     await dialog.locator('.settings-nav-item[data-page="git"]').click();
     const script = dialog.locator('[id="settings-row-git-setup-script"] textarea');
-    await script.fill('echo Installing dependencies & ping -n 20 127.0.0.1 > NUL');
+    await script.fill('echo Installing dependencies & ping -n 8 127.0.0.1 > NUL');
     await script.blur();
     if (!(await dialog.textContent())?.includes('lantern')) log('the Git page is not of lantern');
     await page.keyboard.press('Escape');
@@ -398,8 +398,18 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
       .screenshot({ path: join(OUT, `failed-${theme}-${language}.png`) })
       .catch(() => undefined);
   } finally {
-    // A thread still at work makes Quit ask first, in the window: answered here. An app
-    // that still has not closed is ended by its own process id.
+    // A thread or a setup script still at work makes Quit ask first (the system's box
+    // once the window is closed): answered Quit here. An app that still has not closed
+    // is ended with everything it started, by its own process id.
+    await app
+      .evaluate(({ dialog }) => {
+        dialog.showMessageBox = (async () => ({
+          response: 0,
+          checkboxChecked: false,
+        })) as typeof dialog.showMessageBox;
+      })
+      .catch(() => undefined);
+    const pid = app.process().pid;
     const closed = app.close().then(
       () => true,
       () => true,
@@ -409,12 +419,22 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
       .click({ timeout: 15_000 })
       .catch(() => undefined);
     const late = new Promise<boolean>((done) => setTimeout(() => done(false), 30_000));
-    if (!(await Promise.race([closed, late]))) {
+    if (!(await Promise.race([closed, late])) && pid !== undefined) {
       log(`(${theme}, ${language}) the app did not close: ended by its process id`);
-      app.process().kill();
+      try {
+        execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+      } catch {
+        // Gone meanwhile.
+      }
     }
     // A setup script the app started can outlive it a few seconds.
-    removeDir(box, 90_000);
+    try {
+      removeDir(box, 90_000);
+    } catch (error) {
+      log(
+        `(${theme}, ${language}) the data folder stays: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
   if (!clean) log(`(${theme}, ${language}) the page reported errors`);
   return ok && clean;
