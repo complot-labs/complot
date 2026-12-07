@@ -39,6 +39,11 @@ export interface ToolUpdate {
    * update (the card says how instead of offering a button).
    */
   readonly updatable: boolean;
+  /**
+   * The PowerShell line the app runs to update it, exactly; null when it cannot. After a
+   * failure the card shows it, so the person can run it by hand.
+   */
+  readonly command: string | null;
   /** The terminal of the update running now, or of the last one, until it is closed. */
   readonly terminalId: string | null;
   readonly running: boolean;

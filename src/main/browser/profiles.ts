@@ -1,14 +1,29 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { app, type Session, session, type WebContents } from 'electron';
+import { app, net, type Session, session, type WebContents } from 'electron';
 import type { Logger } from '../../node/log';
 import {
   addressKind,
   type DownloadEvent,
   type ProfileId,
   partitionOf,
+  SITE_BODY_LIMIT,
+  type SiteResponse,
   webOrigin,
 } from '../../shared/browser';
+
+/** How long one look in a profile may take, and how many redirects it follows. */
+const FETCH_MS = 20_000;
+const FETCH_REDIRECTS = 5;
+/** What a sign-in may have stored for a site, besides its cookies. */
+const SITE_DATA = [
+  'localStorage',
+  'indexedDB',
+  'serviceWorkers',
+  'cache',
+  'fileSystems',
+  'webSQL',
+] as const;
 
 /** Schemes a browser page may navigate to. Everything else is refused. */
 const WEB_SCHEMES = new Set(['http:', 'https:']);
@@ -81,6 +96,113 @@ export class Profiles {
   downloadsDir(profile: ProfileId): string {
     const name = profile === 'person' ? 'person' : `agent-${profile.slice(6)}`;
     return join(this.#o.dataDir, 'browser', 'downloads', name);
+  }
+
+  /**
+   * Erases one site's sign-in from an agent's profile: the cookies of these
+   * domains and their subdomains, and what these origins stored. Cookies are
+   * matched by their domain and removed by name; their values are not read.
+   * Returns how many cookies went.
+   */
+  async clearSite(
+    profile: ProfileId,
+    origins: readonly string[],
+    domains: readonly string[],
+  ): Promise<number> {
+    if (profile === 'person') throw new Error("The person's own browser is not cleared here");
+    const ses = this.session(profile);
+    const wanted = domains.map((domain) => domain.toLowerCase().replace(/^\./, ''));
+    let removed = 0;
+    for (const cookie of await ses.cookies.get({})) {
+      const domain = (cookie.domain ?? '').toLowerCase().replace(/^\./, '');
+      if (!wanted.some((d) => domain === d || domain.endsWith(`.${d}`))) continue;
+      const scheme = cookie.secure === true ? 'https' : 'http';
+      await ses.cookies.remove(`${scheme}://${domain}${cookie.path ?? '/'}`, cookie.name);
+      removed++;
+    }
+    await ses.cookies.flushStore();
+    const sites = origins.filter((origin) => webOrigin(origin) === origin);
+    if (sites.length > 0) await ses.clearData({ origins: sites, dataTypes: [...SITE_DATA] });
+    return removed;
+  }
+
+  /**
+   * One GET in an agent's profile, with its own sign-ins and through its own
+   * network stack; nothing is drawn. Only an https address, or this
+   * computer's own; every hop passes the profile's navigation rules (a site
+   * the person blocked, a private network); the body is bounded.
+   */
+  async fetchIn(profile: ProfileId, url: string): Promise<SiteResponse> {
+    if (profile === 'person') throw new Error("The person's own browser is not read here");
+    const ses = this.session(profile);
+    const allowed = async (address: string): Promise<void> => {
+      const parsed = new URL(address);
+      const local = addressKind(parsed.hostname) === 'loopback';
+      if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && local)) {
+        throw new Error('Only https addresses are read');
+      }
+      const refused = await this.#check(profile, ses, address, null);
+      if (refused !== null) throw new Error(refused);
+    };
+    await allowed(url);
+    return new Promise<SiteResponse>((resolve, reject) => {
+      let current = url;
+      let hops = 0;
+      let settled = false;
+      const done = (error: Error | null, value?: SiteResponse): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (error !== null) {
+          request.abort();
+          reject(error);
+        } else resolve(value as SiteResponse);
+      };
+      const request = net.request({
+        method: 'GET',
+        url,
+        session: ses,
+        useSessionCookies: true,
+        redirect: 'manual',
+        cache: 'no-store',
+      });
+      const timer = setTimeout(() => done(new Error('The site did not answer in time')), FETCH_MS);
+      request.on('redirect', (_status, _method, next) => {
+        hops++;
+        if (hops > FETCH_REDIRECTS) {
+          done(new Error('The site redirected too many times'));
+          return;
+        }
+        allowed(next).then(
+          () => {
+            current = next;
+            if (!settled) request.followRedirect();
+          },
+          (error: unknown) => done(error instanceof Error ? error : new Error(String(error))),
+        );
+      });
+      request.on('response', (response) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on('data', (chunk: Buffer) => {
+          if (size >= SITE_BODY_LIMIT * 4) return;
+          size += chunk.length;
+          chunks.push(chunk);
+        });
+        response.on('end', () => {
+          const type = response.headers['content-type'];
+          done(null, {
+            status: response.statusCode,
+            url: current,
+            contentType: (Array.isArray(type) ? type[0] : type) ?? null,
+            body: Buffer.concat(chunks).toString('utf8').slice(0, SITE_BODY_LIMIT),
+          });
+        });
+        response.on('error', () => done(new Error('The answer was cut short')));
+      });
+      request.on('error', (error) => done(error));
+      request.end();
+    });
   }
 
   #harden(profile: ProfileId, ses: Session): void {

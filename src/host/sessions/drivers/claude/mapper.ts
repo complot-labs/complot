@@ -59,6 +59,11 @@ function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** The strings of a list, in order; anything else in it is passed over. */
+function names(value: unknown): string[] {
+  return list(value).filter((entry): entry is string => typeof entry === 'string');
+}
+
 /**
  * The lookup names tools, and every one is a tool of these servers. The
  * installed tool's lookup spells a choice by name as `select:<name>,<name>`.
@@ -97,6 +102,10 @@ export class ClaudeMapper {
   readonly #denied = new Set<string>();
   #contextTokens: number | null = null;
   #counter = 0;
+  /** The session's slash commands by name, once it said; null before. */
+  #commands: string[] | null = null;
+  #terminalCommands: ReadonlySet<string> = new Set();
+  readonly #descriptions = new Map<string, string>();
 
   constructor(options: MapperOptions) {
     this.#o = options;
@@ -115,6 +124,33 @@ export class ClaudeMapper {
   /** The person declined this call; its result shows as denied. */
   markDenied(toolUseId: string): void {
     this.#denied.add(toolUseId);
+  }
+
+  /**
+   * The descriptions of the tool's commands, from its answer at start
+   * (`commands` of the initialization result). Returns the list again when
+   * the session already said which commands it has.
+   */
+  described(rows: readonly unknown[]): DriverEvent[] {
+    for (const row of rows) {
+      const entry = obj(row);
+      const name = str(entry?.name);
+      const description = str(entry?.description)?.trim() ?? '';
+      if (name !== null && description !== '') this.#descriptions.set(name, description);
+    }
+    return this.#commands === null ? [] : [this.#commandsEvent()];
+  }
+
+  /**
+   * What the session's start (`system/init`) names as its slash commands, less
+   * the ones it marks as bound to its own terminal (`terminal_slash_commands`):
+   * the app is not that terminal, so they would do nothing here.
+   */
+  #commandsEvent(): DriverEvent {
+    const commands = (this.#commands ?? [])
+      .filter((name) => !this.#terminalCommands.has(name))
+      .map((name) => ({ name, description: this.#descriptions.get(name) ?? null }));
+    return { type: 'commands', commands };
   }
 
   map(message: unknown): DriverEvent[] {
@@ -163,7 +199,20 @@ export class ClaudeMapper {
         if (mode !== null) {
           events.push({ type: 'control', id: 'permissionMode', value: this.#o.modeName(mode) });
         }
+        if (Array.isArray(m.slash_commands)) {
+          this.#commands = names(m.slash_commands);
+          this.#terminalCommands = new Set(names(m.terminal_slash_commands));
+          events.push(this.#commandsEvent());
+        }
         return;
+      case 'commands_changed': {
+        // The full list again, after a change mid-session: it replaces the one before.
+        const reported = list(m.commands).map(obj);
+        this.#commands = names(reported.map((row) => row?.name));
+        this.described(reported);
+        if (this.#commands !== null) events.push(this.#commandsEvent());
+        return;
+      }
       case 'status':
         if (mode !== null) {
           events.push({ type: 'control', id: 'permissionMode', value: this.#o.modeName(mode) });

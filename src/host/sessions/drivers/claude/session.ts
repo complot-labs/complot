@@ -39,7 +39,11 @@ export interface QueryLike extends AsyncIterable<SDKMessage> {
   setModel(model?: string): Promise<void>;
   setPermissionMode(mode: PermissionMode): Promise<unknown>;
   applyFlagSettings(settings: Record<string, unknown>): Promise<void>;
-  initializationResult(): Promise<{ readonly models: readonly unknown[] }>;
+  initializationResult(): Promise<{
+    readonly models: readonly unknown[];
+    /** The tool's commands with their descriptions (absent in recordings that predate them). */
+    readonly commands?: readonly unknown[];
+  }>;
   close(): void;
 }
 
@@ -245,6 +249,18 @@ export class ClaudeSession implements DriverSession {
     };
     this.#query = deps.query({ prompt: this.#input, options: sdkOptions });
     this.#pump = this.#run();
+    this.#readCommands();
+  }
+
+  /** The commands' descriptions, from the tool's answer at start (no request of its own). */
+  #readCommands(): void {
+    this.#query.initializationResult().then(
+      (init) => {
+        if (this.#closing || !Array.isArray(init.commands)) return;
+        for (const event of this.#mapper.described(init.commands)) this.#o.onEvent(event);
+      },
+      () => undefined,
+    );
   }
 
   async #run(): Promise<void> {

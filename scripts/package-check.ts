@@ -49,6 +49,7 @@ import {
   readFromArchive,
   readFuses,
 } from './package/asar.ts';
+import { checkDevSwitches } from './package/dev-switches.ts';
 import {
   parseIdentity,
   RESERVED,
@@ -330,12 +331,24 @@ function checkContents(): void {
     /^resources\/(icons\/|icon\.(png|svg)$)/.test(entry.path),
   );
   check(S, 'no icons the app never loads', unusedIcons.length === 0);
-  const code = archive
+  const codeFiles = archive
     .filter((entry) => !entry.unpacked && /\.(c?js|html)$/.test(entry.path))
-    .map((entry) => readFromArchive(ARCHIVE, entry.path).toString('utf8'))
-    .join('\n');
+    .map((entry) => ({
+      path: entry.path,
+      text: readFromArchive(ARCHIVE, entry.path).toString('utf8'),
+    }));
+  const code = codeFiles.map((file) => file.text).join('\n');
   check(S, 'no demo tool', !code.includes(DEMO_MARKER));
   check(S, 'no development pages', !code.includes(DEV_MARKER));
+  // Every development switch is compiled out, or kept from working (dev-switches.ts).
+  const switches = checkDevSwitches(codeFiles);
+  note(S, 'info', 'development switches in the archive', switches.found.join(', ') || 'none');
+  check(
+    S,
+    'no development switch works in the installable app',
+    switches.problems.length === 0,
+    switches.problems.slice(0, 3).join('; '),
+  );
   check(
     S,
     'no update config written by the builder',

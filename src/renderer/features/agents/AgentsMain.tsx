@@ -15,12 +15,14 @@ import './commands';
 import { AgentRoom } from './AgentRoom';
 import { AgentDialogs } from './dialogs';
 import { FirstRun } from './FirstRun';
-import { ComputerTab, ComputerTools } from './panel/ComputerTab';
+import { BrowserTab, BrowserTools } from './panel/BrowserTab';
 import { DetailsTab } from './panel/DetailsTab';
 import { RoomDialog } from './rooms/RoomDialog';
 import { MemberStack, membersOf } from './rooms/RoomRows';
 import { RoomView } from './rooms/RoomView';
 import { useAgentOpener } from './services';
+import { AgentStage } from './stage/AgentStage';
+import { useStagePage } from './stage/stage';
 import {
   type AgentsState,
   agentOf,
@@ -94,36 +96,46 @@ shell.registerSection({ id: 'agents', breadcrumb: AgentsBreadcrumb });
 
 function Room({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
+  const stagePage = useStagePage(agent.id);
+  const label = s.panelLabel(agent.name);
   const { panelTab } = useAgents();
+  // Its computer, large, fills the room in place of the conversation and its panel. They stay
+  // as they were underneath (the same page of cards, the same place in the thread), so "Back to
+  // chat" finds them exactly so.
   return (
-    <Tabs className="contents" value={panelTab} onValueChange={showPanelTab}>
-      <SidePanelFrame
-        label={s.panelLabel(agent.name)}
-        tabs={
-          <TabList label={s.panelLabel(agent.name)}>
-            <Tab value="computer" icon="monitor">
-              {s.computer}
-            </Tab>
-            <Tab value="details" icon="sliders">
-              {s.details}
-            </Tab>
-          </TabList>
-        }
-        tools={panelTab === 'computer' ? <ComputerTools /> : undefined}
-        panel={
-          <>
-            <TabPanel value="computer" className="ag-panel">
-              <ComputerTab key={agent.id} agent={agent} />
-            </TabPanel>
-            <TabPanel value="details" className="ag-panel">
-              <DetailsTab key={agent.id} agent={agent} />
-            </TabPanel>
-          </>
-        }
-      >
-        <AgentRoom agent={agent} />
-      </SidePanelFrame>
-    </Tabs>
+    <>
+      {stagePage !== null && <AgentStage key={agent.id} agent={agent} tabId={stagePage} />}
+      <div className={stagePage === null ? 'contents' : 'hidden'}>
+        <Tabs className="contents" value={panelTab} onValueChange={showPanelTab}>
+          <SidePanelFrame
+            label={label}
+            tools={panelTab === 'browser' ? <BrowserTools agent={agent} /> : undefined}
+            tabs={
+              <TabList label={label}>
+                <Tab value="browser" icon="globe">
+                  {s.browser}
+                </Tab>
+                <Tab value="details" icon="sliders">
+                  {s.details}
+                </Tab>
+              </TabList>
+            }
+            panel={
+              <>
+                <TabPanel value="browser" className="ag-panel">
+                  <BrowserTab key={agent.id} agent={agent} />
+                </TabPanel>
+                <TabPanel value="details" className="ag-panel">
+                  <DetailsTab key={agent.id} agent={agent} />
+                </TabPanel>
+              </>
+            }
+          >
+            <AgentRoom agent={agent} />
+          </SidePanelFrame>
+        </Tabs>
+      </div>
+    </>
   );
 }
 

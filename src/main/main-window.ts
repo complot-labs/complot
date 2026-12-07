@@ -5,6 +5,17 @@ import { IPC, type WindowChrome, type WindowVisibility } from '../shared/bridge'
 import { PRODUCT_NAME } from './paths';
 import { MIN_SIZE, WindowStateFile } from './window-state';
 
+/**
+ * Test hook, before `ready` (never in a packaged build): the app drawn as on a
+ * screen scaled to this factor (e.g. `1.5` for 150 %), so pictures at another
+ * density can be taken on any screen.
+ */
+export function prepareTestScale(): void {
+  const scale = process.env.COMPLOT_TEST_SCALE;
+  if (app.isPackaged || scale === undefined || !/^[1-4]([.][0-9]{1,2})?$/.test(scale)) return;
+  app.commandLine.appendSwitch('force-device-scale-factor', scale);
+}
+
 export interface MainWindowOptions {
   readonly url: string;
   readonly preload: string;

@@ -215,8 +215,8 @@ async function agentsActs(): Promise<void> {
     if (ACTS.has('takeover')) {
       const shot = shooter(page, 'takeover');
       await openAgent('Writer');
-      await page.locator('[data-control="computer"]').click();
-      await page.waitForSelector('.ag-wall svg');
+      await page.locator('[data-control="browser"]').click();
+      await page.waitForSelector('.ag-panel .ui-empty');
       if ((await page.locator('[data-section="about"]').count()) === 0) {
         await page.locator('[data-control="details"]').click();
         await page.waitForSelector('[data-section="about"]');
@@ -227,19 +227,19 @@ async function agentsActs(): Promise<void> {
       await page.locator('[data-mode="free"]').click();
       await page.getByRole('alertdialog').waitFor();
       await page.getByRole('alertdialog').getByRole('button').last().click();
-      await page.locator('[data-control="computer"]').click();
+      await page.locator('[data-control="browser"]').click();
       await sendAndWait(call('complot-browser.navigate', { url: `${site.origin}/forms.html` }));
-      await page.waitForSelector('.ag-screen');
+      await page.waitForSelector('.ag-card');
       await send(
         call('complot-browser.ask_person', { reason: 'Please sign in to this page for me.' }),
       );
-      // The computer open: the request stands beside the page.
-      await page.waitForSelector('.ag-asks');
+      // The Browser tab open: the request stands above the field, its page's card marked.
+      await page.waitForSelector('.ag-card[data-state="asks"]');
       await away();
       await latest();
       await shot('computer-open');
-      // The computer closed: the request stands as a card in the dock.
-      await page.locator('[data-control="computer"]').click();
+      // The Browser tab closed: the request stands as a card in the dock.
+      await page.locator('[data-control="browser"]').click();
       await page.waitForSelector('.ag-takeover');
       await resize(app, 720, 600);
       await away(720, 600);

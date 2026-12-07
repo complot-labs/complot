@@ -147,12 +147,6 @@ export const chiefStrings = defineStrings({
     inRoom: (name: string) => `In ${name}`,
     mentionIn: (name: string, room: string) => `${name} in ${room}`,
     olderMessages: 'Earlier messages',
-
-    // The computer at rest
-    restMorning: 'Morning',
-    restDay: 'Day',
-    restEvening: 'Evening',
-    restNight: 'Night',
   },
   es: {
     chiefOfStaff: 'Jefe de gabinete',
@@ -293,11 +287,6 @@ export const chiefStrings = defineStrings({
     inRoom: (name: string) => `En ${name}`,
     mentionIn: (name: string, room: string) => `${name} en ${room}`,
     olderMessages: 'Mensajes anteriores',
-
-    restMorning: 'Mañana',
-    restDay: 'Día',
-    restEvening: 'Tarde',
-    restNight: 'Noche',
   },
 });
 

@@ -20,6 +20,7 @@ import {
   parseModes,
   toolSettingsFrom,
 } from './catalog';
+import { readReplay, replayedClaudeDriver } from './dev-replay';
 import {
   type FixtureSession,
   type ReplayLog,
@@ -650,6 +651,39 @@ describe('claude driver', () => {
     expect(rec.requests.map((request) => request.title)).not.toContain('ExitPlanMode');
   });
 
+  it('plays a recording in a development build in place of the tool, a plan named in words', async () => {
+    const file = join(import.meta.dirname, 'fixtures', 'constructed-plan.json');
+    expect(readReplay(file).models.length).toBeGreaterThan(0);
+    expect(readReplay(join(import.meta.dirname, 'fixtures', 'tiny.json')).models).toEqual([]);
+    const driver = replayedClaudeDriver(ClaudeDriver, context(), file);
+    cleanup.push(() => driver.dispose());
+    // Nothing writes titles: that would start the tool.
+    expect(driver.generate).toBeUndefined();
+    expect(await driver.probe()).toMatchObject({ state: 'ready', version: '2.1.337' });
+    const rec = recorder('C:/work');
+    const session = await driver.open(
+      rec.options({
+        onRequest: async (request): Promise<RequestAnswer> => {
+          rec.requests.push(request);
+          return { choiceId: 'allow', text: null, picks: {} };
+        },
+      }),
+    );
+    cleanup.push(() => session.close());
+    await session.send({ text: 'Plan a notes file for this project', attachments: [] });
+    expect((await rec.next('turnEnded')).status).toBe('completed');
+    expect(rec.requests[0]).toMatchObject({
+      type: 'plan',
+      title: 'Plan: Add a notes file',
+      choices: [
+        { id: 'allow', label: 'Start' },
+        { id: 'deny', label: 'Keep planning' },
+      ],
+    });
+    const said = rec.events.flatMap((e) => (e.type === 'textDone' ? [e.text] : []));
+    expect(said).toEqual(['Starting with notes.md, then the link from the README.']);
+  });
+
   it('sends images as image blocks and other attachments as notes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'complot-img-'));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -828,6 +862,58 @@ describe('claude stream mapping', () => {
       id: 'permissionMode',
       value: 'manual',
     });
+  });
+
+  it('offers the commands the session names, less the ones bound to its own terminal', () => {
+    const recorded = JSON.parse(
+      readFileSync(join(import.meta.dirname, 'fixtures', 'commands.json'), 'utf8'),
+    ) as {
+      init: { slash_commands: string[]; terminal_slash_commands: string[] };
+      initializationResult: { commands: { name: string; description: string }[] };
+    };
+    const { mapper } = mapperFor();
+    const lists = (events: DriverEvent[]) =>
+      events.flatMap((e) => (e.type === 'commands' ? [e.commands] : []));
+    const [first] = lists(mapper.map({ ...recorded.init, session_id: 's' }));
+    const names = first?.map((command) => command.name) ?? [];
+    expect(names).toEqual(
+      recorded.init.slash_commands.filter(
+        (name) => !recorded.init.terminal_slash_commands.includes(name),
+      ),
+    );
+    expect(names).toEqual(expect.arrayContaining(['compact', 'context', 'model']));
+    expect(names).not.toContain('doctor');
+    // Before the answer at start arrives, nothing is described.
+    expect(first?.every((command) => command.description === null)).toBe(true);
+    const [described] = lists(mapper.described(recorded.initializationResult.commands));
+    expect(described?.find((c) => c.name === 'compact')?.description).toBe(
+      'Free up context by summarizing the conversation so far',
+    );
+    expect(described?.some((c) => c.name === 'doctor')).toBe(false);
+
+    // A change mid-session sends the whole list again: it replaces the last one.
+    const [changed] = lists(
+      mapper.map({
+        type: 'system',
+        subtype: 'commands_changed',
+        commands: [
+          { name: 'compact', description: 'Free up context', argumentHint: '' },
+          { name: 'doctor', description: 'Diagnose' },
+          { name: 'my-skill', description: '' },
+        ],
+      }),
+    );
+    expect(changed).toEqual([
+      { name: 'compact', description: 'Free up context' },
+      { name: 'my-skill', description: null },
+    ]);
+  });
+
+  it('reports no commands from a session start that names none', () => {
+    const { mapper } = mapperFor();
+    const events = play(mapper, recordedMessages('tiny'));
+    expect(events.some((e) => e.type === 'commands')).toBe(false);
+    expect(mapper.described([{ name: 'compact', description: 'x' }])).toEqual([]);
   });
 
   it('ends an interrupted turn as interrupted', () => {

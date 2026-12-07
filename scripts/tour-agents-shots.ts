@@ -358,7 +358,7 @@ async function details(section: string): Promise<void> {
 }
 
 async function closePanel(): Promise<void> {
-  for (const control of ['details', 'computer']) {
+  for (const control of ['details', 'browser']) {
     const pressed = page.locator(`[data-control="${control}"][aria-pressed="true"]`);
     if ((await pressed.count()) > 0) await pressed.click();
   }
@@ -457,7 +457,7 @@ try {
     await opened(head.locator('[data-control="conversations"]'), 'b02-conversations-menu');
     await opened(head.locator('.ui-ring').first(), 'b03-usage', '.usage-popover');
     await tip(head.locator('[data-action="brief-now"]'), 'b04-brief-tip');
-    await tip(head.locator('[data-control="computer"]'), 'b05-computer-tip');
+    await tip(head.locator('[data-control="browser"]'), 'b05-browser-tip');
     await tip(head.locator('[data-control="details"]'), 'b06-details-tip');
     await tip(head.locator('.ag-face').first(), 'b07-character-tip');
     await opened(page.locator(`${room} .composer-add button`).first(), 'b08-plus-menu');
@@ -888,49 +888,37 @@ try {
     await closePanel();
   });
 
-  // ── The agent's computer ──────────────────────────────────────────────────
+  // ── The agent's browser ───────────────────────────────────────────────────
   await act('computer', async () => {
     await openAgent('Writer');
-    await page.locator('[data-control="computer"]').click();
-    await page.waitForSelector('.ag-wall svg');
-    await sized('j01-computer-rest');
-    for (const hour of [7, 23]) {
-      await page.clock.setFixedTime(new Date(2026, 5, 15, hour, 30));
-      await page.locator('[data-control="details"]').click();
-      await page.locator('[data-control="computer"]').click();
-      await page.waitForSelector('.ag-wall svg');
-      await away();
-      await shot(`j02-wallpaper-${String(hour).padStart(2, '0')}h`);
-    }
-    // Back to the real time, flowing: a fixed clock would date everything after this picture wrong.
-    await page.clock.setSystemTime(new Date());
-    await page.clock.resume();
+    await page.locator('[data-control="browser"]').click();
+    await page.waitForSelector('.ag-panel .ui-empty');
+    await sized('j01-browser-empty');
     await details('computer');
     await page.locator('[data-mode="free"]').click();
     await page.getByRole('alertdialog').waitFor();
     await page.getByRole('alertdialog').getByRole('button').last().click();
-    await page.locator('[data-control="computer"]').click();
+    await page.locator('[data-control="browser"]').click();
     await sendAndWait(`call complot-browser.navigate {"url":"${site.origin}/forms.html"}`);
-    await page.waitForSelector('.ag-screen');
-    await sized('j03-computer-page', true);
+    await page.waitForSelector('.ag-card [data-thumb="shown"]');
+    await sized('j03-browser-page', true);
     await send('call complot-browser.ask_person {"reason":"Please sign in to this page for me."}');
-    // The computer is open: the request stands beside the page, once.
-    await page.waitForSelector('.ag-asks');
+    // The Browser tab is open: the request stands above the field, its page's card marked.
+    await page.waitForSelector('.ag-card[data-state="asks"]');
     await sized('j04-asks-take-over', true);
-    // With the computer closed it stands above the field.
-    await page.locator('[data-control="computer"]').click();
+    // With the Browser tab closed it stands above the field.
+    await page.locator('[data-control="browser"]').click();
     await page.waitForSelector('.ag-takeover');
     await sized('j04-asks-take-over-closed', true);
     await page.locator('.ag-takeover [data-action="take-over"]').click();
-    await page.waitForSelector('.ag-computer[data-held]');
+    await page.waitForSelector('.ag-cs-pill[data-held]');
     await windowShot('j05-in-control');
     await page.locator('[data-action="hand-back"]').click();
-    await page.waitForSelector('.ag-computer[data-held]', { state: 'detached' });
+    await page.waitForSelector('.ag-cs-pill[data-held]', { state: 'detached' });
+    await page.locator('[data-action="back-to-chat"]').click();
     await idle();
     await away();
     await shot('j06-handed-back');
-    await page.locator('.ag-acts .ui-collapse-trigger').click();
-    await shot('j07-activity-list');
     await closePanel();
   });
 

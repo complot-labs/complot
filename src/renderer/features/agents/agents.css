@@ -231,7 +231,7 @@
     /* Over the window's own ground, not over the row's fill: on a selected row the soft tone
        came out darker and the word fell under its floor. */
     background: color-mix(in srgb, var(--warn) 14%, var(--bg-window-solid));
-    color: var(--warn);
+    color: var(--warn-chip);
     font-size: var(--type-micro);
     font-weight: var(--weight-medium);
   }
@@ -544,33 +544,16 @@
       line-height: var(--type-ui-line);
     }
   }
-  .ag-head-lit {
+  /* The state beside the name: one badge, kept whole, cut only past its words. */
+  .ag-head-state {
     display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-6);
-    height: var(--h-control-xs);
-    padding-inline: var(--space-8);
-    border-radius: var(--r-full);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    white-space: nowrap;
-    cursor: default;
-    &:hover {
-      background: var(--fill-1);
-      color: var(--text);
+    flex: 0 1 auto;
+    align-self: center;
+    min-width: 0;
+    & > .ui-badge {
+      min-width: 0;
+      overflow: hidden;
     }
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
-    }
-  }
-  .ag-lit-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: var(--r-full);
-    background: var(--busy);
   }
 
   .ag-stage {
@@ -664,14 +647,23 @@
     flex: none;
     width: 208px;
     aspect-ratio: 16 / 10;
+    padding: 0;
     overflow: hidden;
+    border: 0;
     border-radius: var(--r-lg);
     background: var(--bg-inset);
-    & > * {
+    cursor: default;
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+    & > .ag-takeover-thumb {
       position: absolute;
       inset: 0;
-      width: 100%;
-      height: 100%;
+      & > img {
+        display: block;
+        max-width: none;
+      }
     }
     /* The hairline stands over the picture: under it a white page had no edge on a white card. */
     &::after {
@@ -1084,99 +1076,294 @@
     container: ag-panel / inline-size;
   }
 
-  /* The agent's computer. */
-  .ag-computer {
+  /*
+   * The agent's browser, without a browser's frame: a card per page it has
+   * open (a picture of the page, its title, where it is). The cards sit on the
+   * panel's surface: the picture is the page itself, edged by a hairline;
+   * nothing paints a box. On hover a card says "Open" over its picture and
+   * offers to close the page at its corner.
+   */
+  .ag-browser {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
   }
-  .ag-page-bar,
-  .ag-control-bar {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-8);
-    min-width: 0;
-    min-height: var(--h-header);
-    padding: var(--space-6) var(--space-12);
-    border-bottom: var(--hair) solid var(--line);
+  .ag-cards-scroll {
+    flex: 1;
+    min-height: 0;
   }
-  .ag-control-bar {
-    background: var(--accent-soft);
+  .ag-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr));
+    gap: var(--space-20) var(--space-16);
+    margin: 0;
+    padding: var(--space-16);
+    list-style: none;
+  }
+  .ag-card {
+    position: relative;
+    min-width: 0;
+  }
+  .ag-card-open {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: start;
+    cursor: default;
+    &:focus-visible {
+      outline: none;
+      & > .ag-card-shot {
+        outline: var(--focus-w) solid var(--focus);
+        outline-offset: var(--focus-off);
+      }
+    }
+  }
+  .ag-card-shot {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 10;
+    margin-bottom: var(--space-6);
+    overflow: hidden;
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--bg-inset);
+  }
+  /*
+   * The page the agent is driving: its edge takes the working color, and nothing moves. No
+   * transition on the edge either: a fade on every action kept the window drawing.
+   */
+  .ag-card[data-driven] .ag-card-shot {
+    border-color: color-mix(in srgb, var(--busy) 60%, transparent);
+  }
+  .ag-card[data-state="asks"] .ag-card-shot {
+    border-color: color-mix(in srgb, var(--warn-mark) 70%, transparent);
+  }
+  /* The picture comes at the box's size in screen pixels: shown as it is, from the top left. */
+  .ag-card-thumb {
+    position: absolute;
+    inset: 0;
+    & > img {
+      display: block;
+      max-width: none;
+    }
+  }
+  .ag-card[data-state="asleep"] .ag-card-thumb > img {
+    opacity: 0.5;
+  }
+  /* Where a picture would be when there is none to show: why, in words. */
+  .ag-card-mark {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-6);
+    max-width: 100%;
+    padding: var(--space-8) var(--space-12);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: center;
+    text-wrap: balance;
+    & > .ui-icon {
+      color: var(--bad);
+    }
+  }
+  .ag-card-rest {
+    position: absolute;
+    right: var(--space-8);
+    bottom: var(--space-8);
+    display: grid;
+    place-items: center;
+    width: var(--h-control-xs);
+    height: var(--h-control-xs);
+    border-radius: var(--r-full);
+    background: var(--bg-raised);
+    color: var(--text-2);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  /* What a click does, over the picture, while the pointer is on the card: shown, not faded. */
+  .ag-card-pill {
+    position: absolute;
+    display: none;
+    align-items: center;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-12);
+    border-radius: var(--r-full);
+    background: var(--bg-raised);
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
+    /* An edge, no drop: a shadow on a white page reads as a smudge. */
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
   }
-  .ag-control-words {
-    flex: 1;
+  /* Two classes: the kit's button sets its own position and display. */
+  .ag-card > .ag-card-close {
+    position: absolute;
+    top: var(--space-6);
+    right: var(--space-6);
+    display: none;
+    background: var(--bg-raised);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .ag-card:hover,
+  .ag-card:focus-within {
+    & .ag-card-pill {
+      display: inline-flex;
+    }
+    & > .ag-card-close {
+      display: inline-flex;
+    }
+  }
+  .ag-card-title,
+  .ag-card-host {
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .ag-page-where {
+  .ag-card-title {
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    &[data-quiet] {
+      color: var(--text-2);
+      font-weight: var(--weight-regular);
+    }
+  }
+  .ag-card-where {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ag-card-dot {
+    flex: none;
+    width: 6px; /* design-guard: allow the panel tab's state dot */
+    height: 6px; /* design-guard: allow the panel tab's state dot */
+    border-radius: var(--r-full);
+    &[data-tone="busy"] {
+      background: var(--busy);
+    }
+    &[data-tone="warn"] {
+      background: var(--warn-mark);
+    }
+    &[data-tone="bad"] {
+      background: var(--bad);
+    }
+    &[data-tone="ok"] {
+      background: var(--ok);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ag-card:hover .ag-card-shot {
+      border-color: var(--line-strong);
+    }
+  }
+
+  /*
+   * Its computer, large: the room becomes the agent's screen. A bar with who it
+   * is, a row of its pages, one quiet row of the page's controls, the real page,
+   * and under it what the agent is doing with the field to talk to it.
+   */
+  .ag-cs {
+    position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;
     min-width: 0;
+    height: 100%;
+    min-height: 0;
   }
-  .ag-page-title,
-  .ag-page-url {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .ag-cs-head {
+    position: relative;
+    display: grid;
+    flex: none;
+    /* Who is centred while there is room; "Back to chat" keeps its whole width when there is not. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--h-header);
+    padding-inline: var(--space-16) var(--space-8);
+    border-bottom: var(--hair) solid var(--line);
+  }
+  .ag-cs-who {
+    display: flex;
+    grid-column: 2;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
     white-space: nowrap;
-    user-select: text;
   }
-  .ag-page-title {
+  .ag-cs-name {
+    min-width: 0;
+    overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    font-weight: var(--weight-medium);
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
   }
-  .ag-page-url {
-    color: var(--text-3);
-    font-size: var(--type-micro);
-    line-height: var(--type-micro-line);
+  .ag-cs-back {
+    grid-column: 3;
+    justify-self: end;
   }
-  .ag-pages {
+  .ag-cs-tabs {
     display: flex;
     flex: none;
-    gap: var(--space-2);
+    align-items: center;
+    gap: var(--space-4);
     min-width: 0;
-    margin: 0;
-    padding: var(--space-4) var(--space-8);
-    border: 0;
-    border-bottom: var(--hair) solid var(--line);
+    padding: var(--space-6) var(--space-12) 0;
     overflow-x: auto;
     scrollbar-width: none;
+
+    /* An end with pages behind it fades: no tab is cut mid-word at the row's edge. */
+    &[data-more] {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black var(--fade-start, 0%),
+        black calc(100% - var(--fade-end, 0%)),
+        transparent
+      );
+    }
+    &[data-more~="start"] {
+      --fade-start: var(--space-32);
+    }
+    &[data-more~="end"] {
+      --fade-end: var(--space-32);
+    }
   }
-  .ag-page {
-    display: inline-flex;
-    flex: 0 1 180px;
+  .ag-cs-tab {
+    display: flex;
+    flex: 0 1 220px; /* design-guard: allow the widest a page's tab grows */
+    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
     align-items: center;
     gap: var(--space-6);
-    min-width: 72px;
-    height: var(--h-control-xs);
+    height: var(--h-control-sm);
     padding-inline: var(--space-8);
-    border-radius: var(--r-sm);
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
     color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
     cursor: default;
-    & > :first-child {
-      flex: none;
-    }
-    & > span {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    &:hover {
-      background: var(--fill-1);
-      color: var(--text);
-    }
-    &[aria-pressed="true"] {
+    &[aria-selected="true"] {
       background: var(--fill-2);
       color: var(--text);
     }
@@ -1185,221 +1372,154 @@
       outline-offset: calc(-1 * var(--focus-w));
     }
   }
-  .ag-asks {
+  @media (hover: hover) and (pointer: fine) {
+    .ag-cs-tab:not([aria-selected="true"]):hover {
+      background: var(--fill-1);
+      color: var(--text);
+    }
+  }
+  .ag-cs-tab-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-16);
+    height: var(--space-16);
+    & > img {
+      border-radius: var(--r-xs);
+    }
+  }
+  .ag-cs-tab-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    /* A page with no title of its own: its name in the quieter ink, as on its card. */
+    &[data-quiet] {
+      color: var(--text-2);
+    }
+  }
+  .ag-cs-nav {
     display: flex;
     flex: none;
     align-items: center;
-    gap: var(--space-8);
-    padding: var(--space-6) var(--space-12);
-    border-bottom: var(--hair) solid var(--line);
-    background: var(--warn-soft);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
+    gap: var(--space-4);
+    min-width: 0;
+    height: var(--h-control-lg);
+    padding-inline: var(--space-12);
   }
-  .ag-asks-who {
-    color: var(--text);
-    font-weight: var(--weight-medium);
+  /*
+   * While the agent works the page's controls say what the page could do; they are not buttons,
+   * so they are drawn quieter than the buttons they become on Take over.
+   */
+  .ag-cs-glyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-control-xs);
+    height: var(--h-control-xs);
+    color: var(--text-4);
+    &[data-available] {
+      color: var(--text-3);
+    }
   }
-  .ag-asks-text {
+  .ag-cs-address {
     display: flex;
     flex: 1;
-    flex-direction: column;
+    align-items: center;
+    gap: var(--space-8);
     min-width: 0;
-  }
-  .ag-asks-why {
+    height: var(--h-control-sm);
+    margin-inline: var(--space-4);
+    padding-inline: var(--space-12);
+    border-radius: var(--r-full);
+    background: var(--fill-1);
     color: var(--text-2);
-    overflow-wrap: anywhere;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
   }
-  .ag-screen {
+  /* Watched, the address is a line of text, not a field: there is nowhere to type it. */
+  .ag-cs-nav:not([data-held]) > .ag-cs-address {
+    padding-inline: var(--space-4);
+    background: none;
+    color: var(--text-3);
+  }
+  .ag-cs-url {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    user-select: text;
+  }
+  .ag-cs-field {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+  }
+  .ag-cs-address:focus-within {
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus);
+  }
+  .ag-cs-page {
     position: relative;
     display: flex;
     flex: 1;
-    min-height: 160px;
+    min-height: 0;
+    margin-inline: var(--space-12);
     overflow: hidden;
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-lg);
     background: var(--bg-inset);
   }
-  .ag-screen-live,
-  .ag-screen-real {
+  .ag-cs-real {
     position: absolute;
     inset: 0;
   }
-  .ag-screen-live > * {
-    width: 100%;
-    height: 100%;
-  }
-  /*
-   * The computer at rest: a landscape in dots that follows the time of day.
-   * `--wall-day` (0 at night, 1 by day) and `--wall-warm` (the horizon at
-   * sunrise and sunset) come from the clock; every color is the mode's own
-   * surface and ink with the agent's color in it, so the picture is quiet in
-   * either mode. It is still: nothing in it moves.
-   */
-  .ag-wall {
-    --wall-day: 0.5;
-    --wall-warm: 0;
-    --wall-tone: var(--ag-color, var(--accent));
-    /* The ends of the sky in this mode (its night, its noon), what shines in it, and the ground. */
-    --wall-dark: color-mix(in oklab, var(--wall-tone) 12%, var(--bg-surface));
-    --wall-light: color-mix(
-      in oklab,
-      var(--wall-tone) 26%,
-      color-mix(in oklab, var(--text) 24%, var(--bg-surface))
-    );
-    --wall-shine: color-mix(in oklab, var(--text) 84%, var(--wall-tone));
-    --wall-deep: var(--bg-window-solid);
-    --wall-sky: color-mix(
-      in oklab,
-      var(--wall-light) calc(var(--wall-day) * 100%),
-      var(--wall-dark)
-    );
-    --wall-low: color-mix(
-      in oklab,
-      var(--accent-coral) calc(var(--wall-warm) * 30%),
-      color-mix(in oklab, var(--wall-shine) calc(4% + var(--wall-day) * 10%), var(--wall-sky))
-    );
-    --wall-land: color-mix(in oklab, var(--wall-deep) 72%, var(--wall-sky));
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    background: linear-gradient(to bottom, var(--wall-sky) 18%, var(--wall-low) 72%);
-    & > svg {
-      position: absolute;
-      top: 0;
-      left: 0;
-      display: block;
-      max-width: none;
+  /* Under the page: what the agent is doing with Take over, and the field to talk to it. */
+  .ag-cs-dock {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-16) var(--space-16);
+    & > .composer,
+    & > .ag-paused {
+      width: 100%;
+      max-width: var(--column-w);
     }
   }
-  :root[data-theme="light"] .ag-wall {
-    --wall-dark: color-mix(
-      in oklab,
-      var(--wall-tone) 22%,
-      color-mix(in oklab, var(--text) 52%, var(--bg-surface))
-    );
-    --wall-light: color-mix(in oklab, var(--wall-tone) 14%, var(--bg-surface));
-    --wall-shine: var(--bg-surface);
-    --wall-deep: color-mix(in oklab, var(--text) 70%, var(--wall-tone));
-  }
-  .ag-wall-haze {
-    fill: var(--wall-shine);
-    opacity: 0.16;
-  }
-  .ag-wall-star {
-    fill: var(--wall-shine);
-    opacity: 0.7;
-  }
-  .ag-wall-shine,
-  .ag-wall-halo {
-    fill: color-mix(
-      in oklab,
-      var(--accent-amber) calc(46% + var(--wall-warm) * 34%),
-      var(--wall-shine)
-    );
-  }
-  .ag-wall[data-body="moon"] :is(.ag-wall-shine, .ag-wall-halo) {
-    fill: var(--wall-shine);
-  }
-  .ag-wall-halo {
-    opacity: 0.4;
-  }
-  .ag-wall-far {
-    fill: color-mix(in oklab, var(--wall-land) 52%, var(--wall-low));
-  }
-  .ag-wall-near {
-    fill: var(--wall-land);
-  }
-  /* What the screen says while it rests, on a small piece of glass at its foot. */
-  .ag-rest {
-    --glass-drop: var(--drop-chip);
-    position: absolute;
-    right: var(--space-16);
-    bottom: var(--space-16);
-    left: var(--space-16);
+  .ag-cs-pill {
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    width: fit-content;
-    max-width: calc(100% - var(--space-32));
-    margin-inline: auto;
-    min-height: var(--h-control);
-    padding: var(--space-6) var(--space-12);
-    border-radius: var(--r-xl);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    & > .ui-icon {
-      flex: none;
-    }
-    & > span {
-      min-width: 0;
-      text-wrap: balance;
-    }
-    &:has(> .ui-btn) {
-      padding-inline-end: var(--space-4);
-      border-radius: var(--r-full);
-      & > span {
-        color: var(--text);
-        font-weight: var(--weight-medium);
-        white-space: nowrap;
-      }
-    }
+    max-width: min(100%, var(--column-w));
+    min-height: var(--h-control-lg);
+    padding: var(--space-4) var(--space-4) var(--space-4) var(--space-8);
+    --glass-drop: var(--drop-pill);
+    border-radius: var(--r-full);
   }
-  .ag-acts {
-    flex: none;
-    max-height: 40%;
-    padding: var(--space-4) var(--space-8);
-    border-top: var(--hair) solid var(--line);
-    overflow-y: auto;
-  }
-  .ag-acts-empty {
-    margin: 0;
-    padding: var(--space-4) var(--space-8) var(--space-8);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-  }
-  .ag-acts-list {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0 0 var(--space-4);
-    list-style: none;
-  }
-  .ag-act {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: var(--space-8);
-    min-height: var(--h-control-xs);
-    padding-inline: var(--space-8);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--h-control-xs);
-    white-space: nowrap;
-    & > time {
-      color: var(--text-3);
-      font-variant-numeric: tabular-nums;
-    }
-    &[data-outcome="error"] > .ag-act-outcome,
-    &[data-outcome="denied"] > .ag-act-outcome {
-      color: var(--bad);
-    }
-  }
-  /* What it did, in the app's words: the UI face. (Monospace was for the tool's id it once showed.) */
-  .ag-act-tool {
-    color: var(--text);
-    font-weight: var(--weight-medium);
-  }
-  .ag-act-target {
+  /* What the pill says is read whole: where the room is short it wraps rather than being cut. */
+  .ag-cs-pill-words {
     min-width: 0;
-    overflow: hidden;
-    color: var(--text-2);
-    text-overflow: ellipsis;
+    padding-inline: var(--space-2) var(--space-4);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
   }
-  .ag-act-outcome {
-    color: var(--text-2);
+  /* Asked, the reason is the line, and it is often longer than one: a card's corner, not a capsule's. */
+  .ag-cs-pill[data-asks] {
+    border-radius: var(--r-xl);
+    & > .ag-cs-pill-words {
+      padding-block: var(--space-4);
+    }
   }
-
   /* The agent's details. */
   .ag-details {
     flex: 1;
@@ -1478,6 +1598,30 @@
       justify-content: flex-end;
       max-width: 60%;
     }
+  }
+  /*
+   * An app's row in the agent's panel: its mark in the leading slot, so the name and what it
+   * lets the agent do share one edge, and the actions under the rows start on it too.
+   */
+  .ui-settings-row.ag-app-row {
+    position: relative;
+    & > .ui-settings-text {
+      padding-inline-start: calc(20px + var(--space-4) + var(--space-6));
+    }
+    & .ui-settings-name > .ag-tile {
+      position: absolute;
+      inset-block-start: 50%;
+      inset-inline-start: var(--space-16);
+      translate: 0 -50%;
+    }
+    & .ui-settings-helper > .ag-app-state {
+      display: flex;
+    }
+  }
+  /* An action under rows with a 20 px mark: its glyph centred on the marks, its words on the names. */
+  .ui-btn.ag-slot-action {
+    gap: calc(var(--space-4) + var(--space-6) + 2px);
+    margin-inline-start: calc(2px - var(--btn-px));
   }
   /* One grey size under a name in the panel: the radio lines, the notes and these. */
   .ag-section .ui-settings-helper {
@@ -1683,16 +1827,48 @@
       color: var(--text-2);
     }
   }
+  /*
+   * Tile, title and controls share the first line; the grey line under the title runs on
+   * beneath the controls to the card's edge, so it wraps as little as it can.
+   */
   .ag-watch-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: var(--space-6);
+    row-gap: 1px;
     min-width: 0;
     & > .ag-tile {
-      align-self: flex-start;
+      grid-area: 1 / 1;
       margin-block-start: 1px;
       margin-inline-end: var(--space-4);
     }
+    & > .ag-routine-text {
+      display: contents;
+    }
+    & .ag-watch-said {
+      grid-area: 1 / 2;
+    }
+    & > .ag-watch-controls {
+      grid-area: 1 / 3;
+    }
+    & .ag-routine-when-words,
+    & .ag-watch-acts {
+      grid-column: 2 / -1;
+    }
+  }
+  /* The switch, Edit and the menu stand on the title's line: a box one line tall, centred. */
+  .ag-watch-controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--type-ui-line);
+    margin-block-start: 1px;
+  }
+  /* A line of parts breaks only between them: no part is split, no word is left alone. */
+  .ag-part {
+    white-space: nowrap;
   }
   /* The watch's instruction is its name: read whole, up to two lines. */
   .ag-watch-said {
@@ -2019,13 +2195,13 @@
     line-height: var(--type-ui-line);
     font-weight: var(--weight-semibold);
   }
+  /* What an app lets the agent do is read whole: it wraps, it is never cut. */
   .ag-app-where {
-    overflow: hidden;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
   .ag-app-test {
     color: var(--bad);
@@ -2043,6 +2219,10 @@
   }
   .ag-apps-search {
     width: 12.5rem;
+  }
+  /* A narrow dialog (its pages in a rail) keeps the page's title whole: the search gives way. */
+  .settings[data-rail] .ag-apps-search {
+    width: 11.5rem;
   }
   .ag-apps-group {
     display: flex;
@@ -2118,6 +2298,10 @@
     &:nth-child(2n) {
       border-inline-start: var(--hair) solid var(--line);
     }
+    /* A service alone on its line takes the whole line: no empty half, its action at the end. */
+    &:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
   }
   @container ag-apps (width < 600px) {
     .ag-catalog {
@@ -2132,15 +2316,6 @@
       }
     }
   }
-  /* What a service lets an agent do is read whole: up to two lines beside its name. */
-  .ag-catalog-row .ag-app-where {
-    display: -webkit-box;
-    overflow: hidden;
-    white-space: normal;
-    text-wrap: pretty;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
   .ag-catalog-state {
     display: inline-flex;
     flex: none;
@@ -2149,9 +2324,6 @@
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    &[data-state="lapsed"] {
-      color: var(--warn);
-    }
   }
   /* A service's initial on a neutral square: no service's logo is drawn. */
   .ag-tile {

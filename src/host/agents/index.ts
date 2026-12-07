@@ -23,6 +23,7 @@ import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
 import { upcoming } from './schedule';
+import { catalogSite, type ListedSite } from './sites';
 import { agentsTestHooks, chiefLiveCheck, clearProfileTestHook } from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
@@ -256,6 +257,42 @@ function serviceAddress(service: string): string {
   return listed.url;
 }
 
+/**
+ * A listed service signed in to on an agent's computer. Test hook (never
+ * passed to a packaged build): `COMPLOT_TEST_SITE_ADDRESSES`, a JSON object of
+ * service id → its site's addresses, points a listed service at a stand-in.
+ */
+function listedSite(service: string): ListedSite | null {
+  const listed = catalogSite(service);
+  if (listed === null) return null;
+  const raw = process.env.COMPLOT_TEST_SITE_ADDRESSES;
+  if (raw === undefined || raw === '') return listed;
+  try {
+    const o = (JSON.parse(raw) as Record<string, Record<string, unknown> | undefined>)[service];
+    if (o === undefined || o === null || typeof o !== 'object') return listed;
+    const texts = (value: unknown): string[] =>
+      Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+    const signedIn = (o.signedIn ?? {}) as Record<string, unknown>;
+    return {
+      ...listed,
+      url: typeof o.url === 'string' ? o.url : listed.url,
+      site: {
+        ...listed.site,
+        signIn: typeof o.signIn === 'string' ? o.signIn : listed.site.signIn,
+        origins: texts(o.origins),
+        domains: texts(o.domains),
+        signedIn: {
+          host: typeof signedIn.host === 'string' ? signedIn.host : listed.site.signedIn.host,
+          path: typeof signedIn.path === 'string' ? signedIn.path : listed.site.signedIn.path,
+        },
+        feed: typeof o.feed === 'string' ? o.feed : listed.site.feed,
+      },
+    };
+  } catch {
+    return listed;
+  }
+}
+
 function quietOf(value: unknown): { from: string; to: string } | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
@@ -317,6 +354,7 @@ export default defineDomain('agents', {
       box: os,
       trash: os === null ? null : (path) => os.trash(path),
       openUrl: signInOpener(os),
+      site: listedSite,
     });
     const tools = ctx.service('tools');
     const sessions = ctx.service('sessions');
@@ -549,8 +587,8 @@ export default defineDomain('agents', {
         });
       },
       removeApp: (params) =>
-        guard(() => {
-          core.removeApp(id(obj(params).id));
+        guard(async () => {
+          await core.removeApp(id(obj(params).id));
           appsChanged();
         }),
       testApp: (params) =>
@@ -571,6 +609,20 @@ export default defineDomain('agents', {
         }),
       reconnectApp: (params) => guard(() => core.reconnectApp(id(obj(params).id))),
       cancelSignIn: (params) => guard(() => core.cancelSignIn(id(obj(params).id))),
+      signInSite: (params) => {
+        const p = obj(params);
+        return guard(() => {
+          if (p.id !== undefined) return core.sites.again(id(p.id));
+          // Only an agent that exists has a computer to sign in on.
+          const agent = core.require(id(p.agentId, 'agentId'));
+          return core.sites.begin(agent.id, id(p.service, 'service'));
+        });
+      },
+      finishSiteSignIn: (params) => {
+        const p = obj(params);
+        return guard(() => core.sites.finish(id(p.tabId, 'tabId'), bool(p.signedIn, 'signedIn')));
+      },
+      signOutSite: (params) => guard(() => core.sites.signOut(id(obj(params).id))),
 
       watches: (params) => {
         const agentId = obj(params).agentId;

@@ -135,11 +135,18 @@ test('the same version is never announced twice; a failed update says so', async
 
   await card().getByRole('button', { name: 'Update', exact: true }).click();
   const block = card().getByRole('region', { name: 'Update of Demo' });
-  await expect(block.getByRole('status')).toHaveText('The update failed (exit code 3)', {
+  // Words first: what failed and what to do. The exit code is the detail, on hover.
+  const status = block.getByRole('status');
+  await expect(status).toHaveText('The update failed. Try again or update it by hand.', {
     timeout: 30_000,
   });
   expect(calls().slice(3)).toEqual(['--version', 'update', '--version']);
   await expect(block.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await status.hover();
+  await expect(page.locator('.ui-tip')).toHaveText('Exit code 3');
+  // The exact line the app ran, to run by hand.
+  await expect(block.locator('.tu-command')).toHaveText(/^& '.+' update$/);
+  await expect(block.getByRole('button', { name: 'Copy the command' })).toBeVisible();
   await block.getByRole('button', { name: 'Close' }).click();
   await expect(card().locator('.ui-settings-detail')).toHaveText(`${INSTALLED} → ${LATEST}`);
 });

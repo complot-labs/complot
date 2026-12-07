@@ -1,6 +1,7 @@
 import type { Logger } from '../../node/log';
 import type { MainToViews, ProfileId } from '../../shared/browser';
 import type { BrowserEngine, EngineLocalEvent } from './engine';
+import { type Shot, type ThumbSink, Thumbs } from './thumbs';
 
 /** At most this many frames a second reach a preview. */
 const MAX_FPS = 8;
@@ -34,17 +35,42 @@ interface Cast {
  * preview on screen shows it: the screencast starts with the first watcher and
  * stops with the last, and frames are paced by when they are acknowledged, so
  * a page that does not change sends nothing.
+ *
+ * Thumbnails of the same tabs (the cards of an agent's Browser tab) come from
+ * the same engine, one still capture of the page at a time: only while a card
+ * shows it, only after the page changed, at a low rate (see {@link Thumbs}).
  */
 export class Previews {
   readonly #engine: BrowserEngine;
   readonly #log: Logger;
   readonly #previews = new Map<string, Preview>();
   readonly #casts = new Map<string, Cast>();
+  readonly #thumbs: Thumbs;
+  /** One sink per port, so a closed port stops every card it watched for. */
+  readonly #sinks = new WeakMap<(message: MainToViews) => void, ThumbSink>();
 
   constructor(engine: BrowserEngine, log: Logger) {
     this.#engine = engine;
     this.#log = log;
+    this.#thumbs = new Thumbs({
+      capture: (tabId, width, height) => this.#shoot(tabId, width, height),
+    });
     engine.listen((event) => this.#onEngine(event));
+  }
+
+  /** A card shows the tab on screen: its thumbnail now, and again after the page changed. */
+  thumb(
+    id: string,
+    send: (message: MainToViews) => void,
+    tabId: string,
+    width: number,
+    height: number,
+  ): void {
+    this.#thumbs.watch(id, tabId, width, height, this.#sinkOf(send));
+  }
+
+  thumbStop(id: string): void {
+    this.#thumbs.unwatch(id);
   }
 
   start(
@@ -81,10 +107,65 @@ export class Previews {
     if (preview.tabId !== null) this.#unwatch(preview.tabId, id);
   }
 
-  /** Stops every preview a closed port opened. */
+  /** Stops every preview and every thumbnail a closed port opened. */
   stopAll(send: (message: MainToViews) => void): void {
     for (const preview of [...this.#previews.values()])
       if (preview.send === send) this.stop(preview.id);
+    this.#thumbs.unwatchAll(this.#sinkOf(send));
+  }
+
+  #sinkOf(send: (message: MainToViews) => void): ThumbSink {
+    let sink = this.#sinks.get(send);
+    if (sink === undefined) {
+      sink = (thumbId, tabId, shot) => send({ type: 'thumbShot', thumbId, tabId, ...shot });
+      this.#sinks.set(send, sink);
+    }
+    return sink;
+  }
+
+  /**
+   * One still picture of a page, no larger than asked. It never wakes a page
+   * that sleeps, and it keeps an unseen page hidden while it is taken.
+   */
+  async #shoot(tabId: string, width: number, height: number): Promise<Shot | null> {
+    const contents = this.#engine.find(tabId)?.contents ?? null;
+    if (contents === null || contents.isDestroyed()) return null;
+    try {
+      const image = await contents.capturePage(undefined, { stayHidden: true });
+      if (image.isEmpty()) return null;
+      const size = image.getSize();
+      // The page is drawn at the screen's density, scaled down with the best filter until it
+      // covers the box asked for (never up), cut to that box from its top left, and kept without
+      // loss (PNG): one pixel of the picture is one pixel of the screen, and text keeps its edges.
+      const scale = Math.min(1, Math.max(width / size.width, height / size.height));
+      const resized =
+        scale < 1
+          ? image.resize({
+              width: Math.max(1, Math.round(size.width * scale)),
+              height: Math.max(1, Math.round(size.height * scale)),
+              quality: 'best',
+            })
+          : image;
+      const full = resized.getSize();
+      const small =
+        full.width > width || full.height > height
+          ? resized.crop({
+              x: 0,
+              y: 0,
+              width: Math.min(width, full.width),
+              height: Math.min(height, full.height),
+            })
+          : resized;
+      const shown = small.getSize();
+      return {
+        data: small.toPNG().toString('base64'),
+        width: shown.width,
+        height: shown.height,
+      };
+    } catch (error) {
+      this.#log.debug('thumbnail failed', { tab: tabId, error });
+      return null;
+    }
   }
 
   #onEngine(event: EngineLocalEvent): void {
@@ -97,11 +178,14 @@ export class Previews {
         }
         return;
       case 'closed':
+        this.#thumbs.closed(event.tabId);
         for (const preview of this.#previews.values()) {
           if (preview.tabId === event.tabId) this.#resolve(preview, false);
         }
         return;
       case 'tab':
+        // Loaded, titled, woken or put to sleep: its card's picture is taken again.
+        this.#thumbs.changed(event.tab.id);
         // A preview waiting for its profile's first tab picks it up.
         for (const preview of this.#previews.values()) {
           if (preview.tabId === null && preview.profile === event.tab.profile) {
@@ -110,6 +194,7 @@ export class Previews {
         }
         return;
       case 'action':
+        this.#thumbs.changed(event.tabId);
         for (const preview of this.#previews.values()) {
           if (preview.tabId === event.tabId) {
             preview.send({ type: 'action', previewId: preview.id, action: event.action });
@@ -117,7 +202,10 @@ export class Previews {
         }
         return;
       case 'cdp':
-        if (event.method === 'Page.screencastFrame') this.#frame(event.tabId, event.params);
+        if (event.method === 'Page.screencastFrame') {
+          this.#thumbs.changed(event.tabId);
+          this.#frame(event.tabId, event.params);
+        }
         return;
     }
   }

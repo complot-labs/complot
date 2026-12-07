@@ -227,7 +227,7 @@ for (const theme of ['dark', 'light'] as const) {
       await page.locator('[data-mode="free"]').click();
       await page.getByRole('alertdialog').waitFor();
       await page.getByRole('alertdialog').getByRole('button').last().click();
-      await page.locator('[data-control="computer"]').click();
+      await page.locator('[data-control="browser"]').click();
       await sendAndWait(page, `call complot-browser.navigate {"url":"${site.origin}/forms.html"}`);
       await sendAndWait(page, 'Use your tools on this.');
       await away();

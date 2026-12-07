@@ -967,10 +967,11 @@ await act('take-over', { settings: { 'workspace.section': 'agents' } }, async ()
     await rest();
     await shot('2-its-own-conversation-asks');
     await take.click();
-    await page.locator('.ag-computer[data-held]').waitFor({ timeout: 15_000 });
+    await page.locator('.ag-cs-pill[data-held]').waitFor({ timeout: 15_000 });
     await page.waitForTimeout(800);
     await page.locator('[data-action="hand-back"]').click();
-    await page.locator('.ag-computer[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+    await page.locator('.ag-cs-pill[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
+    await page.locator('[data-action="back-to-chat"]').click();
     await page.waitForTimeout(1500);
     await page.locator('.rm-row[data-room]').first().click();
     await view.waitFor();

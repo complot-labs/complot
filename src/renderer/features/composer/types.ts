@@ -94,6 +94,8 @@ export interface ComposerCommand {
   /** App commands: a short label in the interface language. Tool commands show `/name`. */
   readonly title?: string;
   readonly icon?: IconName;
+  /** Tool commands: the tool's own description, shown on hover. Absent when it gives none. */
+  readonly description?: string;
   /** App commands: what happens. Tool commands have none: they are sent as text. */
   readonly run?: () => void;
 }

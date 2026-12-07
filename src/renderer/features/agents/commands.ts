@@ -12,7 +12,7 @@ const selected = () => {
   const state = agentsStore.get();
   return agentOf(state, state.selectedId);
 };
-const openPanel = (tab: 'computer' | 'details'): void => {
+const openPanel = (tab: 'browser' | 'details'): void => {
   showPanelTab(tab);
   if (!getSetting('workspace.panelOpen')) shell.togglePanel();
 };
@@ -70,12 +70,13 @@ commandPalette.register(
     run: () => stepAgent(-1),
   },
   {
-    id: 'agents.computer',
-    title: (language) => agentsStrings[language].showComputer,
+    id: 'agents.browser',
+    title: (language) => agentsStrings[language].showBrowser,
     group: (language) => agentsStrings[language].agents,
-    icon: 'monitor',
+    icon: 'globe',
+    keywords: ['pages', 'páginas', 'computer', 'computadora'],
     when: () => here() && selected() !== null,
-    run: () => openPanel('computer'),
+    run: () => openPanel('browser'),
   },
   {
     id: 'agents.details',

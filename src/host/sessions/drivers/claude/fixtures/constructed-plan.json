@@ -1,0 +1,357 @@
+{
+  "note": "Constructed from tiny.json (recorded with 2.1.337): the same stream, with a plan offered through ExitPlanMode before the answer. The models are the ones the tests read from that version.",
+  "models": [
+    {
+      "value": "default",
+      "resolvedModel": "claude-opus-5-5",
+      "displayName": "Default (recommended)",
+      "description": "Opus 5.5 · Best for everyday, complex tasks",
+      "supportsEffort": true,
+      "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+      "supportsAutoMode": true
+    },
+    {
+      "value": "opus",
+      "resolvedModel": "claude-opus-5-5",
+      "displayName": "Opus 5.5",
+      "description": "For complex work and everyday tasks",
+      "supportsEffort": true,
+      "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+      "supportsAutoMode": true
+    },
+    {
+      "value": "haiku",
+      "resolvedModel": "claude-haiku-5-5",
+      "displayName": "Haiku 5.5",
+      "description": "Fastest for quick answers",
+      "supportsEffort": true,
+      "supportedEffortLevels": ["low", "medium", "high"],
+      "supportsAutoMode": true
+    }
+  ],
+  "sessions": [
+    {
+      "version": "2.1.337",
+      "resumed": false,
+      "turns": [
+        {
+          "input": "Plan a notes file for this project",
+          "steps": [
+            {
+              "kind": "message",
+              "message": {
+                "type": "system",
+                "subtype": "init",
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "model": "claude-haiku-5-5",
+                "permissionMode": "plan",
+                "uuid": "e91732fa-4cb2-4b05-a873-fba44d4db590"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "system",
+                "subtype": "status",
+                "status": "requesting",
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "uuid": "25ceb726-95d9-4fb6-abef-6b91991975d7"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "rate_limit_event",
+                "rate_limit_info": {
+                  "status": "allowed",
+                  "resetsAt": 1796482800,
+                  "rateLimitType": "seven_day",
+                  "unifiedWindows": {
+                    "seven_day": {
+                      "utilization": 0.43,
+                      "resetsAt": 1796482800,
+                      "status": "allowed"
+                    }
+                  }
+                },
+                "uuid": "95e99b7b-0a2a-4a5c-ad0e-4cf126758109",
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13"
+              }
+            },
+            {
+              "kind": "permission",
+              "toolName": "ExitPlanMode",
+              "input": {
+                "plan": "# Plan: Add a notes file\n\n1. Create `notes.md` with a short heading\n2. Link it from `README.md`\n3. Run the tests"
+              },
+              "options": {
+                "toolUseID": "toolu_plan_01",
+                "suggestions": []
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "stream_event",
+                "event": {
+                  "type": "message_start",
+                  "message": {
+                    "model": "claude-haiku-5-5",
+                    "id": "msg_011Chi4gvN8Nq3NgqStbbwmu",
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [],
+                    "container": null,
+                    "stop_reason": null,
+                    "stop_sequence": null,
+                    "stop_details": null,
+                    "usage": {
+                      "input_tokens": 2,
+                      "cache_creation_input_tokens": 22166,
+                      "cache_read_input_tokens": 19140,
+                      "cache_creation": {
+                        "ephemeral_5m_input_tokens": 0,
+                        "ephemeral_1h_input_tokens": 22166
+                      },
+                      "output_tokens": 5,
+                      "service_tier": "standard",
+                      "inference_geo": "global",
+                      "speed": "standard"
+                    },
+                    "input_transformations": [],
+                    "diagnostics": null,
+                    "context_management": null
+                  }
+                },
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "parent_tool_use_id": null,
+                "uuid": "60c14e65-8a47-4626-9cb9-19cf8b4a15ff",
+                "ttft_ms": 1109,
+                "thinking_display": "updates",
+                "api_message_id": "msg_011Chi4gvN8Nq3NgqStbbwmu"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "stream_event",
+                "event": {
+                  "type": "content_block_start",
+                  "index": 1,
+                  "content_block": {
+                    "type": "text",
+                    "text": ""
+                  }
+                },
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "parent_tool_use_id": null,
+                "uuid": "88060820-5b10-43cc-a869-1d3fc14bcc9a",
+                "api_message_id": "msg_011Chi4gvN8Nq3NgqStbbwmu"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "stream_event",
+                "event": {
+                  "type": "content_block_delta",
+                  "index": 1,
+                  "delta": {
+                    "type": "text_delta",
+                    "text": "Starting with notes.md, then the link from the README."
+                  }
+                },
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "parent_tool_use_id": null,
+                "uuid": "2cdfa77d-618b-4fc7-bc59-0a48beebb1a8",
+                "api_message_id": "msg_011Chi4gvN8Nq3NgqStbbwmu"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "assistant",
+                "message": {
+                  "model": "claude-haiku-5-5",
+                  "id": "msg_011Chi4gvN8Nq3NgqStbbwmu",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Starting with notes.md, then the link from the README."
+                    }
+                  ],
+                  "container": null,
+                  "stop_reason": null,
+                  "stop_sequence": null,
+                  "stop_details": null,
+                  "usage": {
+                    "input_tokens": 2,
+                    "cache_creation_input_tokens": 22166,
+                    "cache_read_input_tokens": 19140,
+                    "cache_creation": {
+                      "ephemeral_5m_input_tokens": 0,
+                      "ephemeral_1h_input_tokens": 22166
+                    },
+                    "output_tokens": 5,
+                    "service_tier": "standard",
+                    "inference_geo": "global",
+                    "speed": "standard"
+                  },
+                  "input_transformations": [],
+                  "diagnostics": null,
+                  "context_management": null
+                },
+                "parent_tool_use_id": null,
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "uuid": "0911815e-566a-462f-aafa-a15002ff0afc",
+                "timestamp": "2026-12-05T05:57:05.349Z",
+                "request_id": "req_011Chi4gvCTD1AG4JmqtdveK"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "stream_event",
+                "event": {
+                  "type": "content_block_stop",
+                  "index": 1
+                },
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "parent_tool_use_id": null,
+                "uuid": "372da381-0c4e-4121-b267-10634179cb18",
+                "api_message_id": "msg_011Chi4gvN8Nq3NgqStbbwmu"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "stream_event",
+                "event": {
+                  "type": "message_delta",
+                  "delta": {
+                    "stop_reason": "end_turn",
+                    "stop_sequence": null,
+                    "stop_details": null,
+                    "container": null
+                  },
+                  "usage": {
+                    "input_tokens": 2,
+                    "cache_creation_input_tokens": 22166,
+                    "cache_read_input_tokens": 19140,
+                    "output_tokens": 87,
+                    "output_tokens_details": {
+                      "thinking_tokens": 83
+                    },
+                    "iterations": [
+                      {
+                        "input_tokens": 2,
+                        "output_tokens": 87,
+                        "cache_read_input_tokens": 19140,
+                        "cache_creation_input_tokens": 22166,
+                        "cache_creation": {
+                          "ephemeral_5m_input_tokens": 0,
+                          "ephemeral_1h_input_tokens": 22166
+                        },
+                        "type": "message"
+                      }
+                    ]
+                  },
+                  "context_management": {
+                    "applied_edits": []
+                  }
+                },
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "parent_tool_use_id": null,
+                "uuid": "e9397cd8-6cda-4f6f-ac6f-a5ef0b0ec1e0",
+                "api_message_id": "msg_011Chi4gvN8Nq3NgqStbbwmu"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "type": "stream_event",
+                "event": {
+                  "type": "message_stop"
+                },
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "parent_tool_use_id": null,
+                "uuid": "6d8c9cf1-b819-47ea-8b4b-472d612e3996",
+                "api_message_id": "msg_011Chi4gvN8Nq3NgqStbbwmu"
+              }
+            },
+            {
+              "kind": "message",
+              "message": {
+                "stop_reason": "end_turn",
+                "session_id": "5b0c7a52-3f1e-4d8a-9c61-2e7f4a9d0b13",
+                "usage": {
+                  "input_tokens": 2,
+                  "cache_creation_input_tokens": 22166,
+                  "cache_read_input_tokens": 19140,
+                  "output_tokens": 87,
+                  "output_tokens_details": {
+                    "thinking_tokens": 83
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 22166,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "global",
+                  "iterations": [
+                    {
+                      "input_tokens": 2,
+                      "output_tokens": 87,
+                      "cache_read_input_tokens": 19140,
+                      "cache_creation_input_tokens": 22166,
+                      "cache_creation": {
+                        "ephemeral_5m_input_tokens": 0,
+                        "ephemeral_1h_input_tokens": 22166
+                      },
+                      "type": "message"
+                    }
+                  ],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "modelUsage": {
+                  "claude-haiku-5-5": {
+                    "inputTokens": 1176,
+                    "outputTokens": 102,
+                    "cacheReadInputTokens": 19140,
+                    "cacheCreationInputTokens": 22166,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.004793200000000001,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 83,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 22166,
+                    "canonicalModel": "claude-haiku-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "terminal_reason": "completed",
+                "is_error": false,
+                "num_turns": 1,
+                "subtype": "success",
+                "result": "Starting with notes.md, then the link from the README.",
+                "type": "result",
+                "duration_ms": 3678,
+                "uuid": "6e0b4517-aee5-4100-97d8-87b14796becb",
+                "queued_turn_count": 0
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

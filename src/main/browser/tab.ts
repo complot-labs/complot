@@ -64,6 +64,10 @@ export class Tab {
   #history: { entries: NavigationEntry[]; index: number } | null = null;
   #debuggerOn = false;
   #driven = false;
+  /** The person watches: their mouse and keys are held back from the page. */
+  #readOnly = false;
+  /** Input the agent is sending through the debugger right now: it passes the hold. */
+  #synthetic = 0;
   #watched = 0;
   /** Last time the tab was on screen, driven or watched. */
   lastUsedAt = Date.now();
@@ -234,6 +238,19 @@ export class Tab {
     }
   }
 
+  /**
+   * While on, the person's mouse and keys do not reach the page: it is shown
+   * to be watched while an agent drives it. The agent's own input (sent
+   * through the debugger) still does.
+   */
+  setReadOnly(on: boolean): void {
+    this.#readOnly = on;
+  }
+
+  get readOnly(): boolean {
+    return this.#readOnly;
+  }
+
   setDriven(active: boolean): void {
     if (this.#driven === active) return;
     this.#driven = active;
@@ -262,7 +279,17 @@ export class Tab {
       }
       this.#debuggerOn = true;
     }
-    return dbg.sendCommand(method, params ?? undefined, sessionId ?? undefined);
+    if (!method.startsWith('Input.')) {
+      return dbg.sendCommand(method, params ?? undefined, sessionId ?? undefined);
+    }
+    // The page's mouse events from the debugger pass the same gate as the person's: they are
+    // let through while this command is being handled.
+    this.#synthetic += 1;
+    try {
+      return await dbg.sendCommand(method, params ?? undefined, sessionId ?? undefined);
+    } finally {
+      this.#synthetic -= 1;
+    }
   }
 
   find(text: string, forward: boolean, next: boolean): void {
@@ -363,6 +390,14 @@ export class Tab {
       if (hooks.refusal(event.url, event.isMainFrame) !== null) event.preventDefault();
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
+    // Watched, not held: the person's pointer and keys stop here. (Measured: the debugger's
+    // mouse events pass this gate too, its keys do not; see `#synthetic`.)
+    contents.on('before-mouse-event', (event) => {
+      if (this.#readOnly && this.#synthetic === 0) event.preventDefault();
+    });
+    contents.on('before-input-event', (event) => {
+      if (this.#readOnly && this.#synthetic === 0) event.preventDefault();
+    });
     contents.on('login', (event, _details, _auth, callback) => {
       event.preventDefault();
       callback();

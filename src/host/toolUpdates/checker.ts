@@ -110,6 +110,7 @@ export class ToolUpdatesChecker {
         latest: enabled ? entry.latest : null,
         available: enabled && this.#available(entry),
         updatable: entry.plan.command !== null,
+        command: entry.plan.command,
         terminalId: entry.terminalId,
         running: entry.running,
         failure: entry.failure,

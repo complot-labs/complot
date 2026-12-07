@@ -146,6 +146,28 @@ function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
       await ses.clearStorageData();
       await ses.clearCache();
     },
+    clearSite: async (params) => {
+      const q = p(params);
+      const profile = parseProfile(q.profile);
+      if (profile === null || profile === 'person') {
+        throw new Error('Only an agent profile can be cleared');
+      }
+      const texts = (value: unknown): string[] =>
+        Array.isArray(value)
+          ? value.filter((item): item is string => typeof item === 'string').slice(0, 20)
+          : [];
+      const domains = texts(q.domains).filter((d) => /^[a-z0-9.-]{1,253}$/i.test(d));
+      return { cookies: await engine.profiles.clearSite(profile, texts(q.origins), domains) };
+    },
+    fetchIn: (params) => {
+      const q = p(params);
+      const profile = parseProfile(q.profile);
+      if (profile === null || profile === 'person') {
+        throw new Error('Only an agent profile is read');
+      }
+      if (typeof q.url !== 'string' || q.url.length > 4096) throw new Error('url is required');
+      return engine.profiles.fetchIn(profile, q.url);
+    },
     rules: (params) => {
       const q = p(params);
       const profile = parseProfile(q.profile);

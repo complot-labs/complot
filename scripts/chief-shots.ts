@@ -4,8 +4,8 @@
  * the roster with it on top, its presence in the title bar in both sections,
  * a task handed over seen from both conversations, the cards it offers (a
  * routine, an agent, a team with ticks; open, accepted, dismissed), the
- * briefing, a check-in, the list of what waits, a room with three agents, the
- * computer's wallpaper at several hours, and a narrow window. Both themes;
+ * briefing, a check-in, the list of what waits, a room with three agents, and
+ * a narrow window. Both themes;
  * the demo tool; throwaway data in `.tmp/`.
  *
  *   node scripts/chief-shots.ts --out <folder> [--no-build] [--theme dark|light] [--until <step>] [--language en|es]
@@ -65,7 +65,6 @@ const STEPS = [
   'attention',
   'briefing',
   'room',
-  'wall',
   'narrow',
 ] as const;
 type Step = (typeof STEPS)[number];
@@ -455,25 +454,6 @@ for (const theme of ['dark', 'light'] as const) {
     await away();
     await shot('room-request-own');
     await shot('roster-rooms', page.locator('.ag-roster'));
-    if (!reaches('wall')) continue;
-
-    // ── The computer at rest, through the day ───────────────────────────
-    // A specialist's browser is on and has no page yet (the chief's is off until asked for).
-    await page.locator('.ag-row[data-agent]:has-text("Writer") .ag-row-hit').first().click();
-    await page.waitForSelector('.ag-head-name:has-text("Writer")');
-    await page.locator('[data-control="computer"]').click();
-    await page.waitForSelector('.ag-wall svg');
-    for (const hour of [7, 13, 19, 23]) {
-      await page.clock.setFixedTime(new Date(2026, 5, 15, hour, 30));
-      await page.locator('[data-control="details"]').click();
-      await page.locator('[data-control="computer"]').click();
-      await page.waitForSelector('.ag-wall svg');
-      await away();
-      await shot(`wallpaper-${String(hour).padStart(2, '0')}h`, page.locator('.ag-screen'));
-      if (hour === 7 || hour === 23)
-        await shot(`wallpaper-window-${String(hour).padStart(2, '0')}h`);
-    }
-    await page.locator('[data-control="computer"]').click();
     if (!reaches('narrow')) continue;
 
     // ── Narrow ──────────────────────────────────────────────────────────

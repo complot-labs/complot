@@ -62,7 +62,7 @@ import type {
   SessionControl,
   Thread,
 } from '../../shared/sessions';
-import { withoutFinalPeriod } from '../../shared/wording';
+import { argumentLines, withoutFinalPeriod } from '../../shared/wording';
 import type { BrowserService } from '../browser/service';
 import type { Database } from '../kernel/database';
 import type {
@@ -137,6 +137,7 @@ import {
 } from './schedule';
 import { type RunResult, realClock, Scheduler, type SchedulerClock } from './scheduler';
 import type { NotifyService } from './services';
+import { catalogSite, type ListedSite, SiteError, SiteSignIns } from './sites';
 import { abilitiesOf, StatusTracker } from './status';
 import { AgentStore } from './store';
 import { agentStrings } from './strings';
@@ -210,6 +211,8 @@ export interface CoreOptions {
   readonly appFetch?: Fetch;
   /** How long a sign-in waits for the person (tests shorten it). */
   readonly signInMs?: number;
+  /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
+  readonly site?: (service: string) => ListedSite | null;
 }
 
 const NAME_LIMIT = 40;
@@ -290,6 +293,7 @@ export class AgentsCore {
   readonly roomStore: RoomStore;
   readonly apps: AppStore;
   readonly accounts: Accounts;
+  readonly sites: SiteSignIns;
   readonly watches: WatchStore;
   readonly watchRunner: WatchRunner;
   readonly questions: Questions;
@@ -347,6 +351,14 @@ export class AgentsCore {
       changed: (app, before) => this.#signInChanged(app, before),
       ...(options.appFetch === undefined ? {} : { fetch: options.appFetch }),
       ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
+    });
+    this.sites = new SiteSignIns({
+      apps: this.apps,
+      browser: () => this.#browser(),
+      log: options.log.child('sites'),
+      now: () => this.#clock.now(),
+      listed: options.site ?? catalogSite,
+      changed: (app, before) => this.#signInChanged(app, before),
     });
     this.watches = new WatchStore(options.db);
     const sessions = options.sessions;
@@ -412,6 +424,7 @@ export class AgentsCore {
         paused: (agentId) => this.store.get(agentId)?.paused !== false,
         tools: (app, signal) => this.accounts.tools(app, signal),
         call: (app, tool, input, signal) => this.accounts.call(app, tool, input, signal),
+        site: (app, signal) => this.sites.look(app, signal),
         wake: (watch, app, found) => this.#wakeForWatch(watch, app, found),
         failure: (error) => watchFailure(error),
         onLook: (look) => this.#o.emit('watchLook', look),
@@ -461,6 +474,7 @@ export class AgentsCore {
     }
     this.scheduler.start();
     this.accounts.recover();
+    this.sites.start();
     this.watchRunner.start();
     this.checkInStore.load(this.#clock.now());
     this.#flush();
@@ -549,6 +563,7 @@ export class AgentsCore {
     this.scheduler.stop();
     this.watchRunner.stop();
     this.accounts.stop();
+    this.sites.stop();
     for (const off of this.#offs.splice(0)) off();
   }
 
@@ -840,6 +855,11 @@ export class AgentsCore {
     for (const thread of [...this.#threads(id, false), ...this.#threads(id, true)]) {
       await this.#o.sessions.removeThread({ id: thread.id }).catch(() => undefined);
     }
+    // What the person signed in to on its computer goes with it, whatever else the browser keeps.
+    for (const site of this.apps.sitesOf(id)) {
+      await this.sites.forget(site.id);
+      this.apps.remove(site.id);
+    }
     await this.#browser()
       ?.closeProfile(`agent:${id}`, { clear: clearBrowser })
       .catch((error: unknown) => this.#o.log.warn('browser profile not closed', { error }));
@@ -998,7 +1018,19 @@ export class AgentsCore {
       ? null
       : (abilities.find((a) => a.id === 'person')?.reason ?? null);
     const apps = can('apps')
-      ? this.apps.grantedTo([`agent:${agent.id}`]).map((app) => app.name)
+      ? this.apps
+          .grantedTo([`agent:${agent.id}`])
+          .filter((app) => app.transport.kind !== 'site')
+          .map((app) => app.name)
+      : [];
+    const sites = can('browser')
+      ? this.apps
+          .sitesOf(agent.id)
+          .filter((app) => app.signIn?.state === 'connected')
+          .map((app) => ({
+            name: app.name,
+            url: app.transport.kind === 'site' ? app.transport.url : '',
+          }))
       : [];
     const memories = can('memory')
       ? this.memories.forInstructions(agent.id, subject, this.#o.settings.memoryBudget())
@@ -1015,6 +1047,7 @@ export class AgentsCore {
         agents: can('agents'),
         person: can('person'),
         apps,
+        sites,
       },
       toolsMissing,
       memories,
@@ -1196,9 +1229,13 @@ export class AgentsCore {
     return this.accounts.cancel(id);
   }
 
-  /** Removes an app, its watches, and what the host held of its sign-in. */
-  removeApp(id: string): void {
+  /**
+   * Removes an app, its watches, and what the host held of its sign-in (a
+   * site's sign-in is erased from its agent's browser first).
+   */
+  async removeApp(id: string): Promise<void> {
     const app = this.apps.get(id);
+    await this.sites.forget(id);
     this.accounts.forget(id);
     this.apps.remove(id);
     for (const watch of this.watches.removeWhere('app_id', id)) {
@@ -1223,8 +1260,8 @@ export class AgentsCore {
         );
       }
     }
-    // One notice when a sign-in lapses, not one per call.
-    if (state === 'lapsed' && before !== 'lapsed') {
+    // One notice when a sign-in lapses, not one per call; signing out was the person's own doing.
+    if (state === 'lapsed' && before !== 'lapsed' && app.signIn?.reason !== 'signedOut') {
       const service = this.#o.notify;
       void (async () => {
         try {
@@ -1251,20 +1288,32 @@ export class AgentsCore {
   createWatch(draft: WatchDraft): Watch {
     this.require(draft.agentId);
     const app = this.apps.get(draft.appId);
-    if (app === null || app.transport.kind !== 'account') {
+    const site = app?.transport.kind === 'site' ? app.transport : null;
+    if (site !== null) {
+      // A site is watched only by the agent whose browser is signed in to it, and only if it lists mail.
+      const listed = site.service === null ? null : (this.#o.site ?? catalogSite)(site.service);
+      if (site.agentId !== draft.agentId || (listed?.site.feed ?? null) === null) {
+        throw new AgentsError('agents.invalid', 'This site cannot be watched by this agent');
+      }
+    } else if (app === null || app.transport.kind !== 'account') {
       throw new AgentsError(
         'agents.invalid',
         'A watch needs an app signed in with its own account',
       );
     }
-    const watch = this.#watchCall(() => this.watches.create(draft, this.#clock.now()));
+    // In an agent's computer, sending and deleting always ask: such a watch never acts alone.
+    const allowed = site === null ? draft : { ...draft, actsFreely: false };
+    const watch = this.#watchCall(() => this.watches.create(allowed, this.#clock.now()));
     this.#o.emit('watchChanged', publicWatch(watch));
     this.watchRunner.changed();
     return publicWatch(watch);
   }
 
   updateWatch(id: string, patch: WatchPatch): Watch {
-    const watch = this.#watchCall(() => this.watches.update(id, patch, this.#clock.now()));
+    const before = this.watches.get(id);
+    const onSite = before !== null && this.apps.get(before.appId)?.transport.kind === 'site';
+    const allowed = onSite && patch.actsFreely === true ? { ...patch, actsFreely: false } : patch;
+    const watch = this.#watchCall(() => this.watches.update(id, allowed, this.#clock.now()));
     this.#o.emit('watchChanged', publicWatch(watch));
     this.watchRunner.changed();
     return publicWatch(watch);
@@ -1314,6 +1363,7 @@ export class AgentsCore {
         app.name,
         found.map((item) => item.data),
         watch.instruction,
+        app.transport.kind === 'site' ? app.transport.url : null,
       ),
       origin: {
         kind: 'watch',
@@ -3450,6 +3500,11 @@ export class AgentsCore {
   #askInThread(threadId: string): ApprovalHandler {
     return async (request, signal) => {
       const words = this.#words();
+      // A tool's arguments are labelled lines in words, never its raw input.
+      const args =
+        request.input === undefined
+          ? null
+          : argumentLines(request.input, { yes: words.yes, no: words.no });
       const answer = await this.#o.sessions.ask(
         threadId,
         {
@@ -3457,9 +3512,11 @@ export class AgentsCore {
           type: 'approval',
           title: request.title,
           detail:
-            request.detail === null
-              ? null
-              : { type: 'generic', input: request.detail, output: null },
+            args !== null
+              ? { type: 'fields', fields: args.lines, hidden: args.hidden }
+              : request.detail === null
+                ? null
+                : { type: 'generic', input: request.detail, output: null },
           questions: [],
           choices: [
             { id: 'allow', label: words.allow, role: 'allow' },
@@ -4037,6 +4094,10 @@ export class AgentsCore {
 /** Why a watch's look failed, in the log's terms, with the app's or the system's words. */
 function watchFailure(error: unknown): { reason: WatchFailure; detail: string | null } {
   const message = error instanceof Error ? error.message.slice(0, 200) : null;
+  if (error instanceof SiteError) {
+    if (error.reason === 'lapsed') return { reason: 'lapsed', detail: null };
+    return { reason: error.reason === 'noFeed' ? 'noLister' : 'unreachable', detail: message };
+  }
   if (error instanceof RemoteError) {
     return {
       reason:
