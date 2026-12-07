@@ -30,6 +30,9 @@ export interface TriggerMenuProps {
 
 export const rowId = (menuId: string, index: number): string => `${menuId}-${index}`;
 
+/** A row's tooltip from the row: past the menu's 4 px rim, then the usual 6 px gap. */
+const TIP_OFFSET = 10;
+
 export function itemCount(items: TriggerItems | null): number {
   if (items === null) return 0;
   return items.kind === 'mention' ? items.hits.length : items.commands.length;
@@ -83,11 +86,19 @@ export function TriggerMenu({
         {body}
       </div>
     );
-    // A tool's own description of its command: on hover, never a second line in the row.
+    // A tool's own description of its command: on hover, never a second line in the row. It
+    // clears the menu's rim and stays in the content card: with no room beside the menu there,
+    // it goes under the row instead of over the sidebar.
     return tip === undefined ? (
       option
     ) : (
-      <Tooltip key={key} label={tip} side="right">
+      <Tooltip
+        key={key}
+        label={tip}
+        side="right"
+        offset={TIP_OFFSET}
+        boundary={anchor.current?.closest('.shell-main') ?? null}
+      >
         {option}
       </Tooltip>
     );
@@ -140,8 +151,12 @@ export function TriggerMenu({
           </div>
         )}
         {items?.kind === 'command' &&
-          items.commands.map((command, index) =>
-            row(
+          items.commands.map((command, index) => {
+            // A hairline where the tool's own commands meet the app's.
+            const before = index > 0 ? items.commands[index - 1] : undefined;
+            const first =
+              before !== undefined && (before.source === 'tool') !== (command.source === 'tool');
+            const item = row(
               index,
               <>
                 {command.source === 'tool' && command.icon === undefined ? (
@@ -155,8 +170,11 @@ export function TriggerMenu({
               </>,
               `${command.source}:${command.id}`,
               command.source === 'tool' ? command.description : undefined,
-            ),
-          )}
+            );
+            return first
+              ? [<div key="sep" className="ui-menu-sep" aria-hidden="true" />, item]
+              : item;
+          })}
         {items?.kind === 'command' && items.commands.length === 0 && (
           <div className="composer-trigger-note">{s.noCommands}</div>
         )}
