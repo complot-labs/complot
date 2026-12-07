@@ -112,34 +112,39 @@ const call = (tool: string, args: object): string =>
 const forum = `http://localhost:${new URL(site.signIn).port}/signin`;
 /**
  * The person writes plain words; the demo tool plays the calls those words stand for, so no
- * picture shows a call (COMPLOT_TEST_DEMO_CALLS, never in a packaged build).
+ * picture shows a call (COMPLOT_TEST_DEMO_CALLS, never in a packaged build). The inbox's
+ * fields come after one Delete per message, so their refs follow the mailbox's size.
  */
-const demoCalls: Record<string, string> = {};
-for (const w of Object.values(WORDS)) {
-  demoCalls[w.billing] =
-    `call app-fastmail.send_mail ${JSON.stringify({ to: 'billing@client.example', ...w.invoice })}`;
-  demoCalls[w.reply] = [
-    call('tabs', { action: 'new', url: site.inbox }),
-    call('read', {}),
-    call('type', { ref: 'e2', text: 'bo@example.com' }),
-    call('type', { ref: 'e3', text: w.lunch.subject }),
-    call('type', { ref: 'e4', text: w.lunch.body }),
-    call('click', { ref: 'e5' }),
-  ].join('\n');
-  demoCalls[w.newest] = [
-    call('tabs', { action: 'new', url: site.signIn }),
-    call('read', {}),
-    call('type', { ref: 'e2', text: 'a guess' }),
-    call('ask_person', { reason: w.ask, signIn: true }),
-  ].join('\n');
-  demoCalls[w.forum] = [
-    call('tabs', { action: 'new', url: forum }),
-    call('ask_person', { reason: w.forumAsk, signIn: true }),
-  ].join('\n');
+function demoCalls(): string {
+  const table: Record<string, string> = {};
+  const field = (n: number): string => `e${site.mailbox.length + n}`;
+  for (const w of Object.values(WORDS)) {
+    table[w.billing] =
+      `call app-fastmail.send_mail ${JSON.stringify({ to: 'billing@client.example', ...w.invoice })}`;
+    table[w.reply] = [
+      call('tabs', { action: 'new', url: site.inbox }),
+      call('read', {}),
+      call('type', { ref: field(1), text: 'bo@example.com' }),
+      call('type', { ref: field(2), text: w.lunch.subject }),
+      call('type', { ref: field(3), text: w.lunch.body }),
+      call('click', { ref: field(4) }),
+    ].join('\n');
+    table[w.newest] = [
+      call('tabs', { action: 'new', url: site.signIn }),
+      call('read', {}),
+      call('type', { ref: 'e2', text: 'a guess' }),
+      call('ask_person', { reason: w.ask, signIn: true }),
+    ].join('\n');
+    table[w.forum] = [
+      call('tabs', { action: 'new', url: forum }),
+      call('ask_person', { reason: w.forumAsk, signIn: true }),
+    ].join('\n');
+  }
+  return JSON.stringify(table);
 }
 
-const env = {
-  COMPLOT_TEST_DEMO_CALLS: JSON.stringify(demoCalls),
+const env: Record<string, string> = {
+  COMPLOT_TEST_DEMO_CALLS: demoCalls(),
   COMPLOT_TEST_SITE_ADDRESSES: JSON.stringify(site.addresses()),
   COMPLOT_TEST_SIGNIN_FILE: signIns,
   COMPLOT_TEST_APP_ADDRESSES: JSON.stringify(
@@ -428,6 +433,7 @@ for (const theme of ['dark', 'light'] as const) {
       const runDir = join(work, `run-${theme}-${language}-${width}`);
       cpSync(from, runDir, { recursive: true });
       resumeAtLaunch(runDir);
+      env.COMPLOT_TEST_DEMO_CALLS = demoCalls();
       const { app, page } = await launchApp({
         dataDir: runDir,
         env,
