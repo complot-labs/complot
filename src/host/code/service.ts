@@ -344,6 +344,13 @@ export class CodeService {
         .finally(() => {
           timings.namingMs = since();
         });
+      // A name that is already there when the thread takes its worktree is the branch's
+      // first name: nothing to rename later.
+      let named = '';
+      void naming.then((name) => {
+        named = name.trim();
+      });
+      let firstName = subject;
       const repoKey = repoKeyOf(project);
       const baseRef = this.#store.wantedBase(threadId);
       const onStep = (step: WorkspaceStep): void => {
@@ -369,10 +376,11 @@ export class CodeService {
         timings.spareMs = since();
         try {
           const claimed = spare;
+          firstName = named === '' ? subject : named;
           const claim = {
             spare: claimed,
             operationId: preparation.operationId,
-            text: subject,
+            text: firstName,
             threadId,
           };
           const now = early ? git.takeSpare(claim) : null;
@@ -416,7 +424,7 @@ export class CodeService {
       const branch =
         branching === null
           ? created.branch
-          : this.#branchLater(threadId, branching, subject, created.branch);
+          : this.#branchLater(threadId, branching, firstName, created.branch);
       // The first turn's snapshot is of the folder once its branch stands (a base that
       // moved brings files along): it waits for the branch, the tool does not.
       if (typeof branch !== 'string') this.#chain(threadId, () => branch.then(() => undefined));
