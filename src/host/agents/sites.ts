@@ -356,7 +356,7 @@ export class SiteSignIns {
    * page). The app is that agent's for that service, made when it has none.
    */
   #adopt(tab: BrowserTab | null): string | undefined {
-    if (tab === null || !tab.held || tab.signIn !== true || !tab.profile.startsWith('agent:')) {
+    if (!tab?.held || tab.signIn !== true || !tab.profile.startsWith('agent:')) {
       return undefined;
     }
     const agentId = tab.profile.slice(6);
