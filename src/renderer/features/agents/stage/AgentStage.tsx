@@ -306,7 +306,12 @@ function StagePill({
   const finish = (signedIn: boolean): void =>
     call(host.call('agents.finishSiteSignIn', { tabId: page.id, signedIn }));
   return (
-    <div className="ag-cs-pill ui-glass" role="status" data-held={page.held ? '' : undefined}>
+    <div
+      className="ag-cs-pill ui-glass"
+      role="status"
+      data-held={page.held ? '' : undefined}
+      data-sign-in={signingIn ? '' : undefined}
+    >
       <AgentFace agent={agent} status={status} size={20} hint={false} />
       <span className="ag-cs-pill-text">
         <span className="ag-cs-pill-words">{words}</span>

@@ -1489,6 +1489,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Asked to sign in, the words are an instruction: read whole, on two lines if the pill is narrow. */
+  .ag-cs-pill[data-sign-in] .ag-cs-pill-words {
+    white-space: normal;
+    text-wrap: balance;
+  }
   .ag-cs-pill-why {
     overflow: hidden;
     color: var(--text-2);
@@ -2252,6 +2257,10 @@
   }
   .ag-apps-search {
     width: 12.5rem;
+  }
+  /* A narrow dialog (its pages in a rail) keeps the page's title whole: the search gives way. */
+  .settings[data-rail] .ag-apps-search {
+    width: 10rem;
   }
   .ag-apps-group {
     display: flex;
