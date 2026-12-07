@@ -23,6 +23,11 @@ export interface DevSwitch {
 
 export const DEV_SWITCHES: readonly DevSwitch[] = [
   { name: 'COMPLOT_DEMO_DRIVER', packaged: 'absent', where: 'the demo tool (sessions/drivers)' },
+  {
+    name: 'COMPLOT_TEST_DEMO_CALLS',
+    packaged: 'absent',
+    where: 'the demo tool (sessions/drivers/demo)',
+  },
   { name: 'COMPLOT_TEST_CODEX_REPLAY', packaged: 'absent', where: 'drivers/codex/dev-replay.ts' },
   { name: 'COMPLOT_TEST_CLAUDE_REPLAY', packaged: 'absent', where: 'drivers/claude/dev-replay.ts' },
   { name: 'COMPLOT_TEST_SIGNIN_FILE', packaged: 'inert', where: 'host/agents' },

@@ -136,8 +136,8 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
     await test.step('Connect opens the agent’s computer at the sign-in page, in the person’s hands', async () => {
       await openApps();
       const row = dialog().locator('.ag-catalog-row[data-service="gmail"]');
-      // What Google's own documents say about a browser inside an app is on its row.
-      await expect(row).toContainText('Google may refuse to sign in from a browser inside an app');
+      // What it is for, once: what Google may refuse is said where a sign-in did not take.
+      await expect(row).not.toContainText('Google may refuse');
       await row.locator('[data-action="sign-in-site"]').click();
       await page.getByRole('menuitem', { name: 'Research’s computer' }).click();
       await expect(dialog()).toHaveCount(0);
@@ -166,9 +166,7 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       const account = mine('Research');
       await expect(account).toHaveAttribute('data-state', 'connected');
       await expect(account).toContainText('Signed in on Research’s computer');
-      await expect(account).toContainText(
-        'Research can do there everything you can in that browser',
-      );
+      await expect(account).toContainText('Research can do anything in Gmail that you can');
       // Its state is written once, in Your apps; the only agent has its row there.
       await expect(row.locator('.ag-catalog-state')).toHaveText('In your apps');
       await expect(row.locator('[data-action="sign-in-site"]')).toHaveCount(0);
@@ -211,23 +209,48 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       const card = page.locator('.ag-takeover[data-sign-in]');
       await expect(card).toContainText('Scout needs you to sign in to Gmail', { timeout: 30_000 });
       await expect(card).toContainText('The inbox wants a sign-in');
+      // The refused password is drawn as a refusal, never as a failed step.
+      await expect(page.locator(room)).toContainText('Stopped from typing a password');
       // The refused guess left the field empty.
       await pageAt(running, '/signin');
       expect(
         await inPage<string>(running, '/signin', `document.querySelector('#password').value`),
       ).toBe('');
-      await card.getByRole('button', { name: 'Open computer' }).click();
+      // The card and the roster use one verb for the same ask.
+      await card.getByRole('button', { name: 'Take over' }).click();
       await expect(page.locator(pill)).toHaveAttribute('data-held', '');
-      await expect(page.locator(pill)).toContainText('Sign in, then hand it back');
+      // The same pill as a sign-in started from Settings: the page is a listed service's.
+      await expect(page.locator(pill)).toContainText('Sign in to Gmail, then hand it back');
+      await expect(page.locator(`${pill} button`)).toHaveCount(1);
+      // The keyboard is in the page, not in the address field.
+      await pageAt(running, '/signin');
+      await expect
+        .poll(() =>
+          running.evaluate(({ webContents }) =>
+            webContents
+              .getAllWebContents()
+              .some((entry) => entry.getURL().endsWith('/signin') && entry.isFocused()),
+          ),
+        )
+        .toBe(true);
+      // Handed back without a sign-in (what a refusal leaves): not signed in, said once why.
+      await page.locator(`${pill} [data-action="hand-back"]`).click();
+      await expect(page.locator(pill)).not.toHaveAttribute('data-held', '');
+      await idle(page);
+      await openApps();
+      await expect(mine('Scout')).toHaveAttribute('data-state', 'failed');
+      await expect(mine('Scout')).toContainText('Not signed in on Scout’s computer');
+      await expect(mine('Scout')).toContainText('Google may refuse to sign in');
+      await mine('Scout').locator('[data-action="sign-in-again"]').click();
+      await expect(dialog()).toHaveCount(0);
+      await expect(page.locator(pill)).toContainText('Sign in to Gmail, then hand it back');
       await pageAt(running, '/signin');
       await inPage(running, '/signin', PERSON_SIGNS_IN);
       await expect.poll(() => cookies(running, scout), { timeout: 15_000 }).toBe(1);
-      // The app knows the page reached the inbox before the person says so.
-      await expect(page.locator(`${stage} .ag-cs-field`)).toHaveValue(/\/mail\/u\/0\/$/);
-      await page.locator(`${pill} [data-action="signed-in"]`).click();
+      // The app knows the page reached the inbox: the person only hands it back.
+      await expect(page.locator(pill)).toContainText('Signed in to Gmail', { timeout: 15_000 });
+      await page.locator(`${pill} [data-action="hand-back"]`).click();
       await expect(page.locator(pill)).not.toHaveAttribute('data-held', '');
-      // Handed back, the agent's turn goes on and ends.
-      await idle(page);
       await openApps();
       await expect(mine('Scout')).toHaveAttribute('data-state', 'connected');
       await expect(mine('Research')).toHaveAttribute('data-state', 'connected');
