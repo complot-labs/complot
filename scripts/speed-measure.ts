@@ -583,9 +583,18 @@ async function take(repo: Repo, index: number, build: Build): Promise<Take> {
     await page.getByRole('button', { name: 'Workspace: New worktree' }).waitFor();
     if (live !== null) await chooseModel(page);
     const editor = page.locator('.code-main [role="textbox"]');
-    await editor.click();
+    // Focused, not clicked: a click lands on whatever moved under it (a suggestion
+    // that starts a thread of its own did, once, with an installed tool).
+    await editor.focus();
     await page.keyboard.type(MESSAGE);
     if (PAUSE_MS > 0) await page.waitForTimeout(PAUSE_MS);
+    const typed = (await editor.textContent())?.trim() ?? '';
+    const started = await page.locator('.code-main .th-item[data-kind="user"]').count();
+    if (typed !== MESSAGE || started > 0) {
+      throw new Error(
+        `not sent: the box holds "${typed}", ${started} message(s) already on screen`,
+      );
+    }
     await arm(page, 'enter', [
       { name: 'message', selector: '.code-main .th-item[data-kind="user"]' },
       { name: 'running', selector: '.code-main .th-item[data-kind="working"]' },
