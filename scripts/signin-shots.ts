@@ -536,7 +536,7 @@ for (const theme of THEMES) {
         await section(page, 'watches');
         await shot(
           'watch-log',
-          'Research’s watch over Gmail, one fixed log from the setup (REAL "watch-log-* — not one fixed state"; "2 looks" now two looks a minute apart, 4:01–4:02); the meta line in the second ink (MINOR "metadata ink"), breaking only between parts with no line ending in a dot (REAL "watch-log-*-es-* — lines end in ·"); the times in one column, the range saying am once (MINOR "two left edges", "am twice"); the thread’s note and the panel name the watch in the same words (MINOR "thread names the watch…")',
+          'Research’s watch over Gmail, one fixed log from the setup (REAL "watch-log-* — not one fixed state"; "2 looks" now two looks a minute apart, one minute range); the meta line in the second ink (MINOR "metadata ink"), breaking only between parts with no line ending in a dot (REAL "watch-log-*-es-* — lines end in ·"); the times in one column, the range saying am once (MINOR "two left edges", "am twice"); the thread’s note and the panel name the watch in the same words (MINOR "thread names the watch…")',
         );
         await page
           .locator('.ag-apps-card')
