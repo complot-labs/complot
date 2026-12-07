@@ -85,6 +85,7 @@ import type { SecretBox } from './apps';
 import { AgentsCore, type CoreSettings } from './core';
 import { agentsMigrations } from './migrations';
 import type { NotifyService } from './services';
+import type { ListedSite } from './sites';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 
 type Events = AgentsDomain['events'];
@@ -123,6 +124,8 @@ export async function makeCore(
     /** Where a sign-in page goes (a test plays the person there). */
     openUrl?: ((url: string) => Promise<void>) | null;
     signInMs?: number;
+    /** A listed service signed in to on an agent's computer (a stand-in). */
+    site?: (service: string) => ListedSite | null;
   } = {},
 ) {
   const harness = await makeHarness({
@@ -171,6 +174,7 @@ export async function makeCore(
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.openUrl === undefined ? {} : { openUrl: options.openUrl }),
     ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
+    ...(options.site === undefined ? {} : { site: options.site }),
   });
   const host = core.toolHost();
   const offs = [
