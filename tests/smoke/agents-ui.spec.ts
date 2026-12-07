@@ -257,7 +257,12 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await expect(asking).toHaveCount(0);
       await card.locator('[data-action="take-over"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(1);
-      await expect(page.locator('.ag-cs-pill')).toContainText('You are in control');
+      // The page shows a password field, so the hold is a sign-in: the pill says what to do
+      // there and offers Signed in beside Hand back; the agent's row says who has the page.
+      await expect(page.locator('.ag-cs-pill[data-sign-in]')).toContainText(
+        'Sign in, then hand it back',
+      );
+      await expect(page.locator('.ag-cs-pill [data-action="signed-in"]')).toHaveCount(1);
       await expect(row.first()).toContainText('You are in control');
       // One state: the pill says who has the page; no badge says otherwise, nothing offers Stop.
       await expect(page.locator('.ag-cs-head .ag-head-state')).toHaveCount(0);
