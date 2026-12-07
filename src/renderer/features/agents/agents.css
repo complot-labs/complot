@@ -1205,7 +1205,8 @@
       inset 0 0 0 var(--hair) var(--line),
       var(--drop-pop);
   }
-  .ag-card-close {
+  /* Two classes: the kit's button sets its own position and display. */
+  .ag-card > .ag-card-close {
     position: absolute;
     top: var(--space-6);
     right: var(--space-6);
