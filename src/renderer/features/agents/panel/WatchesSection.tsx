@@ -295,7 +295,7 @@ function WatchEditor({
 }
 
 /** How a watch looks, in one line: the app, its interval, its ceiling, its quiet hours. */
-function howWords(watch: Watch, app: string, language: Language, s: AppsStrings): string {
+function howWords(watch: Watch, app: string, language: Language, s: AppsStrings): string[] {
   const parts = [s.watchEveryWords(watch.everyMinutes), s.watchPerHourWords(watch.perHour)];
   if (app !== '') parts.unshift(app);
   if (watch.quiet !== null) {
@@ -303,7 +303,18 @@ function howWords(watch: Watch, app: string, language: Language, s: AppsStrings)
       s.watchQuietWords(clockOf(watch.quiet.from, language), clockOf(watch.quiet.to, language)),
     );
   }
-  return parts.join(' · ');
+  if (!watch.active) parts.unshift(s.watchPaused);
+  return parts;
+}
+
+/** Parts of a line joined by " · ", each kept whole: the line breaks only between them. */
+function Parts({ parts }: { readonly parts: readonly string[] }) {
+  return parts.map((part, at) => (
+    <span key={part} className="ag-part">
+      {part}
+      {at < parts.length - 1 ? ' · ' : ''}
+    </span>
+  ));
 }
 
 /** One entry of the log: what the look found and did. */
@@ -393,39 +404,40 @@ function WatchRow({
         <div className="ag-routine-text">
           <span className="ag-routine-name ag-watch-said">{watch.instruction}</span>
           <span className="ag-routine-when-words">
-            {watch.active
-              ? howWords(watch, name, language, s)
-              : `${s.watchPaused} · ${howWords(watch, name, language, s)}`}
+            <Parts parts={howWords(watch, name, language, s)} />
           </span>
           {watch.actsFreely && <span className="ag-watch-acts">{s.watchActsWords}</span>}
           {undocumentedFeed(app) && (
             <span className="ag-routine-when-words">{s.watchSiteFeed(name)}</span>
           )}
         </div>
-        <Switch
-          label={watch.active ? s.watchPause : s.watchResume}
-          checked={watch.active}
-          onCheckedChange={(active) =>
-            void host.call('agents.setWatchActive', { id: watch.id, active }).catch(fail)
-          }
-        />
-        <WatchEditor
-          agent={agent}
-          watch={watch}
-          apps={apps}
-          open={editing}
-          onOpenChange={setEditing}
-          trigger={<IconButton label={s.watchEdit} icon="pencil" size={24} />}
-        />
-        <Menu
-          side="bottom"
-          align="end"
-          trigger={<IconButton label={s.watchRemove} icon="ellipsis" size={24} />}
-        >
-          <MenuItem icon="trash" tone="danger" onSelect={remove}>
-            {s.watchRemove}
-          </MenuItem>
-        </Menu>
+        {/* The controls stand on the title's line, however many lines are under it. */}
+        <div className="ag-watch-controls">
+          <Switch
+            label={watch.active ? s.watchPause : s.watchResume}
+            checked={watch.active}
+            onCheckedChange={(active) =>
+              void host.call('agents.setWatchActive', { id: watch.id, active }).catch(fail)
+            }
+          />
+          <WatchEditor
+            agent={agent}
+            watch={watch}
+            apps={apps}
+            open={editing}
+            onOpenChange={setEditing}
+            trigger={<IconButton label={s.watchEdit} icon="pencil" size={24} />}
+          />
+          <Menu
+            side="bottom"
+            align="end"
+            trigger={<IconButton label={s.watchRemove} icon="ellipsis" size={24} />}
+          >
+            <MenuItem icon="trash" tone="danger" onSelect={remove}>
+              {s.watchRemove}
+            </MenuItem>
+          </Menu>
+        </div>
       </div>
       <WatchLog watch={watch} site={app?.transport.kind === 'site'} />
     </li>
@@ -470,7 +482,7 @@ export function WatchesSection({ agent }: { readonly agent: Agent }) {
               open={creating}
               onOpenChange={setCreating}
               trigger={
-                <Button size={28} icon="plus" data-action="new-watch">
+                <Button size={28} icon="plus" className="ag-slot-action" data-action="new-watch">
                   {s.watchAdd}
                 </Button>
               }

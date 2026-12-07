@@ -6,7 +6,12 @@
  * computer instead, by the person, in that agent's own browser.
  */
 import { type FormEvent, useState } from 'react';
-import type { AppTest, AppTransportDraft, ConnectedApp } from '../../../../shared/agents';
+import type {
+  AppSignState,
+  AppTest,
+  AppTransportDraft,
+  ConnectedApp,
+} from '../../../../shared/agents';
 import {
   APP_CATALOG,
   APP_KINDS,
@@ -149,6 +154,45 @@ export function AppTile({
       {initial}
     </span>
   );
+}
+
+// ------------------------------------------------------------------ state
+
+/** Where an app's sign-in stands: one line, the same words and colour wherever it is shown. */
+export function AppState({
+  state,
+  words,
+}: {
+  readonly state: AppSignState;
+  readonly words: string;
+}) {
+  return (
+    <span className="ag-app-state" data-state={state}>
+      {state === 'signingIn' && <Spinner size={12} />}
+      {(state === 'lapsed' || state === 'failed') && <Icon name="triangle-alert" size={12} />}
+      {words}
+    </span>
+  );
+}
+
+/** Where an app signed in with its own account stands, when it is not simply connected. */
+export function accountStateWords(app: ConnectedApp, s: AppsStrings): string {
+  const state = app.signIn?.state ?? 'failed';
+  return state === 'signingIn' ? s.signingIn : state === 'lapsed' ? s.lapsed : failedWords(app, s);
+}
+
+/** Where a site signed in to on an agent's computer stands, naming that computer. */
+export function siteStateWords(app: ConnectedApp, agent: string, s: AppsStrings): string {
+  switch (app.signIn?.state) {
+    case 'connected':
+      return s.siteSignedIn(agent);
+    case 'signingIn':
+      return s.siteSigningIn(agent);
+    case 'lapsed':
+      return app.signIn.reason === 'signedOut' ? s.siteSignedOutOn(agent) : s.siteExpiredOn(agent);
+    default:
+      return s.siteNotSignedIn(agent);
+  }
 }
 
 // ------------------------------------------------------------------ view
@@ -321,7 +365,10 @@ export function AppsPage() {
   );
 }
 
-/** A listed service: its tile, name and line, and Connect (or where its sign-in stands). */
+/**
+ * A listed service: its tile, name and line, and Connect. One already in "Your
+ * apps" says only that: where its sign-in stands is written there, once.
+ */
 function CatalogRow({
   app,
   connected,
@@ -338,7 +385,6 @@ function CatalogRow({
       .catch(fail)
       .finally(() => setBusy(false));
   };
-  const state = connected?.signIn?.state;
   return (
     <li className="ag-catalog-row" data-service={app.id}>
       <AppTile name={app.name} service={app.id} />
@@ -346,29 +392,12 @@ function CatalogRow({
         <span className="ag-app-name">{app.name}</span>
         <span className="ag-app-where">{lineOf(app, s)}</span>
       </div>
-      {connected === undefined || state === 'failed' ? (
+      {connected === undefined ? (
         <Button size={28} variant="outline" loading={busy} onClick={connect}>
           {s.connect}
         </Button>
       ) : (
-        <span className="ag-catalog-state" data-state={state}>
-          {state === 'connected' ? (
-            <>
-              <Icon name="check" size={14} />
-              {s.connected}
-            </>
-          ) : state === 'lapsed' ? (
-            <>
-              <Icon name="triangle-alert" size={14} />
-              {s.lapsed}
-            </>
-          ) : (
-            <>
-              <Spinner size={14} />
-              {s.signingIn}
-            </>
-          )}
-        </span>
+        <span className="ag-catalog-state">{s.inYourApps}</span>
       )}
     </li>
   );
@@ -377,7 +406,8 @@ function CatalogRow({
 /**
  * A service signed in to on an agent's computer: Sign in asks on which agent's
  * computer, then opens it at the service's sign-in page in the person's hands.
- * What the service's own documents say about such a browser is on its row.
+ * What the service's own documents say about such a browser is on its row. An
+ * agent already signed in (or signing in) has its row in "Your apps" instead.
  */
 function SiteCatalogRow({
   app,
@@ -395,7 +425,9 @@ function SiteCatalogRow({
       .catch(fail)
       .finally(() => setBusy(false));
   };
-  const connected = signedIn.filter((entry) => entry.signIn?.state === 'connected');
+  const free = agents.filter(
+    (agent) => !signedIn.some((entry) => siteOf(entry)?.agentId === agent.id),
+  );
   return (
     <li className="ag-catalog-row" data-service={app.id} data-site="">
       <AppTile name={app.name} service={app.id} />
@@ -405,13 +437,10 @@ function SiteCatalogRow({
         {app.id === 'gmail' && <span className="ag-app-where">{s.gmailRefusal}</span>}
         {agents.length === 0 && <span className="ag-app-where">{s.signInNeedsAgent}</span>}
       </div>
-      {connected.length > 0 && (
-        <span className="ag-catalog-state" data-state="connected">
-          <Icon name="check" size={14} />
-          {s.signedInCount(connected.length)}
-        </span>
+      {agents.length > 0 && free.length === 0 && (
+        <span className="ag-catalog-state">{s.inYourApps}</span>
       )}
-      {agents.length > 0 && (
+      {free.length > 0 && (
         <Menu
           side="bottom"
           align="end"
@@ -422,7 +451,7 @@ function SiteCatalogRow({
           }
         >
           <MenuGroup label={s.signInOn}>
-            {agents.map((agent) => (
+            {free.map((agent) => (
               <MenuItem key={agent.id} icon="app-window" onSelect={() => signIn(agent.id)}>
                 {s.onComputerOf(agent.name)}
               </MenuItem>
@@ -466,22 +495,13 @@ function AccountRow({ app }: { readonly app: ConnectedApp }) {
       ? last?.ok
         ? s.connectedTools(last.tools.length)
         : s.connected
-      : state === 'signingIn'
-        ? s.signingInLine
-        : state === 'lapsed'
-          ? s.lapsed
-          : failedWords(app, s);
+      : accountStateWords(app, s);
   return (
     <li className="ag-app" data-app={app.name} data-state={state}>
       <AppTile name={app.name} service={serviceOf(app)} />
       <div className="ag-app-text">
         <span className="ag-app-name">{app.name}</span>
-        <span className="ag-app-state" data-state={state}>
-          {state === 'signingIn' && <Spinner size={12} />}
-          {(state === 'lapsed' || state === 'failed') && <Icon name="triangle-alert" size={12} />}
-          {state === 'signingIn' ? s.signingIn : line}
-        </span>
-        {state === 'signingIn' && <span className="ag-app-where">{line}</span>}
+        <AppState state={state} words={line} />
       </div>
       {state === 'signingIn' && (
         <Button
@@ -499,7 +519,7 @@ function AccountRow({ app }: { readonly app: ConnectedApp }) {
         </Button>
       )}
       {state === 'lapsed' && (
-        <Button size={28} variant="primary" data-action="reconnect" onClick={reconnect}>
+        <Button size={28} variant="outline" data-action="reconnect" onClick={reconnect}>
           {s.reconnect}
         </Button>
       )}
@@ -511,7 +531,7 @@ function AccountRow({ app }: { readonly app: ConnectedApp }) {
       {state !== 'signingIn' && (
         <Button
           size={28}
-          variant="quiet"
+          variant="danger"
           data-action="remove-app"
           onClick={() => removeApp(app, s)}
         >
@@ -540,26 +560,12 @@ function SiteRow({ app }: { readonly app: ConnectedApp }) {
     work.catch(fail).finally(() => setBusy(false));
   };
   const again = (): void => run(signInOnComputer(site.agentId, { id: app.id }));
-  const line =
-    state === 'connected'
-      ? s.siteSignedIn(name)
-      : state === 'signingIn'
-        ? s.siteSigningIn(name)
-        : state === 'lapsed'
-          ? app.signIn?.reason === 'signedOut'
-            ? s.siteSignedOutOn(name)
-            : s.siteExpiredOn(name)
-          : s.siteNotSignedIn(name);
   return (
     <li className="ag-app" data-app={app.name} data-state={state} data-site="">
       <AppTile name={app.name} service={serviceOf(app)} />
       <div className="ag-app-text">
         <span className="ag-app-name">{app.name}</span>
-        <span className="ag-app-state" data-state={state}>
-          {state === 'signingIn' && <Spinner size={12} />}
-          {(state === 'lapsed' || state === 'failed') && <Icon name="triangle-alert" size={12} />}
-          {line}
-        </span>
+        <AppState state={state} words={siteStateWords(app, name, s)} />
         {state === 'connected' && <span className="ag-app-where">{s.siteCan(name)}</span>}
       </div>
       {state === 'connected' && (
@@ -576,7 +582,7 @@ function SiteRow({ app }: { readonly app: ConnectedApp }) {
       {state === 'signingIn' && (
         <Button
           size={28}
-          variant="primary"
+          variant="outline"
           data-action="open-computer"
           onClick={() => {
             const tabId = app.signIn?.tabId ?? null;
@@ -590,7 +596,7 @@ function SiteRow({ app }: { readonly app: ConnectedApp }) {
       {(state === 'lapsed' || state === 'failed') && (
         <Button
           size={28}
-          variant="primary"
+          variant="outline"
           loading={busy}
           data-action="sign-in-again"
           onClick={again}
@@ -601,7 +607,7 @@ function SiteRow({ app }: { readonly app: ConnectedApp }) {
       {state !== 'signingIn' && (
         <Button
           size={28}
-          variant="quiet"
+          variant="danger"
           data-action="remove-app"
           onClick={() => removeApp(app, s)}
         >
@@ -686,7 +692,7 @@ function CustomRow({ app }: { readonly app: ConnectedApp }) {
       <Button size={28} variant="outline" loading={testing} onClick={test}>
         {s.appTest}
       </Button>
-      <Button size={28} variant="quiet" data-action="remove-app" onClick={() => removeApp(app, w)}>
+      <Button size={28} variant="danger" data-action="remove-app" onClick={() => removeApp(app, w)}>
         {s.appRemove}
       </Button>
     </li>

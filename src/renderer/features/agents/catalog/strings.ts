@@ -7,6 +7,7 @@ export const appsStrings = defineStrings({
     addCustom: 'Add custom',
     allApps: 'All apps',
     yourApps: 'Your apps',
+    inYourApps: 'In your apps',
     seeAll: 'See all',
     noMatch: (query: string) => `No app matches “${query}”`,
     kindMail: 'Mail and calendar',
@@ -24,11 +25,9 @@ export const appsStrings = defineStrings({
     remove: 'Remove',
     test: 'Test',
     signingIn: 'Waiting for the browser',
-    signingInLine: 'Finish signing in on the page that opened',
     connectedTools: (count: number) =>
       count === 1 ? 'Connected · 1 tool' : `Connected · ${count} tools`,
     lapsed: 'Sign-in lapsed',
-    notSignedIn: 'Not signed in',
     failedDenied: 'The sign-in was declined',
     failedTimeout: 'Nobody finished the sign-in in time',
     failedCancelled: 'The sign-in was stopped',
@@ -66,8 +65,6 @@ export const appsStrings = defineStrings({
     gmailRefusal: 'Google may refuse to sign in from a browser inside an app',
     siteSignedIn: (agent: string) => `Signed in on ${agent}’s computer`,
     siteSigningIn: (agent: string) => `Signing in on ${agent}’s computer`,
-    siteSignedOut: 'Signed out',
-    siteExpired: 'The site signed it out',
     siteSignedOutOn: (agent: string) => `Signed out on ${agent}’s computer`,
     siteExpiredOn: (agent: string) => `The site signed it out on ${agent}’s computer`,
     siteNotSignedIn: (agent: string) => `Not signed in on ${agent}’s computer`,
@@ -75,8 +72,6 @@ export const appsStrings = defineStrings({
     signOut: 'Sign out',
     signInAgain: 'Sign in again',
     openComputer: 'Open computer',
-    signedInCount: (count: number) =>
-      count === 1 ? 'Signed in on 1 computer' : `Signed in on ${count} computers`,
     signInTo: (site: string) => `Sign in to ${site}`,
     siteRemoveBody: 'Its sign-in is erased from that agent’s browser, and its watches end',
 
@@ -135,9 +130,10 @@ export const appsStrings = defineStrings({
   },
   es: {
     search: 'Buscar aplicaciones',
-    addCustom: 'Agregar otra',
+    addCustom: 'Agregar una propia',
     allApps: 'Todas las aplicaciones',
-    yourApps: 'Conectadas',
+    yourApps: 'Agregadas',
+    inYourApps: 'Ya agregada',
     seeAll: 'Ver todas',
     noMatch: (query: string) => `Ninguna aplicación coincide con «${query}»`,
     kindMail: 'Correo y calendario',
@@ -155,11 +151,9 @@ export const appsStrings = defineStrings({
     remove: 'Quitar',
     test: 'Probar',
     signingIn: 'Esperando al navegador',
-    signingInLine: 'El inicio de sesión sigue en la página que se abrió',
     connectedTools: (count: number) =>
       count === 1 ? 'Conectada · 1 herramienta' : `Conectada · ${count} herramientas`,
     lapsed: 'Sesión caducada',
-    notSignedIn: 'Sin iniciar sesión',
     failedDenied: 'Se rechazó el inicio de sesión',
     failedTimeout: 'Nadie terminó el inicio de sesión a tiempo',
     failedCancelled: 'Se detuvo el inicio de sesión',
@@ -197,8 +191,6 @@ export const appsStrings = defineStrings({
       'Google puede rechazar el inicio de sesión desde un navegador dentro de una aplicación',
     siteSignedIn: (agent: string) => `Sesión iniciada en la computadora de ${agent}`,
     siteSigningIn: (agent: string) => `Iniciando sesión en la computadora de ${agent}`,
-    siteSignedOut: 'Sesión cerrada',
-    siteExpired: 'El sitio cerró la sesión',
     siteSignedOutOn: (agent: string) => `Sesión cerrada en la computadora de ${agent}`,
     siteExpiredOn: (agent: string) => `El sitio cerró la sesión en la computadora de ${agent}`,
     siteNotSignedIn: (agent: string) => `Sin sesión en la computadora de ${agent}`,
@@ -207,8 +199,6 @@ export const appsStrings = defineStrings({
     signOut: 'Cerrar sesión',
     signInAgain: 'Volver a iniciar sesión',
     openComputer: 'Abrir la computadora',
-    signedInCount: (count: number) =>
-      count === 1 ? 'Sesión iniciada en 1 computadora' : `Sesión iniciada en ${count} computadoras`,
     signInTo: (site: string) => `Iniciar sesión en ${site}`,
     siteRemoveBody: 'Se borra su sesión del navegador de ese agente y sus vigilancias terminan',
 
@@ -224,7 +214,7 @@ export const appsStrings = defineStrings({
     watchQuiet: 'Horas de silencio',
     watchQuietFrom: 'Desde',
     watchQuietTo: 'Hasta',
-    watchPerHour: 'Avisos por hora',
+    watchPerHour: 'Despertares por hora',
     watchActs: 'Actuar sin preguntar',
     watchActsLine: 'Al despertar puede enviar, mover y borrar sin preguntar antes',
     watchSiteAsks: 'En su navegador, enviar y borrar siempre preguntan antes',
@@ -243,7 +233,9 @@ export const appsStrings = defineStrings({
     watchEveryWords: (minutes: number) => (minutes === 1 ? 'Cada minuto' : `Cada ${minutes} min`),
     watchQuietWords: (from: string, to: string) => `Silencio ${from}–${to}`,
     watchPerHourWords: (count: number) =>
-      count === 1 ? 'Como máximo 1 aviso por hora' : `Como máximo ${count} avisos por hora`,
+      count === 1
+        ? 'Lo despierta como máximo 1 vez por hora'
+        : `Lo despierta como máximo ${count} veces por hora`,
     watchActsWords: 'Actúa sin preguntar',
     watchLog: 'Miradas',
     watchNoLooks: 'Todavía no miró',

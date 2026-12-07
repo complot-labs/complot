@@ -1632,6 +1632,30 @@
       max-width: 60%;
     }
   }
+  /*
+   * An app's row in the agent's panel: its mark in the leading slot, so the name and what it
+   * lets the agent do share one edge, and the actions under the rows start on it too.
+   */
+  .ui-settings-row.ag-app-row {
+    position: relative;
+    & > .ui-settings-text {
+      padding-inline-start: calc(20px + var(--space-4) + var(--space-6));
+    }
+    & .ui-settings-name > .ag-tile {
+      position: absolute;
+      inset-block-start: 50%;
+      inset-inline-start: var(--space-16);
+      translate: 0 -50%;
+    }
+    & .ui-settings-helper > .ag-app-state {
+      display: flex;
+    }
+  }
+  /* An action under rows with a 20 px mark: its glyph centred on the marks, its words on the names. */
+  .ui-btn.ag-slot-action {
+    gap: calc(var(--space-4) + var(--space-6) + 2px);
+    margin-inline-start: calc(2px - var(--btn-px));
+  }
   /* One grey size under a name in the panel: the radio lines, the notes and these. */
   .ag-section .ui-settings-helper {
     font-size: var(--type-meta);
@@ -1838,14 +1862,26 @@
   }
   .ag-watch-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-6);
     min-width: 0;
     & > .ag-tile {
-      align-self: flex-start;
       margin-block-start: 1px;
       margin-inline-end: var(--space-4);
     }
+  }
+  /* The switch, Edit and the menu stand on the title's line: a box one line tall, centred. */
+  .ag-watch-controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--type-ui-line);
+    margin-block-start: 1px;
+  }
+  /* A line of parts breaks only between them: no part is split, no word is left alone. */
+  .ag-part {
+    white-space: nowrap;
   }
   /* The watch's instruction is its name: read whole, up to two lines. */
   .ag-watch-said {
@@ -2172,13 +2208,13 @@
     line-height: var(--type-ui-line);
     font-weight: var(--weight-semibold);
   }
+  /* What an app lets the agent do is read whole: it wraps, it is never cut. */
   .ag-app-where {
-    overflow: hidden;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
   .ag-app-test {
     color: var(--bad);
@@ -2285,15 +2321,6 @@
       }
     }
   }
-  /* What a service lets an agent do is read whole: up to two lines beside its name. */
-  .ag-catalog-row .ag-app-where {
-    display: -webkit-box;
-    overflow: hidden;
-    white-space: normal;
-    text-wrap: pretty;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
   .ag-catalog-state {
     display: inline-flex;
     flex: none;
@@ -2302,9 +2329,6 @@
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    &[data-state="lapsed"] {
-      color: var(--warn);
-    }
   }
   /* A service's initial on a neutral square: no service's logo is drawn. */
   .ag-tile {

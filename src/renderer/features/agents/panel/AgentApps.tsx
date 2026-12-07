@@ -1,8 +1,9 @@
 /**
  * The apps an agent may use: every connected app is on for every agent unless
- * it is turned off here. Each row says what the app lets the agent do. Sites
- * signed in to on this agent's computer are listed with where their sign-in
- * stands: they are this agent's alone, so they have no switch.
+ * it is turned off here. Each row says what the app lets the agent do, and,
+ * when it cannot be used right now, where its sign-in stands, in the same
+ * words and colour as Settings › Apps. Sites signed in to on this agent's
+ * computer are listed too: they are this agent's alone, so they have no switch.
  */
 import { useState } from 'react';
 import type { Agent, ConnectedApp } from '../../../../shared/agents';
@@ -15,7 +16,14 @@ import { Switch } from '../../../ui/Switch';
 import { openSettings } from '../../settings/dialog-store';
 import { fail } from '../actions';
 import { useApps } from '../apps';
-import { AppTile, lineOf, serviceOf } from '../catalog/AppsPage';
+import {
+  AppState,
+  AppTile,
+  accountStateWords,
+  lineOf,
+  serviceOf,
+  siteStateWords,
+} from '../catalog/AppsPage';
 import { appsStrings } from '../catalog/strings';
 import { signInOnComputer, siteOf } from '../sites';
 import { agentsStrings } from '../strings';
@@ -32,22 +40,18 @@ function SiteSignInRow({ agent, app }: { readonly agent: Agent; readonly app: Co
     setBusy(true);
     work.catch(fail).finally(() => setBusy(false));
   };
-  const words =
-    state === 'connected'
-      ? w.siteCan(agent.name)
-      : state === 'signingIn'
-        ? w.siteSigningIn(agent.name)
-        : state === 'lapsed' && app.signIn?.reason === 'signedOut'
-          ? w.siteSignedOut
-          : state === 'lapsed'
-            ? w.siteExpired
-            : w.notSignedIn;
   return (
     <SettingsRow
-      className="ag-row-inline"
+      className="ag-row-inline ag-app-row"
       leading={<AppTile name={app.name} service={serviceOf(app)} size={20} />}
       label={app.name}
-      helper={state === 'connected' ? words : <span className="ag-missing">{words}</span>}
+      helper={
+        state === 'connected' ? (
+          w.siteCan(agent.name)
+        ) : (
+          <AppState state={state} words={siteStateWords(app, agent.name, w)} />
+        )
+      }
     >
       {state === 'connected' ? (
         <Button
@@ -62,7 +66,7 @@ function SiteSignInRow({ agent, app }: { readonly agent: Agent; readonly app: Co
       ) : state === 'signingIn' ? null : (
         <Button
           size={28}
-          variant="primary"
+          variant="outline"
           loading={busy}
           data-action="sign-in-again"
           onClick={() => run(signInOnComputer(agent.id, { id: app.id }))}
@@ -92,24 +96,20 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
         <SiteSignInRow key={app.id} agent={agent} app={app} />
       ))}
       {shared.map((app) => {
-        // An app signed in with an account says when it cannot be used right now.
+        // An app signed in with its own account says when it cannot be used right now.
         const state = app.signIn?.state ?? null;
-        const unusable =
-          state === 'lapsed'
-            ? w.lapsed
-            : state === 'failed' || state === 'signingIn'
-              ? w.notSignedIn
-              : null;
         return (
           <SettingsRow
             key={app.id}
-            className="ag-row-inline"
+            className="ag-row-inline ag-app-row"
             leading={<AppTile name={app.name} service={serviceOf(app)} size={20} />}
             label={app.name}
             helper={
               <>
                 {lineOf(app, w)}
-                {unusable !== null && <span className="ag-missing">{unusable}</span>}
+                {state !== null && state !== 'connected' && (
+                  <AppState state={state} words={accountStateWords(app, w)} />
+                )}
               </>
             }
           >
@@ -132,12 +132,13 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
         );
       })}
       {apps.phase === 'ready' && (
-        <div className="ag-detail-block ag-detail-start">
+        <div className="ag-detail-block ag-detail-start ag-slot-actions">
           {unsigned.map((entry) => (
             <Button
               key={entry.id}
               size={28}
               icon="log-in"
+              className="ag-slot-action"
               loading={busy === entry.id}
               data-action="sign-in-site"
               data-service={entry.id}
@@ -151,7 +152,12 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
               {w.signInTo(entry.name)}
             </Button>
           ))}
-          <Button size={28} icon="settings" onClick={() => openSettings('apps')}>
+          <Button
+            size={28}
+            icon="settings"
+            className="ag-slot-action"
+            onClick={() => openSettings('apps')}
+          >
             {shared.length + mine.length === 0 ? s.appsConnect : s.appsManage}
           </Button>
         </div>

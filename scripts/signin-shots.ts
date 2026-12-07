@@ -58,11 +58,19 @@ const site = await startMailSite([
   { from: 'ada@example.com', subject: 'Lunch on Friday', body: 'Noon at the usual place?' },
   { from: 'news@example.com', subject: 'Weekly digest', body: 'Five things this week.' },
 ]);
-const fastmail: StandIn = await startStandIn({ name: 'Fastmail stand-in' });
+// Services signed in with their own accounts, one per state an app can be in.
+const standIns: Record<string, StandIn> = {
+  fastmail: await startStandIn({ name: 'Fastmail stand-in' }),
+  linear: await startStandIn({ name: 'Linear stand-in' }),
+  notion: await startStandIn({ name: 'Notion stand-in' }),
+  todoist: await startStandIn({ name: 'Todoist stand-in' }),
+};
 const env = {
   COMPLOT_TEST_SITE_ADDRESSES: JSON.stringify(site.addresses()),
   COMPLOT_TEST_SIGNIN_FILE: signIns,
-  COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({ fastmail: fastmail.url }),
+  COMPLOT_TEST_APP_ADDRESSES: JSON.stringify(
+    Object.fromEntries(Object.entries(standIns).map(([id, server]) => [id, server.url])),
+  ),
 };
 
 const WORDS = {
@@ -212,7 +220,7 @@ async function createAgent(page: Page, name: string, role: string): Promise<void
 
 // ------------------------------------------------------------------ setup
 
-say('setting up: two agents, Gmail on one computer, a watch over it, Fastmail');
+say('setting up: two agents, Gmail on one computer, a watch over it, four services');
 {
   const { app, page } = await launchApp({
     dataDir,
@@ -257,17 +265,34 @@ say('setting up: two agents, Gmail on one computer, a watch over it, Fastmail');
     await page.waitForSelector('.ag-watch-log li[data-outcome="nothingNew"]', {
       timeout: 100_000,
     });
+    // Paused here, so every picture's run starts from this one state of its log.
+    await page.locator('.ag-watch-controls [role="switch"]').click();
+    await page.waitForSelector('.ag-watch:not([data-active])');
     await detailsClosed(page);
 
-    // Fastmail, signed in with its own account in the person's browser.
+    // Services signed in with their own accounts in the person's browser: Fastmail connected,
+    // Linear lapsed, Notion declined. (Todoist is left waiting in each picture's own run.)
     await openApps(page);
-    const seen = opened().length;
-    await settings(page).locator('.ag-catalog-row[data-service="fastmail"] button').click();
-    await until(() => opened().length > seen, 15_000, 'the Fastmail sign-in page');
-    await fetch(await fastmail.approve(opened().at(-1) as string));
-    await page.waitForSelector('.ag-app[data-app="Fastmail"][data-state="connected"]', {
-      timeout: 15_000,
-    });
+    const connect = async (service: string, decision: 'allow' | 'deny' = 'allow') => {
+      const seen = opened().length;
+      await settings(page).locator(`.ag-catalog-row[data-service="${service}"] button`).click();
+      await until(() => opened().length > seen, 15_000, `the ${service} sign-in page`);
+      await fetch(
+        await (standIns[service] as StandIn).approve(opened().at(-1) as string, decision),
+      );
+    };
+    const mine = (name: string) => `[data-block="mine"] .ag-app[data-app="${name}"]`;
+    await connect('fastmail');
+    await page.waitForSelector(`${mine('Fastmail')}[data-state="connected"]`, { timeout: 15_000 });
+    await settings(page).locator(mine('Fastmail')).getByRole('button', { name: 'Test' }).click();
+    await page.waitForTimeout(800);
+    await connect('linear');
+    await page.waitForSelector(`${mine('Linear')}[data-state="connected"]`, { timeout: 15_000 });
+    (standIns.linear as StandIn).revoke();
+    await settings(page).locator(mine('Linear')).getByRole('button', { name: 'Test' }).click();
+    await page.waitForSelector(`${mine('Linear')}[data-state="lapsed"]`, { timeout: 15_000 });
+    await connect('notion', 'deny');
+    await page.waitForSelector(`${mine('Notion')}[data-state="failed"]`, { timeout: 15_000 });
     await closeDialogs(page);
   } finally {
     await app.close().catch(() => undefined);
@@ -339,11 +364,13 @@ for (const theme of ['dark', 'light'] as const) {
         await resize(app, width, height);
         await choose(page, 'Research');
 
-        // Your apps: Gmail signed in on Research's computer, and what Research can do there.
+        // Your apps: Gmail signed in on Research's computer, and an app in every other state.
         await openApps(page);
+        await settings(page).locator('.ag-catalog-row[data-service="todoist"] button').click();
+        await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="signingIn"]');
         await shot(
           'apps-signed-in',
-          'Settings › Apps, Your apps: Gmail "Signed in on Research’s computer" with the line "Research can do there everything you can in that browser" and Sign out; Fastmail connected',
+          'Settings › Apps, Your apps: each app’s state written once, its actions one shape (hairline capsules, Remove in red): Gmail "Signed in on Research’s computer" with what Research can do there and Sign out; Fastmail connected (4 tools) with Test; Linear lapsed with Reconnect; Notion declined with Try again; Todoist waiting for the browser (one grey line, one spinner) with Stop',
         );
 
         // Gmail's row: what it is for, what Google's documents say, and Sign in on a computer.
@@ -356,24 +383,41 @@ for (const theme of ['dark', 'light'] as const) {
         await page.getByRole('menuitem').first().waitFor();
         await shot(
           'gmail-row',
-          'Gmail in Mail and calendar: its line, the refusal saying ("Google may refuse to sign in from a browser inside an app"), Signed in on 1 computer, and Sign in open on its menu of agents’ computers',
+          'Gmail in Mail and calendar: its line, the refusal saying ("Google may refuse to sign in from a browser inside an app"), and Sign in open on the computers it is not signed in on yet (Scout’s); Fastmail says only In your apps',
         );
         await page.keyboard.press('Escape');
+        await settings(page)
+          .locator('section[data-kind="productivity"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+        await shot(
+          'apps-catalogue',
+          'The catalogue under Your apps: Linear, Notion and Todoist say only In your apps (their state is in Your apps, once), ClickUp Connect; what each lets the agent do read whole, never cut',
+        );
         await closeDialogs(page);
 
         // Research's details: its watch over Gmail and its log; its apps.
         await detailsOpen(page);
         await section(page, 'watches');
+        // One fixed state in every picture: resumed, the watch looks once at once, and that look
+        // joins the last one ("Nothing new · 2 looks").
+        await page.locator('.ag-watch-controls [role="switch"]').click();
+        await page.waitForSelector('.ag-watch[data-active]');
+        await page
+          .locator('.ag-watch-log li[data-outcome="nothingNew"] .ag-watch-log-what', {
+            hasText: /· 2 /,
+          })
+          .waitFor({ timeout: 30_000 });
+        await page.mouse.move(4, 4);
         await shot(
           'watch-log',
-          'Research’s watch over Gmail: interval and ceiling, the line saying the feed it reads is not a documented way, and its log over the session (first look, woke it, nothing new)',
+          'Research’s watch over Gmail: interval and ceiling (one verb with the log), the line saying the feed it reads is not a documented way, the switch, Edit and the menu on the title’s line, its log over the session (first look, woke it, nothing new · 2 looks), Add a watch on the rows’ edges',
         );
         await page
           .locator('.ag-apps-card')
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await shot(
           'agent-apps',
-          'Research’s apps: Gmail signed in on its computer (what it can do there, Sign out; no switch: it is Research’s only), Fastmail with its switch',
+          'Research’s apps: every mark in the leading slot, names and lines on one edge with the actions under them; Gmail signed in on its computer (what it can do there, Sign out; no switch: it is Research’s only); Fastmail, Linear (Sign-in lapsed, amber), Notion (The sign-in was declined, red) and Todoist (waiting) with their switches, the same words and colours as Settings',
         );
         await detailsClosed(page);
         if (width < 900 && (await page.locator('.shell-panel-head').count()) > 0) {
@@ -458,6 +502,6 @@ for (const theme of ['dark', 'light'] as const) {
 const whole = values.theme === undefined && values.language === undefined;
 (whole ? writeFileSync : appendFileSync)(join(out, 'index.txt'), `${index.join('\n')}\n`);
 await site.close();
-await fastmail.close();
+for (const server of Object.values(standIns)) await server.close();
 if (!values.keep) await removeDir(work);
 say(`pictures in ${out}`);

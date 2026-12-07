@@ -115,7 +115,9 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   await row.getByRole('button', { name: 'Connect' }).click();
   await expect(account).toHaveAttribute('data-state', 'signingIn');
   await expect(account).toContainText('Waiting for the browser');
-  await expect(row.locator('.ag-catalog-state')).toContainText('Waiting for the browser');
+  // Where the sign-in stands is written once, in Your apps; the catalogue only says it is there.
+  await expect(row.locator('.ag-catalog-state')).toHaveText('In your apps');
+  await expect(row.getByRole('button', { name: 'Connect' })).toHaveCount(0);
   // What the browser was asked to open is the stand-in's own sign-in, with PKCE and the resource.
   await expect.poll(() => opened().length).toBeGreaterThan(seen);
   const asked = new URL(opened().at(-1) as string);
@@ -126,7 +128,7 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   // The person allows it there: connected, and the service registered this app once.
   await signIn(seen);
   await expect(account).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
-  await expect(row.locator('.ag-catalog-state')).toContainText('Connected');
+  await expect(row.locator('.ag-catalog-state')).toHaveText('In your apps');
   expect((mail as StandIn).registrations).toHaveLength(1);
 
   // Test asks the service for its tools.

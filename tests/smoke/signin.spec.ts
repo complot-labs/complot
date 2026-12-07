@@ -147,7 +147,9 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await expect(account).toContainText(
         'Research can do there everything you can in that browser',
       );
-      await expect(row).toContainText('Signed in on 1 computer');
+      // Its state is written once, in Your apps; the only agent has its row there.
+      await expect(row.locator('.ag-catalog-state')).toHaveText('In your apps');
+      await expect(row.locator('[data-action="sign-in-site"]')).toHaveCount(0);
       await closeApps();
       await page.locator('[data-action="back-to-chat"]').click();
     });
