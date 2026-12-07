@@ -73,7 +73,7 @@ test('agents read and act on local pages through the tool hub', async () => {
     const demo = await connectHub(grants, 'demo');
     clients.push(demo);
 
-    await test.step('reads a form as an outline with references, secrets masked', async () => {
+    await test.step('reads a form as an outline with references, and never types a password', async () => {
       const opened = await demo.call('navigate', { url: `${origin}/forms.html` });
       expect(opened.text).toContain('"Forms"');
       const outline = (await demo.call('read', {})).text;
@@ -81,14 +81,18 @@ test('agents read and act on local pages through the tool hub', async () => {
       expect(outline).toMatch(/- textbox "Email" \[e\d+\]/);
       expect(outline).toMatch(/- combobox "Plan" \[e\d+\] value="Free"/);
       expect(outline).toMatch(/- checkbox "I agree" \[e\d+\] unchecked/);
+      // A password is the person's to type: an agent's browser refuses, by typing or by keys.
       const typed = await demo.call('type', {
         ref: refIn(outline, 'Password'),
         text: 'hunter2-secret',
       });
-      expect(typed.text).toContain('14 hidden characters');
+      expect(typed.isError).toBe(true);
+      expect(typed.text).toContain('Passwords and sign-in codes are typed only by the person');
+      const keyed = await demo.call('press', { key: 'h', ref: refIn(outline, 'Password') });
+      expect(keyed.isError).toBe(true);
       await demo.call('type', { ref: refIn(outline, 'Email'), text: 'ada@example.test' });
       const again = (await demo.call('read', {})).text;
-      expect(again).toMatch(/- textbox "Password" \[e\d+\] value=\(hidden\)/);
+      expect(again).toMatch(/- textbox "Password" \[e\d+\]$/m);
       for (const result of [
         again,
         (await demo.call('text', {})).text,
@@ -114,7 +118,7 @@ test('agents read and act on local pages through the tool hub', async () => {
       );
       await demo.call('click', { ref: refIn(outline, 'Create account') });
       expect((await demo.call('wait', { text: 'Thanks', timeout: 5000 })).isError).toBe(false);
-      expect((await demo.call('text', {})).text).toContain('Plan Team, agreed, password length 14');
+      expect((await demo.call('text', {})).text).toContain('Plan Team, agreed, password length 0');
 
       await demo.call('type', { ref: refIn(outline, 'Search'), text: 'hello' });
       await demo.call('press', { key: 'Enter', ref: refIn(outline, 'Search') });

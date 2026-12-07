@@ -38,6 +38,7 @@ import { useDictation } from '../voice/useDictation';
 import { AgentFace } from './AgentFace';
 import { fail, markRead, sendToAgent, setPaused, updateAgent } from './actions';
 import { activityWords } from './activity';
+import { useApps } from './apps';
 import { renderBubbleRow } from './Bubbles';
 import { useJump } from './chief/jump';
 import { LeadMark } from './chief/mark';
@@ -61,6 +62,7 @@ import {
   reportedFailures,
 } from './room-context';
 import { AgentTimeline, useAgentOnScreen } from './services';
+import { siteName } from './sites';
 import { openStage } from './stage/stage';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
@@ -406,7 +408,13 @@ function ActivityLine({
 
 function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: BrowserTab }) {
   const s = useStrings(agentsStrings);
+  const apps = useApps();
   const seen = useSectionVisible('agents');
+  // A sign-in wall: the person signs in themselves, on the agent's computer.
+  const signIn = tab.signIn === true;
+  const title = signIn
+    ? s.signInTitle(agent.name, siteName(tab.url, apps.apps))
+    : s.takeOverTitle(agent.name);
   const [busy, setBusy] = useState(false);
   // Taken, the page fills the room: the real page, in the person's hands.
   const take = (): void => {
@@ -418,7 +426,12 @@ function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: Bro
       .finally(() => setBusy(false));
   };
   return (
-    <section className="ag-takeover" aria-label={s.takeOverTitle(agent.name)} data-tab={tab.id}>
+    <section
+      className="ag-takeover"
+      aria-label={title}
+      data-tab={tab.id}
+      data-sign-in={signIn ? '' : undefined}
+    >
       <button
         type="button"
         className="ag-takeover-page"
@@ -428,19 +441,19 @@ function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: Bro
         <PageThumb tabId={tab.id} active={seen} className="ag-takeover-thumb" />
       </button>
       <div className="ag-takeover-text">
-        <h2 className="ag-takeover-title">{s.takeOverTitle(agent.name)}</h2>
+        <h2 className="ag-takeover-title">{title}</h2>
         {tab.request !== null && <p className="ag-takeover-why">{tab.request.reason}</p>}
         <p className="ag-takeover-site">{tab.title.trim() || tab.url}</p>
         <div className="ag-takeover-actions">
           <Button
             variant="primary"
             size={28}
-            icon="hand"
+            icon={signIn ? 'app-window' : 'hand'}
             loading={busy}
             data-action="take-over"
             onClick={take}
           >
-            {s.takeOver}
+            {signIn ? s.openComputer : s.takeOver}
           </Button>
           <Button
             size={28}

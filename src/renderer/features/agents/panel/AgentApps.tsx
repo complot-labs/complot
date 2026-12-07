@@ -1,8 +1,12 @@
 /**
  * The apps an agent may use: every connected app is on for every agent unless
- * it is turned off here. Each row says what the app lets the agent do.
+ * it is turned off here. Each row says what the app lets the agent do. Sites
+ * signed in to on this agent's computer are listed with where their sign-in
+ * stands: they are this agent's alone, so they have no switch.
  */
+import { useState } from 'react';
 import type { Agent, ConnectedApp } from '../../../../shared/agents';
+import { APP_CATALOG } from '../../../../shared/app-catalog';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
@@ -13,19 +17,81 @@ import { fail } from '../actions';
 import { useApps } from '../apps';
 import { AppTile, lineOf, serviceOf } from '../catalog/AppsPage';
 import { appsStrings } from '../catalog/strings';
+import { signInOnComputer, siteOf } from '../sites';
 import { agentsStrings } from '../strings';
 
 const grantedTo = (app: ConnectedApp, agentId: string): boolean =>
   app.grants.some((grant) => grant.kind === 'agent' && grant.agentId === agentId);
 
+/** A site signed in to on this agent's computer: where it stands, and Sign out or Sign in again. */
+function SiteSignInRow({ agent, app }: { readonly agent: Agent; readonly app: ConnectedApp }) {
+  const w = useStrings(appsStrings);
+  const [busy, setBusy] = useState(false);
+  const state = app.signIn?.state ?? 'failed';
+  const run = (work: Promise<unknown>): void => {
+    setBusy(true);
+    work.catch(fail).finally(() => setBusy(false));
+  };
+  const words =
+    state === 'connected'
+      ? w.siteCan(agent.name)
+      : state === 'signingIn'
+        ? w.siteSigningIn(agent.name)
+        : state === 'lapsed' && app.signIn?.reason === 'signedOut'
+          ? w.siteSignedOut
+          : state === 'lapsed'
+            ? w.siteExpired
+            : w.notSignedIn;
+  return (
+    <SettingsRow
+      className="ag-row-inline"
+      leading={<AppTile name={app.name} service={serviceOf(app)} size={20} />}
+      label={app.name}
+      helper={state === 'connected' ? words : <span className="ag-missing">{words}</span>}
+    >
+      {state === 'connected' ? (
+        <Button
+          size={28}
+          variant="outline"
+          loading={busy}
+          data-action="sign-out"
+          onClick={() => run(host.call('agents.signOutSite', { id: app.id }))}
+        >
+          {w.signOut}
+        </Button>
+      ) : state === 'signingIn' ? null : (
+        <Button
+          size={28}
+          variant="primary"
+          loading={busy}
+          data-action="sign-in-again"
+          onClick={() => run(signInOnComputer(agent.id, { id: app.id }))}
+        >
+          {w.signInAgain}
+        </Button>
+      )}
+    </SettingsRow>
+  );
+}
+
 export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
   const w = useStrings(appsStrings);
   const apps = useApps();
+  const [busy, setBusy] = useState<string | null>(null);
+  // Another agent's sign-ins are its own: they are not listed here.
+  const mine = apps.apps.filter((app) => siteOf(app)?.agentId === agent.id);
+  const shared = apps.apps.filter((app) => siteOf(app) === null);
+  const unsigned = APP_CATALOG.filter(
+    (entry) => entry.site !== undefined && !mine.some((app) => siteOf(app)?.service === entry.id),
+  );
   return (
     <SettingsCard label={s.apps} className="ag-apps-card">
       {apps.phase === 'error' && <p className="ag-detail-note">{apps.error}</p>}
-      {apps.apps.map((app) => {
+      {mine.map((app) => (
+        <SiteSignInRow key={app.id} agent={agent} app={app} />
+      ))}
+      {shared.map((app) => {
         // An app signed in with an account says when it cannot be used right now.
         const state = app.signIn?.state ?? null;
         const unusable =
@@ -67,8 +133,26 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
       })}
       {apps.phase === 'ready' && (
         <div className="ag-detail-block ag-detail-start">
+          {unsigned.map((entry) => (
+            <Button
+              key={entry.id}
+              size={28}
+              icon="log-in"
+              loading={busy === entry.id}
+              data-action="sign-in-site"
+              data-service={entry.id}
+              onClick={() => {
+                setBusy(entry.id);
+                signInOnComputer(agent.id, { service: entry.id })
+                  .catch(fail)
+                  .finally(() => setBusy(null));
+              }}
+            >
+              {w.signInTo(entry.name)}
+            </Button>
+          ))}
           <Button size={28} icon="settings" onClick={() => openSettings('apps')}>
-            {apps.apps.length === 0 ? s.appsConnect : s.appsManage}
+            {shared.length + mine.length === 0 ? s.appsConnect : s.appsManage}
           </Button>
         </div>
       )}

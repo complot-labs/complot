@@ -25,11 +25,13 @@ import { Composer, type ComposerMessage } from '../../composer';
 import { useHeaderNames } from '../../shell';
 import { AgentFace } from '../AgentFace';
 import { fail, sendToAgent, setPaused, updateAgent } from '../actions';
+import { useApps } from '../apps';
 import { chiefStrings } from '../chief/strings';
 import { useControls } from '../controls';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
 import { hostOf } from '../panel/pages';
+import { pendingSignIn } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
@@ -285,13 +287,24 @@ function StagePill({
   readonly acting: string | null;
 }) {
   const s = useStrings(agentsStrings);
+  const apps = useApps();
   const [busy, setBusy] = useState(false);
   const call = (run: Promise<unknown>): void => {
     setBusy(true);
     run.catch(fail).finally(() => setBusy(false));
   };
-  const words = stageWords(page, acting, status, s);
+  // A page the person signs in on: Connect's (its app knows when it is signed in) or an agent's ask.
+  const signingIn = page.held && page.signIn === true;
+  const pending = signingIn ? pendingSignIn(apps.apps, page.id) : null;
+  const words =
+    pending === null
+      ? stageWords(page, acting, status, s)
+      : pending.signIn?.state === 'connected'
+        ? s.signedInTo(pending.name)
+        : s.signInThenHandBackTo(pending.name);
   const asked = !page.held && page.request !== null;
+  const finish = (signedIn: boolean): void =>
+    call(host.call('agents.finishSiteSignIn', { tabId: page.id, signedIn }));
   return (
     <div className="ag-cs-pill ui-glass" role="status" data-held={page.held ? '' : undefined}>
       <AgentFace agent={agent} status={status} size={20} hint={false} />
@@ -299,13 +312,30 @@ function StagePill({
         <span className="ag-cs-pill-words">{words}</span>
         {asked && <span className="ag-cs-pill-why">{page.request?.reason}</span>}
       </span>
-      {page.held ? (
+      {signingIn && pending === null && (
+        // Any other site: the person says they signed in, and the agent's computer keeps it.
         <Button
           size={28}
           variant="primary"
+          icon="check"
+          loading={busy}
+          data-action="signed-in"
+          onClick={() => finish(true)}
+        >
+          {s.signedIn}
+        </Button>
+      )}
+      {page.held ? (
+        <Button
+          size={28}
+          variant={signingIn && pending === null ? 'outline' : 'primary'}
           loading={busy}
           data-action="hand-back"
-          onClick={() => call(host.call('browser.handBack', { tabId: page.id, note: null }))}
+          onClick={() =>
+            pending !== null
+              ? finish(false)
+              : call(host.call('browser.handBack', { tabId: page.id, note: null }))
+          }
         >
           {s.handBack}
         </Button>

@@ -270,6 +270,13 @@ export const agentsStrings = defineStrings({
 
     // The agent's browser
     takeOverTitle: (name: string) => `${name} asks you to take over`,
+    signInTitle: (name: string, site: string) => `${name} needs you to sign in to ${site}`,
+    openComputer: 'Open computer',
+    signInThenHandBack: 'Sign in, then hand it back',
+    signInThenHandBackTo: (site: string) => `Sign in to ${site}, then hand it back`,
+    signedInTo: (site: string) => `Signed in to ${site}`,
+    signedIn: 'Signed in',
+    asksSignIn: 'Asks you to sign in',
     takeOver: 'Take over',
     notNow: 'Not now',
     youAreInControl: 'You are in control',
@@ -791,6 +798,13 @@ export const agentsStrings = defineStrings({
     suggestAbilitiesSend: 'Dime en pocas líneas qué puedes hacer aquí y qué necesitarías de mí',
 
     takeOverTitle: (name: string) => `${name} pide que se tome el control`,
+    signInTitle: (name: string, site: string) => `${name} necesita que se inicie sesión en ${site}`,
+    openComputer: 'Abrir la computadora',
+    signInThenHandBack: 'Iniciar sesión y devolver',
+    signInThenHandBackTo: (site: string) => `Iniciar sesión en ${site} y devolver`,
+    signedInTo: (site: string) => `Sesión iniciada en ${site}`,
+    signedIn: 'Sesión iniciada',
+    asksSignIn: 'Pide que se inicie sesión',
     takeOver: 'Tomar el control',
     notNow: 'Ahora no',
     youAreInControl: 'Control manual',

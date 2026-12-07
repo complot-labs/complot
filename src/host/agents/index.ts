@@ -611,11 +611,12 @@ export default defineDomain('agents', {
       cancelSignIn: (params) => guard(() => core.cancelSignIn(id(obj(params).id))),
       signInSite: (params) => {
         const p = obj(params);
-        return guard(() =>
-          p.id !== undefined
-            ? core.sites.again(id(p.id))
-            : core.sites.begin(id(p.agentId, 'agentId'), id(p.service, 'service')),
-        );
+        return guard(() => {
+          if (p.id !== undefined) return core.sites.again(id(p.id));
+          // Only an agent that exists has a computer to sign in on.
+          const agent = core.require(id(p.agentId, 'agentId'));
+          return core.sites.begin(agent.id, id(p.service, 'service'));
+        });
       },
       finishSiteSignIn: (params) => {
         const p = obj(params);

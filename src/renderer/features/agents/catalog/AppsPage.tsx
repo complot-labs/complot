@@ -1,7 +1,9 @@
 /**
  * Settings › Apps: the services an agent can be connected to, by kind, the
  * apps the person connected and the form that adds any other tool server.
- * A listed service signs in with the person's own account, in their browser.
+ * A listed service signs in with the person's own account, in their browser;
+ * a service without a way in for apps (Gmail) is signed in to on an agent's
+ * computer instead, by the person, in that agent's own browser.
  */
 import { type FormEvent, useState } from 'react';
 import type { AppTest, AppTransportDraft, ConnectedApp } from '../../../../shared/agents';
@@ -18,12 +20,15 @@ import { Button } from '../../../ui/Button';
 import { confirm } from '../../../ui/ConfirmDialog';
 import { Icon } from '../../../ui/Icon';
 import { Input } from '../../../ui/Input';
+import { Menu, MenuGroup, MenuItem } from '../../../ui/Menu';
 import { SearchField } from '../../../ui/SearchField';
 import { Segmented } from '../../../ui/Segmented';
 import { Spinner } from '../../../ui/Spinner';
 import { Textarea } from '../../../ui/Textarea';
 import { fail, messageOf } from '../actions';
 import { useApps } from '../apps';
+import { showComputer, signInOnComputer, siteOf } from '../sites';
+import { useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { logoOf } from './logos';
 import { type AppsStrings, appsStrings } from './strings';
@@ -32,9 +37,9 @@ import { type AppsStrings, appsStrings } from './strings';
 
 /** What a listed service, or a connected app, lets an agent do: one line. */
 export function lineOf(app: ConnectedApp | CatalogApp, s: AppsStrings): string {
-  const service =
-    'transport' in app ? (app.transport.kind === 'account' ? app.transport.service : null) : app.id;
+  const service = 'transport' in app ? serviceOf(app) : app.id;
   const listed: Record<string, string> = {
+    gmail: s.lineGmail,
     fastmail: s.lineFastmail,
     linear: s.lineLinear,
     notion: s.lineNotion,
@@ -51,6 +56,9 @@ export function lineOf(app: ConnectedApp | CatalogApp, s: AppsStrings): string {
   if (service !== null && listed[service] !== undefined) return listed[service];
   if (!('transport' in app)) return '';
   if (app.transport.kind === 'command') return s.lineCommand;
+  if (app.transport.kind === 'site') {
+    return s.lineSite(app.transport.domains[0] ?? app.transport.url);
+  }
   try {
     return s.lineAddress(new URL(app.transport.url).host);
   } catch {
@@ -101,7 +109,9 @@ export function failedWords(app: ConnectedApp, s: AppsStrings): string {
 
 /** The listed service an app signs in to, if any. */
 export function serviceOf(app: ConnectedApp): string | null {
-  return app.transport.kind === 'account' ? app.transport.service : null;
+  return app.transport.kind === 'account' || app.transport.kind === 'site'
+    ? app.transport.service
+    : null;
 }
 
 /**
@@ -245,7 +255,9 @@ export function AppsPage() {
             {mine.length > 0 && (
               <ul className="ag-apps-list">
                 {mine.map((app) =>
-                  app.transport.kind === 'account' ? (
+                  app.transport.kind === 'site' ? (
+                    <SiteRow key={app.id} app={app} />
+                  ) : app.transport.kind === 'account' ? (
                     <AccountRow key={app.id} app={app} />
                   ) : (
                     <CustomRow key={app.id} app={app} />
@@ -283,16 +295,24 @@ export function AppsPage() {
               )}
             </div>
             <ul className="ag-catalog">
-              {shown.map((app) => (
-                <CatalogRow
-                  key={app.id}
-                  app={app}
-                  connected={apps.apps.find(
-                    (entry) =>
-                      entry.transport.kind === 'account' && entry.transport.service === app.id,
-                  )}
-                />
-              ))}
+              {shown.map((app) =>
+                app.site !== undefined ? (
+                  <SiteCatalogRow
+                    key={app.id}
+                    app={app}
+                    signedIn={apps.apps.filter((entry) => siteOf(entry)?.service === app.id)}
+                  />
+                ) : (
+                  <CatalogRow
+                    key={app.id}
+                    app={app}
+                    connected={apps.apps.find(
+                      (entry) =>
+                        entry.transport.kind === 'account' && entry.transport.service === app.id,
+                    )}
+                  />
+                ),
+              )}
             </ul>
           </section>
         );
@@ -354,10 +374,70 @@ function CatalogRow({
   );
 }
 
+/**
+ * A service signed in to on an agent's computer: Sign in asks on which agent's
+ * computer, then opens it at the service's sign-in page in the person's hands.
+ * What the service's own documents say about such a browser is on its row.
+ */
+function SiteCatalogRow({
+  app,
+  signedIn,
+}: {
+  readonly app: CatalogApp;
+  readonly signedIn: readonly ConnectedApp[];
+}) {
+  const s = useStrings(appsStrings);
+  const { agents } = useAgents();
+  const [busy, setBusy] = useState(false);
+  const signIn = (agentId: string): void => {
+    setBusy(true);
+    signInOnComputer(agentId, { service: app.id })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+  const connected = signedIn.filter((entry) => entry.signIn?.state === 'connected');
+  return (
+    <li className="ag-catalog-row" data-service={app.id} data-site="">
+      <AppTile name={app.name} service={app.id} />
+      <div className="ag-app-text">
+        <span className="ag-app-name">{app.name}</span>
+        <span className="ag-app-where">{lineOf(app, s)}</span>
+        {app.id === 'gmail' && <span className="ag-app-where">{s.gmailRefusal}</span>}
+        {agents.length === 0 && <span className="ag-app-where">{s.signInNeedsAgent}</span>}
+      </div>
+      {connected.length > 0 && (
+        <span className="ag-catalog-state" data-state="connected">
+          <Icon name="check" size={14} />
+          {s.signedInCount(connected.length)}
+        </span>
+      )}
+      {agents.length > 0 && (
+        <Menu
+          side="bottom"
+          align="end"
+          trigger={
+            <Button size={28} variant="outline" loading={busy} data-action="sign-in-site">
+              {s.signIn}
+            </Button>
+          }
+        >
+          <MenuGroup label={s.signInOn}>
+            {agents.map((agent) => (
+              <MenuItem key={agent.id} icon="app-window" onSelect={() => signIn(agent.id)}>
+                {s.onComputerOf(agent.name)}
+              </MenuItem>
+            ))}
+          </MenuGroup>
+        </Menu>
+      )}
+    </li>
+  );
+}
+
 function removeApp(app: ConnectedApp, s: AppsStrings): void {
   void confirm({
     title: s.removeTitle(app.name),
-    body: s.removeBody,
+    body: app.transport.kind === 'site' ? s.siteRemoveBody : s.removeBody,
     confirmLabel: s.remove,
     danger: true,
   }).then((yes) => {
@@ -426,6 +506,96 @@ function AccountRow({ app }: { readonly app: ConnectedApp }) {
       {state === 'failed' && (
         <Button size={28} variant="outline" data-action="try-again" onClick={reconnect}>
           {s.tryAgain}
+        </Button>
+      )}
+      {state !== 'signingIn' && (
+        <Button
+          size={28}
+          variant="quiet"
+          data-action="remove-app"
+          onClick={() => removeApp(app, s)}
+        >
+          {s.remove}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/**
+ * A site signed in to on an agent's computer: on whose computer, where the
+ * sign-in stands, what that agent can do there, and the one thing to do.
+ */
+function SiteRow({ app }: { readonly app: ConnectedApp }) {
+  const s = useStrings(appsStrings);
+  const { agents } = useAgents();
+  const [busy, setBusy] = useState(false);
+  const site = siteOf(app);
+  if (site === null) return null;
+  const agent = agents.find((entry) => entry.id === site.agentId);
+  const name = agent?.name ?? '';
+  const state = app.signIn?.state ?? 'failed';
+  const run = (work: Promise<unknown>): void => {
+    setBusy(true);
+    work.catch(fail).finally(() => setBusy(false));
+  };
+  const again = (): void => run(signInOnComputer(site.agentId, { id: app.id }));
+  const line =
+    state === 'connected'
+      ? s.siteSignedIn(name)
+      : state === 'signingIn'
+        ? s.siteSigningIn(name)
+        : state === 'lapsed'
+          ? app.signIn?.reason === 'signedOut'
+            ? s.siteSignedOut
+            : s.siteExpired
+          : failedWords(app, s);
+  return (
+    <li className="ag-app" data-app={app.name} data-state={state} data-site="">
+      <AppTile name={app.name} service={serviceOf(app)} />
+      <div className="ag-app-text">
+        <span className="ag-app-name">{app.name}</span>
+        <span className="ag-app-state" data-state={state}>
+          {state === 'signingIn' && <Spinner size={12} />}
+          {(state === 'lapsed' || state === 'failed') && <Icon name="triangle-alert" size={12} />}
+          {line}
+        </span>
+        {state === 'connected' && <span className="ag-app-where">{s.siteCan(name)}</span>}
+      </div>
+      {state === 'connected' && (
+        <Button
+          size={28}
+          variant="outline"
+          loading={busy}
+          data-action="sign-out"
+          onClick={() => run(host.call('agents.signOutSite', { id: app.id }))}
+        >
+          {s.signOut}
+        </Button>
+      )}
+      {state === 'signingIn' && (
+        <Button
+          size={28}
+          variant="primary"
+          data-action="open-computer"
+          onClick={() => {
+            const tabId = app.signIn?.tabId ?? null;
+            if (tabId === null) again();
+            else showComputer(site.agentId, tabId);
+          }}
+        >
+          {s.openComputer}
+        </Button>
+      )}
+      {(state === 'lapsed' || state === 'failed') && (
+        <Button
+          size={28}
+          variant="primary"
+          loading={busy}
+          data-action="sign-in-again"
+          onClick={again}
+        >
+          {s.signInAgain}
         </Button>
       )}
       {state !== 'signingIn' && (

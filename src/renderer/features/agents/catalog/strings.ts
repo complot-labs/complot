@@ -55,6 +55,27 @@ export const appsStrings = defineStrings({
     lineIntercom: 'Search conversations and contacts, write notes',
     lineAddress: (host: string) => `Tools at ${host}`,
     lineCommand: 'A program on this computer',
+    lineGmail: 'Read, write and sort mail in an agent’s own browser',
+    lineSite: (host: string) => `Signed in at ${host}`,
+
+    // Signed in on an agent's computer.
+    signIn: 'Sign in',
+    signInOn: 'Sign in on',
+    onComputerOf: (agent: string) => `${agent}’s computer`,
+    signInNeedsAgent: 'Create an agent first: the sign-in stays on its computer',
+    gmailRefusal: 'Google may refuse to sign in from a browser inside an app',
+    siteSignedIn: (agent: string) => `Signed in on ${agent}’s computer`,
+    siteSigningIn: (agent: string) => `Signing in on ${agent}’s computer`,
+    siteSignedOut: 'Signed out',
+    siteExpired: 'The site signed it out',
+    siteCan: (agent: string) => `${agent} can do there everything you can in that browser`,
+    signOut: 'Sign out',
+    signInAgain: 'Sign in again',
+    openComputer: 'Open computer',
+    signedInCount: (count: number) =>
+      count === 1 ? 'Signed in on 1 computer' : `Signed in on ${count} computers`,
+    signInTo: (site: string) => `Sign in to ${site}`,
+    siteRemoveBody: 'Its sign-in is erased from that agent’s browser, and its watches end',
 
     // Watches.
     watches: 'Watches',
@@ -72,6 +93,9 @@ export const appsStrings = defineStrings({
     watchPerHour: 'Wakes per hour',
     watchActs: 'Act without asking',
     watchActsLine: 'Its wakes may send, move and delete without asking first',
+    watchSiteAsks: 'In its browser, sending and deleting always ask first',
+    watchSiteFeed: (app: string) =>
+      `Reads the list of unread mail ${app} gives this browser · not a documented way`,
     watchSave: 'Save',
     watchCancel: 'Cancel',
     watchEdit: 'Edit',
@@ -158,6 +182,28 @@ export const appsStrings = defineStrings({
     lineIntercom: 'Buscar conversaciones y contactos, escribir notas',
     lineAddress: (host: string) => `Herramientas en ${host}`,
     lineCommand: 'Un programa de este equipo',
+    lineGmail: 'Leer, escribir y ordenar correo en el propio navegador de un agente',
+    lineSite: (host: string) => `Sesión iniciada en ${host}`,
+
+    signIn: 'Iniciar sesión',
+    signInOn: 'Iniciar sesión en',
+    onComputerOf: (agent: string) => `La computadora de ${agent}`,
+    signInNeedsAgent: 'Hace falta crear un agente: la sesión queda en su computadora',
+    gmailRefusal:
+      'Google puede rechazar el inicio de sesión desde un navegador dentro de una aplicación',
+    siteSignedIn: (agent: string) => `Sesión iniciada en la computadora de ${agent}`,
+    siteSigningIn: (agent: string) => `Iniciando sesión en la computadora de ${agent}`,
+    siteSignedOut: 'Sesión cerrada',
+    siteExpired: 'El sitio cerró la sesión',
+    siteCan: (agent: string) =>
+      `${agent} puede hacer allí todo lo que permite esa sesión en ese navegador`,
+    signOut: 'Cerrar sesión',
+    signInAgain: 'Volver a iniciar sesión',
+    openComputer: 'Abrir la computadora',
+    signedInCount: (count: number) =>
+      count === 1 ? 'Sesión iniciada en 1 computadora' : `Sesión iniciada en ${count} computadoras`,
+    signInTo: (site: string) => `Iniciar sesión en ${site}`,
+    siteRemoveBody: 'Se borra su sesión del navegador de ese agente y sus vigilancias terminan',
 
     watches: 'Vigilancias',
     watchAdd: 'Agregar una vigilancia',
@@ -174,6 +220,9 @@ export const appsStrings = defineStrings({
     watchPerHour: 'Avisos por hora',
     watchActs: 'Actuar sin preguntar',
     watchActsLine: 'Al despertar puede enviar, mover y borrar sin preguntar antes',
+    watchSiteAsks: 'En su navegador, enviar y borrar siempre preguntan antes',
+    watchSiteFeed: (app: string) =>
+      `Lee la lista de correo sin leer que ${app} da a este navegador · no es una forma documentada`,
     watchSave: 'Guardar',
     watchCancel: 'Cancelar',
     watchEdit: 'Editar',

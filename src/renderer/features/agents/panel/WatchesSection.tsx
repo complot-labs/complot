@@ -23,17 +23,37 @@ import { Textarea } from '../../../ui/Textarea';
 import { openSettings } from '../../settings/dialog-store';
 import { fail, messageOf } from '../actions';
 import { useApps } from '../apps';
+import { listedSiteOf, siteOf } from '../sites';
 import { AppTile, serviceOf } from '../catalog/AppsPage';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
 import { clock, clockOf } from '../format';
 import { agentsStrings } from '../strings';
 import { useWatches, useWatchLooks } from '../watches';
 
-/** Apps a watch can look at: signed in with their own account, and able to list what arrives. */
-function watchable(app: ConnectedApp): boolean {
+/**
+ * Apps a watch of this agent can look at: signed in with their own account and
+ * able to list what arrives, or a site signed in to on this agent's own
+ * computer that lists its unread mail.
+ */
+function watchable(app: ConnectedApp, agentId: string): boolean {
+  if (app.transport.kind === 'site') {
+    const service = app.transport.service;
+    return (
+      app.transport.agentId === agentId &&
+      service !== null &&
+      (catalogApp(service)?.site?.feed ?? null) !== null
+    );
+  }
   if (app.transport.kind !== 'account') return false;
   const service = app.transport.service;
   return service === null || catalogApp(service)?.watchable === true;
+}
+
+/** A site's feed the service does not document for this use: the watch says so. */
+function undocumentedFeed(app: ConnectedApp | undefined): boolean {
+  if (app === undefined) return false;
+  const site = listedSiteOf(app);
+  return site !== null && site.feed !== null && !site.feedDocumented;
 }
 
 interface Draft {
@@ -102,7 +122,7 @@ function WatchForm({
             everyMinutes: draft.everyMinutes,
             quiet,
             perHour: draft.perHour,
-            actsFreely: draft.actsFreely,
+            actsFreely: onSite ? false : draft.actsFreely,
           })
         : host.call('agents.updateWatch', {
             id: watch.id,
@@ -111,7 +131,7 @@ function WatchForm({
               everyMinutes: draft.everyMinutes,
               quiet,
               perHour: draft.perHour,
-              actsFreely: draft.actsFreely,
+              actsFreely: onSite ? false : draft.actsFreely,
             },
           });
     call.then(onDone, (error: unknown) => {
@@ -120,6 +140,9 @@ function WatchForm({
     });
   };
 
+  const chosen = apps.find((app) => app.id === draft.appId);
+  // In an agent's browser, sending and deleting always ask: there is no switch to say otherwise.
+  const onSite = chosen !== undefined && siteOf(chosen) !== null;
   return (
     <form className="ag-routine-form" onSubmit={submit} data-form="watch">
       {watch === null && apps.length > 1 && (
@@ -198,19 +221,28 @@ function WatchForm({
           </div>
         )}
       </div>
-      <div className="ag-field">
-        <div className="ag-watch-switch">
-          <span id={`${ids}acts`}>{s.watchActs}</span>
-          <Switch
-            labelledBy={`${ids}acts`}
-            checked={draft.actsFreely}
-            onCheckedChange={(actsFreely) => change({ actsFreely })}
-          />
+      {onSite ? (
+        <div className="ag-field">
+          <span className="ag-watch-hint">{s.watchSiteAsks}</span>
+          {undocumentedFeed(chosen) && (
+            <span className="ag-watch-hint">{s.watchSiteFeed(chosen?.name ?? '')}</span>
+          )}
         </div>
-        <span className="ag-watch-hint" data-warn={draft.actsFreely ? '' : undefined}>
-          {s.watchActsLine}
-        </span>
-      </div>
+      ) : (
+        <div className="ag-field">
+          <div className="ag-watch-switch">
+            <span id={`${ids}acts`}>{s.watchActs}</span>
+            <Switch
+              labelledBy={`${ids}acts`}
+              checked={draft.actsFreely}
+              onCheckedChange={(actsFreely) => change({ actsFreely })}
+            />
+          </div>
+          <span className="ag-watch-hint" data-warn={draft.actsFreely ? '' : undefined}>
+            {s.watchActsLine}
+          </span>
+        </div>
+      )}
       {problem !== null && (
         <p className="ag-routine-preview" role="status" data-problem="">
           {problem}
@@ -366,6 +398,9 @@ function WatchRow({
               : `${s.watchPaused} · ${howWords(watch, name, language, s)}`}
           </span>
           {watch.actsFreely && <span className="ag-watch-acts">{s.watchActsWords}</span>}
+          {undocumentedFeed(app) && (
+            <span className="ag-routine-when-words">{s.watchSiteFeed(name)}</span>
+          )}
         </div>
         <Switch
           label={watch.active ? s.watchPause : s.watchResume}
@@ -402,7 +437,7 @@ export function WatchesSection({ agent }: { readonly agent: Agent }) {
   const watches = useWatches(agent.id);
   const apps = useApps();
   const [creating, setCreating] = useState(false);
-  const usable = apps.apps.filter(watchable);
+  const usable = apps.apps.filter((app) => watchable(app, agent.id));
   return (
     <SettingsCard label={s.watches}>
       <div className="ag-detail-block">
