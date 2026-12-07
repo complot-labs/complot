@@ -324,6 +324,11 @@ export type ViewsToMain =
       readonly rect: Rect | null;
       /** Something of the app's own (a menu, a dialog) is over it: show a still image. */
       readonly covered: boolean;
+      /**
+       * The person watches and does not act: their mouse and keys do not reach
+       * the page (an agent drives it). Absent means they act on it.
+       */
+      readonly readOnly?: boolean;
     }
   /** The still image is painted: main may hide the live view. */
   | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }
@@ -374,7 +379,7 @@ export type MainToViews =
       readonly viewportHeight: number;
     }
   | { readonly type: 'action'; readonly previewId: string; readonly action: PreviewAction }
-  /** A page's thumbnail: one JPEG, base64, no larger than the card asked for. */
+  /** A page's thumbnail: one PNG, base64, no larger than the card asked for. */
   | {
       readonly type: 'thumbShot';
       readonly thumbId: string;

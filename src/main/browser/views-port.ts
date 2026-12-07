@@ -60,7 +60,7 @@ export class ViewsPort {
     }
     switch (message.type) {
       case 'place':
-        this.#place(message.tabId, message.rect, message.covered);
+        this.#place(message.tabId, message.rect, message.covered, message.readOnly === true);
         return;
       case 'stillShown': {
         const cover = this.#covers.get(message.tabId);
@@ -99,11 +99,13 @@ export class ViewsPort {
     }
   }
 
-  #place(tabId: string, rect: Rect | null, covered: boolean): void {
+  #place(tabId: string, rect: Rect | null, covered: boolean, readOnly: boolean): void {
     const tab = this.#engine.find(tabId);
     if (tab === undefined) return;
     if (rect === null) this.#placed.delete(tabId);
     else this.#placed.add(tabId);
+    // Off screen nobody can act on it: the hold on the person's input goes with the place.
+    tab.setReadOnly(rect !== null && readOnly);
     this.#engine.place(tabId, rect);
 
     const cover = this.#covers.get(tabId) ?? { covered: false, token: 0 };
@@ -135,9 +137,16 @@ function parse(raw: unknown): ViewsToMain | null {
   switch (m.type) {
     case 'place': {
       if (!isId(m.tabId) || typeof m.covered !== 'boolean') return null;
+      if (m.readOnly !== undefined && typeof m.readOnly !== 'boolean') return null;
       const rect = m.rect === null ? null : parseRect(m.rect);
       if (rect === undefined) return null;
-      return { type: 'place', tabId: m.tabId, rect, covered: m.covered };
+      return {
+        type: 'place',
+        tabId: m.tabId,
+        rect,
+        covered: m.covered,
+        ...(m.readOnly === true ? { readOnly: true } : {}),
+      };
     }
     case 'stillShown':
       return isId(m.tabId) && Number.isInteger(m.token)
