@@ -647,14 +647,23 @@
     flex: none;
     width: 208px;
     aspect-ratio: 16 / 10;
+    padding: 0;
     overflow: hidden;
+    border: 0;
     border-radius: var(--r-lg);
     background: var(--bg-inset);
-    & > * {
+    cursor: default;
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+    & > .ag-takeover-thumb {
       position: absolute;
       inset: 0;
-      width: 100%;
-      height: 100%;
+      & > img {
+        display: block;
+        max-width: none;
+      }
     }
     /* The hairline stands over the picture: under it a white page had no edge on a white card. */
     &::after {
@@ -1069,9 +1078,10 @@
 
   /*
    * The agent's browser, without a browser's frame: a card per page it has
-   * open (a picture of the page, its title, where it is), and a page opened
-   * large with one line above it. The cards sit on the panel's surface: the
-   * picture is the page itself, edged by a hairline; nothing paints a box.
+   * open (a picture of the page, its title, where it is). The cards sit on the
+   * panel's surface: the picture is the page itself, edged by a hairline;
+   * nothing paints a box. On hover a card says "Open" over its picture and
+   * offers to close the page at its corner.
    */
   .ag-browser {
     display: flex;
@@ -1093,6 +1103,10 @@
     list-style: none;
   }
   .ag-card {
+    position: relative;
+    min-width: 0;
+  }
+  .ag-card-open {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -1125,21 +1139,19 @@
     transition: border-color var(--dur-2) var(--ease-out);
   }
   /* The page the agent is driving: its edge takes the working color, and nothing moves. */
-  .ag-card[data-driven] > .ag-card-shot {
+  .ag-card[data-driven] .ag-card-shot {
     border-color: color-mix(in srgb, var(--busy) 60%, transparent);
   }
-  .ag-card[data-state="asks"] > .ag-card-shot {
+  .ag-card[data-state="asks"] .ag-card-shot {
     border-color: color-mix(in srgb, var(--warn-mark) 70%, transparent);
   }
+  /* The picture comes at the box's size in screen pixels: shown as it is, from the top left. */
   .ag-card-thumb {
     position: absolute;
     inset: 0;
     & > img {
       display: block;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: top center;
+      max-width: none;
     }
   }
   .ag-card[data-state="asleep"] .ag-card-thumb > img {
@@ -1175,6 +1187,40 @@
     background: var(--bg-raised);
     color: var(--text-2);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  /* What a click does, over the picture, while the pointer is on the card: shown, not faded. */
+  .ag-card-pill {
+    position: absolute;
+    display: none;
+    align-items: center;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-12);
+    border-radius: var(--r-full);
+    background: var(--bg-raised);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    box-shadow:
+      inset 0 0 0 var(--hair) var(--line),
+      var(--drop-pop);
+  }
+  .ag-card-close {
+    position: absolute;
+    top: var(--space-6);
+    right: var(--space-6);
+    display: none;
+    background: var(--bg-raised);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .ag-card:hover,
+  .ag-card:focus-within {
+    & .ag-card-pill {
+      display: inline-flex;
+    }
+    & > .ag-card-close {
+      display: inline-flex;
+    }
   }
   .ag-card-title,
   .ag-card-host {
@@ -1213,93 +1259,239 @@
     &[data-tone="warn"] {
       background: var(--warn-mark);
     }
+    &[data-tone="bad"] {
+      background: var(--bad);
+    }
+    &[data-tone="ok"] {
+      background: var(--ok);
+    }
   }
   @media (hover: hover) and (pointer: fine) {
-    .ag-card:hover > .ag-card-shot {
+    .ag-card:hover .ag-card-shot {
       border-color: var(--line-strong);
     }
   }
 
-  /* A page opened large: one line for where it is and the one thing to do. */
-  .ag-page {
+  /*
+   * Its computer, large: the room becomes the agent's screen. A bar with who it
+   * is, a row of its pages, one quiet row of the page's controls, the real page,
+   * and under it what the agent is doing with the field to talk to it.
+   */
+  .ag-cs {
+    position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;
     min-width: 0;
+    height: 100%;
     min-height: 0;
   }
-  .ag-page-line {
-    display: flex;
+  .ag-cs-head {
+    position: relative;
+    display: grid;
     flex: none;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--h-header);
+    padding-inline: var(--space-16) var(--space-8);
+    border-bottom: var(--hair) solid var(--line);
+  }
+  .ag-cs-who {
+    display: flex;
+    grid-column: 2;
     align-items: center;
     gap: var(--space-8);
     min-width: 0;
-    height: var(--h-control-lg);
-    padding-inline: var(--space-8) var(--space-12);
-    margin-top: var(--space-4);
+    white-space: nowrap;
   }
-  .ag-page[data-held] > .ag-page-line {
-    padding-inline-start: var(--space-12);
-  }
-  .ag-page-control {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-6);
+  .ag-cs-name {
+    min-width: 0;
+    overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
   }
-  .ag-page-address {
+  .ag-cs-back {
+    grid-column: 3;
+    justify-self: end;
+  }
+  .ag-cs-tabs {
     display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    padding: var(--space-6) var(--space-12) 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ag-cs-tab {
+    display: flex;
+    flex: 0 1 220px; /* design-guard: allow the widest a page's tab grows */
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8);
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    cursor: default;
+    &[aria-selected="true"] {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ag-cs-tab:not([aria-selected="true"]):hover {
+      background: var(--fill-1);
+      color: var(--text);
+    }
+  }
+  .ag-cs-tab-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-16);
+    height: var(--space-16);
+    & > img {
+      border-radius: var(--r-xs);
+    }
+  }
+  .ag-cs-tab-title {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ag-cs-nav {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    height: var(--h-control-lg);
+    padding-inline: var(--space-12);
+  }
+  /* While the agent works the page's controls say what the page could do; they are not buttons. */
+  .ag-cs-glyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-control-xs);
+    height: var(--h-control-xs);
+    color: var(--text-3);
+    &[data-available] {
+      color: var(--text-2);
+    }
+  }
+  .ag-cs-address {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    height: var(--h-control-sm);
+    margin-inline: var(--space-4);
+    padding-inline: var(--space-12);
+    border-radius: var(--r-full);
+    background: var(--fill-1);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+  }
+  .ag-cs-url {
+    display: flex;
+    flex: 1;
+    min-width: 0;
     user-select: text;
   }
-  .ag-page-body {
+  .ag-cs-field {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+  }
+  .ag-cs-address:focus-within {
+    box-shadow: inset 0 0 0 var(--focus-w) var(--focus);
+  }
+  .ag-cs-page {
     position: relative;
     display: flex;
     flex: 1;
     min-height: 0;
-    padding: var(--space-8) var(--space-16) var(--space-16);
+    margin-inline: var(--space-12);
+    overflow: hidden;
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--bg-inset);
   }
-  .ag-page[data-held] > .ag-page-body {
-    padding: 0;
-  }
-  .ag-page-real {
+  .ag-cs-real {
     position: absolute;
     inset: 0;
   }
-  .ag-asks {
+  /* Under the page: what the agent is doing with Take over, and the field to talk to it. */
+  .ag-cs-dock {
     display: flex;
     flex: none;
+    flex-direction: column;
     align-items: center;
     gap: var(--space-8);
-    margin: var(--space-4) var(--space-16) 0;
-    padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
-    border-radius: var(--r-lg);
-    background: var(--warn-soft);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
+    padding: var(--space-12) var(--space-16) var(--space-16);
+    & > .composer,
+    & > .ag-paused {
+      width: 100%;
+      max-width: var(--column-w);
+    }
   }
-  .ag-asks-who {
-    color: var(--text);
-    font-weight: var(--weight-medium);
-  }
-  .ag-asks-text {
+  .ag-cs-pill {
     display: flex;
-    flex: 1;
+    align-items: center;
+    gap: var(--space-8);
+    max-width: min(100%, var(--column-w));
+    min-height: var(--h-control-lg);
+    padding: var(--space-4) var(--space-4) var(--space-4) var(--space-8);
+    --glass-drop: var(--drop-pill);
+    border-radius: var(--r-full);
+  }
+  .ag-cs-pill-text {
+    display: flex;
     flex-direction: column;
     min-width: 0;
+    padding-inline: var(--space-2) var(--space-4);
   }
-  .ag-asks-why {
+  .ag-cs-pill-words {
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ag-cs-pill-why {
+    overflow: hidden;
     color: var(--text-2);
-    overflow-wrap: anywhere;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .ag-acts {
     flex: none;

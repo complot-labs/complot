@@ -17,7 +17,7 @@ import { confirm } from '../../ui/ConfirmDialog';
 import { EmptyState } from '../../ui/EmptyState';
 import { IconButton } from '../../ui/IconButton';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
-import { AgentPreview } from '../browser/AgentPreview';
+import { PageThumb } from '../browser/PageThumb';
 import {
   Composer,
   type ComposerDraft,
@@ -61,6 +61,7 @@ import {
   reportedFailures,
 } from './room-context';
 import { AgentTimeline, useAgentOnScreen } from './services';
+import { openStage } from './stage/stage';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
@@ -405,24 +406,27 @@ function ActivityLine({
 
 function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: BrowserTab }) {
   const s = useStrings(agentsStrings);
-  const panelOpen = useSetting('workspace.panelOpen');
+  const seen = useSectionVisible('agents');
   const [busy, setBusy] = useState(false);
+  // Taken, the page fills the room: the real page, in the person's hands.
   const take = (): void => {
     setBusy(true);
     host
       .call('browser.takeOver', { tabId: tab.id })
-      .then(() => {
-        showPanelTab('browser');
-        if (!panelOpen) shell.togglePanel();
-      })
+      .then(() => openStage(agent.id, tab.id))
       .catch(fail)
       .finally(() => setBusy(false));
   };
   return (
     <section className="ag-takeover" aria-label={s.takeOverTitle(agent.name)} data-tab={tab.id}>
-      <div className="ag-takeover-page">
-        <AgentPreview agentId={agent.id} tabId={tab.id} />
-      </div>
+      <button
+        type="button"
+        className="ag-takeover-page"
+        aria-label={tab.title.trim() || tab.url}
+        onClick={() => openStage(agent.id, tab.id)}
+      >
+        <PageThumb tabId={tab.id} active={seen} className="ag-takeover-thumb" />
+      </button>
       <div className="ag-takeover-text">
         <h2 className="ag-takeover-title">{s.takeOverTitle(agent.name)}</h2>
         {tab.request !== null && <p className="ag-takeover-why">{tab.request.reason}</p>}
@@ -512,7 +516,6 @@ function AgentConversationView({
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
   const state = useAgents();
-  const onBrowser = useSetting('workspace.panelOpen') && state.panelTab === 'browser';
   const conversation = useConversation(thread?.id ?? null);
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
@@ -546,8 +549,7 @@ function AgentConversationView({
   // does not also end its row with "Failed".
   const { delegations } = useTeam();
   const questions = state.questions;
-  // A request to take over a page that stands: its card in the dock, or the banner beside the
-  // page while its Browser tab is open.
+  // A request to take over a page that stands: its card in the dock.
   const asked =
     status?.waitingFor === 'takeOver' && status.tabId !== null
       ? (tabs.tabs.find((tab) => tab.id === status.tabId && !tab.held) ?? null)
@@ -737,11 +739,8 @@ function AgentConversationView({
           }}
           status={
             <>
-              {/*
-              The request is said once where the person is looking: beside the page while the
-              agent's Browser tab is open (its banner and its "Take over"), here otherwise.
-            */}
-              {asked !== null && !onBrowser && <TakeOverCard agent={agent} tab={asked} />}
+              {/* The request is said here; the page's card in the Browser tab only marks it. */}
+              {asked !== null && <TakeOverCard agent={agent} tab={asked} />}
               {/* While it asks the person to take over, the card above says what it waits for. */}
               <ActivityLine
                 agent={agent}

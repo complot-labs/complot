@@ -1,0 +1,104 @@
+/**
+ * The agent's computer, large: which page of which agent fills the room, and
+ * the words the room says about what the agent does on it. Looking at a page
+ * never moves the agent: this is only what the person looks at.
+ */
+import type { AgentStatus } from '../../../../shared/agents';
+import type { BrowserTab } from '../../../../shared/browser';
+import { createStore, useStore } from '../../../lib/store';
+import { activityWords } from '../activity';
+import type { AgentsStrings } from '../strings';
+import { ownCall } from '../tool-words';
+
+export interface StageOpen {
+  readonly agentId: string;
+  readonly tabId: string;
+}
+
+const stage = createStore<StageOpen | null>(null);
+
+/** Opens an agent's page large, in place of its conversation. */
+export function openStage(agentId: string, tabId: string): void {
+  stage.set({ agentId, tabId });
+}
+
+/** Back to the conversation. */
+export function closeStage(): void {
+  stage.set(null);
+}
+
+/** The page of this agent open large, or `null` while its conversation is shown. */
+export function useStagePage(agentId: string): string | null {
+  const open = useStore(stage);
+  return open !== null && open.agentId === agentId ? open.tabId : null;
+}
+
+/**
+ * The page the room shows: the one asked for while it is open; else the one
+ * the agent acts on now; else the newest. `null` when it has none.
+ */
+export function shownPage(tabs: readonly BrowserTab[], wanted: string): BrowserTab | null {
+  return (
+    tabs.find((tab) => tab.id === wanted) ??
+    tabs.find((tab) => tab.agent?.action != null) ??
+    tabs.at(-1) ??
+    null
+  );
+}
+
+/** The agent acts on this page right now. */
+export const actingOn = (tab: BrowserTab): boolean =>
+  tab.agent != null && tab.agent.action !== null;
+
+type Doing = Extract<keyof AgentsStrings, `doing${string}`>;
+
+const BROWSER_DOING: Readonly<Record<string, Doing>> = {
+  navigate: 'doingNavigate',
+  click: 'doingClick',
+  type: 'doingType',
+  scroll: 'doingScroll',
+  read: 'doingReadPage',
+  text: 'doingReadPage',
+  screenshot: 'doingLook',
+  wait: 'doingWaitPage',
+  tabs: 'doingTabs',
+  press: 'doingPress',
+  select: 'doingChoose',
+  hover: 'doingPoint',
+  drag: 'doingDrag',
+  upload: 'doingUpload',
+  find: 'doingFind',
+  evaluate: 'doingScript',
+};
+
+/** The browser tool a status names, in any spelling: `null` when it is not one. */
+export function browserToolOf(status: AgentStatus | undefined): string | null {
+  const activity = status?.activity?.trim() ?? '';
+  if (activity === '') return null;
+  const own = ownCall(activity);
+  if (own !== null) return own.toolset === 'browser' ? own.tool : null;
+  // A bare name ("wait", "read") is the browser's only when the status says it browses.
+  return status?.activityKind === 'browser' && activity in BROWSER_DOING ? activity : null;
+}
+
+/**
+ * What the pill over the page says: who has the page, or what the agent is
+ * doing right now, in the app's words.
+ */
+export function stageWords(
+  page: BrowserTab,
+  tabs: readonly BrowserTab[],
+  status: AgentStatus | undefined,
+  s: AgentsStrings,
+): string {
+  if (page.held) return s.youAreInControl;
+  if (page.request !== null) return s.asksTakeOver;
+  const tool = browserToolOf(status);
+  if (actingOn(page)) {
+    const doing = tool === null ? undefined : BROWSER_DOING[tool];
+    return doing === undefined ? s.doingBrowser : s[doing];
+  }
+  if (tabs.some((tab) => tab.id !== page.id && actingOn(tab))) return s.onAnotherPage;
+  if (status?.state === 'working') return activityWords(status, s);
+  return s.stageIdle;
+}

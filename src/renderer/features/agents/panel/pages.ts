@@ -92,22 +92,3 @@ export function pageCards(tabs: readonly BrowserTab[]): readonly PageCard[] {
     };
   });
 }
-
-/**
- * The page the Browser tab shows large, if any: the one the person holds
- * (nothing else can be shown while they do), else the one the agent asks
- * them to take, unless they went back to the cards since it asked, else the
- * one they opened, while it is open.
- */
-export function pageInFront(
-  tabs: readonly BrowserTab[],
-  opened: string | null,
-  /** The moment of the request the person went back from, if any. */
-  leftRequestAt: number | null,
-): BrowserTab | null {
-  const held = tabs.find((tab) => tab.held);
-  if (held !== undefined) return held;
-  const asks = tabs.find((tab) => tab.request !== null && tab.request.at !== leftRequestAt);
-  if (asks !== undefined) return asks;
-  return tabs.find((tab) => tab.id === opened) ?? null;
-}

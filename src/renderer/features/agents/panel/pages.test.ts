@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserTab } from '../../../../shared/browser';
-import { hostOf, pageCards, pageInFront, sortedTabs, withoutTab, withTab } from './pages';
+import { hostOf, pageCards, sortedTabs, withoutTab, withTab } from './pages';
 
 function tab(id: string, createdAt: number, patch: Partial<BrowserTab> = {}): BrowserTab {
   return {
@@ -96,30 +96,5 @@ describe('the cards of an agent’s browser', () => {
     expect(hostOf('http://localhost:3000/x')).toBe('localhost:3000');
     expect(hostOf('about:blank')).toBe('');
     expect(hostOf('not a url')).toBe('not a url');
-  });
-});
-
-describe('the page shown large', () => {
-  const asked = tab('b', 2, { request: { reason: 'Sign in', at: 50 } });
-
-  it('is none until a card is opened, then that page while it is open', () => {
-    const tabs = [tab('a', 1), tab('c', 3)];
-    expect(pageInFront(tabs, null, null)).toBeNull();
-    expect(pageInFront(tabs, 'c', null)?.id).toBe('c');
-    expect(pageInFront(withoutTab(tabs, 'c'), 'c', null)).toBeNull();
-  });
-
-  it('is the page the agent asks the person to take, until they go back from it', () => {
-    const tabs = [tab('a', 1), asked];
-    expect(pageInFront(tabs, 'a', null)?.id).toBe('b');
-    expect(pageInFront(tabs, 'a', 50)?.id).toBe('a');
-    // A new request brings it to the front again.
-    const again = withTab(tabs, { ...asked, request: { reason: 'Again', at: 90 } });
-    expect(pageInFront(again, 'a', 50)?.id).toBe('b');
-  });
-
-  it('is always the page the person holds', () => {
-    const tabs = [tab('a', 1, { held: true }), asked];
-    expect(pageInFront(tabs, 'b', 50)?.id).toBe('a');
   });
 });

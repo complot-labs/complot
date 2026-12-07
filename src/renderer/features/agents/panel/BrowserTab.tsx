@@ -1,8 +1,7 @@
 /**
  * The agent's browser, shown without a browser's frame: one card per page it
- * has open (a picture of the page, its title, where it is), and a card opened
- * large with one line for its address and the one thing to do with it, take
- * the page over or hand it back.
+ * has open (a picture of the page, its title, where it is). A card opens the
+ * page large, in place of the conversation (`../stage`).
  */
 import { useEffect, useMemo, useState } from 'react';
 import type { Agent } from '../../../../shared/agents';
@@ -10,48 +9,27 @@ import type { BrowserTab as Page } from '../../../../shared/browser';
 import type { ToolActivity } from '../../../../shared/tools';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { setSetting, useSetting } from '../../../lib/settings';
 import { Button } from '../../../ui/Button';
 import { Collapsible } from '../../../ui/Collapsible';
+import { confirm } from '../../../ui/ConfirmDialog';
 import { EmptyState } from '../../../ui/EmptyState';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { MiddleTruncate } from '../../../ui/Row';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { Tooltip } from '../../../ui/Tooltip';
-import { AgentPreview } from '../../browser/AgentPreview';
-import { BrowserView } from '../../browser/BrowserView';
 import { failureOf, failureWords } from '../../browser/failure';
 import { PageThumb } from '../../browser/PageThumb';
 import { browserViewStrings } from '../../browser/strings';
 import { useSectionVisible } from '../../shell';
 import { fail, updateAgent } from '../actions';
 import { clock } from '../format';
+import { openStage, shownPage } from '../stage/stage';
 import { useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
-import { useAgentTabs } from '../tabs';
+import { profileOf, useAgentTabs } from '../tabs';
 import { actionWords } from '../tool-words';
-import { useCoverUnderOverlays } from './overlays';
-import { type PageCard, pageCards, pageInFront } from './pages';
-
-/** The widest the panel is asked to be; the frame keeps what the conversation needs. */
-const WIDE = 4096;
-
-/** In the panel's head: widens the panel to most of the window (a sign-in needs room) and back. */
-export function BrowserTools() {
-  const s = useStrings(agentsStrings);
-  const width = useSetting('workspace.panelWidth');
-  const wide = width >= WIDE;
-  return (
-    <IconButton
-      label={wide ? s.narrow : s.widen}
-      icon={wide ? 'minimize' : 'maximize'}
-      pressed={wide}
-      data-control="widen"
-      onClick={() => void setSetting('workspace.panelWidth', wide ? 0 : WIDE)}
-    />
-  );
-}
+import { type PageCard, pageCards } from './pages';
 
 // ------------------------------------------------------------------ activity
 
@@ -156,10 +134,12 @@ function CardMark({ card }: { readonly card: PageCard }) {
 }
 
 function PageCardView({
+  agent,
   card,
   seen,
   onOpen,
 }: {
+  readonly agent: Agent;
   readonly card: PageCard;
   /** The tab is on screen: its pictures are kept current. */
   readonly seen: boolean;
@@ -184,41 +164,68 @@ function PageCardView({
   // One quiet mark, in a state color only where the state means something to the person.
   const mark =
     card.state === 'asks' ? 'warn' : card.state === 'held' || card.driven ? 'busy' : null;
+  // Closing a page the agent is acting on stops what it does there: that is asked first.
+  const close = async (): Promise<void> => {
+    if (card.driven) {
+      const yes = await confirm({
+        title: s.closeActingTitle(agent.name),
+        body: s.closeActingBody,
+        confirmLabel: s.closePage,
+      });
+      if (!yes) return;
+    }
+    await host.call('browser.close', { tabId: card.id }).catch(fail);
+  };
   return (
-    <button
-      type="button"
+    <div
       className="ag-card"
       data-state={card.state}
       data-driven={card.driven ? '' : undefined}
       data-tab={card.id}
-      onClick={() => onOpen(card.id)}
     >
-      <span className="ag-card-shot">
-        {!broken && <PageThumb tabId={card.id} active={seen} className="ag-card-thumb" />}
-        <CardMark card={card} />
-        {card.state === 'asleep' && (
-          <Tooltip label={s.asleep}>
-            <span className="ag-card-rest" role="img" aria-label={s.asleep}>
-              <Icon name="moon" size={14} />
-            </span>
-          </Tooltip>
-        )}
-      </span>
-      <span className="ag-card-title" data-quiet={card.title === null && !broken ? '' : undefined}>
-        {title}
-      </span>
-      <span className="ag-card-where">
-        {mark !== null && (
-          <span
-            className="ag-card-dot"
-            data-tone={mark}
-            role="img"
-            aria-label={card.driven ? s.pageInUse : where}
-          />
-        )}
-        <span className="ag-card-host">{where}</span>
-      </span>
-    </button>
+      <button type="button" className="ag-card-open" onClick={() => onOpen(card.id)}>
+        <span className="ag-card-shot">
+          {!broken && <PageThumb tabId={card.id} active={seen} className="ag-card-thumb" />}
+          <CardMark card={card} />
+          {card.state === 'asleep' && (
+            <Tooltip label={s.asleep}>
+              <span className="ag-card-rest" role="img" aria-label={s.asleep}>
+                <Icon name="moon" size={14} />
+              </span>
+            </Tooltip>
+          )}
+          {/* What a click does, said over the picture while the pointer is on the card. */}
+          <span className="ag-card-pill" aria-hidden="true">
+            {s.openPage}
+          </span>
+        </span>
+        <span
+          className="ag-card-title"
+          data-quiet={card.title === null && !broken ? '' : undefined}
+        >
+          {title}
+        </span>
+        <span className="ag-card-where">
+          {mark !== null && (
+            <span
+              className="ag-card-dot"
+              data-tone={mark}
+              role="img"
+              aria-label={card.driven ? s.pageInUse : where}
+            />
+          )}
+          <span className="ag-card-host">{where}</span>
+        </span>
+      </button>
+      <IconButton
+        label={s.closePage}
+        icon="x"
+        size={24}
+        className="ag-card-close"
+        data-action="close-page"
+        onClick={() => void close()}
+      />
+    </div>
   );
 }
 
@@ -240,7 +247,7 @@ function PageCards({
         <ul className="ag-cards" aria-label={s.pageTabs}>
           {cards.map((card) => (
             <li key={card.id}>
-              <PageCardView card={card} seen={seen} onOpen={onOpen} />
+              <PageCardView agent={agent} card={card} seen={seen} onOpen={onOpen} />
             </li>
           ))}
         </ul>
@@ -250,101 +257,37 @@ function PageCards({
   );
 }
 
-// ---------------------------------------------------------------- one page large
+// ------------------------------------------------------------- panel head
 
-function PageLarge({
-  agent,
-  page,
-  onBack,
-}: {
-  readonly agent: Agent;
-  readonly page: Page;
-  readonly onBack: () => void;
-}) {
+/**
+ * In the panel's head while the Browser tab is in front: a new page for the
+ * person to use, and the agent's computer filling the window.
+ */
+export function BrowserTools({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
-  const v = useStrings(browserViewStrings);
-  const [busy, setBusy] = useState(false);
-  const [card] = pageCards([page]);
-  const call = (run: Promise<unknown>): void => {
-    setBusy(true);
-    run.catch(fail).finally(() => setBusy(false));
+  const { tabs } = useAgentTabs(agent.id);
+  if (!agent.tools.browser) return null;
+  // A page the person opens is theirs until they hand it back: it opens large, in their hands.
+  const open = (): void => {
+    host
+      .call('browser.open', { profile: profileOf(agent.id), url: null })
+      .then((tab) => host.call('browser.takeOver', { tabId: tab.id }))
+      .then((tab) => openStage(agent.id, tab.id))
+      .catch(fail);
   };
-  const address = card?.address || s.emptyPage;
-  const broken = card?.state === 'failed' || card?.state === 'crashed';
-
+  const page = shownPage(tabs, '');
   return (
-    <div className="ag-page" data-held={page.held ? '' : undefined} data-tab={page.id}>
-      <div className="ag-page-line">
-        {page.held ? (
-          <span className="ag-page-control">
-            <Icon name="hand" size={14} />
-            <span>{s.youAreInControl}</span>
-          </span>
-        ) : (
-          <IconButton
-            label={s.allPages}
-            icon="arrow-left"
-            data-action="back-to-pages"
-            onClick={onBack}
-          />
-        )}
-        <span className="ag-page-address" role="note" aria-label={s.pageAddress}>
-          <MiddleTruncate text={address} keep={24} />
-        </span>
-        {page.held ? (
-          <Button
-            size={28}
-            variant="primary"
-            loading={busy}
-            data-action="hand-back"
-            onClick={() => call(host.call('browser.handBack', { tabId: page.id, note: null }))}
-          >
-            {s.handBack}
-          </Button>
-        ) : (
-          <Button
-            size={28}
-            variant={page.request !== null ? 'primary' : 'outline'}
-            icon="hand"
-            loading={busy}
-            data-action="take-over"
-            onClick={() => call(host.call('browser.takeOver', { tabId: page.id }))}
-          >
-            {s.takeOver}
-          </Button>
-        )}
-      </div>
-      {!page.held && page.request !== null && (
-        <div className="ag-asks" role="status">
-          {/* Who asks over why, as one block: the answer stands beside it, never alone. */}
-          <span className="ag-asks-text">
-            <span className="ag-asks-who">{s.takeOverTitle(agent.name)}</span>
-            <span className="ag-asks-why">{page.request.reason}</span>
-          </span>
-          <Button
-            size={24}
-            onClick={() => call(host.call('browser.dismissRequest', { tabId: page.id }))}
-          >
-            {s.notNow}
-          </Button>
-        </div>
+    <>
+      <IconButton label={s.newPage} icon="plus" data-action="new-page" onClick={open} />
+      {page !== null && (
+        <IconButton
+          label={s.expandBrowser}
+          icon="maximize"
+          data-action="expand"
+          onClick={() => openStage(agent.id, page.id)}
+        />
       )}
-      <div className="ag-page-body">
-        {page.held ? (
-          <BrowserView tabId={page.id} addressShown className="ag-page-real" />
-        ) : broken && card !== undefined ? (
-          <EmptyState
-            icon="circle-alert"
-            title={card.state === 'crashed' ? v.crashed : v.pageFailed}
-            {...(card.error !== null && card.state === 'failed'
-              ? { line: failureWords(failureOf(card.error).kind, v) }
-              : {})}
-          />
-        ) : (
-          <AgentPreview key={page.id} agentId={agent.id} tabId={page.id} shape="page" />
-        )}
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -355,10 +298,6 @@ export function BrowserTab({ agent }: { readonly agent: Agent }) {
   const { statuses } = useAgents();
   const status = statuses[agent.id];
   const { tabs, phase, error } = useAgentTabs(agent.id);
-  const [opened, setOpened] = useState<string | null>(null);
-  const [leftRequestAt, setLeftRequestAt] = useState<number | null>(null);
-  const front = pageInFront(tabs, opened, leftRequestAt);
-  useCoverUnderOverlays(front?.held === true);
 
   const ability = status?.abilities.find((entry) => entry.id === 'browser');
   if (!agent.tools.browser) {
@@ -383,23 +322,12 @@ export function BrowserTab({ agent }: { readonly agent: Agent }) {
     return <EmptyState icon="globe" line={s.noBrowser(reason)} />;
   }
   if (phase === 'loading') return null;
-  if (front !== null) {
-    return (
-      <PageLarge
-        agent={agent}
-        page={front}
-        onBack={() => {
-          setOpened(null);
-          if (front.request !== null) setLeftRequestAt(front.request.at);
-        }}
-      />
-    );
-  }
   if (tabs.length === 0) {
     // A paused agent takes no messages: there is nothing to ask it.
     return (
       <EmptyState icon="globe" line={agent.paused ? s.nothingOpen : s.askToOpen(agent.name)} />
     );
   }
-  return <PageCards agent={agent} tabs={tabs} onOpen={setOpened} />;
+  // A card opens its page large, in place of the conversation.
+  return <PageCards agent={agent} tabs={tabs} onOpen={(tabId) => openStage(agent.id, tabId)} />;
 }
