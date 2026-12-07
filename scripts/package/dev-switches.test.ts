@@ -83,6 +83,26 @@ describe('the development switches in the installable app', () => {
     ]);
   });
 
+  it('passes a switch main only names in a comment, as the release build keeps it', () => {
+    const main = {
+      ...MAIN,
+      text: [
+        MAIN.text,
+        '/**',
+        ' * Development builds may point at a local feed (`COMPLOT_TEST_UPDATE_FEED`) and,',
+        ' * with `COMPLOT_TEST_UPDATE_DRY=1`, keep the installer instead of running it.',
+        ' */',
+        ' '.repeat(400),
+        'const feed = (!options.packaged ? process.env.COMPLOT_TEST_UPDATE_FEED : void 0);',
+        'const dry = !options.packaged && process.env.COMPLOT_TEST_UPDATE_DRY === "1";',
+      ].join('\n'),
+    };
+    expect(checkDevSwitches([main]).problems).toEqual([]);
+    // The same comment is not a pass for a read that has no packaged test beside it.
+    const open = { ...main, text: main.text.replaceAll('options.packaged', 'false') };
+    expect(checkDevSwitches([open]).problems).toHaveLength(2);
+  });
+
   it('lists every switch the source reads', async () => {
     const { readFileSync, readdirSync } = await import('node:fs');
     const { join } = await import('node:path');

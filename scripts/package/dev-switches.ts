@@ -60,6 +60,12 @@ const PREFIX_FILTER = /\.startsWith\(\s*["']COMPLOT_TEST_["']\s*\)/;
 const FILTER_SWITCH = /allowTestHooks\s*:\s*!\s*[\w$.]*isPackaged\b/g;
 /** How far from a read of a switch in main its packaged test may stand. */
 const GATE_REACH = 240;
+/**
+ * Just before a name, what makes it a read: `env.NAME`, `env?.NAME`, `env["NAME"]`. A mention
+ * that reads nothing (the doc comment the release build keeps, a name in a list) switches
+ * nothing on, in main or anywhere.
+ */
+const READ_BEFORE = /\benv\s*(?:\?\.|\.)\s*$|\benv\s*(?:\?\.)?\[\s*["'`]$/;
 
 export interface SwitchReport {
   /** What would let a switch work in the installable app. Empty: none. */
@@ -96,8 +102,9 @@ export function checkDevSwitches(
         problems.push(`${at}: should be compiled out of the release build (${entry.where})`);
         continue;
       }
+      const index = match.index ?? 0;
+      if (!READ_BEFORE.test(file.text.slice(Math.max(0, index - 16), index))) continue;
       if (mainSide) {
-        const index = match.index ?? 0;
         const around = file.text.slice(Math.max(0, index - GATE_REACH), index + GATE_REACH);
         if (!/isPackaged|\bpackaged\b/.test(around)) {
           problems.push(`${at}: main reads it without a test of a packaged app beside it`);
