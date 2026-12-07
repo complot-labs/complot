@@ -164,7 +164,7 @@ async function fixtures(theme: string, language: string, width: number, height: 
       await shot(
         page,
         `models-${tag}`,
-        `Settings › Models: each tool's mark beside its defaults (${tag})`,
+        `Settings › Models: where the tools are, each with its mark (${tag})`,
       );
     }
   } finally {
