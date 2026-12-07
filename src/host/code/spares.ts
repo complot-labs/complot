@@ -102,6 +102,16 @@ export class Spares {
     return this.#entries.has(projectId);
   }
 
+  /**
+   * Projects whose spare a thread is taking now, with the spare asked for meanwhile:
+   * that one is made once the thread has its worktree, behind what the thread does
+   * first in the repository (the name of its branch), not ahead of it.
+   */
+  readonly #taking = new Map<
+    string,
+    { count: number; later: { project: Project; baseRef: string | null } | null }
+  >();
+
   /** Resolves when the project's spare is ready (true) or could not be made (false). */
   async whenReady(projectId: string): Promise<boolean> {
     const entry = this.#entries.get(projectId);
@@ -115,6 +125,11 @@ export class Spares {
   /** Makes a spare for the project's next thread, unless one for the same base is there. */
   prepare(project: Project, baseRef: string | null): void {
     if (this.#stopped || !project.exists || !project.git.isRepository) return;
+    const taking = this.#taking.get(project.id);
+    if (taking !== undefined) {
+      taking.later = { project, baseRef };
+      return;
+    }
     const key = keyOf(project, baseRef);
     const current = this.#entries.get(project.id);
     if (current !== undefined && current.key === key) {
@@ -127,6 +142,8 @@ export class Spares {
 
   /** The project's next thread will not use its spare (another choice, or the project went). */
   release(projectId: string): void {
+    const taking = this.#taking.get(projectId);
+    if (taking !== undefined) taking.later = null;
     const entry = this.#entries.get(projectId);
     if (entry === undefined) return;
     this.#entries.delete(projectId);
@@ -146,23 +163,36 @@ export class Spares {
     signal: AbortSignal,
     onStep: (step: SpareStep) => void,
   ): Promise<{ readonly spare: SpareWorktree; readonly ready: boolean }> {
-    let entry = this.#entries.get(project.id);
-    this.#entries.delete(project.id);
-    if (entry !== undefined && entry.key !== keyOf(project, baseRef)) {
-      this.#discard(entry);
-      entry = undefined;
-    }
-    if (entry !== undefined) {
-      const ready = entry.progress.ready;
-      try {
-        return { spare: await this.#follow(entry, signal, onStep), ready };
-      } catch (error) {
-        if (signal.aborted || this.#stopped) throw error;
-        // It failed while it was made in the background: one more try, for this thread.
+    const taking = this.#taking.get(project.id) ?? { count: 0, later: null };
+    taking.count++;
+    this.#taking.set(project.id, taking);
+    try {
+      let entry = this.#entries.get(project.id);
+      this.#entries.delete(project.id);
+      if (entry !== undefined && entry.key !== keyOf(project, baseRef)) {
+        this.#discard(entry);
+        entry = undefined;
+      }
+      if (entry !== undefined) {
+        const ready = entry.progress.ready;
+        try {
+          return { spare: await this.#follow(entry, signal, onStep), ready };
+        } catch (error) {
+          if (signal.aborted || this.#stopped) throw error;
+          // It failed while it was made in the background: one more try, for this thread.
+        }
+      }
+      const fresh = this.#make(project, baseRef);
+      return { spare: await this.#follow(fresh, signal, onStep), ready: false };
+    } finally {
+      taking.count--;
+      if (taking.count === 0) {
+        this.#taking.delete(project.id);
+        const later = taking.later;
+        // After the thread's own next step, which follows at once.
+        if (later !== null) setTimeout(() => this.prepare(later.project, later.baseRef), 0);
       }
     }
-    const fresh = this.#make(project, baseRef);
-    return { spare: await this.#follow(fresh, signal, onStep), ready: false };
   }
 
   /** The thread has its worktree now: it is no longer a spare to remove. */

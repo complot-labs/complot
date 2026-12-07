@@ -262,6 +262,26 @@ describe('spare worktrees', { timeout: 120_000 }, () => {
     expect(box.git(spare.path, 'log', '-1', '--format=%s')).toBe('Change the readme');
   });
 
+  it('makes the next spare once a thread has the one it waited for, not while it waits', async () => {
+    const { box, service, spares } = harness();
+    const root = published(box);
+    const project = projectOf(root);
+    spares.prepare(project, null);
+    const taking = spares.take(project, null, never, () => undefined);
+    // The thread's screen asks for the next one while it waits: that one waits its turn.
+    spares.prepare(project, null);
+    expect(spares.has(project.id)).toBe(false);
+    const { spare } = await taking;
+    spares.taken(spare);
+    expect(spares.has(project.id)).toBe(false);
+    await eventually(
+      () => spares.has(project.id),
+      (has) => has,
+    );
+    expect(await spares.whenReady(project.id)).toBe(true);
+    expect((await sparesOf(service, root)).filter((path) => path !== spare.path)).toHaveLength(1);
+  });
+
   it("is a thread's at once, before git makes its branch, which comes right after", async () => {
     const { box, service, spares, held } = harness();
     const root = published(box);

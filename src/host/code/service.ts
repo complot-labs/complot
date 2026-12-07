@@ -357,6 +357,13 @@ export class CodeService {
       let branching: SpareWorktree | null = null;
       for (let attempt = 0; created === null; attempt++) {
         const taken = await this.#spares.take(project, baseRef, signal, onStep);
+        // The branch's later name has the repository's next turn, ahead of the next spare:
+        // the branch settles within seconds, before anyone acts on it.
+        if (nameTurn === null) {
+          const turn = Promise.withResolvers<void>();
+          nameTurn = turn.resolve;
+          void this.#inRepo(repoKey, () => turn.promise);
+        }
         spare = taken.spare;
         timings.spareReady = taken.ready;
         timings.spareMs = since();
@@ -376,6 +383,9 @@ export class CodeService {
         } catch (error) {
           if (signal.aborted || error instanceof Cancelled) throw error;
           // A spare that cannot be used goes; one more is made for this thread, once.
+          // The turn held for the name is let go first: that one is made in line.
+          nameTurn?.();
+          nameTurn = null;
           this.#spares.drop(spare, repoKey);
           spare = null;
           if (attempt > 0) throw error;
@@ -385,11 +395,6 @@ export class CodeService {
         }
       }
       timings.worktreeMs = since();
-      // The branch's later name has the repository's next turn, ahead of the next spare:
-      // the branch settles within seconds, before anyone acts on it.
-      const turn = Promise.withResolvers<void>();
-      nameTurn = turn.resolve;
-      void this.#inRepo(repoKey, () => turn.promise);
       if (signal.aborted) throw new Cancelled();
       const path = created.worktree.path;
       await sessions.updateThread({
@@ -415,7 +420,7 @@ export class CodeService {
       // The first turn's snapshot is of the folder once its branch stands (a base that
       // moved brings files along): it waits for the branch, the tool does not.
       if (typeof branch !== 'string') this.#chain(threadId, () => branch.then(() => undefined));
-      this.#renameLater(threadId, repoKey, path, branch, naming, nameTurn);
+      this.#renameLater(threadId, repoKey, path, branch, naming, nameTurn ?? (() => undefined));
       nameTurn = null;
       if (created.setup === 'running') {
         const waiting = performance.now();
