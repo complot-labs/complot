@@ -210,6 +210,7 @@ function ModelPicker({
   const rail = canSwitchProvider
     ? providers
     : providers.filter((entry) => entry.id === provider.id);
+  const browsingName = rail.find((entry) => entry.id === browsing)?.name ?? null;
   const effort = own ? ownSets.effort : null;
   const modelNote = model === null || !own ? null : noteText(noteOf(model, scope));
   // A short list has nothing to search: the field keeps the keyboard and is not drawn.
@@ -261,7 +262,7 @@ function ModelPicker({
                     }
                   }}
                 >
-                  <ProviderMark id={entry.id} size={16} />
+                  <ProviderMark id={entry.id} size={14} />
                 </button>
               </Tooltip>
             );
@@ -299,6 +300,10 @@ function ModelPicker({
           aria-label={model?.label ?? s.tools}
           className="ui-menu-list composer-picker-list"
         >
+          {/* Beside the rail, the list says whose models it holds: no mark reads as one row's. */}
+          {rail.length > 1 && browsingName !== null && (
+            <div className="ui-menu-label composer-picker-tool">{browsingName}</div>
+          )}
           {modelNote !== null && model !== null && (
             <div className="ui-menu-label">{s.withNote(model.label, modelNote)}</div>
           )}
