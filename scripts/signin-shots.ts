@@ -443,6 +443,7 @@ for (const theme of ['dark', 'light'] as const) {
         const before = await logText();
         await until(async () => (await logText()) !== before, 75_000, 'the look after resuming');
         say(`  log: ${(await logText()).replace(/\s+/g, ' ')}`);
+        await section(page, 'watches');
         await page.mouse.move(4, 4);
         await shot(
           'watch-log',
@@ -458,7 +459,10 @@ for (const theme of ['dark', 'light'] as const) {
         // Under about 900 px the panel takes the conversation's place: its own close button.
         if (width < 900 && (await page.locator('.shell-panel-head').count()) > 0) {
           const close = language === 'en' ? 'Close the side panel' : 'Cerrar el panel lateral';
-          await page.getByRole('button', { name: close, exact: true }).click();
+          await page
+            .locator('aside.shell-panel')
+            .getByRole('button', { name: close, exact: true })
+            .click();
         } else {
           await detailsClosed(page);
         }

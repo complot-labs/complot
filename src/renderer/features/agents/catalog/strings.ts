@@ -91,8 +91,7 @@ export const appsStrings = defineStrings({
     watchActs: 'Act without asking',
     watchActsLine: 'Its wakes may send, move and delete without asking first',
     watchSiteAsks: 'In its browser, sending and deleting always ask first',
-    watchSiteFeed: (app: string) =>
-      `Reads the list of unread mail ${app} gives this browser · not a documented way`,
+    watchSiteFeed: (app: string) => `Reads ${app}’s unread list · not a documented way`,
     watchSave: 'Save',
     watchCancel: 'Cancel',
     watchEdit: 'Edit',
@@ -179,14 +178,13 @@ export const appsStrings = defineStrings({
     lineIntercom: 'Buscar conversaciones y contactos, escribir notas',
     lineAddress: (host: string) => `Herramientas en ${host}`,
     lineCommand: 'Un programa de este equipo',
-    lineGmail: 'Leer, escribir y ordenar correo en el propio navegador de un agente',
+    lineGmail: 'Leer, escribir y ordenar correo en el navegador de un agente',
     lineSite: (host: string) => `Sesión iniciada en ${host}`,
 
     signIn: 'Iniciar sesión',
     onComputerOf: (agent: string) => `La computadora de ${agent}`,
     signInNeedsAgent: 'Hace falta crear un agente: la sesión queda en su computadora',
-    gmailRefusal:
-      'Google puede rechazar el inicio de sesión desde un navegador dentro de una aplicación',
+    gmailRefusal: 'Google puede rechazar el inicio de sesión desde una aplicación',
     siteSignedIn: (agent: string) => `Sesión iniciada en la computadora de ${agent}`,
     siteSigningIn: (agent: string) => `Iniciando sesión en la computadora de ${agent}`,
     siteSignedOutOn: (agent: string) => `Sesión cerrada en la computadora de ${agent}`,
@@ -217,7 +215,7 @@ export const appsStrings = defineStrings({
     watchActsLine: 'Al despertar puede enviar, mover y borrar sin preguntar antes',
     watchSiteAsks: 'En su navegador, enviar y borrar siempre preguntan antes',
     watchSiteFeed: (app: string) =>
-      `Lee la lista de correo sin leer que ${app} da a este navegador · no es una forma documentada`,
+      `Lee la lista de no leídos de ${app} · no es una forma documentada`,
     watchSave: 'Guardar',
     watchCancel: 'Cancelar',
     watchEdit: 'Editar',

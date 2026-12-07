@@ -3,7 +3,7 @@
  * minutes, waking the agent only with what is new. Each shows how it looks,
  * pauses, and its last looks.
  */
-import { type FormEvent, type ReactElement, useId, useState } from 'react';
+import { type FormEvent, Fragment, type ReactElement, useId, useState } from 'react';
 import type { Agent, ConnectedApp, Watch, WatchLook } from '../../../../shared/agents';
 import { catalogApp } from '../../../../shared/app-catalog';
 import type { Language } from '../../../../shared/i18n';
@@ -307,14 +307,19 @@ function howWords(watch: Watch, app: string, language: Language, s: AppsStrings)
   return parts;
 }
 
-/** Parts of a line joined by " · ", each kept whole: the line breaks only between them. */
+/**
+ * Parts of a line joined by " · ": the line breaks only between them, after the dot, and a
+ * part is kept whole (a long one may still wrap inside rather than run out of the card).
+ */
 function Parts({ parts }: { readonly parts: readonly string[] }) {
   return parts.map((part, at) => (
-    // A short part is kept whole; a long one may wrap inside rather than run out of the card.
-    <span key={part} className={part.length <= 32 ? 'ag-part' : undefined}>
-      {part}
-      {at < parts.length - 1 ? ' · ' : ''}
-    </span>
+    <Fragment key={part}>
+      <span className={part.length <= 48 ? 'ag-part' : undefined}>
+        {part}
+        {at < parts.length - 1 && <>&nbsp;·</>}
+      </span>
+      {at < parts.length - 1 && ' '}
+    </Fragment>
   ));
 }
 
