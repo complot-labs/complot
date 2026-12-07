@@ -128,6 +128,9 @@ function publish(ctx: HostContext<'sessions'>, event: SessionsEvent): void {
     case 'limitsChanged':
       ctx.emit('limitsChanged', event.limits);
       return;
+    case 'commandsChanged':
+      ctx.emit('commandsChanged', { providerId: event.providerId, threadId: event.threadId });
+      return;
     default:
       return;
   }
@@ -275,6 +278,14 @@ function handlers(engine: SessionEngine): Handlers {
       return engine.toolOutput({
         threadId: v.id(p.threadId, 'threadId'),
         itemId: v.id(p.itemId, 'itemId'),
+      });
+    },
+    commands: (raw) => {
+      const p = v.record(raw);
+      return engine.commands({
+        providerId: v.id(p.providerId, 'providerId'),
+        threadId:
+          p.threadId === null || p.threadId === undefined ? null : v.id(p.threadId, 'threadId'),
       });
     },
   };

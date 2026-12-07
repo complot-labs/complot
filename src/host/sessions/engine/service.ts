@@ -81,7 +81,13 @@ export type SessionsEvent =
   | { readonly type: 'itemsChanged'; readonly threadId: string; readonly ops: readonly ItemOp[] }
   | { readonly type: 'turnEnded'; readonly outcome: TurnOutcome }
   | { readonly type: 'providersChanged'; readonly providers: readonly ProviderStatus[] }
-  | { readonly type: 'limitsChanged'; readonly limits: readonly ProviderLimits[] };
+  | { readonly type: 'limitsChanged'; readonly limits: readonly ProviderLimits[] }
+  /** A session reported its tool's own commands (see the `commands` method). */
+  | {
+      readonly type: 'commandsChanged';
+      readonly providerId: ProviderId;
+      readonly threadId: string;
+    };
 
 /**
  * The session engine as other host domains use it (`ctx.service('sessions')`).

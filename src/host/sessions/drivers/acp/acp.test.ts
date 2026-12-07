@@ -345,3 +345,58 @@ describe('acp session against a scripted agent', () => {
     expect(reply?.result).toEqual({ outcome: { outcome: 'cancelled' } });
   });
 });
+
+describe('the agent’s own commands', () => {
+  const update = (body: Record<string, unknown>) => ({
+    jsonrpc: '2.0',
+    method: 'session/update',
+    params: { sessionId: SESSION, update: body },
+  });
+
+  it('reports each list the agent sends, as it wrote it, and a later one replaces it', async () => {
+    const lines: [Recorded['dir'], Record<string, unknown>][] = [
+      ['out', { jsonrpc: '2.0', id: 1, method: 'initialize' }],
+      ['in', { jsonrpc: '2.0', id: 1, result: { protocolVersion: 1, agentCapabilities: {} } }],
+      ['out', { jsonrpc: '2.0', id: 2, method: 'session/new' }],
+      ['in', { jsonrpc: '2.0', id: 2, result: { sessionId: SESSION } }],
+      [
+        'in',
+        update({
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [
+            { name: 'review', description: 'Review the changes', input: { hint: 'path' } },
+            { name: 'init', description: '' },
+            { name: 42, description: 'not a name' },
+            'not an entry',
+          ],
+        }),
+      ],
+      ['out', { jsonrpc: '2.0', id: 3, method: 'session/prompt' }],
+      [
+        'in',
+        update({
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [{ name: 'review', description: 'Review the changes' }],
+        }),
+      ],
+      ['in', update({ sessionUpdate: 'available_commands_update', availableCommands: 'none' })],
+      ['in', { jsonrpc: '2.0', id: 3, result: { stopReason: 'end_turn' } }],
+    ];
+    const { session, rec } = await openScripted(
+      lines.map(([dir, msg]) => ({ conn: 1, dir, msg })),
+      null,
+    );
+    await session.send({ text: 'hi', attachments: [] });
+    await rec.next('turnEnded');
+    const lists = rec.events.flatMap((event) =>
+      event.type === 'commands' ? [event.commands] : [],
+    );
+    expect(lists).toEqual([
+      [
+        { name: 'review', description: 'Review the changes' },
+        { name: 'init', description: null },
+      ],
+      [{ name: 'review', description: 'Review the changes' }],
+    ]);
+  });
+});

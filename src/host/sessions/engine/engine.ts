@@ -40,6 +40,7 @@ import {
 } from '../media/resolve';
 import type { MediaStore } from '../media/store';
 import type { SessionStrings } from '../strings';
+import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
 import type { LimitsBook } from './limits';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
@@ -163,6 +164,8 @@ export class SessionEngine {
   readonly #queuedOrigins = new Map<string, MessageOrigin>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
+  /** The tools' own commands, per thread and per tool. */
+  readonly #commands: CommandBook;
   /** Set when `stop` begins: nothing new starts afterwards. */
   #stopping = false;
   /** Set once `stop` has ended the turns: no event leaves the engine afterwards. */
@@ -174,6 +177,7 @@ export class SessionEngine {
     this.#store = options.store;
     this.#timers = options.timers ?? realTimers;
     this.#now = options.now ?? Date.now;
+    this.#commands = new CommandBook(options.store);
   }
 
   // ------------------------------------------------------------ lifecycle
@@ -321,6 +325,11 @@ export class SessionEngine {
     return this.#store.providerDefaults(params.providerId);
   }
 
+  /** The tool's own commands for a thread, or for one not started yet (see `CommandBook`). */
+  commands(params: Params<'commands'>): Result<'commands'> {
+    return this.#commands.of(params.providerId, params.threadId);
+  }
+
   isReady(providerId: ProviderId): boolean {
     return this.#o.providers.status(providerId)?.state === 'ready';
   }
@@ -432,6 +441,7 @@ export class SessionEngine {
       this.#resolveQueued(queued.id, null);
     }
     this.#extras.delete(params.id);
+    this.#commands.forget(params.id);
     this.#store.deleteThread(params.id);
     ItemLog.removeOutputs(join(this.#o.outputsDir, params.id));
     try {
@@ -1214,6 +1224,14 @@ export class SessionEngine {
         record.controls = { ...record.controls, [event.id]: event.value };
         this.#store.saveThread(record);
         this.#emitThread(runtime.threadId, record);
+        return;
+      }
+      case 'commands': {
+        const providerId = this.#store.getThread(runtime.threadId)?.providerId;
+        if (providerId === undefined) return;
+        if (this.#commands.report(providerId, runtime.threadId, event.commands)) {
+          this.#emit({ type: 'commandsChanged', providerId, threadId: runtime.threadId });
+        }
         return;
       }
       case 'limits': {

@@ -1167,3 +1167,65 @@ describe('session engine: who refused a call', () => {
     }
   });
 });
+
+describe('session engine: the tools’ own commands', () => {
+  it('offers what a session reported, and its tool’s last list to a thread not started', async () => {
+    const { harness, driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    expect(engine.commands({ providerId: 'manual', threadId: null })).toEqual([]);
+    expect(engine.commands({ providerId: 'manual', threadId: thread.id })).toEqual([]);
+
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({
+      type: 'commands',
+      commands: [
+        { name: '/review', description: '  Review the\n changes ' },
+        { name: 'review', description: 'twice' },
+        { name: 'two words', description: null },
+        { name: 'search (MCP)', description: null },
+        { name: '', description: 'blank' },
+        { name: 'tidy', description: '' },
+      ],
+    });
+    const expected = [
+      { name: 'review', description: 'Review the changes' },
+      { name: 'search (MCP)', description: null },
+      { name: 'tidy', description: null },
+    ];
+    expect(engine.commands({ providerId: 'manual', threadId: thread.id })).toEqual(expected);
+    const fresh = await engine.createThread(threadParams());
+    expect(engine.commands({ providerId: 'manual', threadId: fresh.id })).toEqual(expected);
+    expect(engine.commands({ providerId: 'manual', threadId: null })).toEqual(expected);
+    const changed = () => harness.events.filter((e) => e.type === 'commandsChanged');
+    expect(changed()).toEqual([
+      { type: 'commandsChanged', providerId: 'manual', threadId: thread.id },
+    ]);
+    // The same list again changes nothing.
+    driver.last.emit({ type: 'commands', commands: expected });
+    expect(changed()).toHaveLength(1);
+    // A later report replaces it; a tool that reports an empty list offers none.
+    driver.last.emit({ type: 'commands', commands: [] });
+    expect(engine.commands({ providerId: 'manual', threadId: thread.id })).toEqual([]);
+    expect(changed()).toHaveLength(2);
+  });
+
+  it('keeps the tool’s last list across a restart, and forgets a removed thread’s', async () => {
+    const driver = new ManualDriver();
+    const first = await makeHarness({ drivers: [driver] });
+    const thread = await first.engine.createThread(threadParams());
+    await first.engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({ type: 'commands', commands: [{ name: 'review', description: null }] });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await first.close();
+
+    const second = await makeHarness({ drivers: [new ManualDriver()], dir: first.dir });
+    cleanup.push(() => second.dispose());
+    const list = [{ name: 'review', description: null }];
+    expect(second.engine.commands({ providerId: 'manual', threadId: null })).toEqual(list);
+    expect(second.engine.commands({ providerId: 'other', threadId: null })).toEqual([]);
+    await second.engine.removeThread({ id: thread.id });
+    expect(second.engine.commands({ providerId: 'manual', threadId: thread.id })).toEqual(list);
+  });
+});
