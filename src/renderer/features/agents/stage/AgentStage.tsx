@@ -21,6 +21,7 @@ import { Menu, MenuItem } from '../../../ui/Menu';
 import { MiddleTruncate } from '../../../ui/Row';
 import { Spinner } from '../../../ui/Spinner';
 import { BrowserView } from '../../browser/BrowserView';
+import { views } from '../../browser/views';
 import { Composer, type ComposerMessage } from '../../composer';
 import { useHeaderNames } from '../../shell';
 import { AgentFace } from '../AgentFace';
@@ -31,7 +32,7 @@ import { useControls } from '../controls';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
 import { titleOf } from '../panel/pages';
-import { pendingSignIn } from '../sites';
+import { pendingSignIn, siteName } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
@@ -210,10 +211,10 @@ function StageNav({ page }: { readonly page: BrowserTab }) {
   // A new page, or the page handed back: the field shows the page's own address again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new page or hold resets the field
   useEffect(() => setDraft(null), [page.id, held]);
-  // An empty page the person opened asks where to go.
+  // An empty page the person opened asks where to go (a sign-in page is on its way instead).
   useEffect(() => {
-    if (held && address === '') field.current?.focus();
-  }, [held, address]);
+    if (held && address === '' && page.signIn !== true) field.current?.focus();
+  }, [held, address, page.signIn]);
 
   const onKey = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'Escape') {
@@ -327,20 +328,30 @@ function StagePill({
     setBusy(true);
     run.catch(fail).finally(() => setBusy(false));
   };
-  // A page the person signs in on: Connect's (its app knows when it is signed in) or an agent's ask.
+  // A page the person signs in on, one pill however it was opened (Settings or an agent's ask):
+  // a listed service names itself and knows from its page when it is signed in; any other site
+  // asks the person once, after Hand back, whether they did.
   const signingIn = page.held && page.signIn === true;
   const pending = signingIn ? pendingSignIn(apps.apps, page.id) : null;
+  const [asking, setAsking] = useState(false);
+  const confirming = asking && signingIn && pending === null;
+  useEffect(() => {
+    if (!signingIn) setAsking(false);
+  }, [signingIn]);
   const asked = !page.held && page.request !== null;
   // Asked, the reason is the whole line: Take over beside it already says what is asked.
   const reason = page.request?.reason.trim() ?? '';
-  const words =
-    pending !== null
+  const words = confirming
+    ? s.signedInAsk(siteName(page.url, apps.apps))
+    : pending !== null
       ? pending.signIn?.state === 'connected'
         ? s.signedInTo(pending.name)
         : s.signInThenHandBackTo(pending.name)
-      : asked && reason !== ''
-        ? reason
-        : stageWords(page, acting, status, s);
+      : signingIn
+        ? s.signInThenHandBack
+        : asked && reason !== ''
+          ? reason
+          : stageWords(page, acting, status, s);
   const finish = (signedIn: boolean): void =>
     call(host.call('agents.finishSiteSignIn', { tabId: page.id, signedIn }));
   return (
@@ -353,29 +364,34 @@ function StagePill({
     >
       <AgentFace agent={agent} status={status} size={20} hint={false} />
       <span className="ag-cs-pill-words">{words}</span>
-      {signingIn && pending === null && (
-        // Any other site: the person says they signed in, and the agent's computer keeps it.
-        // Words alone, so the pill's own words still fit beside both buttons in a narrow window.
+      {confirming ? (
+        // Any other site: kept on the agent's computer only when the person says they signed in.
+        <>
+          <Button
+            size={28}
+            variant="primary"
+            loading={busy}
+            data-action="signed-in-yes"
+            onClick={() => finish(true)}
+          >
+            {s.yes}
+          </Button>
+          <Button size={28} loading={busy} data-action="signed-in-no" onClick={() => finish(false)}>
+            {s.no}
+          </Button>
+        </>
+      ) : page.held ? (
         <Button
           size={28}
           variant="primary"
-          loading={busy}
-          data-action="signed-in"
-          onClick={() => finish(true)}
-        >
-          {s.signedIn}
-        </Button>
-      )}
-      {page.held ? (
-        <Button
-          size={28}
-          variant={signingIn && pending === null ? 'outline' : 'primary'}
           loading={busy}
           data-action="hand-back"
           onClick={() =>
             pending !== null
               ? finish(false)
-              : call(host.call('browser.handBack', { tabId: page.id, note: null }))
+              : signingIn
+                ? setAsking(true)
+                : call(host.call('browser.handBack', { tabId: page.id, note: null }))
           }
         >
           {s.handBack}
@@ -484,6 +500,13 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   // The real page is drawn over the app: anything of the app's own that floats asks it to step
   // back to a still image while it is there.
   useCoverUnderOverlays(page !== null);
+  // Handed over to sign in, the keyboard is in the page, where the person types next.
+  const signInPage = page?.held === true && page.signIn === true && page.url !== 'about:blank';
+  useEffect(() => {
+    if (!signInPage || pageId === null) return;
+    (document.activeElement as HTMLElement | null)?.blur();
+    views.send({ type: 'focus', tabId: pageId });
+  }, [signInPage, pageId]);
 
   return (
     <div className="ag-cs" data-agent={agent.id} data-tab={pageId ?? undefined}>

@@ -247,6 +247,12 @@ export class Tab {
     this.#readOnly = on;
   }
 
+  /** The keyboard goes to the page, once it is on screen. */
+  focus(): void {
+    const contents = this.contents;
+    if (contents !== null && !contents.isDestroyed()) contents.focus();
+  }
+
   get readOnly(): boolean {
     return this.#readOnly;
   }

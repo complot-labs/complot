@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
+import { NO_CREDENTIALS } from '../../../shared/browser';
 import { activityWords, faceLine, hintWords } from './activity';
 import { agentsStrings } from './strings';
 import {
@@ -9,7 +10,9 @@ import {
   callWords,
   outcomeIsDrawn,
   ownCall,
+  refusedCredential,
   siteOf,
+  withoutAskedStep,
   withoutSaidTwice,
   withoutStandingRequest,
 } from './tool-words';
@@ -499,5 +502,51 @@ describe('a request to take over a page, standing', () => {
     // Another tool of the browser, or a question to the person, is not that request.
     const other = [step('complot-browser.navigate'), step('complot-person.ask')];
     expect(withoutStandingRequest(other, true)).toBe(other);
+  });
+});
+
+describe('a call that waits for the person’s yes', () => {
+  const step = (state: 'running' | 'done') =>
+    ({
+      id: `t-${state}`,
+      kind: 'tool',
+      tool: { name: 'app-fastmail.send_mail', status: state },
+    }) as never;
+  const approval = (state: 'pending' | 'allowed') =>
+    ({ id: `r-${state}`, kind: 'request', request: { type: 'approval', state } }) as never;
+  const text = { id: 'x', kind: 'text' } as never;
+
+  it('is drawn once, as its card, while the card asks', () => {
+    expect(withoutAskedStep([text, step('running'), approval('pending')])).toEqual([
+      text,
+      approval('pending'),
+    ]);
+  });
+
+  it('is drawn as a step again once answered, and a finished step is never hidden', () => {
+    const answered = [step('running'), approval('allowed')];
+    expect(withoutAskedStep(answered)).toBe(answered);
+    const done = [step('done'), approval('pending')];
+    expect(withoutAskedStep(done)).toBe(done);
+  });
+});
+
+describe('a password the agent was stopped from typing', () => {
+  const refused = (name: string, status: 'failed' | 'done' | 'running' = 'failed') => ({
+    name,
+    status,
+    detail: { type: 'generic', input: '{}', output: `${NO_CREDENTIALS}` },
+  });
+
+  it('is told by the browser’s own answer to type or press', () => {
+    expect(refusedCredential(refused('complot-browser.type'))).toBe(true);
+    expect(refusedCredential(refused('mcp__complot-browser__press'))).toBe(true);
+  });
+
+  it('is never read into another tool, a running call or other words', () => {
+    expect(refusedCredential(refused('complot-browser.click'))).toBe(false);
+    expect(refusedCredential(refused('other.type'))).toBe(false);
+    expect(refusedCredential(refused('complot-browser.type', 'running'))).toBe(false);
+    expect(refusedCredential(call('complot-browser.type', {}, 'failed'))).toBe(false);
   });
 });

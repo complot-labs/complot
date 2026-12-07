@@ -3,6 +3,9 @@ import type { ControlOption, SessionControl } from './sessions';
 import {
   actionName,
   appAction,
+  appActionSpanish,
+  appStepSpanish,
+  argumentLabelSpanish,
   argumentLines,
   askingOf,
   asWords,
@@ -557,5 +560,39 @@ describe('an app action asking first', () => {
     expect(lines).toHaveLength(24);
     expect(hidden).toBe(6);
     expect(argumentLines(null, { yes: 'Yes', no: 'No' })).toEqual({ lines: [], hidden: 0 });
+  });
+});
+
+describe('an app’s action on a Spanish screen', () => {
+  it('says a known verb and noun in Spanish, and nothing it would have to guess', () => {
+    expect(appActionSpanish('send_mail')).toBe('enviar correo');
+    expect(appActionSpanish('createTask')).toBe('crear una tarea');
+    expect(appActionSpanish('archive')).toBe('archivar');
+    // A word the tables do not know, or more than a verb and a noun: no Spanish is made up.
+    expect(appActionSpanish('send_fax')).toBeNull();
+    expect(appActionSpanish('list_unread_mail_threads')).toBeNull();
+    expect(appActionSpanish('frobnicate')).toBeNull();
+  });
+
+  it('names a connected app’s step, and only a connected app’s', () => {
+    expect(appStepSpanish('app-fastmail.send_mail')).toBe('Fastmail: enviar correo');
+    expect(appStepSpanish('mcp__app-fastmail__send_mail')).toBe('Fastmail: enviar correo');
+    expect(appStepSpanish('app-fastmail.send_fax')).toBeNull();
+    expect(appStepSpanish('complot-browser.type')).toBeNull();
+  });
+
+  it('labels the arguments in Spanish, in words where the table has none', () => {
+    const { lines } = argumentLines(
+      {
+        to: 'billing@client.example',
+        subject: 'Re: Factura 2041',
+        body: 'Pagada hoy.',
+        ref_code: 'x',
+      },
+      { yes: 'Sí', no: 'No' },
+      argumentLabelSpanish,
+    );
+    expect(lines.map((line) => line.label)).toEqual(['Para', 'Asunto', 'Mensaje', 'Ref code']);
+    expect(argumentLabelSpanish('replyTo')).toBe('Responder a');
   });
 });

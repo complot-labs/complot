@@ -816,6 +816,140 @@ export function appAction(tool: string): { readonly words: string; readonly verb
   return { words: lowerFirst(humanize(tool)), verb: ACTION_VERBS.has(first) };
 }
 
+/**
+ * An app's action in Spanish, for a Spanish screen: a verb and at most one noun, each one the
+ * table knows (`send_mail` → "enviar correo"). Anything else stays the app's own words, quoted,
+ * rather than being guessed.
+ */
+const ES_VERBS: Readonly<Record<string, string>> = {
+  add: 'agregar',
+  archive: 'archivar',
+  assign: 'asignar',
+  book: 'reservar',
+  cancel: 'cancelar',
+  close: 'cerrar',
+  comment: 'comentar',
+  copy: 'copiar',
+  create: 'crear',
+  delete: 'eliminar',
+  draft: 'redactar',
+  edit: 'editar',
+  forward: 'reenviar',
+  invite: 'invitar',
+  label: 'etiquetar',
+  mark: 'marcar',
+  move: 'mover',
+  open: 'abrir',
+  pay: 'pagar',
+  post: 'publicar',
+  publish: 'publicar',
+  remove: 'quitar',
+  reply: 'responder',
+  run: 'ejecutar',
+  save: 'guardar',
+  schedule: 'programar',
+  send: 'enviar',
+  share: 'compartir',
+  submit: 'enviar',
+  trash: 'enviar a la papelera',
+  update: 'actualizar',
+  upload: 'subir',
+  write: 'escribir',
+};
+const ES_NOUNS: Readonly<Record<string, string>> = {
+  comment: 'un comentario',
+  contact: 'un contacto',
+  document: 'un documento',
+  draft: 'un borrador',
+  email: 'correo',
+  emails: 'correos',
+  event: 'un evento',
+  file: 'un archivo',
+  invoice: 'una factura',
+  issue: 'una incidencia',
+  mail: 'correo',
+  meeting: 'una reunión',
+  message: 'un mensaje',
+  messages: 'mensajes',
+  note: 'una nota',
+  page: 'una página',
+  payment: 'un pago',
+  project: 'un proyecto',
+  reply: 'una respuesta',
+  task: 'una tarea',
+  tasks: 'tareas',
+};
+
+/** An app's action in Spanish words, or `null` when any word of it is not in the tables. */
+export function appActionSpanish(tool: string): string | null {
+  const words = splitIdentifier(tool).map((word) => word.toLowerCase());
+  const verb = ES_VERBS[words[0] ?? ''];
+  if (verb === undefined || words.length > 2) return null;
+  if (words.length === 1) return verb;
+  const noun = ES_NOUNS[words[1] ?? ''];
+  return noun === undefined ? null : `${verb} ${noun}`;
+}
+
+/**
+ * A connected app's step as a Spanish screen names it ("Fastmail: enviar correo"), or `null`
+ * when the call is not a connected app's or its action is not in the tables.
+ */
+export function appStepSpanish(name: string): string | null {
+  const pair = serverAction(name.trim());
+  if (pair === null || !pair[0].startsWith(CONNECTED_APP_PREFIX)) return null;
+  const action = appActionSpanish(pair[1]);
+  const server = humanize(pair[0].slice(CONNECTED_APP_PREFIX.length));
+  return action === null || server === '' ? null : `${server}: ${action}`;
+}
+
+/** Argument names in Spanish, for the labelled lines of an approval on a Spanish screen. */
+const ES_ARGUMENTS: Readonly<Record<string, string>> = {
+  amount: 'Importe',
+  assignee: 'Responsable',
+  attachments: 'Adjuntos',
+  attendees: 'Asistentes',
+  bcc: 'CCO',
+  body: 'Mensaje',
+  cc: 'CC',
+  comment: 'Comentario',
+  content: 'Contenido',
+  currency: 'Moneda',
+  customer: 'Cliente',
+  date: 'Fecha',
+  description: 'Descripción',
+  due: 'Vencimiento',
+  email: 'Correo',
+  end: 'Fin',
+  folder: 'Carpeta',
+  from: 'De',
+  html_body: 'Mensaje en HTML',
+  label: 'Etiqueta',
+  labels: 'Etiquetas',
+  location: 'Lugar',
+  message: 'Mensaje',
+  name: 'Nombre',
+  note: 'Nota',
+  notes: 'Notas',
+  priority: 'Prioridad',
+  project: 'Proyecto',
+  query: 'Búsqueda',
+  reply_to: 'Responder a',
+  start: 'Inicio',
+  status: 'Estado',
+  subject: 'Asunto',
+  text: 'Texto',
+  title: 'Título',
+  to: 'Para',
+};
+
+/** An argument's name as a Spanish screen labels it; one not in the table stays in words. */
+export function argumentLabelSpanish(key: string): string {
+  const joined = splitIdentifier(key)
+    .map((word) => word.toLowerCase())
+    .join('_');
+  return ES_ARGUMENTS[joined] ?? humanize(key);
+}
+
 /** Words that stand inside a sentence: the first loses its capital unless it is an acronym. */
 function lowerFirst(words: string): string {
   return /^\p{Lu}\p{Ll}/u.test(words) || /^\p{Lu}$/u.test(words)
@@ -862,6 +996,7 @@ function inlineValue(value: unknown, words: { yes: string; no: string }): string
 export function argumentLines(
   input: unknown,
   words: { readonly yes: string; readonly no: string },
+  labelOf: (key: string) => string = humanize,
 ): { readonly lines: readonly ArgumentLine[]; readonly hidden: number } {
   const all: ArgumentLine[] = [];
   const add = (label: string, value: string): void => {
@@ -875,10 +1010,10 @@ export function argumentLines(
     add('', inlineValue(input, words));
   } else {
     for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
-      const label = humanize(key);
+      const label = labelOf(key);
       if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
         for (const [inner, nested] of Object.entries(value as Record<string, unknown>)) {
-          add(`${label} · ${lowerFirst(humanize(inner))}`, inlineValue(nested, words));
+          add(`${label} · ${lowerFirst(labelOf(inner))}`, inlineValue(nested, words));
         }
       } else {
         add(label, inlineValue(value, words));

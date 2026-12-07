@@ -26,6 +26,8 @@ export class ViewsPort {
   readonly #previews: Previews;
   readonly #log: Logger;
   readonly #placed = new Set<string>();
+  /** Tabs asked to take the keyboard before they were on screen. */
+  readonly #focusWanted = new Set<string>();
   readonly #covers = new Map<string, Cover>();
   readonly #send = (message: MainToViews): void => this.#port.postMessage(message);
   #closed = false;
@@ -49,6 +51,7 @@ export class ViewsPort {
       this.#engine.place(tabId, null);
     }
     this.#placed.clear();
+    this.#focusWanted.clear();
     this.#port.close();
   }
 
@@ -83,6 +86,11 @@ export class ViewsPort {
       case 'previewStop':
         this.#previews.stop(message.previewId);
         return;
+      case 'focus':
+        // Only a page on screen takes the keyboard: one not placed yet takes it when it is.
+        if (this.#placed.has(message.tabId)) this.#engine.find(message.tabId)?.focus();
+        else this.#focusWanted.add(message.tabId);
+        return;
       case 'thumb':
         if (this.#engine.find(message.tabId) === undefined) return;
         this.#previews.thumb(
@@ -104,9 +112,11 @@ export class ViewsPort {
     if (tab === undefined) return;
     if (rect === null) this.#placed.delete(tabId);
     else this.#placed.add(tabId);
+    const focus = rect !== null && this.#focusWanted.delete(tabId);
     // Off screen nobody can act on it: the hold on the person's input goes with the place.
     tab.setReadOnly(rect !== null && readOnly);
     this.#engine.place(tabId, rect);
+    if (focus) tab.focus();
 
     const cover = this.#covers.get(tabId) ?? { covered: false, token: 0 };
     this.#covers.set(tabId, cover);
@@ -148,6 +158,8 @@ function parse(raw: unknown): ViewsToMain | null {
         ...(m.readOnly === true ? { readOnly: true } : {}),
       };
     }
+    case 'focus':
+      return isId(m.tabId) ? { type: 'focus', tabId: m.tabId } : null;
     case 'stillShown':
       return isId(m.tabId) && Number.isInteger(m.token)
         ? { type: 'stillShown', tabId: m.tabId, token: m.token as number }

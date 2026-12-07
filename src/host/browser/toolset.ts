@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Logger } from '../../node/log';
 import {
   type EngineTab,
+  NO_CREDENTIALS,
   normalizeAddress,
   POLICY_MODES,
   type PolicyMode,
@@ -87,12 +88,7 @@ export interface BrowserToolsOptions {
   readonly signedIn?: (profile: ProfileId, url: string) => boolean;
 }
 
-/**
- * What the toolset answers to typing into a password or a one-time-code
- * field: a sign-in is the person's, made by them in their own hands.
- */
-export const NO_CREDENTIALS =
-  'Passwords and sign-in codes are typed only by the person. Do not try any credentials: call ask_person with signIn true, and they will sign in on this page themselves.';
+export { NO_CREDENTIALS };
 
 /** Fields whose value is a credential: never typed by a tool. */
 const CREDENTIAL_FIELDS = new Set(['current-password', 'new-password', 'one-time-code']);

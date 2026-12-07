@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
 import type { BrowserTab } from '../../../shared/browser';
 import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sessions';
+import { appStepSpanish } from '../../../shared/wording';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
@@ -74,6 +75,8 @@ import {
   callSaid,
   callWords,
   outcomeIsDrawn,
+  refusedCredential,
+  withoutAskedStep,
   withoutSaidTwice,
   withoutStandingRequest,
 } from './tool-words';
@@ -463,12 +466,12 @@ function TakeOverCard({
           <Button
             variant="primary"
             size={28}
-            icon={signIn ? 'app-window' : 'hand'}
+            icon="hand"
             loading={busy}
             data-action="take-over"
             onClick={take}
           >
-            {signIn ? s.openComputer : s.takeOver}
+            {s.takeOver}
           </Button>
           <Button
             size={28}
@@ -543,6 +546,7 @@ function AgentConversationView({
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
+  const language = useLanguage();
   const state = useAgents();
   const conversation = useConversation(thread?.id ?? null);
   const visible = useSectionVisible('agents');
@@ -588,23 +592,33 @@ function AgentConversationView({
   // request to take over that stands is its card, not also the step still asking above it.
   const shownItems = useMemo(
     () =>
-      withoutStandingRequest(
-        withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
-        standing,
+      withoutAskedStep(
+        withoutStandingRequest(
+          withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+          standing,
+        ),
       ),
     [items, questions, threadId, standing],
   );
   const toolWords = useCallback(
     (tool: ToolCall) => {
       const named = callWords(tool, s);
-      if (named === null) return null;
+      if (named === null) {
+        // A connected app's action reads in the screen's language where its words are known.
+        const step = language === 'es' ? appStepSpanish(tool.name) : null;
+        return step === null ? null : { name: step, target: null };
+      }
+      // Stopped from typing a password: said as that, never as the agent's failure.
+      if (refusedCredential(tool)) {
+        return { name: s.didRefuseCredential, target: null, said: [], result: null };
+      }
       // Opened, it says in words what was sent and what came back.
       const words = { ...named, said: callSaid(tool, s) };
       return outcomeIsDrawn(tool, threadId, delegations, questions)
         ? { ...words, result: null }
         : words;
     },
-    [s, threadId, delegations, questions],
+    [s, language, threadId, delegations, questions],
   );
   // The tasks whose failure, and the messages whose reply, came back as a message: the set
   // changes only when one more does.
