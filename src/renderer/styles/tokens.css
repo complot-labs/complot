@@ -488,6 +488,16 @@
   --bad-soft: color-mix(in srgb, var(--bad) 14%, transparent);
   --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
   --busy-soft: color-mix(in srgb, var(--busy) 14%, transparent);
+  /*
+   * A state's word on its own soft chip. The chip may stand where an agent's light tints the
+   * ground (a room's header), which takes the plain state color under 4.5:1 there; the word is
+   * pulled toward the ink just enough to keep it (chip-contrast.test.ts).
+   */
+  --mix-chip: 10%;
+  --ok-chip: color-mix(in srgb, var(--ok), var(--seed-ink) var(--mix-chip));
+  --bad-chip: color-mix(in srgb, var(--bad), var(--seed-ink) var(--mix-chip));
+  --warn-chip: color-mix(in srgb, var(--warn), var(--seed-ink) var(--mix-chip));
+  --busy-chip: color-mix(in srgb, var(--busy), var(--seed-ink) var(--mix-chip));
 
   /* Accent. Mono by default: the accent is the ink, so a primary button is the inverse of the page. */
   --seed-accent: var(--seed-ink);
