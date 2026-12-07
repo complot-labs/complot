@@ -331,6 +331,31 @@ test('the agent’s pages are cards; one opens large as the real page, watched, 
       await expect(page.locator(`${stage} .ag-cs-pill[data-held]`)).toHaveCount(0);
     });
 
+    await test.step('taken over while the agent works, the pill alone says who has it', async () => {
+      // The agent waits on its own page while the person takes the one shown.
+      const forms = (await tabs.first().getAttribute('data-tab')) ?? '';
+      await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+      await send(page, call('wait', { ms: 30_000, tabId: forms }));
+      const badge = page.locator(`${stage} .ag-cs-head .ag-head-state`);
+      const stop = page.locator(`${stage} [data-control="stop"]`);
+      await expect(badge).toHaveText('Working');
+      await expect(stop).toHaveCount(1);
+      await pill.locator('[data-action="take-over"]').click();
+      await expect(page.locator(`${stage} .ag-cs-pill[data-held]`)).toHaveCount(1);
+      await expect(pill).toContainText('You are in control');
+      await expect(badge).toHaveCount(0);
+      await expect(stop).toHaveCount(0);
+      // Watched and taken over do not look alike: a line of text, then a field.
+      await expect(page.locator(`${stage} .ag-cs-url`)).toHaveCount(0);
+      await expect(page.locator(`${stage} .ag-cs-field`)).toHaveCount(1);
+      await pill.locator('[data-action="hand-back"]').click();
+      await expect(page.locator(`${stage} .ag-cs-pill[data-held]`)).toHaveCount(0);
+      await expect(badge).toHaveText('Working');
+      await expect(page.locator(`${stage} .ag-cs-url`)).toHaveCount(1);
+      await stop.click();
+      await idle(page);
+    });
+
     await test.step('the field under the page talks to the same conversation', async () => {
       await page.locator(`${stage} .composer-editor`).click();
       await page.keyboard.insertText('Which row is first?');

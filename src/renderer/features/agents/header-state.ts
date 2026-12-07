@@ -1,7 +1,9 @@
 /**
  * The state written beside an agent's name in the header of its conversation:
  * what it is doing in one or two words, in the state's color. An agent at rest
- * (idle, or done and read) has nothing to say there, so nothing is drawn.
+ * (idle, or done and read) has nothing to say there, so nothing is drawn. Nor
+ * while the person holds one of its pages: its turn waits on them, and what
+ * says so (the page's pill, the line under the conversation) is the one state.
  */
 import type { AgentStatus } from '../../../shared/agents';
 import type { Language } from '../../../shared/i18n';
@@ -18,7 +20,9 @@ export function headerState(
   status: AgentStatus | undefined,
   s: AgentsStrings,
   language: Language,
+  held = false,
 ): HeaderState | null {
+  if (held && (status?.state === 'working' || status?.state === 'waiting')) return null;
   switch (status?.state) {
     case 'working':
       return { tone: 'busy', words: s.stateWorking };

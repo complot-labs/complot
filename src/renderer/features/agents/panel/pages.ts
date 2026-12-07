@@ -39,6 +39,24 @@ export function hostOf(url: string): string {
   }
 }
 
+/**
+ * A page's own title, or `null` when it has none: one name wherever the page is
+ * shown (its card, its tab over the page large). A page that has not said its
+ * title yet, or failed, shows its address in the tab: that is not a title.
+ */
+export function titleOf(tab: BrowserTab): string | null {
+  const title = tab.title.trim();
+  const address = addressOf(tab);
+  return title === '' || title === address || title === tab.url || title === hostOf(address)
+    ? null
+    : title;
+}
+
+/** Where the page is, or where it tried to go when it failed before it got there. */
+function addressOf(tab: BrowserTab): string {
+  return tab.error !== null && tab.url === 'about:blank' ? tab.error.url : tab.url;
+}
+
 /** What a page is, as its card says it. */
 export type PageState =
   /** The person holds it. */
@@ -81,12 +99,10 @@ function stateOf(tab: BrowserTab): PageState {
  */
 export function pageCards(tabs: readonly BrowserTab[], acting: string | null): readonly PageCard[] {
   return tabs.map((tab) => {
-    const title = tab.title.trim();
-    const address = tab.error !== null && tab.url === 'about:blank' ? tab.error.url : tab.url;
+    const address = addressOf(tab);
     return {
       id: tab.id,
-      // A page that has not said its title yet shows its address in the tab: that is not a title.
-      title: title === '' || title === address || title === tab.url ? null : title,
+      title: titleOf(tab),
       host: hostOf(address),
       address: address === 'about:blank' ? '' : address,
       // The page it acts on in its turn: a page it used earlier and still holds is not marked.

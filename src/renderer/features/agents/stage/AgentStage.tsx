@@ -29,7 +29,7 @@ import { chiefStrings } from '../chief/strings';
 import { useControls } from '../controls';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
-import { hostOf } from '../panel/pages';
+import { titleOf } from '../panel/pages';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
@@ -40,15 +40,18 @@ import { closeStage, openStage, shownPage, stageWords } from './stage';
 function StageHead({
   agent,
   status,
+  holding,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
+  /** The person holds one of its pages: the pill says so, and the title row says nothing else. */
+  readonly holding: boolean;
 }) {
   const s = useStrings(agentsStrings);
   const language = useLanguage();
   // The name is written here: the title bar's path does not write it again.
   useHeaderNames('agents');
-  const state = headerState(status, s, language);
+  const state = headerState(status, s, language, holding);
   return (
     <header className="ag-cs-head ui-glass" data-weight="bar">
       <div className="ag-cs-who">
@@ -92,12 +95,33 @@ function StageTabs({
 }) {
   const s = useStrings(agentsStrings);
   const row = useRef<HTMLDivElement>(null);
+  /** The ends of the row with pages scrolled out behind them: those ends fade, no word is cut. */
+  const [more, setMore] = useState('');
   // The row scrolls when the pages do not fit: the page shown is always in view.
   useEffect(() => {
     row.current
       ?.querySelector<HTMLElement>(`[data-tab="${shown.id}"]`)
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [shown.id]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the tabs' boxes are watched again when a page comes or goes
+  useEffect(() => {
+    const strip = row.current;
+    if (strip === null) return;
+    const read = (): void => {
+      const start = strip.scrollLeft > 1;
+      const end = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+      setMore(start && end ? 'start end' : start ? 'start' : end ? 'end' : '');
+    };
+    const watch = new ResizeObserver(read);
+    watch.observe(strip);
+    for (const tab of strip.children) watch.observe(tab);
+    strip.addEventListener('scroll', read, { passive: true });
+    read();
+    return () => {
+      watch.disconnect();
+      strip.removeEventListener('scroll', read);
+    };
+  }, [tabs.length, canOpen]);
   const open = (): void => {
     host
       .call('browser.open', { profile: profileOf(agent.id), url: null })
@@ -106,9 +130,17 @@ function StageTabs({
       .catch(fail);
   };
   return (
-    <div ref={row} className="ag-cs-tabs" role="tablist" aria-label={s.pagesOf(agent.name)}>
+    <div
+      ref={row}
+      className="ag-cs-tabs"
+      role="tablist"
+      aria-label={s.pagesOf(agent.name)}
+      data-more={more === '' ? undefined : more}
+    >
       {tabs.map((tab) => {
-        const title = tab.title.trim() || hostOf(tab.url) || s.emptyPage;
+        // The name its card gives it: a page has one name wherever it is shown.
+        const named = titleOf(tab);
+        const title = named ?? s.untitled;
         const driven = tab.id === acting && !tab.held;
         const mark = tab.request !== null ? 'warn' : driven ? 'busy' : null;
         return (
@@ -132,7 +164,9 @@ function StageTabs({
                 <Icon name="globe" size={14} />
               )}
             </span>
-            <span className="ag-cs-tab-title">{title}</span>
+            <span className="ag-cs-tab-title" data-quiet={named === null ? '' : undefined}>
+              {title}
+            </span>
             {tab.held && <Icon name="hand" size={14} className="ag-cs-tab-held" />}
             {mark !== null && (
               <span
@@ -210,7 +244,7 @@ function StageNav({ page }: { readonly page: BrowserTab }) {
         onClick={action}
       />
     ) : (
-      // While the agent works it shows the state only: a glyph, not a button.
+      // While the agent works it shows the state only: a quiet glyph, not a button.
       <span
         key={name}
         className="ag-cs-glyph"
@@ -218,7 +252,7 @@ function StageNav({ page }: { readonly page: BrowserTab }) {
         data-action={name}
         aria-hidden="true"
       >
-        <Icon name={icon} size={16} />
+        <Icon name={icon} size={14} />
       </span>
     );
 
@@ -290,15 +324,19 @@ function StagePill({
     setBusy(true);
     run.catch(fail).finally(() => setBusy(false));
   };
-  const words = stageWords(page, acting, status, s);
   const asked = !page.held && page.request !== null;
+  // Asked, the reason is the whole line: Take over beside it already says what is asked.
+  const reason = page.request?.reason.trim() ?? '';
+  const words = asked && reason !== '' ? reason : stageWords(page, acting, status, s);
   return (
-    <div className="ag-cs-pill ui-glass" role="status" data-held={page.held ? '' : undefined}>
+    <div
+      className="ag-cs-pill ui-glass"
+      role="status"
+      data-held={page.held ? '' : undefined}
+      data-asks={asked ? '' : undefined}
+    >
       <AgentFace agent={agent} status={status} size={20} hint={false} />
-      <span className="ag-cs-pill-text">
-        <span className="ag-cs-pill-words">{words}</span>
-        {asked && <span className="ag-cs-pill-why">{page.request?.reason}</span>}
-      </span>
+      <span className="ag-cs-pill-words">{words}</span>
       {page.held ? (
         <Button
           size={28}
@@ -336,7 +374,14 @@ function StagePill({
 }
 
 /** The conversation's own field, under the page: what is sent goes to the same conversation. */
-function StageComposer({ agent }: { readonly agent: Agent }) {
+function StageComposer({
+  agent,
+  holding,
+}: {
+  readonly agent: Agent;
+  /** The person holds one of its pages: its turn waits on them, so there is nothing to stop. */
+  readonly holding: boolean;
+}) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
   const state = useAgents();
@@ -379,7 +424,7 @@ function StageComposer({ agent }: { readonly agent: Agent }) {
       state={thread?.state ?? 'idle'}
       started={threadId !== null}
       onSend={send}
-      onStop={stop}
+      {...(holding ? {} : { onStop: stop })}
       placeholder={agent.primary ? c.handTo(agent.name) : s.messageTo(agent.name)}
     />
   );
@@ -394,6 +439,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   const acting = useActingPage(agent.id, tabs);
   const page = shownPage(tabs, tabId);
   const pageId = page?.id ?? null;
+  const holding = tabs.some((tab) => tab.held);
 
   // The page it showed closed: the room follows to the one it shows now; with none left, the
   // conversation comes back.
@@ -408,7 +454,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
 
   return (
     <div className="ag-cs" data-agent={agent.id} data-tab={pageId ?? undefined}>
-      <StageHead agent={agent} status={status} />
+      <StageHead agent={agent} status={status} holding={holding} />
       {page !== null && (
         <>
           <StageTabs agent={agent} tabs={tabs} acting={acting} shown={page} canOpen={page.held} />
@@ -424,7 +470,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
           </div>
           <div className="ag-cs-dock">
             <StagePill agent={agent} status={status} page={page} acting={acting} />
-            <StageComposer agent={agent} />
+            <StageComposer agent={agent} holding={holding} />
           </div>
         </>
       )}

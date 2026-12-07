@@ -338,8 +338,6 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('[data-action="back-to-chat"]').click();
     await idle(page);
     await shot('17-handed-back');
-    await page.locator('.ag-acts .ui-collapse-trigger').click();
-    await shot('17-activity-list');
 
     // More agents, one in each state.
     await page.locator('[data-control="browser"]').click();
