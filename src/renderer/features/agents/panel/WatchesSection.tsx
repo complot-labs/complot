@@ -310,7 +310,8 @@ function howWords(watch: Watch, app: string, language: Language, s: AppsStrings)
 /** Parts of a line joined by " · ", each kept whole: the line breaks only between them. */
 function Parts({ parts }: { readonly parts: readonly string[] }) {
   return parts.map((part, at) => (
-    <span key={part} className="ag-part">
+    // A short part is kept whole; a long one may wrap inside rather than run out of the card.
+    <span key={part} className={part.length <= 32 ? 'ag-part' : undefined}>
       {part}
       {at < parts.length - 1 ? ' · ' : ''}
     </span>
@@ -403,13 +404,16 @@ function WatchRow({
         <AppTile name={name} service={app === undefined ? null : serviceOf(app)} size={20} />
         <div className="ag-routine-text">
           <span className="ag-routine-name ag-watch-said">{watch.instruction}</span>
+          {/* One grey line: how it looks, and for a site, that what it reads is not documented. */}
           <span className="ag-routine-when-words">
-            <Parts parts={howWords(watch, name, language, s)} />
+            <Parts
+              parts={[
+                ...howWords(watch, name, language, s),
+                ...(undocumentedFeed(app) ? s.watchSiteFeed(name).split(' · ') : []),
+              ]}
+            />
           </span>
           {watch.actsFreely && <span className="ag-watch-acts">{s.watchActsWords}</span>}
-          {undocumentedFeed(app) && (
-            <span className="ag-routine-when-words">{s.watchSiteFeed(name)}</span>
-          )}
         </div>
         {/* The controls stand on the title's line, however many lines are under it. */}
         <div className="ag-watch-controls">

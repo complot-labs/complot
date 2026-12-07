@@ -59,7 +59,6 @@ export const appsStrings = defineStrings({
 
     // Signed in on an agent's computer.
     signIn: 'Sign in',
-    signInOn: 'Sign in on',
     onComputerOf: (agent: string) => `${agent}’s computer`,
     signInNeedsAgent: 'Create an agent first: the sign-in stays on its computer',
     gmailRefusal: 'Google may refuse to sign in from a browser inside an app',
@@ -184,7 +183,6 @@ export const appsStrings = defineStrings({
     lineSite: (host: string) => `Sesión iniciada en ${host}`,
 
     signIn: 'Iniciar sesión',
-    signInOn: 'Iniciar sesión en',
     onComputerOf: (agent: string) => `La computadora de ${agent}`,
     signInNeedsAgent: 'Hace falta crear un agente: la sesión queda en su computadora',
     gmailRefusal:

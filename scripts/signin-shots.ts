@@ -137,6 +137,26 @@ const settings = (page: Page) => page.locator('.settings');
 const call = (tool: string, args: object): string =>
   `call complot-browser.${tool} ${JSON.stringify(args)}`;
 
+/** Waits until a page at this path has loaded in some browser of the app. */
+async function pageAt(app: ElectronApplication, path: string): Promise<void> {
+  const end = Date.now() + 20_000;
+  while (Date.now() < end) {
+    const ready = await app.evaluate(
+      ({ webContents }, where) =>
+        webContents
+          .getAllWebContents()
+          .some(
+            (entry) =>
+              !entry.isLoading() && new URL(entry.getURL() || 'about:blank').pathname === where,
+          ),
+      path,
+    );
+    if (ready) return;
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  throw new Error(`no page at ${path}`);
+}
+
 /** The person signs in on the stand-in's page: an address and a password of their own. */
 const PERSON_SIGNS_IN = `(() => {
   document.querySelector('#email').value = 'ada@example.test';
@@ -244,6 +264,7 @@ say('setting up: two agents, Gmail on one computer, a watch over it, four servic
       .click();
     await page.getByRole('menuitem', { name: 'Research’s computer' }).click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
+    await pageAt(app, '/signin');
     await inPage(app, '/signin', PERSON_SIGNS_IN);
     await page.locator(pill, { hasText: 'Signed in to Gmail' }).waitFor({ timeout: 15_000 });
     await page.locator(`${pill} [data-action="hand-back"]`).click();
@@ -368,6 +389,9 @@ for (const theme of ['dark', 'light'] as const) {
         await openApps(page);
         await settings(page).locator('.ag-catalog-row[data-service="todoist"] button').click();
         await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="signingIn"]');
+        await settings(page)
+          .locator('[data-block="mine"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
         await shot(
           'apps-signed-in',
           'Settings › Apps, Your apps: each app’s state written once, its actions one shape (hairline capsules, Remove in red): Gmail "Signed in on Research’s computer" with what Research can do there and Sign out; Fastmail connected (4 tools) with Test; Linear lapsed with Reconnect; Notion declined with Try again; Todoist waiting for the browser (one grey line, one spinner) with Stop',
@@ -377,13 +401,18 @@ for (const theme of ['dark', 'light'] as const) {
         await settings(page)
           .locator('.ag-catalog-row[data-service="gmail"]')
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await page.mouse.move(4, 4);
+        await shot(
+          'gmail-row',
+          'Gmail in Mail and calendar: one grey line, what it is for and then the refusal saying ("Google may refuse to sign in from a browser inside an app"), and Sign in; Fastmail beside it says only In your apps',
+        );
         await settings(page)
           .locator('.ag-catalog-row[data-service="gmail"] [data-action="sign-in-site"]')
           .click();
         await page.getByRole('menuitem').first().waitFor();
         await shot(
-          'gmail-row',
-          'Gmail in Mail and calendar: its line, the refusal saying ("Google may refuse to sign in from a browser inside an app"), and Sign in open on the computers it is not signed in on yet (Scout’s); Fastmail says only In your apps',
+          'gmail-menu',
+          'Gmail’s Sign in open: one item per computer it is not signed in on yet (Scout’s; Research’s has its row in Your apps), no group label',
         );
         await page.keyboard.press('Escape');
         await settings(page)
@@ -410,11 +439,10 @@ for (const theme of ['dark', 'light'] as const) {
         // joins the last one ("Nothing new · 2 looks").
         await page.locator('.ag-watch-controls [role="switch"]').click();
         await page.waitForSelector('.ag-watch[data-active]');
-        await page
-          .locator('.ag-watch-log li[data-outcome="nothingNew"] .ag-watch-log-what', {
-            hasText: /· 2 /,
-          })
-          .waitFor({ timeout: 30_000 });
+        const logText = async () => (await page.locator('.ag-watch-log').textContent()) ?? '';
+        const before = await logText();
+        await until(async () => (await logText()) !== before, 75_000, 'the look after resuming');
+        say(`  log: ${(await logText()).replace(/\s+/g, ' ')}`);
         await page.mouse.move(4, 4);
         await shot(
           'watch-log',
@@ -427,9 +455,12 @@ for (const theme of ['dark', 'light'] as const) {
           'agent-apps',
           'Research’s apps: every mark in the leading slot, names and lines on one edge with the actions under them; Gmail signed in on its computer (what it can do there, Sign out; no switch: it is Research’s only); Fastmail, Linear (Sign-in lapsed, amber), Notion (The sign-in was declined, red) and Todoist (waiting) with their switches, the same words and colours as Settings',
         );
-        await detailsClosed(page);
+        // Under about 900 px the panel takes the conversation's place: its own close button.
         if (width < 900 && (await page.locator('.shell-panel-head').count()) > 0) {
-          await page.locator('.shell-panel-head .ui-btn[data-icon-only]').last().click();
+          const close = language === 'en' ? 'Close the side panel' : 'Cerrar el panel lateral';
+          await page.getByRole('button', { name: close, exact: true }).click();
+        } else {
+          await detailsClosed(page);
         }
 
         // A connected app's action asks in words, with labelled lines.

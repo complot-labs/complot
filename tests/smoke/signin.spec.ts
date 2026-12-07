@@ -50,6 +50,26 @@ async function inPage<T>(app: ElectronApplication, path: string, script: string)
   ) as Promise<T>;
 }
 
+/** Waits until a page at this path has loaded in some browser of the app. */
+async function pageAt(app: ElectronApplication, path: string): Promise<void> {
+  const end = Date.now() + 20_000;
+  while (Date.now() < end) {
+    const ready = await app.evaluate(
+      ({ webContents }, where) =>
+        webContents
+          .getAllWebContents()
+          .some(
+            (entry) =>
+              !entry.isLoading() && new URL(entry.getURL() || 'about:blank').pathname === where,
+          ),
+      path,
+    );
+    if (ready) return;
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  throw new Error(`no page at ${path}`);
+}
+
 /** The person signs in on the stand-in's page: an address and a password of their own. */
 const PERSON_SIGNS_IN = `(() => {
   document.querySelector('#email').value = 'ada@example.test';
@@ -124,6 +144,7 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await expect(page.locator(pill)).toHaveAttribute('data-held', '');
       await expect(page.locator(pill)).toContainText('Sign in to Gmail, then hand it back');
       // The app typed nothing there.
+      await pageAt(running, '/signin');
       expect(
         await inPage<string>(
           running,
@@ -133,6 +154,7 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       ).toBe('');
       expect(await cookies(running, research)).toBe(0);
 
+      await pageAt(running, '/signin');
       await inPage(running, '/signin', PERSON_SIGNS_IN);
       // Signed in is read from the inbox's address, never from what the site stored.
       await expect(page.locator(pill)).toContainText('Signed in to Gmail', { timeout: 15_000 });
@@ -190,12 +212,14 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await expect(card).toContainText('Scout needs you to sign in to Gmail', { timeout: 30_000 });
       await expect(card).toContainText('The inbox wants a sign-in');
       // The refused guess left the field empty.
+      await pageAt(running, '/signin');
       expect(
         await inPage<string>(running, '/signin', `document.querySelector('#password').value`),
       ).toBe('');
       await card.getByRole('button', { name: 'Open computer' }).click();
       await expect(page.locator(pill)).toHaveAttribute('data-held', '');
       await expect(page.locator(pill)).toContainText('Sign in, then hand it back');
+      await pageAt(running, '/signin');
       await inPage(running, '/signin', PERSON_SIGNS_IN);
       await expect.poll(() => cookies(running, scout), { timeout: 15_000 }).toBe(1);
       // The app knows the page reached the inbox before the person says so.

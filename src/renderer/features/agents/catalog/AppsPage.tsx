@@ -25,7 +25,7 @@ import { Button } from '../../../ui/Button';
 import { confirm } from '../../../ui/ConfirmDialog';
 import { Icon } from '../../../ui/Icon';
 import { Input } from '../../../ui/Input';
-import { Menu, MenuGroup, MenuItem } from '../../../ui/Menu';
+import { Menu, MenuItem } from '../../../ui/Menu';
 import { SearchField } from '../../../ui/SearchField';
 import { Segmented } from '../../../ui/Segmented';
 import { Spinner } from '../../../ui/Spinner';
@@ -433,9 +433,14 @@ function SiteCatalogRow({
       <AppTile name={app.name} service={app.id} />
       <div className="ag-app-text">
         <span className="ag-app-name">{app.name}</span>
-        <span className="ag-app-where">{lineOf(app, s)}</span>
-        {app.id === 'gmail' && <span className="ag-app-where">{s.gmailRefusal}</span>}
-        {agents.length === 0 && <span className="ag-app-where">{s.signInNeedsAgent}</span>}
+        {/* One grey line: what it is for, then what its maker says about such a browser. */}
+        <span className="ag-app-where">
+          {[
+            lineOf(app, s),
+            ...(app.id === 'gmail' ? [s.gmailRefusal] : []),
+            ...(agents.length === 0 ? [s.signInNeedsAgent] : []),
+          ].join(' · ')}
+        </span>
       </div>
       {agents.length > 0 && free.length === 0 && (
         <span className="ag-catalog-state">{s.inYourApps}</span>
@@ -450,13 +455,11 @@ function SiteCatalogRow({
             </Button>
           }
         >
-          <MenuGroup label={s.signInOn}>
-            {free.map((agent) => (
-              <MenuItem key={agent.id} icon="app-window" onSelect={() => signIn(agent.id)}>
-                {s.onComputerOf(agent.name)}
-              </MenuItem>
-            ))}
-          </MenuGroup>
+          {free.map((agent) => (
+            <MenuItem key={agent.id} icon="app-window" onSelect={() => signIn(agent.id)}>
+              {s.onComputerOf(agent.name)}
+            </MenuItem>
+          ))}
         </Menu>
       )}
     </li>
