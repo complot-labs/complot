@@ -255,7 +255,7 @@ async function placeWindow(app: ElectronApplication): Promise<{ width: number; h
     if (win.isMaximized()) win.unmaximize();
     const area = screen.getPrimaryDisplay().workAreaSize;
     const width = Math.min(1200, area.width - 40);
-    const height = Math.min(680, area.height - 40);
+    const height = Math.min(640, area.height - 40);
     win.setContentSize(width, height);
     win.center();
     win.focus();
@@ -369,7 +369,8 @@ async function measureBefore(appDir: string, scale: number, origin: string): Pro
     dataDir: join(work, 'data'),
     appDir,
     settings: { 'workspace.section': 'agents', 'appearance.theme': 'light' },
-    env: { COMPLOT_TEST_SCALE: String(scale) },
+    // The earlier build has no test hook for the scale: Chromium's own switch does the same.
+    switches: [`--force-device-scale-factor=${scale}`],
   });
   try {
     const size = await placeWindow(app);
