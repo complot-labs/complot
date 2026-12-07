@@ -281,7 +281,7 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
         ok =
           (await shotWhile(
             `01-add-reading-${suffix}`,
-            `Project just added (${theme}, ${language}, ${width}×${height}): row, composer and text at once; the strip under the composer says the folder is still being read.`,
+            `Project just added (${theme}, ${language}, ${width}×${height}): row, composer and text at once; the strip under the composer says the folder is still being read (review: ${width >= 1000 ? 'fine' : 'MINOR, a red dot on the 720 pictures of 01 to 03; none now, the failed thread went on in the project folder'}).`,
             async () => (await note.count()) > 0,
             async () => {
               await draft();
@@ -345,7 +345,7 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
           .waitFor({ timeout: 60_000 });
         await shot(
           `04-spare-failed-${suffix}`,
-          `A worktree that could not be made (${theme}, ${language}, ${width}×${height}): one line in words, no git text or path (review: REAL, raw git text; REAL, English in Spanish), its glyph red as the thread's dot in the sidebar (review: MINOR, two colours), Try again and Use the project folder (review: MINOR, five words).`,
+          `A worktree that could not be made (${theme}, ${language}, ${width}×${height}): ${width >= 1000 ? 'one line in words' : 'one line in words, its actions on a second row at this width'}, no git text or path (review: REAL, raw git text; REAL, English in Spanish), its glyph red as the thread's dot in the sidebar (review: MINOR, two colours), Try again and Use the project folder (review: MINOR, five words).`,
         );
         // The thread goes on in the project folder: no failure is left for the next pictures.
         await page.locator('.code-main').getByRole('button', { name: words.useFolder }).click();
@@ -386,7 +386,7 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
         }
         await shot(
           `06-sent-ready-${suffix}`,
-          `Sent with the worktree made ahead ready (${theme}, ${language}, ${width}×${height}): the thread runs in its worktree at once, its branch in the header, no line about a worktree (review: set, no picture of a send with the spare ready).`,
+          `Sent with the worktree made ahead ready (${theme}, ${language}, ${width}×${height}): the thread runs in its worktree at once, ${width >= 1000 ? 'its branch in the header' : 'the header too narrow for its branch'}, no line about a worktree (review: set, no picture of a send with the spare ready).`,
         );
         await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
       }
