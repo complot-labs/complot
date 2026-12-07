@@ -42,6 +42,8 @@ async function inPage<T>(app: ElectronApplication, path: string, script: string)
       const contents = webContents
         .getAllWebContents()
         .filter((entry) => new URL(entry.getURL() || 'about:blank').pathname === where)
+        // The newest page there: the one just opened for the person, not an older tab.
+        .sort((a, b) => a.id - b.id)
         .at(-1);
       if (contents === undefined) throw new Error(`no page at ${where}`);
       return contents.executeJavaScript(code, true);
