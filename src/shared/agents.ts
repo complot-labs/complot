@@ -418,7 +418,55 @@ export type AppTransport =
       readonly cwd: string | null;
       /** Names of the environment values set; their values are kept in the OS-protected store. */
       readonly envNames: readonly string[];
+    }
+  | {
+      /**
+       * A service's own tool server, reached with the person's own sign-in to
+       * that service. The host is the client: the sign-in stays in the
+       * OS-protected store and sessions reach the server through the tool hub.
+       */
+      readonly kind: 'account';
+      readonly url: string;
+      /** The listed service it came from (`APP_CATALOG`), `null` for an address the person typed. */
+      readonly service: string | null;
     };
+
+/**
+ * Where the sign-in of an app that signs in stands: its page is open in the
+ * person's browser (`signingIn`), it works (`connected`), the service stopped
+ * taking it (`lapsed`: sign in again), or it did not finish (`failed`).
+ */
+export type AppSignState = 'signingIn' | 'connected' | 'lapsed' | 'failed';
+
+/**
+ * Why a sign-in did not finish or lapsed, for an interface to word:
+ * the person said no on the service's page (`denied`), nobody finished it in
+ * time (`timeout`), the person stopped it (`cancelled`), the server asks for no
+ * sign-in (`noSignIn`), the service lets no new app register itself
+ * (`unsupported`), something did not answer (`unreachable`), the service
+ * refused or answered something the app cannot trust (`refused`), the sign-in
+ * could not be stored (`storage`), or the service no longer takes it (`expired`).
+ */
+export type AppSignReason =
+  | 'denied'
+  | 'timeout'
+  | 'cancelled'
+  | 'noSignIn'
+  | 'unsupported'
+  | 'unreachable'
+  | 'refused'
+  | 'storage'
+  | 'expired';
+
+export interface AppSignIn {
+  readonly state: AppSignState;
+  readonly reason: AppSignReason | null;
+  /** The service's or the system's own words, a detail only (never a token). */
+  readonly detail: string | null;
+  readonly at: number;
+  /** Every host the app talks to for this service, from its own discovery documents. */
+  readonly hosts: readonly string[];
+}
 
 export type AppGrant =
   | { readonly kind: 'agent'; readonly agentId: string }
@@ -447,10 +495,95 @@ export interface ConnectedApp {
   readonly id: string;
   readonly name: string;
   readonly transport: AppTransport;
+  /**
+   * Who may use it. An agent has every app unless the person turned it off
+   * for that agent; a Code thread has only the apps granted to it.
+   */
   readonly grants: readonly AppGrant[];
   readonly lastTest: AppTest | null;
+  /** The sign-in of an `account` app; absent for the others. */
+  readonly signIn?: AppSignIn | null;
   readonly createdAt: number;
   readonly updatedAt: number;
+}
+
+// ------------------------------------------------------------------ watches
+
+/**
+ * An agent watching a connected app (a mail account): the app looks on its
+ * own every `everyMinutes`, spends no turn while nothing is new, and wakes
+ * the agent with only what arrived since the last look, under `instruction`.
+ */
+export interface Watch {
+  readonly id: string;
+  readonly agentId: string;
+  readonly appId: string;
+  readonly instruction: string;
+  readonly everyMinutes: number;
+  /** Local `HH:mm` hours in which it neither looks nor wakes; what arrives is told after. */
+  readonly quiet: { readonly from: string; readonly to: string } | null;
+  /** At most this many wakes in any hour; what arrives beyond waits for the next. */
+  readonly perHour: number;
+  /** Its wakes may send, delete, move and act without asking first (off by default). */
+  readonly actsFreely: boolean;
+  readonly active: boolean;
+  readonly lastLookAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface WatchDraft {
+  readonly agentId: string;
+  readonly appId: string;
+  readonly instruction: string;
+  readonly everyMinutes?: number;
+  readonly quiet?: { readonly from: string; readonly to: string } | null;
+  readonly perHour?: number;
+  readonly actsFreely?: boolean;
+}
+
+export interface WatchPatch {
+  readonly instruction?: string;
+  readonly everyMinutes?: number;
+  readonly quiet?: { readonly from: string; readonly to: string } | null;
+  readonly perHour?: number;
+  readonly actsFreely?: boolean;
+}
+
+/**
+ * What one look found and did: the first look only learns what is already
+ * there (`first`); `nothingNew`; `woke` the agent; did not wake because of the
+ * ceiling (`ceiling`: what it found waits for the next hour); did not look in
+ * quiet hours (`quiet`) or while the agent is paused (`paused`); or the look
+ * failed (`failed`, `reason`). Looks in a row that ended the same way are one
+ * entry (`looks`, from `at` to `until`).
+ */
+export type WatchOutcome =
+  | 'first'
+  | 'nothingNew'
+  | 'woke'
+  | 'ceiling'
+  | 'quiet'
+  | 'paused'
+  | 'failed';
+
+/** Why a look failed, for an interface to word. */
+export type WatchFailure = 'lapsed' | 'noLister' | 'unreachable' | 'appGone' | 'other';
+
+export interface WatchLook {
+  readonly id: number;
+  readonly watchId: string;
+  readonly at: number;
+  readonly until: number;
+  readonly looks: number;
+  /** New items seen (for `woke`, what the agent was given). */
+  readonly found: number;
+  readonly outcome: WatchOutcome;
+  readonly reason: WatchFailure | null;
+  /** The system's or the app's own words for a failure, a detail only. */
+  readonly detail: string | null;
+  /** The conversation a wake went to. */
+  readonly threadId: string | null;
 }
 
 /** A new connected app, with its secret values (stored encrypted, never returned). */
@@ -965,6 +1098,27 @@ export interface AgentsDomain {
     };
     /** What a coding tool already has configured on its own (read-only). */
     toolApps: { params: { readonly providerId: ProviderId }; result: ToolAppsListing };
+    /**
+     * Adds a listed service (`APP_CATALOG`) and opens its own sign-in page in
+     * the system browser. Returns at once (`signingIn`); how it ends arrives
+     * as `appsChanged`.
+     */
+    connectApp: { params: { readonly service: string }; result: ConnectedApp };
+    /** Signs an app in again (lapsed or failed), the same way. */
+    reconnectApp: { params: { readonly id: string }; result: ConnectedApp };
+    /** Stops a sign-in that waits for the browser. */
+    cancelSignIn: { params: { readonly id: string }; result: ConnectedApp };
+
+    watches: { params: { readonly agentId: string | null }; result: readonly Watch[] };
+    createWatch: { params: WatchDraft; result: Watch };
+    updateWatch: { params: { readonly id: string; readonly patch: WatchPatch }; result: Watch };
+    removeWatch: { params: { readonly id: string }; result: void };
+    setWatchActive: { params: { readonly id: string; readonly active: boolean }; result: Watch };
+    /** The latest looks, newest first. */
+    watchLooks: {
+      params: { readonly watchId: string; readonly limit: number };
+      result: readonly WatchLook[];
+    };
 
     // ------------------------------------------------------ chief of staff
     /**
@@ -1066,6 +1220,9 @@ export interface AgentsDomain {
     runChanged: RoutineRun;
     schedulerChanged: SchedulerStatus;
     appsChanged: readonly ConnectedApp[];
+    watchChanged: Watch;
+    watchRemoved: { readonly id: string; readonly agentId: string };
+    watchLook: WatchLook;
     delegationChanged: Delegation;
     proposalChanged: Proposal;
     briefingChanged: Briefing;

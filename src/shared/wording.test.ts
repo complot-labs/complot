@@ -370,6 +370,8 @@ describe('the name of an action in a step row', () => {
     expect(actionName('mcp__files__read_text')).toBe('Files: read text');
     expect(actionName('mcp__dev-browser__open')).toBe('Dev browser: open');
     expect(actionName('dev-browser.ask_person')).toBe('Dev browser: ask person');
+    expect(actionName('app-fastmail.send_mail')).toBe('Fastmail: send mail');
+    expect(actionName('mcp__app-sentry__search_issues')).toBe('Sentry: search issues');
   });
 
   it('knows a target that only repeats the action', () => {

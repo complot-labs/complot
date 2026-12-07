@@ -27,6 +27,7 @@ import {
 import { AgentFace } from './AgentFace';
 import { fail, messageOf } from './actions';
 import { AgentAside, runMarks } from './aside';
+import { appsStrings } from './catalog/strings';
 import {
   BriefingJumps,
   BriefingMark,
@@ -180,6 +181,27 @@ function RoutineMarker({ row }: { readonly row: Row<'user'> }) {
         <Stamp at={row.item.at} />
       </button>
       <p className="ab-marker-text">{row.item.text}</p>
+    </div>
+  );
+}
+
+/** A turn a watch started: a marker with the app and how much was new, then the watch's instruction. */
+function WatchMarker({ row }: { readonly row: Row<'user'> }) {
+  const w = useStrings(appsStrings);
+  const origin = row.item.origin;
+  if (origin?.kind !== 'watch') return null;
+  return (
+    <div className="ab-row ab-marker" data-marker="watch">
+      <button
+        type="button"
+        className="ab-marker-chip"
+        onClick={() => focusDetails('watches', origin.watchId)}
+      >
+        <Icon name="inbox" size={12} />
+        <span>{w.watchMarker(origin.app, origin.count)}</span>
+        <Stamp at={row.item.at} />
+      </button>
+      <p className="ab-marker-text">{origin.said}</p>
     </div>
   );
 }
@@ -573,6 +595,8 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
           return <HelloMarker />;
         case 'routine':
           return <RoutineMarker row={row} />;
+        case 'watch':
+          return <WatchMarker row={row} />;
         default:
           if (place.author === 'peer') return <PeerMessage row={row} place={place} />;
           return <PersonMessage row={row} place={place} content={content} />;

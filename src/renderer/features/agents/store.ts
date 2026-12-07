@@ -47,6 +47,7 @@ export type DetailsSection =
   | 'model'
   | 'memory'
   | 'routines'
+  | 'watches'
   | 'computer'
   | 'tools'
   | 'danger';

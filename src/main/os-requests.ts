@@ -22,7 +22,8 @@ export function isOsRequest(value: unknown): value is OsRequest {
       v.op === 'quiet' ||
       v.op === 'pickFolder' ||
       v.op === 'terminal' ||
-      v.op === 'pickSave') &&
+      v.op === 'pickSave' ||
+      v.op === 'openUrl') &&
     typeof v.value === 'string' &&
     v.value.length <= MAX_VALUE
   );
@@ -100,6 +101,16 @@ export async function answerOsRequest(request: OsRequest): Promise<OsResult> {
             ? await dialog.showSaveDialog(options)
             : await dialog.showSaveDialog(owner, options);
         return done(picked.canceled || picked.filePath === '' ? null : (picked.filePath ?? null));
+      }
+      case 'openUrl': {
+        // Only a web address: never a file, a program or another scheme. Plain http only on this computer.
+        const url = new URL(request.value);
+        const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+        if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
+          throw new Error('Only https addresses open in the browser');
+        }
+        await shell.openExternal(url.href);
+        return done(null);
       }
       case 'terminal': {
         if (!isAbsolute(request.value) || !statSync(request.value).isDirectory()) {
