@@ -642,9 +642,11 @@
     padding-inline: 0;
     border-radius: var(--r-2xl);
   }
+  /* The page keeps a page's shape: stretched to a tall card's height it showed a sliver of it. */
   .ag-takeover-page {
     position: relative;
     flex: none;
+    align-self: flex-start;
     width: 208px;
     aspect-ratio: 16 / 10;
     padding: 0;
@@ -1498,8 +1500,9 @@
     align-items: center;
     gap: var(--space-8);
     max-width: min(100%, var(--column-w));
-    min-height: var(--h-control-lg);
-    padding: var(--space-4) var(--space-4) var(--space-4) var(--space-8);
+    /* The message pill's measure: its capsules and its face inset alike from both ends. */
+    min-height: var(--pill-h);
+    padding: var(--pill-inset);
     --glass-drop: var(--drop-pill);
     border-radius: var(--r-full);
   }
@@ -1856,6 +1859,13 @@
     & .ag-watch-acts {
       grid-column: 2 / -1;
     }
+    /* How it looks is read, not glanced at: the second ink, as a row's line. A part that starts
+       a line has its dot outside the box. */
+    & .ag-routine-when-words {
+      display: block;
+      overflow: hidden;
+      color: var(--text-2);
+    }
   }
   /* The switch, Edit and the menu stand on the title's line: a box one line tall, centred. */
   .ag-watch-controls {
@@ -1866,9 +1876,26 @@
     height: var(--type-ui-line);
     margin-block-start: 1px;
   }
-  /* A line of parts breaks only between them: no part is split, no word is left alone. */
+  /* A line of parts breaks only between them: no part is split, no word is left alone, and no
+     line starts or ends with a dot (each part's dot leads it; at a line's start it is clipped). */
+  .ag-parts {
+    --part-dot: 1.1em;
+    display: flex;
+    flex-wrap: wrap;
+    margin-inline-start: calc(-1 * var(--part-dot));
+  }
   .ag-part {
+    min-width: 0;
     white-space: nowrap;
+    &[data-long] {
+      white-space: normal;
+    }
+    &::before {
+      content: "·" / "";
+      display: inline-block;
+      width: var(--part-dot);
+      text-align: center;
+    }
   }
   /* The watch's instruction is its name: read whole, up to two lines. */
   .ag-watch-said {
@@ -1893,10 +1920,14 @@
     line-height: var(--type-meta-line);
     list-style: none;
   }
+  /* Times in one column, what each look found in the next: every entry starts on one edge. */
+  .ag-watch-log {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: var(--space-8);
+  }
   .ag-watch-log > li {
-    display: flex;
-    gap: var(--space-8);
-    min-width: 0;
+    display: contents;
     &[data-outcome="woke"] .ag-watch-log-what {
       color: var(--text);
     }
@@ -1908,7 +1939,6 @@
     }
   }
   .ag-watch-log-at {
-    flex: none;
     font-variant-numeric: tabular-nums;
   }
   .ag-watch-log-what {
@@ -2314,6 +2344,17 @@
       &:nth-child(2n) {
         border-inline-start: 0;
       }
+    }
+  }
+  /* Two services side by side start level: names on one line across the row, whatever the
+     length of what each lets the agent do; the action centred on the name's line. */
+  .ag-catalog-row {
+    align-items: flex-start;
+    & > .ag-catalog-state {
+      margin-block-start: calc((var(--type-ui-line) - var(--type-meta-line)) / 2);
+    }
+    & > button {
+      margin-block-start: calc((var(--type-ui-line) - var(--h-control-sm)) / 2);
     }
   }
   .ag-catalog-state {

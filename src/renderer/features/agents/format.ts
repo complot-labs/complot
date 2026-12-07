@@ -17,6 +17,22 @@ export function clock(at: number, language: Language): string {
   return clockTime(at, language);
 }
 
+/**
+ * From one time to another, as the language writes it: what both times end with (" am")
+ * is said once, at the end ("4:01–4:03 am").
+ */
+export function clockRange(from: number, to: number, language: Language): string {
+  const start = clock(from, language);
+  const end = clock(to, language);
+  const head = /^(.*\d)(\D*)$/.exec(start);
+  const tail = /\d(\D*)$/.exec(end);
+  const suffix = head?.[2] ?? '';
+  if (head?.[1] !== undefined && suffix.trim() !== '' && tail?.[1] === suffix) {
+    return `${head[1]}–${end}`;
+  }
+  return `${start}–${end}`;
+}
+
 /** `HH:mm` as the language writes a time of day. */
 export function clockOf(time: string, language: Language): string {
   const [hours, minutes] = time.split(':').map(Number);

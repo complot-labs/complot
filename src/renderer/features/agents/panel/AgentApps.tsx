@@ -1,8 +1,8 @@
 /**
  * The apps an agent may use: every connected app is on for every agent unless
- * it is turned off here. Each row says what the app lets the agent do, and,
- * when it cannot be used right now, where its sign-in stands, in the same
- * words and colour as Settings › Apps. Sites signed in to on this agent's
+ * it is turned off here. Each row says what the app lets the agent do or,
+ * when it cannot be used right now, where its sign-in stands instead, in the
+ * same words and colour as Settings › Apps. Sites signed in to on this agent's
  * computer are listed too: they are this agent's alone, so they have no switch.
  */
 import { useState } from 'react';
@@ -47,7 +47,7 @@ function SiteSignInRow({ agent, app }: { readonly agent: Agent; readonly app: Co
       label={app.name}
       helper={
         state === 'connected' ? (
-          w.siteCan(agent.name)
+          w.siteCan(agent.name, app.name)
         ) : (
           <AppState state={state} words={siteStateWords(app, agent.name, w)} />
         )
@@ -105,12 +105,13 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
             leading={<AppTile name={app.name} service={serviceOf(app)} size={20} />}
             label={app.name}
             helper={
-              <>
-                {lineOf(app, w)}
-                {state !== null && state !== 'connected' && (
-                  <AppState state={state} words={accountStateWords(app, w)} />
-                )}
-              </>
+              // One line: where its sign-in stands when it cannot be used right now (as Settings
+              // says it), otherwise what it lets the agent do.
+              state !== null && state !== 'connected' ? (
+                <AppState state={state} words={accountStateWords(app, w)} />
+              ) : (
+                lineOf(app, w)
+              )
             }
           >
             {(labelId) => (

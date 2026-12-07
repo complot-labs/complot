@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { RoutineSchedule } from '../../../shared/agents';
-import { clockOf, dayLabel, scheduleWords, sizeWords, weekdayName, whenWords } from './format';
+import {
+  clockOf,
+  clockRange,
+  dayLabel,
+  scheduleWords,
+  sizeWords,
+  weekdayName,
+  whenWords,
+} from './format';
 import { agentsStrings } from './strings';
 import { plainLine } from './text';
 
@@ -12,6 +20,13 @@ const at = (day: number, hours: number, minutes = 0): number =>
 const plain = (text: string): string => text.replace(/[  ]/g, ' ');
 
 describe('times in words', () => {
+  it('says what both ends of a range share once, at the end', () => {
+    expect(plain(clockRange(at(5, 4, 1), at(5, 4, 2), 'en'))).toBe('4:01–4:02 am');
+    // Across noon each end keeps its own.
+    expect(plain(clockRange(at(5, 11, 59), at(5, 12, 1), 'en'))).toBe('11:59 am–12:01 pm');
+    expect(plain(clockRange(at(5, 16, 1), at(5, 16, 3), 'es'))).toBe('16:01–16:03');
+  });
+
   it('writes a time of day as the language does', () => {
     expect(plain(clockOf('09:30', 'en'))).toBe('9:30 am');
     expect(plain(clockOf('21:05', 'es'))).toBe('21:05');
