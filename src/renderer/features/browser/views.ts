@@ -6,11 +6,13 @@ import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
 
 type StillMessage = Extract<MainToViews, { type: 'still' }>;
-type PreviewMessage = Exclude<MainToViews, StillMessage>;
+export type ThumbMessage = Extract<MainToViews, { type: 'thumbShot' }>;
+type PreviewMessage = Exclude<MainToViews, StillMessage | ThumbMessage>;
 
 /**
  * The window's port to the browser views in main: where each view sits, the
- * still image under overlays, and live previews. Opened on first use.
+ * still image under overlays, live previews and the thumbnails of pages.
+ * Opened on first use.
  */
 class ViewsClient {
   #port: MessagePort | null = null;
@@ -18,6 +20,7 @@ class ViewsClient {
   readonly #queue: ViewsToMain[] = [];
   readonly #stills = new Map<string, Set<(message: StillMessage) => void>>();
   readonly #previews = new Map<string, (message: PreviewMessage) => void>();
+  readonly #thumbs = new Map<string, (message: ThumbMessage) => void>();
 
   send(message: ViewsToMain): void {
     if (this.#port !== null) {
@@ -53,6 +56,13 @@ class ViewsClient {
     };
   }
 
+  onThumb(thumbId: string, listener: (message: ThumbMessage) => void): () => void {
+    this.#thumbs.set(thumbId, listener);
+    return () => {
+      if (this.#thumbs.get(thumbId) === listener) this.#thumbs.delete(thumbId);
+    };
+  }
+
   #connect(): void {
     if (this.#requested) return;
     this.#requested = true;
@@ -73,6 +83,10 @@ class ViewsClient {
     const message = raw as MainToViews;
     if (message.type === 'still') {
       for (const listener of [...(this.#stills.get(message.tabId) ?? [])]) listener(message);
+      return;
+    }
+    if (message.type === 'thumbShot') {
+      this.#thumbs.get(message.thumbId)?.(message);
       return;
     }
     this.#previews.get(message.previewId)?.(message);

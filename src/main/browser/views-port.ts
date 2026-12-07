@@ -60,7 +60,7 @@ export class ViewsPort {
     }
     switch (message.type) {
       case 'place':
-        this.#place(message.tabId, message.rect, message.covered);
+        this.#place(message.tabId, message.rect, message.covered, message.readOnly === true);
         return;
       case 'stillShown': {
         const cover = this.#covers.get(message.tabId);
@@ -83,14 +83,29 @@ export class ViewsPort {
       case 'previewStop':
         this.#previews.stop(message.previewId);
         return;
+      case 'thumb':
+        if (this.#engine.find(message.tabId) === undefined) return;
+        this.#previews.thumb(
+          message.thumbId,
+          this.#send,
+          message.tabId,
+          message.width,
+          message.height,
+        );
+        return;
+      case 'thumbStop':
+        this.#previews.thumbStop(message.thumbId);
+        return;
     }
   }
 
-  #place(tabId: string, rect: Rect | null, covered: boolean): void {
+  #place(tabId: string, rect: Rect | null, covered: boolean, readOnly: boolean): void {
     const tab = this.#engine.find(tabId);
     if (tab === undefined) return;
     if (rect === null) this.#placed.delete(tabId);
     else this.#placed.add(tabId);
+    // Off screen nobody can act on it: the hold on the person's input goes with the place.
+    tab.setReadOnly(rect !== null && readOnly);
     this.#engine.place(tabId, rect);
 
     const cover = this.#covers.get(tabId) ?? { covered: false, token: 0 };
@@ -122,9 +137,16 @@ function parse(raw: unknown): ViewsToMain | null {
   switch (m.type) {
     case 'place': {
       if (!isId(m.tabId) || typeof m.covered !== 'boolean') return null;
+      if (m.readOnly !== undefined && typeof m.readOnly !== 'boolean') return null;
       const rect = m.rect === null ? null : parseRect(m.rect);
       if (rect === undefined) return null;
-      return { type: 'place', tabId: m.tabId, rect, covered: m.covered };
+      return {
+        type: 'place',
+        tabId: m.tabId,
+        rect,
+        covered: m.covered,
+        ...(m.readOnly === true ? { readOnly: true } : {}),
+      };
     }
     case 'stillShown':
       return isId(m.tabId) && Number.isInteger(m.token)
@@ -146,6 +168,17 @@ function parse(raw: unknown): ViewsToMain | null {
     }
     case 'previewStop':
       return isId(m.previewId) ? { type: 'previewStop', previewId: m.previewId } : null;
+    case 'thumb':
+      if (!isId(m.thumbId) || !isId(m.tabId) || !isSize(m.width) || !isSize(m.height)) return null;
+      return {
+        type: 'thumb',
+        thumbId: m.thumbId,
+        tabId: m.tabId,
+        width: Math.round(m.width as number),
+        height: Math.round(m.height as number),
+      };
+    case 'thumbStop':
+      return isId(m.thumbId) ? { type: 'thumbStop', thumbId: m.thumbId } : null;
     default:
       return null;
   }

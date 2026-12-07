@@ -104,6 +104,16 @@ export function ownCall(name: string): OwnCall | null {
   return { toolset, tool };
 }
 
+/**
+ * A bare name the browser's own tools use (`wait`, `scroll`): what a page
+ * says the agent is doing on it, so it is the browser's even when the word is
+ * one any tool might use.
+ */
+export function browserAction(name: string): OwnCall | null {
+  const tool = name.trim();
+  return TOOLSETS.browser?.includes(tool) === true ? { toolset: 'browser', tool } : null;
+}
+
 /** The same for a bare tool name (`navigate`, `ask`), where a tool shows only that. */
 export function bareCall(name: string): OwnCall | null {
   const toolset = BARE.get(name.trim());

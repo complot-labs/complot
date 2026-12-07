@@ -317,33 +317,32 @@ for (const theme of ['dark', 'light'] as const) {
     await page.getByRole('alertdialog').waitFor();
     await shot('13-free-confirm');
     await page.getByRole('alertdialog').getByRole('button').last().click();
-    await page.locator('[data-control="computer"]').click();
-    await shot('14-computer-nothing');
+    await page.locator('[data-control="browser"]').click();
+    await shot('14-browser-nothing');
     await sendAndWait(page, `call complot-browser.navigate {"url":"${site.origin}/forms.html"}`);
-    await page.waitForSelector('.ag-screen');
-    await shot('14-computer-page');
+    await page.waitForSelector('.ag-card [data-thumb="shown"]');
+    await shot('14-browser-page');
     await send(
       page,
       'call complot-browser.ask_person {"reason":"Please sign in to this page for me."}',
     );
-    // The computer is open: the request stands beside the page, once.
-    await page.waitForSelector('.ag-asks');
+    // The request stands above the field; its page's card is marked.
+    await page.waitForSelector('.ag-takeover');
+    await page.waitForSelector('.ag-card[data-state="asks"]');
     await shot('15-asks-take-over');
-    await page.locator('.ag-computer [data-action="take-over"]').click();
-    await page.waitForSelector('.ag-computer[data-held]');
+    await page.locator('.ag-takeover [data-action="take-over"]').click();
+    await page.waitForSelector('.ag-cs-pill[data-held]');
     await windowShot('16-in-control');
-    await page.locator('[data-control="widen"]').click();
-    await windowShot('16-in-control-wide');
-    await page.locator('[data-control="widen"]').click();
     await page.locator('[data-action="hand-back"]').click();
-    await page.waitForSelector('.ag-computer[data-held]', { state: 'detached' });
+    await page.waitForSelector('.ag-cs-pill[data-held]', { state: 'detached' });
+    await page.locator('[data-action="back-to-chat"]').click();
     await idle(page);
     await shot('17-handed-back');
     await page.locator('.ag-acts .ui-collapse-trigger').click();
     await shot('17-activity-list');
 
     // More agents, one in each state.
-    await page.locator('[data-control="computer"]').click();
+    await page.locator('[data-control="browser"]').click();
     await create(page, 'Scout', 'Researches on the web', 'Blue');
     await create(page, 'Guide', 'Knows the project', 'Green');
     await create(page, 'Clerk', 'Files the paperwork', 'Pink');

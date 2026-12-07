@@ -53,6 +53,8 @@ export interface LaunchOptions {
   readonly env?: Readonly<Record<string, string>>;
   /** Another build of the app (a folder with its package.json and out/), to compare against. */
   readonly appDir?: string;
+  /** Chromium switches before the app's folder, e.g. `--force-device-scale-factor=1.5`. */
+  readonly switches?: readonly string[];
 }
 
 export interface RunningApp {
@@ -81,7 +83,12 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
   // `COMPLOT_APP_DIR` points every script at another build (a folder with its package.json and
   // out/): pictures of an earlier build can be taken while this one is being rebuilt.
   const dir = options.appDir ?? process.env.COMPLOT_APP_DIR ?? ROOT;
-  const app = await _electron.launch({ args: [dir], cwd: dir, env, timeout: 60_000 });
+  const app = await _electron.launch({
+    args: [...(options.switches ?? []), dir],
+    cwd: dir,
+    env,
+    timeout: 60_000,
+  });
   try {
     const page = await app.firstWindow();
     await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {

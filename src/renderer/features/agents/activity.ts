@@ -2,7 +2,7 @@ import type { Agent, AgentStatus } from '../../../shared/agents';
 import type { Language } from '../../../shared/i18n';
 import { clock } from './format';
 import type { AgentsStrings } from './strings';
-import { bareCall, doingWords, ownCall } from './tool-words';
+import { bareCall, browserAction, doingWords, ownCall } from './tool-words';
 
 /** What a working agent is doing, in a few words: the kind of action and its target. */
 export function activityWords(status: AgentStatus, s: AgentsStrings): string {
@@ -12,6 +12,9 @@ export function activityWords(status: AgentStatus, s: AgentsStrings): string {
   if (own !== null && (status.activityKind === 'browser' || status.activityKind === 'other')) {
     return doingWords(own, s);
   }
+  // While it browses, a page names what the agent does on it by the tool's bare name.
+  const action = status.activityKind === 'browser' ? browserAction(target) : null;
+  if (action !== null) return doingWords(action, s);
   const of = (words: (target: string) => string): string =>
     target === '' ? s.actWorking : words(target);
   switch (status.activityKind) {
