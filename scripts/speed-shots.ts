@@ -38,19 +38,26 @@ const SCENES = new Set(values.scenes.split(',').map((scene) => scene.trim()));
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
 
 const LOCK = 'D:/Complot/research/tmp/heavy.lock';
-if (existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 30 * 60_000) {
-  log(`The heavy-work lock is taken: ${readFileSync(LOCK, 'utf8').trim()}`);
+const lockText = (): string => {
+  try {
+    return readFileSync(LOCK, 'utf8');
+  } catch {
+    return '';
+  }
+};
+// Already held by this lane (a batch run under one lock): left to its holder.
+const held = lockText().startsWith('scope-speed');
+if (!held && existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 30 * 60_000) {
+  log(`The heavy-work lock is taken: ${lockText().trim()}`);
   process.exit(3);
 }
-mkdirSync('D:/Complot/research/tmp', { recursive: true });
-writeFileSync(LOCK, `scope-speed, speed-shots, ${new Date().toISOString()}\n`);
-process.on('exit', () => {
-  try {
-    if (readFileSync(LOCK, 'utf8').startsWith('scope-speed')) rmSync(LOCK, { force: true });
-  } catch {
-    // Already gone.
-  }
-});
+if (!held) {
+  mkdirSync('D:/Complot/research/tmp', { recursive: true });
+  writeFileSync(LOCK, `scope-speed, speed-shots, ${new Date().toISOString()}\n`);
+  process.on('exit', () => {
+    if (lockText().startsWith('scope-speed')) rmSync(LOCK, { force: true });
+  });
+}
 
 mkdirSync(OUT, { recursive: true });
 if (!values['no-build']) buildApp();
