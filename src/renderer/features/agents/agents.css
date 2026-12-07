@@ -231,7 +231,7 @@
     /* Over the window's own ground, not over the row's fill: on a selected row the soft tone
        came out darker and the word fell under its floor. */
     background: color-mix(in srgb, var(--warn) 14%, var(--bg-window-solid));
-    color: var(--warn);
+    color: var(--warn-chip);
     font-size: var(--type-micro);
     font-weight: var(--weight-medium);
   }
@@ -1203,9 +1203,8 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
-    box-shadow:
-      inset 0 0 0 var(--hair) var(--line),
-      var(--drop-pop);
+    /* An edge, no drop: a shadow on a white page reads as a smudge. */
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
   }
   /* Two classes: the kit's button sets its own position and display. */
   .ag-card > .ag-card-close {
@@ -1331,6 +1330,23 @@
     padding: var(--space-6) var(--space-12) 0;
     overflow-x: auto;
     scrollbar-width: none;
+
+    /* An end with pages behind it fades: no tab is cut mid-word at the row's edge. */
+    &[data-more] {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black var(--fade-start, 0%),
+        black calc(100% - var(--fade-end, 0%)),
+        transparent
+      );
+    }
+    &[data-more~="start"] {
+      --fade-start: var(--space-32);
+    }
+    &[data-more~="end"] {
+      --fade-end: var(--space-32);
+    }
   }
   .ag-cs-tab {
     display: flex;
@@ -1379,6 +1395,10 @@
     text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
+    /* A page with no title of its own: its name in the quieter ink, as on its card. */
+    &[data-quiet] {
+      color: var(--text-2);
+    }
   }
   .ag-cs-nav {
     display: flex;
@@ -1389,16 +1409,19 @@
     height: var(--h-control-lg);
     padding-inline: var(--space-12);
   }
-  /* While the agent works the page's controls say what the page could do; they are not buttons. */
+  /*
+   * While the agent works the page's controls say what the page could do; they are not buttons,
+   * so they are drawn quieter than the buttons they become on Take over.
+   */
   .ag-cs-glyph {
     display: grid;
     flex: none;
     place-items: center;
     width: var(--h-control-xs);
     height: var(--h-control-xs);
-    color: var(--text-3);
+    color: var(--text-4);
     &[data-available] {
-      color: var(--text-2);
+      color: var(--text-3);
     }
   }
   .ag-cs-address {
@@ -1415,6 +1438,12 @@
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+  }
+  /* Watched, the address is a line of text, not a field: there is nowhere to type it. */
+  .ag-cs-nav:not([data-held]) > .ag-cs-address {
+    padding-inline: var(--space-4);
+    background: none;
+    color: var(--text-3);
   }
   .ag-cs-url {
     display: flex;
@@ -1474,13 +1503,9 @@
     --glass-drop: var(--drop-pill);
     border-radius: var(--r-full);
   }
-  .ag-cs-pill-text {
-    display: flex;
-    flex-direction: column;
+  .ag-cs-pill-words {
     min-width: 0;
     padding-inline: var(--space-2) var(--space-4);
-  }
-  .ag-cs-pill-words {
     overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
@@ -1489,70 +1514,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .ag-cs-pill-why {
-    overflow: hidden;
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ag-acts {
-    flex: none;
-    max-height: 40%;
-    padding: var(--space-4) var(--space-8);
-    border-top: var(--hair) solid var(--line);
-    overflow-y: auto;
-  }
-  .ag-acts-empty {
-    margin: 0;
-    padding: var(--space-4) var(--space-8) var(--space-8);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-  }
-  .ag-acts-list {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0 0 var(--space-4);
-    list-style: none;
-  }
-  .ag-act {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: var(--space-8);
-    min-height: var(--h-control-xs);
-    padding-inline: var(--space-8);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--h-control-xs);
-    white-space: nowrap;
-    & > time {
-      color: var(--text-3);
-      font-variant-numeric: tabular-nums;
-    }
-    &[data-outcome="error"] > .ag-act-outcome,
-    &[data-outcome="denied"] > .ag-act-outcome {
-      color: var(--bad);
+  /* Asked, the reason is the line, and all of it is read: it wraps rather than being cut. */
+  .ag-cs-pill[data-asks] {
+    border-radius: var(--r-xl);
+    & > .ag-cs-pill-words {
+      padding-block: var(--space-4);
+      overflow-wrap: anywhere;
+      white-space: normal;
     }
   }
-  /* What it did, in the app's words: the UI face. (Monospace was for the tool's id it once showed.) */
-  .ag-act-tool {
-    color: var(--text);
-    font-weight: var(--weight-medium);
-  }
-  .ag-act-target {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text-2);
-    text-overflow: ellipsis;
-  }
-  .ag-act-outcome {
-    color: var(--text-2);
-  }
-
   /* The agent's details. */
   .ag-details {
     flex: 1;

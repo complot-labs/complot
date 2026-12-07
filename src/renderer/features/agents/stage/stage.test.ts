@@ -62,7 +62,7 @@ describe('what the pill over the page says', () => {
     expect(stageWords(page, 'a', working('complot-browser.navigate'), s)).toBe('Navigating…');
     expect(stageWords(page, 'a', working('mcp__complot-browser__click'), s)).toBe('Clicking…');
     // A bare name is the browser's only while the agent browses.
-    expect(stageWords(page, 'a', working('wait'), s)).toBe('Waiting for the page…');
+    expect(stageWords(page, 'a', working('wait'), s)).toBe('Giving the page a moment…');
     expect(stageWords(page, 'a', working(null), s)).toBe(s.doingBrowser);
     expect(stageWords(page, 'a', working('mystery'), s)).toBe(s.doingBrowser);
   });

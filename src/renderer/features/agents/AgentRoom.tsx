@@ -53,6 +53,7 @@ import {
   suggestionsFor,
   withoutMovedQuestions,
 } from './model';
+import { titleOf } from './panel/pages';
 import {
   answeredMessages,
   ReportedContext,
@@ -65,7 +66,7 @@ import { openStage } from './stage/stage';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
-import { useAgentTabs } from './tabs';
+import { useAgentTabs, useHolding } from './tabs';
 import { useTeam } from './team';
 import {
   callSaid,
@@ -267,8 +268,10 @@ function RoomHeader({
     });
   };
 
-  // What it is doing, beside its name: the role gives way first, then this.
-  const state = headerState(status, s, language);
+  // What it is doing, beside its name: the role gives way first, then this. While the person
+  // holds one of its pages, the line under the conversation says it, and only that.
+  const holding = useHolding(agent.id);
+  const state = headerState(status, s, language, holding);
   const stateShown = state !== null && width >= STATE_FROM;
 
   return (
@@ -404,9 +407,19 @@ function ActivityLine({
 
 // ------------------------------------------------------------ take-over card
 
-function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: BrowserTab }) {
+function TakeOverCard({
+  agent,
+  tab,
+  pictured,
+}: {
+  readonly agent: Agent;
+  readonly tab: BrowserTab;
+  /** The page's own card is on screen beside the conversation: its picture is not drawn twice. */
+  readonly pictured: boolean;
+}) {
   const s = useStrings(agentsStrings);
   const seen = useSectionVisible('agents');
+  const name = titleOf(tab) ?? s.untitled;
   const [busy, setBusy] = useState(false);
   // Taken, the page fills the room: the real page, in the person's hands.
   const take = (): void => {
@@ -419,18 +432,20 @@ function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: Bro
   };
   return (
     <section className="ag-takeover" aria-label={s.takeOverTitle(agent.name)} data-tab={tab.id}>
-      <button
-        type="button"
-        className="ag-takeover-page"
-        aria-label={tab.title.trim() || tab.url}
-        onClick={() => openStage(agent.id, tab.id)}
-      >
-        <PageThumb tabId={tab.id} active={seen} className="ag-takeover-thumb" />
-      </button>
+      {!pictured && (
+        <button
+          type="button"
+          className="ag-takeover-page"
+          aria-label={name}
+          onClick={() => openStage(agent.id, tab.id)}
+        >
+          <PageThumb tabId={tab.id} active={seen} className="ag-takeover-thumb" />
+        </button>
+      )}
       <div className="ag-takeover-text">
         <h2 className="ag-takeover-title">{s.takeOverTitle(agent.name)}</h2>
         {tab.request !== null && <p className="ag-takeover-why">{tab.request.reason}</p>}
-        <p className="ag-takeover-site">{tab.title.trim() || tab.url}</p>
+        <p className="ag-takeover-site">{name}</p>
         <div className="ag-takeover-actions">
           <Button
             variant="primary"
@@ -701,6 +716,12 @@ function AgentConversationView({
 
   const held = tabs.tabs.some((tab) => tab.held);
   const working = running || (status?.state === 'working' && status.threadId === threadId);
+  // A step that runs says in the conversation what the agent does: the line under it does not
+  // say it again.
+  const stepRunning = items.some((item) => item.kind === 'tool' && item.tool.status === 'running');
+  // The page's card beside the conversation already shows the page that asks.
+  const panelOpen = useSetting('workspace.panelOpen');
+  const cardsShown = panelOpen && state.panelTab === 'browser';
   const queued = thread?.queued ?? [];
   const empty = conversation.phase === 'ready' && items.length === 0 && !running;
 
@@ -740,12 +761,12 @@ function AgentConversationView({
           status={
             <>
               {/* The request is said here; the page's card in the Browser tab only marks it. */}
-              {asked !== null && <TakeOverCard agent={agent} tab={asked} />}
+              {asked !== null && <TakeOverCard agent={agent} tab={asked} pictured={cardsShown} />}
               {/* While it asks the person to take over, the card above says what it waits for. */}
               <ActivityLine
                 agent={agent}
                 status={status}
-                working={working && asked === null}
+                working={working && asked === null && !stepRunning}
                 held={held}
               />
               {threadId !== null && <ContinuingLine threadId={threadId} />}
@@ -809,7 +830,8 @@ function AgentConversationView({
                   else drafts.set(id, draft);
                 }}
                 onSend={send}
-                onStop={stop}
+                // Its turn waits while the person holds a page: there is nothing to stop.
+                {...(held ? {} : { onStop: stop })}
                 microphone={<MicButton dictation={dictation} />}
                 recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
                 placeholder={agent.primary ? c.handTo(agent.name) : s.messageTo(agent.name)}

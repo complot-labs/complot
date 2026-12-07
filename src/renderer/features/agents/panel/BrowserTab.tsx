@@ -3,19 +3,15 @@
  * has open (a picture of the page, its title, where it is). A card opens the
  * page large, in place of the conversation (`../stage`).
  */
-import { useEffect, useMemo, useState } from 'react';
 import type { Agent } from '../../../../shared/agents';
 import type { BrowserTab as Page } from '../../../../shared/browser';
-import type { ToolActivity } from '../../../../shared/tools';
 import { host } from '../../../lib/host';
-import { useLanguage, useStrings } from '../../../lib/i18n';
+import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
-import { Collapsible } from '../../../ui/Collapsible';
 import { confirm } from '../../../ui/ConfirmDialog';
 import { EmptyState } from '../../../ui/EmptyState';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
-import { MiddleTruncate } from '../../../ui/Row';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { Tooltip } from '../../../ui/Tooltip';
 import { failureOf, failureWords } from '../../browser/failure';
@@ -23,92 +19,11 @@ import { PageThumb } from '../../browser/PageThumb';
 import { browserViewStrings } from '../../browser/strings';
 import { useSectionVisible } from '../../shell';
 import { fail, updateAgent } from '../actions';
-import { clock } from '../format';
 import { openStage, shownPage } from '../stage/stage';
 import { useAgents } from '../store';
-import { type AgentsStrings, agentsStrings } from '../strings';
+import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
-import { actionWords } from '../tool-words';
 import { type PageCard, pageCards } from './pages';
-
-// ------------------------------------------------------------------ activity
-
-const OUTCOME_WORDS = {
-  ok: 'outcomeOk',
-  error: 'outcomeError',
-  denied: 'outcomeDenied',
-  cancelled: 'outcomeCancelled',
-} as const satisfies Record<ToolActivity['outcome'], keyof AgentsStrings>;
-
-const ACTIVITY_KEPT = 60;
-
-/** What the agent did in its browser, newest first. Read only while it is open. */
-function ActivityList({ agentId }: { readonly agentId: string }) {
-  const s = useStrings(agentsStrings);
-  const language = useLanguage();
-  const { conversations } = useAgents();
-  const [open, setOpen] = useState(false);
-  const [list, setList] = useState<readonly ToolActivity[]>([]);
-  const keys = useMemo(
-    () => (conversations[agentId] ?? []).map((entry) => `thread:${entry.thread.id}`),
-    [conversations, agentId],
-  );
-  const joined = keys.join(' ');
-
-  useEffect(() => {
-    if (!open) return;
-    const sessions = joined === '' ? [] : joined.split(' ');
-    let live = true;
-    void Promise.all(
-      sessions.map((sessionKey) =>
-        host
-          .call('tools.activity', { sessionKey, limit: ACTIVITY_KEPT, beforeId: null })
-          .catch(() => [] as readonly ToolActivity[]),
-      ),
-    ).then((pages) => {
-      if (!live) return;
-      setList(
-        pages
-          .flat()
-          .filter((entry) => entry.toolset === 'browser')
-          .sort((a, b) => b.id - a.id)
-          .slice(0, ACTIVITY_KEPT),
-      );
-    });
-    const off = host.on('tools.activity', (entry) => {
-      if (entry.toolset !== 'browser' || !sessions.includes(entry.sessionKey)) return;
-      setList((before) => [entry, ...before].slice(0, ACTIVITY_KEPT));
-    });
-    return () => {
-      live = false;
-      off();
-    };
-  }, [open, joined]);
-
-  return (
-    <Collapsible title={s.activity} open={open} onOpenChange={setOpen} className="ag-acts">
-      {list.length === 0 ? (
-        <p className="ag-acts-empty">{s.activityEmpty}</p>
-      ) : (
-        <ol className="ag-acts-list">
-          {list.map((entry) => (
-            <li key={entry.id} className="ag-act" data-outcome={entry.outcome}>
-              <time dateTime={new Date(entry.at).toISOString()}>{clock(entry.at, language)}</time>
-              <span className="ag-act-tool" title={entry.tool}>
-                {actionWords(entry.tool, s)}
-              </span>
-              {/* An address keeps both ends: where it went is often at its end. */}
-              <MiddleTruncate text={entry.target ?? ''} className="ag-act-target" />
-              <span className="ag-act-outcome" title={entry.error ?? undefined}>
-                {s[OUTCOME_WORDS[entry.outcome]]}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </Collapsible>
-  );
-}
 
 // --------------------------------------------------------------------- cards
 
@@ -127,6 +42,7 @@ function CardMark({ card }: { readonly card: PageCard }) {
     return (
       <span className="ag-card-mark" data-tone="bad">
         <Icon name="circle-alert" size={16} />
+        <span>{v.crashed}</span>
       </span>
     );
   }
@@ -146,21 +62,13 @@ function PageCardView({
   readonly onOpen: (tabId: string) => void;
 }) {
   const s = useStrings(agentsStrings);
-  const v = useStrings(browserViewStrings);
   const broken = card.state === 'failed' || card.state === 'crashed';
-  const title = broken
-    ? card.state === 'crashed'
-      ? v.crashed
-      : v.pageFailed
-    : (card.title ?? s.untitled);
+  // The page's name, the same its tab gives it when it is open large; what went wrong is said
+  // in its picture, not again in its name.
+  const title = card.title ?? s.untitled;
+  // A request is said above the field in the conversation: here the card only marks it.
   const where =
-    card.state === 'asks'
-      ? s.asksTakeOver
-      : card.state === 'held'
-        ? s.youAreInControl
-        : card.host === ''
-          ? s.emptyPage
-          : card.host;
+    card.state === 'held' ? s.youAreInControl : card.host === '' ? s.emptyPage : card.host;
   // One quiet mark, in a state color only where the state means something to the person.
   const mark =
     card.state === 'asks' ? 'warn' : card.state === 'held' || card.driven ? 'busy' : null;
@@ -199,10 +107,7 @@ function PageCardView({
             {s.openPage}
           </span>
         </span>
-        <span
-          className="ag-card-title"
-          data-quiet={card.title === null && !broken ? '' : undefined}
-        >
+        <span className="ag-card-title" data-quiet={card.title === null ? '' : undefined}>
           {title}
         </span>
         <span className="ag-card-where">
@@ -211,7 +116,9 @@ function PageCardView({
               className="ag-card-dot"
               data-tone={mark}
               role="img"
-              aria-label={card.driven ? s.pageInUse : where}
+              aria-label={
+                card.state === 'asks' ? s.asksTakeOver : card.driven ? s.pageInUse : where
+              }
             />
           )}
           <span className="ag-card-host">{where}</span>
@@ -255,7 +162,6 @@ function PageCards({
           ))}
         </ul>
       </ScrollArea>
-      <ActivityList agentId={agent.id} />
     </div>
   );
 }
