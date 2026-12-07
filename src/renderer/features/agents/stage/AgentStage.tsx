@@ -88,6 +88,13 @@ function StageTabs({
   readonly canOpen: boolean;
 }) {
   const s = useStrings(agentsStrings);
+  const row = useRef<HTMLDivElement>(null);
+  // The row scrolls when the pages do not fit: the page shown is always in view.
+  useEffect(() => {
+    row.current
+      ?.querySelector<HTMLElement>(`[data-tab="${shown.id}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [shown.id]);
   const open = (): void => {
     host
       .call('browser.open', { profile: profileOf(agent.id), url: null })
@@ -96,7 +103,7 @@ function StageTabs({
       .catch(fail);
   };
   return (
-    <div className="ag-cs-tabs" role="tablist" aria-label={s.pagesOf(agent.name)}>
+    <div ref={row} className="ag-cs-tabs" role="tablist" aria-label={s.pagesOf(agent.name)}>
       {tabs.map((tab) => {
         const title = tab.title.trim() || hostOf(tab.url) || s.emptyPage;
         const mark = tab.request !== null ? 'warn' : actingOn(tab) ? 'busy' : null;

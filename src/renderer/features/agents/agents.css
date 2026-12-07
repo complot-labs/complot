@@ -1332,9 +1332,9 @@
   .ag-cs-tab {
     display: flex;
     flex: 0 1 220px; /* design-guard: allow the widest a page's tab grows */
+    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
     align-items: center;
     gap: var(--space-6);
-    min-width: 0;
     height: var(--h-control-sm);
     padding-inline: var(--space-8);
     border: 0;
