@@ -78,20 +78,26 @@ const say = (text: string): void => void process.stdout.write(`${text}\n`);
 // ------------------------------------------------------------- the lock
 
 const LOCK = 'D:/Complot/research/tmp/heavy.lock';
-if (existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 30 * 60_000) {
-  say(`The heavy-work lock is taken: ${readFileSync(LOCK, 'utf8').trim()}`);
-  process.exit(3);
-}
-mkdirSync('D:/Complot/research/tmp', { recursive: true });
-writeFileSync(LOCK, `scope-speed, speed-measure ${values.label}, ${new Date().toISOString()}\n`);
-const unlock = (): void => {
+const lockText = (): string => {
   try {
-    if (readFileSync(LOCK, 'utf8').startsWith('scope-speed')) rmSync(LOCK, { force: true });
+    return readFileSync(LOCK, 'utf8');
   } catch {
-    // Already gone.
+    return '';
   }
 };
-process.on('exit', unlock);
+// Already held by this lane (a batch run under one lock): left to its holder.
+const held = lockText().startsWith('scope-speed');
+if (!held && existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 30 * 60_000) {
+  say(`The heavy-work lock is taken: ${lockText().trim()}`);
+  process.exit(3);
+}
+if (!held) {
+  mkdirSync('D:/Complot/research/tmp', { recursive: true });
+  writeFileSync(LOCK, `scope-speed, speed-measure ${values.label}, ${new Date().toISOString()}\n`);
+  process.on('exit', () => {
+    if (lockText().startsWith('scope-speed')) rmSync(LOCK, { force: true });
+  });
+}
 process.on('SIGINT', () => process.exit(130));
 
 // ------------------------------------------------------- the repositories
