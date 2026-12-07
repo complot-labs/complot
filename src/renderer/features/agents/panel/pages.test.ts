@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserTab } from '../../../../shared/browser';
-import { hostOf, pageCards, sortedTabs, withoutTab, withTab } from './pages';
+import { hostOf, pageCards, sortedTabs, titleOf, withoutTab, withTab } from './pages';
 
 function tab(id: string, createdAt: number, patch: Partial<BrowserTab> = {}): BrowserTab {
   return {
@@ -65,6 +65,18 @@ describe('the cards of an agent’s browser', () => {
     );
     expect(blank).toMatchObject({ title: null, host: '', address: '' });
     expect(bare).toMatchObject({ title: null, host: '127.0.0.1:5173' });
+  });
+
+  it('a page that failed is named by nothing but its title: its host in the tab is not one', () => {
+    const failed = tab('c', 3, {
+      url: 'http://127.0.0.1:5174/',
+      title: '127.0.0.1:5174',
+      error: { code: -102, description: 'ERR_CONNECTION_REFUSED', url: 'http://127.0.0.1:5174/' },
+    });
+    expect(titleOf(failed)).toBeNull();
+    // The card and the tab over the page large read the same name.
+    expect(pageCards([failed], null)[0]?.title).toBe(titleOf(failed));
+    expect(titleOf(tab('d', 4, { url: 'https://example.com/', title: ' Shop ' }))).toBe('Shop');
   });
 
   it('a page that closed loses its card', () => {

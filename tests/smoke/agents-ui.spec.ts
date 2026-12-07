@@ -244,6 +244,8 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await expect(card).toContainText('Please sign in to this page.');
       await expect(page.locator('.ag-cs')).toHaveCount(0);
       await expect(page.locator('.ag-card[data-state="asks"]')).toHaveCount(1);
+      // Its card beside the conversation shows the page: the request does not picture it again.
+      await expect(card.locator('.ag-takeover-page')).toHaveCount(0);
       // One act, drawn once: the step still asking is not drawn above what stands for it.
       const asking = page.locator('.ag-room .th-row-name', { hasText: 'Asking you' });
       await expect(asking).toHaveCount(0);
@@ -251,21 +253,24 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       // With the Browser tab closed it stands there too, and taking over opens the page large.
       await page.locator('[data-control="browser"]').click();
       await expect(card).toContainText('Please sign in to this page.');
+      await expect(card.locator('.ag-takeover-page')).toHaveCount(1);
       await expect(asking).toHaveCount(0);
       await card.locator('[data-action="take-over"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(1);
       await expect(page.locator('.ag-cs-pill')).toContainText('You are in control');
       await expect(row.first()).toContainText('You are in control');
+      // One state: the pill says who has the page; no badge says otherwise, nothing offers Stop.
+      await expect(page.locator('.ag-cs-head .ag-head-state')).toHaveCount(0);
+      await expect(page.locator('.ag-cs [data-control="stop"]')).toHaveCount(0);
       await page.locator('[data-action="hand-back"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(0);
       await page.locator('[data-action="back-to-chat"]').click();
       await page.locator('[data-control="browser"]').click();
       await expect(page.locator('.ag-card')).toHaveCount(1);
       await idle(page);
-      await page.locator('.ag-acts .ui-collapse-trigger').click();
-      // The list says what was done, never the tool's identifier.
-      await expect(page.locator('.ag-act').first()).toContainText('Asked you to take over');
-      await expect(page.locator('.ag-acts-list')).not.toContainText('ask_person');
+      // What it did is the conversation's steps: nothing under the cards repeats them.
+      await expect(page.locator('.ag-card')).toHaveCount(1);
+      await expect(page.locator('.ag-browser .ui-collapse-trigger')).toHaveCount(0);
     });
 
     await test.step('a paused agent says so, with Resume, and takes messages again after', async () => {

@@ -54,4 +54,11 @@ describe('the state beside an agent’s name', () => {
     expect(headerState(status('idle'), en, 'en')).toBeNull();
     expect(headerState(status('doneUnread'), en, 'en')).toBeNull();
   });
+
+  it('says nothing while the person holds a page: the pill says who has it', () => {
+    expect(headerState(status('working'), en, 'en', true)).toBeNull();
+    expect(headerState(status('waiting'), en, 'en', true)).toBeNull();
+    // What handing the page back does not change is still said.
+    expect(headerState(status('failed'), en, 'en', true)?.words).toBe('Failed');
+  });
 });

@@ -919,8 +919,6 @@ try {
     await idle();
     await away();
     await shot('j06-handed-back');
-    await page.locator('.ag-acts .ui-collapse-trigger').click();
-    await shot('j07-activity-list');
     await closePanel();
   });
 

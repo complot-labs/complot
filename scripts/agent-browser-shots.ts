@@ -330,9 +330,10 @@ try {
 
           // The Browser tab with nothing open.
           await browserPanel(p, true);
+          await p.mouse.move(4, 4);
           await shot(
             'browser-empty',
-            'The Browser tab of an agent with no page open: one quiet line',
+            'The Browser tab of an agent with no page open: one quiet line; + and expand drawn at rest, no hover fill (review: "+" keeps a hover fill)',
           );
 
           // One page.
@@ -344,12 +345,12 @@ try {
           await p.mouse.move(4, 4);
           await shot(
             'browser-one',
-            'One card: the page as a picture drawn pixel for pixel (no browser frame), its title, its host; + and the expand control in the panel head',
+            'One card: the page as a picture drawn pixel for pixel (no browser frame), its title, its host; + and the expand control in the panel head; nothing under the cards, no Activity row (review: the Activity row must go)',
           );
           await p.locator('.ag-card').first().hover();
           await shot(
             'browser-one-hover',
-            'The card under the pointer: a small Open pill in the middle of its picture and a close control at its corner',
+            'The card under the pointer: a small Open pill in the middle of its picture with a hairline edge and no drop shadow, and a close control at its corner (review: the Open pill shadow reads as a smudge)',
           );
           await p.mouse.move(4, 4);
 
@@ -368,14 +369,14 @@ try {
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-one-working',
-            'The page large while the agent works: its character, name and Working centred, Back to chat; one tab; back, forward, reload as quiet glyphs (not buttons) and the address with a dot; the real page, sharp; the pill with what it does and Take over; the field to message it',
+            'The page large while the agent works: its character, name and Working centred, Back to chat; one tab; back, forward, reload as small quiet glyphs, never brighter than the buttons of stage-one-held, and the address as a plain line of text with its dot, no field (review: the nav row looks the same watched and taken over); the real page, sharp; the pill says "Giving the page a moment…", a working word (review: "Waiting for the page…" beside Working), and Take over; the field to message it, with Stop',
           );
           await p.locator(`${stage} .ag-cs-pill [data-action="take-over"]`).click();
           await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor();
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-one-held',
-            'Taken over: the controls are buttons, the address is a field, + opens a page, the pill says You are in control with Hand back',
+            'Taken over: no badge beside the name and no Stop in the field, only the pill says You are in control, with Hand back (review: Working and Stop while the pill says You are in control); the controls are buttons, the address a filled field, + opens a page: plainly not the row of stage-one-working (review: the nav row looks the same)',
           );
           await p.locator(`${stage} [data-action="hand-back"]`).click();
           await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor({ state: 'detached' });
@@ -406,14 +407,16 @@ try {
           await p.mouse.move(4, 4);
           await shot(
             'browser-three',
-            'Three cards in the order they were opened; the one the agent drives has the working color on its edge and a dot before its host; the header says Working',
+            width >= 1280
+              ? 'Three cards in the order they were opened; the one the agent drives has the working color on its edge and a dot before its host; the header says Working; "Using the browser" said once, as the running step: no line under the conversation repeats it (review: said twice); no Activity row (review)'
+              : 'Three cards in the order they were opened, the sheet over the conversation (no header shows at 720); the one the agent drives has the working color on its edge and a dot before its host; no Activity row (review: the index promised a header at 720; the Activity row must go). The miniatures at this size are the open owner question on page size',
           );
           await cardOf(p, 'Garden tools').locator('.ag-card-open').click();
           await p.locator(`${stage} .ag-cs-tab[data-driven]`).waitFor({ timeout: 20_000 });
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-three-working',
-            'Three tabs, the shop in front and marked as the one the agent acts on; the long title cut at its end; the real page with the pill and the field',
+            'Three tabs, the shop in front and marked as the one the agent acts on; the long title cut at its end; the nav row quiet: glyphs, the address a plain line (review: the nav row looks the same watched and taken over); the real page with the pill and the field',
           );
           await stopIn(p, stage);
           await p.locator(`${stage} .ag-cs-pill [data-action="take-over"]`).click();
@@ -421,7 +424,7 @@ try {
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-three-held',
-            'Three tabs and +, the shop in the person’s hands: buttons, the address field, Hand back',
+            'Three tabs and +, the shop in the person’s hands: buttons, the address a filled field, Hand back; no badge, no Stop (review: one state on Take over)',
           );
           await p.locator(`${stage} [data-action="hand-back"]`).click();
           await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor({ state: 'detached' });
@@ -444,7 +447,7 @@ try {
           await p.mouse.move(4, 4);
           await shot(
             'browser-many',
-            'Seven cards: a long title cut at its end, "Untitled page" in the quiet ink, a page that failed (why, in words, where its picture would be), the rest with pictures',
+            'Seven cards: a long title cut at its end, "Untitled page" in the quiet ink, a page that failed named "Untitled page" like any page without a title, why it failed said once, in words where its picture would be (review: the failed title cut and repeating its picture), the rest with pictures; no Activity row (review)',
           );
 
           // The agent asks the person to take a page over: nothing jumps large by itself.
@@ -469,14 +472,16 @@ try {
           await p.mouse.move(4, 4);
           await shot(
             'browser-asks',
-            'The agent asks to take a page over: the request above the field with Take over, and the page’s card marked in the warning color',
+            width >= 1280
+              ? 'The agent asks to take a page over: the request above the field with its reason and Take over, without a second picture of the page (its card is beside it); the page’s card says its host with a warning dot, not the request again (review: the dock card repeats the miniature and the asks line); the roster chip Take over reads at 4.5:1 or better (review: roster chip 4.46)'
+              : 'The agent asks to take a page over, the sheet over the conversation: the page’s card says its host with a warning dot; the request itself is under the sheet (open owner question, left as it was); the roster chip Take over reads at 4.5:1 or better (review: roster chip 4.46)',
           );
           await cardOf(p, 'Garden tools').locator('.ag-card-open').click();
-          await p.locator(`${stage} .ag-cs-pill-why`).waitFor();
+          await p.locator(`${stage} .ag-cs-pill[data-asks]`).waitFor();
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-asks',
-            'The page large while it asks: the pill says it asks to take over, with the reason, Not now and Take over as the primary action',
+            'The page large while it asks: the pill says the reason alone, whole, wrapping at 720 rather than cut, with Not now and Take over as the primary action (review: the ask pill cut at 720 and saying Take over twice); the tabs name each page as its card does, "Untitled page" for the untitled and the failed one, and an end of the tab row with more pages behind it fades instead of cutting a word (review: one page, two names; the tab strip clipped mid-word)',
           );
           await p.locator(`${stage} .ag-cs-pill [data-action="take-over"]`).click();
           await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor();
@@ -492,14 +497,18 @@ try {
           await p.waitForSelector('.ag-head-state[data-state="working"]');
           await shot(
             'header-working',
-            'The header: name, Working in the working color, the role',
+            'The header: name, Working in the working color at 4.5:1 or better on its chip, the role (review: light badges under 4.5:1)',
             head,
           );
           await stop(p);
 
           await send(p, 'I have a question for you.');
           await p.waitForSelector('.ag-head-state[data-state="waiting"]', { timeout: 20_000 });
-          await shot('header-waiting', 'The header: Waiting for you, in the warning color', head);
+          await shot(
+            'header-waiting',
+            'The header: Waiting for you, in the warning color at 4.5:1 or better on its chip (review: light badges under 4.5:1)',
+            head,
+          );
           const request = p.locator('.th-request');
           await request
             .locator('.th-request-option, [role="radio"], label')
@@ -517,17 +526,33 @@ try {
           // The panel closes itself (in a narrow window it lies over the header's toggles).
           await p.locator('.shell-panel-head > button').last().click();
           await p.waitForSelector('.ag-head-state[data-state="paused"]');
-          await shot('header-paused', 'The header: Paused, neutral', head);
+          await p.mouse.move(4, 4);
+          await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await shot(
+            'header-paused',
+            'The header: Paused, neutral; the Browser and Details toggles at rest, neither drawn pressed (review: Details drawn pressed)',
+            head,
+          );
           await p.locator(`${room} .ag-paused [data-action="resume"]`).click();
           await p.waitForSelector('.ag-head-state', { state: 'detached' });
 
           await send(p, 'This one will fail.');
           await p.waitForSelector('.ag-head-state[data-state="failed"]', { timeout: 30_000 });
-          await shot('header-failed', 'The header: Failed, in red', head);
+          // The character passes through a moment of dismay before it settles with its mark.
+          await p.waitForSelector(`${head} .chr-bang`, { timeout: 10_000 });
+          await shot(
+            'header-failed',
+            'The header: Failed, in red at 4.5:1 or better on its chip; the character carries the red mark of failure at its corner (review: light badges under 4.5:1; no red mark on the character)',
+            head,
+          );
 
           await send(p, 'limit reached');
           await p.waitForSelector('.ag-head-state[data-state="limited"]', { timeout: 30_000 });
-          await shot('header-limited', 'The header: the plan limit, in the warning color', head);
+          await shot(
+            'header-limited',
+            'The header: the plan limit, in the warning color at 4.5:1 or better on its chip (review: light badges under 4.5:1; the same warning chip as Waiting)',
+            head,
+          );
         } catch (error) {
           await p.screenshot({ path: join(out, `failed-${tag}.png`) }).catch(() => undefined);
           throw error;
