@@ -19,7 +19,13 @@
     gap: var(--space-8);
     min-height: var(--space-24);
   }
-  /* After a failure: the exact line the app ran, to run by hand, on one line. */
+  /* The versions, with Update right after them: the action stands by what it acts on. */
+  .tu-version {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  /* After a failure: the tool's own line, to run by hand, on one line. */
   .tu-hand {
     display: flex;
     align-items: center;

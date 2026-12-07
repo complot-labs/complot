@@ -40,8 +40,8 @@ export interface ToolUpdate {
    */
   readonly updatable: boolean;
   /**
-   * The PowerShell line the app runs to update it, exactly; null when it cannot. After a
-   * failure the card shows it, so the person can run it by hand.
+   * The line that updates it, as a person types it (the app runs `npm.cmd` where this says
+   * `npm`); null when the app cannot. After a failure the card shows it, to run by hand.
    */
   readonly command: string | null;
   /** The terminal of the update running now, or of the last one, until it is closed. */
