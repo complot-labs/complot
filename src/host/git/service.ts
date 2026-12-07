@@ -1443,32 +1443,39 @@ export class GitService {
     const record = this.#store.find(path);
     if (record === null || record.branch !== from || !existsSync(path)) return from;
     const remote = (await this.inspect(record.repoRoot)).primaryRemote;
+    // The worktree's own lock as well, the one a commit, push or ship there takes: the
+    // person's action never meets a rename halfway, and one still on its way steps aside.
+    const root = (await this.#paths(path)).root;
+    const inWorktree = <T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> =>
+      this.#exclusive(root, 'rename', null, work, { quiet: true });
     return this.#exclusive(
       record.repoRoot,
       'rename',
       null,
-      async () => {
-        if ((await currentBranch(git, path)) !== from) return from;
-        if ((await configValue(git, path, `branch.${from}.remote`)) !== null) return from;
-        if (
-          remote !== null &&
-          (await existingRefs(git, record.repoRoot, [`refs/remotes/${remote}/${from}`])).size > 0
-        ) {
-          return from;
-        }
-        const slug = slugify(text) || SPARE_LEAF;
-        const prefix = this.#options.settings.branchPrefix().trim();
-        const wanted = await checkBranchName(git, record.repoRoot, `${prefix}${slug}`);
-        // Already this name, or the same name with a number a taken one made it add.
-        const numbered =
-          from.startsWith(`${wanted}-`) && /^\d+$/.test(from.slice(wanted.length + 1));
-        if (from === wanted || numbered) return from;
-        const to = await freeBranchName(git, record.repoRoot, wanted, remote);
-        await git.run({ cwd: path, args: ['branch', '--move', from, to] });
-        const now = this.#store.find(path);
-        if (now !== null) this.#store.add({ ...now, branch: to });
-        return to;
-      },
+      () =>
+        inWorktree(async (signal) => {
+          if ((await currentBranch(git, path)) !== from) return from;
+          if ((await configValue(git, path, `branch.${from}.remote`)) !== null) return from;
+          if (
+            remote !== null &&
+            (await existingRefs(git, record.repoRoot, [`refs/remotes/${remote}/${from}`])).size > 0
+          ) {
+            return from;
+          }
+          const slug = slugify(text) || SPARE_LEAF;
+          const prefix = this.#options.settings.branchPrefix().trim();
+          const wanted = await checkBranchName(git, record.repoRoot, `${prefix}${slug}`);
+          // Already this name, or the same name with a number a taken one made it add.
+          const numbered =
+            from.startsWith(`${wanted}-`) && /^\d+$/.test(from.slice(wanted.length + 1));
+          if (from === wanted || numbered) return from;
+          const to = await freeBranchName(git, record.repoRoot, wanted, remote);
+          if (signal.aborted) return from;
+          await git.run({ cwd: path, args: ['branch', '--move', from, to] });
+          const now = this.#store.find(path);
+          if (now !== null) this.#store.add({ ...now, branch: to });
+          return to;
+        }),
       { quiet: true },
     );
   }

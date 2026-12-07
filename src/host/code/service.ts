@@ -64,6 +64,11 @@ const SNAPSHOT_FRESH_MS = 2000;
 const BUSY_RETRIES = 40;
 const BUSY_WAIT_MS = 250;
 const REFRESH_EVERY_MS = 10_000;
+/**
+ * How long the name a model writes keeps the repository's turn for the branch's
+ * rename, ahead of the next spare; one that comes later waits its turn in line.
+ */
+const NAME_TURN_MS = 5000;
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -319,6 +324,8 @@ export class CodeService {
     const began = performance.now();
     const since = (): number => Math.round(performance.now() - began);
     const timings: Record<string, number | boolean> = {};
+    // The repository's turn held for the branch's later name, until that takes it over.
+    let nameTurn: (() => void) | null = null;
     try {
       const workspace = this.#require(threadId);
       if (workspace.projectId === null) throw new RpcError('code.not_found', 'No project');
@@ -378,6 +385,11 @@ export class CodeService {
         }
       }
       timings.worktreeMs = since();
+      // The branch's later name has the repository's next turn, ahead of the next spare:
+      // the branch settles within seconds, before anyone acts on it.
+      const turn = Promise.withResolvers<void>();
+      nameTurn = turn.resolve;
+      void this.#inRepo(repoKey, () => turn.promise);
       if (signal.aborted) throw new Cancelled();
       const path = created.worktree.path;
       await sessions.updateThread({
@@ -403,7 +415,8 @@ export class CodeService {
       // The first turn's snapshot is of the folder once its branch stands (a base that
       // moved brings files along): it waits for the branch, the tool does not.
       if (typeof branch !== 'string') this.#chain(threadId, () => branch.then(() => undefined));
-      this.#renameLater(threadId, repoKey, path, branch, naming);
+      this.#renameLater(threadId, repoKey, path, branch, naming, nameTurn);
+      nameTurn = null;
       if (created.setup === 'running') {
         const waiting = performance.now();
         const started = Promise.withResolvers<'now'>();
@@ -453,15 +466,11 @@ export class CodeService {
         this.#save({ ...workspace, state: 'failed', step: null, failure });
       }
     } finally {
+      nameTurn?.();
       this.#preparing.delete(threadId);
     }
   }
 
-  /**
-   * When the name a model wrote arrives, the thread's branch takes it, unless
-   * it is the same, the branch went to the remote meanwhile, or the thread
-   * moved on. Never fails the thread: the branch keeps the first name.
-   */
   /**
    * Makes the branch of a worktree a thread took before git made it. Resolves
    * with the branch's name (another when that one was taken meanwhile), or null
@@ -499,29 +508,55 @@ export class CodeService {
     );
   }
 
+  /**
+   * When the name a model wrote arrives, the thread's branch takes it, unless
+   * it is the same, the branch went to the remote meanwhile, or the thread
+   * moved on. Never fails the thread: the branch keeps the first name.
+   */
   #renameLater(
     threadId: string,
     repoKey: string,
     path: string,
     made: string | Promise<string | null>,
     naming: Promise<string>,
+    turn: () => void,
   ): void {
-    void Promise.all([naming, made]).then(async ([name, branch]) => {
-      if (this.#stopped || name.trim() === '' || branch === null) return;
-      try {
-        const git = this.#o.git();
-        const renamed = await this.#inRepo(repoKey, () =>
-          this.#whenFree(null, () => git.renameWorktreeBranch(path, branch, name)),
-        );
-        if (renamed === branch || this.#stopped) return;
-        const current = this.#store.workspace(threadId);
-        if (current === null || current.folder !== path || current.branch !== branch) return;
-        this.#save({ ...current, branch: renamed });
-        this.#o.log.info('branch renamed', { threadId });
-      } catch (error) {
-        if (!this.#stopped) this.#o.log.warn('branch not renamed', { error: errorText(error) });
-      }
+    const settled = Promise.all([naming, made]);
+    const late = new Promise<null>((resolve) => {
+      setTimeout(resolve, NAME_TURN_MS, null).unref();
     });
+    void Promise.race([settled, late]).then(async (ready) => {
+      try {
+        // Inside the turn held for it: straight to git.
+        if (ready !== null) await this.#rename(threadId, path, ready);
+      } finally {
+        turn();
+      }
+      if (ready !== null) return;
+      const now = await settled;
+      await this.#inRepo(repoKey, () => this.#rename(threadId, path, now));
+    });
+  }
+
+  async #rename(
+    threadId: string,
+    path: string,
+    [name, branch]: readonly [string, string | null],
+  ): Promise<void> {
+    if (this.#stopped || name.trim() === '' || branch === null) return;
+    try {
+      const git = this.#o.git();
+      const renamed = await this.#whenFree(null, () =>
+        git.renameWorktreeBranch(path, branch, name),
+      );
+      if (renamed === branch || this.#stopped) return;
+      const current = this.#store.workspace(threadId);
+      if (current === null || current.folder !== path || current.branch !== branch) return;
+      this.#save({ ...current, branch: renamed });
+      this.#o.log.info('branch renamed', { threadId });
+    } catch (error) {
+      if (!this.#stopped) this.#o.log.warn('branch not renamed', { error: errorText(error) });
+    }
   }
 
   async #discardWorktree(threadId: string, path: string): Promise<void> {

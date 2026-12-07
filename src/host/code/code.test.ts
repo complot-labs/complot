@@ -308,7 +308,11 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     ]);
     expect(one.workspace).toMatchObject({ kind: 'worktree', state: 'preparing', folder: null });
     expect(one.workspace.pending?.text).toBe('Add a health check');
-    const first = await seen.workspace(one.thread.id, (workspace) => workspace.state === 'ready');
+    // Ready, and the name the model wrote follows within seconds.
+    const first = await seen.workspace(
+      one.thread.id,
+      (workspace) => workspace.state === 'ready' && workspace.branch?.startsWith('demo-') === true,
+    );
     const second = await seen.workspace(two.thread.id, (workspace) => workspace.state === 'ready');
     expect(first.folder).not.toBeNull();
     expect(first.folder).not.toBe(second.folder);

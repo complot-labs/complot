@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Project } from '../../shared/projects';
@@ -235,6 +235,31 @@ describe('spare worktrees', { timeout: 120_000 }, () => {
       ),
     ).toBe('fix-the-login-timeout-2');
     expect(held).toEqual(['git: worktree', 'git: worktree']);
+
+    // A rename never meets the person's commit halfway: while one runs there, it waits.
+    const hook = join(root, '.git', 'hooks', 'pre-commit');
+    writeFileSync(hook, '#!/bin/sh\ntouch hook-started\nsleep 2\n');
+    box.write(spare.path, 'README.md', 'changed\n');
+    const committing = service.commit(
+      spare.path,
+      { subject: 'Change the readme', body: '' },
+      ['README.md'],
+      false,
+      false,
+      'op-commit',
+    );
+    await eventually(
+      () => existsSync(join(spare.path, 'hook-started')),
+      (started) => started,
+    );
+    const busy = await service
+      .renameWorktreeBranch(spare.path, 'login/session-timeout', 'another name')
+      .catch((error: unknown) => error);
+    expect(busy).toMatchObject({ code: 'git.busy' });
+    await committing;
+    rmSync(hook);
+    expect(box.git(spare.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('login/session-timeout');
+    expect(box.git(spare.path, 'log', '-1', '--format=%s')).toBe('Change the readme');
   });
 
   it("is a thread's at once, before git makes its branch, which comes right after", async () => {
