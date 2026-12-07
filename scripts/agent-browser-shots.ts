@@ -550,7 +550,7 @@ try {
           await p.waitForSelector('.ag-head-state[data-state="limited"]', { timeout: 30_000 });
           await shot(
             'header-limited',
-            'The header: the plan limit, in the warning color at 4.5:1 or better on its chip',
+            'The header: the plan limit, in the warning color at 4.5:1 or better on its chip (review: light badges under 4.5:1; the same warning chip as Waiting)',
             head,
           );
         } catch (error) {
