@@ -2222,7 +2222,7 @@
   }
   /* A narrow dialog (its pages in a rail) keeps the page's title whole: the search gives way. */
   .settings[data-rail] .ag-apps-search {
-    width: 10rem;
+    width: 11.5rem;
   }
   .ag-apps-group {
     display: flex;
