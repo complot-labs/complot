@@ -2,8 +2,9 @@
  * Pictures of the waits that adding a project and a thread's first worktree
  * still show, from the real built app with the scripted tool: the folder
  * still being read under a project just added, the line while the worktree
- * is made and while the setup script runs, and a worktree that could not be
- * made. Every picture in dark and light, English and Spanish, at 1280×800 and
+ * is made and while the setup script runs, a worktree that could not be
+ * made, the bar under the composer once the folder is read, and a send whose
+ * worktree was ready. Every picture in dark and light, English and Spanish, at 1280×800 and
  * 720×600, with an `index.txt`. Throwaway data folder and repositories under
  * `.tmp/`; git runs with a config file of its own. Takes the heavy-work lock.
  *
@@ -24,8 +25,8 @@ const { values } = parseArgs({
     'no-build': { type: 'boolean', default: false },
     /** Only these themes and languages (`dark-es`); the index keeps the other pictures' lines. */
     only: { type: 'string' },
-    /** Only these pictures: `01` (with `02`, its sequel), `03`, `04`. */
-    scenes: { type: 'string', default: '01,03,04' },
+    /** Only these pictures: `01` (with `02`, its sequel), `03`, `04`, `05` (with `06`). */
+    scenes: { type: 'string', default: '01,03,04,05' },
   },
 });
 if (values.out === undefined) {
@@ -37,19 +38,26 @@ const SCENES = new Set(values.scenes.split(',').map((scene) => scene.trim()));
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
 
 const LOCK = 'D:/Complot/research/tmp/heavy.lock';
-if (existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 30 * 60_000) {
-  log(`The heavy-work lock is taken: ${readFileSync(LOCK, 'utf8').trim()}`);
+const lockText = (): string => {
+  try {
+    return readFileSync(LOCK, 'utf8');
+  } catch {
+    return '';
+  }
+};
+// Already held by this lane (a batch run under one lock): left to its holder.
+const held = lockText().startsWith('scope-speed');
+if (!held && existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 30 * 60_000) {
+  log(`The heavy-work lock is taken: ${lockText().trim()}`);
   process.exit(3);
 }
-mkdirSync('D:/Complot/research/tmp', { recursive: true });
-writeFileSync(LOCK, `scope-speed, speed-shots, ${new Date().toISOString()}\n`);
-process.on('exit', () => {
-  try {
-    if (readFileSync(LOCK, 'utf8').startsWith('scope-speed')) rmSync(LOCK, { force: true });
-  } catch {
-    // Already gone.
-  }
-});
+if (!held) {
+  mkdirSync('D:/Complot/research/tmp', { recursive: true });
+  writeFileSync(LOCK, `scope-speed, speed-shots, ${new Date().toISOString()}\n`);
+  process.on('exit', () => {
+    if (lockText().startsWith('scope-speed')) rmSync(LOCK, { force: true });
+  });
+}
 
 mkdirSync(OUT, { recursive: true });
 if (!values['no-build']) buildApp();
@@ -70,6 +78,9 @@ const WORDS = {
     creating: /Creating worktree|Fetching the base branch/,
     setup: 'Running the setup script…',
     failed: 'The worktree could not be created',
+    startNow: 'Start now',
+    useFolder: 'Use the project folder',
+    quit: 'Quit',
   },
   es: {
     add: 'Agregar proyecto',
@@ -80,6 +91,9 @@ const WORDS = {
     creating: /Creando worktree|Trayendo la rama base/,
     setup: 'Ejecutando el script de preparación…',
     failed: 'No se pudo crear el worktree',
+    startNow: 'Empezar ya',
+    useFolder: 'Usar la carpeta del proyecto',
+    quit: 'Salir',
   },
 } as const;
 
@@ -108,12 +122,12 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
       encoding: 'utf8',
       windowsHide: true,
     });
-  const repo = (name: string): string => {
+  const repo = (name: string, files = 40): string => {
     const root = join(box, name);
     mkdirSync(join(root, 'src'), { recursive: true });
     git(root, 'init', '--quiet', '--initial-branch=main');
     writeFileSync(join(root, 'README.md'), `# ${name}\n`);
-    for (let n = 0; n < 40; n++) {
+    for (let n = 0; n < files; n++) {
       writeFileSync(join(root, 'src', `part-${n}.ts`), `export const part${n} = ${n};\n`);
     }
     git(root, 'add', '--all');
@@ -189,6 +203,20 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
     }
     return false;
   };
+  /** A send settles first: its message rises (200 ms) and the empty screen fades (300 ms). */
+  const settled = (): Promise<void> => page.waitForTimeout(700);
+  /** When the host last wrote this line, or 0. */
+  const hostLine = (msg: string): number => {
+    const file = join(dataDir, 'logs', 'host.log');
+    if (!existsSync(file)) return 0;
+    let at = 0;
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      if (!line.startsWith('{')) continue;
+      const entry = JSON.parse(line) as { time: string; msg: string };
+      if (entry.msg === msg) at = Math.max(at, Date.parse(entry.time));
+    }
+    return at;
+  };
   const shot = async (name: string, caption: string): Promise<void> => {
     // What slides in comes to rest first.
     await page.waitForTimeout(450);
@@ -215,7 +243,7 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
     await dialog.waitFor();
     await dialog.locator('.settings-nav-item[data-page="git"]').click();
     const script = dialog.locator('[id="settings-row-git-setup-script"] textarea');
-    await script.fill('echo Installing dependencies & ping -n 20 127.0.0.1 > NUL');
+    await script.fill('echo Installing dependencies & ping -n 8 127.0.0.1 > NUL');
     await script.blur();
     if (!(await dialog.textContent())?.includes('lantern')) log('the Git page is not of lantern');
     await page.keyboard.press('Escape');
@@ -232,7 +260,7 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
       if (SCENES.has('01')) {
         const addOne = async (): Promise<void> => {
           made += 1;
-          await nextFolder(repo(`orbit-${width}-${made}`));
+          await nextFolder(repo(`orbit-${width}-${made}`, 600));
           await (await addButton()).click();
           await note.waitFor({ timeout: 10_000 }).catch(() => undefined);
         };
@@ -253,7 +281,7 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
         ok =
           (await shotWhile(
             `01-add-reading-${suffix}`,
-            `Project just added (${theme}, ${language}, ${width}×${height}): row, composer and text at once; the strip under the composer says the folder is still being read.`,
+            `Project just added (${theme}, ${language}, ${width}×${height}): row, composer and text at once; the strip under the composer says the folder is still being read (review: ${width >= 1000 ? 'fine' : 'MINOR, a red dot on the 720 pictures of 01 to 03; none now, the failed thread went on in the project folder'}).`,
             async () => (await note.count()) > 0,
             async () => {
               await draft();
@@ -265,10 +293,11 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
         await page.getByRole('button', { name: words.worktree }).waitFor();
         await page.keyboard.press('Enter');
         await prep.filter({ hasText: words.creating }).waitFor({ timeout: 20_000 });
+        await settled();
         ok =
           (await shotWhile(
             `02-worktree-creating-${suffix}`,
-            `Sent at once after adding the project (${theme}, ${language}, ${width}×${height}): the worktree made ahead is not ready yet, the line says it is being created.`,
+            `Sent at once after adding the project (${theme}, ${language}, ${width}×${height}), taken once the send has settled (review: REAL, 02 taken mid-fade): the message at full ink, the line says the worktree is being created, with no Stop of its own (review: REAL, Stop twice), its glyph and words in the pill's columns.`,
             async () => (await prep.filter({ hasText: words.creating }).count()) > 0,
             async () => undefined,
           )) && ok;
@@ -290,10 +319,12 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
         if ((await output.count()) > 0) await output.click();
         await shot(
           `03-worktree-setup-${suffix}`,
-          `New worktree with a setup script (${theme}, ${language}, ${width}×${height}): the line says the script is running, its output open, with Start now and Stop.`,
+          `New worktree with a setup script (${theme}, ${language}, ${width}×${height}): the whole line says the script is running (review: REAL, Spanish line cut at 720), Output shown pressed with its output open (review: MINOR, Output state), Start now, no Stop of its own (review: REAL, Stop twice), in the pill's columns (review: MINOR, columns).`,
         );
-        // Start now: the thread goes on without waiting for the script.
-        await prep.locator('.code-prep-action').nth(1).click();
+        // Start now: the thread goes on without waiting for the script (unless it is over already).
+        const startNow = prep.getByRole('button', { name: words.startNow });
+        if ((await startNow.count()) > 0)
+          await startNow.click({ timeout: 5000 }).catch(() => undefined);
         await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
       }
 
@@ -310,12 +341,54 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
         await page.keyboard.type('Fix the flaky test');
         await page.keyboard.press('Enter');
         await page
-          .locator('.code-main .code-prep[data-tone="warn"]', { hasText: words.failed })
+          .locator('.code-main .code-prep[data-tone="bad"]', { hasText: words.failed })
           .waitFor({ timeout: 60_000 });
         await shot(
           `04-spare-failed-${suffix}`,
-          `A worktree that could not be made (${theme}, ${language}, ${width}×${height}): the message stays with Try again and Start in the project folder.`,
+          `A worktree that could not be made (${theme}, ${language}, ${width}×${height}): ${width >= 1000 ? 'one line in words' : 'one line in words, its actions on a second row at this width'}, no git text or path (review: REAL, raw git text; REAL, English in Spanish), its glyph red as the thread's dot in the sidebar (review: MINOR, two colours), Try again and Use the project folder (review: MINOR, five words).`,
         );
+        // The thread goes on in the project folder: no failure is left for the next pictures.
+        await page.locator('.code-main').getByRole('button', { name: words.useFolder }).click();
+        await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
+      }
+
+      // 5. A project added and read: the bar under the composer says what the send will use.
+      if (SCENES.has('05')) {
+        const ready = repo(`ready-${width}`);
+        const added = Date.now();
+        await nextFolder(ready);
+        await (await addButton()).click();
+        await page.getByRole('button', { name: words.worktree }).waitFor();
+        await page
+          .locator('.code-main [data-control="branch"]', { hasText: 'main' })
+          .waitFor({ timeout: 30_000 });
+        await note.waitFor({ state: 'hidden', timeout: 30_000 });
+        // Its worktree is made ahead meanwhile: the send below finds it ready.
+        const deadline = Date.now() + 60_000;
+        while (hostLine('spare worktree ready') < added && Date.now() < deadline) {
+          await page.waitForTimeout(200);
+        }
+        await shot(
+          `05-folder-read-${suffix}`,
+          `A project added and read (${theme}, ${language}, ${width}×${height}): the bar under the composer names the project, New worktree and the base branch, no reading line (review: set, no picture of the bar once read).`,
+        );
+
+        // 6. Sent with the worktree ready: the turn starts at once, no line about a worktree.
+        await editor.click();
+        await page.keyboard.type('Explain the retry policy');
+        await page.keyboard.press('Enter');
+        await page.locator('.code-main .th-item[data-kind="user"]').first().waitFor();
+        await settled();
+        const lines = await prep.count();
+        if (lines > 0) {
+          ok = false;
+          log(`06 ${suffix}: a preparation line is on screen with the worktree ready`);
+        }
+        await shot(
+          `06-sent-ready-${suffix}`,
+          `Sent with the worktree made ahead ready (${theme}, ${language}, ${width}×${height}): the thread runs in its worktree at once, ${width >= 1000 ? 'its branch in the header' : 'the header too narrow for its branch'}, no line about a worktree (review: set, no picture of a send with the spare ready).`,
+        );
+        await page.locator('.code-main .th-footer').first().waitFor({ timeout: 60_000 });
       }
     }
   } catch (error) {
@@ -327,9 +400,43 @@ async function run(theme: string, language: 'en' | 'es'): Promise<boolean> {
       .screenshot({ path: join(OUT, `failed-${theme}-${language}.png`) })
       .catch(() => undefined);
   } finally {
-    await app.close();
+    // A thread or a setup script still at work makes Quit ask first (the system's box
+    // once the window is closed): answered Quit here. An app that still has not closed
+    // is ended with everything it started, by its own process id.
+    await app
+      .evaluate(({ dialog }) => {
+        dialog.showMessageBox = (async () => ({
+          response: 0,
+          checkboxChecked: false,
+        })) as typeof dialog.showMessageBox;
+      })
+      .catch(() => undefined);
+    const pid = app.process().pid;
+    const closed = app.close().then(
+      () => true,
+      () => true,
+    );
+    void page
+      .getByRole('button', { name: words.quit, exact: true })
+      .click({ timeout: 15_000 })
+      .catch(() => undefined);
+    const late = new Promise<boolean>((done) => setTimeout(() => done(false), 30_000));
+    if (!(await Promise.race([closed, late])) && pid !== undefined) {
+      log(`(${theme}, ${language}) the app did not close: ended by its process id`);
+      try {
+        execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+      } catch {
+        // Gone meanwhile.
+      }
+    }
     // A setup script the app started can outlive it a few seconds.
-    removeDir(box, 90_000);
+    try {
+      removeDir(box, 90_000);
+    } catch (error) {
+      log(
+        `(${theme}, ${language}) the data folder stays: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
   if (!clean) log(`(${theme}, ${language}) the page reported errors`);
   return ok && clean;
