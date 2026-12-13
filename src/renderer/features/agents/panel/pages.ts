@@ -115,10 +115,11 @@ export function pageCards(tabs: readonly BrowserTab[], acting: string | null): r
 
 /**
  * The page the agent used last, once one page changed: the one an action of
- * the agent starts on, or one it just opened. A page another page opened, or
- * the person, is not one the agent used; nor is a page that only changes while
- * the mark of an action already over is still on it (the mark fades a moment
- * after the action, and the agent may have moved on meanwhile).
+ * the agent starts on, one it asks the person to take over, or one it just
+ * opened. A page another page opened, or the person, is not one the agent
+ * used; nor is a page that only changes while the mark of an action already
+ * over is still on it (the mark fades a moment after the action, and the
+ * agent may have moved on meanwhile).
  */
 export function usedAfter(
   lastUsed: string | null,
@@ -128,6 +129,8 @@ export function usedAfter(
   const before = known.find((entry) => entry.id === tab.id);
   if (before === undefined)
     return tab.agent != null || tab.openedBy === 'agent' ? tab.id : lastUsed;
+  // Asking the person to take the page over is using it.
+  if (tab.request != null && before.request == null) return tab.id;
   const agent = tab.agent;
   if (agent == null) return lastUsed;
   const starts =

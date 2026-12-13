@@ -183,6 +183,10 @@ describe('the agent’s computer, one card however many pages are open', () => {
     // Another action on it is.
     const next = { ...marked, agent: { ...acting, action: 'Reading the page' } } as BrowserTab;
     expect(usedAfter('f', known, next)).toBe('b');
+    // Asking the person to take a page over is using it.
+    const asks = { ...five[3], request: { reason: 'Sign in', at: 1 } } as BrowserTab;
+    expect(usedAfter('f', known, asks)).toBe('d');
+    expect(usedAfter('f', [...known.slice(0, 3), asks], { ...asks, title: 'Later' })).toBe('f');
     // A marker that starts with no action yet (the agent switched to the page) is.
     const switched = { ...five[2], agent: { ...acting, action: null } } as BrowserTab;
     expect(usedAfter('f', known, switched)).toBe('c');
