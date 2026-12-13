@@ -159,7 +159,9 @@ describe('an app signed in with its own account', () => {
     });
     expect(server.sent).toEqual([]);
     const threadId = core.require(agent.id).mainThreadId as string;
-    expect(results(items(threadId)).at(-1)).toContain('The person said no to "Let Mail send mail?"');
+    expect(results(items(threadId)).at(-1)).toContain(
+      'The person said no to "Let Mail send mail?"',
+    );
 
     const offAllow = answerApprovals(sessions, 'allow', asked);
     await say(agent.id, 'call app-mail.move_mail {"id":"m1","folder":"Archive"}');
