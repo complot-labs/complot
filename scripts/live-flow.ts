@@ -146,8 +146,20 @@ async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   const list = page.getByRole('listbox');
-  await control.click();
-  await list.getByRole('option').first().waitFor({ timeout: 120_000 });
+  // The tool's own list arrives a moment after the menu opens; a cold tool takes longer.
+  for (let attempt = 1; ; attempt++) {
+    await control.click();
+    const shown = await list
+      .getByRole('option')
+      .first()
+      .waitFor({ timeout: 60_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (shown) break;
+    if (attempt === 3) throw new Error('The model list did not arrive. Nothing was sent.');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(5000);
+  }
   await page.waitForTimeout(500);
   const options = await list.getByRole('option').evaluateAll((items) =>
     items.map((item) => ({
@@ -239,9 +251,9 @@ try {
   if (steps.includes('site')) {
     stepStart = turnsRecorded();
     const prompt = `Open ${shop.named}/ and tell me the price of the trail lamp.`;
+    await send(prompt);
     // The person is away: the window is in the tray while the ask waits.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
-    await send(prompt);
     await page.waitForSelector(card, { timeout: 180_000 });
     const asked = Date.now();
     const seenCards = new Set<number>();
