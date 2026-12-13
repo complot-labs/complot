@@ -5,6 +5,7 @@ import { ownCall } from '../tool-words';
 import { briefingReason } from './briefing-reason';
 import {
   actOf,
+  browsesUnmarked,
   entryMs,
   foldOf,
   foldQuietRuns,
@@ -256,6 +257,42 @@ describe('own lines', () => {
       'text',
       'footer',
     ]);
+  });
+
+  it('gives the browser’s glyph to its steps a tool did not mark as the browser’s', () => {
+    const node = (name: string, category: ToolCall['category']): WorkNode =>
+      ({
+        item: { kind: 'tool', tool: { ...call(name, {}, 'done', T0, 10), category } },
+        children: [],
+      }) as unknown as WorkNode;
+    // Recorded with a free model: its tool names the app's own calls with an underscore.
+    expect(browsesUnmarked(node('complot-browser_navigate', 'other'))).toBe(true);
+    expect(browsesUnmarked(node('complot-browser.navigate', 'browser'))).toBe(false);
+    expect(browsesUnmarked(node('complot-memory_recall', 'other'))).toBe(false);
+  });
+
+  it('does not say the notification twice when the last words only repeat it', () => {
+    // Recorded with a free model: it notified, then answered with the same sentence.
+    const said = 'Two chairs: shipped, due Monday.';
+    const same = routineRun(0, 'a', { notify: said }).map((item) =>
+      item.kind === 'text' ? { ...item, text: 'two chairs:  shipped, due Monday' } : item,
+    );
+    const lines = withOwnLines(same);
+    expect(lines.map((item) => item.kind)).toEqual(['user', 'tool', 'tool', 'notice', 'turnEnd']);
+    // While they are being written, the words it begins with do not show for a moment.
+    const writing = same.map((item) =>
+      item.kind === 'text' ? { ...item, text: 'Two chairs: ship', streaming: true } : item,
+    );
+    expect(withOwnLines(writing).some((item) => item.kind === 'text')).toBe(false);
+    // Other words stay, and so do the same words in another run.
+    const other = withOwnLines(routineRun(1, 'b', { notify: said }));
+    expect(other.some((item) => item.kind === 'text')).toBe(true);
+    const later = routineRun(2, 'c').map((item) =>
+      item.kind === 'text' ? { ...item, text: said } : item,
+    );
+    expect(withOwnLines([...same, ...later]).filter((item) => item.kind === 'text')).toHaveLength(
+      1,
+    );
   });
 
   it('says when a notification was not shown, from the toolset’s own answer', () => {

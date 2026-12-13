@@ -85,6 +85,27 @@ function notifiedLine(item: ToolItem, text: string, shown: Shown): NoticeItem {
 
 const hasWords = (item: Item): boolean => item.kind === 'text' && item.text.trim() !== '';
 
+/** Words as said, for telling whether two say the same: case, spacing and the closing stop aside. */
+const plain = (text: string): string =>
+  text
+    .toLocaleLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[\s.!…"'”’]+$/u, '')
+    .trim();
+
+/**
+ * Last words that only repeat what the notification of the same turn said: the bell line says
+ * them once. While they are still being written, so are words the notification begins with.
+ */
+function repeatsTold(item: Item, told: ReadonlyMap<string, readonly string[]>): boolean {
+  if (item.kind !== 'text' || item.turnId === null) return false;
+  const said = told.get(item.turnId);
+  if (said === undefined) return false;
+  const words = plain(item.text);
+  if (words === '') return false;
+  return said.some((text) => text === words || (item.streaming && text.startsWith(words)));
+}
+
 /** A notice about a routine's or a watch's end (`Notice.life`). */
 export function isEnded(item: Item): item is NoticeItem {
   return item.kind === 'notice' && item.notice.code === 'ended' && item.notice.life != null;
@@ -103,6 +124,7 @@ export function withOwnLines(items: readonly Item[]): readonly Item[] {
   let changed = false;
   const out: Item[] = [];
   let waiting: NoticeItem[] = [];
+  const told = new Map<string, string[]>();
   const place = (): void => {
     if (waiting.length === 0) return;
     out.push(...waiting);
@@ -119,6 +141,9 @@ export function withOwnLines(items: readonly Item[]): readonly Item[] {
         changed = true;
         if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
         waiting.push(notifiedLine(item, said.text, said.shown));
+        if (item.turnId !== null) {
+          told.set(item.turnId, [...(told.get(item.turnId) ?? []), plain(said.text)]);
+        }
         continue;
       }
     }
@@ -132,6 +157,10 @@ export function withOwnLines(items: readonly Item[]): readonly Item[] {
         (item.kind === 'request' && item.request.state === 'pending'))
     ) {
       place();
+    }
+    if (told.size > 0 && repeatsTold(item, told)) {
+      changed = true;
+      continue;
     }
     out.push(item);
   }
@@ -483,6 +512,18 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
 }
 
 /** The time a row stands for: its own step's and the ones behind it, summed. */
+/**
+ * A step of the agent's browser that its tool did not mark as one (some tools report every
+ * call of the app's own toolsets alike): it takes the browser's glyph all the same.
+ */
+export function browsesUnmarked(node: WorkNode): boolean {
+  return (
+    node.item.kind === 'tool' &&
+    node.item.tool.category !== 'browser' &&
+    ownCall(node.item.tool.name)?.toolset === 'browser'
+  );
+}
+
 export function entryMs(entry: StepEntry): number {
   let total = 0;
   for (const node of [...entry.earlier, entry.node]) {

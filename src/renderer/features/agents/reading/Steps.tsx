@@ -22,7 +22,15 @@ import { Elapsed } from '../../thread/Work';
 import { useRoom } from '../room-context';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { ownCall } from '../tool-words';
-import { actOf, entryMs, phrasesOf, type StepEntry, shapeSteps, sitesAlong } from './fold';
+import {
+  actOf,
+  browsesUnmarked,
+  entryMs,
+  phrasesOf,
+  type StepEntry,
+  shapeSteps,
+  sitesAlong,
+} from './fold';
 import { readingStrings } from './strings';
 import { liveWords, summaryWords, toolLabel } from './words';
 
@@ -123,7 +131,12 @@ function EntryRow({
   const { iconOf } = useRoom();
   const { node } = entry;
   const icon = site === null ? null : (iconOf?.(site) ?? null);
-  const lead: ReactNode = icon === null ? undefined : <img src={icon} alt="" draggable={false} />;
+  const lead: ReactNode =
+    icon !== null ? (
+      <img src={icon} alt="" draggable={false} />
+    ) : browsesUnmarked(node) ? (
+      <Icon name="app-window" size={14} />
+    ) : undefined;
   const count = entry.kind === 'ask' ? entry.tries + 1 : entry.times;
   const note =
     entry.kind === 'ask'
