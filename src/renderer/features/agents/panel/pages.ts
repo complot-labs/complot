@@ -114,25 +114,37 @@ export function pageCards(tabs: readonly BrowserTab[], acting: string | null): r
 }
 
 /**
- * The page the agent used last, once one page changed: the one it acts on, or
- * one it just opened. A page another page opened, or the person, is not one
- * the agent used.
+ * The page the agent used last, once one page changed: the one an action of
+ * the agent starts on, or one it just opened. A page another page opened, or
+ * the person, is not one the agent used; nor is a page that only changes while
+ * the mark of an action already over is still on it (the mark fades a moment
+ * after the action, and the agent may have moved on meanwhile).
  */
 export function usedAfter(
   lastUsed: string | null,
   known: readonly BrowserTab[],
   tab: BrowserTab,
 ): string | null {
-  if (tab.agent != null) return tab.id;
-  const opened = tab.openedBy === 'agent' && !known.some((entry) => entry.id === tab.id);
-  return opened ? tab.id : lastUsed;
+  const before = known.find((entry) => entry.id === tab.id);
+  if (before === undefined)
+    return tab.agent != null || tab.openedBy === 'agent' ? tab.id : lastUsed;
+  const agent = tab.agent;
+  if (agent == null) return lastUsed;
+  const starts =
+    before.agent == null || (agent.action !== null && agent.action !== before.agent.action);
+  return starts ? tab.id : lastUsed;
 }
 
-/** The page the agent used last among pages read all at once (oldest first). */
+/**
+ * The page the agent used last among pages read all at once (oldest first): one
+ * an action runs on now; else the one kept from before, still open; else one
+ * still marked from an action just over; else the last the agent opened.
+ */
 export function usedIn(tabs: readonly BrowserTab[], kept: string | null): string | null {
   return (
-    tabs.find((tab) => tab.agent != null)?.id ??
+    tabs.find((tab) => tab.agent != null && tab.agent.action !== null)?.id ??
     (tabs.some((tab) => tab.id === kept) ? kept : null) ??
+    tabs.find((tab) => tab.agent != null)?.id ??
     tabs.findLast((tab) => tab.openedBy === 'agent')?.id ??
     null
   );

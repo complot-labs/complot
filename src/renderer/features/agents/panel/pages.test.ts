@@ -172,6 +172,22 @@ describe('the agent’s computer, one card however many pages are open', () => {
     expect(usedAfter('a', known, tab('c', 3, { openedBy: 'agent', title: 'New' }))).toBe('a');
   });
 
+  it('a page still marked from an action that is over does not take the card back', () => {
+    const marked = { ...five[1], agent: acting } as BrowserTab;
+    const known = [five[0] as BrowserTab, marked, ...five.slice(2, 4)];
+    // The action ends (its marker fades a moment later): not a new use.
+    const done = { ...marked, agent: { ...acting, action: null } } as BrowserTab;
+    expect(usedAfter('f', known, done)).toBe('f');
+    // Something else changes on it meanwhile (a title, a load, handed back): not a use either.
+    expect(usedAfter('f', known, { ...marked, title: 'Later' } as BrowserTab)).toBe('f');
+    // Another action on it is.
+    const next = { ...marked, agent: { ...acting, action: 'Reading the page' } } as BrowserTab;
+    expect(usedAfter('f', known, next)).toBe('b');
+    // A marker that starts with no action yet (the agent switched to the page) is.
+    const switched = { ...five[2], agent: { ...acting, action: null } } as BrowserTab;
+    expect(usedAfter('f', known, switched)).toBe('c');
+  });
+
   it('read all at once: the page it acts on, else the one kept, else the last it opened', () => {
     const opened = [
       tab('a', 1, { openedBy: 'agent' }),
@@ -185,6 +201,10 @@ describe('the agent’s computer, one card however many pages are open', () => {
       usedIn([...opened.slice(0, 2), { ...opened[2], agent: acting } as BrowserTab], 'a'),
     ).toBe('c');
     expect(usedIn([tab('p', 1, { openedBy: 'person' })], null)).toBeNull();
+    // The mark of an action already over, still fading: the page kept wins; with none kept, it.
+    const fading = { ...opened[2], agent: { ...acting, action: null } } as BrowserTab;
+    expect(usedIn([...opened.slice(0, 2), fading], 'a')).toBe('a');
+    expect(usedIn([...opened.slice(0, 2), fading], null)).toBe('c');
   });
 
   it('shows a page that asks the person first, then one the person holds', () => {
