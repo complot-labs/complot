@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserTab } from '../../../../shared/browser';
-import { hostOf, pageCards, sortedTabs, titleOf, withoutTab, withTab } from './pages';
+import {
+  computerCard,
+  computerPage,
+  hostOf,
+  pageCards,
+  sortedTabs,
+  titleOf,
+  usedAfter,
+  usedIn,
+  withoutTab,
+  withTab,
+} from './pages';
 
 function tab(id: string, createdAt: number, patch: Partial<BrowserTab> = {}): BrowserTab {
   return {
@@ -115,5 +126,84 @@ describe('the cards of an agent’s browser', () => {
     expect(hostOf('http://localhost:3000/x')).toBe('localhost:3000');
     expect(hostOf('about:blank')).toBe('');
     expect(hostOf('not a url')).toBe('not a url');
+  });
+});
+
+describe('the agent’s computer, one card however many pages are open', () => {
+  const five = [tab('a', 1), tab('b', 2), tab('c', 3), tab('d', 4), tab('e', 5)];
+  const shown = (
+    tabs: readonly BrowserTab[],
+    actingId: string | null = null,
+    lastUsed: string | null = null,
+  ): string | null => computerPage(tabs, actingId, lastUsed)?.id ?? null;
+
+  it('has no card with no page open', () => {
+    expect(computerPage([], null, null)).toBeNull();
+    expect(computerCard([], null, null)).toBeNull();
+  });
+
+  it('shows the newest page when nothing else says which, and counts the rest', () => {
+    expect(shown(five)).toBe('e');
+    expect(computerCard(five, null, null)).toMatchObject({ page: { id: 'e' }, more: 4 });
+    expect(computerCard([tab('a', 1)], null, null)?.more).toBe(0);
+  });
+
+  it('follows the agent to the page it acts on', () => {
+    const tabs = five.map((entry) => (entry.id === 'b' ? { ...entry, agent: acting } : entry));
+    expect(shown(tabs, 'b')).toBe('b');
+    expect(computerCard(tabs, 'b', null)?.page).toMatchObject({ id: 'b', driven: true });
+    // Between two actions the page of its turn is still the one shown.
+    expect(shown(five, 'c')).toBe('c');
+  });
+
+  it('stays on the page the agent used last once its turn is over', () => {
+    expect(shown(five, null, 'b')).toBe('b');
+    // One that closed is forgotten: the newest again.
+    expect(shown(five, null, 'z')).toBe('e');
+  });
+
+  it('a page is used when the agent acts on it or opens it, not when a page or the person does', () => {
+    const known = five.slice(0, 4);
+    expect(usedAfter('a', known, { ...five[1], agent: acting } as BrowserTab)).toBe('b');
+    expect(usedAfter('a', known, tab('f', 6, { openedBy: 'agent' }))).toBe('f');
+    expect(usedAfter('a', known, tab('f', 6, { openedBy: 'page' }))).toBe('a');
+    expect(usedAfter('a', known, tab('f', 6, { openedBy: 'person' }))).toBe('a');
+    // A page it opened earlier that only changes (a title, a load) is not used again.
+    expect(usedAfter('a', known, tab('c', 3, { openedBy: 'agent', title: 'New' }))).toBe('a');
+  });
+
+  it('read all at once: the page it acts on, else the one kept, else the last it opened', () => {
+    const opened = [
+      tab('a', 1, { openedBy: 'agent' }),
+      tab('b', 2, { openedBy: 'agent' }),
+      tab('c', 3, { openedBy: 'page' }),
+    ];
+    expect(usedIn(opened, null)).toBe('b');
+    expect(usedIn(opened, 'a')).toBe('a');
+    expect(usedIn(opened, 'gone')).toBe('b');
+    expect(
+      usedIn([...opened.slice(0, 2), { ...opened[2], agent: acting } as BrowserTab], 'a'),
+    ).toBe('c');
+    expect(usedIn([tab('p', 1, { openedBy: 'person' })], null)).toBeNull();
+  });
+
+  it('shows a page that asks the person first, then one the person holds', () => {
+    const asks = five.map((entry) =>
+      entry.id === 'a' ? { ...entry, request: { reason: 'Sign in', at: 1 } } : entry,
+    );
+    expect(shown(asks, 'b', 'c')).toBe('a');
+    expect(computerCard(asks, 'b', 'c')?.page.state).toBe('asks');
+    const held = five.map((entry) => (entry.id === 'd' ? { ...entry, held: true } : entry));
+    expect(shown(held, null, 'b')).toBe('d');
+    // The agent acting on another page leads: the card follows the agent.
+    expect(shown(held, 'b')).toBe('b');
+    expect(computerCard(held, null, null)?.page.state).toBe('held');
+  });
+
+  it('says a page that failed, and a page that loads', () => {
+    const error = { code: -102, description: 'ERR_CONNECTION_REFUSED', url: 'http://localhost:9/' };
+    expect(computerCard([tab('a', 1, { error })], null, null)?.page.state).toBe('failed');
+    const loading = computerCard([tab('a', 1, { loading: true })], null, null);
+    expect(loading).toMatchObject({ loading: true, page: { state: 'loading' } });
   });
 });

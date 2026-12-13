@@ -487,7 +487,8 @@ function TakeOverCard({
 
 // ------------------------------------------------------------- conversation
 
-const drafts = new Map<string, ComposerDraft>();
+/** Drafts of every conversation field, by `draftKey`: the large view's fields keep theirs here too. */
+export const conversationDrafts = new Map<string, ComposerDraft>();
 
 function suggestionText(suggestion: Suggestion, s: AgentsStrings): { label: string; send: string } {
   switch (suggestion.kind) {
@@ -532,17 +533,28 @@ const openExternal = (url: string): void => {
   if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
 };
 
-function AgentConversationView({
+/**
+ * The conversation with an agent and the field at its foot. The room draws it
+ * under its header; the agent's computer, large, draws the same one beside the
+ * page (`beside`).
+ */
+export function AgentConversationView({
   agent,
   status,
   thread,
   draftKey: key,
+  beside,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
   readonly thread: Thread | null;
   /** Names the conversation for the draft: the main one keeps its name when its thread is created. */
   readonly draftKey: string;
+  /**
+   * Drawn beside the agent's page, large: the page shown there. A request to take over that
+   * page is said under it, where it is taken; one for another of its pages is a card here.
+   */
+  readonly beside?: string;
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
@@ -748,7 +760,8 @@ function AgentConversationView({
   const stepRunning = items.some((item) => item.kind === 'tool' && item.tool.status === 'running');
   // The page's card beside the conversation already shows the page that asks.
   const panelOpen = usePanelOpen();
-  const cardsShown = panelOpen && state.panelTab === 'browser';
+  const cardsShown = beside === undefined && panelOpen && state.panelTab === 'browser';
+  const askedHere = asked !== null && asked.id === beside;
   const queued = thread?.queued ?? [];
   const empty = conversation.phase === 'ready' && items.length === 0 && !running;
 
@@ -788,7 +801,9 @@ function AgentConversationView({
           status={
             <>
               {/* The request is said here; the page's card in the Browser tab only marks it. */}
-              {asked !== null && <TakeOverCard agent={agent} tab={asked} pictured={cardsShown} />}
+              {asked !== null && !askedHere && (
+                <TakeOverCard agent={agent} tab={asked} pictured={cardsShown} />
+              )}
               {/* While it asks the person to take over, the card above says what it waits for. */}
               <ActivityLine
                 agent={agent}
@@ -851,10 +866,10 @@ function AgentConversationView({
                 state={threadState}
                 started={threadId !== null}
                 files={searchFiles}
-                initialDraft={drafts.get(key)}
+                initialDraft={conversationDrafts.get(key)}
                 onDraftChange={(draft, id) => {
-                  if (draft === null) drafts.delete(id);
-                  else drafts.set(id, draft);
+                  if (draft === null) conversationDrafts.delete(id);
+                  else conversationDrafts.set(id, draft);
                 }}
                 onSend={send}
                 // Its turn waits while the person holds a page: there is nothing to stop.

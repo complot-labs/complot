@@ -1079,11 +1079,12 @@
   }
 
   /*
-   * The agent's browser, without a browser's frame: a card per page it has
-   * open (a picture of the page, its title, where it is). The cards sit on the
-   * panel's surface: the picture is the page itself, edged by a hairline;
-   * nothing paints a box. On hover a card says "Open" over its picture and
-   * offers to close the page at its corner.
+   * The agent's browser, without a browser's frame: one card, its computer. The
+   * picture is the page it shows now, edged by a hairline on the panel's surface;
+   * under it one line: the page's icon and title, its marks, and how many more
+   * pages are open. The card takes the panel's width up to the largest size a
+   * page's picture is drawn at (`--computer-max`: half an agent's page of
+   * 1280 × 800), so it is always a reduction, sharp, never stretched.
    */
   .ag-browser {
     display: flex;
@@ -1096,23 +1097,17 @@
     flex: 1;
     min-height: 0;
   }
-  .ag-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr));
-    gap: var(--space-20) var(--space-16);
-    margin: 0;
+  .ag-computer {
+    --computer-max: 640px; /* design-guard: allow the largest picture of a page: half its 1280 px */
     padding: var(--space-16);
-    list-style: none;
   }
   .ag-card {
     position: relative;
-    min-width: 0;
-  }
-  .ag-card-open {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-8);
     width: 100%;
+    max-width: var(--computer-max);
     min-width: 0;
     padding: 0;
     border: 0;
@@ -1133,7 +1128,6 @@
     display: grid;
     place-items: center;
     aspect-ratio: 16 / 10;
-    margin-bottom: var(--space-6);
     overflow: hidden;
     border: var(--hair) solid var(--line);
     border-radius: var(--r-lg);
@@ -1192,7 +1186,7 @@
     color: var(--text-2);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
   }
-  /* What a click does, over the picture, while the pointer is on the card: shown, not faded. */
+  /* What a press does, over the picture, while the pointer is on the card: shown, not faded. */
   .ag-card-pill {
     position: absolute;
     display: none;
@@ -1208,49 +1202,57 @@
     /* An edge, no drop: a shadow on a white page reads as a smudge. */
     box-shadow: inset 0 0 0 var(--hair) var(--line);
   }
-  /* Two classes: the kit's button sets its own position and display. */
-  .ag-card > .ag-card-close {
-    position: absolute;
-    top: var(--space-6);
-    right: var(--space-6);
-    display: none;
-    background: var(--bg-raised);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  .ag-card:hover .ag-card-pill,
+  .ag-card:focus-visible .ag-card-pill {
+    display: inline-flex;
   }
-  .ag-card:hover,
-  .ag-card:focus-within {
-    & .ag-card-pill {
-      display: inline-flex;
-    }
-    & > .ag-card-close {
-      display: inline-flex;
-    }
-  }
-  .ag-card-title,
-  .ag-card-host {
+  /* Under the picture, one line: the page's icon and name, its marks, the count of the rest. */
+  .ag-card-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .ag-card-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-16);
+    height: var(--space-16);
+    color: var(--text-2);
+    & > img {
+      border-radius: var(--r-xs);
+    }
   }
   .ag-card-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
     &[data-quiet] {
       color: var(--text-2);
       font-weight: var(--weight-regular);
     }
   }
-  .ag-card-where {
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
-    min-width: 0;
+  .ag-card-held {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-2);
+  }
+  .ag-card-more {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: var(--space-4);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .ag-card-dot {
     flex: none;
@@ -1350,14 +1352,33 @@
       --fade-end: var(--space-32);
     }
   }
-  .ag-cs-tab {
+  /* A page's tab and its close glyph, which sits over the tab's end. */
+  .ag-cs-tab-wrap {
+    position: relative;
     display: flex;
     flex: 0 1 220px; /* design-guard: allow the widest a page's tab grows */
     min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
+  }
+  .ag-cs-tab-close {
+    position: absolute;
+    inset-block: 0;
+    right: var(--space-2);
+    margin-block: auto;
+    visibility: hidden;
+  }
+  /* Shown on the page in front, and on another while the pointer or the keyboard is on it. */
+  .ag-cs-tab-wrap:is([data-selected], :hover, :focus-within) > .ag-cs-tab-close {
+    visibility: visible;
+  }
+  .ag-cs-tab {
+    display: flex;
+    flex: 1;
+    min-width: 0;
     align-items: center;
     gap: var(--space-6);
     height: var(--h-control-sm);
-    padding-inline: var(--space-8);
+    /* The close glyph's room at the end: what the tab says never runs under it. */
+    padding-inline: var(--space-8) calc(var(--h-control-xs) + var(--space-4));
     border: 0;
     border-radius: var(--r-md);
     background: none;

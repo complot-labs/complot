@@ -112,3 +112,75 @@ export function pageCards(tabs: readonly BrowserTab[], acting: string | null): r
     };
   });
 }
+
+/**
+ * The page the agent used last, once one page changed: the one it acts on, or
+ * one it just opened. A page another page opened, or the person, is not one
+ * the agent used.
+ */
+export function usedAfter(
+  lastUsed: string | null,
+  known: readonly BrowserTab[],
+  tab: BrowserTab,
+): string | null {
+  if (tab.agent != null) return tab.id;
+  const opened = tab.openedBy === 'agent' && !known.some((entry) => entry.id === tab.id);
+  return opened ? tab.id : lastUsed;
+}
+
+/** The page the agent used last among pages read all at once (oldest first). */
+export function usedIn(tabs: readonly BrowserTab[], kept: string | null): string | null {
+  return (
+    tabs.find((tab) => tab.agent != null)?.id ??
+    (tabs.some((tab) => tab.id === kept) ? kept : null) ??
+    tabs.findLast((tab) => tab.openedBy === 'agent')?.id ??
+    null
+  );
+}
+
+/**
+ * The page the agent's computer shows on its one card: the page that asks the
+ * person for something; else the one the agent acts on in its turn; else the
+ * one the person holds; else the one the agent used last (`lastUsed`); else
+ * the newest. `null` with no page open.
+ */
+export function computerPage(
+  tabs: readonly BrowserTab[],
+  acting: string | null,
+  lastUsed: string | null,
+): BrowserTab | null {
+  return (
+    tabs.find((tab) => tab.request !== null && !tab.held) ??
+    (acting === null ? undefined : tabs.find((tab) => tab.id === acting)) ??
+    tabs.find((tab) => tab.held) ??
+    (lastUsed === null ? undefined : tabs.find((tab) => tab.id === lastUsed)) ??
+    tabs.at(-1) ??
+    null
+  );
+}
+
+/** The agent's computer as its one card says it: the page it shows, and how many more are open. */
+export interface ComputerCard {
+  readonly page: PageCard;
+  /** Pages open besides the one shown. */
+  readonly more: number;
+  readonly favicon: string | null;
+  readonly loading: boolean;
+}
+
+export function computerCard(
+  tabs: readonly BrowserTab[],
+  acting: string | null,
+  lastUsed: string | null,
+): ComputerCard | null {
+  const shown = computerPage(tabs, acting, lastUsed);
+  if (shown === null) return null;
+  const [page] = pageCards([shown], acting);
+  if (page === undefined) return null;
+  return {
+    page,
+    more: tabs.length - 1,
+    favicon: shown.favicon,
+    loading: shown.loading && page.state === 'loading',
+  };
+}
