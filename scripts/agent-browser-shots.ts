@@ -560,7 +560,7 @@ try {
           await windowShot(
             'stage-question-column',
             wide
-              ? 'Answer opened the conversation beside the page: the question card at its end, answered there as in the room; the pill says Waits for your answer, no button'
+              ? 'Answer opened the conversation beside the page: the question card at its end, answered there as in the room; the pill says Waits for your answer, with the page’s own Take over (the answer is given in the column)'
               : 'Answer brought the conversation to the front at 720: the question card at its end',
           );
           const question = p.locator(`${stage} .ag-cs-chat .th-request`);
@@ -585,7 +585,7 @@ try {
             await thumbShown(p);
             await shot(
               'panel-widest',
-              'The side panel dragged as wide as it goes: it stops where the conversation keeps its least width, the header, the bubbles and the field still read whole; the card at its largest (640 px), never enlarged past it',
+              'The side panel dragged as wide as it goes: it stops where the conversation keeps its least width, the header, the bubbles and the field still read whole; the card as wide as the panel lets it (at most 640 px), its picture taken at that size, never enlarged',
             );
             await p.locator('[data-section="agents"] .shell-panel-grip').focus();
             await p.keyboard.press('Enter');

@@ -117,8 +117,13 @@ async function start(): Promise<void> {
     win?.setSize(1440, 900);
     win?.center();
   });
-  await page.waitForSelector('.ag-starts[data-ready], .ag-row[data-agent]', { timeout: 60_000 });
-  await page.waitForTimeout(2000);
+  // The section reopens what was on screen last, a moment after it is drawn.
+  await page
+    .locator('.ag-row[data-agent], [data-meet], [data-action="new-agent"]')
+    .first()
+    .waitFor({ timeout: 60_000 })
+    .catch(() => undefined);
+  await page.waitForTimeout(4000);
 }
 
 /** The window as the screen shows it: the page large is a native view. */
@@ -143,24 +148,29 @@ async function shot(name: string): Promise<void> {
   say(`  shot ${file}`);
 }
 
+/** One line in the ledger for every turn the step spent. */
 function record(step: string, prompt: string, why: string, turns: number, extra: object): void {
-  appendFileSync(
-    ledger,
-    `${JSON.stringify({
-      at: new Date().toISOString(),
-      section: 'agents',
-      lane: 'ag-computer',
-      tool: provider,
-      model: values.model ?? null,
-      effort: null,
-      step,
-      prompt,
-      why,
-      turns,
-      total: turnsRecorded(),
-      ...extra,
-    })}\n`,
-  );
+  const total = turnsRecorded();
+  for (let turn = 1; turn <= Math.max(1, turns); turn++) {
+    appendFileSync(
+      ledger,
+      `${JSON.stringify({
+        at: new Date().toISOString(),
+        section: 'agents',
+        lane: 'ag-computer',
+        tool: provider,
+        model: values.model ?? null,
+        effort: null,
+        step,
+        turn: `${turn} of ${turns}`,
+        prompt,
+        why,
+        turns: turns === 0 ? 0 : 1,
+        total,
+        ...extra,
+      })}\n`,
+    );
+  }
 }
 
 async function idle(timeout = 300_000): Promise<void> {
@@ -209,7 +219,7 @@ async function watch(): Promise<void> {
   say(`chosen: ${(await control.getAttribute('aria-label')) ?? ''}`);
   let before = turnsRecorded();
   await form.locator('[data-action="create"]').click();
-  await page.waitForSelector('.ag-head-name:text-is("Scout")');
+  await page.locator('.ag-head-name', { hasText: 'Scout' }).first().waitFor({ timeout: 30_000 });
   await idle();
   record('greeting', '(the new agent greets)', 'the agent is made', turnsRecorded() - before, {});
 
