@@ -604,6 +604,22 @@ async function agentsBrowser(): Promise<void> {
       await pageCaptures(app);
       await measure(app, page, 'agents: acting in its browser, the page open large');
       say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+      // Its conversation beside the page (an earlier build has no such column).
+      const column = page.locator('[data-action="toggle-chat"]');
+      if ((await column.count()) > 0) {
+        await column.click();
+        await page.waitForTimeout(2000);
+        await blur(page);
+        await page.mouse.move(900, 500);
+        await pageCaptures(app);
+        await measure(
+          app,
+          page,
+          'agents: acting in its browser, the page large beside its conversation',
+        );
+        say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+        await column.click();
+      }
       await page.locator('[data-action="back-to-chat"]').click();
       await page.waitForTimeout(1500);
     }

@@ -1,15 +1,18 @@
 /**
- * The agent's browser in the Agents section, pictured from the real built app
- * with the demo tool and local pages this script serves on 127.0.0.1: the
- * Browser tab with no page, one card (and under the pointer), three (one
- * being driven) and many (a long title, a page without a title, a page that
- * failed); a page opened large while the agent works and after Take over,
- * with one page and with three; the agent asking the person to take a page
- * over; then the state beside the agent's name in the header of its
- * conversation (working, waiting, paused, failed, at its plan limit). The
- * large view holds the real page, a native view a picture of the app's own
- * page leaves out: those are pictures of the window as the screen shows it. Dark and light, English and Spanish, 1280×800 and
- * 720×600. Throwaway data in `.tmp/`; nothing leaves this computer.
+ * The agent's computer in the Agents section, pictured from the real built
+ * app with the demo tool and local pages this script serves on 127.0.0.1:
+ * the Browser tab's one card with no page, one page, five pages, the agent
+ * acting, a page that failed, a page that asks the person to sign in and a
+ * page in the person's hands; the page large with its conversation hidden
+ * (the field floats under it) and beside it (sent from the floating field),
+ * the divider being dragged, an ask said on the page with the conversation
+ * hidden; at 720 the head switches between the page and the conversation;
+ * the side panel dragged as wide as it goes; then the state beside the
+ * agent's name in the header of its conversation. The large view holds the
+ * real page, a native view a picture of the app's own page leaves out:
+ * those are pictures of the window as the screen shows it. Dark and light,
+ * English and Spanish, 1280×800 and 720×600. Throwaway data in `.tmp/`;
+ * nothing leaves this computer.
  *
  *   node scripts/agent-browser-shots.ts --out <folder> [--no-build]
  *        [--theme dark|light] [--language en|es] [--width 1280|720]
@@ -187,7 +190,7 @@ async function stop(p: Page): Promise<void> {
   await idle(p, 60_000);
 }
 
-/** Stops the agent from the field under its page. */
+/** Stops the agent from the field in the large view, the floating one or the column's. */
 async function stopIn(p: Page, scope: string): Promise<void> {
   const button = p
     .locator(`${scope} button[aria-label="Stop"], ${scope} button[aria-label="Detener"]`)
@@ -211,30 +214,41 @@ async function browserPanel(p: Page, open: boolean): Promise<void> {
   await settle(p, 400);
 }
 
-/** Every card on screen has its picture (or says why it has none). */
-async function thumbsShown(p: Page): Promise<void> {
+/** The card has its picture (or says why it has none). */
+async function thumbShown(p: Page): Promise<void> {
   await p
     .waitForFunction(
-      () =>
-        [...document.querySelectorAll('.ag-card')].every((card) => {
-          const r = card.getBoundingClientRect();
-          if (r.bottom < 0 || r.top > window.innerHeight) return true;
-          const state = card.getAttribute('data-state');
-          if (state === 'failed' || state === 'crashed') return true;
-          return card.querySelector('[data-thumb="shown"]') !== null;
-        }),
+      () => {
+        const card = document.querySelector('.ag-card');
+        if (card === null) return false;
+        const state = card.getAttribute('data-state');
+        if (state === 'failed' || state === 'crashed') return true;
+        return card.querySelector('[data-thumb="shown"]') !== null;
+      },
       undefined,
       { timeout: 20_000 },
     )
-    .catch(() => say('    (a card had no picture yet)'));
+    .catch(() => say('    (the card had no picture yet)'));
 }
 
-/** The card whose title starts with these words. */
-const cardOf = (p: Page, title: string) =>
-  p.locator('.ag-card', { has: p.locator('.ag-card-title', { hasText: title }) }).first();
+/** The card on the page it shows now. */
+async function cardOn(p: Page, title: string): Promise<void> {
+  await p.waitForSelector(`.ag-card .ag-card-title:text-is("${title}")`, { timeout: 30_000 });
+}
 
-const tabIdOf = async (p: Page, title: string): Promise<string> =>
-  (await cardOf(p, title).getAttribute('data-tab')) ?? '';
+/** Opens the large view from the card. */
+async function openLarge(p: Page): Promise<void> {
+  await browserPanel(p, true);
+  await p.locator('.ag-card').click();
+  await p.locator(stage).waitFor();
+}
+
+/** The conversation in the large view: on screen or not (beside, or switched to the front). */
+async function chat(p: Page, shown: boolean): Promise<void> {
+  const toggle = p.locator(`${stage} [data-action="toggle-chat"]`);
+  if (((await toggle.getAttribute('aria-pressed')) === 'true') !== shown) await toggle.click();
+  await p.locator(`${stage} .ag-cs-chat`).waitFor({ state: shown ? 'visible' : 'detached' });
+}
 
 // ------------------------------------------------------------------ pictures
 
@@ -243,8 +257,8 @@ const SIZES = [
   [720, 600],
 ] as const;
 const WORDS = {
-  en: { name: 'Scout', role: 'Looks things up on the web' },
-  es: { name: 'Scout', role: 'Busca cosas en la web' },
+  en: { name: 'Scout', role: 'Looks things up on the web', sent: 'Thanks, keep going' },
+  es: { name: 'Scout', role: 'Busca cosas en la web', sent: 'Gracias, sigue' },
 } as const;
 
 const indexFile = join(out, 'index.txt');
@@ -259,6 +273,7 @@ try {
       for (const [width, height] of SIZES) {
         if (values.width !== undefined && Number(values.width) !== width) continue;
         const tag = `${theme}-${language}-${width}`;
+        const wide = width >= 1280;
         say(`${tag}`);
         const { app, page: p } = await launchApp({
           dataDir: join(work, tag),
@@ -287,11 +302,11 @@ try {
           say(`  ${file}`);
         };
         /**
-         * The window as the screen shows it: a page in the person's hands is a
-         * native view, which a picture of the app's own page leaves out.
+         * The window as the screen shows it: the page large is a native view, which a picture
+         * of the app's own page leaves out.
          */
-        const windowShot = async (name: string, what: string): Promise<void> => {
-          await settle(p, 600);
+        const windowShot = async (name: string, what: string, ms = 600): Promise<void> => {
+          await settle(p, ms);
           const png = await app.evaluate(async ({ BrowserWindow, desktopCapturer }) => {
             const win = BrowserWindow.getAllWindows()[0];
             if (win === undefined) return null;
@@ -328,129 +343,158 @@ try {
           await p.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
           await idle(p);
 
-          // The Browser tab with nothing open.
+          // ---- the one card
           await browserPanel(p, true);
           await p.mouse.move(4, 4);
           await shot(
-            'browser-empty',
-            'The Browser tab of an agent with no page open: one quiet line; + and expand drawn at rest, no hover fill (review: "+" keeps a hover fill)',
+            'computer-empty',
+            'The Browser tab of an agent with no page open: the empty state as before, one quiet line; only + in the panel head (no expand control any more)',
           );
 
-          // One page.
           await send(p, call('tabs', { action: 'new', url: `${site.origin}/planting.html` }));
           await idle(p);
           await browserPanel(p, true);
-          await p.locator('.ag-card').first().waitFor();
-          await thumbsShown(p);
+          await cardOn(p, 'Spring planting schedule');
+          await thumbShown(p);
           await p.mouse.move(4, 4);
           await shot(
-            'browser-one',
-            'One card: the page as a picture drawn pixel for pixel (no browser frame), its title, its host; + and the expand control in the panel head; nothing under the cards, no Activity row (review: the Activity row must go)',
+            'computer-one',
+            'One page: one card the panel’s width (at most 640 px), the page’s picture sharp, cut from its top left, edged by a hairline; under it one line, the page’s icon and title; no count, no close control, no host line',
           );
-          await p.locator('.ag-card').first().hover();
+          await p.locator('.ag-card').hover();
           await shot(
-            'browser-one-hover',
-            'The card under the pointer: a small Open pill in the middle of its picture with a hairline edge and no drop shadow, and a close control at its corner (review: the Open pill shadow reads as a smudge)',
+            'computer-one-hover',
+            'The card under the pointer: a small Open pill in the middle of its picture, its edge a step stronger; nothing that closes',
           );
           await p.mouse.move(4, 4);
 
-          // That page large, the agent acting on it, then the person holding it.
-          const planting = await tabIdOf(p, 'Spring planting');
-          await send(
-            p,
-            [
-              call('scroll', { direction: 'down', amount: 240, tabId: planting }),
-              call('wait', { ms: 40_000, tabId: planting }),
-            ].join('\n'),
-          );
-          await browserPanel(p, true);
-          await p.locator('.ag-card-open').first().click();
-          await p.locator(`${stage} .ag-cs-tab[data-driven]`).waitFor({ timeout: 20_000 });
-          await p.mouse.move(4, 4);
-          await windowShot(
-            'stage-one-working',
-            'The page large while the agent works: its character, name and Working centred, Back to chat; one tab; back, forward, reload as small quiet glyphs, never brighter than the buttons of stage-one-held, and the address as a plain line of text with its dot, no field (review: the nav row looks the same watched and taken over); the real page, sharp; the pill says "Giving the page a moment…", a working word (review: "Waiting for the page…" beside Working), and Take over; the field to message it, with Stop',
-          );
-          await p.locator(`${stage} .ag-cs-pill [data-action="take-over"]`).click();
-          await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor();
-          await p.mouse.move(4, 4);
-          await windowShot(
-            'stage-one-held',
-            'Taken over: no badge beside the name and no Stop in the field, only the pill says You are in control, with Hand back (review: Working and Stop while the pill says You are in control); the controls are buttons, the address a filled field, + opens a page: plainly not the row of stage-one-working (review: the nav row looks the same)',
-          );
-          await p.locator(`${stage} [data-action="hand-back"]`).click();
-          await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor({ state: 'detached' });
-          await stopIn(p, stage);
-          await p.locator(`${stage} [data-action="back-to-chat"]`).click();
-
-          // Three pages, the agent at work on the second: its card is marked.
           await send(
             p,
             [
               call('tabs', { action: 'new', url: `${site.origin}/shop.html` }),
               call('tabs', { action: 'new', url: `${site.origin}/report.html` }),
+              call('tabs', { action: 'new', url: `${site.origin}/list.html` }),
+              call('tabs', { action: 'new', url: `${site.origin}/weather.html` }),
             ].join('\n'),
           );
           await idle(p);
           await browserPanel(p, true);
-          const shop = await tabIdOf(p, 'Garden tools');
+          await cardOn(p, 'Weather this week');
+          await thumbShown(p);
+          await p.mouse.move(4, 4);
+          await shot(
+            'computer-five',
+            'Five pages, still one card: the page it opened last (Weather this week) and, at the end of the line under it, "4 more pages" in the quiet ink',
+          );
+
+          const shop = await (async () => {
+            // The shop's id, from its tab in the large view.
+            await openLarge(p);
+            const id =
+              (await p
+                .locator(`${stage} .ag-cs-tab`, { hasText: 'Garden tools' })
+                .getAttribute('data-tab')) ?? '';
+            await p.locator(`${stage} [data-action="back-to-chat"]`).click();
+            return id;
+          })();
           await send(
             p,
             [
               call('scroll', { direction: 'down', amount: 200, tabId: shop }),
-              call('wait', { ms: 40_000, tabId: shop }),
+              call('wait', { ms: 45_000, tabId: shop }),
             ].join('\n'),
           );
           await browserPanel(p, true);
           await p.waitForSelector('.ag-card[data-driven]', { timeout: 30_000 });
-          await thumbsShown(p);
+          await thumbShown(p);
           await p.mouse.move(4, 4);
           await shot(
-            'browser-three',
-            width >= 1280
-              ? 'Three cards in the order they were opened; the one the agent drives has the working color on its edge and a dot before its host; the header says Working; "Using the browser" said once, as the running step: no line under the conversation repeats it (review: said twice); no Activity row (review)'
-              : 'Three cards in the order they were opened, the sheet over the conversation (no header shows at 720); the one the agent drives has the working color on its edge and a dot before its host; no Activity row (review: the index promised a header at 720; the Activity row must go). The miniatures at this size are the open owner question on page size',
+            'computer-acting',
+            wide
+              ? 'The agent at work on another page: the card cut to the shop at once (no slide), its edge in the working color and a working dot after its title, "4 more pages"; the header says Working'
+              : 'The agent at work, the panel a sheet over the conversation: the card on the shop with the working edge and dot, "4 more pages"',
           );
-          await cardOf(p, 'Garden tools').locator('.ag-card-open').click();
+
+          // ---- large, the conversation hidden, then beside it
+          await openLarge(p);
           await p.locator(`${stage} .ag-cs-tab[data-driven]`).waitFor({ timeout: 20_000 });
           await p.mouse.move(4, 4);
           await windowShot(
-            'stage-three-working',
-            'Three tabs, the shop in front and marked as the one the agent acts on; the long title cut at its end; the nav row quiet: glyphs, the address a plain line (review: the nav row looks the same watched and taken over); the real page with the pill and the field',
+            'stage-hidden-working',
+            wide
+              ? 'The page large while the agent works, its conversation hidden: the switch for the conversation at the start of the head (not pressed), who centred, Back to chat at the end; the tabs, each with its icon and title; the real page; the pill with what it does and Take over; the field floating under it'
+              : 'At 720 the large view shows one thing at a time: the page, the switch at the start of the head, the pill and the floating field under the page',
           );
-          await stopIn(p, stage);
+          await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
+          await p.keyboard.insertText(WORDS[language].sent);
+          await p.keyboard.press('Enter');
+          await settle(p, 800);
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-column-working',
+            wide
+              ? 'Sent from the floating field: the conversation opened on the left (about 380 px), the same bubbles and the field at its foot, one hairline between it and the page; the page still there on the right, narrower, the larger part; no floating field under it any more, the pill alone; the switch drawn pressed'
+              : 'Sent from the floating field at 720: the page stays in front (the window is too narrow for both), the field still under it; the conversation is a press of the switch away',
+          );
+          if (!wide) {
+            await chat(p, true);
+            await p.mouse.move(4, 4);
+            await windowShot(
+              'stage-narrow-chat',
+              'At 720 the switch brings the conversation to the front, the whole width under the same head: the message just sent, the field at its foot; Escape or the switch goes back to the page',
+            );
+            await chat(p, false);
+          } else {
+            const grip = p.locator(`${stage} .ag-cs-grip [role="separator"]`);
+            const at = await grip.boundingBox();
+            const x = (at?.x ?? 0) + (at?.width ?? 0) / 2;
+            const y = (at?.y ?? 0) + 260;
+            await p.mouse.move(x, y);
+            await p.mouse.down();
+            for (let step = 1; step <= 8; step++) await p.mouse.move(x + step * 12, y);
+            await windowShot(
+              'stage-column-drag',
+              'The divider dragged about 100 px to the right: the page holds its size behind its still picture, cut at the right by the box (never squeezed or stretched), and is resized once when the divider is let go',
+              300,
+            );
+            await p.mouse.up();
+          }
           await p.locator(`${stage} .ag-cs-pill [data-action="take-over"]`).click();
           await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor();
           await p.mouse.move(4, 4);
           await windowShot(
-            'stage-three-held',
-            'Three tabs and +, the shop in the person’s hands: buttons, the address a filled field, Hand back; no badge, no Stop (review: one state on Take over)',
+            'stage-column-held',
+            wide
+              ? 'Taken over with the conversation beside the page: the page’s controls are buttons, the address a field, + after the tabs; the pill says You are in control with Hand back; the conversation as it was'
+              : 'Taken over at 720: the page in front, its controls buttons, the pill You are in control with Hand back',
           );
-          await p.locator(`${stage} [data-action="hand-back"]`).click();
-          await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor({ state: 'detached' });
-          await p.locator(`${stage} [data-action="back-to-chat"]`).click();
 
-          // Many pages: a page without a title, one that failed, and more.
-          await send(
-            p,
-            [
-              call('tabs', { action: 'new', url: `${site.origin}/list.html` }),
-              call('tabs', { action: 'new', url: `${site.closedOrigin}/` }),
-              call('tabs', { action: 'new', url: `${site.origin}/weather.html` }),
-              call('tabs', { action: 'new', url: `${site.origin}/signin.html` }),
-            ].join('\n'),
-          );
-          await idle(p);
+          // ---- the card while the person holds the page
+          await p.locator(`${stage} [data-action="back-to-chat"]`).click();
           await browserPanel(p, true);
-          await p.waitForFunction(() => document.querySelectorAll('.ag-card').length >= 7);
-          await thumbsShown(p);
           await p.mouse.move(4, 4);
           await shot(
-            'browser-many',
-            'Seven cards: a long title cut at its end, "Untitled page" in the quiet ink, a page that failed named "Untitled page" like any page without a title, why it failed said once, in words where its picture would be (review: the failed title cut and repeating its picture), the rest with pictures; no Activity row (review)',
+            'computer-held',
+            'The page in the person’s hands: the card shows it, with a hand after its title; the conversation says the agent waits',
+          );
+          await openLarge(p);
+          await p.locator(`${stage} [data-action="hand-back"]`).click();
+          await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor({ state: 'detached' });
+          await stopIn(p, stage);
+          await p.locator(`${stage} [data-action="back-to-chat"]`).click();
+
+          // ---- a page that failed
+          await send(p, call('tabs', { action: 'new', url: `${site.closedOrigin}/` }));
+          await idle(p);
+          await browserPanel(p, true);
+          await p.waitForSelector('.ag-card[data-state="failed"]', { timeout: 30_000 });
+          await p.mouse.move(4, 4);
+          await shot(
+            'computer-failed',
+            'The page it opened last failed to load: where the picture would be, why in words with a red mark; the title "Untitled page" in the quiet ink; "5 more pages"',
           );
 
-          // The agent asks the person to take a page over: nothing jumps large by itself.
+          // ---- a page that asks the person to sign in
           await send(
             p,
             call('ask_person', {
@@ -463,32 +507,84 @@ try {
           );
           await p.waitForSelector('.ag-takeover', { timeout: 20_000 });
           await browserPanel(p, true);
-          await p
-            .locator('.ag-cards-scroll .ui-scroll-view')
-            .first()
-            .evaluate((element) => element.scrollTo({ top: 0 }))
-            .catch(() => undefined);
+          await p.waitForSelector('.ag-card[data-state="asks"]', { timeout: 20_000 });
           await p.waitForTimeout(1200);
           await p.mouse.move(4, 4);
           await shot(
-            'browser-asks',
-            width >= 1280
-              ? 'The agent asks to take a page over: the request above the field with its reason and Take over, without a second picture of the page (its card is beside it); the page’s card says its host with a warning dot, not the request again (review: the dock card repeats the miniature and the asks line); the roster chip Take over reads at 4.5:1 or better (review: roster chip 4.46)'
-              : 'The agent asks to take a page over, the sheet over the conversation: the page’s card says its host with a warning dot; the request itself is under the sheet (open owner question, left as it was); the roster chip Take over reads at 4.5:1 or better (review: roster chip 4.46)',
+            'computer-asks',
+            wide
+              ? 'It asks the person to take the shop over: the card cut to the shop at once, its edge and dot in the warning color; the request itself in the conversation, above the field, without a second picture of the page'
+              : 'It asks the person to take the shop over, the sheet over the conversation: the card on the shop with the warning edge and dot',
           );
-          await cardOf(p, 'Garden tools').locator('.ag-card-open').click();
+          await openLarge(p);
+          await chat(p, true);
+          await p
+            .locator(wide ? `${stage} .ag-cs-pill[data-asks]` : `${stage} .ag-cs-chat .ag-takeover`)
+            .waitFor();
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-asks-column',
+            wide
+              ? 'The page that asks, large, with the conversation beside it: the reason said once, on the pill under the page, with Not now and Take over; the conversation does not repeat the take-over card for the page in view'
+              : 'At 720 with the conversation in front: the request card in the conversation with the page’s picture and Take over, since the page is not on screen',
+          );
+          await chat(p, false);
           await p.locator(`${stage} .ag-cs-pill[data-asks]`).waitFor();
           await p.mouse.move(4, 4);
           await windowShot(
-            'stage-asks',
-            'The page large while it asks: the pill says the reason alone, whole, wrapping at 720 rather than cut, with Not now and Take over as the primary action (review: the ask pill cut at 720 and saying Take over twice); the tabs name each page as its card does, "Untitled page" for the untitled and the failed one, and an end of the tab row with more pages behind it fades instead of cutting a word (review: one page, two names; the tab strip clipped mid-word)',
+            'stage-asks-hidden',
+            'The same ask with the conversation hidden: the pill says the reason whole, with Not now and Take over as the primary action',
           );
-          await p.locator(`${stage} .ag-cs-pill [data-action="take-over"]`).click();
-          await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor();
-          await p.locator(`${stage} [data-action="hand-back"]`).click();
-          await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor({ state: 'detached' });
-          await p.locator(`${stage} [data-action="back-to-chat"]`).click();
+          await p.locator(`${stage} .ag-cs-pill[data-asks] button`).first().click();
+          await p.locator(`${stage} .ag-cs-pill[data-asks]`).waitFor({ state: 'detached' });
           await idle(p);
+
+          // ---- a question, with the conversation hidden
+          await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
+          await p.keyboard.insertText('I have a question for you.');
+          await p.keyboard.press('Enter');
+          await p.waitForSelector(`${stage} .ag-cs-pill[data-waits]`, { timeout: 20_000 });
+          await chat(p, false);
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-question-hidden',
+            'It waits for an answer while the conversation is hidden: the pill under the page says Waits for your answer with Answer, seen without leaving the page',
+          );
+          await p.locator(`${stage} [data-action="show-ask"]`).click();
+          await p.locator(`${stage} .ag-cs-chat .th-request`).waitFor({ timeout: 10_000 });
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-question-column',
+            wide
+              ? 'Answer opened the conversation beside the page: the question card at its end, answered there as in the room; the pill says Waits for your answer, no button'
+              : 'Answer brought the conversation to the front at 720: the question card at its end',
+          );
+          const question = p.locator(`${stage} .ag-cs-chat .th-request`);
+          await question
+            .locator('[role="radio"], label')
+            .first()
+            .click()
+            .catch(() => undefined);
+          await question.locator('.th-request-actions button').first().click();
+          await idle(p);
+          await p.keyboard.press('Escape');
+          if ((await p.locator(stage).count()) > 0) await p.keyboard.press('Escape');
+          await p.locator(stage).waitFor({ state: 'detached' });
+
+          // ---- the side panel as wide as it goes: the room keeps a width it reads at
+          if (wide) {
+            await browserPanel(p, true);
+            await p.locator('[data-section="agents"] .shell-panel-grip').focus();
+            await p.keyboard.press('End');
+            await p.mouse.move(4, 4);
+            await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+            await shot(
+              'panel-widest',
+              'The side panel dragged as wide as it goes: it stops where the conversation keeps its least width, the header, the bubbles and the field still read whole; the card at its largest (640 px), never enlarged past it',
+            );
+            await p.locator('[data-section="agents"] .shell-panel-grip').focus();
+            await p.keyboard.press('Enter');
+          }
 
           // The state beside the name, with the panel closed.
           await browserPanel(p, false);

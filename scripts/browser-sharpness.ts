@@ -9,7 +9,11 @@
  * `COMPLOT_TEST_SCALE`, ignored by a packaged build).
  *
  *   node scripts/browser-sharpness.ts --out <folder> [--no-build] [--scales 1,1.5]
- *        [--before <app folder>]
+ *        [--before <app folder>] [--column]
+ *
+ * `--column` keeps the conversation open beside the page large (a wider
+ * window, so the two stand side by side): the page is narrower, and must be
+ * as sharp, and the same watched and taken over.
  *
  * `--before` also pictures an earlier build (a folder with its package.json
  * and out/), whose computer showed the page as a stream of frames, at the
@@ -37,6 +41,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     scales: { type: 'string', default: '1,1.5' },
     before: { type: 'string' },
+    column: { type: 'boolean', default: false },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -249,18 +254,18 @@ const call = (tool: string, args: object): string =>
 
 /** The window's content at a size the screen holds at this scale, the same at every scale. */
 async function placeWindow(app: ElectronApplication): Promise<{ width: number; height: number }> {
-  return app.evaluate(({ BrowserWindow, screen }) => {
+  return app.evaluate(({ BrowserWindow, screen }, column) => {
     const win = BrowserWindow.getAllWindows()[0];
     if (win === undefined) return { width: 0, height: 0 };
     if (win.isMaximized()) win.unmaximize();
     const area = screen.getPrimaryDisplay().workAreaSize;
-    const width = Math.min(1200, area.width - 40);
+    const width = Math.min(column ? 1440 : 1200, area.width - 40);
     const height = Math.min(640, area.height - 40);
     win.setContentSize(width, height);
     win.center();
     win.focus();
     return { width, height };
-  });
+  }, values.column);
 }
 
 /** Where the text of the page is in the window, in window pixels (the visible part only). */
@@ -300,7 +305,11 @@ async function measureScale(scale: number, origin: string): Promise<ScaleResult>
   const work = mkdtempSync(join(ROOT, '.tmp', 'sharp-'));
   const { app, page } = await launchApp({
     dataDir: join(work, 'data'),
-    settings: { 'workspace.section': 'agents', 'appearance.theme': 'light' },
+    settings: {
+      'workspace.section': 'agents',
+      'appearance.theme': 'light',
+      ...(values.column ? { 'workspace.computerChat': true } : {}),
+    },
     env: { COMPLOT_TEST_SCALE: String(scale) },
   });
   try {
@@ -317,7 +326,7 @@ async function measureScale(scale: number, origin: string): Promise<ScaleResult>
     await idle(page);
     await page.locator('[data-control="browser"]').click();
     const tabId = (await page.locator('.ag-card').first().getAttribute('data-tab')) ?? '';
-    await page.locator('.ag-card-open').first().click();
+    await page.locator('.ag-card').first().click();
     await page.locator('.ag-cs').waitFor();
     // The agent acts on the page without moving it: waits, one after another.
     await page.locator('[data-action="back-to-chat"]').click();
@@ -325,8 +334,9 @@ async function measureScale(scale: number, origin: string): Promise<ScaleResult>
       page,
       Array.from({ length: 10 }, () => call('wait', { ms: 1000, tabId })).join('\n'),
     );
-    await page.locator('.ag-card-open').first().click();
+    await page.locator('.ag-card').first().click();
     await page.locator('.ag-cs-tab[data-driven]').waitFor({ timeout: 10_000 });
+    if (values.column) await page.locator('.ag-cs-chat').waitFor();
     await page.mouse.move(8, 8);
     await page.waitForTimeout(1500);
     const region = await textRegion(app, origin);
