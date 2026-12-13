@@ -56,8 +56,11 @@ interface Page {
 export const THUMB_SETTLE_MS = 500;
 export const THUMB_GAP_MS = 2500;
 export const THUMBS_KEPT = 12;
-/** A kept picture this much smaller than a card asks for is taken again. */
-const TOO_SMALL = 0.75;
+/**
+ * A kept picture smaller than a card asks for, by more than this many device pixels, is taken
+ * again: a card that grows (its panel widened) is filled, never shown a picture enlarged.
+ */
+const TOO_SMALL_PX = 2;
 
 export class Thumbs {
   readonly #capture: ThumbsOptions['capture'];
@@ -89,7 +92,7 @@ export class Thumbs {
     const shot = page.shot;
     if (shot !== null) sink(id, tabId, shot);
     const small =
-      shot !== null && shot.width < width * TOO_SMALL && shot.height < height * TOO_SMALL;
+      shot !== null && (shot.width < width - TOO_SMALL_PX || shot.height < height - TOO_SMALL_PX);
     if (shot === null || page.dirty || small) {
       page.dirty = true;
       // A card with nothing to show yet does not wait for the page to settle.
