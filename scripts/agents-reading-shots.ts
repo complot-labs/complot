@@ -42,29 +42,49 @@ const say = (text: string) => process.stdout.write(`${text}\n`);
 const CASES: readonly { readonly id: string; readonly about: string; readonly open?: string }[] = [
   {
     id: 'routine',
-    about: 'a routine run: one line, the instruction behind it',
+    about:
+      'a routine run: one line (glyph, name, time) and no instruction; opened, the instruction clamped with Show all and Open the routine',
     open: '.ab-marker-chip',
   },
   {
     id: 'quiet',
-    about: 'twelve quiet runs as one block, then a run with news',
+    about:
+      'twelve quiet runs as one line (12 checks · since …) with the latest answer, then a run with news and its bell line; opened, the earlier answers newest first',
     open: '.ab-marker[data-fold] .ab-marker-chip',
   },
   {
     id: 'steps',
-    about: 'a turn of thirteen steps, as one line',
+    about:
+      'a turn of thirteen steps as one line (Browsed <site>, the time); opened, no empty thoughts, the site icon, times in one column',
     open: '.th-work[data-reading] > .th-row[data-group]',
   },
   {
     id: 'asks',
-    about: 'an ask put five times, tries that failed',
+    about:
+      'an ask put five times and tries that failed: one line; opened, one ask row (Allowed · 5 times), the open that worked with its 4 tries not red, red only for what ended failed',
     open: '.th-work[data-reading] > .th-row[data-group]',
   },
-  { id: 'live', about: 'a run under way: the step under way in one line' },
-  { id: 'failed', about: 'a routine run that failed: what happened, and Retry' },
-  { id: 'watch', about: 'a watch woke it (what changed), a reminder came due, a notification' },
-  { id: 'ended', about: 'a routine that ended above its final word; a watch that ended' },
-  { id: 'keep', about: 'Keep or End: the question and an answered one' },
+  {
+    id: 'live',
+    about:
+      'a run under way: the step under way in one line (Reading <site>), the steps done behind a count',
+  },
+  { id: 'failed', about: 'a routine run that failed: one line saying what happened and Retry' },
+  {
+    id: 'watch',
+    about:
+      'a watch woke it (Mail · 3 new) with its bell line, then a reminder that came due (calendar glyph)',
+  },
+  {
+    id: 'ended',
+    about:
+      'a routine that ended (name ended · reason, Start again) right above its final word; later a watch that ended',
+  },
+  {
+    id: 'keep',
+    about:
+      'is a temporary routine still wanted: a card with Keep and End; below it one already answered (Kept)',
+  },
 ];
 
 const SIZES = [
