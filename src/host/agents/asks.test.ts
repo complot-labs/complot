@@ -211,7 +211,7 @@ describe('an ask waits for the person', () => {
     expect(requests(items(thread))).toHaveLength(1);
     expect(core.questions.list(agent.id)).toHaveLength(1);
     expect(users(items(thread)).at(-1)).toMatchObject({
-      origin: { kind: 'answer', questionId: ask?.id },
+      origin: { kind: 'answer', questionId: ask?.id, said: 'Allow' },
     });
     expect(notices(items(thread)).find((n) => n.code === 'agentQuestion')?.text).toBe(
       'Answered · Open shop.example? · Allow',

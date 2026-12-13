@@ -525,8 +525,14 @@ export class Questions {
         const text =
           this.#host.approvalMessage?.(question, choiceId, said) ??
           answerMessage(question.text, choiceId);
+        // What the person did, in their words: what they wrote, else the choice they took.
+        const label = question.request?.choices.find((c) => c.id === choiceId)?.label ?? null;
         void this.#host
-          .deliver(question.threadId, text, { kind: 'answer', questionId: id, said })
+          .deliver(question.threadId, text, {
+            kind: 'answer',
+            questionId: id,
+            said: said ?? label,
+          })
           .catch(() => undefined);
       }, 0),
     );
