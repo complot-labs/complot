@@ -438,11 +438,29 @@ export interface Notice {
    * wrote the notice owns the id.
    */
   readonly subject?: NoticeSubject | null;
+  /**
+   * A routine or a watch whose life the notice is about, with `code` `ended` (it ended:
+   * by its date, by its condition, or the agent ended it) or `stillWanted` (the agent asks
+   * whether a temporary one that outlived its sense is still wanted). `subject` names it:
+   * `{ kind: 'routine' | 'watch', id }`. Absent on every other notice.
+   */
+  readonly life?: NoticeLife | null;
 }
 
 export interface NoticeSubject {
   readonly kind: string;
   readonly id: string;
+}
+
+/** What a notice about a routine's or a watch's life says (see `Notice.life`). */
+export interface NoticeLife {
+  readonly kind: 'routine' | 'watch';
+  /** Its name when the notice was written. */
+  readonly name: string;
+  /** `ended`: why it ended, in the person's terms. `stillWanted`: why the agent asks. */
+  readonly reason: string;
+  /** `stillWanted` only: how the person answered (`null` while it stands). */
+  readonly answer?: 'keep' | 'end' | null;
 }
 
 export interface TurnSummary {
