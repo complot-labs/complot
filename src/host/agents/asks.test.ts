@@ -286,6 +286,29 @@ describe('an ask waits for the person', () => {
     expect(users(items(thread))).toHaveLength(1);
   });
 
+  it('takes a message sent now as the answer, in words, while the call waits', async () => {
+    const { core, sessions, say, items, rig } = await setup({ waitMs: 50_000 });
+    const agent = await core.create(draft('Scout'));
+    const ended = say(agent.id, 'call complot-browser.navigate {"url":"https://shop.example/a"}');
+    await until(() => core.questions.list(agent.id).length === 1);
+    const thread = core.require(agent.id).mainThreadId as string;
+    const { queuedId } = await sessions.send({
+      threadId: thread,
+      text: 'Use the other shop',
+      attachments: [],
+      whenBusy: 'queue',
+    });
+    await sessions.sendQueued({ threadId: thread, queuedId: queuedId as string });
+    await ended;
+    // The card settled with what the person said; the call heard it as a no, in the same turn.
+    const [ask] = core.questions.list(agent.id);
+    expect(ask).toMatchObject({ state: 'answered', answer: 'deny', note: 'Use the other shop' });
+    expect(results(items(thread)).at(-1)).toContain('Use the other shop');
+    expect(sessions.thread({ id: thread })?.queued).toEqual([]);
+    expect(users(items(thread))).toHaveLength(1);
+    expect(rig.opened).toEqual([]);
+  });
+
   it('closes the ask when the person stops the work that asked', async () => {
     const { core, sessions, say, items } = await setup({ waitMs: 50_000 });
     const agent = await core.create(draft('Scout'));
