@@ -185,9 +185,8 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       const card = page.locator('.ag-card');
       await expect(card).toHaveCount(1);
       await expect(card.locator('.ag-card-title')).toHaveText('Forms');
-      await expect(card.locator('.ag-card-host')).toHaveText(
-        new URL(site?.origin ?? 'http://x').host,
-      );
+      // One page: one line under its picture, its title alone (no count of other pages).
+      await expect(card.locator('.ag-card-more')).toHaveCount(0);
       // A card opens the page large, in place of the conversation.
       await card.click();
       await expect(page.locator('.ag-cs-address')).toContainText('/forms.html');
@@ -230,7 +229,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       ).toBe(true);
       // Its card says who has it; opened again, it is still in the person's hands.
       await expect(page.locator('.ag-card[data-state="held"]')).toHaveCount(1);
-      await page.locator('.ag-card-open').click();
+      await page.locator('.ag-card').click();
       await page.locator('[data-action="hand-back"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(0);
       // Handed back, the page stays open large; "Back to chat" finds the cards as they were.
