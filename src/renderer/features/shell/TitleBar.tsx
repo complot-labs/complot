@@ -8,6 +8,7 @@ import { IconButton } from '../../ui/IconButton';
 import { watchToastSlot } from '../../ui/toast-slot';
 import { openSettings } from '../settings/dialog-store';
 import { SectionSwitch } from './SectionSwitch';
+import { SectionContext } from './section-context';
 import { useSectionSlots } from './sections';
 import { shellState, toggleSidebar } from './state';
 import { shellStrings } from './strings';
@@ -48,7 +49,11 @@ export function TitleBar() {
       />
       <SectionSwitch />
       <div className="shell-crumbs" ref={crumbs}>
-        {mounted && Breadcrumb !== undefined && <Breadcrumb />}
+        {mounted && Breadcrumb !== undefined && (
+          <SectionContext value={section}>
+            <Breadcrumb />
+          </SectionContext>
+        )}
       </div>
       <div className="shell-tools">
         {status === 'disconnected' && (
@@ -57,7 +62,12 @@ export function TitleBar() {
           </span>
         )}
         {mounted && titlePresence.map((Presence) => <Presence key={Presence.name} />)}
-        {mounted && TitleTools !== undefined && <TitleTools />}
+        {mounted && TitleTools !== undefined && (
+          // A section's tools in the bar act on its own side panel, as everything drawn in it does.
+          <SectionContext value={section}>
+            <TitleTools />
+          </SectionContext>
+        )}
         {!sidebarShown && (
           <IconButton
             className="shell-gear ui-glass"

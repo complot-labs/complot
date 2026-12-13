@@ -8,6 +8,7 @@ import { Splitter } from '../../ui/Splitter';
 import { openSettings } from '../settings/dialog-store';
 import './commands';
 import { clipLeft, slideX, tokenMs, tokenPx, usePresence, windowShown } from './motion';
+import { SectionContext } from './section-context';
 import { useSectionSlots } from './sections';
 import { closeSidebarSheet, shellInternals, shellState } from './state';
 import { shellStrings } from './strings';
@@ -187,28 +188,31 @@ function SectionFrame({
 }: SectionFrameProps) {
   const { sidebar: Sidebar, sidebarFoot: Foot, main: Main } = useSectionSlots(section);
   return (
-    <section
-      id={`section-${section}`}
-      role="tabpanel"
-      aria-labelledby={`section-tab-${section}`}
-      data-section={section}
-      data-phase={phase === 'in' || phase === 'out' ? phase : undefined}
-      hidden={phase === 'hidden'}
-      className="shell-section"
-    >
-      <aside className="shell-sidebar" aria-label={sidebarLabel} hidden={!sidebarPresent}>
-        <div className="shell-sidebar-content">{Sidebar !== undefined && <Sidebar />}</div>
-        <div className="shell-sidebar-foot">
-          <Row
-            className="shell-gear"
-            icon="settings"
-            title={settingsLabel}
-            onClick={() => openSettings()}
-          />
-          {Foot !== undefined && <Foot />}
-        </div>
-      </aside>
-      <main className="shell-main">{Main !== undefined && <Main />}</main>
-    </section>
+    // Everything drawn in a section knows which: its side panel is its own (`panelKeys`).
+    <SectionContext value={section}>
+      <section
+        id={`section-${section}`}
+        role="tabpanel"
+        aria-labelledby={`section-tab-${section}`}
+        data-section={section}
+        data-phase={phase === 'in' || phase === 'out' ? phase : undefined}
+        hidden={phase === 'hidden'}
+        className="shell-section"
+      >
+        <aside className="shell-sidebar" aria-label={sidebarLabel} hidden={!sidebarPresent}>
+          <div className="shell-sidebar-content">{Sidebar !== undefined && <Sidebar />}</div>
+          <div className="shell-sidebar-foot">
+            <Row
+              className="shell-gear"
+              icon="settings"
+              title={settingsLabel}
+              onClick={() => openSettings()}
+            />
+            {Foot !== undefined && <Foot />}
+          </div>
+        </aside>
+        <main className="shell-main">{Main !== undefined && <Main />}</main>
+      </section>
+    </SectionContext>
   );
 }

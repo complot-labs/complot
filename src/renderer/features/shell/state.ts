@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type { Section } from '../../../shared/workspace';
 import { getSetting, setSetting } from '../../lib/settings';
 import { createStore } from '../../lib/store';
+import { panelKeys } from './panel-keys';
 
 /**
  * The shell's own state and actions. This file imports no interface code, so
@@ -80,15 +81,29 @@ export function toggleSidebar(): void {
   else void setSetting('workspace.sidebarCollapsed', !getSetting('workspace.sidebarCollapsed'));
 }
 
+/** The narrow sheet of the sidebar is open over the content: Escape is its first. */
+export function isSidebarSheetOpen(): boolean {
+  return shellState.get().sheetOpen;
+}
+
 /** Closes the narrow sheet, e.g. after the person picked something in it. */
 export function closeSidebarSheet(): void {
   if (shellState.get().sheetOpen) patch({ sheetOpen: false });
 }
 
-/** Opens or closes the side panel of the shown section, when it has one. */
+/**
+ * Opens or closes the side panel of the shown section, when it has one. Each
+ * section keeps its own (`panelKeys`); outside the shell, the keys of Code.
+ */
 export function togglePanel(): void {
   if (shellState.get().panels === 0) return;
-  void setSetting('workspace.panelOpen', !getSetting('workspace.panelOpen'));
+  const { open } = panelKeys(sectionOnScreen());
+  void setSetting(open, !getSetting(open));
+}
+
+/** The section on screen, or `null` while the shell itself is not (a development page). */
+export function sectionOnScreen(): Section | null {
+  return shellState.get().mounted ? getSetting('workspace.section') : null;
 }
 
 export function hasPanel(): boolean {

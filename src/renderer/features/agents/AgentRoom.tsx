@@ -9,7 +9,6 @@ import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sess
 import { appStepSpanish } from '../../../shared/wording';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { useSetting } from '../../lib/settings';
 import { useWindowVisibility } from '../../lib/visibility';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -30,7 +29,7 @@ import {
 } from '../composer';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
-import { shell, useHeaderNames, useSectionVisible } from '../shell';
+import { shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -231,7 +230,7 @@ function RoomHeader({
       .catch(fail)
       .finally(() => setAsking(false));
   };
-  const panelOpen = useSetting('workspace.panelOpen');
+  const panelOpen = usePanelOpen();
   const head = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
   const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
@@ -748,7 +747,7 @@ function AgentConversationView({
   // say it again.
   const stepRunning = items.some((item) => item.kind === 'tool' && item.tool.status === 'running');
   // The page's card beside the conversation already shows the page that asks.
-  const panelOpen = useSetting('workspace.panelOpen');
+  const panelOpen = usePanelOpen();
   const cardsShown = panelOpen && state.panelTab === 'browser';
   const queued = thread?.queued ?? [];
   const empty = conversation.phase === 'ready' && items.length === 0 && !running;
