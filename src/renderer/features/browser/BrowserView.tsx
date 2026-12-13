@@ -25,6 +25,12 @@ export interface BrowserViewProps {
    * (an agent drives it). The page is the same real page, as sharp.
    */
   readonly readOnly?: boolean;
+  /**
+   * The box is being resized by hand (a divider dragged beside it): the page
+   * keeps the size it had and is drawn as its still image, cut to the box,
+   * until the drag ends. It is resized once, at the end, never on every move.
+   */
+  readonly frozen?: boolean;
   readonly className?: string;
 }
 
@@ -39,6 +45,7 @@ export function BrowserView({
   covered = false,
   addressShown = false,
   readOnly = false,
+  frozen = false,
   className = '',
 }: BrowserViewProps) {
   const s = useStrings(browserViewStrings);
@@ -51,7 +58,7 @@ export function BrowserView({
   const failed =
     tab === null || tab?.crashed === true || (tab?.error != null && tab.loading === false);
   const live = tab != null && !failed && windowShown;
-  const isCovered = covered || appCovered;
+  const isCovered = covered || appCovered || frozen;
 
   useEffect(() => {
     return views.onStill(tabId, (message) => {
@@ -84,6 +91,8 @@ export function BrowserView({
           : null;
       const key = rect === null ? 'none' : `${rect.x},${rect.y},${rect.width},${rect.height}`;
       if (key === last) return;
+      // Frozen, the page stays where it was placed when the drag began: no reflow per move.
+      if (frozen && last !== '') return;
       last = key;
       views.send({
         type: 'place',
@@ -121,7 +130,7 @@ export function BrowserView({
       for (const name of events) document.removeEventListener(name, follow, true);
       window.removeEventListener('resize', follow);
     };
-  }, [tabId, live, isCovered, readOnly]);
+  }, [tabId, live, isCovered, readOnly, frozen]);
 
   // Off screen when this box goes away.
   useEffect(() => () => views.send({ type: 'place', tabId, rect: null, covered: false }), [tabId]);
@@ -156,7 +165,10 @@ export function BrowserView({
         <img
           alt=""
           src={still.dataUrl}
-          className="pointer-events-none absolute inset-0 size-full select-none object-fill"
+          className={`pointer-events-none absolute inset-0 size-full select-none ${
+            // Frozen, the box changes under the still: cut from the top left, never stretched.
+            frozen ? 'object-cover object-left-top' : 'object-fill'
+          }`}
           onLoad={() => views.send({ type: 'stillShown', tabId, token: still.token })}
         />
       ) : null}
