@@ -26,7 +26,12 @@ import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
 import { upcoming } from './schedule';
 import { catalogSite, type ListedSite } from './sites';
-import { agentsTestHooks, chiefLiveCheck, clearProfileTestHook } from './test-hooks';
+import {
+  agentsTestHooks,
+  askWaitTestHook,
+  chiefLiveCheck,
+  clearProfileTestHook,
+} from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
 
@@ -382,6 +387,7 @@ export default defineDomain('agents', {
       roomOfThread: (threadId) => core.roomStore.roomOfThread(threadId)?.roomId ?? null,
       subscribe: (listener) => core.subscribe(listener),
     });
+    askWaitTestHook(core);
     await core.start();
     void agentsTestHooks(core, sessions, ctx.log);
     void chiefLiveCheck(core, sessions, ctx.log);
