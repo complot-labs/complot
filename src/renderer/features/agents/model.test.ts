@@ -195,6 +195,20 @@ describe('bubbles', () => {
     // What the agent did belongs to its run; a warning belongs to nobody.
     expect(authorOf(notice({ kind: 'memory', id: 'm' }))).toBe('agent');
     expect(authorOf(notice(null))).toBe('none');
+    // Lines that came together (a notification, then a routine's end) stay in the agent's run.
+    const notices = (...subjects: unknown[]): TimelineRow =>
+      ({
+        kind: 'notices',
+        items: subjects.map((subject, index) => ({
+          id: `n${index}`,
+          at: NOON,
+          notice: { subject },
+        })),
+      }) as unknown as TimelineRow;
+    expect(authorOf(notices({ kind: 'notified', id: 'c' }, { kind: 'routine', id: 'r' }))).toBe(
+      'agent',
+    );
+    expect(authorOf(notices({ kind: 'memory', id: 'm' }, null))).toBe('none');
     expect(
       authorOf({ kind: 'request', item: { id: 'r', at: NOON } } as unknown as TimelineRow),
     ).toBe('agent');
