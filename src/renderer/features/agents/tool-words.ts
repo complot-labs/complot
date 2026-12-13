@@ -9,6 +9,7 @@
  * its tool gave it.
  */
 import type { AgentQuestion, Delegation } from '../../../shared/agents';
+import { askedThePerson } from '../../../shared/asks';
 import { NO_CREDENTIALS } from '../../../shared/browser';
 import type { Item } from '../../../shared/sessions';
 import { appServerName } from '../../../shared/tools';
@@ -440,10 +441,22 @@ export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
 /**
  * A call waiting for the person's answer is drawn once, as its request card: the step still
  * running right before a pending approval is that card's act, and is not drawn above it.
+ * A try of the app's own tools that asked the person (and returned before their answer,
+ * or was told no) is that ask too: its card says what was asked and how it ended, so the
+ * try is not drawn as a failure beside it, however often the agent tried.
  */
 export function withoutAskedStep(items: readonly Item[]): readonly Item[] {
   const hidden = new Set<number>();
   items.forEach((item, at) => {
+    if (
+      item.kind === 'tool' &&
+      item.tool.status === 'failed' &&
+      (ownCall(item.tool.name) !== null || item.tool.name.includes(appServerName(''))) &&
+      askedThePerson(item.tool.detail?.type === 'generic' ? item.tool.detail.output : null)
+    ) {
+      hidden.add(at);
+      return;
+    }
     if (item.kind !== 'request') return;
     if (item.request.type !== 'approval' || item.request.state !== 'pending') return;
     for (let before = at - 1; before >= 0; before--) {

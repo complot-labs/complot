@@ -12,6 +12,7 @@
  * it too, so it can say what it will do instead.
  */
 import type { AgentQuestion } from '../../shared/agents';
+import { ASK_DENIED, ASK_WAITING } from '../../shared/asks';
 import type { PersonRequest, ToolDetail } from '../../shared/sessions';
 import { argumentLines } from '../../shared/wording';
 import type { ApprovalHandler, ApprovalRequest } from '../tools/types';
@@ -106,13 +107,13 @@ const quoted = (title: string): string => `"${title.replace(/\s+/g, ' ').trim().
 
 /** For the model, when its call cannot wait longer: plain, short, and final. */
 export function waitingText(title: string): string {
-  return `Waiting for the person: they have not answered ${quoted(title)} yet. It was not done. Do not call this again and do not try another way. Their answer will arrive as your next message. End your turn now with one short sentence that tells them what you are waiting for.`;
+  return `${ASK_WAITING} they have not answered ${quoted(title)} yet. It was not done. Do not call this again and do not try another way. Their answer will arrive as your next message. End your turn now with one short sentence that tells them what you are waiting for.`;
 }
 
 /** For the model, when the person said no. */
 export function deniedText(title: string, note: string | null): string {
   const said = note === null || note.trim() === '' ? '' : ` They said: "${note.trim()}".`;
-  return `The person said no to ${quoted(title)}. It was not done.${said} Do not try it again or another way. Tell them in one short sentence what you will do instead.`;
+  return `${ASK_DENIED} ${quoted(title)}. It was not done.${said} Do not try it again or another way. Tell them in one short sentence what you will do instead.`;
 }
 
 /** What the agent is told when the person answered after its call had returned. */

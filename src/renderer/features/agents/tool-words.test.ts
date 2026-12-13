@@ -531,6 +531,39 @@ describe('a call that waits for the person’s yes', () => {
   });
 });
 
+describe('a try that asked the person', () => {
+  const tried = (
+    output: string,
+    status: 'failed' | 'done' = 'failed',
+    name = 'mcp__complot-browser__navigate',
+  ) =>
+    ({
+      id: `t-${output.length}-${status}-${name}`,
+      kind: 'tool',
+      tool: { name, status, detail: { type: 'generic', input: '{}', output } },
+    }) as never;
+  const text = { id: 'x', kind: 'text' } as never;
+  const waiting = 'Waiting for the person: they have not answered "Open shop.test?" yet.';
+  const denied = 'The person said no to "Open shop.test?". It was not done.';
+
+  it('is not drawn as a failure: the ask’s card says it, however often the agent tried', () => {
+    expect(withoutAskedStep([tried(waiting), tried(waiting), text, tried(denied)])).toEqual([text]);
+    // A connected app’s action that was told no, too.
+    expect(
+      withoutAskedStep([tried(denied, 'failed', 'mcp__complot-mail__send_mail'), text]),
+    ).toEqual([text]);
+  });
+
+  it('keeps a real failure, a finished step, and another tool’s words', () => {
+    const kept = [
+      tried('The page did not load'),
+      tried(waiting, 'done'),
+      tried(waiting, 'failed', 'Bash'),
+    ];
+    expect(withoutAskedStep(kept)).toBe(kept);
+  });
+});
+
 describe('a password the agent was stopped from typing', () => {
   const refused = (name: string, status: 'failed' | 'done' | 'running' = 'failed') => ({
     name,
