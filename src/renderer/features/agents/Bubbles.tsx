@@ -359,6 +359,7 @@ function QuestionNotice({
           ...request,
           state: question.state,
           answeredWith: question.state === 'answered' ? question.answer : null,
+          note: question.note ?? null,
         },
       };
       return (

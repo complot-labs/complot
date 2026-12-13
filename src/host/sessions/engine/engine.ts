@@ -118,6 +118,8 @@ interface Runtime {
   turn: ActiveTurn | null;
   idleTimer: unknown;
   restartAfterTurn: boolean;
+  /** Send now on a tool that cannot take a message mid-turn: this one goes first when it stops. */
+  sendNow: string | null;
 }
 
 type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId?: string };
@@ -128,6 +130,11 @@ const PREVIEW_LENGTH = 160;
 
 function abortError(): Error {
   return new DOMException('The turn was interrupted', 'AbortError');
+}
+
+/** A message a routine, a watch or a briefing sent on its schedule (not the person's, not an agent's reply). */
+function isFire(origin: MessageOrigin | null | undefined): boolean {
+  return origin?.kind === 'routine' || origin?.kind === 'watch' || origin?.kind === 'briefing';
 }
 
 /** Waits for `work`, at most `ms`; the timer is cleared either way. */
@@ -160,8 +167,6 @@ export class SessionEngine {
   readonly #contributors = new Set<SessionContributor>();
   readonly #guards = new Set<SendGuard>();
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
-  /** Who queued messages came from, when not the person (kept for this host run). */
-  readonly #queuedOrigins = new Map<string, MessageOrigin>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
   /** The tools' own commands, per thread and per tool. */
@@ -213,6 +218,21 @@ export class SessionEngine {
             action: null,
           },
         });
+        // Messages queued behind it wait for the person; a routine's fire goes (its run ended).
+        const waiting = this.#dropFires(thread.id);
+        if (waiting > 0) {
+          log.add({
+            kind: 'notice',
+            turnId: turn.id,
+            notice: {
+              level: 'info',
+              code: 'queueHeld',
+              text: strings.queueHeld(waiting),
+              resetsAt: null,
+              action: null,
+            },
+          });
+        }
         const summary = summarize(items, 'interrupted', turn.startedAt, this.#now(), turn.model);
         log.add({ kind: 'turnEnd', turnId: turn.id, summary });
         this.#store.endTurn(turn.id, 'interrupted', turn.model, this.#now());
@@ -436,10 +456,7 @@ export class SessionEngine {
       this.#runtimes.delete(params.id);
       if (session !== null) void this.#closeSession(session);
     }
-    for (const queued of this.#store.listQueue(params.id)) {
-      this.#queuedOrigins.delete(queued.id);
-      this.#resolveQueued(queued.id, null);
-    }
+    for (const queued of this.#store.listQueue(params.id)) this.#resolveQueued(queued.id, null);
     this.#extras.delete(params.id);
     this.#commands.forget(params.id);
     this.#store.deleteThread(params.id);
@@ -577,24 +594,61 @@ export class SessionEngine {
       throw new RpcError('sessions.not_found', this.#o.strings().queuedMissing);
     }
     const runtime = this.#runtime(record.id);
-    const origin = this.#queuedOrigins.get(queued.id) ?? null;
+    const origin = queued.origin ?? null;
     if (runtime.turn === null) {
       this.#store.removeQueued(record.id, queued.id);
-      this.#queuedOrigins.delete(queued.id);
       const waiters = this.#takeQueuedWaiters(queued.id);
       const turnId = this.#startTurn(runtime, record.id, queued, waiters, origin);
       return { turnId, queuedId: null };
     }
+    // The tool waits for the person: the message is the answer, in words.
+    if (this.#answerWith(runtime, queued.text)) {
+      const turn = runtime.turn;
+      this.#store.removeQueued(record.id, queued.id);
+      this.#resolveQueuedIntoTurn(queued.id, turn);
+      this.#emitThread(record.id);
+      return { turnId: turn?.id ?? null, queuedId: null };
+    }
     if (await this.#steer(runtime, record, queued, origin)) {
       this.#store.removeQueued(record.id, queued.id);
-      this.#queuedOrigins.delete(queued.id);
       this.#resolveQueuedIntoTurn(queued.id, runtime.turn);
       this.#emitThread(record.id);
       return { turnId: runtime.turn?.id ?? null, queuedId: null };
     }
+    // The tool cannot take it mid-turn: stop at its next safe point and send this one first.
     this.#store.moveQueuedFirst(record.id, queued.id);
+    runtime.sendNow = queued.id;
     this.#emitThread(record.id);
+    await this.interrupt({ threadId: record.id });
     return { turnId: null, queuedId: queued.id };
+  }
+
+  /**
+   * Answers the request the running turn waits on with the person's words:
+   * a question's typed answer, or an approval's decline with their reason
+   * ("say what to do instead"). `false` when nothing waits or it takes no words.
+   */
+  #answerWith(runtime: Runtime, text: string): boolean {
+    const turn = runtime.turn;
+    if (turn === null || turn.ended || turn.interrupting) return false;
+    const first = turn.requests.keys().next();
+    if (first.done) return false;
+    const item = runtime.log.get(turn.requests.get(first.value)?.itemId ?? '');
+    if (item?.kind !== 'request') return false;
+    const request = item.request;
+    const words = text.trim();
+    if (words === '') return false;
+    const open = request.questions.find((q) => q.allowText && q.secret !== true);
+    const deny = request.choices.find((c) => c.role === 'deny');
+    let answer: RequestAnswer | null = null;
+    if (open !== undefined && request.questions.length === 1) {
+      answer = { choiceId: null, text: null, picks: {}, texts: { [open.id]: words } };
+    } else if (request.questions.length === 0 && deny !== undefined) {
+      answer = { choiceId: deny.id, text: null, picks: {}, note: words };
+    }
+    if (answer === null) return false;
+    this.answer({ threadId: runtime.threadId, requestId: request.id, answer });
+    return true;
   }
 
   async interrupt(params: Params<'interrupt'>): Promise<void> {
@@ -688,9 +742,16 @@ export class SessionEngine {
     if (pending.toolId !== null && (choice?.role === 'deny' || choice?.dismisses === true)) {
       runtime.turn.declined.add(pending.toolId);
     }
+    const note = answer.note?.trim() ?? '';
     runtime.log.replace({
       ...item,
-      request: { ...request, state: 'answered', answeredWith: describeAnswer(request, answer) },
+      request: {
+        ...request,
+        state: 'answered',
+        answeredWith: describeAnswer(request, answer),
+        // A decline's reason is part of how it ended: the settled line says it.
+        ...(note === '' ? {} : { note }),
+      },
     });
     runtime.log.emit();
     this.#syncWaiting(runtime);
@@ -704,10 +765,7 @@ export class SessionEngine {
         ? this.#store.removeQueued(params.threadId, params.queuedId)
         : this.#store.updateQueued(params.threadId, params.queuedId, params.text);
     if (!done) throw new RpcError('sessions.not_found', this.#o.strings().queuedMissing);
-    if (params.text === null) {
-      this.#queuedOrigins.delete(params.queuedId);
-      this.#resolveQueued(params.queuedId, params.threadId);
-    }
+    if (params.text === null) this.#resolveQueued(params.queuedId, params.threadId);
     this.#emitThread(params.threadId);
   }
 
@@ -842,9 +900,15 @@ export class SessionEngine {
         id: crypto.randomUUID(),
         text: params.text,
         attachments: params.attachments,
+        ...(origin === null ? {} : { origin }),
       };
       this.#store.enqueue(record.id, queued, this.#now());
-      if (origin !== null) this.#queuedOrigins.set(queued.id, origin);
+      // A routine's fire waits behind everything else: the person's messages go first.
+      const order = this.#store.listQueue(record.id);
+      this.#store.orderQueue(record.id, [
+        ...order.filter((q) => !isFire(q.origin)).map((q) => q.id),
+        ...order.filter((q) => isFire(q.origin)).map((q) => q.id),
+      ]);
       if (waiter !== null) this.#queuedWaiters.set(queued.id, [waiter]);
       this.#emitThread(record.id);
       return { turnId: null, queuedId: queued.id };
@@ -1495,6 +1559,14 @@ export class SessionEngine {
     const toolItems = [...turn.tools.values()]
       .map((id) => runtime.log.get(id))
       .filter((item): item is Item => item !== undefined);
+    // A turn that did not finish leaves the queue waiting for the person, and says so.
+    // Also when the app quits: the conversation says it after the restart.
+    if (status !== 'completed' && runtime.sendNow === null) {
+      const waiting = this.#dropFires(runtime.threadId);
+      if (waiting > 0) {
+        this.#addNotice(runtime, turn, 'info', 'queueHeld', this.#o.strings().queueHeld(waiting));
+      }
+    }
     const summary = summarize(toolItems, status, turn.startedAt, now, turnModel, error);
     runtime.log.add({ kind: 'turnEnd', turnId: turn.id, summary });
     runtime.log.settle();
@@ -1529,22 +1601,44 @@ export class SessionEngine {
       this.#restartSession(runtime.threadId);
     }
     if (record.titleSource === 'placeholder') void this.#generateTitle(record.id);
+    // Send now: the message the person chose goes first, however the turn ended.
+    const chosen = runtime.sendNow;
+    runtime.sendNow = null;
+    if (chosen !== null && this.#drainQueue(runtime, chosen)) return;
     if (status === 'completed' && this.#drainQueue(runtime)) return;
     this.#scheduleIdle(runtime);
   }
 
-  /** Starts the next queued message. Returns true when one started. */
-  #drainQueue(runtime: Runtime): boolean {
-    const next = this.#store.listQueue(runtime.threadId)[0];
+  /** Starts the next queued message (or the one named). Returns true when one started. */
+  #drainQueue(runtime: Runtime, id: string | null = null): boolean {
+    const queue = this.#store.listQueue(runtime.threadId);
+    const next = id === null ? queue[0] : queue.find((q) => q.id === id);
     if (next === undefined) return false;
     // A refused thread keeps its queue until the person sends it on.
     const record = this.#store.getThread(runtime.threadId);
     if (record === undefined || this.#refusal(record) !== null) return false;
     this.#store.removeQueued(runtime.threadId, next.id);
-    const origin = this.#queuedOrigins.get(next.id) ?? null;
-    this.#queuedOrigins.delete(next.id);
+    const origin = next.origin ?? null;
     this.#startTurn(runtime, runtime.threadId, next, this.#takeQueuedWaiters(next.id), origin);
     return true;
+  }
+
+  /**
+   * A queue that waits for the person keeps their messages and other agents'
+   * replies; a routine's fire leaves it (its run ends: the routine fires again
+   * on time, and never waits behind a stop). Returns how many messages wait.
+   */
+  #dropFires(threadId: string): number {
+    let waiting = 0;
+    for (const queued of this.#store.listQueue(threadId)) {
+      if (!isFire(queued.origin)) {
+        waiting++;
+        continue;
+      }
+      this.#store.removeQueued(threadId, queued.id);
+      this.#resolveQueued(queued.id, threadId);
+    }
+    return waiting;
   }
 
   #takeQueuedWaiters(queuedId: string): ((outcome: TurnOutcome) => void)[] {
@@ -1736,6 +1830,7 @@ export class SessionEngine {
         turn: null,
         idleTimer: null,
         restartAfterTurn: false,
+        sendNow: null,
       };
       this.#runtimes.set(threadId, runtime);
     }
@@ -1785,10 +1880,7 @@ export class SessionEngine {
       pendingRequestId: record.pendingRequestId,
       unread: record.unread,
       preview: record.preview,
-      queued: this.#store.listQueue(record.id).map((queued) => {
-        const origin = this.#queuedOrigins.get(queued.id);
-        return origin === undefined ? queued : { ...queued, origin };
-      }),
+      queued: this.#store.listQueue(record.id),
       context: record.context,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
