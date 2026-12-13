@@ -139,6 +139,17 @@ export function reorderPinned(
 /** Who a row of the conversation belongs to. */
 export type Author = 'person' | 'agent' | 'peer' | 'routine' | 'none';
 
+/**
+ * What the agent did (it remembered, asked, scheduled, offered, told the person) belongs to its
+ * run; a warning does not, nor do the events drawn across the conversation (a task handed over,
+ * a briefing's start).
+ */
+function noticeAuthor(subject: string | undefined): Author {
+  return subject === undefined || subject === 'delegation' || subject === 'briefing'
+    ? 'none'
+    : 'agent';
+}
+
 export function authorOf(row: TimelineRow): Author {
   switch (row.kind) {
     case 'user': {
@@ -163,14 +174,14 @@ export function authorOf(row: TimelineRow): Author {
     case 'work':
     case 'request':
       return 'agent';
-    case 'notice': {
-      // What the agent did (it remembered, asked, scheduled, offered) belongs to its run; a warning
-      // does not, nor do the events drawn across the conversation (a task handed over, a briefing's start).
-      const subject = row.item.notice.subject?.kind;
-      return subject === undefined || subject === 'delegation' || subject === 'briefing'
-        ? 'none'
-        : 'agent';
-    }
+    case 'notice':
+      return noticeAuthor(row.item.notice.subject?.kind);
+    case 'notices':
+      // Lines that came together (a notification, then the end of a routine) are the agent's
+      // when each of them is: they stay in its run, under one face.
+      return row.items.every((item) => noticeAuthor(item.notice.subject?.kind) === 'agent')
+        ? 'agent'
+        : 'none';
     default:
       return 'none';
   }

@@ -1,0 +1,546 @@
+import { describe, expect, it } from 'vitest';
+import type { Item, ToolCall } from '../../../../shared/sessions';
+import { buildRows, type WorkNode } from '../../thread/model';
+import { ownCall } from '../tool-words';
+import { briefingReason } from './briefing-reason';
+import {
+  actOf,
+  entryMs,
+  foldOf,
+  foldQuietRuns,
+  isQuiet,
+  NOTIFIED,
+  notifyOf,
+  phrasesOf,
+  routineRetryOf,
+  shapeSteps,
+  sitesAlong,
+  withOwnLines,
+} from './fold';
+import { readingStrings } from './strings';
+import { liveWords, summaryWords } from './words';
+
+const SITE = 'bets.example.test';
+const T0 = Date.UTC(2026, 11, 10, 13, 0);
+let seq = 0;
+
+const base = (id: string, turnId: string | null, at: number) => ({
+  id,
+  seq: ++seq,
+  turnId,
+  at,
+});
+
+function routineRun(
+  run: number,
+  turnId: string,
+  options: { notify?: string; status?: 'completed' | 'failed'; ended?: boolean } = {},
+): Item[] {
+  const at = T0 + run * 5 * 60_000;
+  const items: Item[] = [
+    {
+      ...base(`u${run}`, turnId, at),
+      kind: 'user',
+      text: 'Look at the open bets on the page and tell me only when something changed.',
+      attachments: [],
+      origin: { kind: 'routine', routineId: 'r1', name: 'Bet check' },
+    },
+    {
+      ...base(`th${run}`, turnId, at + 100),
+      kind: 'reasoning',
+      text: '',
+      streaming: false,
+      durationMs: 1500,
+    },
+    tool(`nav${run}`, turnId, 'navigate', { url: `https://${SITE}/open` }, 'done', at + 200, 2100),
+    tool(`read${run}`, turnId, 'read', {}, 'done', at + 2400, 1300),
+  ];
+  if (options.notify !== undefined) {
+    items.push({
+      ...base(`n${run}`, turnId, at + 4000),
+      kind: 'tool',
+      tool: call(
+        'mcp__complot-person__notify',
+        { text: options.notify },
+        'done',
+        at + 4000,
+        100,
+        'Notified.',
+      ),
+    });
+  }
+  items.push(
+    {
+      ...base(`t${run}`, turnId, at + 5000),
+      kind: 'text',
+      text: `Check ${run}: nothing new.`,
+      streaming: false,
+    },
+    {
+      ...base(`e${run}`, turnId, at + 5500),
+      kind: 'turnEnd',
+      summary: {
+        status: options.status ?? 'completed',
+        durationMs: 5500,
+        model: 'Demo',
+        filesChanged: 0,
+        added: 0,
+        removed: 0,
+        error: options.status === 'failed' ? 'The page did not load' : null,
+      },
+    },
+  );
+  return items;
+}
+
+function call(
+  name: string,
+  input: Record<string, unknown>,
+  status: ToolCall['status'],
+  startedAt: number,
+  ms: number,
+  output: string | null = 'ok',
+): ToolCall {
+  return {
+    name,
+    category: name.includes('browser') ? 'browser' : 'other',
+    title: name,
+    status,
+    detail: { type: 'generic', input: JSON.stringify(input), output },
+    startedAt,
+    endedAt: status === 'running' ? null : startedAt + ms,
+    parentItemId: null,
+  };
+}
+
+function tool(
+  id: string,
+  turnId: string,
+  name: string,
+  input: Record<string, unknown>,
+  status: ToolCall['status'],
+  at: number,
+  ms: number,
+): Item {
+  return {
+    ...base(id, turnId, at),
+    kind: 'tool',
+    tool: call(`mcp__complot-browser__${name}`, input, status, at, ms),
+  };
+}
+
+const node = (item: Item): WorkNode => ({ item: item as WorkNode['item'], children: [] });
+
+/** The same act on the same thing: the tool and the place it went, as the rows name them. */
+const keyOf = (work: WorkNode): string | null => {
+  if (work.item.kind !== 'tool') return null;
+  const own = ownCall(work.item.tool.name);
+  const input = work.item.tool.detail?.type === 'generic' ? work.item.tool.detail.input : '';
+  return `${own?.tool ?? work.item.tool.name}|${input}`;
+};
+
+describe('quiet runs', () => {
+  it('folds twelve quiet runs of one routine into one block that shows the latest', () => {
+    const items = Array.from({ length: 12 }, (_, run) => routineRun(run, `turn${run}`)).flat();
+    const { items: kept, folds } = foldQuietRuns(items);
+    expect(folds.size).toBe(1);
+    const fold = folds.get('u11');
+    expect(fold?.count).toBe(12);
+    expect(fold?.earlier).toHaveLength(11);
+    expect(fold?.earlier[0]).toEqual({ id: 'u0', at: T0, answer: 'Check 0: nothing new.' });
+    expect(fold?.since).toBe(T0);
+    // Only the last run's items are left: one message, its work, its answer, its end.
+    expect(kept.every((item) => item.turnId === 'turn11')).toBe(true);
+    expect(buildRows(kept, { running: false }).filter((row) => row.kind === 'user')).toHaveLength(
+      1,
+    );
+  });
+
+  it('a run with news is never folded and breaks the block', () => {
+    const items = [
+      ...routineRun(0, 'a'),
+      ...routineRun(1, 'b'),
+      ...routineRun(2, 'c', { notify: 'The second bet settled.' }),
+      ...routineRun(3, 'd'),
+      ...routineRun(4, 'e'),
+      ...routineRun(5, 'f'),
+    ];
+    const { items: kept, folds } = foldQuietRuns(items);
+    expect([...folds.keys()]).toEqual(['u1', 'u5']);
+    expect(folds.get('u1')?.count).toBe(2);
+    expect(folds.get('u5')?.count).toBe(3);
+    expect(kept.filter((item) => item.kind === 'user').map((item) => item.id)).toEqual([
+      'u1',
+      'u2',
+      'u5',
+    ]);
+  });
+
+  it('a message of the person, another routine or a failed run between runs ends the block', () => {
+    const person: Item = {
+      ...base('p', 'pt', T0 + 1),
+      kind: 'user',
+      text: 'How is it going?',
+      attachments: [],
+    };
+    const items = [
+      ...routineRun(0, 'a'),
+      person,
+      ...routineRun(1, 'b'),
+      ...routineRun(2, 'c', { status: 'failed' }),
+      ...routineRun(3, 'd'),
+    ];
+    expect(foldQuietRuns(items).folds.size).toBe(0);
+    expect(foldQuietRuns(items).items).toBe(items);
+  });
+
+  it('a run still under way is not folded, and the block before it stays whole', () => {
+    const running = routineRun(3, 'd').filter((item) => item.kind !== 'turnEnd');
+    const items = [...routineRun(0, 'a'), ...routineRun(1, 'b'), ...routineRun(2, 'c'), ...running];
+    const { folds } = foldQuietRuns(items);
+    expect([...folds.keys()]).toEqual(['u2']);
+    expect(folds.get('u2')?.count).toBe(3);
+  });
+
+  it('knows a quiet run from what its items carry, never from its words', () => {
+    expect(isQuiet(routineRun(0, 'a').slice(1))).toBe(true);
+    expect(isQuiet(routineRun(0, 'a', { notify: 'Something changed' }).slice(1))).toBe(false);
+    const asked: Item = {
+      ...base('q', 'a', T0),
+      kind: 'request',
+      request: {
+        id: 'r',
+        type: 'approval',
+        title: `Open ${SITE}?`,
+        detail: null,
+        questions: [],
+        choices: [],
+        state: 'answered',
+        answeredWith: 'allow',
+      },
+    };
+    expect(isQuiet([...routineRun(0, 'a').slice(1), asked])).toBe(false);
+  });
+
+  it('stays linear with five hundred runs', () => {
+    const items = Array.from({ length: 500 }, (_, run) => routineRun(run, `t${run}`)).flat();
+    const started = performance.now();
+    const { items: kept, folds } = foldQuietRuns(items);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(folds.get('u499')?.count).toBe(500);
+    expect(kept.length).toBeLessThan(10);
+  });
+});
+
+describe('own lines', () => {
+  it('a notification becomes a line of its own after the work it was part of', () => {
+    const items = routineRun(0, 'a', { notify: 'The second bet settled.' });
+    const lines = withOwnLines(items);
+    const notified = lines.find((item) => item.kind === 'notice');
+    expect(notified?.kind === 'notice' && notified.notice.subject?.kind).toBe(NOTIFIED);
+    expect(notified?.kind === 'notice' && notified.notice.text).toBe('The second bet settled.');
+    // The empty thought is gone; the notification sits right before the answer.
+    expect(lines.map((item) => item.kind)).toEqual([
+      'user',
+      'tool',
+      'tool',
+      'notice',
+      'text',
+      'turnEnd',
+    ]);
+    // The work stays one group: the line does not cut it in two.
+    expect(buildRows(lines, { running: false }).map((row) => row.kind)).toEqual([
+      'user',
+      'work',
+      'notice',
+      'text',
+      'footer',
+    ]);
+  });
+
+  it('says when a notification was not shown, from the toolset’s own answer', () => {
+    const off = call(
+      'complot-person.notify',
+      { text: 'Hi' },
+      'done',
+      T0,
+      10,
+      'The person turned notifications off; it was not shown.',
+    );
+    expect(notifyOf(off)?.shown).toBe('off');
+    expect(notifyOf(call('complot-person.notify', { text: 'Hi' }, 'failed', T0, 10))).toBeNull();
+  });
+
+  it('puts the end of a routine right above the agent’s last words of that run', () => {
+    const run = routineRun(0, 'a');
+    const ended: Item = {
+      ...base('end', 'a', T0 + 6000),
+      kind: 'notice',
+      notice: {
+        level: 'info',
+        code: 'ended',
+        text: 'Bet check ended: all four bets are settled',
+        resetsAt: null,
+        subject: { kind: 'routine', id: 'r1' },
+        life: { kind: 'routine', name: 'Bet check', reason: 'all four bets are settled' },
+      },
+    };
+    const lines = withOwnLines([...run, ended]);
+    const at = lines.findIndex((item) => item.id === 'end');
+    expect(lines[at + 1]?.kind).toBe('text');
+  });
+});
+
+describe('steps', () => {
+  /** The thirteen steps of a check, as a coding tool reported them. */
+  function checkSteps(): WorkNode[] {
+    const t = 'w';
+    const at = T0;
+    const thought = (id: string, ms: number | null): Item => ({
+      ...base(id, t, at),
+      kind: 'reasoning',
+      text: '',
+      streaming: false,
+      durationMs: ms,
+    });
+    return [
+      thought('a', null),
+      tool('b', t, 'navigate', { action: 'reload' }, 'done', at, 2800),
+      tool('c', t, 'wait', {}, 'done', at, 3300),
+      thought('d', null),
+      tool('e', t, 'navigate', { action: 'reload' }, 'done', at, 1700),
+      tool('f', t, 'find', { query: 'First match' }, 'done', at, 400),
+      thought('g', null),
+      tool('h', t, 'navigate', { url: `https://${SITE}/live` }, 'done', at, 600),
+      tool('i', t, 'wait', {}, 'done', at, 5200),
+      tool('j', t, 'find', { query: 'Second match' }, 'done', at, 1100),
+      thought('k', 1500),
+      tool('l', t, 'read', {}, 'done', at, 1300),
+      thought('m', 1300),
+    ].map(node);
+  }
+
+  it('drops thoughts with nothing in them', () => {
+    const entries = shapeSteps(checkSteps(), keyOf);
+    expect(entries).toHaveLength(8);
+    expect(entries.every((entry) => entry.kind === 'step')).toBe(true);
+  });
+
+  it('the same act on the same thing in a row is one row with a count', () => {
+    const t = 'w';
+    const nodes = [
+      tool('a', t, 'navigate', { action: 'reload' }, 'done', T0, 1000),
+      {
+        ...base('x', t, T0),
+        kind: 'reasoning',
+        text: '',
+        streaming: false,
+        durationMs: null,
+      } as Item,
+      tool('b', t, 'navigate', { action: 'reload' }, 'done', T0, 2000),
+      tool('c', t, 'navigate', { action: 'reload' }, 'done', T0, 500),
+      tool('d', t, 'read', {}, 'done', T0, 100),
+    ].map(node);
+    const entries = shapeSteps(nodes, keyOf);
+    expect(entries.map((entry) => [entry.node.item.id, entry.times])).toEqual([
+      ['c', 3],
+      ['d', 1],
+    ]);
+    expect(entryMs(entries[0] as (typeof entries)[0])).toBe(3500);
+  });
+
+  /** One turn of picture five's kind: an open refused by asks that were cancelled four times. */
+  function askedFiveTimes(): WorkNode[] {
+    const t = 'w';
+    const at = T0;
+    const ask = (id: string, state: 'cancelled' | 'answered'): Item => ({
+      ...base(id, t, at),
+      kind: 'request',
+      request: {
+        id,
+        type: 'approval',
+        title: `Open ${SITE}?`,
+        detail: null,
+        questions: [],
+        choices: [
+          { id: 'allow', label: 'Allow', role: 'allow' },
+          { id: 'deny', label: 'Deny', role: 'deny' },
+        ],
+        state,
+        answeredWith: state === 'answered' ? 'allow' : null,
+      },
+    });
+    const open = (id: string, status: 'done' | 'failed', ms = 300) =>
+      tool(id, t, 'navigate', { url: `https://${SITE}/live` }, status, at, ms);
+    const thought = (id: string, text = ''): Item => ({
+      ...base(id, t, at),
+      kind: 'reasoning',
+      text,
+      streaming: false,
+      durationMs: 1000,
+    });
+    return [
+      thought('t1'),
+      tool('look', t, 'screenshot', {}, 'failed', at, 100),
+      thought('t2'),
+      open('o1', 'failed'),
+      ask('a1', 'cancelled'),
+      thought('t3'),
+      tool('tabs', t, 'tabs', { action: 'list' }, 'done', at, 100),
+      thought('t4'),
+      open('o2', 'failed'),
+      ask('a2', 'cancelled'),
+      thought('t5', 'The page asks first. I will try again.'),
+      tool('w1', t, 'wait', {}, 'failed', at, 100),
+      open('o3', 'failed'),
+      ask('a3', 'cancelled'),
+      thought('t6'),
+      tool('newtab', t, 'tabs', { action: 'new' }, 'failed', at, 100),
+      ask('a4', 'cancelled'),
+      thought('t7'),
+      open('o4', 'done', 11_000),
+      ask('a5', 'answered'),
+      thought('t8'),
+      open('o5', 'done'),
+      tool('w2', t, 'wait', {}, 'done', at, 5000),
+      tool('read', t, 'read', {}, 'done', at, 400),
+    ].map(node);
+  }
+
+  it('an ask put five times is one row that says how it ended', () => {
+    const entries = shapeSteps(askedFiveTimes(), keyOf);
+    const asks = entries.filter((entry) => entry.kind === 'ask');
+    expect(asks).toHaveLength(1);
+    const [only] = asks;
+    expect(only?.node.item.id).toBe('a5');
+    expect(only?.tries).toBe(4);
+  });
+
+  it('a try that failed and then worked is one row, the tries behind it; red stays for what ended failed', () => {
+    const entries = shapeSteps(askedFiveTimes(), keyOf);
+    const opened = entries.find((entry) => entry.node.item.id === 'o4');
+    expect(opened?.tries).toBe(3);
+    expect(opened?.earlier.map((work) => work.item.id)).toEqual(['o1', 'o2', 'o3']);
+    const waited = entries.find((entry) => entry.node.item.id === 'w2');
+    expect(waited?.earlier.map((work) => work.item.id)).toEqual(['w1']);
+    const failed = entries.filter(
+      (entry) => entry.node.item.kind === 'tool' && entry.node.item.tool.status === 'failed',
+    );
+    expect(failed.map((entry) => entry.node.item.id)).toEqual(['look', 'newtab']);
+    // Twenty-four items read as nine rows.
+    expect(entries.map((entry) => entry.node.item.id)).toEqual([
+      'look',
+      'tabs',
+      't5',
+      'newtab',
+      'o4',
+      'a5',
+      'o5',
+      'w2',
+      'read',
+    ]);
+  });
+
+  it('closed, the group says where it went, not how many steps it took', () => {
+    const label = () => 'Other';
+    const phrases = phrasesOf(checkSteps().map((work) => actOf(work, label)));
+    expect(phrases).toEqual([{ kind: 'browse', things: [SITE], count: 8 }]);
+    const thoughts = phrasesOf(
+      [
+        node({
+          ...base('r', 'w', T0),
+          kind: 'reasoning',
+          text: 'Hmm',
+          streaming: false,
+          durationMs: 1,
+        }),
+      ].map((work) => actOf(work, label)),
+    );
+    expect(thoughts.map((phrase) => phrase.kind)).toEqual(['think']);
+  });
+
+  it('knows which site each browser step was on', () => {
+    const steps = checkSteps();
+    const sites = sitesAlong(steps);
+    expect(sites.get(steps[1] as WorkNode)).toBeUndefined();
+    expect(sites.get(steps[11] as WorkNode)).toBe(SITE);
+  });
+});
+
+describe('what the reading says', () => {
+  const en = readingStrings.en;
+
+  it('a closed group says where it went and what it did, in two phrases at most', () => {
+    expect(
+      summaryWords(
+        [
+          { kind: 'browse', things: [SITE], count: 4 },
+          { kind: 'read', things: ['notes.md'], count: 1 },
+          { kind: 'remember', things: [], count: 1 },
+        ],
+        en,
+      ),
+    ).toBe(`Browsed ${SITE} and read notes.md`);
+    expect(
+      summaryWords([{ kind: 'browse', things: ['a.test', 'b.test', 'c.test'], count: 3 }], en),
+    ).toBe('Browsed a.test and 2 more sites');
+    // An app's step keeps its name's capital after "and".
+    expect(
+      summaryWords(
+        [
+          { kind: 'browse', things: [SITE], count: 1 },
+          { kind: 'app', things: [], count: 1, label: 'Mail: send mail' },
+        ],
+        en,
+      ),
+    ).toBe(`Browsed ${SITE} and Mail: send mail`);
+    expect(summaryWords([], en)).toBeNull();
+  });
+
+  it('the step under way says what it does and where', () => {
+    const steps = [
+      tool('n', 'w', 'navigate', { url: `https://${SITE}/open` }, 'done', T0, 100),
+      tool('r', 'w', 'read', {}, 'running', T0, 0),
+    ].map(node);
+    const sites = sitesAlong(steps);
+    const other = () => 'Other';
+    expect(
+      liveWords(steps[1] as WorkNode, sites.get(steps[1] as WorkNode) ?? null, en, other),
+    ).toBe(`Reading ${SITE}`);
+    expect(liveWords(steps[0] as WorkNode, null, en, other)).toBe(`Opening ${SITE}`);
+    expect(
+      liveWords(
+        steps[1] as WorkNode,
+        sites.get(steps[1] as WorkNode) ?? null,
+        readingStrings.es,
+        other,
+      ),
+    ).toBe(`Leyendo ${SITE}`);
+  });
+
+  it('a routine’s failed run offers to run the routine again', () => {
+    const items = routineRun(0, 'a', { status: 'failed' });
+    expect(routineRetryOf(items)).toEqual({ turnId: 'a', routineId: 'r1' });
+    expect(routineRetryOf(routineRun(1, 'b'))).toBeNull();
+  });
+
+  it('the run a block shows is a new row each time the block grows, the same row otherwise', () => {
+    const three = Array.from({ length: 3 }, (_, run) => routineRun(run, `g${run}`)).flat();
+    const once = foldQuietRuns(three).items.find((item) => item.kind === 'user');
+    const again = foldQuietRuns(three).items.find((item) => item.kind === 'user');
+    expect(once).toBe(again);
+    expect(once === undefined ? null : foldOf(once)?.count).toBe(3);
+    const four = [...three, ...routineRun(3, 'g3')];
+    const grown = foldQuietRuns(four).items.find((item) => item.kind === 'user');
+    expect(grown).not.toBe(once);
+    expect(grown === undefined ? null : foldOf(grown)?.count).toBe(4);
+  });
+
+  it('says why a briefing was not written in the screen’s language', () => {
+    expect(briefingReason('Complot stopped before the briefing was written', en)).toBe(
+      'Complot closed before it was written',
+    );
+    expect(briefingReason('The turn ended failed', en)).toBeNull();
+    expect(briefingReason('The usage limit was reached.', en)).toBe('The usage limit was reached');
+  });
+});

@@ -13,13 +13,20 @@ export const runMarks = (place: RowPlace) => ({
 export function AgentAside({
   place,
   children,
+  enter = false,
 }: {
   readonly place: RowPlace;
   readonly children: ReactNode;
+  /** It arrived while the room was open: its content rises into place. */
+  readonly enter?: boolean;
 }) {
   const { agent } = useRoom();
   return (
-    <div className="ab-row ab-agent ab-aside" {...runMarks(place)}>
+    <div
+      className="ab-row ab-agent ab-aside"
+      {...runMarks(place)}
+      data-enter={enter ? '' : undefined}
+    >
       <span className="ab-gutter">
         {place.startsRun && <AgentFace agent={agent} size={24} still />}
       </span>

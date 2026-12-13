@@ -56,6 +56,7 @@ import {
   withoutMovedQuestions,
 } from './model';
 import { titleOf } from './panel/pages';
+import { foldQuietRuns, routineRetryOf, withOwnLines } from './reading/fold';
 import {
   answeredMessages,
   ReportedContext,
@@ -63,6 +64,7 @@ import {
   RoomContext,
   reportedFailures,
 } from './room-context';
+import { useRoutines } from './routines';
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { siteName } from './sites';
 import { openStage } from './stage/stage';
@@ -76,6 +78,7 @@ import {
   callWords,
   outcomeIsDrawn,
   refusedCredential,
+  siteOf,
   withoutAskedStep,
   withoutSaidTwice,
   withoutStandingRequest,
@@ -380,31 +383,44 @@ function ActivityLine({
   status,
   working,
   held,
+  waiting = false,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
   readonly working: boolean;
   readonly held: boolean;
+  /** It waits for the person and no card above says so: the line says what it waits for. */
+  readonly waiting?: boolean;
 }) {
   const s = useStrings(agentsStrings);
-  const shown = useLingering(working || held);
-  const words =
-    held || status === undefined || status.state !== 'working'
-      ? held
-        ? s.actHeld
-        : s.actWorking
-      : activityWords(status, s);
+  const shown = useLingering(working || held || waiting);
+  const words = held
+    ? s.actHeld
+    : waiting
+      ? status?.state === 'waiting' && status.waitingFor === 'review'
+        ? s.faceWaitsReview
+        : s.faceWaitsAnswer
+      : status === undefined || status.state !== 'working'
+        ? s.actWorking
+        : activityWords(status, s);
   // The words of the last moment stay while the line leaves.
   const last = useRef(words);
-  if (working || held) last.current = words;
+  if (working || held || waiting) last.current = words;
   if (!shown) return null;
+  const state = held ? 'held' : waiting ? 'waiting' : 'working';
   return (
-    <div className="ag-activity" role="status" data-state={held ? 'held' : 'working'}>
+    <div className="ag-activity" role="status" data-state={state}>
       <Face
         seed={agent.faceSeed}
         color={agentColor(agent.color)}
         size={20}
-        state={held ? 'waiting' : status?.state === 'working' ? faceStateOf(status) : 'working'}
+        state={
+          held || waiting
+            ? 'waiting'
+            : status?.state === 'working'
+              ? faceStateOf(status)
+              : 'working'
+        }
       />
       <span className="ag-activity-words">{last.current}</span>
     </div>
@@ -591,14 +607,20 @@ function AgentConversationView({
   // A question that outlived its request is drawn once, as its card.
   // And a call that left its own line or card under itself is drawn once too, as that; a
   // request to take over that stands is its card, not also the step still asking above it.
+  // Then it reads as the agent's own: what it told the person as lines of their own, quiet
+  // runs of a routine folded into one block, empty thoughts gone.
   const shownItems = useMemo(
     () =>
-      withoutAskedStep(
-        withoutStandingRequest(
-          withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
-          standing,
+      foldQuietRuns(
+        withOwnLines(
+          withoutAskedStep(
+            withoutStandingRequest(
+              withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+              standing,
+            ),
+          ),
         ),
-      ),
+      ).items,
     [items, questions, threadId, standing],
   );
   const toolWords = useCallback(
@@ -630,13 +652,32 @@ function AgentConversationView({
   );
   const agentsRef = useRef(state.agents);
   agentsRef.current = state.agents;
+  // A site's icon as the agent's browser has it, and which routines run once: read when a row
+  // is drawn, so neither makes every row draw again when a tab or a routine changes.
+  const tabsRef = useRef(tabs.tabs);
+  tabsRef.current = tabs.tabs;
+  const routines = useRoutines(agent.id);
+  const routinesRef = useRef(routines.list);
+  routinesRef.current = routines.list;
+  // What was there when the room opened is just there; what arrives after rises into place.
+  const [liveFrom, setLiveFrom] = useState<number | null>(null);
+  const loaded = conversation.phase === 'ready';
+  useEffect(() => {
+    if (loaded && liveFrom === null) setLiveFrom(itemsRef.current.at(-1)?.seq ?? 0);
+  }, [loaded, liveFrom]);
   const room = useMemo<Room>(
     () => ({
       agent,
       peer: (id) => agentsRef.current.find((entry) => entry.id === id) ?? null,
       filesOf: (turnId) => editedPaths(itemsRef.current, turnId),
+      iconOf: (site) =>
+        tabsRef.current.find((tab) => tab.favicon !== null && siteOf(tab.url) === site)?.favicon ??
+        null,
+      isReminder: (id) =>
+        routinesRef.current.find((routine) => routine.id === id)?.schedule.kind === 'once',
+      liveFrom: liveFrom ?? Number.MAX_SAFE_INTEGER,
     }),
-    [agent],
+    [agent, liveFrom],
   );
 
   const send = useCallback(
@@ -651,10 +692,19 @@ function AgentConversationView({
     return host.call('sessions.interrupt', { threadId }).catch(fail);
   }, [threadId]);
 
-  // A turn that stopped offers to send the person's message again, as a thread in Code does.
-  const retryTurn = useMemo(() => retryOf(items)?.turnId ?? null, [items]);
+  // A turn that stopped offers to send the person's message again, as a thread in Code does;
+  // one a routine started runs the routine again.
+  const retryTurn = useMemo(
+    () => retryOf(items)?.turnId ?? routineRetryOf(items)?.turnId ?? null,
+    [items],
+  );
   const onRetry = useCallback(
     (turnId: string) => {
+      const routine = routineRetryOf(itemsRef.current);
+      if (routine !== null && routine.turnId === turnId) {
+        void host.call('agents.runRoutine', { id: routine.routineId }).catch(fail);
+        return;
+      }
       const again = retryOf(itemsRef.current);
       if (again === null || again.turnId !== turnId) return;
       void sendToAgent(agent.id, threadId, again.text).catch(fail);
@@ -796,6 +846,13 @@ function AgentConversationView({
                 status={status}
                 working={working && asked === null && !stepRunning}
                 held={held}
+                waiting={
+                  !working &&
+                  asked === null &&
+                  status?.state === 'waiting' &&
+                  status.waitingFor !== 'takeOver' &&
+                  (status.threadId === null || status.threadId === threadId)
+                }
               />
               {threadId !== null && <ContinuingLine threadId={threadId} />}
               {queued.length > 0 && threadId !== null && (
@@ -827,6 +884,13 @@ function AgentConversationView({
           composer={
             agent.paused ? (
               <div className="ag-paused ui-glass" role="status">
+                {/* Paused, it sleeps: its face says so here as everywhere else. */}
+                <Face
+                  seed={agent.faceSeed}
+                  color={agentColor(agent.color)}
+                  size={20}
+                  state="asleep"
+                />
                 <span>{s.pausedLine(agent.name)}</span>
                 <Button
                   size={28}

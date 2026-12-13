@@ -621,7 +621,7 @@
     color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    & > span {
+    & > span:not(.chr) {
       flex: 1;
       min-width: 0;
       text-wrap: pretty;
@@ -777,7 +777,9 @@
     align-items: end;
     justify-content: start;
     max-width: calc(var(--ab-max) + var(--ab-gutter) + var(--space-48));
-    &[data-enter] {
+    /* A message being written when it appears: its words rise into place, its bubble is just
+       there (a surface that fades shows what is behind it). */
+    &[data-enter] > :is(.ab-bubble, .ab-gutter) > * {
       animation: th-rise var(--dur-3) var(--ease-out) both;
     }
   }
@@ -980,6 +982,250 @@
     text-align: center;
     text-wrap: balance;
     overflow-wrap: anywhere;
+  }
+
+  /* ── Reading: what started a turn, what it told you, how it ended ─────── */
+  /* The line of what started a turn: a glyph, its name, the time; what it was told is behind it. */
+  .ab-marker-chip {
+    max-width: 100%;
+    min-width: 0;
+    & > i {
+      color: var(--text-3);
+      font-style: normal;
+    }
+    & > .ab-time {
+      font-size: inherit;
+      line-height: inherit;
+    }
+  }
+  .ab-marker-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ab-marker-count {
+    flex: none;
+    font-weight: var(--weight-regular);
+    font-variant-numeric: tabular-nums;
+  }
+  /* In a narrow column the block says its name and its count; when it began is behind it. */
+  @container thread (width < 420px) {
+    .ab-marker-chip > [data-since] {
+      display: none;
+    }
+  }
+  .ab-marker-chevron {
+    flex: none;
+    color: var(--text-3);
+    transition: rotate var(--dur-shift) var(--ease-out);
+    [data-panel-open] > & {
+      rotate: 180deg;
+    }
+  }
+  .ab-marker-panel {
+    align-self: stretch;
+  }
+  /* Behind the line: read as text, from the start, never centred; one hairline, no fill. */
+  .ab-behind {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    max-width: var(--ab-max);
+    margin: var(--space-4) auto var(--space-2);
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    text-align: start;
+  }
+  @container thread (width < 560px) {
+    .ab-behind {
+      max-width: none;
+    }
+  }
+  .ab-said {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .ab-said-text {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    &[data-whole] {
+      display: block;
+    }
+  }
+  .ab-said-more {
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-weight: var(--weight-medium);
+    border-radius: var(--r-xs);
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ab-said-more:hover {
+      color: var(--text);
+    }
+  }
+  /* The earlier runs of a block: their time in one column, what the agent said after it. */
+  .ab-earlier {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-8) 0 0;
+    list-style: none;
+    border-top: var(--hair) solid var(--line);
+  }
+  .ab-earlier-run {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-8);
+    & > .ab-time {
+      min-width: 6ch;
+    }
+  }
+  .ab-earlier-said {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ab-behind-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+  }
+
+  /* What the agent told the person, and the end of a routine: one line beside its face. */
+  .ab-told,
+  .ab-ended {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-8);
+    min-width: 0;
+    max-width: var(--ab-max);
+    min-height: var(--th-row-h);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  @container thread (width < 560px) {
+    .ab-told,
+    .ab-ended {
+      max-width: none;
+    }
+  }
+  .ab-told-glyph {
+    flex: none;
+    align-self: flex-start;
+    margin-top: calc((var(--type-ui-line) - var(--icon-sm)) / 2);
+    color: var(--text-2);
+  }
+  .ab-told-text {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ab-told-unseen {
+    flex-basis: 100%;
+    padding-inline-start: calc(var(--icon-sm) + var(--space-8));
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+  }
+  .ab-told[data-unseen] > .ab-told-text {
+    color: var(--text-2);
+  }
+  /* What ended and why, then when and Start again; in a narrow column those two go under it. */
+  .ab-ended-main {
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-8);
+    min-width: 0;
+  }
+  .ab-ended-text {
+    flex: 1 1 12rem;
+    min-width: 0;
+    & > i {
+      color: var(--text-3);
+      font-style: normal;
+    }
+  }
+  .ab-ended-side {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .ab-ended-name {
+    font-weight: var(--weight-medium);
+  }
+  .ab-ended-reason {
+    color: var(--text-2);
+  }
+  /* The end of a routine right above the agent's last word of that run: one thing, read
+     together, a bubble's distance apart. */
+  .th-item:has(> .ab-aside .ab-ended) + .th-item > .ab-agent:not([data-start]) {
+    padding-top: var(--space-4);
+  }
+
+  /* "Keep it?": the request card of every thread, as wide as a bubble may be. */
+  .ab-keep {
+    max-width: var(--ab-max);
+  }
+  @container thread (width < 560px) {
+    .ab-keep {
+      max-width: none;
+    }
+  }
+  .ab-keep-why {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-wrap: pretty;
+  }
+  .ab-keep-failed {
+    margin: 0;
+    color: var(--bad);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
+  /* A briefing that could not be written: why, and Retry. */
+  .ab-brief-failed {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4) var(--space-8);
+  }
+
+  /* What arrives while the room is open rises into place: the words, never the surface. */
+  .ab-marker[data-enter] > .ab-marker-chip > *,
+  .ab-aside[data-enter] .ab-aside-body > *,
+  .ab-work[data-enter] .ab-work-body > * {
+    animation: th-rise var(--dur-3) var(--ease-out) both;
   }
 
   /* A question that is still open. */

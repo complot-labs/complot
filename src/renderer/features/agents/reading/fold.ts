@@ -1,0 +1,700 @@
+/**
+ * How an agent's work reads, decided without drawing anything.
+ *
+ * A conversation an agent keeps on a schedule is mostly the machinery of its
+ * runs: the routine's whole instruction again and again, a quiet answer every
+ * few minutes, rows of empty thoughts, the same ask cancelled five times. What
+ * the person reads is what the agent said and did:
+ *
+ * - a notification it sent is a line of its own, where its work ends;
+ * - a routine or a watch that ended says so right above the agent's last words;
+ * - runs of the same routine or watch that ended with nothing to tell fold
+ *   into one block that shows the latest answer, the earlier ones behind it;
+ * - a turn's steps fold: no empty thoughts, the same act in a row is one row
+ *   with a count, a try that failed before it worked is behind the one that
+ *   worked, an ask and its answer are one row however many times it was put;
+ * - closed, the steps are one line of what was done, from the steps' own words.
+ *
+ * Everything here is matched on what the items carry (an origin, a tool the app
+ * owns, a status), never on a sentence a model wrote.
+ */
+
+import type { Item, ToolCall } from '../../../../shared/sessions';
+import { CONNECTED_APP_PREFIX } from '../../../../shared/tools';
+import type { WorkNode } from '../../thread';
+import { ownCall, siteOf } from '../tool-words';
+
+type ToolItem = Extract<Item, { kind: 'tool' }>;
+type NoticeItem = Extract<Item, { kind: 'notice' }>;
+type UserItem = Extract<Item, { kind: 'user' }>;
+
+// ------------------------------------------------------------ notifications
+
+/** The subject of the line a notification leaves (`notice.subject.kind`). */
+export const NOTIFIED = 'notified';
+
+/** Whether the person saw it: the toolset's own answer says when it was not shown. */
+export type Shown = 'shown' | 'off' | 'none';
+
+const textOf = (json: string | undefined): string | null => {
+  if (json === undefined || json.trim() === '') return null;
+  try {
+    const value: unknown = JSON.parse(json);
+    if (typeof value !== 'object' || value === null) return null;
+    const text = (value as { text?: unknown }).text;
+    return typeof text === 'string' && text.trim() !== '' ? text.trim() : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A call to the person toolset's `notify` that ended, with the words it carried. */
+export function notifyOf(tool: ToolCall): { readonly text: string; readonly shown: Shown } | null {
+  const own = ownCall(tool.name);
+  if (own === null || own.toolset !== 'person' || own.tool !== 'notify') return null;
+  if (tool.status !== 'done' || tool.detail?.type !== 'generic') return null;
+  const text = textOf(tool.detail.input);
+  if (text === null) return null;
+  // The toolset's own answers (src/host/agents/toolsets.ts), never a model's words.
+  const output = tool.detail.output ?? '';
+  const shown: Shown = output.includes('notifications off')
+    ? 'off'
+    : output.includes('not available')
+      ? 'none'
+      : 'shown';
+  return { text, shown };
+}
+
+/** The line a notification leaves: a notice the conversation draws as a bell and the words. */
+function notifiedLine(item: ToolItem, text: string, shown: Shown): NoticeItem {
+  return {
+    id: item.id,
+    seq: item.seq,
+    turnId: item.turnId,
+    at: item.tool.endedAt ?? item.at,
+    kind: 'notice',
+    notice: {
+      level: 'info',
+      code: shown,
+      text,
+      resetsAt: null,
+      subject: { kind: NOTIFIED, id: item.id },
+    },
+  };
+}
+
+const hasWords = (item: Item): boolean => item.kind === 'text' && item.text.trim() !== '';
+
+/** A notice about a routine's or a watch's end (`Notice.life`). */
+export function isEnded(item: Item): item is NoticeItem {
+  return item.kind === 'notice' && item.notice.code === 'ended' && item.notice.life != null;
+}
+
+/**
+ * The lines that belong to the agent's own voice, put where they read:
+ * - a notification it sent is a line of its own, at the end of the work it was part of
+ *   (before its next words, a request, the turn's end or the next message);
+ * - a routine or a watch that ended in a turn where the agent also spoke sits right above
+ *   its last words, so the end and the final word read as one thing;
+ * - a thought with nothing in it is not drawn at all (a thought being had still is).
+ * Returns the same list when nothing moved.
+ */
+export function withOwnLines(items: readonly Item[]): readonly Item[] {
+  let changed = false;
+  const out: Item[] = [];
+  let waiting: NoticeItem[] = [];
+  const place = (): void => {
+    if (waiting.length === 0) return;
+    out.push(...waiting);
+    waiting = [];
+  };
+  for (const item of items) {
+    if (item.kind === 'reasoning' && !item.streaming && item.text.trim() === '') {
+      changed = true;
+      continue;
+    }
+    if (item.kind === 'tool') {
+      const said = notifyOf(item.tool);
+      if (said !== null) {
+        changed = true;
+        if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
+        waiting.push(notifiedLine(item, said.text, said.shown));
+        continue;
+      }
+    }
+    if (
+      waiting.length > 0 &&
+      (item.turnId !== waiting[0]?.turnId ||
+        hasWords(item) ||
+        item.kind === 'user' ||
+        item.kind === 'turnEnd' ||
+        item.kind === 'notice' ||
+        (item.kind === 'request' && item.request.state === 'pending'))
+    ) {
+      place();
+    }
+    out.push(item);
+  }
+  place();
+
+  // An end said right above the last words of its turn.
+  const lastWords = new Map<string, number>();
+  out.forEach((item, at) => {
+    if (item.turnId !== null && hasWords(item)) lastWords.set(item.turnId, at);
+  });
+  const moving = out.filter(
+    (item, at) =>
+      isEnded(item) &&
+      item.turnId !== null &&
+      lastWords.has(item.turnId) &&
+      lastWords.get(item.turnId) !== at + 1,
+  );
+  if (moving.length === 0) return changed ? out : items;
+  const moved = new Set(moving);
+  const placed: Item[] = [];
+  out.forEach((item, at) => {
+    if (moved.has(item)) return;
+    if (item.turnId !== null && hasWords(item) && lastWords.get(item.turnId) === at) {
+      for (const end of moving) if (end.turnId === item.turnId) placed.push(end);
+    }
+    placed.push(item);
+  });
+  return placed;
+}
+
+// --------------------------------------------------------------- quiet runs
+
+/** What started a run: a routine (a reminder is one that runs once) or a watch. */
+export type RunKind = 'routine' | 'watch';
+
+/** One earlier run of a block, behind it: when it ran and what the agent said. */
+export interface FoldedRun {
+  readonly id: string;
+  readonly at: number;
+  readonly answer: string | null;
+}
+
+export interface QuietFold {
+  readonly kind: RunKind;
+  /** The runs before the one shown, oldest first. */
+  readonly earlier: readonly FoldedRun[];
+  /** When the first run of the block ran. */
+  readonly since: number;
+  /** Every run of the block, the one shown with them. */
+  readonly count: number;
+}
+
+export interface Folded {
+  readonly items: readonly Item[];
+  /** By the id of the message that starts the run shown: the runs folded behind it. */
+  readonly folds: ReadonlyMap<string, QuietFold>;
+}
+
+const NO_FOLDS: ReadonlyMap<string, QuietFold> = new Map();
+
+/**
+ * The message that starts the run a block shows is handed on as a copy of itself, made once
+ * per size of the block: a row keeps its identity while nothing changes, and is drawn again
+ * the moment one more quiet run joins (its fold is read from the copy).
+ */
+const heads = new WeakMap<Item, { readonly count: number; readonly copy: UserItem }>();
+const foldsOf = new WeakMap<Item, QuietFold>();
+
+/** The quiet runs folded behind the message that starts a run, when it heads a block. */
+export function foldOf(item: Item): QuietFold | null {
+  return foldsOf.get(item) ?? null;
+}
+
+function headOf(user: UserItem, fold: QuietFold): UserItem {
+  const known = heads.get(user);
+  if (known !== undefined && known.count === fold.count) {
+    foldsOf.set(known.copy, fold);
+    return known.copy;
+  }
+  const copy: UserItem = { ...user };
+  heads.set(user, { count: fold.count, copy });
+  foldsOf.set(copy, fold);
+  return copy;
+}
+
+/** The routine or watch a message came from, as a key; `null` for anything else. */
+export function runKeyOf(item: UserItem): { readonly kind: RunKind; readonly key: string } | null {
+  const origin = item.origin ?? null;
+  if (origin?.kind === 'routine') return { kind: 'routine', key: `routine:${origin.routineId}` };
+  if (origin?.kind === 'watch') return { kind: 'watch', key: `watch:${origin.watchId}` };
+  return null;
+}
+
+/**
+ * A run with nothing to tell: its turn ended completed, and nothing in it reached for the
+ * person or left a trace for them (no notification, no question or approval, no request at
+ * all, no notice of its own, no file made or changed). A step that failed and was tried
+ * again is no news; a turn that failed is.
+ */
+export function isQuiet(run: readonly Item[]): boolean {
+  let ended = false;
+  for (const item of run) {
+    switch (item.kind) {
+      case 'turnEnd': {
+        const { summary } = item;
+        if (summary.status !== 'completed') return false;
+        if (summary.filesChanged > 0 || (summary.media?.length ?? 0) > 0) return false;
+        ended = true;
+        break;
+      }
+      case 'request':
+        return false;
+      case 'notice':
+        // A mark that says nothing to the person (the conversation was compacted) is not news.
+        if (item.notice.level !== 'info' || (item.notice.subject ?? null) !== null) return false;
+        break;
+      case 'tool': {
+        if (item.tool.status === 'running') return false;
+        if (notifyOf(item.tool) !== null) return false;
+        const own = ownCall(item.tool.name);
+        if (own?.toolset === 'person') return false;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return ended;
+}
+
+interface Run {
+  readonly user: UserItem;
+  readonly kind: RunKind;
+  readonly key: string;
+  /** Where its items are in the list: from its message to the item before the next message. */
+  readonly from: number;
+  readonly to: number;
+  readonly quiet: boolean;
+}
+
+function answerOf(items: readonly Item[], from: number, to: number): string | null {
+  for (let at = to; at >= from; at--) {
+    const item = items[at];
+    if (item?.kind === 'text' && item.text.trim() !== '') return item.text.trim();
+  }
+  return null;
+}
+
+/**
+ * Runs of the same routine or watch that follow one another with nothing to tell are one
+ * block: the latest run stays as it is, and the ones before it leave the list (their answers
+ * are kept for the block to show when it is opened). A run with news, a message of the
+ * person, anything between two runs ends the block. Linear in the items; returns the same
+ * list when nothing folded.
+ */
+export function foldQuietRuns(items: readonly Item[]): Folded {
+  const runs: (Run | null)[] = [];
+  let open: { user: UserItem; kind: RunKind; key: string; from: number } | null = null;
+  let other = false;
+  const close = (to: number): void => {
+    if (open !== null) {
+      const slice = items.slice(open.from + 1, to + 1);
+      runs.push({ ...open, to, quiet: isQuiet(slice) });
+    } else if (other) {
+      runs.push(null);
+    }
+    open = null;
+    other = false;
+  };
+  items.forEach((item, at) => {
+    if (item.kind !== 'user') {
+      if (open === null) other = true;
+      return;
+    }
+    close(at - 1);
+    const run = runKeyOf(item);
+    if (run === null) other = true;
+    else open = { user: item, kind: run.kind, key: run.key, from: at };
+  });
+  close(items.length - 1);
+
+  const dropped: [number, number][] = [];
+  const folds = new Map<string, QuietFold>();
+  let block: Run[] = [];
+  const flush = (): void => {
+    const last = block.at(-1);
+    if (last !== undefined && block.length >= 2) {
+      const earlier = block.slice(0, -1);
+      for (const run of earlier) dropped.push([run.from, run.to]);
+      folds.set(last.user.id, {
+        kind: last.kind,
+        earlier: earlier.map((run) => ({
+          id: run.user.id,
+          at: run.user.at,
+          answer: answerOf(items, run.from, run.to),
+        })),
+        since: block[0]?.user.at ?? last.user.at,
+        count: block.length,
+      });
+    }
+    block = [];
+  };
+  for (const run of runs) {
+    if (run === null || !run.quiet) {
+      flush();
+      continue;
+    }
+    if (block.length > 0 && block[0]?.key !== run.key) flush();
+    block.push(run);
+  }
+  flush();
+  if (dropped.length === 0) return { items, folds: NO_FOLDS };
+  const kept: Item[] = [];
+  let range = 0;
+  items.forEach((item, at) => {
+    while (range < dropped.length && (dropped[range]?.[1] ?? -1) < at) range++;
+    const [from, to] = dropped[range] ?? [-1, -1];
+    if (at >= from && at <= to) return;
+    const fold = item.kind === 'user' ? folds.get(item.id) : undefined;
+    kept.push(fold === undefined || item.kind !== 'user' ? item : headOf(item, fold));
+  });
+  return { items: kept, folds };
+}
+
+// -------------------------------------------------------------------- steps
+
+export type StepKind = 'step' | 'ask' | 'thought';
+
+/** One row of an opened turn's work, and what stands behind it. */
+export interface StepEntry {
+  readonly kind: StepKind;
+  /** The step the row stands for: the one that worked, the last time it was done, the last ask. */
+  readonly node: WorkNode;
+  /** Behind it, in order: the same act done before it, the tries that failed, the asks before. */
+  readonly earlier: readonly WorkNode[];
+  /** How many times the same act was done in a row (1 when once). */
+  readonly times: number;
+  /** Tries that failed before it worked, or asks before the one that settled it. */
+  readonly tries: number;
+}
+
+/** The same act on the same thing, as a key: `null` for what never merges. */
+export type KeyOf = (node: WorkNode) => string | null;
+
+const blankThought = (node: WorkNode): boolean =>
+  node.item.kind === 'reasoning' && node.item.text.trim() === '' && !node.item.streaming;
+
+const outcomeOf = (node: WorkNode): string =>
+  node.item.kind === 'tool' ? (node.stopped === true ? 'stopped' : node.item.tool.status) : 'x';
+
+const askKey = (node: WorkNode): string | null =>
+  node.item.kind === 'request'
+    ? `${node.item.request.type}:${node.item.request.title.trim()}`
+    : null;
+
+/**
+ * The rows of an opened group: a thought with nothing in it is no row; an ask is one row
+ * however many times it was put (the last one says how it ended); a try that failed before
+ * the same act worked is behind the one that worked; the same act on the same thing in a
+ * row is one row with a count. A step with sub-steps, a plan and a running step stand alone.
+ */
+export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[] {
+  const list = nodes.filter((node) => !blankThought(node));
+  const behind = new Map<WorkNode, WorkNode[]>();
+  const absorbed = new Set<WorkNode>();
+  const hold = (into: WorkNode, node: WorkNode): void => {
+    absorbed.add(node);
+    const earlier = behind.get(into);
+    if (earlier === undefined) behind.set(into, [node]);
+    else earlier.push(node);
+  };
+
+  // An ask is one row: the last one put, the ones before it behind it.
+  const lastAsk = new Map<string, WorkNode>();
+  for (const node of list) {
+    const key = askKey(node);
+    if (key !== null) lastAsk.set(key, node);
+  }
+  for (const node of list) {
+    const key = askKey(node);
+    const last = key === null ? undefined : lastAsk.get(key);
+    if (last !== undefined && last !== node) hold(last, node);
+  }
+
+  // A try that failed is behind the same act that worked after it.
+  const keys = new Map<WorkNode, string | null>();
+  const keyOfNode = (node: WorkNode): string | null => {
+    if (!keys.has(node)) {
+      const plain = node.item.kind === 'tool' && node.children.length === 0;
+      keys.set(node, plain ? keyOf(node) : null);
+    }
+    return keys.get(node) ?? null;
+  };
+  list.forEach((node, at) => {
+    if (node.item.kind !== 'tool' || node.item.tool.status !== 'failed' || node.stopped === true)
+      return;
+    const key = keyOfNode(node);
+    if (key === null) return;
+    for (let next = at + 1; next < list.length; next++) {
+      const later = list[next] as WorkNode;
+      if (
+        later.item.kind === 'tool' &&
+        later.item.tool.status === 'done' &&
+        keyOfNode(later) === key
+      ) {
+        hold(later, node);
+        return;
+      }
+    }
+  });
+
+  const entries: StepEntry[] = [];
+  for (const node of list) {
+    if (absorbed.has(node)) continue;
+    const earlier = behind.get(node) ?? [];
+    const kind: StepKind =
+      node.item.kind === 'request' ? 'ask' : node.item.kind === 'reasoning' ? 'thought' : 'step';
+    const entry: StepEntry = {
+      kind,
+      node,
+      earlier,
+      times: 1,
+      tries: kind === 'ask' ? earlier.length : earlier.length,
+    };
+    // The same act on the same thing, right after: one row with a count.
+    const previous = entries.at(-1);
+    const key = kind === 'step' ? keyOfNode(node) : null;
+    if (
+      previous !== undefined &&
+      previous.kind === 'step' &&
+      key !== null &&
+      keyOfNode(previous.node) === key &&
+      outcomeOf(previous.node) === outcomeOf(node) &&
+      node.item.kind === 'tool' &&
+      node.item.tool.status !== 'running'
+    ) {
+      entries[entries.length - 1] = {
+        kind: 'step',
+        node,
+        earlier: [...previous.earlier, previous.node, ...earlier],
+        times: previous.times + 1,
+        tries: previous.tries + earlier.length,
+      };
+      continue;
+    }
+    entries.push(entry);
+  }
+  return entries;
+}
+
+/** The time a row stands for: its own step's and the ones behind it, summed. */
+export function entryMs(entry: StepEntry): number {
+  let total = 0;
+  for (const node of [...entry.earlier, entry.node]) {
+    if (node.item.kind !== 'tool') continue;
+    const { startedAt, endedAt } = node.item.tool;
+    if (endedAt !== null) total += Math.max(0, endedAt - startedAt);
+  }
+  return total;
+}
+
+// ------------------------------------------------------------- what was done
+
+/** What kind of thing a step did, for the one line a closed group is. */
+export type ActKind =
+  | 'browse'
+  | 'fetch'
+  | 'edit'
+  | 'read'
+  | 'run'
+  | 'search'
+  | 'memory'
+  | 'remember'
+  | 'routines'
+  | 'watches'
+  | 'team'
+  | 'plan'
+  | 'app'
+  | 'other'
+  | 'think';
+
+export interface Act {
+  readonly kind: ActKind;
+  /** What it was done to, when the step says it: a site, a file, a command, an agent. */
+  readonly thing: string | null;
+  /** For `app` and `other`: the step's own name, which is its phrase. */
+  readonly label?: string;
+}
+
+const leafOf = (path: string): string => {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts.at(-1) ?? path;
+};
+
+const inputField = (tool: ToolCall, field: string): unknown => {
+  if (tool.detail?.type !== 'generic') return undefined;
+  try {
+    const value: unknown = JSON.parse(tool.detail.input);
+    return typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)[field]
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const isAppTool = (name: string): boolean => {
+  const trimmed = name.trim();
+  return trimmed.startsWith(CONNECTED_APP_PREFIX) || trimmed.includes(`__${CONNECTED_APP_PREFIX}`);
+};
+
+/**
+ * What a step did, for the summary of its group; `null` for a step the conversation says
+ * elsewhere (an ask, a notification, a message to another agent: each has its own card or
+ * line). `label` names a tool the app does not know in its own words.
+ */
+export function actOf(node: WorkNode, label: (tool: ToolCall) => string): Act | null {
+  const { item } = node;
+  if (item.kind === 'reasoning')
+    return item.text.trim() === '' ? null : { kind: 'think', thing: null };
+  if (item.kind === 'plan') return { kind: 'plan', thing: null };
+  if (item.kind === 'request') return null;
+  const { tool } = item;
+  const own = ownCall(tool.name);
+  if (own !== null) {
+    switch (own.toolset) {
+      case 'browser': {
+        if (own.tool === 'ask_person') return null;
+        if (own.tool === 'navigate') {
+          const action = inputField(tool, 'action');
+          if (action === undefined || action === 'open' || action === 'goto') {
+            return { kind: 'browse', thing: siteOf(inputField(tool, 'url')) };
+          }
+        }
+        return { kind: 'browse', thing: null };
+      }
+      case 'person':
+        return null;
+      case 'memory':
+        return { kind: own.tool === 'remember' ? 'remember' : 'memory', thing: null };
+      case 'routines':
+        // Its end is a line of its own, right above the agent's last words.
+        if (own.tool === 'end_routine') return null;
+        return { kind: 'routines', thing: null };
+      case 'watches':
+        if (own.tool === 'end_watch') return null;
+        return { kind: 'watches', thing: null };
+      case 'agents':
+        // A message or a task handed over is its own card, said once there.
+        if (own.tool === 'send_message' || own.tool === 'assign') return null;
+        return { kind: 'team', thing: null };
+      default:
+        return { kind: 'other', thing: null, label: label(tool) };
+    }
+  }
+  if (isAppTool(tool.name)) return { kind: 'app', thing: null, label: label(tool) };
+  const { detail } = tool;
+  switch (tool.category) {
+    case 'edit':
+      return { kind: 'edit', thing: detail?.type === 'edit' ? leafOf(detail.path) : null };
+    case 'read':
+      return { kind: 'read', thing: detail?.type === 'read' ? leafOf(detail.path) : null };
+    case 'command': {
+      const command = detail?.type === 'command' ? detail.command : tool.title;
+      const line = command.replace(/\s+/g, ' ').trim();
+      return { kind: 'run', thing: line === '' ? null : line };
+    }
+    case 'search':
+      return { kind: 'search', thing: detail?.type === 'search' ? detail.query.trim() : null };
+    case 'fetch':
+      return { kind: 'fetch', thing: detail?.type === 'fetch' ? siteOf(detail.url) : null };
+    case 'browser':
+      return { kind: 'browse', thing: null };
+    case 'todo':
+      return { kind: 'plan', thing: null };
+    case 'agent':
+      return { kind: 'team', thing: null };
+    default:
+      return { kind: 'other', thing: null, label: label(tool) };
+  }
+}
+
+/** One part of the line: a kind of act and the distinct things it touched, in order. */
+export interface Phrase {
+  readonly kind: ActKind;
+  readonly things: readonly string[];
+  /** How many steps it stands for. */
+  readonly count: number;
+  readonly label?: string;
+}
+
+/**
+ * The acts of a group as phrases, in the order they first happened: one per kind (one per
+ * name for a tool the app does not know), each with the things it touched, said once. A
+ * thought is a phrase only when nothing else was done.
+ */
+export function phrasesOf(acts: readonly (Act | null)[]): Phrase[] {
+  const byKey = new Map<
+    string,
+    { kind: ActKind; things: string[]; count: number; label?: string }
+  >();
+  for (const act of acts) {
+    if (act === null) continue;
+    const key = act.kind === 'app' || act.kind === 'other' ? `${act.kind}:${act.label}` : act.kind;
+    let phrase = byKey.get(key);
+    if (phrase === undefined) {
+      phrase = {
+        kind: act.kind,
+        things: [],
+        count: 0,
+        ...(act.label === undefined ? {} : { label: act.label }),
+      };
+      byKey.set(key, phrase);
+    }
+    phrase.count += 1;
+    if (act.thing !== null && !phrase.things.includes(act.thing)) phrase.things.push(act.thing);
+  }
+  const all = [...byKey.values()];
+  const done = all.filter((phrase) => phrase.kind !== 'think');
+  return done.length > 0 ? done : all;
+}
+
+/** The site the steps were on at each step: the last page opened before it, in the group. */
+export function sitesAlong(nodes: readonly WorkNode[]): ReadonlyMap<WorkNode, string> {
+  const sites = new Map<WorkNode, string>();
+  let site: string | null = null;
+  for (const node of nodes) {
+    if (node.item.kind === 'tool') {
+      const own = ownCall(node.item.tool.name);
+      if (own?.toolset === 'browser' && own.tool === 'navigate') {
+        const opened = siteOf(inputField(node.item.tool, 'url'));
+        if (opened !== null) site = opened;
+      }
+      if (site !== null && (own?.toolset === 'browser' || node.item.tool.category === 'browser')) {
+        sites.set(node, site);
+      }
+    }
+  }
+  return sites;
+}
+
+// -------------------------------------------------------------------- retry
+
+/**
+ * The last turn, when a routine started it and it did not end well: what Retry runs again (the
+ * routine, as its own run). `null` when the last turn ended well or was not a routine's.
+ */
+export function routineRetryOf(
+  items: readonly Item[],
+): { readonly turnId: string; readonly routineId: string } | null {
+  let turnId: string | null = null;
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index] as Item;
+    if (turnId === null) {
+      if (item.kind === 'user') return null;
+      if (item.kind !== 'turnEnd') continue;
+      if (item.summary.status === 'completed' || item.turnId === null) return null;
+      turnId = item.turnId;
+      continue;
+    }
+    if (item.kind !== 'user' || item.turnId !== turnId) continue;
+    const origin = item.origin ?? null;
+    return origin?.kind === 'routine' ? { turnId, routineId: origin.routineId } : null;
+  }
+  return null;
+}

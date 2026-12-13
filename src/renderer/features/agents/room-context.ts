@@ -9,6 +9,15 @@ export interface Room {
   readonly peer: (agentId: string) => Agent | null;
   /** The files a turn's edits touched, as the tool named them. */
   readonly filesOf: (turnId: string) => readonly string[];
+  /** A site's own icon as the agent's browser has it (an image address), by its host. */
+  readonly iconOf?: (site: string) => string | null;
+  /** Whether a routine runs once: a reminder. */
+  readonly isReminder?: (routineId: string) => boolean;
+  /**
+   * Items after this `seq` arrived while the room was open: their content rises into place.
+   * What was already there when the room opened is just there.
+   */
+  readonly liveFrom?: number;
 }
 
 export const RoomContext = createContext<Room | null>(null);

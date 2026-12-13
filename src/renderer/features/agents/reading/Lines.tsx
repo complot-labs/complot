@@ -1,0 +1,366 @@
+/**
+ * The lines of an agent's conversation that are not its words: what started a
+ * turn the person did not type, what it told the person, and the end of a
+ * routine or a watch. Each is one line in the existing language of the room;
+ * what stands behind it opens on a press.
+ */
+import { Collapsible } from '@base-ui/react/collapsible';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import type { Item } from '../../../../shared/sessions';
+import { useLanguage, useStrings } from '../../../lib/i18n';
+import { Button } from '../../../ui/Button';
+import { Icon, type IconName } from '../../../ui/Icon';
+import { AgentAside } from '../aside';
+import { clock } from '../format';
+import type { RowPlace } from '../model';
+import { useArrival } from './arrival';
+import type { QuietFold } from './fold';
+import { readingStrings } from './strings';
+
+// -------------------------------------------------------------- what started it
+
+export interface TriggerLineProps {
+  /** The kind's glyph, or a face (another agent's): what started the turn, at a glance. */
+  readonly glyph: IconName | ReactNode;
+  /** Its name: the routine's, the watch's ("Mail · 3 new"), the sender's caption. */
+  readonly name: string;
+  /** When it started the turn. Left out when a fold says its span instead. */
+  readonly at?: number;
+  /** Runs folded behind this one that had nothing to tell. */
+  readonly fold?: QuietFold | null;
+  /** What the turn was told: behind the line, never open by default. */
+  readonly said?: string | null;
+  /** The way to what started it ("Open the routine"). */
+  readonly open?: { readonly label: string; readonly run: () => void } | null;
+  /** Remembers whether the person opened it, across unmounts. */
+  readonly openKey?: string;
+  readonly marker?: string;
+  /** It arrived while the room was open: its words rise into place. */
+  readonly enter?: boolean;
+}
+
+const SHOWN_AT_FIRST = 5;
+const SHOWN_MORE = 20;
+
+/** The time of a line, as the room writes it. */
+function Clock({ at }: { readonly at: number }) {
+  const language = useLanguage();
+  return (
+    <time className="ab-time" dateTime={new Date(at).toISOString()}>
+      {clock(at, language)}
+    </time>
+  );
+}
+
+/** Text that is a few lines at most, with a way to see the whole of it. */
+function Clamped({ text }: { readonly text: string }) {
+  const r = useStrings(readingStrings);
+  const box = useRef<HTMLParagraphElement>(null);
+  const [whole, setWhole] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null || whole) return;
+    setCut(element.scrollHeight > element.clientHeight + 1);
+  }, [whole]);
+  return (
+    <div className="ab-said">
+      <p ref={box} className="ab-said-text" data-whole={whole ? '' : undefined}>
+        {text}
+      </p>
+      {(cut || whole) && (
+        <button type="button" className="ab-said-more" onClick={() => setWhole(!whole)}>
+          {whole ? r.showLess : r.showAll}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The earlier quiet runs of a block: when each ran and what the agent said, a few at a time. */
+function Earlier({ fold }: { readonly fold: QuietFold }) {
+  const r = useStrings(readingStrings);
+  const [shown, setShown] = useState(SHOWN_AT_FIRST);
+  // Newest first: the one right before the answer below is read first.
+  const total = fold.earlier.length;
+  const runs = fold.earlier.slice(Math.max(0, total - shown)).reverse();
+  const left = total - runs.length;
+  return (
+    <ol className="ab-earlier">
+      {runs.map((run) => (
+        <li key={run.id} className="ab-earlier-run">
+          <Clock at={run.at} />
+          <span className="ab-earlier-said">{run.answer ?? ''}</span>
+        </li>
+      ))}
+      {left > 0 && (
+        <li>
+          <button
+            type="button"
+            className="ab-said-more"
+            onClick={() => setShown(shown + SHOWN_MORE)}
+          >
+            {r.showEarlier(Math.min(left, SHOWN_MORE))}
+          </button>
+        </li>
+      )}
+    </ol>
+  );
+}
+
+/**
+ * One line for whatever started a turn the person did not type: a glyph for its kind, its
+ * name, the time. A block of quiet runs says how many and since when. The rest (what the
+ * turn was told, the earlier answers, the way to the routine) is behind it.
+ */
+export function TriggerLine({
+  glyph,
+  name,
+  at,
+  fold = null,
+  said = null,
+  open = null,
+  openKey,
+  marker,
+  enter = false,
+}: TriggerLineProps) {
+  const r = useStrings(readingStrings);
+  const language = useLanguage();
+  const [opened, setOpened] = useState(() =>
+    openKey === undefined ? false : remembered.has(openKey),
+  );
+  const toggle = (next: boolean): void => {
+    if (openKey !== undefined) {
+      if (next) remembered.add(openKey);
+      else remembered.delete(openKey);
+    }
+    setOpened(next);
+  };
+  const hasMore = (said !== null && said.trim() !== '') || fold !== null || open !== null;
+  const head = (
+    <>
+      {typeof glyph === 'string' ? <Icon name={glyph as IconName} size={12} /> : glyph}
+      <span className="ab-marker-name">{name}</span>
+      {fold !== null && fold.count > 1 ? (
+        <>
+          <i aria-hidden="true">·</i>
+          <span className="ab-marker-count">{r.checks(fold.count)}</span>
+          <i aria-hidden="true" data-since="">
+            ·
+          </i>
+          <span className="ab-marker-count" data-since="">
+            {r.since(clock(fold.since, language))}
+          </span>
+        </>
+      ) : (
+        at !== undefined && <Clock at={at} />
+      )}
+    </>
+  );
+  if (!hasMore) {
+    return (
+      <div className="ab-row ab-marker" data-marker={marker} data-enter={enter ? '' : undefined}>
+        <span className="ab-marker-chip">{head}</span>
+      </div>
+    );
+  }
+  return (
+    <Collapsible.Root
+      open={opened}
+      onOpenChange={toggle}
+      className="ab-row ab-marker"
+      data-marker={marker}
+      data-fold={fold !== null ? '' : undefined}
+      data-enter={enter ? '' : undefined}
+    >
+      <Collapsible.Trigger className="ab-marker-chip">
+        {head}
+        <Icon name="chevron-down" size={12} className="ab-marker-chevron" />
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="th-panel ab-marker-panel">
+        <div className="ab-behind">
+          {said !== null && said.trim() !== '' && <Clamped text={said} />}
+          {fold !== null && fold.earlier.length > 0 && <Earlier fold={fold} />}
+          {open !== null && (
+            <div className="ab-behind-actions">
+              <Button size={24} onClick={open.run}>
+                {open.label}
+              </Button>
+            </div>
+          )}
+        </div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
+
+/** Lines the person opened, by key, for as long as the window lives. */
+const remembered = new Set<string>();
+
+// ------------------------------------------------------------- what it told you
+
+/** A notification the agent sent: a bell and the same words the system notification carried. */
+export function NotifyLine({
+  item,
+  place,
+}: {
+  readonly item: Extract<Item, { kind: 'notice' }>;
+  readonly place: RowPlace;
+}) {
+  const r = useStrings(readingStrings);
+  const enter = useArrival(item);
+  const { notice } = item;
+  const unseen = notice.code === 'off' ? r.notShownOff : notice.code === 'none' ? r.notShown : null;
+  return (
+    <AgentAside place={place} enter={enter}>
+      <div className="ab-told" data-unseen={unseen === null ? undefined : ''}>
+        <Icon name={unseen === null ? 'bell' : 'bell-off'} size={14} className="ab-told-glyph" />
+        <span className="ab-told-text">
+          <span className="sr-only">{r.notification}: </span>
+          {notice.text}
+        </span>
+        {unseen !== null && <span className="ab-told-unseen">{unseen}</span>}
+      </div>
+    </AgentAside>
+  );
+}
+
+// ------------------------------------------------------------------ its end
+
+export interface EndedLineProps {
+  /** The notice it stands for: its arrival rises into place. */
+  readonly item: { readonly id: string; readonly seq: number };
+  readonly kind: 'routine' | 'watch';
+  readonly name: string;
+  readonly reason: string;
+  readonly at: number;
+  readonly place: RowPlace;
+  /** Starts it again; left out where it cannot be (it was deleted, or it runs again). */
+  readonly onStart?: (() => void) | null;
+}
+
+/** A routine or a watch that ended: its glyph, "Bet check ended", why, and Start again. */
+export function EndedLine({ item, kind, name, reason, at, place, onStart = null }: EndedLineProps) {
+  const r = useStrings(readingStrings);
+  const enter = useArrival(item);
+  return (
+    <AgentAside place={place} enter={enter}>
+      <div className="ab-ended" data-kind={kind}>
+        <Icon
+          name={kind === 'watch' ? 'inbox' : 'alarm-clock'}
+          size={14}
+          className="ab-told-glyph"
+        />
+        <span className="ab-ended-main">
+          <span className="ab-ended-text">
+            <span className="ab-ended-name">{r.ended(name)}</span>
+            {reason.trim() !== '' && (
+              <>
+                <i aria-hidden="true"> · </i>
+                <span className="ab-ended-reason">{reason}</span>
+              </>
+            )}
+          </span>
+          <span className="ab-ended-side">
+            <Clock at={at} />
+            {onStart !== null && (
+              <Button size={24} icon="rotate-ccw" data-action="start-again" onClick={onStart}>
+                {r.startAgain}
+              </Button>
+            )}
+          </span>
+        </span>
+      </div>
+    </AgentAside>
+  );
+}
+
+// --------------------------------------------------------- is it still wanted
+
+export type LifeAnswer = 'keep' | 'end';
+
+/**
+ * How the person's answer to "Keep it?" reaches the engine. The schedule's engine registers
+ * it; until something does, the card offers no choice it could not carry out.
+ */
+export type LifeAnswerer = (
+  subject: { readonly kind: 'routine' | 'watch'; readonly id: string; readonly noticeId: string },
+  answer: LifeAnswer,
+) => Promise<void>;
+
+let answerer: LifeAnswerer | null = null;
+
+export function answerLifeWith(next: LifeAnswerer | null): void {
+  answerer = next;
+}
+
+export interface KeepOrEndCardProps {
+  readonly item: { readonly id: string; readonly seq: number };
+  readonly kind: 'routine' | 'watch';
+  readonly id: string;
+  readonly name: string;
+  /** Why the agent asks, in the person's terms. */
+  readonly reason: string;
+  /** How it was answered; `null` while it stands. */
+  readonly answer: LifeAnswer | null;
+  readonly place: RowPlace;
+}
+
+/**
+ * The agent asks whether a temporary routine (or watch) that outlived its reason is still
+ * wanted: a request card with two choices, Keep and End. Answered, it is one settled line.
+ */
+export function KeepOrEndCard({ item, kind, id, name, reason, answer, place }: KeepOrEndCardProps) {
+  const r = useStrings(readingStrings);
+  const enter = useArrival(item);
+  const noticeId = item.id;
+  const [sent, setSent] = useState<LifeAnswer | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const settled = answer ?? sent;
+  const glyph: IconName = kind === 'watch' ? 'inbox' : 'alarm-clock';
+  if (settled !== null) {
+    return (
+      <AgentAside place={place} enter={enter}>
+        <div className="th-row" data-settled="">
+          <span className="th-row-lead">
+            <Icon name={settled === 'keep' ? 'check' : 'x'} size={14} className="th-glyph" />
+          </span>
+          <span className="th-row-name">{settled === 'keep' ? r.kept : r.endedByPerson}</span>
+          <i aria-hidden="true">·</i>
+          <span className="th-row-target">{name}</span>
+        </div>
+      </AgentAside>
+    );
+  }
+  const choose = (choice: LifeAnswer): void => {
+    if (answerer === null) return;
+    setSent(choice);
+    setFailed(null);
+    answerer({ kind, id, noticeId }, choice).catch((error: unknown) => {
+      setSent(null);
+      setFailed(error instanceof Error ? error.message : String(error));
+    });
+  };
+  return (
+    <AgentAside place={place} enter={enter}>
+      <section className="th-request ab-keep" aria-label={r.stillWanted(name)} data-life="">
+        <header className="th-request-head">
+          <Icon name={glyph} size={16} />
+          <span>{r.stillWanted(name)}</span>
+        </header>
+        {reason.trim() !== '' && <p className="ab-keep-why">{reason}</p>}
+        {failed !== null && <p className="ab-keep-failed">{failed}</p>}
+        {answerer !== null && (
+          <div className="th-request-actions">
+            <Button size={28} variant="primary" data-choice="keep" onClick={() => choose('keep')}>
+              {r.keep}
+            </Button>
+            <Button size={28} variant="outline" data-choice="end" onClick={() => choose('end')}>
+              {r.end}
+            </Button>
+          </div>
+        )}
+      </section>
+    </AgentAside>
+  );
+}

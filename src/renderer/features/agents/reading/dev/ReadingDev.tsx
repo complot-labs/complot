@@ -1,0 +1,215 @@
+/**
+ * `#/dev/agents/reading`: how an agent's work reads, case by case, drawn
+ * through the real presentation of an agent's room (its timeline, its bubbles,
+ * its lines) from recorded items. The case and the width are kept for the
+ * window's session under `dev.reading` (`case=<id>&width=320`): the pictures
+ * and the tests set it, then load the page. Text here is for developers.
+ */
+import '../../agents.css';
+import '../../chief/chief.css';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Agent } from '../../../../../shared/agents';
+import type { ToolCall } from '../../../../../shared/sessions';
+import { appStepSpanish } from '../../../../../shared/wording';
+import { useLanguage, useStrings } from '../../../../lib/i18n';
+import { Button } from '../../../../ui/Button';
+import { ThreadStage, Timeline } from '../../../thread';
+import { renderBubbleRow } from '../../Bubbles';
+import { agentPaint } from '../../colors';
+import { type Room, RoomContext } from '../../room-context';
+import { agentsStrings } from '../../strings';
+import { callSaid, callWords, refusedCredential } from '../../tool-words';
+import { readingCases, SHOP, TICKETS } from '../fixtures';
+import { foldQuietRuns, withOwnLines } from '../fold';
+import { answerLifeWith } from '../Lines';
+
+const AGENT: Agent = {
+  id: 'dev-wren',
+  name: 'Wren',
+  role: 'Keeps an eye on orders',
+  color: 'teal',
+  faceSeed: 'wren-7',
+  instructions: '',
+  providerId: 'demo',
+  controls: {},
+  browserMode: 'guided',
+  tools: { browser: true, memory: true, routines: true, agents: false, apps: true },
+  workspace: 'C:/dev/stand-in/workspace',
+  folders: [],
+  mainThreadId: 'dev-reading',
+  createdBy: null,
+  paused: false,
+  pinned: false,
+  order: 0,
+  createdAt: 0,
+  updatedAt: 0,
+  primary: false,
+};
+
+const WIDTHS = ['320', '560', 'full'] as const;
+type Width = (typeof WIDTHS)[number];
+
+const KEY = 'dev.reading';
+
+function param(name: string): string | null {
+  return new URLSearchParams(sessionStorage.getItem(KEY) ?? '').get(name);
+}
+
+function keep(caseId: string, width: string): void {
+  sessionStorage.setItem(KEY, `case=${caseId}&width=${width}`);
+}
+
+/** A stand-in site's icon, drawn in the theme's own colors. */
+function drawIcon(letter: string, token: string): string | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 32;
+  const context = canvas.getContext('2d');
+  if (context === null) return null;
+  const probe = document.createElement('span');
+  document.body.append(probe);
+  const color = (name: string): string => {
+    probe.style.color = `var(${name})`;
+    return getComputedStyle(probe).color;
+  };
+  context.fillStyle = color(token);
+  context.beginPath();
+  context.roundRect(0, 0, 32, 32, 8);
+  context.fill();
+  context.fillStyle = color('--bg-window');
+  context.font = '700 20px system-ui';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(letter, 16, 17);
+  probe.remove();
+  return canvas.toDataURL('image/png');
+}
+
+export function ReadingDev() {
+  const s = useStrings(agentsStrings);
+  const language = useLanguage();
+  const cases = useMemo(() => readingCases(), []);
+  const [caseId, setCaseId] = useState(() => param('case') ?? 'routine');
+  const [width, setWidth] = useState<Width>(() => {
+    const asked = param('width');
+    return (WIDTHS as readonly string[]).includes(asked ?? '') ? (asked as Width) : 'full';
+  });
+  const [last, setLast] = useState('');
+  const [icons, setIcons] = useState<Readonly<Record<string, string | null>>>({});
+  useEffect(() => {
+    setIcons({ [SHOP]: drawIcon('S', '--accent'), [TICKETS]: drawIcon('T', '--warn') });
+  }, []);
+  // The question whether a routine is still wanted is answered here, as the engine will.
+  useEffect(() => {
+    answerLifeWith(async (subject, answer) => {
+      setLast(`answerLife ${subject.kind} ${subject.id} ${answer}`);
+    });
+    return () => answerLifeWith(null);
+  }, []);
+  const shown = cases.find((entry) => entry.id === caseId) ?? cases[0];
+  const items = useMemo(
+    () => (shown === undefined ? [] : foldQuietRuns(withOwnLines(shown.items)).items),
+    [shown],
+  );
+  const room = useMemo<Room>(
+    () => ({
+      agent: AGENT,
+      peer: () => null,
+      filesOf: () => [],
+      iconOf: (site) => icons[site] ?? null,
+      isReminder: (id) => id === 'reminder-rug',
+      liveFrom: Number.MAX_SAFE_INTEGER,
+    }),
+    [icons],
+  );
+  const toolWords = useCallback(
+    (tool: ToolCall) => {
+      const named = callWords(tool, s);
+      if (named === null) {
+        const step = language === 'es' ? appStepSpanish(tool.name) : null;
+        return step === null ? null : { name: step, target: null };
+      }
+      if (refusedCredential(tool)) {
+        return { name: s.didRefuseCredential, target: null, said: [], result: null };
+      }
+      return { ...named, said: callSaid(tool, s) };
+    },
+    [s, language],
+  );
+  const pick = (id: string): void => {
+    setCaseId(id);
+    keep(id, width);
+  };
+  const resize = (next: Width): void => {
+    setWidth(next);
+    keep(caseId, next);
+  };
+  if (shown === undefined) return null;
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-reading-dev={shown.id}>
+      <header className="flex flex-none flex-wrap items-center gap-x-12 gap-y-6 hairline-b px-16 py-8">
+        <h1 className="flex-none text-ui font-medium text-ink">Agents · Reading</h1>
+        <fieldset className="flex flex-wrap items-center gap-2" aria-label="Case">
+          {cases.map((entry) => (
+            <Button
+              key={entry.id}
+              size={24}
+              aria-pressed={entry.id === shown.id}
+              data-case={entry.id}
+              onClick={() => pick(entry.id)}
+            >
+              {entry.title}
+            </Button>
+          ))}
+        </fieldset>
+        <fieldset className="flex items-center gap-2" aria-label="Width">
+          {WIDTHS.map((entry) => (
+            <Button
+              key={entry}
+              size={24}
+              aria-pressed={entry === width}
+              data-width={entry}
+              onClick={() => resize(entry)}
+            >
+              {entry === 'full' ? 'Full' : entry}
+            </Button>
+          ))}
+        </fieldset>
+        {last !== '' && (
+          <output className="truncate font-code text-micro text-ink-3">{last}</output>
+        )}
+      </header>
+      <div className="flex min-h-0 flex-1 justify-center">
+        <div
+          className={
+            width === 'full'
+              ? 'flex min-h-0 w-full flex-col'
+              : 'flex min-h-0 flex-col hairline-l hairline-r'
+          }
+          style={width === 'full' ? undefined : { width: `${width}px` }}
+        >
+          <div className="ag-room flex min-h-0 flex-1 flex-col" style={agentPaint(AGENT.color)}>
+            <RoomContext.Provider value={room}>
+              <ThreadStage className="ag-stage" empty={false} composer={null}>
+                <Timeline
+                  key={shown.id}
+                  className="ag-thread"
+                  threadId={`dev-reading-${shown.id}`}
+                  items={items}
+                  running={shown.running === true}
+                  cwd={AGENT.workspace}
+                  renderRow={renderBubbleRow}
+                  toolWords={toolWords}
+                  onAnswer={(requestId, answer) =>
+                    setLast(`onAnswer ${requestId} ${answer.choiceId ?? ''}`)
+                  }
+                  onRetry={(turnId) => setLast(`onRetry ${turnId}`)}
+                />
+              </ThreadStage>
+            </RoomContext.Provider>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

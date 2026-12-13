@@ -52,6 +52,16 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'pause_routine',
     'delete_routine',
     'suggest_routine',
+    'end_routine',
+  ],
+  // A watch on a connected app, kept by the agent as it keeps its routines.
+  watches: [
+    'list_watches',
+    'create_watch',
+    'update_watch',
+    'pause_watch',
+    'delete_watch',
+    'end_watch',
   ],
   agents: [
     'list_agents',
@@ -62,6 +72,8 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'delegations',
     'propose_agent',
     'propose_team',
+    'team_status',
+    'team_digest',
   ],
 };
 
@@ -176,6 +188,8 @@ export function doingWords(call: OwnCall, s: AgentsStrings): string {
       return call.tool === 'remember' ? s.doingRemember : s.doingMemory;
     case 'routines':
       return call.tool === 'suggest_routine' ? s.doingPropose : s.doingRoutines;
+    case 'watches':
+      return s.doingWatches;
     case 'agents':
       if (call.tool === 'assign') return s.doingAssign;
       if (call.tool === 'propose_agent' || call.tool === 'propose_team') return s.doingPropose;
@@ -267,6 +281,24 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
       return only(s.didProposeTeam);
     case 'routines.suggest_routine':
       return on(s.didSuggestRoutine, input.name);
+    case 'routines.end_routine':
+      return on(s.didRoutineEnd, input.name);
+    case 'agents.team_status':
+      return only(s.didTeamStatus);
+    case 'agents.team_digest':
+      return only(s.didTeamDigest);
+    case 'watches.list_watches':
+      return only(s.didWatches);
+    case 'watches.create_watch':
+      return only(s.didWatchCreate);
+    case 'watches.update_watch':
+      return only(s.didWatchUpdate);
+    case 'watches.pause_watch':
+      return only(s.didWatchPause);
+    case 'watches.delete_watch':
+      return only(s.didWatchDelete);
+    case 'watches.end_watch':
+      return only(s.didWatchEnd);
     default:
       return only(doingWords(call, s));
   }
