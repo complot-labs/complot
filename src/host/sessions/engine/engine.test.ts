@@ -1174,7 +1174,7 @@ describe('session engine: races and restarts', () => {
     });
     // The turn the crash cut says so, and so does the message left waiting.
     expect(items(second, thread.id).at(-3)).toMatchObject({ notice: { code: 'interrupted' } });
-    expect(items(second, thread.id).at(-2)).toMatchObject({ notice: { code: 'queueHeld' } });
+    expect(items(second, thread.id).at(-1)).toMatchObject({ notice: { code: 'queueHeld' } });
   });
 });
 

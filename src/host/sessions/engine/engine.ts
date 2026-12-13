@@ -220,6 +220,8 @@ export class SessionEngine {
         });
         // Messages queued behind it wait for the person; a routine's fire goes (its run ended).
         const waiting = this.#dropFires(thread.id);
+        const summary = summarize(items, 'interrupted', turn.startedAt, this.#now(), turn.model);
+        log.add({ kind: 'turnEnd', turnId: turn.id, summary });
         if (waiting > 0) {
           log.add({
             kind: 'notice',
@@ -233,8 +235,6 @@ export class SessionEngine {
             },
           });
         }
-        const summary = summarize(items, 'interrupted', turn.startedAt, this.#now(), turn.model);
-        log.add({ kind: 'turnEnd', turnId: turn.id, summary });
         this.#store.endTurn(turn.id, 'interrupted', turn.model, this.#now());
         count++;
       }
@@ -1559,16 +1559,16 @@ export class SessionEngine {
     const toolItems = [...turn.tools.values()]
       .map((id) => runtime.log.get(id))
       .filter((item): item is Item => item !== undefined);
-    // A turn that did not finish leaves the queue waiting for the person, and says so.
-    // Also when the app quits: the conversation says it after the restart.
-    if (status !== 'completed' && runtime.sendNow === null) {
-      const waiting = this.#dropFires(runtime.threadId);
-      if (waiting > 0) {
-        this.#addNotice(runtime, turn, 'info', 'queueHeld', this.#o.strings().queueHeld(waiting));
-      }
-    }
+    // A turn that did not finish leaves the queue waiting for the person, and says so
+    // (also when the app quits: the conversation says it after the restart). Said after the
+    // turn's end, on a line of its own: the end says why it stopped, this what still waits.
+    const waiting =
+      status !== 'completed' && runtime.sendNow === null ? this.#dropFires(runtime.threadId) : 0;
     const summary = summarize(toolItems, status, turn.startedAt, now, turnModel, error);
     runtime.log.add({ kind: 'turnEnd', turnId: turn.id, summary });
+    if (waiting > 0) {
+      this.#addNotice(runtime, turn, 'info', 'queueHeld', this.#o.strings().queueHeld(waiting));
+    }
     runtime.log.settle();
     this.#store.endTurn(turn.id, status, turnModel, now);
     turn.release?.();
