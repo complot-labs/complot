@@ -1359,16 +1359,25 @@
     flex: 0 1 220px; /* design-guard: allow the widest a page's tab grows */
     min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
   }
-  .ag-cs-tab-close {
+  /* Over the kit's own button rule, which may come later in the page. */
+  .ag-cs-tab-wrap > .ag-cs-tab-close {
     position: absolute;
     inset-block: 0;
     right: var(--space-2);
     margin-block: auto;
     visibility: hidden;
   }
-  /* Shown on the page in front, and on another while the pointer or the keyboard is on it. */
-  .ag-cs-tab-wrap:is([data-selected], :hover, :focus-within) > .ag-cs-tab-close {
-    visibility: visible;
+  /*
+   * Shown on the page in front, and on another while the pointer or the keyboard is on it; the
+   * tab makes room for it then, so what the tab says never runs under it.
+   */
+  .ag-cs-tab-wrap:is([data-selected], :hover, :focus-within) {
+    & > .ag-cs-tab-close {
+      visibility: visible;
+    }
+    & > .ag-cs-tab {
+      padding-inline-end: calc(var(--h-control-xs) + var(--space-4));
+    }
   }
   .ag-cs-tab {
     display: flex;
@@ -1377,8 +1386,7 @@
     align-items: center;
     gap: var(--space-6);
     height: var(--h-control-sm);
-    /* The close glyph's room at the end: what the tab says never runs under it. */
-    padding-inline: var(--space-8) calc(var(--h-control-xs) + var(--space-4));
+    padding-inline: var(--space-8);
     border: 0;
     border-radius: var(--r-md);
     background: none;

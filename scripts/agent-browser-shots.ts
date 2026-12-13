@@ -223,7 +223,11 @@ async function thumbShown(p: Page): Promise<void> {
         if (card === null) return false;
         const state = card.getAttribute('data-state');
         if (state === 'failed' || state === 'crashed') return true;
-        return card.querySelector('[data-thumb="shown"]') !== null;
+        const box = card.querySelector<HTMLElement>('[data-thumb="shown"]');
+        const img = box?.querySelector('img');
+        if (box == null || img == null) return false;
+        // The picture taken for the card's size now, not one from before it grew.
+        return img.getBoundingClientRect().width >= box.getBoundingClientRect().width - 2;
       },
       undefined,
       { timeout: 20_000 },
@@ -578,6 +582,7 @@ try {
             await p.keyboard.press('End');
             await p.mouse.move(4, 4);
             await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+            await thumbShown(p);
             await shot(
               'panel-widest',
               'The side panel dragged as wide as it goes: it stops where the conversation keeps its least width, the header, the bubbles and the field still read whole; the card at its largest (640 px), never enlarged past it',
