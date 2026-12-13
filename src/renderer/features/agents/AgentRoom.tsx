@@ -551,10 +551,11 @@ export function AgentConversationView({
   /** Names the conversation for the draft: the main one keeps its name when its thread is created. */
   readonly draftKey: string;
   /**
-   * Drawn beside the agent's page, large: the page shown there. A request to take over that
-   * page is said under it, where it is taken; one for another of its pages is a card here.
+   * Drawn in the agent's computer, large: the page shown beside it, or `null` while the page is
+   * not on screen with it. A request to take over the page beside it is said under that page,
+   * where it is taken; any other is a card here, with its picture.
    */
-  readonly beside?: string;
+  readonly beside?: string | null;
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
@@ -761,7 +762,7 @@ export function AgentConversationView({
   // The page's card beside the conversation already shows the page that asks.
   const panelOpen = usePanelOpen();
   const cardsShown = beside === undefined && panelOpen && state.panelTab === 'browser';
-  const askedHere = asked !== null && asked.id === beside;
+  const askedHere = asked !== null && beside != null && asked.id === beside;
   const queued = thread?.queued ?? [];
   const empty = conversation.phase === 'ready' && items.length === 0 && !running;
 

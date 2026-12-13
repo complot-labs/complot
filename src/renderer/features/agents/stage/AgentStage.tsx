@@ -597,7 +597,8 @@ function StageChat({
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
-  readonly beside: string;
+  /** The page shown beside it; `null` while the conversation is in front of the page instead. */
+  readonly beside: string | null;
 }) {
   const state = useAgents();
   const shown = shownConversation(state, agent);
@@ -669,6 +670,11 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
     void setSetting('workspace.computerChat', true);
   }, []);
 
+  // Taken over (from the conversation in front, too), the page comes to the front: it is theirs.
+  const held = page?.held === true;
+  useEffect(() => {
+    if (held) setSwitched(false);
+  }, [held]);
   // The page it showed closed: the room follows to the one it shows now; with none left, the
   // conversation comes back.
   useEffect(() => {
@@ -735,7 +741,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
               aria-label={c.conversation}
               style={{ ...agentPaint(agent.color), ...(beside ? { width } : {}) }}
             >
-              <StageChat agent={agent} status={status} beside={page.id} />
+              <StageChat agent={agent} status={status} beside={beside ? page.id : null} />
             </section>
           )}
           {beside && space !== null && (
