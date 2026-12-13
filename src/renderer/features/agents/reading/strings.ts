@@ -78,7 +78,7 @@ export const readingStrings = defineStrings({
   es: {
     browsed: (sites: string) => `Navegó en ${sites}`,
     usedBrowser: 'Usó su navegador',
-    fetched: (sites: string) => `Descargó ${sites}`,
+    fetched: (sites: string) => `Consultó ${sites}`,
     edited: (what: string) => `Editó ${what}`,
     read: (what: string) => `Leyó ${what}`,
     ran: (what: string) => `Ejecutó ${what}`,
