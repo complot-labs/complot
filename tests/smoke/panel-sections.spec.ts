@@ -125,6 +125,27 @@ test('each section keeps its own side panel, across trips and a restart', async 
       expect(await widthOf(page, 'code')).toBe(codeWidth);
     });
 
+    let codeTab = '';
+    await test.step('each panel keeps its own tab in front', async () => {
+      await show(page, 'Agents');
+      await panel(page, 'agents').getByRole('tab', { name: 'Details' }).click();
+      await expect(panel(page, 'agents').getByRole('tab', { name: 'Details' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await show(page, 'Code');
+      codeTab = (
+        (await panel(page, 'code').getByRole('tab', { selected: true }).first().textContent()) ?? ''
+      ).trim();
+      expect(codeTab).not.toBe('');
+      expect(codeTab).not.toBe('Details');
+      await show(page, 'Agents');
+      await expect(panel(page, 'agents').getByRole('tab', { name: 'Details' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    });
+
     await test.step('after a restart, each section as it was left', async () => {
       await show(page, 'Agents');
       await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
@@ -134,9 +155,16 @@ test('each section keeps its own side panel, across trips and a restart', async 
       await expect(page.locator('[data-section="agents"]')).toBeVisible();
       await expect(panel(page, 'agents')).toBeVisible();
       expect(await widthOf(page, 'agents')).toBe(agentsWidth);
+      await expect(panel(page, 'agents').getByRole('tab', { name: 'Details' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
       await show(page, 'Code');
       await expect(panel(page, 'code')).toBeVisible();
       expect(await widthOf(page, 'code')).toBe(codeWidth);
+      await expect(panel(page, 'code').getByRole('tab', { selected: true }).first()).toHaveText(
+        codeTab,
+      );
     });
   } finally {
     await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
