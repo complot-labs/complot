@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Item, MessageOrigin, RequestAnswer, ToolCall } from '../../../shared/sessions';
-import { type Harness, ManualDriver, makeHarness, sleep, threadParams } from './testing';
+import { openDatabase } from '../../kernel/database';
+import { runMigrations } from '../../kernel/migrations';
+import { sessionsMigrations } from '../migrations';
+import { SessionStore } from './store';
+import { type Harness, ManualDriver, makeHarness, silent, sleep, threadParams } from './testing';
 
 /**
  * The queue and Send now, as the person meets them: messages typed while the
@@ -281,5 +285,31 @@ describe('the queue after a crash', () => {
     });
     expect(second.engine.thread({ id: thread.id })?.queued.map((q) => q.text)).toEqual(['later']);
     expect(notices(second, thread.id).map((n) => n.code)).toEqual(['interrupted', 'queueHeld']);
+  });
+});
+
+describe('the owner’s data from before', () => {
+  it('reads a queue kept before origins were stored: each message is the person’s', () => {
+    const db = openDatabase(':memory:');
+    const at = sessionsMigrations.findIndex((m) => m.name === 'queue-origins');
+    expect(sessionsMigrations[at - 1]?.name).toBe('provider-commands');
+    runMigrations(
+      db,
+      [{ domain: 'sessions', migrations: sessionsMigrations.slice(0, at) }],
+      silent,
+    );
+    db.prepare(
+      `INSERT INTO sessions_threads (id, scope_kind, scope_id, title, title_source, provider_id,
+         controls, cwd, state, unread, created_at, updated_at)
+       VALUES ('t1', 'project', 'p', '', 'placeholder', 'demo', '{}', 'C:/x', 'idle', 0, 1, 1)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO sessions_queue (id, thread_id, position, text, attachments, created_at)
+       VALUES ('q1', 't1', 1, 'later', '[]', 1)`,
+    ).run();
+    runMigrations(db, [{ domain: 'sessions', migrations: sessionsMigrations }], silent);
+    expect(new SessionStore(db).listQueue('t1')).toEqual([
+      { id: 'q1', text: 'later', attachments: [] },
+    ]);
   });
 });
