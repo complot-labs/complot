@@ -2680,6 +2680,12 @@ export class AgentsCore {
       if (status?.state === 'limited') {
         const text = words.atLimit(agent.name, this.#timeWords(status.resetsAt));
         this.#roomNotice(current, agent, 'limited', text, pointer, trigger.depth, status.resetsAt);
+      } else if (outcome.status === 'interrupted') {
+        // The person stopped it: said once, not as a failure.
+        const text = words.roomStopped(agent.name);
+        this.#roomNotice(current, agent, 'stopped', text, pointer, trigger.depth);
+      } else if (outcome.status === 'cancelled' && outcome.turnId === null) {
+        // A later message for it left with the stop: the stop already said so.
       } else {
         const error = outcome.error ?? `The turn ended ${outcome.status}`;
         const text = words.roomFailed(agent.name, error);

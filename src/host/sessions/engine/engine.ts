@@ -1631,7 +1631,8 @@ export class SessionEngine {
   #dropFires(threadId: string): number {
     let waiting = 0;
     for (const queued of this.#store.listQueue(threadId)) {
-      if (!isFire(queued.origin)) {
+      // A room's message too: the room shows it and says the member stopped; here nobody would see it wait.
+      if (!isFire(queued.origin) && queued.origin?.kind !== 'room') {
         waiting++;
         continue;
       }

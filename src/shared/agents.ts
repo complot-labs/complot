@@ -969,7 +969,7 @@ export interface RoomPatch {
  * person in its own conversation: the notice points there), `failed` (its
  * turn failed).
  */
-export type RoomNoticeCode = 'paused' | 'limited' | 'request' | 'failed';
+export type RoomNoticeCode = 'paused' | 'limited' | 'request' | 'failed' | 'stopped';
 
 /** One message in a room: the person's, an agent's answer, or the engine's notice about a member. */
 export interface RoomMessage {

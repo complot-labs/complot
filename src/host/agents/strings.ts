@@ -101,6 +101,7 @@ export const agentStrings = defineStrings({
     roomRequest: (name: string, title: string) =>
       `${name} needs you in its conversation for this room: ${title}`,
     roomFailed: (name: string, error: string) => `${name} could not answer: ${error}`,
+    roomStopped: (name: string) => `${name} stopped.`,
     // Apps a person signs in to.
     appApproval: (app: string, tool: string) => {
       const action = appAction(tool);
@@ -200,6 +201,7 @@ export const agentStrings = defineStrings({
     roomRequest: (name: string, title: string) =>
       `${name} requiere atención en su conversación de esta sala: ${title}`,
     roomFailed: (name: string, error: string) => `${name} no pudo responder: ${error}`,
+    roomStopped: (name: string) => `${name} se detuvo.`,
     appApproval: (app: string, tool: string) => {
       const action = appActionSpanish(tool);
       return action === null

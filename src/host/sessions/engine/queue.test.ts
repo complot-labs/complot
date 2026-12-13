@@ -205,21 +205,37 @@ describe('the queue when the turn does not complete', () => {
     void end;
   });
 
-  it('waits after a failed turn and after a plan limit, and says so', async () => {
-    const { harness, send, texts, end, driver } = await setup();
+  it('waits after a failed turn, and says so', async () => {
+    const { harness, thread, send, texts, end, driver } = await setup();
     await send('first');
     await settle();
     await send('a');
     end('failed');
     await settle();
     expect(texts()).toEqual(['a']);
-    const thread = driver.last.options;
-    void thread;
-    expect(
-      notices(harness, harness.engine.threads({ scope: null, archived: false })[0]?.id ?? '').find(
-        (n) => n.code === 'queueHeld',
-      )?.text,
-    ).toBe('1 message waits in the queue. Send it when you are ready.');
+    expect(sentTexts(driver)).toEqual(['first']);
+    expect(notices(harness, thread.id).find((n) => n.code === 'queueHeld')?.text).toBe(
+      '1 message waits in the queue. Send it when you are ready.',
+    );
+  });
+
+  it('waits at a plan limit: the limit line first, then what waits', async () => {
+    const { harness, thread, send, texts, end, driver } = await setup();
+    await send('first');
+    await settle();
+    await send('a');
+    await send('b');
+    driver.last.emit({
+      type: 'notice',
+      level: 'error',
+      code: 'usageLimit',
+      text: 'You reached your plan limit.',
+      resetsAt: Date.now() + 3_600_000,
+    });
+    end('failed');
+    await settle();
+    expect(texts()).toEqual(['a', 'b']);
+    expect(notices(harness, thread.id).map((n) => n.code)).toEqual(['usageLimit', 'queueHeld']);
   });
 });
 
