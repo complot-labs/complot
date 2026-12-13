@@ -217,6 +217,8 @@ export interface BrowserDomain {
     tabChanged: BrowserTab;
     tabClosed: { readonly tabId: string; readonly profile: ProfileId };
     download: DownloadEvent;
+    /** A profile's site rules changed (a card's "Always allow", Settings, Details). */
+    siteRulesChanged: { readonly profile: ProfileId };
   };
 }
 

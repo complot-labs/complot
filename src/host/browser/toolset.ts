@@ -32,7 +32,17 @@ import {
   isLoopbackOrigin,
   sendsByKey,
 } from './policy';
-import type { SiteRules } from './sites';
+import { type SiteRules, siteOf } from './sites';
+import {
+  ASK_FIRST,
+  isCardHint,
+  NO_CARD_DETAILS,
+  paysOrOrders,
+  SPEND_MS,
+  SPENDING_OFF,
+  type Spending,
+  type SpendPass,
+} from './spending';
 import type { browserStrings } from './strings';
 
 /** What a grant of the `browser` toolset says (`options.browser`). */
@@ -44,6 +54,12 @@ export interface BrowserToolOptions {
   readonly uploadRoots: readonly string[];
   /** Offers `evaluate` (runs a script in the page). */
   readonly evaluate: boolean;
+  /**
+   * An agent's spending rule (`spending.ts`): `ask` offers request_purchase and lets one
+   * final action through per Allow; `never` refuses both. `null` (the person's browser in a
+   * coding thread): purchases ask like any other consequence.
+   */
+  readonly spending: Spending | null;
 }
 
 export function parseBrowserOptions(raw: unknown): BrowserToolOptions {
@@ -66,7 +82,11 @@ export function parseBrowserOptions(raw: unknown): BrowserToolOptions {
   }
   const evaluate = o.evaluate ?? false;
   if (typeof evaluate !== 'boolean') throw new Error('browser.evaluate must be a boolean');
-  return { profile, mode: mode as PolicyMode, uploadRoots: roots as string[], evaluate };
+  const spending = o.spending ?? null;
+  if (spending !== null && spending !== 'ask' && spending !== 'never') {
+    throw new Error('browser.spending must be "ask" or "never"');
+  }
+  return { profile, mode: mode as PolicyMode, uploadRoots: roots as string[], evaluate, spending };
 }
 
 type Strings = Translation<(typeof browserStrings)['en']>;
@@ -86,6 +106,8 @@ export interface BrowserToolsOptions {
   readonly strings: () => Strings;
   /** Whether a page is on a site the person signed in to in this browser (`SignedInTest`). */
   readonly signedIn?: (profile: ProfileId, url: string) => boolean;
+  /** A profile's site rules changed here (a card's "Always allow"). */
+  readonly rulesChanged?: (profile: ProfileId) => void;
 }
 
 export { NO_CREDENTIALS };
@@ -128,16 +150,28 @@ const CONTROL_FACTS = String.raw`function (enter) {
   }
   const fields = form
     ? Array.from(form.elements).slice(0, 100).map((f) =>
-        [f.getAttribute('autocomplete'), f.getAttribute('type'), f.getAttribute('name'), f.id]
+        [f.getAttribute('autocomplete'), f.getAttribute('type'), f.getAttribute('name'), f.id,
+          f.getAttribute('placeholder'), f.getAttribute('aria-label')]
           .filter(Boolean).join(' ').toLowerCase())
     : [];
-  return { name, submits: form !== null, fields };
+  // The page's own marks on the control (and the closest marked ancestor) and on its form.
+  const own = (node) => node
+    ? [node.id, node.getAttribute('name'), node.getAttribute('class'), node.getAttribute('formaction'),
+        node.getAttribute('action'), node.getAttribute('href'),
+        ...Array.from(node.attributes).filter((a) => a.name.startsWith('data-')).map((a) => a.value)]
+        .filter(Boolean).join(' ')
+    : '';
+  const control = el.closest('button, a, [role=button], input[type=submit], input[type=image]') || el;
+  const owner = form || (control.form ? control.form : null);
+  const marks = [own(control), own(owner)].join(' ').toLowerCase().slice(0, 2000);
+  return { name, submits: form !== null, fields, marks };
 }`;
 
 const ELEMENT_KIND = `function () {
   const el = this.nodeType === 1 ? this : this.parentElement;
-  if (!el) return { tag: '', type: '', editable: false, draggable: false, secret: false, autocomplete: '' };
+  if (!el) return { tag: '', type: '', editable: false, draggable: false, secret: false, autocomplete: '', hints: '' };
   const type = (el.getAttribute('type') || '').toLowerCase();
+  const label = el.labels && el.labels[0] ? el.labels[0].innerText : '';
   return {
     tag: el.tagName,
     type,
@@ -145,6 +179,9 @@ const ELEMENT_KIND = `function () {
     draggable: el.closest('[draggable=true]') !== null,
     secret: type === 'password',
     autocomplete: (el.getAttribute('autocomplete') || '').toLowerCase(),
+    // What says what the field is for: a payment-card field is refused like a password.
+    hints: [el.getAttribute('autocomplete'), el.getAttribute('name'), el.id, el.getAttribute('placeholder'),
+      el.getAttribute('aria-label'), label].filter(Boolean).join(' ').toLowerCase().slice(0, 500),
   };
 }`;
 
@@ -223,6 +260,15 @@ export class BrowserTools {
   readonly #pilots = new Map<string, Pilot>();
   readonly #grants = new Map<string, GrantState>();
   readonly #queues = new Map<string, Promise<unknown>>();
+  /**
+   * Sites the person allowed for a conversation (`Allow`, not `Always`), by
+   * profile and conversation: kept while the app runs, whatever happens to
+   * the tool's session (a restart, an idle close), until the person stops
+   * that agent. "Always allow" is a site rule, kept for good.
+   */
+  readonly #allowed = new Map<string, Set<string>>();
+  /** Allowed purchases waiting for their one final action, by conversation. */
+  readonly #spends = new Map<string, SpendPass>();
 
   constructor(options: BrowserToolsOptions) {
     this.#o = options;
@@ -578,7 +624,78 @@ export class BrowserTools {
         },
         run: (input, context) => this.#askPerson(input, context),
       },
+      {
+        name: 'request_purchase',
+        description:
+          'Asks the person before the one action that places an order, pays, transfers or bets on the current page. Give what is bought, from whom and the total with its currency, exactly as the page shows them. Once they allow it, make that one final click within two minutes; a second purchase needs a second request.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            item: { type: 'string', maxLength: 200, description: 'What is bought or paid for.' },
+            seller: {
+              type: 'string',
+              maxLength: 120,
+              description: 'Who is paid: the shop or person.',
+            },
+            total: {
+              type: 'string',
+              maxLength: 60,
+              description: 'The total with its currency, as the page shows it (42.50 EUR).',
+            },
+            tabId: tabIdProp,
+          },
+          required: ['item', 'seller', 'total'],
+          additionalProperties: false,
+        },
+        available: (options) => options.spending !== null,
+        run: (input, context) => this.#requestPurchase(input, context),
+      },
     ];
+  }
+
+  /** The person allows one purchase: one final action on that page, for a short time. */
+  async #requestPurchase(input: Input, context: Context): Promise<string> {
+    if (context.options.spending !== 'ask') {
+      throw new ToolError(SPENDING_OFF, { denied: true });
+    }
+    const item = clean(str(input.item) ?? '', 200);
+    const seller = clean(str(input.seller) ?? '', 120);
+    const total = clean(str(input.total) ?? '', 60);
+    if (item === '' || seller === '' || total === '') {
+      throw new ToolError('Give the item, the seller and the total as the page shows them.');
+    }
+    const tab = this.#tabFor(context, str(input.tabId));
+    const current = this.#o.core.engineTab(tab.id) ?? tab;
+    const origin = webOrigin(current.url);
+    if (origin === null) throw new ToolError('Open the page that places the order first.');
+    const ask = context.requestApproval;
+    if (ask === null) {
+      throw new ToolError(
+        'This needs the person’s approval, and there is no way to ask them here.',
+        {
+          denied: true,
+        },
+      );
+    }
+    const page = clean(current.url, 300);
+    await ask(
+      {
+        title: this.#o.strings().spendTitle(total, seller),
+        detail: null,
+        input: { item, seller, total, page },
+        origin,
+        key: `spend ${origin} ${item} ${total}`,
+        site: null,
+        kind: 'spend',
+      },
+      context.signal,
+    );
+    this.#spends.set(conversationKey(context), {
+      tabId: current.id,
+      origin,
+      until: Date.now() + SPEND_MS,
+    });
+    return `The person allowed paying ${total} to ${seller}. Make the one final action that places it on ${page} now; it is allowed once, within two minutes.`;
   }
 
   // ---------------------------------------------------------- handlers
@@ -840,6 +957,9 @@ export class BrowserTools {
       if (credentialRefused(kind, context.options.profile, webOrigin(tab.url))) {
         throw new ToolError(NO_CREDENTIALS, { target: targetOf(tab) });
       }
+      if (cardRefused(kind, context.options.profile, webOrigin(tab.url))) {
+        throw new ToolError(NO_CARD_DETAILS, { target: targetOf(tab) });
+      }
       if (submit) {
         const facts = await pilot.call<ControlFacts>(target, CONTROL_FACTS, [true]);
         await this.#gateAct(tab, facts, this.#o.strings().verbType, context);
@@ -892,6 +1012,9 @@ export class BrowserTools {
           credentialRefused(focused, context.options.profile, webOrigin(tab.url))
         ) {
           throw new ToolError(NO_CREDENTIALS, { target: targetOf(tab) });
+        }
+        if (focused !== null && cardRefused(focused, context.options.profile, webOrigin(tab.url))) {
+          throw new ToolError(NO_CARD_DETAILS, { target: targetOf(tab) });
         }
       }
       if (/(^|\+)\s*(enter|return)\s*$/i.test(key)) {
@@ -1374,12 +1497,17 @@ export class BrowserTools {
   async #gateNavigation(url: string, context: Context): Promise<void> {
     const origin = webOrigin(url);
     const s = this.#o.strings();
+    const site = origin === null ? null : siteOf(origin);
     await this.#gate(
       { kind: 'navigate', origin, consequence: null },
       {
         title: s.openSite(hostOf(url)),
         detail: s.openSiteDetail(context.grant.label, clean(url, 300)),
         origin,
+        // One ask per site: another page of the same site joins the open one.
+        key: `navigate ${site ?? url}`,
+        site,
+        kind: 'site',
       },
       context,
     );
@@ -1400,12 +1528,34 @@ export class BrowserTools {
     const consequence = sends !== null && signedIn ? sends : classify(facts);
     const origin = webOrigin(tab.url);
     const s = this.#o.strings();
+    // Money moves only on a purchase the person allowed: no mode or site rule loosens this.
+    const spending = context.options.spending;
+    if (spending !== null && paysOrOrders(facts)) {
+      if (spending === 'never') {
+        throw new ToolError(SPENDING_OFF, { denied: true, target: origin ?? undefined });
+      }
+      const key = conversationKey(context);
+      const pass = this.#spends.get(key);
+      if (
+        pass === undefined ||
+        pass.tabId !== tab.id ||
+        pass.origin !== origin ||
+        pass.until < Date.now()
+      ) {
+        throw new ToolError(ASK_FIRST, { denied: true, target: origin ?? undefined });
+      }
+      // Spent on this one action, whatever it does.
+      this.#spends.delete(key);
+      return;
+    }
     await this.#gate(
       { kind: 'act', origin, consequence, signedIn },
       {
         title: s.act(verb, clean(facts.name, 60), hostOf(tab.url)),
         detail: consequence === null ? null : s[consequence],
         origin,
+        key: `act ${origin ?? tab.url} ${consequence ?? ''} ${clean(facts.name, 60)}`,
+        kind: 'act',
       },
       context,
     );
@@ -1419,11 +1569,16 @@ export class BrowserTools {
     const state = this.#state(context);
     const profile = context.options.profile;
     const rule = call.origin === null ? null : this.#o.sites.rule(profile, call.origin);
+    const site = call.origin === null ? null : siteOf(call.origin);
+    const allowedHere =
+      call.origin !== null &&
+      site !== null &&
+      this.#allowed.get(conversationKey(context))?.has(site) === true;
     const decision = decide({
       ...call,
       mode: context.options.mode,
       rule,
-      approved: state.approved,
+      approved: allowedHere && call.origin !== null ? new Set([call.origin]) : state.approved,
     });
     if (decision === 'allow') return;
     const target = call.origin ?? undefined;
@@ -1456,9 +1611,27 @@ export class BrowserTools {
     if (call.origin === null) return;
     if (answer === 'allowForSite') {
       this.#o.sites.set(profile, call.origin, 'allow');
+      this.#o.rulesChanged?.(profile);
       await this.#o.core.pushRules(profile).catch(() => undefined);
     }
-    if (call.kind === 'navigate') state.approved.add(call.origin);
+    if (call.kind === 'navigate') {
+      state.approved.add(call.origin);
+      if (site !== null) {
+        const key = conversationKey(context);
+        const sites = this.#allowed.get(key) ?? new Set<string>();
+        sites.add(site);
+        this.#allowed.set(key, sites);
+      }
+    }
+  }
+
+  /** The person stopped an agent: what they allowed for its conversations goes with it. */
+  forget(profile: ProfileId): void {
+    for (const map of [this.#allowed, this.#spends]) {
+      for (const key of [...map.keys()]) {
+        if (key.startsWith(`${profile}\n`)) map.delete(key);
+      }
+    }
   }
 
   #before(pilot: Pilot, tab: EngineTab): { url: string; generation: number; at: number } {
@@ -1537,6 +1710,23 @@ interface ElementKind {
   readonly secret: boolean;
   /** The field's own `autocomplete`, lowercased. */
   readonly autocomplete: string;
+  /** Its autocomplete, name, id, placeholder and label, lowercased (older pages: absent). */
+  readonly hints?: string;
+}
+
+/**
+ * Whether a field takes payment-card details, which no tool types: refused
+ * like a password. Only a coding tool on the person's own browser, on this
+ * computer's own servers (a dev server's test checkout), may.
+ */
+export function cardRefused(
+  kind: Pick<ElementKind, 'autocomplete' | 'hints'>,
+  profile: ProfileId,
+  origin: string | null,
+): boolean {
+  const card = isCardHint(kind.autocomplete) || isCardHint(kind.hints ?? '');
+  if (!card) return false;
+  return !(profile === 'person' && origin !== null && isLoopbackOrigin(origin));
 }
 
 /**
@@ -1573,6 +1763,11 @@ interface LayoutMetricsLite {
     readonly clientHeight: number;
   };
   readonly cssContentSize: { readonly width: number; readonly height: number };
+}
+
+/** One conversation in one browser: what an "Allow" covers. */
+function conversationKey(context: Context): string {
+  return `${context.options.profile}\n${context.grant.threadId ?? context.grant.sessionKey}`;
 }
 
 function agentOf(context: Context): { sessionKey: string; label: string; unrestricted: boolean } {

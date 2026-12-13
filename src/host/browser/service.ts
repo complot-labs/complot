@@ -47,4 +47,11 @@ export interface BrowserService {
   ): Promise<void>;
   /** Tells the toolset which pages are on a signed-in site. Returns the remover. */
   setSignedIn(test: SignedInTest): () => void;
+  /**
+   * Keeps "Always allow" for a site in a profile (an approval answered after
+   * its call returned). Optional: test doubles leave it out.
+   */
+  allowSite?(profile: ProfileId, origin: string): Promise<void>;
+  /** The person stopped an agent: the sites they allowed for its conversations ask again. */
+  forgetAllowed?(profile: ProfileId): void;
 }

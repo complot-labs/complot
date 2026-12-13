@@ -323,6 +323,17 @@ function FieldLine({ label, value }: { readonly label: string; readonly value: s
   const s = useStrings(threadStrings);
   const [open, setOpen] = useState(false);
   const long = value.length > FIELD_FOLD_CHARS || value.split('\n').length > FIELD_FOLD_LINES;
+  // A line that is one web address is a link: the page it concerns, one click away.
+  if (/^https?:\/\/\S+$/i.test(value)) {
+    return (
+      <div className="th-field">
+        {label !== '' && <dt>{label}</dt>}
+        <dd>
+          <WebLink url={value} />
+        </dd>
+      </div>
+    );
+  }
   return (
     <div className="th-field">
       {label !== '' && <dt>{label}</dt>}

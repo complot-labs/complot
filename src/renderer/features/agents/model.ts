@@ -486,10 +486,12 @@ export function withoutMovedQuestions(
   if (asked.length === 0) return items;
   const moved = (item: Item): boolean =>
     item.kind === 'request' &&
-    item.request.type === 'question' &&
+    // An agent's approval moves to a notice the same way its questions do.
+    (item.request.type === 'question' || item.request.type === 'approval') &&
     item.request.state === 'cancelled' &&
     asked.some(
       (question) =>
+        (question.kind === 'approval') === (item.request.type === 'approval') &&
         question.text === item.request.title &&
         Math.abs(question.askedAt - item.at) <= ASKED_TOGETHER_MS,
     );

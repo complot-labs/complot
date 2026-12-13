@@ -10,7 +10,7 @@ import type {
 import { RpcError } from '../../shared/rpc/errors';
 import { ToolError } from '../tools/types';
 import type { EngineClient } from './engine-link';
-import type { SiteRules } from './sites';
+import { type SiteRules, twinOrigins } from './sites';
 
 type Events = BrowserDomain['events'];
 type EngineEvents = BrowserEngineContract['engine']['events'];
@@ -290,8 +290,9 @@ export class BrowserCore {
     const rules = this.#o.sites.list(profile);
     await this.call('rules', {
       profile,
-      allowOrigins: rules.filter((r) => r.rule === 'allow').map((r) => r.origin),
-      denyOrigins: rules.filter((r) => r.rule === 'deny').map((r) => r.origin),
+      // Main compares origins exactly: a rule reaches the site with and without `www.`.
+      allowOrigins: rules.filter((r) => r.rule === 'allow').flatMap((r) => twinOrigins(r.origin)),
+      denyOrigins: rules.filter((r) => r.rule === 'deny').flatMap((r) => twinOrigins(r.origin)),
     });
   }
 
@@ -320,8 +321,10 @@ export class BrowserCore {
         const rules = this.#o.sites.list(profile);
         await engine.call('engine.rules', {
           profile,
-          allowOrigins: rules.filter((r) => r.rule === 'allow').map((r) => r.origin),
-          denyOrigins: rules.filter((r) => r.rule === 'deny').map((r) => r.origin),
+          allowOrigins: rules
+            .filter((r) => r.rule === 'allow')
+            .flatMap((r) => twinOrigins(r.origin)),
+          denyOrigins: rules.filter((r) => r.rule === 'deny').flatMap((r) => twinOrigins(r.origin)),
         });
       }
     } catch (error) {

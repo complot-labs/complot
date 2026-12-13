@@ -174,6 +174,11 @@ export interface ControlFacts {
   readonly submits: boolean;
   /** `autocomplete type name id` of each field of that form, lowercased. */
   readonly fields: readonly string[];
+  /**
+   * The page's own marks on the control and its form (id, name, class, `data-*`
+   * values, the form's action), lowercased: what `spending.ts` reads.
+   */
+  readonly marks?: string;
 }
 
 /** What activating a control is likely to do, or `null` when it looks ordinary. */
