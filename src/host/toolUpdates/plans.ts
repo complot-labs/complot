@@ -19,7 +19,35 @@
  * The probes ran with the drivers' environment plus each tool's documented switch for its own
  * self-updater (`AGY_CLI_DISABLE_AUTO_UPDATE=true`, `--disable-auto-update`,
  * `DISABLE_AUTOUPDATER=1`, `OPENCODE_DISABLE_AUTOUPDATE=true`, `CODEX_MANAGED_BY_NPM=1`).
- * An update runs in a terminal without them: it is the update the person asked for.
+ * An update runs without them: it is the update the person asked for.
+ *
+ * How an update runs (2026-12-13): the same program with the same arguments a person would
+ * type (`command`), started in the background by `runner.ts`: an executable directly, a `.cmd`
+ * launcher (npm's, Codex's, Cursor's) through `cmd.exe /d /s /c`, never PowerShell and never a
+ * terminal. Every one is started hidden with its output piped, so Windows gives the tree one
+ * console with no window, and every console program it starts in turn (npm's `node`, a package's
+ * install script, a PowerShell the launcher runs) shares that console and shows nothing either.
+ * What no starting flag can hide is a program that asks Windows for a new console of its own
+ * (`start`, a detached helper): Windows then opens a terminal window on the person's desktop,
+ * whatever desktop the program was started on (tried with a desktop of its own: the console is
+ * handed to the system's terminal on the person's). None of these commands does that as far as
+ * their installed files show.
+ *
+ * What an update does to the tool while it runs, read from the installed files on 2026-12-13
+ * (no update was run):
+ * - Claude Code (native): keeps every version under `%USERPROFILE%\.local\share\claude\versions`
+ *   and copies the newest over `claude.exe`, the file every session runs.
+ * - Codex (npm): npm replaces `node_modules\@openai\codex`, whose platform package holds the
+ *   `codex.exe` every session and the driver's own connection run.
+ * - OpenCode (npm): npm replaces `node_modules\opencode-ai`, whose `bin\opencode.exe` every
+ *   session runs.
+ * - Grok (npm): its install script writes `grok-<version>.exe` beside the running one and swaps
+ *   `grok.exe`, renaming a busy one aside.
+ * - Antigravity: leaves the replaced `agy.exe` beside the new one as `agy.exe.<time>.old`.
+ * - Cursor: puts each version in its own folder under `versions`.
+ * So the app treats every tool alike (`checker.ts`): an update waits until no thread or agent of
+ * that tool is working, closes the tool's idle processes, holds new sessions of that tool until
+ * the tool has been read again, and only then lets them start, on the new version.
  */
 import { existsSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
@@ -36,11 +64,25 @@ export type Feed =
   /** An install script that names the version it installs (`$version = '…'`). */
   | { readonly kind: 'script'; readonly url: string };
 
+/** A program and its arguments, as an update starts them. */
+export interface Launch {
+  /** An executable or a `.cmd` launcher by its path, or a bare name found on PATH (`npm.cmd`). */
+  readonly file: string;
+  readonly args: readonly string[];
+}
+
 export interface Plan {
   readonly install: 'npm' | 'native' | 'other';
   readonly feed: Feed;
-  /** A PowerShell command line that updates the tool; null when the app cannot. */
+  /** What updates the tool; null when the app cannot. */
+  readonly launch: Launch | null;
+  /** The same as a PowerShell command line; null when the app cannot. */
   readonly command: string | null;
+  /**
+   * The folder the update writes to (npm's prefix, the tool's own folder), where a refused
+   * write is told apart from a file in use; null when the app cannot update.
+   */
+  readonly folder: string | null;
 }
 
 /** The npm package of each tool that ships as one. */
@@ -61,6 +103,20 @@ export function antigravityManifest(arch: string = process.arch): string {
 /** A path for a PowerShell command line: single-quoted, quotes doubled. */
 export function quoted(path: string): string {
   return `'${path.replaceAll("'", "''")}'`;
+}
+
+/** An argument for a PowerShell command line: as it is when that is safe, else quoted. */
+function argument(text: string): string {
+  return /^[\w@./:=-]+$/.test(text) ? text : quoted(text);
+}
+
+/**
+ * A launch written as a PowerShell command line: a program found on PATH by its name, any
+ * other by its path after the call operator.
+ */
+export function commandLine(launch: Launch): string {
+  const head = /[\\/]/.test(launch.file) ? `& ${quoted(launch.file)}` : launch.file;
+  return [head, ...launch.args.map(argument)].join(' ');
 }
 
 export interface PlanContext {
@@ -114,11 +170,15 @@ function grokFromNpm(path: string, context: PlanContext): { prefix: string; name
   return null;
 }
 
-/** `npm install -g`, into the prefix the package sits in (npm's own default unless moved). */
-function npmUpdate(prefix: string, name: string, context: PlanContext): string {
+/**
+ * `npm install -g`, into the prefix the package sits in (npm's own default unless moved).
+ * `npm.cmd`, not `npm`: in PowerShell a bare `npm` is npm's script, which the script policy can
+ * stop; outside it, `npm.cmd` is what runs anyway.
+ */
+function npmUpdate(prefix: string, name: string, context: PlanContext): Launch {
   const own = context.env.APPDATA ? join(context.env.APPDATA, 'npm') : '';
-  const where = same(prefix, own) ? '' : ` --prefix ${quoted(prefix)}`;
-  return `npm.cmd install -g${where} ${name}@latest`;
+  const where = same(prefix, own) ? [] : ['--prefix', prefix];
+  return { file: 'npm.cmd', args: ['install', '-g', ...where, `${name}@latest`] };
 }
 
 /**
@@ -127,6 +187,14 @@ function npmUpdate(prefix: string, name: string, context: PlanContext): string {
  */
 export function typedCommand(command: string): string {
   return command.replace(/^npm\.cmd /, 'npm ');
+}
+
+function updating(install: Plan['install'], feed: Feed, launch: Launch, folder: string): Plan {
+  return { install, feed, launch, command: commandLine(launch), folder };
+}
+
+function checkedOnly(install: Plan['install'], feed: Feed): Plan {
+  return { install, feed, launch: null, command: null, folder: null };
 }
 
 /**
@@ -146,18 +214,16 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
       case 'grok':
         // Claude's help: package-manager installs update through the package manager. Grok's
         // README: "if installed via npm: npm i -g @xai-official/grok@latest".
-        return { install: 'npm', feed, command: npmUpdate(npm.prefix, npmName, context) };
+        return updating('npm', feed, npmUpdate(npm.prefix, npmName, context), npm.prefix);
       case 'codex': {
         // Through its npm launcher, which tells Codex it is managed by npm.
         const shim = join(npm.prefix, 'codex.cmd');
-        return {
-          install: 'npm',
-          feed,
-          command: context.exists(shim) ? `& ${quoted(shim)} update` : null,
-        };
+        return context.exists(shim)
+          ? updating('npm', feed, { file: shim, args: ['update'] }, npm.prefix)
+          : checkedOnly('npm', feed);
       }
       case 'opencode':
-        return { install: 'npm', feed, command: `& ${quoted(path)} upgrade` };
+        return updating('npm', feed, { file: path, args: ['upgrade'] }, npm.prefix);
     }
   }
   const home = context.env.USERPROFILE ?? '';
@@ -167,15 +233,15 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
       const feed: Feed = { kind: 'text', url: CLAUDE_LATEST };
       const native = home !== '' && same(path, join(home, '.local', 'bin', 'claude.exe'));
       return native
-        ? { install: 'native', feed, command: `& ${quoted(path)} update` }
-        : { install: 'other', feed, command: null };
+        ? updating('native', feed, { file: path, args: ['update'] }, dirname(path))
+        : checkedOnly('other', feed);
     }
     case 'antigravity': {
       const feed: Feed = { kind: 'json', url: antigravityManifest() };
       const native = local !== '' && under(path, join(local, 'agy', 'bin'));
       return native
-        ? { install: 'native', feed, command: `& ${quoted(path)} update` }
-        : { install: 'other', feed, command: null };
+        ? updating('native', feed, { file: path, args: ['update'] }, dirname(path))
+        : checkedOnly('other', feed);
     }
     case 'cursor': {
       const feed: Feed = { kind: 'script', url: CURSOR_INSTALL };
@@ -185,8 +251,8 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
       const native =
         same(dirname(dirname(path)), join(root, 'versions')) && context.exists(launcher);
       return native
-        ? { install: 'native', feed, command: `& ${quoted(launcher)} update` }
-        : { install: 'other', feed, command: null };
+        ? updating('native', feed, { file: launcher, args: ['update'] }, root)
+        : checkedOnly('other', feed);
     }
     case 'grok': {
       // The maker's own installer puts it in `%USERPROFILE%\.grok\bin`, and `grok update`
@@ -195,17 +261,15 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
       const feed: Feed = { kind: 'npm', package: '@xai-official/grok' };
       const native = home !== '' && under(path, join(home, '.grok', 'bin'));
       return native
-        ? { install: 'native', feed, command: `& ${quoted(path)} update` }
-        : { install: 'other', feed, command: null };
+        ? updating('native', feed, { file: path, args: ['update'] }, dirname(path))
+        : checkedOnly('other', feed);
     }
     case 'codex':
     case 'opencode': {
       // Installed some other way (a package manager of the system, a copy): the releases are
       // the same, the update is the person's to run where it came from.
       const name = PACKAGES[id];
-      return name === undefined
-        ? null
-        : { install: 'other', feed: { kind: 'npm', package: name }, command: null };
+      return name === undefined ? null : checkedOnly('other', { kind: 'npm', package: name });
     }
     default:
       return null;

@@ -1,41 +1,65 @@
 /**
- * `COMPLOT_TEST_TOOL_UPDATES` (JSON: providerId, tool, feed, delayMs) puts a stand-in in place of a
- * tool for the update check: `tool` is a script that prints a version for `--version` and
- * changes it for `update`, `feed` a loopback address that answers with the newest version as
- * text. Nothing real is read or updated. Main never forwards `COMPLOT_TEST_*` to a packaged
- * build.
+ * `COMPLOT_TEST_TOOL_UPDATES` puts stand-ins in place of tools for the update check (JSON): one
+ * `{ providerId, tool, feed, delayMs? }`, or `{ tools: [{ providerId, tool, feed }…], delayMs?,
+ * limitMs?, questionMs? }`. `tool` is a script that prints a version for `--version` and runs
+ * its update for `update`; `feed` a loopback address that answers with the newest version as
+ * text; the limits shorten the runner's (`runner.ts`) so a test sees a hang or a question end.
+ * Nothing real is read or updated. Main never forwards `COMPLOT_TEST_*` to a packaged build.
  */
 import { execFile } from 'node:child_process';
+import { dirname } from 'node:path';
 import { versionIn } from '../../shared/toolUpdates';
-import type { Plan } from './plans';
-import { quoted } from './plans';
+import { commandLine, type Launch, type Plan } from './plans';
 
 export interface StandIn {
   readonly providerId: string;
   readonly tool: string;
   readonly feed: string;
-  /** The wait before the first check, instead of half a minute. */
-  readonly delayMs?: number;
 }
 
-export function standInOf(
+export interface StandIns {
+  readonly tools: readonly StandIn[];
+  /** The wait before the first check, instead of half a minute. */
+  readonly delayMs?: number;
+  /** The longest an update runs, instead of ten minutes. */
+  readonly limitMs?: number;
+  /** The silence after a question that ends an update, instead of twenty seconds. */
+  readonly questionMs?: number;
+}
+
+function standIn(value: unknown): StandIn {
+  const { providerId, tool, feed } = (value ?? {}) as Partial<StandIn>;
+  if (typeof providerId !== 'string' || typeof tool !== 'string' || typeof feed !== 'string') {
+    throw new Error('providerId, tool and feed are needed');
+  }
+  const url = new URL(feed);
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') {
+    throw new Error('the stand-in feed must be on 127.0.0.1');
+  }
+  return { providerId, tool, feed };
+}
+
+function ms(value: unknown): number | undefined {
+  return typeof value === 'number' && value >= 0 ? value : undefined;
+}
+
+export function standInsOf(
   raw: string | undefined,
   log: { error(message: string, data?: Record<string, unknown>): void },
-): StandIn | null {
+): StandIns | null {
   if (raw === undefined || raw === '') return null;
   try {
-    const value = JSON.parse(raw) as Partial<StandIn>;
-    const { providerId, tool, feed } = value;
-    if (typeof providerId !== 'string' || typeof tool !== 'string' || typeof feed !== 'string') {
-      throw new Error('providerId, tool and feed are needed');
-    }
-    const url = new URL(feed);
-    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') {
-      throw new Error('the stand-in feed must be on 127.0.0.1');
-    }
-    const delayMs =
-      typeof value.delayMs === 'number' && value.delayMs >= 0 ? value.delayMs : undefined;
-    return { providerId, tool, feed, ...(delayMs === undefined ? {} : { delayMs }) };
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    const tools = Array.isArray(value.tools) ? value.tools.map(standIn) : [standIn(value)];
+    const delayMs = ms(value.delayMs);
+    const limitMs = ms(value.limitMs);
+    const questionMs = ms(value.questionMs);
+    return {
+      tools,
+      ...(delayMs === undefined ? {} : { delayMs }),
+      ...(limitMs === undefined ? {} : { limitMs }),
+      ...(questionMs === undefined ? {} : { questionMs }),
+    };
   } catch (error) {
     log.error('invalid COMPLOT_TEST_TOOL_UPDATES', { error });
     return null;
@@ -43,10 +67,13 @@ export function standInOf(
 }
 
 export function standInPlan(standIn: StandIn): Plan {
+  const launch: Launch = { file: standIn.tool, args: ['update'] };
   return {
     install: 'native',
     feed: { kind: 'text', url: standIn.feed },
-    command: `& ${quoted(standIn.tool)} update`,
+    launch,
+    command: commandLine(launch),
+    folder: dirname(standIn.tool),
   };
 }
 

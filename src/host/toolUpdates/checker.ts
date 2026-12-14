@@ -1,19 +1,31 @@
 /**
- * When the tools are checked, what was found, and an update the person started.
+ * When the tools are checked, what was found, and the updates the person asked for.
  *
  * The first check waits until the window has been on screen for a short while (never on the
  * way to a usable window), then one runs every six hours. A check that falls due while the
  * window is hidden waits until it is shown again: nothing runs for a window nobody sees. One
  * timer at a time, never a loop; with the switch off there is no timer and nothing is read.
+ *
+ * Updates run one at a time, in the order they were asked for, in the background (`runner.ts`).
+ * One whose tool is working (a thread's turn, an agent's) waits until the tool has finished, and
+ * another that can run goes first. Before it runs, the tool is made quiet: its idle sessions and
+ * shared processes close and nothing new of it starts; after, the tool is asked again (version,
+ * models, abilities) and what waited for it goes on, on the new version. A failure ends only its
+ * own update.
  */
 import type { ProviderStatus } from '../../shared/sessions';
 import {
   isNewerVersion,
+  pending,
   type ToolUpdate,
   type ToolUpdatesState,
   type UpdateFailure,
+  type UpdateHold,
+  type UpdatePhase,
 } from '../../shared/toolUpdates';
-import { type Plan, typedCommand } from './plans';
+import { type Classified, classify } from './classify';
+import { type Launch, type Plan, typedCommand } from './plans';
+import { UPDATE_LIMIT_MS, type UpdateProcess } from './runner';
 
 /** After the window is first shown, or shown again with a check due. */
 export const START_DELAY_MS = 30_000;
@@ -25,12 +37,6 @@ export interface AnnouncedStore {
   put(entries: readonly (readonly [string, string])[]): void;
 }
 
-export interface UpdateRun {
-  readonly terminalId: string;
-  /** The command's exit code once it ended; null when the shell did not say. */
-  readonly ended: Promise<number | null>;
-}
-
 export interface Timers {
   set(run: () => void, ms: number): unknown;
   clear(handle: unknown): void;
@@ -38,35 +44,60 @@ export interface Timers {
 
 export interface CheckerOptions {
   readonly providers: () => Promise<readonly ProviderStatus[]>;
-  /** Asks every tool again (after an update). */
-  readonly refresh: () => Promise<readonly ProviderStatus[]>;
   readonly plan: (provider: ProviderStatus) => Plan | null;
   /** The installed version: what the driver read from the tool. */
   readonly installed: (provider: ProviderStatus) => Promise<string | null>;
   readonly latest: (plan: Plan, signal: AbortSignal) => Promise<string>;
   readonly enabled: () => boolean;
   readonly announced: AnnouncedStore;
-  /** Starts the command in a terminal the person can watch. */
-  readonly run: (provider: { id: string; name: string }, command: string) => Promise<UpdateRun>;
-  readonly close: (terminalId: string) => Promise<void>;
+  /** Starts the tool's own update command in the background. */
+  readonly start: (launch: Launch, onProgress: (percent: number) => void) => UpdateProcess;
+  /** The longest an update may run (`UPDATE_LIMIT_MS`), as the runner was told. */
+  readonly limitMs?: number;
+  /** The tool's threads and agents that are working now; null when none is. */
+  readonly working: (providerId: string) => UpdateHold | null;
+  /**
+   * Makes the tool quiet before its update (see `SessionsService.quiet`). Resolves with what
+   * wakes it: the tool is asked again, then what waited for it goes on.
+   */
+  readonly quiet: (providerId: string) => Promise<() => Promise<void>>;
+  /** Counts the running update as work in progress (the quit prompt counts it); returns the end. */
+  readonly busy: (label: string) => () => void;
+  /** Why it failed (see `classify`); the real one, with the real folder check, when left out. */
+  readonly classify?: (run: Classified) => UpdateFailure | null;
   readonly emit: (state: ToolUpdatesState) => void;
-  readonly log: { warn(message: string, data?: Record<string, unknown>): void };
+  readonly log: {
+    info(message: string, data?: Record<string, unknown>): void;
+    warn(message: string, data?: Record<string, unknown>): void;
+  };
   readonly timers?: Timers;
   readonly now?: () => number;
   /** How long after the window is shown the first check runs (`START_DELAY_MS`). */
   readonly startDelayMs?: number;
 }
 
+/** What one check found about one tool. */
 interface Entry {
   readonly providerId: string;
   readonly name: string;
   installed: string;
   latest: string | null;
   plan: Plan;
-  terminalId: string | null;
-  running: boolean;
-  failure: UpdateFailure | null;
   error: string | null;
+}
+
+/** An update the person asked for, until it is dismissed. */
+interface Asked {
+  /** The order it was asked in: the earliest that can run, runs. */
+  readonly order: number;
+  /** What runs: the plan as it was when it was asked. */
+  readonly plan: Plan;
+  phase: UpdatePhase;
+  hold: UpdateHold | null;
+  after: string | null;
+  progress: number | null;
+  updatedTo: string | null;
+  failure: UpdateFailure | null;
 }
 
 const realTimers: Timers = {
@@ -83,6 +114,15 @@ export class ToolUpdatesChecker {
   readonly #timers: Timers;
   readonly #now: () => number;
   #entries = new Map<string, Entry>();
+  /** Updates asked for, by tool; kept apart from the check, which replaces its entries. */
+  readonly #asked = new Map<string, Asked>();
+  /** What the last update of each tool printed. */
+  readonly #output = new Map<string, string>();
+  #order = 0;
+  /** What the waiting updates last said, to tell only a change. */
+  #told = '';
+  /** The update running now: its tool and its process (null while the tool is made quiet). */
+  #current: { providerId: string; process: UpdateProcess | null } | null = null;
   #checkedAt: number | null = null;
   #checking: Promise<void> | null = null;
   #abort: AbortController | null = null;
@@ -102,18 +142,24 @@ export class ToolUpdatesChecker {
     const enabled = this.#o.enabled();
     const tools: ToolUpdate[] = [];
     for (const entry of this.#entries.values()) {
-      // With the switch off, only an update the person started stays until it is closed.
-      if (!enabled && entry.terminalId === null && !entry.running) continue;
+      const asked = this.#asked.get(entry.providerId) ?? null;
+      // With the switch off, only an update the person asked for stays until it is dismissed.
+      if (!enabled && asked === null) continue;
+      const plan = asked?.plan ?? entry.plan;
       tools.push({
         providerId: entry.providerId,
+        name: entry.name,
         installed: entry.installed,
         latest: enabled ? entry.latest : null,
         available: enabled && this.#available(entry),
-        updatable: entry.plan.command !== null,
-        command: entry.plan.command === null ? null : typedCommand(entry.plan.command),
-        terminalId: entry.terminalId,
-        running: entry.running,
-        failure: entry.failure,
+        updatable: plan.launch !== null,
+        command: plan.command === null ? null : typedCommand(plan.command),
+        phase: asked?.phase ?? null,
+        hold: asked?.hold ?? null,
+        after: asked?.after ?? null,
+        progress: asked?.progress ?? null,
+        updatedTo: asked?.updatedTo ?? null,
+        failure: asked?.failure ?? null,
         error: enabled ? entry.error : null,
       });
     }
@@ -157,46 +203,54 @@ export class ToolUpdatesChecker {
     return this.state();
   }
 
-  async update(providerId: string): Promise<ToolUpdatesState> {
+  /** Asks for the tool's update: it runs as soon as it can. */
+  update(providerId: string): ToolUpdatesState {
     const entry = this.#entries.get(providerId);
     if (entry === undefined) throw new Error('No update is known for this tool');
-    const command = entry.plan.command;
-    if (command === null) throw new Error('The app cannot update this tool');
-    if (entry.running) return this.state();
-    entry.running = true;
-    entry.failure = null;
-    const previous = entry.terminalId;
-    entry.terminalId = null;
-    this.#emit();
-    if (previous !== null) await this.#o.close(previous).catch(() => undefined);
-    let run: UpdateRun;
-    try {
-      run = await this.#o.run({ id: entry.providerId, name: entry.name }, command);
-    } catch (error) {
-      entry.running = false;
-      entry.failure = { kind: 'start', message: message(error) };
-      this.#emit();
-      return this.state();
-    }
-    entry.terminalId = run.terminalId;
-    this.#emit();
-    void run.ended.then(
-      (code) => this.#ended(entry, code),
-      () => this.#ended(entry, null),
-    );
+    if (entry.plan.launch === null) throw new Error('The app cannot update this tool');
+    this.#ask(entry);
+    this.#next();
     return this.state();
   }
 
-  /** Closes the terminal of a finished update, and what it said with it. */
-  async dismiss(providerId: string): Promise<ToolUpdatesState> {
-    const entry = this.#entries.get(providerId);
-    if (entry === undefined || entry.running) return this.state();
-    const id = entry.terminalId;
-    entry.terminalId = null;
-    entry.failure = null;
-    this.#emit();
-    if (id !== null) await this.#o.close(id).catch(() => undefined);
+  /** Asks for every update the app can run, in the order the tools are listed. */
+  updateAll(): ToolUpdatesState {
+    for (const entry of this.#entries.values()) {
+      if (this.#available(entry) && entry.plan.launch !== null) this.#ask(entry);
+    }
+    this.#next();
     return this.state();
+  }
+
+  /** Takes back an update that has not started. */
+  cancel(providerId: string): ToolUpdatesState {
+    const asked = this.#asked.get(providerId);
+    if (asked !== undefined && (asked.phase === 'waiting' || asked.phase === 'queued')) {
+      this.#asked.delete(providerId);
+      this.#emit();
+      this.#next();
+    }
+    return this.state();
+  }
+
+  /** Forgets what came of a finished update. */
+  dismiss(providerId: string): ToolUpdatesState {
+    const asked = this.#asked.get(providerId);
+    if (asked !== undefined && !pending(asked)) {
+      this.#asked.delete(providerId);
+      this.#emit();
+    }
+    return this.state();
+  }
+
+  /** What the last update of the tool printed. */
+  output(providerId: string): string {
+    return this.#output.get(providerId) ?? '';
+  }
+
+  /** The tools' threads or agents changed: an update that waits for them may start. */
+  workChanged(): void {
+    if ([...this.#asked.values()].some((asked) => asked.phase === 'waiting')) this.#next();
   }
 
   /** The window told the person about the updates under `key` (`id@version,…`). */
@@ -216,10 +270,12 @@ export class ToolUpdatesChecker {
     this.#emit();
   }
 
-  stop(): void {
+  /** The app stops: nothing starts, and the running update is stopped with its whole tree. */
+  async stop(): Promise<void> {
     this.#stopped = true;
     this.#clearTimer();
     this.#abort?.abort();
+    await this.#current?.process?.stop();
   }
 
   // ---------------------------------------------------------------- inside
@@ -239,6 +295,168 @@ export class ToolUpdatesChecker {
 
   #emit(): void {
     if (!this.#stopped) this.#o.emit(this.state());
+  }
+
+  #ask(entry: Entry): void {
+    const before = this.#asked.get(entry.providerId);
+    if (before !== undefined && pending(before)) return;
+    this.#asked.set(entry.providerId, {
+      order: this.#order++,
+      plan: entry.plan,
+      phase: 'queued',
+      hold: null,
+      after: null,
+      progress: null,
+      updatedTo: null,
+      failure: null,
+    });
+  }
+
+  /**
+   * Starts the earliest update whose tool is not working, unless one runs, and says of every
+   * other what it waits for.
+   */
+  #next(): void {
+    if (this.#stopped) return;
+    const waiting = [...this.#asked.entries()]
+      .filter(([, asked]) => asked.phase === 'waiting' || asked.phase === 'queued')
+      .sort(([, a], [, b]) => a.order - b.order);
+    let first = this.#current?.providerId ?? null;
+    let start: string | null = null;
+    for (const [providerId, asked] of waiting) {
+      const hold = this.#o.working(providerId);
+      if (hold !== null) {
+        asked.phase = 'waiting';
+        asked.hold = hold;
+        asked.after = null;
+      } else if (first === null) {
+        first = providerId;
+        start = providerId;
+        asked.phase = 'running';
+        asked.hold = null;
+        asked.after = null;
+      } else {
+        asked.phase = 'queued';
+        asked.hold = null;
+        asked.after = first;
+      }
+    }
+    // Every change is told, also a hold that only changed its count.
+    this.#emitIfChanged();
+    if (start !== null) void this.#runOne(start);
+  }
+
+  #emitIfChanged(): void {
+    const now = JSON.stringify(
+      [...this.#asked.entries()].map(([id, asked]) => [id, asked.phase, asked.hold, asked.after]),
+    );
+    if (now === this.#told) return;
+    this.#told = now;
+    this.#emit();
+  }
+
+  async #runOne(providerId: string): Promise<void> {
+    const asked = this.#asked.get(providerId);
+    const launch = asked?.plan.launch ?? null;
+    if (asked === undefined || launch === null) return;
+    const current: { providerId: string; process: UpdateProcess | null } = {
+      providerId,
+      process: null,
+    };
+    this.#current = current;
+    asked.progress = null;
+    asked.failure = null;
+    asked.updatedTo = null;
+    this.#emit();
+    const before = this.#entries.get(providerId)?.installed ?? null;
+    let wake: () => Promise<void> = () => Promise.resolve();
+    try {
+      wake = await this.#o.quiet(providerId);
+    } catch (error) {
+      this.#o.log.warn('tool updates: the tool could not be made quiet', {
+        provider: providerId,
+        error: message(error),
+      });
+    }
+    // A turn may have started while the tool was made quiet: then the update waits for it.
+    const hold = this.#o.working(providerId);
+    if (hold !== null || this.#stopped || this.#asked.get(providerId) !== asked) {
+      await wake().catch(() => undefined);
+      if (this.#asked.get(providerId) === asked) {
+        asked.phase = 'waiting';
+        asked.hold = hold;
+      }
+      this.#current = null;
+      this.#emit();
+      this.#next();
+      return;
+    }
+    const done = this.#o.busy(`toolUpdate:${providerId}`);
+    const limitMs = this.#o.limitMs ?? UPDATE_LIMIT_MS;
+    const started = this.#now();
+    let failure: UpdateFailure | null;
+    let output = '';
+    try {
+      const process = this.#o.start(launch, (percent) => {
+        asked.progress = percent;
+        this.#emit();
+      });
+      current.process = process;
+      const end = await process.ended;
+      output = process.output();
+      const read = this.#o.classify ?? ((run: Classified) => classify(run));
+      failure = read({ end, output, launch, folder: asked.plan.folder, limitMs });
+      if (end.how === 'notStarted' && end.error !== null && output === '') output = end.error;
+    } catch (error) {
+      failure = { kind: 'start', message: message(error) };
+    }
+    this.#output.set(providerId, output);
+    const installed = await this.#readAgain(providerId, wake);
+    done();
+    if (failure === null) {
+      if (installed !== null && (before === null || isNewerVersion(installed, before))) {
+        asked.phase = 'done';
+        asked.updatedTo = installed;
+      } else {
+        failure = { kind: 'unchanged' };
+      }
+    }
+    if (failure !== null) {
+      asked.phase = 'failed';
+      asked.failure = failure;
+    }
+    asked.progress = null;
+    this.#o.log.info('tool update ended', {
+      provider: providerId,
+      ms: this.#now() - started,
+      outcome: failure?.kind ?? 'done',
+    });
+    this.#current = null;
+    this.#emit();
+    this.#next();
+  }
+
+  /** Wakes the tool, which asks it again, and reads the version it reports now. */
+  async #readAgain(providerId: string, wake: () => Promise<void>): Promise<string | null> {
+    try {
+      await wake();
+      if (this.#stopped) return null;
+      const providers = await this.#o.providers();
+      const provider = providers.find((candidate) => candidate.id === providerId);
+      if (provider === undefined) return null;
+      const now = await this.#o.installed(provider).catch(() => null);
+      const entry = this.#entries.get(providerId);
+      if (entry !== undefined) {
+        if (now !== null) entry.installed = now;
+        entry.plan = this.#o.plan(provider) ?? entry.plan;
+      }
+      return now;
+    } catch (error) {
+      this.#o.log.warn('tool updates: reading the version again failed', {
+        error: message(error),
+      });
+      return null;
+    }
   }
 
   #schedule(ms: number): void {
@@ -274,9 +492,9 @@ export class ToolUpdatesChecker {
       if (abort.signal.aborted || this.#stopped) return;
       const next = new Map<string, Entry>();
       for (const entry of found) if (entry !== null) next.set(entry.providerId, entry);
-      // An update the person started stays, whatever this check found.
+      // A tool with an update the person asked for stays, whatever this check found.
       for (const entry of this.#entries.values()) {
-        if ((entry.running || entry.terminalId !== null) && !next.has(entry.providerId)) {
+        if (this.#asked.has(entry.providerId) && !next.has(entry.providerId)) {
           next.set(entry.providerId, entry);
         }
       }
@@ -303,39 +521,13 @@ export class ToolUpdatesChecker {
       installed,
       latest: before?.latest ?? null,
       plan,
-      terminalId: before?.terminalId ?? null,
-      running: before?.running ?? false,
-      failure: before?.failure ?? null,
       error: null,
     };
-    if (before?.running) entry.plan = before.plan;
     try {
       entry.latest = await this.#o.latest(plan, abort.signal);
     } catch (error) {
       if (!abort.signal.aborted) entry.error = message(error);
     }
     return entry;
-  }
-
-  async #ended(entry: Entry, code: number | null): Promise<void> {
-    const before = entry.installed;
-    try {
-      const providers = await this.#o.refresh();
-      const provider = providers.find((candidate) => candidate.id === entry.providerId);
-      if (provider !== undefined) {
-        const now = await this.#o.installed(provider).catch(() => null);
-        if (now !== null) entry.installed = now;
-        entry.plan = this.#o.plan(provider) ?? entry.plan;
-      }
-    } catch (error) {
-      this.#o.log.warn('tool updates: reading the version again failed', {
-        error: message(error),
-      });
-    }
-    entry.running = false;
-    if (code !== 0) entry.failure = { kind: 'exit', code };
-    else if (!isNewerVersion(entry.installed, before)) entry.failure = { kind: 'unchanged' };
-    else entry.failure = null;
-    this.#emit();
   }
 }
