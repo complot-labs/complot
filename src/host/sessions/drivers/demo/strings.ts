@@ -28,6 +28,9 @@ export const demoStrings = defineStrings({
     question: 'A question',
     accessToken: 'Access token',
     setUpSandbox: 'Set up the sandbox',
+    // A limit in the thread in the words the composer and the usage ring use for it.
+    limitWarning: '5-hour limit: 85 % used',
+    limitReached: '5-hour limit reached',
     reviewCommand: 'Review the changes in this folder',
     explainCommand: 'Explain a file or a function',
   },
@@ -51,6 +54,8 @@ export const demoStrings = defineStrings({
     question: 'Una pregunta',
     accessToken: 'Token de acceso',
     setUpSandbox: 'Configurar el sandbox',
+    limitWarning: 'Límite de 5 horas: 85 % usado',
+    limitReached: 'Límite de 5 horas alcanzado',
     reviewCommand: 'Revisar los cambios de esta carpeta',
     explainCommand: 'Explicar un archivo o una función',
   },
