@@ -2275,6 +2275,46 @@ export class AgentsCore {
     return true;
   }
 
+  /**
+   * The chief's turn on its team's news (an answer back, a task that failed, an agent that
+   * waits) that said nothing of its own: the card says it all, so there is nothing to read, and
+   * no "done" goes out with words from an earlier turn.
+   */
+  #saidNothingOnNews(thread: Thread): boolean {
+    if (!thread.unread || thread.state === 'running' || thread.state === 'waiting') return false;
+    const scope = thread.scope;
+    if (scope.kind !== 'agent' || this.store.get(scope.agentId)?.primary !== true) return false;
+    const items = this.#o.sessions.items({ threadId: thread.id, beforeSeq: null, limit: 50 }).items;
+    let asked = -1;
+    for (let index = items.length - 1; index >= 0; index--) {
+      if (items[index]?.kind === 'user') {
+        asked = index;
+        break;
+      }
+    }
+    const news = items[asked];
+    if (news?.kind !== 'user' || news.origin?.kind !== 'agent') return false;
+    if (news.origin.about?.kind !== 'delegation') return false;
+    const said = items
+      .slice(asked + 1)
+      .some((item) => item.kind === 'text' && item.text.trim() !== '');
+    if (said) return false;
+    void this.#o.sessions
+      .updateThread({
+        id: thread.id,
+        title: null,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread: false,
+      })
+      .catch((error: unknown) => {
+        this.#o.log.warn('a quiet turn not marked read', { error });
+        this.status.update(scope.agentId);
+      });
+    return true;
+  }
+
   /** The chief of staff whose open task a conversation works on; `null` when none. */
   chiefOfThread(threadId: string): string | null {
     const task = this.delegations
@@ -4339,6 +4379,7 @@ export class AgentsCore {
         if (scope.kind !== 'agent') return;
         this.#threadAgent.set(event.thread.id, scope.agentId);
         if (this.#readThroughChief(event.thread)) return;
+        if (this.#saidNothingOnNews(event.thread)) return;
         this.status.update(scope.agentId);
         return;
       }

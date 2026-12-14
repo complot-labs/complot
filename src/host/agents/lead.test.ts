@@ -419,6 +419,42 @@ describe('the chief announces its team’s work', () => {
     expect(core.status.get(writer.id)?.state).toBe('doneUnread');
   }, 45_000);
 
+  it('leaves nothing unread when the chief says nothing on its team’s news', async () => {
+    // The chief only looks at the team when the answer is back: the card says the rest.
+    process.env.COMPLOT_TEST_DEMO_CALLS = JSON.stringify({
+      'answered the task you assigned': 'call complot-agents.team_status {}',
+    });
+    try {
+      const { core, say, chief, writer, thread, sessions, settled } = await team();
+      await say(chief.id, 'hello');
+      await sessions.updateThread({
+        id: thread(chief.id),
+        title: null,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread: false,
+      });
+      await say(chief.id, call('assign', { agent: 'Writer', task: 'Draft the launch note.' }));
+      await sessions.updateThread({
+        id: thread(chief.id),
+        title: null,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread: false,
+      });
+      const task = core.delegations.list(writer.id)[0] as Delegation;
+      await until(() => core.delegations.get(task.id)?.state === 'done', 15_000);
+      await settled(thread(chief.id));
+      // Its turn on the answer said nothing of its own: no stale words to read, no toast.
+      expect(sessions.thread({ id: thread(chief.id) })?.unread).toBe(false);
+      expect(core.status.get(chief.id)?.state).not.toBe('doneUnread');
+    } finally {
+      delete process.env.COMPLOT_TEST_DEMO_CALLS;
+    }
+  }, 45_000);
+
   it('keeps a failed task on the chief’s card: the agent is not left failed', async () => {
     const { core, say, chief, writer, thread, events, settled } = await team();
     await say(chief.id, call('assign', { agent: 'Writer', task: 'fail on purpose' }));
