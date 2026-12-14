@@ -3,7 +3,7 @@
  * on 127.0.0.1 and nothing real behind them. One HTTP server holds:
  *
  *   - a scoreboard behind a stand-in sign-in: `/signin` (an address, a
- *     password, Sign in) gives a seat cookie; `/` without one is sent to
+ *     password, Sign in) gives a seat cookie kept a day; `/` without one is sent to
  *     `/signin`. The board shows a match: its score, which the page keeps
  *     current over a WebSocket (`/live`) the moment it changes, and a match
  *     clock the page ticks every second (what a watch must not wake on). The
@@ -219,7 +219,8 @@ export async function serveLive(): Promise<LiveStandIns> {
         seats.add(seat);
         res.writeHead(303, {
           location: '/',
-          'set-cookie': `seat=${seat}; Path=/; HttpOnly; SameSite=Lax`,
+          // Kept a day, like a site that keeps you signed in: it outlives a restart of the app.
+          'set-cookie': `seat=${seat}; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax`,
         });
         res.end();
         return;

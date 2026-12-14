@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseWatchTarget, parseWatchTest } from '../../shared/watch-kinds';
+import { changeForModel } from './watch-framing';
 import { datePassed, lifeForModel, parseWatchLife, untilInstant } from './watch-life';
 import { changeLine, firstNumber, holds, judge, reading, tidy } from './watch-read';
 import { movedToSignIn } from './watch-readers';
@@ -9,9 +10,14 @@ import { readsOnly, watchLifeOf } from './watch-tools';
 const text = (value: string) => reading(value);
 const list = (...ids: string[]) =>
   reading(
-    ids.join('\n'),
+    ids.map((id) => `{"id":"${id}"}`).join('\n'),
     ids.map((id) => ({ id, data: `{"id":"${id}"}` })),
   );
+/** A table: rows with ids whose points change. */
+const table = (...rows: [string, number][]) => {
+  const items = rows.map(([id, points]) => ({ id, data: `{"id":"${id}","points":${points}}` }));
+  return reading(items.map((item) => item.data).join('\n'), items);
+};
 
 describe('what a look read', () => {
   it('is tidy text: lines trimmed, blank lines gone', () => {
@@ -64,6 +70,41 @@ describe('what wakes the agent', () => {
       fires: true,
       removed: ['b'],
     });
+  });
+
+  it('a list whose items keep their ids but change what they say: a change, not a gain', () => {
+    const before = table(['harbor', 31], ['rovers', 29]);
+    const after = table(['rovers', 32], ['harbor', 31]);
+    expect(judge({ kind: 'changes' }, before, before, after, true)).toMatchObject({
+      fires: true,
+      changed: true,
+      added: [],
+      removed: [],
+    });
+    expect(judge({ kind: 'gains' }, before, before, after, true).fires).toBe(false);
+    // The same table again is nothing new.
+    expect(judge({ kind: 'changes' }, before, before, before, true).fires).toBe(false);
+    expect(changeLine(before, after)).toBe(
+      '{"id":"rovers","points":29} → {"id":"rovers","points":32}',
+    );
+    const told = changeForModel({
+      name: 'League table',
+      kind: 'app',
+      where: 'Airtable get_standings',
+      test: { kind: 'changes' },
+      before,
+      after,
+      line: changeLine(before, after),
+      added: [],
+      removed: 0,
+      instruction: 'Tell me when the table moves',
+      life: 'It lasts until you stop it.',
+    });
+    expect(told).not.toContain('0 new, 0 gone');
+    expect(told).toContain(
+      'Before:\n> {"id":"rovers","points":29}\nNow:\n> {"id":"rovers","points":32}',
+    );
+    expect(told).not.toContain('"harbor"');
   });
 
   it('words that appear fire once, and again only after they were gone', () => {

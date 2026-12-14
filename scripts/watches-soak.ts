@@ -253,6 +253,17 @@ function summary(rows: readonly LookRow[], from: number, to: number) {
 }
 
 /** How many seconds after a moment each watch first checked. */
+/** Per watch, how many reads the stand-ins took between two counts. */
+function since(
+  from: Record<string, number> | undefined,
+  to: Record<string, number> | undefined,
+): Record<string, number> | null {
+  if (from === undefined || to === undefined) return null;
+  return Object.fromEntries(
+    Object.entries(to).map(([watch, n]) => [watch, n - (from[watch] ?? 0)]),
+  );
+}
+
 function firstChecks(rows: readonly LookRow[], from: number): Record<string, number> {
   const first: Record<string, number> = {};
   for (const row of rows) {
@@ -430,6 +441,14 @@ try {
     mark(`in the tray; ${MINUTES} min with four watches, checked ${PACE} times faster`);
     const at = (minutes: number) => start + minutes * 60_000;
     const phases: Record<string, number> = {};
+    // What the stand-ins were asked, by watch, at a few moments: a look folded into a quiet run
+    // has no time of its own, the stand-in's count does. (The page watch reads its open page.)
+    const readsNow = (): Record<string, number> => ({
+      'Scores JSON': live.hits.json,
+      'League table': live.tableReads,
+      Fastmail: mail.calls.length,
+    });
+    const reads: Record<string, Record<string, number>> = {};
     const running = (): { app: ElectronApplication; page: Page } => {
       if (app === undefined || page === undefined) throw new Error('the app is not running');
       return { app, page };
@@ -443,6 +462,7 @@ try {
         run: async () => {
           phases.sleep = Date.now();
           await power(running().app, 'suspend');
+          reads.sleep = readsNow();
           mark('the system goes to sleep');
         },
       },
@@ -450,9 +470,16 @@ try {
       {
         at: at(4.5),
         run: async () => {
+          reads.wake = readsNow();
           phases.wake = Date.now();
           await power(running().app, 'resume');
           mark('the system wakes');
+        },
+      },
+      {
+        at: at(4.5) + 10_000,
+        run: () => {
+          reads.wakeTen = readsNow();
         },
       },
       {
@@ -527,12 +554,21 @@ try {
       outcomes: Object.fromEntries(Object.entries(all).map(([watch, w]) => [watch, w.outcomes])),
       sleep: {
         seconds: round((wake - sleep) / 1000, 0),
-        // Nothing is checked while asleep.
-        checksAsleep: summary(rows, sleep + 1000, wake - 1000),
-        // On waking each watch checks at once, then at its pace: no burst of missed checks.
+        // Nothing is read while asleep: what the stand-ins were asked between the two signals.
+        readsAsleep: since(reads.sleep, reads.wake),
+        // On waking each watch reads at once, then at its pace: no burst of missed reads.
+        readsFirstTenSeconds: since(reads.wake, reads.wakeTen),
         firstAfter: firstChecks(rows, wake),
-        firstTenSeconds: summary(rows, wake, wake + 10_000),
-        nextMinute: summary(rows, wake, wake + 60_000),
+        // The page watch's looks around the sleep (its looks are not stand-in requests).
+        pageLooks: rows
+          .filter(
+            (row) =>
+              row.watch === 'Score' && row.until >= sleep - 30_000 && row.at <= wake + 30_000,
+          )
+          .map(
+            (row) =>
+              `${new Date(row.at).toISOString().slice(11, 19)}–${new Date(row.until).toISOString().slice(11, 19)} ${row.looks} ${row.outcome}`,
+          ),
       },
       restart: {
         downSeconds: round(((phases.up ?? 0) - (phases.down ?? 0)) / 1000, 0),

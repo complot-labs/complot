@@ -188,11 +188,16 @@ export function judge(
     return { fires: on && armed, changed, armed: !on, added, removed };
   }
   if (test.kind === 'gains') return { fires: added.length > 0, changed, armed, added, removed };
-  const differs =
-    baseline.ids !== null && now.ids !== null
-      ? added.length > 0 || removed.length > 0
-      : baseline.text !== now.text;
+  // A list changes when an item comes or goes, and also when one keeps its id but what it
+  // says changes (a table's points): its text tells that.
+  const differs = added.length > 0 || removed.length > 0 || baseline.text !== now.text;
   return { fires: differs, changed, armed, added, removed };
+}
+
+/** The same ids, in any order. */
+function sameMembers(a: readonly string[], b: readonly string[]): boolean {
+  const set = new Set(a);
+  return a.length === b.length && b.every((id) => set.has(id));
 }
 
 function sameIds(a: readonly string[] | null, b: readonly string[] | null): boolean {
@@ -228,7 +233,9 @@ function clip(text: string, limit = SIDE_LIMIT): string {
  * list, which is said as a count.
  */
 export function changeLine(before: Reading, after: Reading): string | null {
-  if (before.ids !== null && after.ids !== null) return null;
+  // A list that gained or lost items is said as a count; one whose items only changed what
+  // they say is said like text, line by line.
+  if (before.ids !== null && after.ids !== null && !sameMembers(before.ids, after.ids)) return null;
   const { added, removed } = lineDiff(before.text, after.text);
   const was = removed[0];
   const is = added[0];
