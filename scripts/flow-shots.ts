@@ -252,7 +252,11 @@ for (const theme of ['dark', 'light'] as const) {
         ({ room, card }) => {
           const ask = [...document.querySelectorAll(card)].at(-1)?.getBoundingClientRect();
           const dock = document.querySelector(`${room} .th-dock`)?.getBoundingClientRect();
-          return ask === undefined || dock === undefined ? null : dock.top - ask.bottom;
+          // Both drawn: a room hidden behind the panel proves nothing.
+          if (ask === undefined || dock === undefined || ask.height === 0 || dock.height === 0) {
+            return null;
+          }
+          return dock.top - ask.bottom;
         },
         { room, card },
       );
@@ -357,6 +361,7 @@ for (const theme of ['dark', 'light'] as const) {
       await resize(app, 720, 600);
       size = '720';
       await settle(page, 700);
+      await field.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       const create = form.locator('[data-action="create"]');
       const box = await create.boundingBox();
       if (box === null || box.y < 0 || box.y + box.height > 600) {
@@ -395,13 +400,14 @@ for (const theme of ['dark', 'light'] as const) {
         'way-out',
         'Permission pressed on the card: Details opens at the level; the card clears the dock',
       );
+      // At 720 the panel covers the room: closed again, the room narrows to 720 on its own.
+      await details(false);
       await small(
         'way-out',
-        'the way out at 720x600: the card still clears the dock',
+        'the room narrowed to 720x600 with the ask open: the card still clears the dock',
         false,
         clearsDock,
       );
-      await details(false);
       await choose(new RegExp(`^${w.allow}$`));
       await settled();
       await shot('site-allowed-once', 'the site ask settled as Allow once: one line');
@@ -493,11 +499,18 @@ for (const theme of ['dark', 'light'] as const) {
         { timeout: 60_000 },
       );
       await idle(page);
+      // The words are the ask's answer: kept in the turn's line of work, opened here.
+      await page
+        .locator(room)
+        .getByRole('button', { name: /git status/ })
+        .last()
+        .click();
+      await settle(page, 500);
       await latest(page);
       await away();
       await shot(
         'queue-ask-sent',
-        'Send now pressed with the ask open: the message answered it; the other went after',
+        'Send now pressed with the ask open: the message answered it (opened in its line of work); the other went after',
       );
       const clear = async (): Promise<void> => {
         for (let left = await rows.count(); left > 0; left--) {
