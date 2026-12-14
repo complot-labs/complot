@@ -227,6 +227,13 @@ async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
 async function newConversation(): Promise<void> {
   await page.locator('[data-control="conversations"]').click();
   await page.getByRole('menuitem', { name: 'New side conversation' }).click();
+  // Its thread starts with the tool's own session, which takes a moment: a message sent
+  // before it shows would land in the conversation still on screen.
+  await page.waitForFunction(
+    () => document.querySelectorAll('.ag-room .ab-bubble, .ag-room .th-request').length === 0,
+    null,
+    { timeout: 60_000 },
+  );
   await page.waitForTimeout(1500);
 }
 
@@ -379,10 +386,21 @@ try {
       .then(() => true)
       .catch(() => false);
     await idle();
+    // A question the tool stopped waiting on comes back as the agent's own question card:
+    // the card is drawn again, so it is looked for again before it is read.
+    const back = asked
+      ? await page
+          .waitForSelector(card, { timeout: 30_000 })
+          .then(() => true)
+          .catch(() => false)
+      : false;
     const cards = await page.locator(card).count();
-    const questions = await page.locator(`${card} [data-question]`).count();
-    const shown = asked
-      ? ((await page.locator(card).first().textContent()) ?? '').replace(/\s+/g, ' ')
+    const questions = await page.locator(`${card}[data-question], ${card} [data-question]`).count();
+    const shown = back
+      ? ((await page.locator(card).first().textContent({ timeout: 10_000 })) ?? '').replace(
+          /\s+/g,
+          ' ',
+        )
       : '';
     const said = (await bubbles()).join(' | ');
     const inWords = /\b(may i|can i|permission|do you allow|allow me)\b/i.test(said);
