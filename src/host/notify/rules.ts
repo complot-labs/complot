@@ -84,6 +84,14 @@ function looksAt(target: NotifyTarget, presence: Presence): boolean {
   }
 }
 
+/**
+ * Whether a notification about `target` is held back by what the person sees: on screen in the
+ * focused window, or the person typing in it (rules 2 and 3).
+ */
+export function heldBack(target: NotifyTarget, presence: Presence, now: number): boolean {
+  return onScreen(target, presence) || (typing(presence, now) && looksAt(target, presence));
+}
+
 /** Nobody types in a window that is in the tray or minimized, however recent the last key. */
 function typing(presence: Presence, now: number): boolean {
   return presence.visible && presence.typedAt !== null && now - presence.typedAt < TYPING_MS;
