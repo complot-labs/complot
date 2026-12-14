@@ -51,6 +51,9 @@ const WORDS = {
     openShop: 'Open the shop and look at the lamp',
     buyLamp: 'Buy the trail lamp',
     buyStove: 'Buy the camp stove too',
+    pay: 'Pay',
+    // `slow` is the demo tool's word for a long answer.
+    long: 'Read every review, slow and careful',
     queued: ['Then compare two other lamps', 'Keep it under $60', 'Tell me the delivery date'],
     routine: 'Lamp price',
     routinePrompt: 'Check the lamp price and buy it if it dropped',
@@ -67,6 +70,8 @@ const WORDS = {
     openShop: 'Abre la tienda y mira la lámpara',
     buyLamp: 'Compra la lámpara de camping',
     buyStove: 'Compra también el hornillo',
+    pay: '¿Pagar',
+    long: 'Lee cada reseña con calma (slow)',
     queued: ['Luego compara otras dos lámparas', 'Que no pase de 60 $', 'Dime la fecha de entrega'],
     routine: 'Precio de la lámpara',
     routinePrompt: 'Mira el precio de la lámpara y cómprala si bajó',
@@ -143,7 +148,8 @@ for (const theme of ['dark', 'light'] as const) {
         call('browser', 'read', { filter: 'interactive' }),
       ].join('\n');
     const script: Record<string, string> = {
-      'allowed your earlier request "Pay $48': [
+      // The wake after an Allow quotes the card's title, in the app's language.
+      [`allowed your earlier request "${w.pay} $48`]: [
         call('browser', 'request_purchase', lamp),
         call('browser', 'read', { filter: 'interactive' }),
         call('browser', 'click', { ref: 'e1' }),
@@ -198,12 +204,20 @@ for (const theme of ['dark', 'light'] as const) {
       await latest(page);
     };
     const away = (): Promise<void> => page.mouse.move(1270, 790);
+    /** Opens or closes Details, whatever state the room came back in. */
+    const details = async (open: boolean): Promise<void> => {
+      const control = page.locator('[data-control="details"]');
+      await settle(page, 700);
+      if ((await control.getAttribute('aria-pressed')) !== String(open)) await control.click();
+      await page.waitForSelector(`[data-control="details"][aria-pressed="${open}"]`);
+    };
     const choose = (label: string | RegExp) =>
       page.locator(`${card} .th-request-actions button`, { hasText: label }).click();
     const leave = async (): Promise<void> => {
       await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
       await app.close().catch(() => undefined);
     };
+    let failed = false;
     try {
       say(`${theme} ${language}`);
       await resize(app, 1280, 800);
@@ -249,6 +263,7 @@ for (const theme of ['dark', 'light'] as const) {
       await choose(new RegExp(`^${w.allow}$`));
       await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
       for (let i = 0; i < 60 && shop.orders.length === 0; i++) await page.waitForTimeout(500);
+      if (shop.orders.length !== 1) throw new Error(`Allow placed ${shop.orders.length} orders`);
       await idle(page);
       await latest(page);
       await away();
@@ -267,41 +282,66 @@ for (const theme of ['dark', 'light'] as const) {
       await shot('spend-denied', `the stove purchase denied; still ${shop.orders.length} order`);
 
       // ── Details: always-allowed sites and Spending ─────────────────────────
-      await page.locator('[data-control="details"]').click();
+      await details(true);
       const computer = page.locator('[data-section="computer"]');
       await computer.waitFor();
       await computer.evaluate((element) => element.scrollIntoView({ block: 'start' }));
       await away();
       await shot('details', 'Details: Spending row and the always-allowed site');
       await shot('details-part', 'Details, the computer part alone', computer);
-      await page.locator('[data-control="details"]').click();
+      await details(false);
 
       // ── The queue: three waiting, then a stop ──────────────────────────────
-      await send(page, 'slow');
+      // The slow answer lasts a few seconds: each picture of the queue is taken
+      // while it still runs, and Stop comes right after.
+      const word = page.locator(`${room} .th-status-word[aria-expanded]`);
+      const openQueue = async (count = 3): Promise<void> => {
+        if ((await word.getAttribute('aria-expanded')) !== 'true') await word.click();
+        await page.waitForFunction(
+          (rows) => document.querySelectorAll('.ag-room .th-queue .th-queued').length === rows,
+          count,
+        );
+      };
+      const stop = async (): Promise<void> => {
+        await page.locator(`${room} [data-control="stop"]`).click();
+        await idle(page);
+        await latest(page);
+      };
+      await send(page, w.long);
       await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
       for (const text of w.queued) await send(page, text);
-      const word = page.locator(`${room} .th-status-word[aria-expanded]`);
-      await word.click();
-      await page.waitForFunction(
-        () => document.querySelectorAll('.ag-room .th-queue .th-queued').length === 3,
-      );
+      await openQueue();
       await away();
       await shot('queue-three', 'three queued messages while the agent works, opened');
-      await small('queue-three', 'three queued at 720x600');
-      await page.locator(`${room} [data-control="stop"]`).click();
-      await idle(page);
-      await latest(page);
+      await stop();
       await away();
       await shot('queue-held', 'after Stop: the three wait, and the conversation says so');
+      // The same at 720x600: a new slow answer starts, the three still wait behind it.
+      await resize(app, 720, 600);
+      size = '720';
+      await settle(page, 700);
+      await send(page, w.long);
+      await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
+      await openQueue();
+      await latest(page);
+      await away();
+      await shot('queue-three', 'three queued at 720x600, opened');
+      await stop();
+      await resize(app, 1280, 800);
+      size = '1280';
+      await settle(page, 700);
       // Leave none for the next run.
       for (let left = 3; left > 0; left--) {
-        if ((await page.locator(`${room} .th-queue .th-queued`).count()) === 0) await word.click();
+        await openQueue(left);
         await page
           .locator(`${room} .th-queue .th-queued`)
           .first()
-          .getByRole('button', { name: language === 'es' ? 'Quitar' : 'Remove' })
+          .getByRole('button', { name: language === 'es' ? 'Quitar' : 'Remove', exact: true })
           .click();
-        await page.waitForTimeout(200);
+        await page.waitForFunction(
+          (count) => document.querySelectorAll('.ag-room .th-queued').length < count,
+          left,
+        );
       }
 
       // ── A routine whose last run still waits for the person ────────────────
@@ -317,7 +357,7 @@ for (const theme of ['dark', 'light'] as const) {
       await offer.waitFor({ timeout: 30_000 });
       await idle(page);
       await offer.locator('[data-action="accept"]').click();
-      await page.locator('[data-control="details"]').click();
+      await details(true);
       const routines = page.locator('[data-section="routines"]');
       await routines.waitFor();
       await routines.evaluate((element) => element.scrollIntoView({ block: 'start' }));
@@ -349,7 +389,7 @@ for (const theme of ['dark', 'light'] as const) {
         .locator('.ag-row-hit')
         .click();
       await page.waitForSelector('.ag-head-name:has-text("Scout")');
-      await page.locator('[data-control="details"]').click();
+      await details(true);
       const again = page.locator('[data-section="routines"]');
       await again.waitFor();
       await again.locator('.ag-routine-last[data-outcome="skipped"]').waitFor({ timeout: 30_000 });
@@ -361,10 +401,17 @@ for (const theme of ['dark', 'light'] as const) {
         'the routine row alone',
         again.locator('.ag-routine', { hasText: w.routine }),
       );
+    } catch (error) {
+      failed = true;
+      await page
+        .screenshot({ path: join(ROOT, '.tmp', `flow-shots-error-${suffix}.png`) })
+        .catch(() => undefined);
+      throw error;
     } finally {
       await leave();
       await shop.close();
-      removeDir(work);
+      if (failed) say(`  kept ${work}`);
+      else removeDir(work);
     }
   }
 }
