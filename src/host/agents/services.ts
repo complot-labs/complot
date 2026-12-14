@@ -13,6 +13,8 @@ export interface AgentsService {
   status(id: string): AgentStatus | null;
   /** The room a conversation answers in, when it is a member's conversation for a room. */
   roomOfThread(threadId: string): string | null;
+  /** The chief of staff whose open task a conversation works on, when it is one. */
+  chiefOfThread?(threadId: string): string | null;
   /** An agent was created, changed (`agent`) or deleted (`agent: null`). Returns the remover. */
   subscribe(
     listener: (event: { readonly id: string; readonly agent: Agent | null }) => void,

@@ -1,117 +1,62 @@
 /**
  * The chief of staff on top of the roster: a tile a little larger than a row,
- * with its character, the mark that says it leads, the team in one line, and
- * the count of what waits for the person, which opens the list. Without a
- * chief, a quiet invitation stands in its place.
+ * with its character, the mark that says it leads, and the team in one line,
+ * led by how many things wait for the person. Without a chief, a quiet
+ * invitation stands in its place.
  */
 import { useState } from 'react';
-import type { Agent, AttentionItem, AttentionKind } from '../../../../shared/agents';
+import type { Agent } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { ContextMenu } from '../../../ui/ContextMenu';
 import { Dialog } from '../../../ui/Dialog';
-import { Icon, type IconName } from '../../../ui/Icon';
+import { Icon } from '../../../ui/Icon';
 import { Menu, MenuItem, MenuSeparator } from '../../../ui/Menu';
-import { Popover } from '../../../ui/Popover';
-import { RelativeTime } from '../../../ui/RelativeTime';
 import { AgentFace } from '../AgentFace';
 import { fail, setPaused } from '../actions';
 import { agentPaint } from '../colors';
 import { openAgentDialog } from '../dialogs';
-import { type AgentsState, agentOf, openCreate, selectAgent } from '../store';
+import { type AgentsState, openCreate, selectAgent } from '../store';
 import { agentsStrings } from '../strings';
-import { openAt, type TeamState, teamCount } from '../team';
-import { JumpRow } from './JumpRow';
+import { type TeamState, teamCount } from '../team';
 import { LeadMark } from './mark';
 import { chiefPreset } from './preset';
 import { type ChiefStrings, chiefStrings } from './strings';
 
 /**
- * The team in one line: "2 working · 1 failed", or that all is quiet, which it says only
- * when nobody works, failed or is out of quota. `counted` means the number that waits for
- * the person is drawn beside the line (the tile's badge): the line then leaves it out, and
- * with nothing else to say it says how many wait ("1 needs you"). It never reads "Needs you"
- * alone: the group right under the tile is labelled with those words.
+ * The team in one line, two parts at most: how many things wait for the person, in words and
+ * first ("1 thing needs you"), then what the team does ("2 working · 1 failed"); that all is
+ * quiet only when nothing waits and nobody works, failed or is out of quota. The count is said
+ * here once: no badge repeats its number, and the roster's group under the tile carries no
+ * label of the same words.
  */
 export function teamWords(
   state: AgentsState,
   team: TeamState,
   s: ChiefStrings,
-  counted = false,
-): { readonly line: string; readonly needsYou: number } {
+): {
+  readonly line: string;
+  readonly needs: string | null;
+  readonly rest: string;
+  readonly needsYou: number;
+} {
   const count = teamCount(state.agents, state.statuses, team.attention);
+  const needs = count.needsYou > 0 ? s.teamNeedsYou(count.needsYou) : null;
   const parts: string[] = [];
   if (count.working > 0) parts.push(s.teamWorking(count.working));
   if (count.failed > 0) parts.push(s.teamFailed(count.failed));
   if (count.limited > 0) parts.push(s.teamLimited(count.limited));
-  if (count.needsYou > 0 && !counted) parts.push(s.teamNeedsYou(count.needsYou));
+  const rest = parts.slice(0, needs === null ? 2 : 1).join(' ·\u00a0');
   const line =
-    parts.length > 0
-      ? parts.slice(0, 2).join(' · ')
-      : count.needsYou > 0
-        ? s.teamNeedsYou(count.needsYou)
-        : s.teamQuiet;
-  return { line, needsYou: count.needsYou };
-}
-
-export const KIND_ICONS: Readonly<Record<AttentionKind, IconName>> = {
-  question: 'circle-help',
-  approval: 'ask-waits',
-  takeOver: 'hand',
-  proposal: 'lightbulb',
-  routinePaused: 'circle-pause',
-  signedOut: 'log-in',
-};
-
-export const KIND_WORDS = {
-  question: 'kindQuestion',
-  approval: 'kindApproval',
-  takeOver: 'kindTakeOver',
-  proposal: 'kindProposal',
-  routinePaused: 'kindRoutinePaused',
-  signedOut: 'kindSignedOut',
-} as const satisfies Record<AttentionKind, keyof ChiefStrings>;
-
-/** Everything that waits for the person, oldest first; each row lands where it is answered. */
-export function AttentionList({
-  state,
-  items,
-  onOpen,
-}: {
-  readonly state: AgentsState;
-  readonly items: readonly AttentionItem[];
-  readonly onOpen?: () => void;
-}) {
-  const s = useStrings(chiefStrings);
-  if (items.length === 0) return <p className="ch-attention-none">{s.attentionEmpty}</p>;
-  return (
-    <ul className="ch-jumps" data-list="attention">
-      {items.map((item) => {
-        const agent = agentOf(state, item.agentId);
-        return (
-          <JumpRow
-            key={item.key}
-            agent={agent}
-            text={item.text}
-            kind={item.kind}
-            meta={
-              <>
-                <Icon name={KIND_ICONS[item.kind]} size={12} />
-                <span>{s[KIND_WORDS[item.kind]]}</span>
-                {agent !== null && <span>{agent.name}</span>}
-                <RelativeTime date={item.since} />
-              </>
-            }
-            onOpen={() => {
-              openAt(item.agentId, item.threadId, item.itemId);
-              onOpen?.();
-            }}
-          />
-        );
-      })}
-    </ul>
-  );
+    needs === null
+      ? rest === ''
+        ? s.teamQuiet
+        : rest
+      : rest === ''
+        ? needs
+        : `${needs} ·\u00a0${rest}`;
+  return { line, needs, rest, needsYou: count.needsYou };
 }
 
 /** Choosing who leads: any agent, or no one. */
@@ -231,11 +176,10 @@ export function ChiefTile({
   const s = useStrings(chiefStrings);
   const a = useStrings(agentsStrings);
   const [replacing, setReplacing] = useState(false);
-  const [listing, setListing] = useState(false);
   if (chief === null) return state.agents.length === 0 ? null : <ChiefInvite state={state} />;
 
   const status = state.statuses[chief.id];
-  const words = teamWords(state, team, s, true);
+  const words = teamWords(state, team, s);
   const selected = state.roomId === null && state.selectedId === chief.id;
   const menu = (
     <>
@@ -283,36 +227,12 @@ export function ChiefTile({
                 <span className="ch-tile-role">{s.chiefOfStaff}</span>
               </span>
               <span className="ch-tile-team" data-team>
-                {words.line}
+                {words.needs !== null && <span className="ch-tile-needs">{words.needs}</span>}
+                {words.needs !== null && words.rest !== '' && ' ·\u00a0'}
+                {words.needs === null ? words.line : words.rest}
               </span>
             </span>
           </button>
-          {words.needsYou > 0 && (
-            <Popover
-              side="bottom"
-              align="start"
-              title={s.attentionTitle(team.attention.items.length)}
-              open={listing}
-              onOpenChange={setListing}
-              className="ch-attention-pop"
-              trigger={
-                <button
-                  type="button"
-                  className="ch-needs"
-                  data-action="attention"
-                  aria-label={s.teamNeedsYou(words.needsYou)}
-                >
-                  {words.needsYou}
-                </button>
-              }
-            >
-              <AttentionList
-                state={state}
-                items={team.attention.items}
-                onOpen={() => setListing(false)}
-              />
-            </Popover>
-          )}
         </div>
       </ContextMenu>
       <ReplaceDialog

@@ -20,6 +20,7 @@ import type {
 } from '../../../shared/agents';
 import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
+import { watchEntrances } from './chief/roster';
 import { type AgentsState, agentsStore, chooseThread, selectAgent, selectRoom } from './store';
 
 /** What was said in one room, as far as it was read. */
@@ -38,6 +39,8 @@ export interface Jump {
   readonly itemId: string | null;
   /** The turn whose last word to land on, when no item is named. */
   readonly turnId: string | null;
+  /** An ask to land on, wherever it stands: its open card, or the request that still waits. */
+  readonly ask?: string | null;
   readonly round: number;
 }
 
@@ -146,6 +149,8 @@ export function wireTeam(): void {
     const messages = [...talk.messages, message].sort((a, b) => a.seq - b.seq);
     patch({ talks: { ...teamStore.get().talks, [message.roomId]: { ...talk, messages } } });
   });
+  // An agent the chief creates comes into the roster with its entrance.
+  watchEntrances();
   let was = host.status;
   host.onStatus((next) => {
     if (next === 'connected' && was !== 'connected') {
@@ -304,6 +309,12 @@ export function openAt(
       patch({ jump: { threadId, itemId, turnId, round: ++rounds } });
     }
   }
+}
+
+/** Shows the conversation where an agent's ask is answered and lands on that ask. */
+export function openAsk(agentId: string, threadId: string, askId: string | null): void {
+  openAt(agentId, threadId, null);
+  patch({ jump: { threadId, itemId: null, turnId: null, ask: askId, round: ++rounds } });
 }
 
 export function clearJump(round: number): void {

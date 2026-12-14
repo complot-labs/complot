@@ -27,16 +27,17 @@ import {
 } from '../thread';
 import { fail, messageOf } from './actions';
 import { AgentAside, RunFace, runMarks } from './aside';
+import { MadeCard } from './chief/MadeCard';
 import {
   BriefingJumps,
   BriefingMark,
   CheckInCard,
   DelegationLine,
-  fitsTheEvent,
   isTeamNotice,
   ProposalCard,
   useDelegation,
 } from './chief/Notices';
+import { answeredByChief, chiefDraws, NewsLine, useAnsweredBy } from './chief/Peer';
 import { failureWords } from './chief/refusal';
 import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
@@ -182,6 +183,8 @@ function PersonMessage({
   const c = useStrings(chiefStrings);
   const { questions } = useAgents();
   const origin = row.item.origin ?? null;
+  // Answered by the chief of staff: the question's card says so, once.
+  if (answeredByChief(origin, questions)) return null;
   const said =
     origin?.kind === 'answer'
       ? (origin.said ?? questions[origin.questionId]?.answer ?? null)
@@ -314,31 +317,28 @@ type PeerOrigin = Extract<MessageOrigin, { kind: 'agent' } | { kind: 'room' }>;
 function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place: RowPlace }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
-  const { peer } = useRoom();
+  const { peer, agent } = useRoom();
   const origin = row.item.origin ?? null;
   const about = origin?.kind === 'agent' ? (origin.about ?? null) : null;
   const delegation = useDelegation(about?.kind === 'delegation' ? about.id : null);
   if (origin === null || (origin.kind !== 'agent' && origin.kind !== 'room')) return null;
+  // The chief of staff's: what woke it is a line; a task's answer is in the task's card.
+  const chief = chiefDraws(origin, delegation, agent);
+  if (chief !== null) return chief === 'news' ? <NewsLine row={row} /> : null;
   const senderId = origin.agentId;
   const sender = senderId === null ? null : peer(senderId);
   const words = peerWords(origin, delegation, c, s);
-  // The event above already says a short task whole: the bubble would only repeat it.
-  if (
-    about?.kind === 'delegation' &&
-    about.direction === 'task' &&
-    fitsTheEvent(words.said ?? '')
-  ) {
-    return null;
-  }
+  // A task: the marker above names who it is from and when; this is the task itself.
+  const task = about?.kind === 'delegation' && about.direction === 'task';
   return (
     <div className="ab-row ab-agent ab-peer" {...runMarks(place)}>
       <span className="ab-gutter">
-        {place.startsRun && sender !== null && (
+        {place.startsRun && sender !== null && !task && (
           <Face seed={sender.faceSeed} color={agentColor(sender.color)} size={24} still />
         )}
       </span>
       <div className="ab-peer-body">
-        {place.startsRun && <span className="ab-caption">{words.caption}</span>}
+        {place.startsRun && !task && <span className="ab-caption">{words.caption}</span>}
         {words.said !== null && words.said.trim() !== '' && (
           <div className={words.prose ? 'ab-bubble' : 'ab-bubble ab-plain'}>
             {words.prose ? <Prose text={words.said} /> : words.said}
@@ -400,6 +400,8 @@ function QuestionNotice({
   const { questions } = useAgents();
   const id = row.item.notice.subject?.id ?? '';
   const question = questions[id];
+  // Answered by the chief for the person: the settled row says who.
+  const answeredBy = useAnsweredBy(question);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   if (question?.kind === 'approval' && question.request != null) {
@@ -464,7 +466,7 @@ function QuestionNotice({
     };
     return (
       <AgentAside place={place}>
-        <SettledAsk item={settled} />
+        <SettledAsk item={settled} verdict={answeredBy} />
       </AgentAside>
     );
   }
@@ -742,7 +744,7 @@ function noticeBody(
     case 'routine':
       return <RoutineNotice row={asRow(item)} place={place} content={content} />;
     case 'delegation':
-      return <DelegationLine item={item} fallback={content} />;
+      return <DelegationLine item={item} fallback={content} place={place} />;
     case 'message':
       return <MessageLine item={item} fallback={content} />;
     case 'briefing':
@@ -757,6 +759,12 @@ function noticeBody(
       return (
         <AgentAside place={place}>
           <CheckInCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'agentMade':
+      return (
+        <AgentAside place={place}>
+          <MadeCard item={item} fallback={content} />
         </AgentAside>
       );
     default:
@@ -866,10 +874,19 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
   }
 }
 
-/** A settled ask on a line of its own, in the words it has among the steps. */
-function SettledAsk({ item }: { readonly item: RequestItem }) {
+/**
+ * A settled ask on a line of its own, in the words it has among the steps; `verdict` names how
+ * it ended when the row has more to say than its choice ("Answered by Vera").
+ */
+function SettledAsk({
+  item,
+  verdict: given = null,
+}: {
+  readonly item: RequestItem;
+  readonly verdict?: string | null;
+}) {
   const r = useStrings(readingStrings);
-  const verdict = askVerdict(item.request, r);
+  const verdict = given ?? askVerdict(item.request, r);
   return (
     <WorkRow node={{ item, children: [] }} titled {...(verdict === undefined ? {} : { verdict })} />
   );

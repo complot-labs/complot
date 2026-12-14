@@ -68,7 +68,7 @@ const UPDATE_COMMANDS: Readonly<Record<string, string>> = {
 
 /**
  * Updates of the fixture tools: one the app can run, one installed another way, one whose
- * update failed. The notice counts the three that have one.
+ * update failed. The rows show the two the app can run; the notice counts the one it offers.
  */
 function freezeToolUpdates(list: readonly ProviderStatus[]): void {
   const tool = (id: string, latest: string, extra = {}) => {
@@ -100,16 +100,11 @@ function freezeToolUpdates(list: readonly ProviderStatus[]): void {
     ...tool('codex', '0.174.0', { updatable: false, command: null }),
     ...tool('grok', '1.0.0', { phase: 'failed', failure: { kind: 'inUse', code: 1 } }),
   ];
-  const fresh = tools.filter((entry) => entry.available);
   showToolUpdates({
     enabled: true,
     checking: false,
     checkedAt: Date.now() - 12 * MINUTE,
     tools,
-    unannounced: {
-      key: fresh.map((entry) => `${entry.providerId}@${entry.latest}`).join(','),
-      count: fresh.length,
-    },
   });
 }
 

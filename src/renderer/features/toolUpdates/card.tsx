@@ -1,37 +1,30 @@
 /**
  * What a tool's Accounts card says about its updates: the version line ("2.3.2 → 2.4.5") with
  * Update right after it, and, once an update was asked for, one line under the row that changes
- * as it goes: waiting (for whom, by name), updating (with the percent the tool reports, when it
- * reports one), updated (the row's head carries the new version), or what went wrong and the one
- * thing to do about it. An install the app cannot update has no button; its version says why on
- * hover.
+ * as it goes, in the same words as the row at the foot of the left column: waiting (for whom,
+ * by name), updating (a bar with no amount, then filling with the percent the tool reports), up
+ * to date (the row's head carries the new version), or what went wrong, the one thing to do
+ * about it, and buttons. An install the app cannot update has no button; its version says why
+ * on hover.
  *
- * The update runs in the background with no terminal: nothing to watch or answer. After a
- * failure the tool's own command is one line to copy for PowerShell, and the whole of it, what
- * it printed and its exit code sit behind Details.
+ * The update runs in the background with no terminal: nothing to watch or answer. The tool's
+ * own command, what it printed and its exit code are only behind Details, a quiet inset; the
+ * face offers to copy the command where running it by hand is the fix.
  */
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { ProviderStatus } from '../../../shared/sessions';
-import type { ToolUpdate, UpdateFailure, UpdateHold } from '../../../shared/toolUpdates';
+import type { ToolUpdate } from '../../../shared/toolUpdates';
 import { useStrings } from '../../lib/i18n';
-import {
-  Button,
-  Collapsible,
-  CopyButton,
-  Icon,
-  IconButton,
-  MiddleTruncate,
-  Tooltip,
-} from '../../ui';
-import { WorkingIndicator } from '../motif/indicator/WorkingIndicator';
+import { MOTION } from '../../styles/motion';
+import { Button, Collapsible, copyText, Icon, IconButton, Tooltip } from '../../ui';
+import { UpdateBar } from './bar';
 import { cancelUpdate, dismissUpdate, updateOutput, updateTool, useToolUpdates } from './store';
 import { toolUpdatesStrings } from './strings';
+import { byHand, exitCodeOf, failureLine, fixLine, retries, waitLine } from './words';
 import './tool-updates.css';
 
 /** Every action of a tool's card has one shape and one height. */
 export const ACTION = 24;
-
-type Words = (typeof toolUpdatesStrings)['en'];
 
 export function useToolUpdate(providerId: string): ToolUpdate | null {
   const state = useToolUpdates();
@@ -100,105 +93,6 @@ function UpdateAction({ provider }: { readonly provider: ProviderStatus }) {
   );
 }
 
-/** A thread's title as the wait names it: quoted, and cut when it runs long. */
-function titleOf(title: string, s: Words): string {
-  const short = title.length > 40 ? `${title.slice(0, 39).trimEnd()}…` : title;
-  return s.quoted(short);
-}
-
-/**
- * What an update waits for, by name: the agents, then the threads by their titles; two names at
- * most, then how many more.
- */
-function waitLine(hold: UpdateHold, s: Words): string {
-  const names = [...hold.agents, ...hold.threads.map((title) => titleOf(title, s))];
-  const [first = '', second = ''] = names;
-  if (names.length === 1) return s.waitOne(first);
-  if (names.length === 2) return s.waitMany(s.both(first, second));
-  return s.waitMany(s.more(first, names.length - 1));
-}
-
-/** A length of time as the failure says it: seconds, or whole minutes. */
-function spanOf(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  return seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
-}
-
-/** What failed, in words. */
-function failureLine(failure: UpdateFailure, s: Words): string {
-  switch (failure.kind) {
-    case 'exit':
-      return s.failed;
-    case 'unchanged':
-      return s.unchanged;
-    case 'start':
-      return s.notStarted;
-    case 'elevation':
-      return s.elevation;
-    case 'inUse':
-      return s.inUse;
-    case 'network':
-      return s.network;
-    case 'missing':
-      return s.missing(failure.program);
-    case 'question':
-      return s.question;
-    case 'timeout':
-      return s.timeout(spanOf(failure.afterMs));
-  }
-}
-
-/** The programs that come with Node.js: what to install is Node.js. */
-const WITH_NODE = new Set(['npm', 'npx', 'node']);
-
-/** The one thing to do about it, with its verb. */
-function fixLine(failure: UpdateFailure, tool: string, s: Words): string {
-  switch (failure.kind) {
-    case 'elevation':
-      return s.fixElevation;
-    case 'inUse':
-      return s.fixInUse(tool);
-    case 'network':
-      return s.fixNetwork;
-    case 'missing':
-      return WITH_NODE.has(failure.program.toLowerCase())
-        ? s.fixNode
-        : s.fixMissing(failure.program);
-    case 'question':
-      return s.fixQuestion;
-    case 'timeout':
-      return s.fixTimeout;
-    case 'exit':
-    case 'unchanged':
-    case 'start':
-      return s.fixOther;
-  }
-}
-
-/** The exit code, when the failure has one: inside Details. */
-function exitCodeOf(failure: UpdateFailure): number | null {
-  return 'code' in failure ? failure.code : null;
-}
-
-/**
- * A failure that may go another way next time is tried again; one that will not (it needs
- * the person: rights, an answer, a program) is not.
- */
-function retries(failure: UpdateFailure): boolean {
-  return (
-    failure.kind === 'inUse' ||
-    failure.kind === 'network' ||
-    failure.kind === 'timeout' ||
-    failure.kind === 'exit' ||
-    failure.kind === 'unchanged'
-  );
-}
-
-/** The command is offered unless it would fail the same way: its program is not there. */
-function offersCommand(failure: UpdateFailure): boolean {
-  return failure.kind !== 'missing';
-}
-
 /** True while a card shows a failed update: its Try again is the card's one retry. */
 export function useUpdateFailed(providerId: string): boolean {
   const update = useToolUpdate(providerId);
@@ -235,7 +129,7 @@ function Details({
   return (
     <Collapsible className="tu-details" title={s.details} open={open} onOpenChange={setOpen}>
       <div className="tu-details-body">
-        {command !== null && <code className="tu-full-command">{command}</code>}
+        {command !== null && <span className="tu-full-command">{command}</span>}
         {text !== null && text !== '' && <pre className="tu-output">{text}</pre>}
         {code !== null && <span className="tu-exit">{s.exitCode(code)}</span>}
       </div>
@@ -243,7 +137,36 @@ function Details({
   );
 }
 
-/** Under the row: one line that says how the update goes, and after a failure what to do. */
+/** Copies the tool's own command: the glyph turns into a check for a moment, nothing else. */
+function CopyCommand({ command }: { readonly command: string }) {
+  const s = useStrings(toolUpdatesStrings);
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <Button
+      size={ACTION}
+      variant="outline"
+      icon={copied ? 'check' : 'copy'}
+      data-copied={copied ? '' : undefined}
+      onClick={() => {
+        void copyText(command).then((done) => {
+          if (!done) return;
+          setCopied(true);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), MOTION.copyConfirm);
+        });
+      }}
+    >
+      {s.copyCommand}
+    </Button>
+  );
+}
+
+/**
+ * Under the row: one line that says how the update goes, with a bar while it runs; after a
+ * failure, what to do and its buttons.
+ */
 export function UpdateBlock({ provider }: { readonly provider: ProviderStatus }) {
   const s = useStrings(toolUpdatesStrings);
   const update = useToolUpdate(provider.id);
@@ -251,13 +174,12 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
   if (update === null || update.phase === null) return null;
   const { phase, failure } = update;
 
-  let glyph: ReactNode;
+  let glyph: ReactNode = null;
   let line: string;
   let tone: 'ok' | 'bad' | undefined;
   switch (phase) {
     case 'running':
-      glyph = <WorkingIndicator size={14} />;
-      line = update.progress === null ? s.updating : s.updatingAt(update.progress);
+      line = s.updating;
       break;
     case 'waiting':
       glyph = <Icon name="hourglass" size={14} />;
@@ -281,8 +203,8 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
   }
 
   const failed = phase === 'failed' ? failure : null;
-  const command =
-    failed !== null && offersCommand(failed) && update.command !== null ? update.command : null;
+  const retry = failed !== null && retries(failed) && update.updatable && update.available;
+  const command = failed !== null && byHand(failed) ? update.command : null;
 
   return (
     <section
@@ -290,26 +212,22 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
       aria-label={s.block(provider.name)}
       data-phase={phase}
     >
-      <span className="tu-glyph" data-tone={tone}>
-        {glyph}
-      </span>
+      {glyph !== null && (
+        <span className="tu-glyph" data-tone={tone}>
+          {glyph}
+        </span>
+      )}
       <div className="tu-line">
         <span className="tu-text" role="status">
           {line}
         </span>
+        {phase === 'running' && update.progress !== null && (
+          <span className="tu-amount">{s.percent(update.progress)}</span>
+        )}
         <span className="settings-inline">
           {(phase === 'waiting' || phase === 'queued') && (
             <Button size={ACTION} variant="outline" onClick={() => cancelUpdate(provider.id)}>
               {s.cancel}
-            </Button>
-          )}
-          {failed !== null && retries(failed) && update.updatable && update.available && (
-            <Button
-              size={ACTION}
-              variant="outline"
-              onClick={() => void updateTool(provider.id).catch(() => undefined)}
-            >
-              {s.retry}
             </Button>
           )}
           {phase === 'failed' && (
@@ -323,12 +241,22 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
           )}
         </span>
       </div>
+      {phase === 'running' && (
+        <UpdateBar progress={update.progress} label={s.block(provider.name)} />
+      )}
       {failed !== null && <p className="tu-fix">{fixLine(failed, provider.name, s)}</p>}
-      {command !== null && (
-        <div className="tu-hand">
-          {/* One line, cut in the middle; the whole of it is copied, and it is in Details. */}
-          <MiddleTruncate text={command} keep={24} className="tu-command" />
-          <CopyButton text={command} label={s.copyCommand} size={ACTION} tooltipSide="top" />
+      {(retry || command !== null) && (
+        <div className="tu-actions">
+          {retry && (
+            <Button
+              size={ACTION}
+              variant="outline"
+              onClick={() => void updateTool(provider.id).catch(() => undefined)}
+            >
+              {s.retry}
+            </Button>
+          )}
+          {command !== null && <CopyCommand command={command} />}
         </div>
       )}
       {failed !== null && (

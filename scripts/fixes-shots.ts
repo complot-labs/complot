@@ -194,7 +194,7 @@ async function agentsActs(): Promise<void> {
       await resize(app, 720, 600);
       await away(720, 600);
       const counts = await page.evaluate(() => ({
-        badge: document.querySelector('.ch-tile [data-action="attention"]')?.textContent ?? '',
+        needs: document.querySelector('.ch-tile .ch-tile-needs')?.textContent ?? '',
         line: document.querySelector('.ch-tile [data-team]')?.textContent ?? '',
         group: [...document.querySelectorAll('.ag-group')]
           .map((group) => group.textContent?.slice(0, 80) ?? '')
@@ -202,13 +202,6 @@ async function agentsActs(): Promise<void> {
       }));
       log(`  attention: ${JSON.stringify(counts)}`);
       await shot('tile-and-roster');
-      await page.locator('.ch-tile [data-action="attention"]').click();
-      await page.waitForSelector('[data-list="attention"]');
-      await away(720, 600);
-      const rows = await page.locator('[data-list="attention"] .ch-jump').count();
-      log(`  attention list: ${rows} rows`);
-      await shot('attention-list');
-      await page.keyboard.press('Escape');
       await resize(app, 1280, 800);
     }
 

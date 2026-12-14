@@ -82,8 +82,8 @@ const CALL =
 
 /**
  * What the demo agent says after a tool call, in a sentence of its own, as a
- * model would. It never repeats the tool's result: that is written for the
- * model and stays in the tool's card.
+ * model would; nothing when the call left a card that says it. It never repeats
+ * the tool's result: that is written for the model and stays in the tool's card.
  */
 export function saidAfterCall(
   tool: string,
@@ -100,12 +100,23 @@ export function saidAfterCall(
     return 'I asked you first. I will go on once you answer.';
   }
   if (!ok && output.trimStart().startsWith(ASK_DENIED)) return 'Understood. I will not do that.';
+  // A task not taken: its card says why and carries what fixes it.
+  if (!ok && tool === 'assign') return '';
   if (!ok) return 'That did not work. I will try another way.';
   switch (tool) {
-    case 'assign': {
-      const agent = named('agent');
-      return agent === null ? 'I handed that on.' : `I asked ${agent} to take this on.`;
-    }
+    // The task's card names the agent and the task: handing it on adds no sentence.
+    case 'assign':
+      return '';
+    // The new agent's card names it, its role and its way in: making it adds no sentence.
+    case 'create_agent':
+      return '';
+    // Only looking at the team or its tasks: nothing new to say.
+    case 'team_status':
+    case 'delegations':
+      return '';
+    // Answered (or passed on to the person) for an agent: its step says which.
+    case 'answer_question':
+      return '';
     case 'send_message': {
       const to = named('to');
       return to === null ? 'I sent the message.' : `I wrote to ${to}.`;
@@ -419,7 +430,8 @@ export function scriptFor(prompt: string): Step[] {
     .split(/\r?\n/)
     .filter((line) => !line.trimStart().startsWith('>'))
     .join('\n');
-  const words = new Set(own.toLowerCase().split(/[^a-z]+/));
+  // A tool's name (`answer_question`) is one word: the app's own messages name tools.
+  const words = new Set(own.toLowerCase().split(/[^a-z_]+/));
   const has = (word: string): boolean => words.has(word);
   if (has('whoami')) return [{ type: 'whoami' }];
   if (has('fail')) {

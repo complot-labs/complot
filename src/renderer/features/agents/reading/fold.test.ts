@@ -278,6 +278,42 @@ describe('own lines', () => {
     expect(browsesUnmarked(node('complot-memory_recall', 'other'))).toBe(false);
   });
 
+  it('folds the words after a task card that only say the card again', () => {
+    const handed = (said: string, turnId: string, task = 'Find the price of a ticket.'): Item[] => [
+      {
+        ...base(`u-${turnId}`, turnId, T0),
+        kind: 'user',
+        text: 'Find the price of a ticket.',
+        attachments: [],
+      },
+      {
+        ...base(`a-${turnId}`, turnId, T0 + 100),
+        kind: 'tool',
+        tool: call(
+          'mcp__complot-agents__assign',
+          { agent: 'Scout', task },
+          'done',
+          T0 + 100,
+          50,
+          'Handed to Scout.',
+        ),
+      },
+      { ...base(`t-${turnId}`, turnId, T0 + 200), kind: 'text', text: said, streaming: false },
+    ];
+    // The card right there names Scout and the task: handing it over says nothing new.
+    const again = withOwnLines(handed('I asked Scout to take this on.', 'a'));
+    expect(again.some((item) => item.kind === 'text' && !isAside(item))).toBe(false);
+    const es = withOwnLines(
+      handed('Le encargué a Scout buscar el precio.', 'b', 'Buscar el precio de la entrada.'),
+    );
+    expect(es.some((item) => item.kind === 'text' && !isAside(item))).toBe(false);
+    // Words that add something stand.
+    const more = withOwnLines(
+      handed('I asked Scout. Meanwhile I will draft the invitation myself.', 'c'),
+    );
+    expect(more.some((item) => item.kind === 'text' && !isAside(item))).toBe(true);
+  });
+
   it('does not say the notification twice when the last words only repeat it', () => {
     // Recorded with a free model: it notified, then answered with the same sentence.
     const said = 'Two chairs: shipped, due Monday.';
@@ -737,6 +773,88 @@ describe('steps', () => {
         : work,
     );
     expect(failed(shapeSteps(unanswered, keyOf)).length).toBeGreaterThan(0);
+  });
+
+  it('an act the person denied is behind its ask, and no line says it was done', () => {
+    const t = 'w';
+    const at = T0;
+    const run = (id: string, status: ToolCall['status']): Item => ({
+      ...base(id, t, at),
+      kind: 'tool',
+      tool: {
+        name: 'Bash',
+        category: 'command',
+        title: 'git status',
+        status,
+        detail: {
+          type: 'command',
+          command: 'git status',
+          cwd: null,
+          output: '',
+          truncated: false,
+          exitCode: null,
+        },
+        startedAt: at,
+        endedAt: at + 100,
+        parentItemId: null,
+      },
+    });
+    const ask = (id: string, answeredWith: 'allow' | 'deny'): Item => ({
+      ...base(id, t, at),
+      kind: 'request',
+      request: {
+        id,
+        type: 'approval',
+        title: 'Run git status?',
+        detail: null,
+        questions: [],
+        choices: [
+          { id: 'allow', label: 'Allow', role: 'allow' },
+          { id: 'deny', label: 'Deny', role: 'deny' },
+        ],
+        state: 'answered',
+        answeredWith,
+        note: answeredWith === 'deny' ? 'Compare two more lamps first' : null,
+      },
+    });
+    const label = (named: ToolCall) => named.title;
+    const said = (nodes: readonly WorkNode[]) =>
+      summaryWords(phrasesOf(nodes.map((work) => actOf(work, label))), readingStrings.en);
+    const rows = (nodes: readonly WorkNode[]) =>
+      shapeSteps(nodes, keyOf).map((entry) => [
+        entry.node.item.id,
+        entry.earlier.map((work) => work.item.id),
+      ]);
+
+    // Denied: one row, the ask's, which says the denial and the person's words. The act did
+    // nothing, so it is behind that row and no part of what the closed group says was done.
+    const denied = [run('run', 'denied'), ask('ask', 'deny')].map(node);
+    expect(rows(denied)).toEqual([['ask', ['run']]]);
+    expect(said(denied)).toBeNull();
+    // A tool that reports the act after its ask: the same.
+    const after = [ask('ask', 'deny'), run('run', 'denied')].map(node);
+    expect(rows(after)).toEqual([['ask', ['run']]]);
+    // Among other work, only what was done is said.
+    const among = [
+      tool('look', t, 'screenshot', {}, 'done', at, 100),
+      run('run', 'denied'),
+      ask('ask', 'deny'),
+    ].map(node);
+    expect(rows(among)).toEqual([
+      ['look', []],
+      ['ask', ['run']],
+    ]);
+    expect(said(among)).not.toContain('git status');
+    // Allowed, the act is said as done, on its own row.
+    const allowed = [run('run', 'done'), ask('ask', 'allow')].map(node);
+    expect(said(allowed)).toBe('Ran git status');
+    expect(rows(allowed).map(([id]) => id)).toContain('run');
+    // A denial nobody asked about, right after an ask that was allowed, is not that ask's.
+    const other = [ask('ask', 'allow'), run('run', 'denied')].map(node);
+    expect(rows(other)).toEqual([
+      ['ask', []],
+      ['run', []],
+    ]);
   });
 
   it('a try that failed and then worked is one row, the tries behind it; red stays for what ended failed', () => {

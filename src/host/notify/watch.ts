@@ -33,7 +33,7 @@ export interface WatcherOptions {
   /** `null` when no agents domain runs (tests). */
   readonly agents: () =>
     | (Pick<AgentsService, 'list' | 'get' | 'status'> &
-        Partial<Pick<AgentsService, 'roomOfThread'>>)
+        Partial<Pick<AgentsService, 'roomOfThread' | 'chiefOfThread'>>)
     | null;
   readonly events: WatchEvents;
   readonly words: () => Words;
@@ -110,7 +110,7 @@ export class Watcher {
 
   #agentsService():
     | (Pick<AgentsService, 'list' | 'get' | 'status'> &
-        Partial<Pick<AgentsService, 'roomOfThread'>>)
+        Partial<Pick<AgentsService, 'roomOfThread' | 'chiefOfThread'>>)
     | null {
     try {
       return this.#o.agents();
@@ -269,11 +269,17 @@ export class Watcher {
       status.threadId === null
         ? null
         : (this.#agentsService()?.roomOfThread?.(status.threadId) ?? null);
+    // An agent on the chief's task: its card in the chief's conversation says it too.
+    const chiefId =
+      status.threadId === null
+        ? null
+        : (this.#agentsService()?.chiefOfThread?.(status.threadId) ?? null);
     const target = {
       kind: 'agent' as const,
       agentId: status.agentId,
       threadId: status.threadId,
       ...(roomId === null ? {} : { roomId }),
+      ...(chiefId === null ? {} : { chiefId }),
     };
     switch (status.state) {
       case 'waiting':

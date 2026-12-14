@@ -34,6 +34,7 @@ import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
 import { upcoming } from './schedule';
 import { catalogSite, type ListedSite } from './sites';
+import type { Waits } from './supervise';
 import {
   agentsTestHooks,
   askWaitTestHook,
@@ -259,6 +260,19 @@ function signInOpener(os: OsBridge | null): ((url: string) => Promise<void>) | n
 }
 
 /**
+ * How long the chief's wakes wait. Test hook (never passed to a packaged
+ * build): `COMPLOT_TEST_CHIEF_WAITS`, "<before a wake>,<gathering>" in
+ * milliseconds, so a scripted run sees a wake without waiting minutes.
+ */
+function chiefWaits(): { readonly chiefWaits?: Waits } {
+  const raw = process.env.COMPLOT_TEST_CHIEF_WAITS;
+  if (raw === undefined || raw === '') return {};
+  const [beforeWake, gather] = raw.split(',').map(Number);
+  if (!Number.isFinite(beforeWake) || !Number.isFinite(gather)) return {};
+  return { chiefWaits: { beforeWake: beforeWake as number, gather: gather as number } };
+}
+
+/**
  * A listed service's address. Test hook: `COMPLOT_TEST_APP_ADDRESSES`, a JSON
  * object of service id → address, points a listed service at a stand-in.
  */
@@ -434,12 +448,16 @@ export default defineDomain('agents', {
         delegationsPerAgent: () => settings.get('agents.delegationsPerAgent'),
         checkIns: () => settings.get('agents.checkIns'),
         checkInMinutes: () => settings.get('agents.checkInMinutes'),
+        chiefCreates: () => settings.get('agents.chiefCreates'),
+        newAgentsPerDay: () => settings.get('agents.newAgentsPerDay'),
+        teamSize: () => settings.get('agents.teamSize'),
         language: () => settings.get('general.language'),
       },
       emit: (event, payload) => ctx.emit(event, payload),
       box: os,
       trash: os === null ? null : (path) => os.trash(path),
       openUrl: signInOpener(os),
+      ...chiefWaits(),
       site: listedSite,
       ...(storeOrigin() === undefined ? {} : { storeOrigin: storeOrigin() }),
     });
@@ -465,6 +483,7 @@ export default defineDomain('agents', {
       workspaces: () => new Map(core.list().map((agent) => [agent.id, agent.workspace])),
       status: (agentId) => core.status.get(agentId),
       roomOfThread: (threadId) => core.roomStore.roomOfThread(threadId)?.roomId ?? null,
+      chiefOfThread: (threadId) => core.chiefOfThread(threadId),
       subscribe: (listener) => core.subscribe(listener),
     });
     askWaitTestHook(core);
@@ -475,6 +494,7 @@ export default defineDomain('agents', {
     // What the states say in words follows the person's language.
     const offLanguage = settings.subscribe((change) => {
       if (change.key === 'general.language') core.languageChanged();
+      if (change.key === 'agents.chiefCreates') core.chiefCreatesChanged();
     });
     ctx.onShutdown(() => {
       offLanguage();

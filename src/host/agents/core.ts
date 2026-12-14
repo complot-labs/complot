@@ -11,6 +11,7 @@ import {
   type AgentFolder,
   type AgentMessage,
   type AgentPatch,
+  type AgentQuestion,
   type AgentStatus,
   type AgentsDomain,
   type AgentTool,
@@ -88,7 +89,7 @@ import { agentApprovals, appDetail, lateAnswerText, waitOf } from './asks';
 import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
 import { BriefingStore } from './briefings';
 import { attentionCauses, type Cause, CheckInStore, nextWait, statusCause } from './checkins';
-import { stateWords } from './chief';
+import { type ChiefCreates, stateWords } from './chief';
 import {
   type DelegationRecord,
   DelegationStore,
@@ -101,6 +102,7 @@ import {
 import { renderDigest, type TeamDigest, teamDigest, waitingTag } from './digest';
 import {
   answerForModel,
+  answerToChief,
   assignedForModel,
   briefingForModel,
   failureForModel,
@@ -112,6 +114,7 @@ import {
 } from './framing';
 import { heldBy } from './holds';
 import { composeInstructions, purposeOf, type TeamMember } from './instructions';
+import { TeamLead } from './lead';
 import { type LegacyLookups, legacyOrigin } from './legacy';
 import { MEMORY_COUNT_LIMIT, MEMORY_TEXT_LIMIT, MemoryStore } from './memory';
 import { MessageStore } from './messages';
@@ -142,6 +145,8 @@ import { catalogSite, type ListedSite, SiteError, SiteSignIns } from './sites';
 import { abilitiesOf, StatusTracker } from './status';
 import { AgentStore } from './store';
 import { agentStrings } from './strings';
+import type { Waits } from './supervise';
+import { chiefWords } from './team-lead/strings';
 import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
 import { WatchDuties } from './watch-duties';
 import { WatchReaders, type WatchReadersOptions } from './watch-readers';
@@ -184,6 +189,12 @@ export interface CoreSettings {
   /** The engine checks in with the person in the chief's conversation. */
   checkIns(): boolean;
   checkInMinutes(): number;
+  /** How the chief of staff gets a new agent (default: it creates it itself). */
+  chiefCreates?(): ChiefCreates;
+  /** New agents the chief may create itself in a day (default 5). */
+  newAgentsPerDay?(): number;
+  /** The most agents the chief leads (default 12). */
+  teamSize?(): number;
 }
 
 export interface CoreOptions {
@@ -221,6 +232,8 @@ export interface CoreOptions {
   readonly site?: (service: string) => ListedSite | null;
   /** How an address watch reads where there is no browser (tests point it at a stand-in). */
   readonly watchFetch?: WatchReadersOptions['fetch'];
+  /** How long the chief's wakes wait (tests shorten them). */
+  readonly chiefWaits?: Waits;
 }
 
 const NAME_LIMIT = 40;
@@ -309,6 +322,8 @@ export class AgentsCore {
   readonly questions: Questions;
   readonly status: StatusTracker;
   readonly scheduler: Scheduler;
+  /** The chief of staff's work: agents it creates, reads back, follows up, supervises. */
+  readonly lead: TeamLead;
   readonly #o: CoreOptions;
   readonly #clock: SchedulerClock;
   readonly #providers = new Map<string, ProviderStatus>();
@@ -434,6 +449,8 @@ export class AgentsCore {
         open: (text) => this.#words().questionOpen(text),
         answered: (text, answer) => this.#words().questionAnswered(text, answer),
         dismissed: (text) => this.#words().questionDismissed(text),
+        answeredBy: (chief, text, answer) =>
+          chiefWords[options.settings.language()].answeredBy(chief, text, answer),
       },
       // One notification per ask, wherever the person is (the notify rules decide if it shows).
       asked: (question) =>
@@ -458,6 +475,8 @@ export class AgentsCore {
         tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
         browserAvailable: () => this.#browser()?.available === true,
         words: () => this.#words(),
+        chiefsFailure: (agentId, threadId, turnId) =>
+          this.#chiefsFailure(agentId, threadId, turnId),
       },
       (status) => this.#o.emit('statusChanged', status),
     );
@@ -488,6 +507,37 @@ export class AgentsCore {
       },
       this.#clock,
     );
+    this.lead = new TeamLead({
+      clock: this.#clock,
+      ...(options.chiefWaits === undefined ? {} : { waits: options.chiefWaits }),
+      log: options.log.child('lead'),
+      sessions,
+      store: this.store,
+      delegations: this.delegations,
+      questions: this.questions,
+      status: this.status,
+      settings: {
+        creates: () => options.settings.chiefCreates?.() ?? 'itself',
+        perDay: () => options.settings.newAgentsPerDay?.() ?? 5,
+        teamSize: () => options.settings.teamSize?.() ?? 12,
+        language: () => options.settings.language(),
+      },
+      stopped: () => this.#stopped,
+      refuse: (code, message) => new AgentsError(code, message),
+      // The top level (`shared/levels.ts`): the chief creates without asking there.
+      asksNothing: async (agent) => (await this.#levelOf(agent)) === 'free',
+      providers: () => [...this.#providers.values()],
+      controlsOf: (providerId, values) => this.#controlsOf(providerId, values),
+      create: (draft, creator) => this.create(draft, creator),
+      propose: (chief, threadId, members) => this.#propose(chief, threadId, 'agent', members),
+      note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
+      threads: (agentId) => this.#threads(agentId, false),
+      lastFailure: (agentId) => this.#lastFailure(agentId, this.#threads(agentId, false)),
+      sendTask: (delegation, text, said) => this.#sendTask(delegation, text, said),
+      endTask: (id, outcome) => this.#delegationEnded(id, outcome),
+      delegationChanged: (id) => this.#delegationChanged(id),
+      secret: looksSecret,
+    });
     this.watchRunner = new WatchRunner(
       {
         store: this.watches,
@@ -548,7 +598,7 @@ export class AgentsCore {
     );
     this.#migrateOrigins();
     this.questions.recover();
-    this.#recoverDelegations();
+    this.lead.resume();
     this.#recoverBriefings();
     this.#expireProposals();
     const now = this.#clock.now();
@@ -649,6 +699,7 @@ export class AgentsCore {
     this.accounts.stop();
     this.sites.stop();
     this.questions.stop();
+    this.lead.stop();
     for (const off of this.#offs.splice(0)) off();
   }
 
@@ -904,6 +955,7 @@ export class AgentsCore {
       patch.browserMode !== null ||
       (patch.spending ?? null) !== null ||
       patch.folders !== null;
+    // A level that moved also changes how the chief gets new agents (`lead.creates`).
     if (reshaped) {
       // The next message starts a session with the new identity and tools.
       for (const thread of threads) this.#restart(thread.id);
@@ -1156,7 +1208,9 @@ export class AgentsCore {
       },
       toolsMissing,
       memories,
-      team: agent.primary ? { members: this.teamOf(agent), tools: can('agents') } : null,
+      team: agent.primary
+        ? { members: this.teamOf(agent), tools: can('agents'), creates: this.lead.known(agent) }
+        : null,
     });
   }
 
@@ -1199,6 +1253,8 @@ export class AgentsCore {
     const subject = [thread.title, thread.preview ?? ''].join(' ').trim();
     // The level the person chose rules every ask of the app (`shared/levels.ts`).
     const level = await this.#levelOf(agent);
+    // How the chief gets a new agent, so its instructions and tools say it as it is.
+    const creates = agent.primary ? await this.lead.creates(agent) : 'ask';
     const instructions =
       provider?.capabilities.includes('instructions') === true
         ? this.instructionsOf(agent, subject === '' ? null : subject, level)
@@ -1245,6 +1301,7 @@ export class AgentsCore {
           ...((this.#toolOptions.agents as Record<string, unknown> | undefined) ?? {}),
           chief: agent.primary,
           room: this.roomStore.roomOfThread(thread.id)?.roomId ?? null,
+          creates,
         },
         ...(withBrowser ? { browser: browserOptions } : {}),
         watches: {
@@ -1745,9 +1802,15 @@ export class AgentsCore {
       sendMessage: (input) => this.#sendMessage(input),
       createAgent: (agentId, threadId, input, signal) =>
         this.#agentCreatesAgent(agentId, threadId, input, signal),
+      makeAgent: (agentId, threadId, input) =>
+        this.lead.make(this.#leader(agentId), threadId, input),
+      readAgent: (agentId, name, page) =>
+        this.lead.readAgent(this.#leader(agentId), this.#named(name), page),
+      answerQuestion: (agentId, name, answer) =>
+        this.lead.answer(this.#leader(agentId), this.#named(name), answer),
       teamStatus: (agentId) => this.#teamStatus(this.#leader(agentId)),
       assign: (input) => this.#assign(input),
-      delegationLines: (agentId) => this.#delegationLines(this.#leader(agentId)),
+      delegationLines: (agentId) => this.lead.lines(this.#leader(agentId)),
       teamDigest: (agentId, since) => {
         this.#leader(agentId);
         return renderDigest(this.digest(this.#sinceOf(since)));
@@ -1913,6 +1976,14 @@ export class AgentsCore {
     return this.store.list().find((a) => a.id === name || a.name.toLowerCase() === wanted) ?? null;
   }
 
+  /** An agent the chief names, or a refusal it can act on. */
+  #named(name: string): Agent {
+    const agent = this.#findAgent(name);
+    if (agent === null)
+      throw new AgentsError('agents.not_found', `There is no agent called ${name}`);
+    return agent;
+  }
+
   /** How deep the other traffic holds a conversation, and how much the agent sent this hour. */
   #otherTraffic(
     agentId: string,
@@ -1962,19 +2033,6 @@ export class AgentsCore {
     return null;
   }
 
-  #delegationLines(chief: Agent): string {
-    const mine = this.delegations.list(chief.id).filter((d) => d.fromAgentId === chief.id);
-    if (mine.length === 0) return 'You have not assigned any tasks.';
-    return mine
-      .slice(0, 20)
-      .map((d) => {
-        const name = this.store.get(d.toAgentId)?.name ?? d.toName;
-        const error = d.error === null ? '' : ` (${d.error})`;
-        return `- [${d.id}] ${name}: ${d.state}${error} — ${taskLine(d.task)}`;
-      })
-      .join('\n');
-  }
-
   /** A digest's start: the time the model gave, else the last briefing, else a day ago; at most a week back. */
   #sinceOf(raw: string | null): number {
     const now = this.#clock.now();
@@ -1997,6 +2055,8 @@ export class AgentsCore {
     readonly threadId: string | null;
     readonly agent: string;
     readonly task: string;
+    /** It continues the task last handed this agent, in the same conversation and card. */
+    readonly followUp?: boolean;
   }): Promise<string> {
     const chief = this.#leader(input.agentId);
     const task = clean(input.task, MESSAGE_LIMIT, 'The task');
@@ -2005,12 +2065,18 @@ export class AgentsCore {
     const now = this.#clock.now();
     const id = crypto.randomUUID();
     const target = this.#findAgent(input.agent);
+    // A follow-up with nothing to follow is a task like any other.
+    const root =
+      input.followUp === true && target !== null
+        ? this.delegations.lastTaken(chief.id, target.id)
+        : null;
     const chain =
       input.threadId === null
         ? 0
         : Math.max(this.messages.depthOf(input.threadId), this.delegations.depthOf(input.threadId));
     const base: DelegationRecord = {
       id,
+      parentId: root?.id ?? null,
       fromAgentId: chief.id,
       toAgentId: target?.id ?? '',
       toName: target?.name ?? input.agent.trim().slice(0, 80),
@@ -2041,7 +2107,7 @@ export class AgentsCore {
     if (target.id === chief.id) {
       return refuse('self', 'That is you: do it yourself instead of assigning it');
     }
-    const same = this.delegations.openWithKey(key);
+    const same = root === null ? this.delegations.openWithKey(key) : null;
     if (same !== null) {
       return refuse(
         'duplicate',
@@ -2074,18 +2140,26 @@ export class AgentsCore {
 
     const words = this.#words();
     const line = taskLine(task);
-    const thread = await this.#ensureMain(target);
-    const subject = { kind: 'delegation', id };
-    const fromItemId =
-      input.threadId === null
+    // A follow-up goes into the conversation that took the task, so the agent keeps what it knows.
+    const rootThread =
+      root?.toThreadId === null || root?.toThreadId === undefined
         ? null
-        : this.#note(input.threadId, {
-            level: 'info',
-            code: 'delegation',
-            text: words.delegationAssigned(target.name, line),
-            resetsAt: null,
-            subject,
-          });
+        : this.#o.sessions.thread({ id: root.toThreadId });
+    const thread = rootThread ?? (await this.#ensureMain(target));
+    const subject = { kind: 'delegation', id };
+    // The task's card in the assigning conversation follows its follow-ups: no second event there.
+    const fromItemId =
+      root !== null && root.fromThreadId === input.threadId
+        ? root.fromItemId
+        : input.threadId === null
+          ? null
+          : this.#note(input.threadId, {
+              level: 'info',
+              code: 'delegation',
+              text: words.delegationAssigned(target.name, line),
+              resetsAt: null,
+              subject,
+            });
     const toItemId = this.#note(thread.id, {
       level: 'info',
       code: 'delegation',
@@ -2093,35 +2167,50 @@ export class AgentsCore {
       resetsAt: null,
       subject,
     });
-    this.delegations.insert({ ...base, toThreadId: thread.id, fromItemId, toItemId });
-    const starting = this.#starting.get(thread.id) ?? new Set<string>();
+    const record: DelegationRecord = {
+      ...base,
+      toThreadId: thread.id,
+      fromItemId,
+      toItemId,
+    };
+    this.delegations.insert(record);
+    this.#sendTask(record, taskForModel(task, chief.name, id), task);
+    return assignedForModel(target.name, id);
+  }
+
+  /** Hands a task's message to the specialist's conversation and follows its turn to the end. */
+  #sendTask(delegation: Delegation, text: string, said: string | null): void {
+    const id = delegation.id;
+    const threadId = delegation.toThreadId;
+    const chief = this.store.get(delegation.fromAgentId);
+    if (threadId === null || chief === null) return;
+    const starting = this.#starting.get(threadId) ?? new Set<string>();
     starting.add(id);
-    this.#starting.set(thread.id, starting);
+    this.#starting.set(threadId, starting);
     this.#delegationChanged(id);
     this.#o.sessions
       .sendAndWait({
-        threadId: thread.id,
-        text: taskForModel(task, chief.name, id),
+        threadId,
+        text,
         origin: {
           kind: 'agent',
           agentId: chief.id,
           name: chief.name,
           about: { kind: 'delegation', id, direction: 'task' },
-          said: task,
+          said,
         },
       })
       .then(
         (outcome) => this.#delegationEnded(id, outcome),
         (error: unknown) =>
           this.#delegationEnded(id, {
-            threadId: thread.id,
+            threadId,
             turnId: null,
             status: 'failed',
             text: '',
             error: error instanceof Error ? error.message : String(error),
           }),
       );
-    return assignedForModel(target.name, id);
   }
 
   /**
@@ -2193,6 +2282,118 @@ export class AgentsCore {
   }
 
   /** A queued task's message started its turn: the specialist is working on it. */
+  /**
+   * A turn that worked on a task the chief handed out is read through the chief: its answer is
+   * on the chief's card and the chief tells the person, so the agent's conversation is not left
+   * unread and the agent raises no "done" of its own. Marked read before the agent's state is
+   * worked out, so nothing says it first. The person's own turns there stay theirs.
+   */
+  #readThroughChief(thread: Thread): boolean {
+    if (!thread.unread || thread.state === 'running' || thread.state === 'waiting') return false;
+    const chiefs = this.delegations
+      .openInto(thread.id)
+      .filter((task) => task.state === 'working' && this.store.get(task.fromAgentId)?.primary);
+    if (chiefs.length === 0) return false;
+    void this.#o.sessions
+      .updateThread({
+        id: thread.id,
+        title: null,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread: false,
+      })
+      .catch((error: unknown) => {
+        this.#o.log.warn('task turn not marked read', { error });
+        const scope = thread.scope;
+        if (scope.kind === 'agent') this.status.update(scope.agentId);
+      });
+    return true;
+  }
+
+  /**
+   * The chief's turn on its team's news (an answer back, a task that failed, an agent that
+   * waits) that said nothing of its own: the card says it all, so there is nothing to read, and
+   * no "done" goes out with words from an earlier turn.
+   */
+  #saidNothingOnNews(thread: Thread): boolean {
+    if (!thread.unread || thread.state === 'running' || thread.state === 'waiting') return false;
+    const scope = thread.scope;
+    if (scope.kind !== 'agent' || this.store.get(scope.agentId)?.primary !== true) return false;
+    const items = this.#o.sessions.items({ threadId: thread.id, beforeSeq: null, limit: 50 }).items;
+    let asked = -1;
+    for (let index = items.length - 1; index >= 0; index--) {
+      if (items[index]?.kind === 'user') {
+        asked = index;
+        break;
+      }
+    }
+    const news = items[asked];
+    if (news?.kind !== 'user' || news.origin?.kind !== 'agent') return false;
+    if (news.origin.about?.kind !== 'delegation') return false;
+    const said = items
+      .slice(asked + 1)
+      .some((item) => item.kind === 'text' && item.text.trim() !== '');
+    if (said) return false;
+    void this.#o.sessions
+      .updateThread({
+        id: thread.id,
+        title: null,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread: false,
+      })
+      .catch((error: unknown) => {
+        this.#o.log.warn('a quiet turn not marked read', { error });
+        this.status.update(scope.agentId);
+      });
+    return true;
+  }
+
+  /** The chief of staff whose open task a conversation works on; `null` when none. */
+  chiefOfThread(threadId: string): string | null {
+    const task = this.delegations
+      .openInto(threadId)
+      .find((open) => this.store.get(open.fromAgentId)?.primary === true);
+    return task?.fromAgentId ?? null;
+  }
+
+  /**
+   * Whether a conversation's failed turn was a task the chief of staff handed out: the newest
+   * task into that conversation failed, came from the chief, and (when the turn is known) was
+   * that turn. The chief's card holds the failure and the chief says it; the agent is not left
+   * failed for it, as its answers are read through the chief.
+   */
+  #chiefsFailure(agentId: string, threadId: string, turnId: string | null): boolean {
+    const newest = this.delegations
+      .list(agentId)
+      .filter((task) => task.toAgentId === agentId && task.toThreadId === threadId)
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (newest === undefined || this.store.get(newest.fromAgentId)?.primary !== true) return false;
+    // Its turn ended failed a moment before the task is written down as failed.
+    if (newest.state === 'working') return turnId !== null && newest.toTurnId === turnId;
+    if (newest.state !== 'failed') return false;
+    return turnId === null || newest.toTurnId === turnId;
+  }
+
+  /**
+   * The person wrote to the agent in the field while an ask of its earlier work stood open: the
+   * work moved on without that answer, so the ask no longer waits (its card says it was not
+   * answered) and the agent no longer reads as needing the person. An answer given through the
+   * card, a task, a routine or another agent's words are not the person writing past it.
+   */
+  #writtenPast(agentId: string, threadId: string, ops: readonly ItemOp[]): void {
+    for (const op of ops) {
+      if (op.op === 'append' || op.item.kind !== 'user' || op.item.origin != null) continue;
+      const at = op.item.at;
+      for (const question of this.questions.pending(agentId)) {
+        if (question.threadId !== threadId || question.state !== 'open') continue;
+        if (question.askedAt < at) this.questions.dismiss(question.id);
+      }
+    }
+  }
+
   #delegationsStarted(threadId: string, ops: readonly ItemOp[]): void {
     const waiting = this.#starting.get(threadId);
     if (waiting === undefined) return;
@@ -2227,6 +2428,8 @@ export class AgentsCore {
       waiting?.delete(id);
       if (waiting?.size === 0) this.#starting.delete(current.toThreadId);
     }
+    // Stopped on a question to the person: the task waits, the answer's turn carries it on.
+    if (this.lead.holds(current, outcome)) return;
     const now = this.#clock.now();
     const replied = outcome.status === 'completed';
     const failure =
@@ -2249,11 +2452,13 @@ export class AgentsCore {
     const from = this.store.get(updated.fromAgentId);
     if (updated.fromThreadId === null || from === null || from.paused) return;
     const name = this.store.get(updated.toAgentId)?.name ?? updated.toName;
+    // The chief of staff reads, under the answer, how to ask for more.
+    const answer = from.primary ? answerToChief : answerForModel;
     void this.#o.sessions
       .send({
         threadId: updated.fromThreadId,
         text: replied
-          ? answerForModel(name, id, updated.task, updated.reply ?? '')
+          ? answer(name, id, updated.task, updated.reply ?? '')
           : failureForModel(name, id, updated.task, updated.error ?? ''),
         attachments: [],
         whenBusy: 'queue',
@@ -2278,15 +2483,21 @@ export class AgentsCore {
     const from = this.store.get(delegation.fromAgentId)?.name ?? delegation.fromAgentId;
     const ok = delegation.state === 'replied';
     const subject = { kind: 'delegation', id: delegation.id };
+    // A follow-up shares its task's line in the assigning conversation: it stays the task's.
+    const root =
+      delegation.parentId == null
+        ? delegation
+        : (this.delegations.get(delegation.parentId) ?? delegation);
     if (delegation.fromThreadId !== null && delegation.fromItemId !== null) {
+      const rootLine = taskLine(root.task);
       this.#note(
         delegation.fromThreadId,
         {
           level: ok ? 'info' : 'warn',
           code: 'delegation',
-          text: ok ? words.delegationAnswered(to, line) : words.delegationFailed(to, line),
+          text: ok ? words.delegationAnswered(to, rootLine) : words.delegationFailed(to, rootLine),
           resetsAt: null,
-          subject,
+          subject: { kind: 'delegation', id: root.id },
         },
         delegation.fromItemId,
       );
@@ -2303,15 +2514,6 @@ export class AgentsCore {
         },
         delegation.toItemId,
       );
-    }
-  }
-
-  /** At startup: tasks a previous host was waiting on will not be answered. */
-  #recoverDelegations(): void {
-    const ended = this.delegations.abandon(this.#clock.now());
-    for (const delegation of ended) {
-      this.#o.emit('delegationChanged', delegation);
-      this.#delegationNotices(delegation);
     }
   }
 
@@ -2959,6 +3161,7 @@ export class AgentsCore {
       case 'statusChanged': {
         const status = payload as AgentStatus;
         this.#roomTakeOver(status);
+        this.lead.statusChanged(status);
         const cause = statusCause(status);
         const agent = this.store.get(status.agentId);
         if (cause !== null && agent !== null) {
@@ -2997,6 +3200,9 @@ export class AgentsCore {
         return;
       }
       case 'questionChanged':
+        this.lead.questionChanged(payload as AgentQuestion);
+        this.#touch();
+        return;
       case 'proposalChanged':
       case 'routineChanged':
       case 'routineRemoved':
@@ -3444,6 +3650,13 @@ export class AgentsCore {
     for (const agent of this.store.list()) this.status.update(agent.id);
   }
 
+  /** How the chief gets new agents changed: its sessions restart, so its tools say it as it is. */
+  chiefCreatesChanged(): void {
+    const chief = this.store.primary();
+    if (chief === null) return;
+    for (const thread of this.#threads(chief.id, false)) this.#restart(thread.id);
+  }
+
   #browser(): BrowserService | null {
     try {
       const browser = this.#o.browser();
@@ -3695,13 +3908,20 @@ export class AgentsCore {
       const service = this.#o.notify();
       if (service === null) return 'none';
       // A lazy service proxy throws on use when nobody provides it: inside the try.
-      const shown = await service.notify({
-        title: this.#words().notifyTitle(agent?.name ?? ''),
-        body: text.slice(0, 500),
-        agentId,
-        threadId,
-        urgency,
-      });
+      const title = this.#words().notifyTitle(agent?.name ?? '');
+      const body = text.slice(0, 500);
+      // On the chief's task, the task's card in the chief's conversation says it too.
+      const chiefId = threadId === null ? null : this.chiefOfThread(threadId);
+      const shown = await service.notify(
+        chiefId === null
+          ? { title, body, agentId, threadId, urgency }
+          : {
+              kind: urgency === 'high' ? 'needsYou' : 'info',
+              title,
+              body,
+              target: { kind: 'agent', agentId, threadId, chiefId },
+            },
+      );
       return shown ? 'sent' : 'off';
     } catch {
       return 'none';
@@ -4156,6 +4376,16 @@ export class AgentsCore {
     const creator = this.require(agentId);
     const name = clean(input.name, NAME_LIMIT, 'The name');
     const detail = [input.role, input.instructions].filter((t) => t.trim() !== '').join('\n\n');
+    // The chief of staff's own rule: its setting, its ceilings, its card (`lead.ts`).
+    if (creator.primary) {
+      await this.lead.make(creator, threadId, { ...input, name, tool: null, model: null });
+      const made = this.#findAgent(name);
+      if (made !== null) return { id: made.id, name: made.name };
+      throw new AgentsError(
+        'agents.proposed',
+        'Proposed to the person; nothing is created until they accept',
+      );
+    }
     const free = (await this.#levelOf(creator)) === 'free';
     if (!free && !(await this.#approve(threadId, `${creator.name}: ${name}?`, detail, signal))) {
       throw new AgentsError('agents.denied', 'The person did not approve the new agent');
@@ -4184,6 +4414,8 @@ export class AgentsCore {
         const scope = event.thread.scope;
         if (scope.kind !== 'agent') return;
         this.#threadAgent.set(event.thread.id, scope.agentId);
+        if (this.#readThroughChief(event.thread)) return;
+        if (this.#saidNothingOnNews(event.thread)) return;
         this.status.update(scope.agentId);
         return;
       }
@@ -4206,7 +4438,9 @@ export class AgentsCore {
           this.status.update(agentId);
         }
         if (agentId !== null) {
+          this.#writtenPast(agentId, event.threadId, event.ops);
           this.#delegationsStarted(event.threadId, event.ops);
+          this.lead.itemsChanged(event.threadId, event.ops);
           this.#roomRequestNotices(event.threadId, event.ops);
         }
         return;
@@ -4215,6 +4449,7 @@ export class AgentsCore {
         this.#lastTurn.set(event.outcome.threadId, event.outcome.status);
         this.questions.turnEnded(event.outcome.threadId);
         this.#turnFailed(event.outcome);
+        this.lead.turnEnded(event.outcome);
         const agentId = this.#agentOfThread(event.outcome.threadId);
         if (agentId !== null) this.status.update(agentId);
         return;

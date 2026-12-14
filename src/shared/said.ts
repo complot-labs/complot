@@ -57,6 +57,18 @@ const ENDING_WORDS = new Set(
   ).split(' '),
 );
 
+/**
+ * The words of handing work to an agent, in English and Spanish ("I asked Scout to take this
+ * on", "le encargué a Scout"): beside the card of the task handed over, which names the agent
+ * and the task, they say nothing new.
+ */
+export const HANDING_OVER = (
+  'asked ask asking take taking took handed hand handing passed pass gave give assigned assign ' +
+  'delegated delegate task tasks follow followed following up on over owner ' +
+  'pedí pidió pedir encargué encargó encargar encargo encargos tarea tareas pasé pasó pasar ' +
+  'di dio dar seguimiento'
+).split(' ');
+
 /** A number, written in digits or as a word (words are read as digits by `contentWords`). */
 const isNumber = (word: string): boolean => /^\d+$/.test(word);
 
