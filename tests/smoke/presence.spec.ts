@@ -164,15 +164,67 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await page.locator('[data-control="details"]').click();
     });
 
+    await test.step('a question is answered on its own card, on purpose, and only then is it the person’s', async () => {
+      await send(
+        page,
+        call('complot-person.ask', {
+          question: 'Ada asks whether lunch on Friday at noon still stands. Does it?',
+          options: ['Yes', 'No'],
+        }),
+      );
+      const ask = page.locator(`${room} .th-request[data-type="question"]:not(.pr-card)`);
+      await expect(ask).toBeVisible({ timeout: 60_000 });
+      // It came while the person was in the message field: the focus stayed there.
+      await expect(page.locator(`${room} .composer-editor`)).toBeFocused();
+      const yes = ask.getByRole('radio', { name: 'Yes', exact: true });
+      const no = ask.getByRole('radio', { name: 'No', exact: true });
+      // Keys pressed off the card answer nothing: here the conversation has the focus.
+      await page.locator(`${room} .th-scroll`).focus();
+      await page.keyboard.press('1');
+      await page.keyboard.press('Enter');
+      await expect(yes).toHaveAttribute('aria-checked', 'false');
+      // Typing in the message field keeps its keys there, and the focus stays with it.
+      const editor = page.locator(`${room} .composer-editor`);
+      await editor.click();
+      await page.keyboard.type('2');
+      await expect(no).toHaveAttribute('aria-checked', 'false');
+      await expect(editor).toBeFocused();
+      await page.keyboard.press('Backspace');
+      // Esc on the card is no answer: the question stays open.
+      await yes.focus();
+      await page.keyboard.press('Escape');
+      await expect(ask).toBeVisible();
+      await expect(yes).toHaveAttribute('aria-checked', 'false');
+      // The person answers: a press of Yes, then of Send answer.
+      await yes.click();
+      await ask.getByRole('button', { name: 'Send answer' }).click();
+      await expect(ask).toHaveCount(0, { timeout: 30_000 });
+      await idle(page);
+      // The host keeps one line for it: how it arrived and who gave it, never its words.
+      const audits = readFileSync(join(work, 'data', 'logs', 'host.log'), 'utf8')
+        .split('\n')
+        .filter((line) => line.includes('"request answered"'))
+        .map((line) => (JSON.parse(line) as { fields: Record<string, unknown> }).fields);
+      expect(audits.at(-1)).toMatchObject({
+        kind: 'question',
+        choice: 'answer:o0',
+        typed: null,
+        via: 'press',
+        by: 'person',
+      });
+    });
+
     await test.step('a reply it prepared is sent only on the press, edited, through the app', async () => {
+      // It states the person's answer, and says so under the text.
       await send(
         page,
         call('complot-replies.prepare_reply', {
           app: 'Fastmail',
           to: 'ada@example.com',
           subject: 'Re: Lunch on Friday',
-          body: 'Yes, Friday at noon works.',
+          body: 'Yes, Friday at noon still stands.',
           about: 'Ada asked about lunch on Friday',
+          source: 'answer',
         }),
       );
       const card = page.locator(`${room} [data-card="draft"]`);
@@ -180,11 +232,14 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await idle(page);
       await expect(card).toHaveAttribute('data-state', 'ready');
       await expect(card).toContainText('Reply to ada@example.com');
-      await expect(card).toContainText('Yes, Friday at noon works.');
+      await expect(card).toContainText('Yes, Friday at noon still stands.');
+      await expect(card.locator('[data-field="source"]')).toHaveText('From your answer');
       // Prepared is not sent: nothing reached the mailbox.
       expect((mail as StandIn).sent).toHaveLength(0);
       await card.locator('[data-action="edit"]').click();
-      await card.locator('[data-edit="body"]').fill('Yes, Friday at noon works. See you there.');
+      await card
+        .locator('[data-edit="body"]')
+        .fill('Yes, Friday at noon still stands. See you there.');
       await card.locator('[data-action="save"]').click();
       await expect(card).toContainText('See you there.');
       expect((mail as StandIn).sent).toHaveLength(0);
@@ -196,7 +251,7 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
         {
           to: 'ada@example.com',
           subject: 'Re: Lunch on Friday',
-          body: 'Yes, Friday at noon works. See you there.',
+          body: 'Yes, Friday at noon still stands. See you there.',
         },
       ]);
     });
@@ -209,7 +264,7 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
           app: 'Fastmail',
           to: 'ben@example.com',
           subject: 'Re: Invoice',
-          body: 'Thanks, it is paid.',
+          body: 'Thanks for letting me know, Ben.',
         }),
       );
       await expect(page.locator(`${room} [data-card="draft"]`)).toHaveCount(2, { timeout: 60_000 });
@@ -232,6 +287,48 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await expect(item).toContainText('Reply to ben@example.com');
       // Still only the press sends.
       expect((mail as StandIn).sent).toHaveLength(1);
+    });
+
+    await test.step('a routine another agent suggested comes under the next greeting, and Set it up makes it', async () => {
+      await page.locator('[data-action="new-agent"]').first().click();
+      const form = page.locator('[data-form="create-agent"]');
+      await form.getByLabel('Name', { exact: true }).fill('Writer');
+      await form.locator('[data-action="create"]').click();
+      await expect(page.locator('.ag-head-name')).toHaveText('Writer');
+      await idle(page);
+      await send(
+        page,
+        call('complot-routines.suggest_routine', {
+          name: 'Nightly export',
+          prompt: 'Check that last night’s export arrived and say what is missing.',
+          schedule: { kind: 'daily', time: '07:00' },
+        }),
+      );
+      const own = page.locator(`${room} [data-proposal]`);
+      await expect(own).toHaveAttribute('data-state', 'open', { timeout: 60_000 });
+      await idle(page);
+      await page.locator('.ch-tile-hit').click();
+      await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
+      expect(await jump(page, DAY)).toBe('greet:first');
+      const offer = page.locator(`${room} [data-card="offer"]`);
+      await expect(offer).toHaveCount(1, { timeout: 60_000 });
+      await expect(offer).toContainText('Nightly export');
+      await expect(offer).toContainText('Every day at 7:00 am · Suggested by Writer');
+      await offer.locator('[data-action="accept"]').click();
+      await expect(offer).toHaveAttribute('data-state', 'accepted');
+      await expect(offer).toContainText('Set up');
+      await expect(offer.locator('[data-action]')).toHaveCount(0);
+      // The suggestion itself was accepted: its own card says so, and the routine is Writer's.
+      await page.locator('.ag-row', { hasText: 'Writer' }).locator('.ag-row-hit').click();
+      await expect(page.locator(`${room} [data-proposal]`)).toHaveAttribute(
+        'data-state',
+        'accepted',
+      );
+      await page.locator('[data-control="details"]').click();
+      await expect(page.locator('[data-section="routines"] .ag-routine')).toContainText(
+        'Nightly export',
+      );
+      await page.locator('[data-control="details"]').click();
     });
 
     expect(errors).toEqual([]);

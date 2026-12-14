@@ -1,5 +1,6 @@
 import type { ErrorCode } from '../../../shared/rpc/errors';
 import type {
+  AnswerVia,
   Attachment,
   GenerateRequest,
   GenerateResult,
@@ -35,6 +36,12 @@ export interface SessionContribution {
   readonly env?: Readonly<Record<string, string>>;
   readonly additionalDirectories?: readonly string[];
 }
+
+/** An answer to a request, with how it arrived: `via` is the app's, never a renderer's. */
+export type AnswerParams = Omit<Params<'answer'>, 'via'> & { readonly via?: AnswerVia };
+
+/** What an app's own ask (`ask`) resolves with: the answer, and how it arrived. */
+export type AskAnswer = RequestAnswer & { readonly via: AnswerVia };
 
 /** Return `null` for threads that are not yours (look at `thread.scope`). */
 export type SessionContributor = (
@@ -126,7 +133,7 @@ export interface SessionsService {
   }): Promise<TurnOutcome>;
   sendQueued(params: Params<'sendQueued'>): Promise<Result<'sendQueued'>>;
   interrupt(params: Params<'interrupt'>): Promise<void>;
-  answer(params: Params<'answer'>): void;
+  answer(params: AnswerParams): void;
   editQueued(params: Params<'editQueued'>): void;
 
   limits(): readonly ProviderLimits[];
@@ -146,7 +153,7 @@ export interface SessionsService {
    * approvals are asked (a tool server's approval). Rejects with an AbortError
    * when there is no running turn or it ends first.
    */
-  ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer>;
+  ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<AskAnswer>;
   /** Every engine event; pass `threadId` to hear one thread only. Returns the remover. */
   subscribe(listener: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void;
   /** Whether a provider is registered and ready. */

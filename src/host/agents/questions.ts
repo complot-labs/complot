@@ -1,12 +1,23 @@
 import type { AgentQuestion } from '../../shared/agents';
-import type { MessageOrigin, Notice, PersonRequest, RequestAnswer } from '../../shared/sessions';
+import type {
+  AnswerVia,
+  MessageOrigin,
+  Notice,
+  PersonRequest,
+  RequestAnswer,
+} from '../../shared/sessions';
 import type { Database } from '../kernel/database';
+import { ANSWER_AUDIT, type AnswerAudit, answeredByOf } from '../sessions/engine/audit';
 import { chiefAnsweredForModel } from './framing';
 
 /** What the questions need from the rest of the host. */
 export interface QuestionsHost {
-  /** Asks inside the thread's running turn (`sessions.ask`). */
-  ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer>;
+  /** Asks inside the thread's running turn (`sessions.ask`), and says how the answer arrived. */
+  ask(
+    threadId: string,
+    request: PersonRequest,
+    signal: AbortSignal,
+  ): Promise<RequestAnswer & { readonly via?: AnswerVia }>;
   /** Sends the answer as the agent's next message. */
   deliver(threadId: string, text: string, origin: MessageOrigin): Promise<void>;
   note(threadId: string, notice: Notice, replace: string | null): string;
@@ -40,6 +51,11 @@ export interface QuestionsHost {
    * that conversation, without asking for it again.
    */
   allowSpend?(agentId: string, threadId: string, origin: string): void;
+  /**
+   * The host log, for the line every answer given outside a running turn leaves (its open
+   * notice, the chief of staff); one answered inside the turn is the engine's to write.
+   */
+  log?(message: string, fields: Readonly<Record<string, unknown>>): void;
 }
 
 export type AskResult =
@@ -265,8 +281,10 @@ export class Questions {
     const live = this.#start(id, input.threadId, request, (answer) => {
       const picked = answer.picks.answer?.[0];
       const label = picked === undefined ? null : (input.options[Number(picked.slice(1))] ?? null);
-      const text = answer.texts?.answer ?? label ?? answer.text ?? '';
-      this.#answered(id, text, false);
+      const text = (answer.texts?.answer ?? label ?? answer.text ?? '').trim();
+      // Nothing picked and nothing typed is no answer: the question closes unanswered.
+      if (text === '') this.#close(id, 'cancelled', null);
+      else this.#answered(id, text, false, null, answer.via ?? 'interface');
     });
     return this.#wait(id, live, input.waitMs, input.signal);
   }
@@ -320,7 +338,13 @@ export class Questions {
       request: { card, origin: input.origin },
     });
     const live = this.#start(id, input.threadId, card, (answer) =>
-      this.#decided(id, answer.choiceId ?? 'deny', answer.note ?? answer.text ?? null, false),
+      this.#decided(
+        id,
+        answer.choiceId ?? 'deny',
+        answer.note ?? answer.text ?? null,
+        false,
+        answer.via ?? 'interface',
+      ),
     );
     return this.#waitApproval(id, live, input.waitMs, input.signal);
   }
@@ -330,19 +354,30 @@ export class Questions {
    * `by`, the chief of staff answers a plain question for them. An approval is never an
    * agent's to give.
    */
-  answer(id: string, answer: string, by: AnsweredBy | null = null): AgentQuestion {
+  answer(
+    id: string,
+    answer: string,
+    by: AnsweredBy | null = null,
+    via: AnswerVia = by === null ? 'interface' : 'chief',
+  ): AgentQuestion {
     const question = this.#require(id);
     if (question.state !== 'waiting' && question.state !== 'open') return question;
     if (question.kind === 'approval') {
       if (by !== null) throw new Error('An approval is the person’s to answer');
-      return this.answerApproval(id, answer, null);
+      return this.answerApproval(id, answer, null, via);
     }
-    this.#answered(id, answer, true, by);
+    if (answer.trim() === '') throw new Error('An answer says something');
+    this.#answered(id, answer.trim(), true, by, by === null ? via : 'chief');
     return this.#require(id);
   }
 
   /** The person takes one of an open approval's choices (from its card after the call returned). */
-  answerApproval(id: string, choiceId: string, note: string | null): AgentQuestion {
+  answerApproval(
+    id: string,
+    choiceId: string,
+    note: string | null,
+    via: AnswerVia = 'interface',
+  ): AgentQuestion {
     const question = this.#require(id);
     if (question.kind !== 'approval') throw new Error(`${id} is not an approval`);
     if (question.state !== 'waiting' && question.state !== 'open') return question;
@@ -350,7 +385,7 @@ export class Questions {
     if (!choices.some((choice) => choice.id === choiceId)) {
       throw new Error(`${choiceId} is not one of this request's choices`);
     }
-    this.#decided(id, choiceId, note, true);
+    this.#decided(id, choiceId, note, true, via);
     return this.#require(id);
   }
 
@@ -381,6 +416,22 @@ export class Questions {
       .prepare("SELECT * FROM agents_questions WHERE state = 'waiting'")
       .all() as unknown as Row[];
     for (const row of rows) this.#open(row.id);
+  }
+
+  /**
+   * The latest question of this conversation answered since `since` by the person or by an
+   * agent for them; never one a test hook or a tool answered.
+   */
+  answeredSince(threadId: string, since: number): AgentQuestion | null {
+    const row = this.#db
+      .prepare(
+        `SELECT * FROM agents_questions WHERE thread_id = ? AND kind = 'question'
+           AND state = 'answered' AND answered_at >= ?
+           AND (answered_by IS NULL OR answered_by NOT IN ('test', 'tool'))
+         ORDER BY answered_at DESC LIMIT 1`,
+      )
+      .get(threadId, since) as Row | undefined;
+    return row === undefined ? null : toQuestion(row);
   }
 
   /** Whether an agent's ask raised in this conversation since `since` still waits for the person. */
@@ -446,7 +497,7 @@ export class Questions {
     id: string,
     threadId: string,
     request: PersonRequest,
-    onAnswer: (answer: RequestAnswer) => void,
+    onAnswer: (answer: RequestAnswer & { readonly via?: AnswerVia }) => void,
   ): Live {
     const controller = new AbortController();
     let settle: (settled: Settled) => void = () => undefined;
@@ -509,11 +560,27 @@ export class Questions {
 
   readonly #inline = new Set<string>();
 
-  #answered(id: string, answer: string, fromApp: boolean, by: AnsweredBy | null = null): void {
+  #answered(
+    id: string,
+    answer: string,
+    fromApp: boolean,
+    by: AnsweredBy | null,
+    via: AnswerVia,
+  ): void {
     const question = this.get(id);
     if (question === null || (question.state !== 'waiting' && question.state !== 'open')) return;
     const live = this.#live.get(id);
-    this.#close(id, 'answered', answer, by);
+    const who = by?.id ?? answeredByOf(via);
+    this.#close(id, 'answered', answer, by, who);
+    if (fromApp) {
+      const option = question.options.indexOf(answer);
+      this.#audit(question, {
+        choice: option >= 0 ? `answer:o${option}` : 'typed',
+        typed: option >= 0 ? null : answer.length,
+        via,
+        by: who,
+      });
+    }
     if (fromApp) live?.controller.abort();
     // Let a waiting call take the answer first; deliver it as a message otherwise.
     queueMicrotask(() =>
@@ -535,14 +602,24 @@ export class Questions {
   }
 
   /** An approval's choice: the waiting call takes it, or the agent hears it as its next message. */
-  #decided(id: string, choiceId: string, note: string | null, fromApp: boolean): void {
+  #decided(
+    id: string,
+    choiceId: string,
+    note: string | null,
+    fromApp: boolean,
+    via: AnswerVia,
+  ): void {
     const row = this.#row(id);
     if (row === null || (row.state !== 'waiting' && row.state !== 'open')) return;
     const question = toQuestion(row);
     const said = note !== null && note.trim() !== '' ? note.trim() : null;
     this.#db.prepare('UPDATE agents_questions SET note = ? WHERE id = ?').run(said, id);
     const live = this.#live.get(id);
-    this.#close(id, 'answered', choiceId);
+    const who = answeredByOf(via);
+    this.#close(id, 'answered', choiceId, null, who);
+    if (fromApp) {
+      this.#audit(question, { choice: choiceId, typed: said?.length ?? null, via, by: who });
+    }
     if (fromApp) live?.controller.abort();
     queueMicrotask(() =>
       setTimeout(() => {
@@ -620,11 +697,30 @@ export class Questions {
     this.#changed(id);
   }
 
+  /** The audit line of an answer given outside the running turn (see `QuestionsHost.log`). */
+  #audit(
+    question: AgentQuestion,
+    shape: Pick<AnswerAudit, 'choice' | 'typed' | 'via' | 'by'>,
+  ): void {
+    const line: AnswerAudit = {
+      thread: question.threadId,
+      request: question.id,
+      kind: question.kind === 'approval' ? 'approval' : 'question',
+      ...shape,
+    };
+    this.#host.log?.(ANSWER_AUDIT, { ...line });
+  }
+
+  /**
+   * Settles a question. `who` is what `answered_by` keeps for an answer: `person`, `test`,
+   * `tool`, or the id of the agent that answered for the person.
+   */
   #close(
     id: string,
     state: 'answered' | 'cancelled',
     answer: string | null,
     by: AnsweredBy | null = null,
+    who: string | null = null,
   ): void {
     const question = this.get(id);
     if (question === null) return;
@@ -633,7 +729,7 @@ export class Questions {
       .prepare(
         'UPDATE agents_questions SET state = ?, answer = ?, answered_at = ?, answered_by = ? WHERE id = ?',
       )
-      .run(state, answer, this.#host.now(), by?.id ?? null, id);
+      .run(state, answer, this.#host.now(), state === 'answered' ? (by?.id ?? who) : null, id);
     const live = this.#live.get(id);
     this.#live.delete(id);
     live?.settle(answer === null ? { kind: 'closed' } : { kind: 'answered', answer, by });

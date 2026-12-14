@@ -66,6 +66,8 @@ export const threadStrings = defineStrings({
     requestDenied: 'Denied',
     requestAnswered: 'Answered',
     requestCancelled: 'Cancelled',
+    // The tool closed its own request while it went on: nobody answered it.
+    requestUnanswered: 'Closed by the tool, not answered',
     sendAnswer: 'Send answer',
     ownAnswer: 'Something else',
     typeAnswer: 'Type your answer',
@@ -168,6 +170,7 @@ export const threadStrings = defineStrings({
     requestDenied: 'Denegado',
     requestAnswered: 'Respondido',
     requestCancelled: 'Cancelado',
+    requestUnanswered: 'Cerrado por la herramienta, sin respuesta',
     sendAnswer: 'Enviar respuesta',
     ownAnswer: 'Otra respuesta',
     typeAnswer: 'Escribir una respuesta',

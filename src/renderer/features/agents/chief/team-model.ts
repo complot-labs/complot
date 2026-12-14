@@ -4,7 +4,13 @@
  * says itself, whom an agent works for, and a permission that asks nothing.
  * Nothing here touches the window.
  */
-import type { Agent, AgentQuestion, AgentStatus, Delegation } from '../../../../shared/agents';
+import {
+  type Agent,
+  type AgentQuestion,
+  type AgentStatus,
+  answeringAgent,
+  type Delegation,
+} from '../../../../shared/agents';
 import type { MessageOrigin } from '../../../../shared/sessions';
 
 /** Where a task stands, the last of its rounds deciding. */
@@ -118,7 +124,7 @@ export function answeredByChief(
   questions: Readonly<Record<string, AgentQuestion>>,
 ): boolean {
   if (origin?.kind !== 'answer') return false;
-  return (questions[origin.questionId]?.answeredBy ?? null) !== null;
+  return answeringAgent(questions[origin.questionId]) !== null;
 }
 
 /** The chief this agent works for now, while it works on a task the chief handed it. */

@@ -9,7 +9,7 @@
  */
 
 import type { ConnectedApp } from '../../shared/agents';
-import { lapsedReason, type ReplyDraft } from '../../shared/presence';
+import { lapsedReason, type ReplyDraft, type ReplySource } from '../../shared/presence';
 import type { Item, Notice } from '../../shared/sessions';
 import type { Database } from '../kernel/database';
 import { acts, type RemoteTool } from '../tools/remote';
@@ -111,6 +111,8 @@ interface Row {
   about: string | null;
   reply: string | null;
   source_item_id: string | null;
+  source_kind?: string | null;
+  source?: string | null;
   state: string;
   error: string | null;
   created_at: number;
@@ -139,6 +141,12 @@ function toRecord(row: Row): DraftRecord {
     body: row.body,
     about: row.about,
     sourceItemId: row.source_item_id,
+    source:
+      row.source_kind === 'answer'
+        ? { kind: 'answer', by: row.source ?? null }
+        : row.source_kind === 'read' && row.source != null
+          ? { kind: 'read', what: row.source }
+          : null,
     state: row.state as ReplyDraft['state'],
     error: row.error,
     createdAt: row.created_at,
@@ -178,8 +186,9 @@ export class DraftStore {
     this.#db
       .prepare(
         `INSERT INTO agents_drafts (id, agent_id, thread_id, item_id, app_id, app, tool, to_addr,
-           subject, body, about, reply, source_item_id, state, error, created_at, updated_at, sent_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           subject, body, about, reply, source_item_id, state, error, created_at, updated_at, sent_at,
+           source_kind, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
@@ -200,6 +209,12 @@ export class DraftStore {
         record.createdAt,
         record.updatedAt,
         record.sentAt,
+        record.source?.kind ?? null,
+        record.source == null
+          ? null
+          : record.source.kind === 'answer'
+            ? record.source.by
+            : record.source.what,
       );
   }
 
@@ -264,7 +279,7 @@ export class DraftStore {
 
 // -------------------------------------------------------------------- desk
 
-const LIMITS = { to: 500, subject: 300, body: 20_000, about: 200, replyTo: 300 };
+const LIMITS = { to: 500, subject: 300, body: 20_000, about: 200, replyTo: 300, source: 120 };
 
 export interface DraftHost {
   readonly clock: SchedulerClock;
@@ -275,6 +290,11 @@ export interface DraftHost {
   tools(app: ConnectedApp, signal: AbortSignal): Promise<readonly RemoteTool[]>;
   call(app: ConnectedApp, tool: string, input: unknown, signal: AbortSignal): Promise<CallResult>;
   items(threadId: string): readonly Item[];
+  /**
+   * The latest question asked in this conversation and answered since `since` by the person
+   * (`by` null) or by an agent for them (`by` its name); null when none was.
+   */
+  answeredSince(threadId: string, since: number): { readonly by: string | null } | null;
   note(threadId: string, notice: Notice, replace?: string | null): string | null;
   emit(draft: ReplyDraft): void;
 }
@@ -330,6 +350,7 @@ export class DraftDesk {
       readonly body: string;
       readonly about: string | null;
       readonly replyTo: string | null;
+      readonly source?: string | null;
     },
     signal: AbortSignal,
   ): Promise<ReplyDraft> {
@@ -356,6 +377,9 @@ export class DraftDesk {
     ) {
       throw new DraftError('The reply is too long for a card');
     }
+    const items = this.#h.items(threadId);
+    const read = sourceItem(items);
+    const source = this.#source(threadId, input.source ?? null, items, read);
     const shape = sendShapeOf(await this.#h.tools(app, signal), input.replyTo !== null);
     if (shape === null) throw new DraftError(`${app.name} has no tool that sends mail`);
     const now = this.#h.clock.now();
@@ -370,7 +394,8 @@ export class DraftDesk {
       subject: input.subject.trim(),
       body,
       about: input.about === null ? null : input.about.trim().slice(0, LIMITS.about) || null,
-      sourceItemId: sourceItem(this.#h.items(threadId)),
+      sourceItemId: read,
+      source,
       state: 'ready',
       error: null,
       createdAt: now,
@@ -391,6 +416,35 @@ export class DraftDesk {
     this.store.save(placed);
     this.#changed(placed);
     return publicDraft(placed);
+  }
+
+  /**
+   * Where the reply's facts come from, as the agent said. "answer" holds only when someone
+   * answered since the mail was read: the person's own message, or a question they (or an
+   * agent for them) answered; otherwise the reply would state what nobody said, so it is refused.
+   */
+  #source(
+    threadId: string,
+    said: string | null,
+    items: readonly Item[],
+    read: string | null,
+  ): ReplySource | null {
+    const words = said?.trim() ?? '';
+    if (words === '') return null;
+    if (!/^(the person'?s |their |your )?answer$/i.test(words)) {
+      return { kind: 'read', what: words.slice(0, LIMITS.source) };
+    }
+    const since = items.find((item) => item.id === read)?.at ?? 0;
+    const answered = this.#h.answeredSince(threadId, since);
+    if (answered !== null) return { kind: 'answer', by: answered.by };
+    // Their own message after the mail was read: their words.
+    const told = items.some(
+      (item) => item.kind === 'user' && item.at >= since && (item.origin ?? null) === null,
+    );
+    if (told) return { kind: 'answer', by: null };
+    throw new DraftError(
+      'The person has not answered anything here since you read that mail. Ask them first, then prepare the reply with their answer.',
+    );
   }
 
   /** The person changes the words before sending. A reply sent stays as it went. */
@@ -510,6 +564,7 @@ export interface ReplyToolHost {
       readonly body: string;
       readonly about: string | null;
       readonly replyTo: string | null;
+      readonly source: string | null;
     },
     signal: AbortSignal,
   ): Promise<ReplyDraft>;
@@ -527,13 +582,13 @@ export function repliesToolset(host: ReplyToolHost): ToolsetDefinition<WaitOptio
   return {
     id: 'replies',
     instructions:
-      'Prepare a reply to a mail for the person. It is kept as a card they read, change and send with one press; you never send it.',
+      'Prepare a reply to a mail for the person. It is kept as a card they read, change and send with one press; you never send it. A reply states only what the mail itself, the person’s own words or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work, yes or no), do not guess and do not write as if you knew: ask the person one question, and prepare the reply after their answer.',
     parseOptions: parseWaitOptions,
     tools: [
       {
         name: 'prepare_reply',
         description:
-          'Prepare a reply to a mail you read, for the person to send. Nothing is sent: they read it, may change it and press Send. Use it instead of sending a reply yourself. When the reply needs something only the person knows or decides (a time, a payment, a yes or a no), ask them first and prepare it with their answer: never decide it for them.',
+          'Prepare a reply to a mail you read, for the person to send. Nothing is sent: they read it, may change it and press Send. Use it instead of sending a reply yourself. The reply may state only what the mail itself, the person’s own words or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work, yes or no), do not guess and do not write it as if you knew: ask the person one question first, and prepare the reply after their answer.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -559,6 +614,12 @@ export function repliesToolset(host: ReplyToolHost): ToolsetDefinition<WaitOptio
               maxLength: 300,
               description: 'The id of the mail it answers, as the app gave it.',
             },
+            source: {
+              type: 'string',
+              maxLength: 120,
+              description:
+                'Where a fact the reply states comes from: "answer" when it is the person’s answer, or what you read in a few words with who and when ("Ledger’s report of Dec 12"). Leave it out when the reply states no fact.',
+            },
           },
           required: ['app', 'to', 'subject', 'body'],
           additionalProperties: false,
@@ -581,6 +642,7 @@ export function repliesToolset(host: ReplyToolHost): ToolsetDefinition<WaitOptio
                 body: text(input.body),
                 about: textOrNull(input.about),
                 replyTo: textOrNull(input.reply_to),
+                source: textOrNull(input.source),
               },
               context.signal,
             );

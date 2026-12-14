@@ -27,7 +27,9 @@ export type PresencePlace =
 /**
  * What a fact is about. Agents: an ask, a question, a page to take over, an
  * offer, a routine paused after failures, a tool signed out, a result not read,
- * an agent's turn or routine or watch that failed, an agent at its plan limit.
+ * an agent's turn or routine or watch that failed, a routine or watch that
+ * ended on its own (its date came, or its agent judged the need gone), an
+ * agent at its plan limit.
  * Code: a thread that waits for the person, one that finished or failed unread,
  * changes not shipped. Apps: a reply prepared for a mail.
  */
@@ -43,6 +45,8 @@ export const PRESENCE_FACT_KINDS = [
   'limited',
   'runFailed',
   'watchFailed',
+  'routineEnded',
+  'watchEnded',
   'codeWaiting',
   'codeDone',
   'codeFailed',
@@ -123,6 +127,8 @@ export interface ReplyDraft {
   readonly about: string | null;
   /** The message that brought that mail into the conversation, when there is one. */
   readonly sourceItemId: string | null;
+  /** Where a fact the reply states comes from; absent or null when it states none. */
+  readonly source?: ReplySource | null;
   readonly state: 'ready' | 'sending' | 'sent' | 'failed';
   /** Why it was not sent, in the app's or the app's own words. */
   readonly error: string | null;
@@ -130,6 +136,15 @@ export interface ReplyDraft {
   readonly updatedAt: number;
   readonly sentAt: number | null;
 }
+
+/**
+ * Where a fact a prepared reply states comes from: the person's answer (`by` names the agent
+ * that answered for them, null when they did), or something the agent read, in its words
+ * ("Ledger's report of Dec 12").
+ */
+export type ReplySource =
+  | { readonly kind: 'answer'; readonly by: string | null }
+  | { readonly kind: 'read'; readonly what: string };
 
 /** What the chief can do that the person has not used yet, shown one a day in the first days. */
 export const CAPABILITIES = ['briefing', 'team', 'apps', 'watch'] as const;
@@ -150,33 +165,28 @@ export interface TipOffer {
 }
 
 /**
- * A routine or a watch the chief offers from what it saw: the follow-up that
- * waits on the routine suggestion and the watch's life reaching main. It is
- * the suggestion's own draft, so Set it up makes exactly what was described,
- * through the one path a suggestion is accepted by. Nothing makes one yet:
- * the shape and the card's place (an `offer` nudge, its own column) are
- * ready, and no card is drawn for it until it is made.
+ * A routine another agent suggested, brought under the chief's greeting so the
+ * person can decide it there. It is the suggestion itself: Set it up accepts
+ * that suggestion through the one path a suggestion is accepted by, so exactly
+ * what was described is made, and Not now leaves it open where it was made.
+ * A watch has no such card: an agent starts its watches itself, nothing is
+ * suggested for the person to accept.
  */
 export interface RoutineOffer {
-  readonly kind: 'routine' | 'watch';
-  /** The agent that would run it. */
+  /** The agent that suggested it, and would run it. */
   readonly agentId: string;
-  /** Its name, as the suggestion gives it. */
+  /** As the suggestion gives them, kept for when the suggestion is gone. */
   readonly name: string;
-  /** Why it is offered: the facts it comes from, in one line. */
-  readonly why: string;
-  /** `routine`: when it runs; `watch`: null. */
-  readonly schedule: RoutineSchedule | null;
-  /** `watch`: the connected app it reads; `routine`: null. */
-  readonly appId: string | null;
-  /** The suggestion it is: accepting the card accepts this, nothing is copied. */
+  readonly instruction: string;
+  readonly schedule: RoutineSchedule;
+  /** The suggestion it is. */
   readonly proposalId: string;
 }
 
 /**
  * A small card the chief leaves under a greeting: `stillGoing` asks whether
  * the person goes on with a project left untouched; `tip` shows one thing the
- * chief can do; `offer` (not made yet) a routine or watch made for what it saw.
+ * chief can do; `offer` brings a routine another agent suggested.
  * `later` is Not now, remembered.
  */
 export interface Nudge {
@@ -200,7 +210,7 @@ export interface Nudge {
     readonly offer: TipOffer;
     readonly marks: readonly { readonly capability: Capability; readonly seen: boolean }[];
   } | null;
-  /** `offer`: the routine or watch offered. */
+  /** `offer`: the routine suggested. */
   readonly offer: RoutineOffer | null;
   readonly state: 'open' | 'accepted' | 'later' | 'failed';
   readonly error: string | null;

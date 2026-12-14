@@ -4,7 +4,8 @@
  * Everything the tool said stays in its own words: the title, the detail, and
  * above all its choices, in its order. The card adds only the keyboard
  * (Enter takes the plain "allow", Esc the tool's way out, digits pick options)
- * and never invents a choice the tool did not offer.
+ * and never invents a choice the tool did not offer. Keys typed for somewhere
+ * else are never an answer, and a question takes keys only on its own card.
  */
 import { memo, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pathsFromFolder } from '../../../shared/paths';
@@ -30,7 +31,9 @@ import {
   canSubmit,
   choiceAnswer,
   EMPTY_DRAFT,
+  type KeyPlace,
   keyAction,
+  mayTakeFocus,
   primaryChoice,
   type RequestDraft,
   setText,
@@ -48,6 +51,31 @@ const GLYPH: Readonly<Record<PersonRequest['type'], IconName>> = {
 
 /** A press that was sent and not yet confirmed locks the card for this long at most. */
 const SENT_HOLD_MS = 6000;
+
+/** How long after a key in a field off the cards the person still counts as typing there. */
+const TYPING_MS = 1500;
+let typedAt = Number.NEGATIVE_INFINITY;
+
+/** When the person last pressed a key in a text field that is not a request card's. */
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target !== null && isEditable(target) && target.closest('.th-request') === null) {
+        typedAt = performance.now();
+      }
+    },
+    true,
+  );
+}
+
+function typedRecently(): boolean {
+  return performance.now() - typedAt < TYPING_MS;
+}
+
+/** How the person gave an answer: a press, or a key on the card. */
+export type AnswerWay = 'press' | 'key';
 
 /**
  * What an "always" choice will cover, when the tool's label does not already
@@ -246,8 +274,8 @@ function QuestionField({
 
 export interface RequestCardProps {
   readonly request: PersonRequest;
-  /** Sends the person's decision. Without it the card can be read but not answered. */
-  readonly onAnswer?: (answer: RequestAnswer) => void;
+  /** Sends the person's decision, and how they gave it. Without it the card can be read only. */
+  readonly onAnswer?: (answer: RequestAnswer, via: AnswerWay) => void;
   /**
    * This card owns Enter, Esc and the digits (unless the person is typing
    * somewhere else). Give it to one card at a time: the latest one waiting.
@@ -292,16 +320,17 @@ export const RequestCard = memo(function RequestCard({
     return () => clearTimeout(timer);
   }, [sent, request]);
 
-  const send = (answer: RequestAnswer): void => {
+  const send = (answer: RequestAnswer, via: AnswerWay): void => {
     if (onAnswer === undefined || sent || !pending) return;
     setSent(true);
-    onAnswer(answer);
+    onAnswer(answer, via);
     // A secret leaves the page the moment it is sent.
     if (request.questions.some((question) => question.secret === true)) setDraft(EMPTY_DRAFT);
   };
-  const choose = (choice: RequestChoice): void => send(choiceAnswer(choice, note));
-  const submit = (): void => {
-    if (ready) send(answerOf(request, draft));
+  const choose = (choice: RequestChoice, via: AnswerWay): void =>
+    send(choiceAnswer(choice, note), via);
+  const submit = (via: AnswerWay): void => {
+    if (ready) send(answerOf(request, draft), via);
   };
 
   const latest = useRef({ request, draft, focused, note, choose, submit });
@@ -328,22 +357,24 @@ export const RequestCard = memo(function RequestCard({
           const decline = now.request.choices.find((choice) => choice.role === 'deny');
           if (decline === undefined || now.note.trim() === '') return;
           event.preventDefault();
-          now.choose(decline);
+          now.choose(decline, 'key');
           return;
         }
       }
+      const place: KeyPlace = inside ? (typing ? 'cardText' : 'card') : 'outside';
       const action = keyAction(now.request, event.key, {
-        inText: inside && typing,
+        place,
+        typingElsewhere: !inside && (typing || typedRecently()),
         focusedQuestion: now.focused,
         draft: now.draft,
         modified: event.ctrlKey || event.metaKey || event.altKey,
       });
       if (action.type === 'none') return;
       event.preventDefault();
-      if (action.type === 'submit') now.submit();
+      if (action.type === 'submit') now.submit('key');
       else if (action.type === 'choose') {
         const choice = now.request.choices.find((entry) => entry.id === action.choiceId);
-        if (choice !== undefined) now.choose(choice);
+        if (choice !== undefined) now.choose(choice, 'key');
       } else {
         const question = now.request.questions.find((entry) => entry.id === action.questionId);
         if (question !== undefined) setDraft(togglePick(now.draft, question, action.optionId));
@@ -366,6 +397,10 @@ export const RequestCard = memo(function RequestCard({
     if (!autoFocus || !pending) return;
     const card = root.current;
     if (card === null) return;
+    // Never from where the person types.
+    const active = document.activeElement;
+    const typingInField = active !== null && !card.contains(active) && isEditable(active);
+    if (!mayTakeFocus({ typingInField, typedRecently: typedRecently() })) return;
     const field = card.querySelector<HTMLElement>('input[data-question]');
     (typed && field !== null ? field : card).focus({ preventScroll: true });
   }, [autoFocus, pending, typed]);
@@ -432,7 +467,12 @@ export const RequestCard = memo(function RequestCard({
       {(asks || request.choices.length > 0) && (
         <div ref={actions} className="th-request-actions" data-stack={stacked ? '' : undefined}>
           {asks && (
-            <Button variant="primary" size={28} disabled={locked || !ready} onClick={submit}>
+            <Button
+              variant="primary"
+              size={28}
+              disabled={locked || !ready}
+              onClick={() => submit('press')}
+            >
               {s.sendAnswer}
             </Button>
           )}
@@ -452,7 +492,7 @@ export const RequestCard = memo(function RequestCard({
                       : 'outline'
                 }
                 disabled={locked}
-                onClick={() => choose(choice)}
+                onClick={() => choose(choice, 'press')}
               >
                 {choice.label}
                 {scope !== null && (
@@ -477,7 +517,7 @@ export const RequestCard = memo(function RequestCard({
                 const decline = request.choices.find((choice) => choice.role === 'deny');
                 if (decline === undefined) return;
                 event.preventDefault();
-                choose(decline);
+                choose(decline, 'key');
               }}
             />
           )}

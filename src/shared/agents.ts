@@ -515,11 +515,20 @@ export interface AgentQuestion {
   /** What the person wrote with a denial ("say what to do instead"). */
   readonly note?: string | null;
   /**
-   * The agent that answered a plain question for the person (the chief of staff, for an agent
-   * working on its task); absent or `null` when the person answered. Approvals are never answered
-   * by an agent.
+   * Who or what answered: `person`; the id of the agent that answered a plain question for the
+   * person (the chief of staff, for an agent working on its task); `test` for a test hook.
+   * Absent or `null` when it is not answered, or was answered before this was kept (the person
+   * then). Approvals are never answered by an agent. Read it with {@link answeringAgent}.
    */
   readonly answeredBy?: string | null;
+}
+
+/** The agent that answered a question for the person, or null when no agent did. */
+export function answeringAgent(
+  question: Pick<AgentQuestion, 'answeredBy'> | undefined,
+): string | null {
+  const by = question?.answeredBy ?? null;
+  return by === null || by === 'person' || by === 'test' || by === 'tool' ? null : by;
 }
 
 /** A message one agent sent another with `send_message`. */
@@ -1383,7 +1392,8 @@ export interface AgentsDomain {
     question: { params: { readonly id: string }; result: AgentQuestion | null };
     /** Answers an open question: a picked option's label, or typed text. */
     answerQuestion: {
-      params: { readonly id: string; readonly answer: string };
+      /** `via`: how the person gave it, a press or a key (for the host log's audit line). */
+      params: { readonly id: string; readonly answer: string; readonly via?: 'press' | 'key' };
       result: AgentQuestion;
     };
     dismissQuestion: { params: { readonly id: string }; result: AgentQuestion };
@@ -1392,7 +1402,12 @@ export interface AgentsDomain {
      * person wrote instead. The agent hears it as its next message and goes on.
      */
     answerAsk: {
-      params: { readonly id: string; readonly choiceId: string; readonly note: string | null };
+      params: {
+        readonly id: string;
+        readonly choiceId: string;
+        readonly note: string | null;
+        readonly via?: 'press' | 'key';
+      };
       result: AgentQuestion;
     };
     messages: {
@@ -1718,6 +1733,8 @@ export interface AgentsDomain {
           readonly subject: string;
           readonly body: string;
           readonly about: string | null;
+          /** Where a fact it states comes from, as the agent would say it. */
+          readonly source?: string | null;
         };
       };
       /** What the chief decided (`greet:first`, `hold:typing`, `quiet:notAway` …) and how long gathering took. */
