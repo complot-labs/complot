@@ -325,7 +325,10 @@ export interface RoutineDraft {
   readonly target: 'main' | 'own';
   /** Why it exists; left out by older callers. */
   readonly reason?: string | null;
-  /** How long it runs; left out (or `null`): always. */
+  /**
+   * How long it runs. `null`: always. Left out: not decided yet, and its agent records it on
+   * the next run (a one-time routine always lives until its time).
+   */
   readonly life?: Life | null;
 }
 

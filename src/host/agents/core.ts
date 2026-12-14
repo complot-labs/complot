@@ -113,7 +113,6 @@ import {
 } from './framing';
 import { composeInstructions, purposeOf, type TeamMember } from './instructions';
 import { type LegacyLookups, legacyOrigin } from './legacy';
-import { lifeStrings } from './life-strings';
 import { LifeAnswerError, lifeLine, publicRoutine, RoutineLives, runText } from './lives';
 import { MEMORY_COUNT_LIMIT, MEMORY_TEXT_LIMIT, MemoryStore } from './memory';
 import { MessageStore } from './messages';
@@ -145,7 +144,7 @@ import type { NotifyService } from './services';
 import { catalogSite, type ListedSite, SiteError, SiteSignIns } from './sites';
 import { abilitiesOf, StatusTracker } from './status';
 import { AgentStore } from './store';
-import { agentStrings } from './strings';
+import { agentStrings, lifeStrings } from './strings';
 import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
 import {
   type Found,

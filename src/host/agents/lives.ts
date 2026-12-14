@@ -25,9 +25,9 @@ import {
   untilParts,
 } from '../../shared/routine-life';
 import type { Notice } from '../../shared/sessions';
-import { type LifeWords, lifeStrings } from './life-strings';
 import type { RoutineRecord, RoutineStore } from './routines';
 import { endInstant } from './schedule';
+import { type LifeWords, lifeStrings } from './strings';
 
 const DAY = 24 * 60 * 60_000;
 
