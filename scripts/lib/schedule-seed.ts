@@ -458,7 +458,8 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
       ).times;
       const wanted = entry.runs ?? [];
       const times = past.slice(-wanted.length || past.length);
-      const runs = wanted.slice(-times.length);
+      // No past time at all (a routine whose first time is still ahead): no run, not every run.
+      const runs = times.length === 0 ? [] : wanted.slice(-times.length);
       const at = wanted.length === 0 ? [] : times.slice(-runs.length);
       // Made just before its first run (or a minute ago): nothing before it is due on the ruler.
       const created = at[0] === undefined ? now - MINUTE : at[0] - MINUTE;
