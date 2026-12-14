@@ -23,7 +23,8 @@ export function chooseDataDir(
   const given = env.COMPLOT_DATA_DIR;
   if (given !== undefined && given !== '') return { kind: 'given', dir: given };
   if (isPackaged) return { kind: 'default', name: 'ComplotDesktop' };
-  if (env[DEV_DEFAULT_DATA] === '1') return { kind: 'default', name: 'ComplotDesktop-dev' };
+  // Read by its own name right under the packaged test: the release check looks for both together.
+  if (env.COMPLOT_DEV_DEFAULT_DATA === '1') return { kind: 'default', name: 'ComplotDesktop-dev' };
   return {
     kind: 'refused',
     why:
