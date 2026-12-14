@@ -246,11 +246,29 @@ for (const theme of ['dark', 'light'] as const) {
       index(`${file}  ${what}`);
       say(`  ${file}`);
     };
-    const small = async (name: string, what: string, bottom = true): Promise<void> => {
+    /** The last card ends above the dock: none of its choices is under the field. */
+    const clearsDock = async (): Promise<void> => {
+      const gap = await page.evaluate(
+        ({ room, card }) => {
+          const ask = [...document.querySelectorAll(card)].at(-1)?.getBoundingClientRect();
+          const dock = document.querySelector(`${room} .th-dock`)?.getBoundingClientRect();
+          return ask === undefined || dock === undefined ? null : dock.top - ask.bottom;
+        },
+        { room, card },
+      );
+      if (gap === null || gap < -1) throw new Error(`The card runs under the dock (${gap})`);
+    };
+    const small = async (
+      name: string,
+      what: string,
+      bottom = true,
+      check?: () => Promise<void>,
+    ): Promise<void> => {
       await resize(app, 720, 600);
       size = '720';
       await settle(page, 700);
       if (bottom) await latest(page);
+      await check?.();
       await shot(name, what);
       await resize(app, 1280, 800);
       size = '1280';
@@ -372,11 +390,17 @@ for (const theme of ['dark', 'light'] as const) {
       await page.waitForSelector('[data-section="permission"]');
       await settle(page, 900);
       await away();
+      await clearsDock();
       await shot(
         'way-out',
         'Permission pressed on the card: Details opens at the level; the card clears the dock',
       );
-      await small('way-out', 'the way out at 720x600: the card still clears the dock', false);
+      await small(
+        'way-out',
+        'the way out at 720x600: the card still clears the dock',
+        false,
+        clearsDock,
+      );
       await details(false);
       await choose(new RegExp(`^${w.allow}$`));
       await settled();

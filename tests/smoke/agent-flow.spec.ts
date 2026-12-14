@@ -454,7 +454,11 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
         'Sends when Keeper finishes',
       );
       await word.click();
-      await expect(rows).toHaveText(['first after', 'second after', 'third after']);
+      await expect(rows.locator('.th-queued-text')).toHaveText([
+        'first after',
+        'second after',
+        'third after',
+      ]);
     });
 
     await test.step('edit one and remove one', async () => {
@@ -462,9 +466,13 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       const field = page.locator(`${room} .th-queued[data-editing] input`);
       await field.fill('third, edited');
       await field.press('Enter');
-      await expect(rows).toHaveText(['first after', 'second after', 'third, edited']);
+      await expect(rows.locator('.th-queued-text')).toHaveText([
+        'first after',
+        'second after',
+        'third, edited',
+      ]);
       await rows.nth(0).getByRole('button', { name: 'Remove' }).click();
-      await expect(rows).toHaveText(['second after', 'third, edited']);
+      await expect(rows.locator('.th-queued-text')).toHaveText(['second after', 'third, edited']);
     });
 
     await test.step('Send now on one: it goes into the running turn, the other keeps waiting', async () => {
@@ -508,8 +516,10 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       await rows.nth(0).getByRole('button', { name: 'Send now' }).click();
       await expect(page.locator(card)).toHaveCount(0, { timeout: 15_000 });
       await expect(word).toHaveCount(0);
-      await expect(page.locator(room)).toContainText('Look at the log instead');
       await idle(page);
+      // The words are the answer: kept with the ask, in the turn's line of work.
+      await page.locator(room).getByRole('button', { name: /git status/ }).last().click();
+      await expect(page.locator(room)).toContainText('Look at the log instead');
     });
 
     expect(errors).toEqual([]);

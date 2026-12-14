@@ -81,7 +81,7 @@ function QueuedRow({ message, onEdit, onRemove, onSendNow }: QueuedRowProps) {
   return (
     <li className="th-queued">
       <Icon name="corner-down-left" size={14} />
-      <span>{message.text}</span>
+      <span className="th-queued-text">{message.text}</span>
       <span className="th-queued-tools">
         {onSendNow !== undefined && (
           // Said in words: a bare arrow on a row of a list reads as "move up".
