@@ -154,6 +154,29 @@ try {
     const threadId = core.require(agent.id).mainThreadId as string;
     const thread = sessions.thread({ id: threadId });
     if (thread === null) throw new Error('no conversation');
+    const turnMs: number[] = [];
+    for (let i = 0; i < RUNS; i++) {
+      const t0 = performance.now();
+      await send(agent.id, 'hello');
+      turnMs.push(performance.now() - t0);
+    }
+    const callMs: number[] = [];
+    const reached = (): number =>
+      [...servers.values()].reduce(
+        (n, server) => n + server.calls.filter((call) => call === 'report_001').length,
+        0,
+      );
+    const reachedBefore = reached();
+    if (agent.id !== none.id) {
+      const first = core.apps.get(apps[0] as string);
+      const slug = first === null ? '' : first.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      for (let i = 0; i < RUNS; i++) {
+        const t0 = performance.now();
+        await send(agent.id, `call app-${slug}.report_001 {}`);
+        callMs.push(performance.now() - t0);
+      }
+    }
+    // Last: a session started again re-grants the hub, which retires the running session’s pass.
     const startMs: number[] = [];
     let offered = { servers: 0, count: 0, bytes: 0 };
     for (let i = 0; i < RUNS; i++) {
@@ -171,22 +194,6 @@ try {
         }
       }
     }
-    const turnMs: number[] = [];
-    for (let i = 0; i < RUNS; i++) {
-      const t0 = performance.now();
-      await send(agent.id, 'hello');
-      turnMs.push(performance.now() - t0);
-    }
-    const callMs: number[] = [];
-    if (agent.id !== none.id) {
-      const first = core.apps.get(apps[0] as string);
-      const slug = first === null ? '' : first.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      for (let i = 0; i < RUNS; i++) {
-        const t0 = performance.now();
-        await send(agent.id, `call app-${slug}.report_001 {}`);
-        callMs.push(performance.now() - t0);
-      }
-    }
     rows.push({
       agent: agent.name,
       appsOn: offered.servers,
@@ -196,6 +203,7 @@ try {
       sessionStartMs: median(startMs),
       turnMs: median(turnMs),
       appCallTurnMs: callMs.length === 0 ? null : median(callMs),
+      appCallsReached: reached() - reachedBefore,
     });
   }
   const machine = load();
