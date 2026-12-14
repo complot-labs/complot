@@ -2,7 +2,8 @@
  * Pictures of the coding tools' updates running in the background, in the real built app, for
  * review: the notice that counts three updates, a card before its update, updating (with the
  * percent the tool reports) while another waits its turn, updated, each failure with its words
- * and its one action, Details open, and an update waiting for a running thread.
+ * and its one action, Details open, and an update waiting for an agent at work and for a running
+ * thread.
  *
  * Three tools stand in (the scripted demo tool and the recorded Claude Code and Codex: no real
  * tool starts), each replaced for the update by a stand-in script from
@@ -62,6 +63,9 @@ const WORDS = {
     stop: 'Stop',
     noProject: 'New thread, no project',
     three: '3 tools have updates',
+    agentsTab: 'Agents',
+    agentRole: 'Keeps the release notes',
+    agentDo: 'Write the release notes as work lands.',
   },
   es: {
     settings: 'Configuración',
@@ -73,6 +77,9 @@ const WORDS = {
     stop: 'Detener',
     noProject: 'Nuevo hilo sin proyecto',
     three: '3 herramientas por actualizar',
+    agentsTab: 'Agentes',
+    agentRole: 'Lleva las notas de versión',
+    agentDo: 'Escribir las notas de versión a medida que llega el trabajo.',
   },
 } as const;
 
@@ -187,34 +194,53 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
 
     await card('demo').getByRole('button', { name: w.update, exact: true }).click();
     await card('claude').getByRole('button', { name: w.update, exact: true }).click();
-    await line('demo').filter({ hasText: /\d+ %/ }).waitFor({ timeout: 20_000 });
+    // A percent the usage meters below do not show (12 % and 40 %): it is the command's own.
+    await line('demo')
+      .filter({ hasText: /\b(37|64|88) %/ })
+      .waitFor({ timeout: 20_000 });
     await show('demo');
     await shot(
       page,
       `updating-${tag}`,
       `Demo updating with the percent its command printed (working glyph, no terminal); Claude Code below waits its turn: "updates after Demo" with Cancel (${tag})`,
     );
-    await line('demo').filter({ hasText: LATEST }).waitFor({ timeout: 30_000 });
-    await line('claude').filter({ hasText: LATEST }).waitFor({ timeout: 30_000 });
+    await card('demo').locator('.tu-glyph[data-tone="ok"]').waitFor({ timeout: 30_000 });
+    await card('claude').locator('.tu-glyph[data-tone="ok"]').waitFor({ timeout: 30_000 });
     await show('demo');
     await shot(
       page,
       `updated-${tag}`,
-      `updated: the line says the new version with a check, the row's version is the new one, ✕ puts the line away (${tag})`,
+      `updated: the head carries the new version, the line under it is a quiet "Updated" with the check and nothing to press; it goes when Accounts is left (${tag})`,
     );
-    await card('demo').getByRole('button', { name: w.close }).click();
-    await card('claude').getByRole('button', { name: w.close }).click();
+    // Leaving Accounts puts the updated lines away.
+    await page.keyboard.press('Escape');
+    await accounts();
 
     const failures: [StandInKind, string][] = [
       [
         'elevation',
-        'needs administrator rights: "As administrator" with the command and Copy, no Try again',
+        'needs administrator rights: "copy the command and run it in PowerShell as administrator", the command on one line with Copy, no Try again',
       ],
-      ['locked', 'in use by another program (its file held open): Try again, the command by hand'],
-      ['network', 'no network connection: Try again, the command by hand'],
-      ['missing', 'npm missing: "Could not find npm", the command by hand, no Try again'],
-      ['question', 'it stopped to ask a question nobody can answer: the command by hand'],
-      ['hang', 'stopped after its time (12 s in this run): Try again'],
+      [
+        'locked',
+        'in use by another program (its file held open): "close Claude Code where it is open, then try again", Try again, the command with Copy',
+      ],
+      [
+        'network',
+        'no network connection: "check the connection, then try again", Try again, the command with Copy',
+      ],
+      [
+        'missing',
+        'npm missing: "install Node.js, which includes npm, then restart Complot", no command (it would fail the same way), no Try again',
+      ],
+      [
+        'question',
+        'it asked a question nobody can answer in the background: "run it in PowerShell to answer it", the command with Copy',
+      ],
+      [
+        'hang',
+        'it took too long (12 s in this run): "took more than 12 s", "try again, or run it in PowerShell", Try again, the command with Copy',
+      ],
     ];
     for (const [kind, what] of failures) {
       const tool = await again('claude', kind);
@@ -223,7 +249,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
         await card('claude').getByRole('button', { name: w.update, exact: true }).click();
         await card('claude').locator('.tu-glyph[data-tone="bad"]').waitFor({ timeout: 30_000 });
         await show('claude');
-        await shot(page, `failed-${kind}-${tag}`, `${what}; Details closed (${tag})`);
+        await shot(page, `failed-${kind}-${tag}`, `${what}; Details closed, no exit code (${tag})`);
         if (kind === 'locked') {
           await card('claude').locator('.tu-details').getByRole('button').first().click();
           await card('claude').locator('.tu-output').filter({ hasText: /\S/ }).waitFor();
@@ -232,7 +258,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
           await shot(
             page,
             `details-open-${tag}`,
-            `Details open under the failure: what the command printed, plain, with its exit code beside "Details" (${tag})`,
+            `Details open: the whole command, what it printed in a plain block, and the exit code under it (${tag})`,
           );
         }
         await card('claude').getByRole('button', { name: w.close }).click();
@@ -241,8 +267,38 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
       }
     }
 
-    // A thread of the demo tool that keeps working until it is stopped.
+    // The owner's case: an agent of the demo tool at work.
     await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: w.agentsTab }).click();
+    await page.locator('[data-action="new-agent"]').first().click();
+    const form = page.locator('[data-form="create-agent"]');
+    await form.locator('input[id$="name"]').fill('Atlas');
+    await form.locator('input[id$="role"]').fill(w.agentRole);
+    await form.locator('textarea[id$="do"]').fill(w.agentDo);
+    await form.locator('[data-action="create"]').click();
+    const room = page.locator('.ag-room');
+    await page.locator('.ab-agent').first().waitFor({ timeout: 30_000 });
+    await page.locator('.ag-room[data-busy]').waitFor({ state: 'detached', timeout: 90_000 });
+    await room.locator('.composer-editor').click();
+    await page.keyboard.insertText('pictures hold');
+    await page.keyboard.press('Enter');
+    await page.locator('.ag-room[data-busy]').waitFor({ timeout: 15_000 });
+    await accounts();
+    await again('demo', 'clean');
+    await card('demo').getByRole('button', { name: w.update, exact: true }).click();
+    await card('demo').getByRole('button', { name: w.cancel }).waitFor();
+    await show('demo');
+    await shot(
+      page,
+      `waiting-agent-${tag}`,
+      `Demo waits for the agent at work, by its name: "updates when Atlas finishes" with Cancel; nothing ran yet (${tag})`,
+    );
+    await card('demo').getByRole('button', { name: w.cancel }).click();
+    await page.keyboard.press('Escape');
+    await room.getByRole('button', { name: w.stop }).first().click();
+    await page.locator('.ag-room[data-busy]').waitFor({ state: 'detached', timeout: 30_000 });
+
+    // A thread of the demo tool that keeps working until it is stopped.
     await page.keyboard.press('Control+k');
     const palette = page.locator('[role="dialog"]').filter({ has: page.getByRole('combobox') });
     await palette.getByRole('combobox').fill(language === 'en' ? 'no project' : 'sin proyecto');
@@ -253,21 +309,20 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
     const stop = page.locator('.code-main').getByRole('button', { name: w.stop }).first();
     await stop.waitFor({ timeout: 20_000 });
     await accounts();
-    await again('demo', 'clean');
     await card('demo').getByRole('button', { name: w.update, exact: true }).click();
     await card('demo').getByRole('button', { name: w.cancel }).waitFor();
     await show('demo');
     await shot(
       page,
       `waiting-thread-${tag}`,
-      `Demo waits for its running thread: "updates when a thread finishes" with Cancel; nothing ran yet (${tag})`,
+      `Demo waits for its running thread, by its title: "updates when “pictures hold” finishes" with Cancel; nothing ran yet (${tag})`,
     );
     // A thread still working, or an update running, would hold the app's quit on its question:
     // the thread is stopped and the update it held is let run to its end.
     await page.keyboard.press('Escape');
     await stop.click();
     await accounts();
-    await line('demo').filter({ hasText: LATEST }).waitFor({ timeout: 30_000 });
+    await card('demo').locator('.tu-glyph[data-tone="ok"]').waitFor({ timeout: 30_000 });
   } finally {
     // Never left hanging on the quit question: after half a minute this run's own app is ended.
     const closed = await Promise.race([

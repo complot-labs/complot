@@ -32,9 +32,14 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
     await page.locator('[data-open="accounts"]').click();
     const dialog = page.getByRole('dialog', { name: 'Configuración' });
     await expect(dialog).toBeVisible();
-    // Every state is there: the failed update's line and its command by hand among them.
+    // Every state is there: the failed update's line, what to do and its command among them.
     await expect(dialog.getByText('En uso por otro programa', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Cerrar Grok donde esté abierto y reintentar')).toBeVisible();
     await expect(dialog.locator('.tu-command')).toHaveCount(1);
+    // Its exit code is not on the card: it is behind Details, with the whole command.
+    await expect(dialog.locator('.tu-exit')).toHaveCount(0);
+    await dialog.locator('.tu-details').getByRole('button', { name: 'Detalles' }).click();
+    await expect(dialog.locator('.tu-exit')).toHaveText('Código de salida 1');
     // The tools that are not installed fold into one row: open it, its lines are words too.
     await dialog.getByRole('button', { name: /sin instalar/ }).click();
     await expect(dialog.getByText('Instalar desde una terminal:')).toBeVisible();
@@ -44,7 +49,14 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
         const text = node.textContent?.trim() ?? '';
-        if (text !== '' && node.parentElement?.closest('[hidden], [aria-hidden="true"]') == null) {
+        const parent = node.parentElement;
+        // A command is the tool's own, as written; one cut in the middle is in two pieces.
+        const asWritten = parent?.closest('.tu-command, .tu-full-command, .settings-step-command');
+        if (
+          text !== '' &&
+          asWritten == null &&
+          parent?.closest('[hidden], [aria-hidden="true"]') == null
+        ) {
           out.push(text);
         }
       }
@@ -58,8 +70,6 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
         ENGLISH.test(line),
     );
     expect(english).toEqual([]);
-    // The failed update's exit code, beside its Details, in the person's words.
-    await expect(dialog.locator('.tu-details')).toContainText('Código de salida 1');
     // A failed check's detail too: the exit code in the person's words, not an error's.
     await page.mouse.move(2, 2);
     await dialog.getByText('La verificación de Antigravity falló').hover();
