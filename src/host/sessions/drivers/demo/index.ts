@@ -572,11 +572,8 @@ class DemoSession implements DriverSession {
           },
           ...(result.media === undefined ? {} : { media: result.media }),
         });
-        await this.#step(
-          { type: 'text', text: saidAfterCall(step.tool, step.args, result.ok, result.text) },
-          `${block}-after`,
-          signal,
-        );
+        const after = saidAfterCall(step.tool, step.args, result.ok, result.text);
+        if (after !== '') await this.#step({ type: 'text', text: after }, `${block}-after`, signal);
         return;
       }
       default:

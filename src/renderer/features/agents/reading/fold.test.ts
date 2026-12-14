@@ -278,6 +278,42 @@ describe('own lines', () => {
     expect(browsesUnmarked(node('complot-memory_recall', 'other'))).toBe(false);
   });
 
+  it('folds the words after a task card that only say the card again', () => {
+    const handed = (said: string, turnId: string, task = 'Find the price of a ticket.'): Item[] => [
+      {
+        ...base(`u-${turnId}`, turnId, T0),
+        kind: 'user',
+        text: 'Find the price of a ticket.',
+        attachments: [],
+      },
+      {
+        ...base(`a-${turnId}`, turnId, T0 + 100),
+        kind: 'tool',
+        tool: call(
+          'mcp__complot-agents__assign',
+          { agent: 'Scout', task },
+          'done',
+          T0 + 100,
+          50,
+          'Handed to Scout.',
+        ),
+      },
+      { ...base(`t-${turnId}`, turnId, T0 + 200), kind: 'text', text: said, streaming: false },
+    ];
+    // The card right there names Scout and the task: handing it over says nothing new.
+    const again = withOwnLines(handed('I asked Scout to take this on.', 'a'));
+    expect(again.some((item) => item.kind === 'text' && !isAside(item))).toBe(false);
+    const es = withOwnLines(
+      handed('Le encargué a Scout buscar el precio.', 'b', 'Buscar el precio de la entrada.'),
+    );
+    expect(es.some((item) => item.kind === 'text' && !isAside(item))).toBe(false);
+    // Words that add something stand.
+    const more = withOwnLines(
+      handed('I asked Scout. Meanwhile I will draft the invitation myself.', 'c'),
+    );
+    expect(more.some((item) => item.kind === 'text' && !isAside(item))).toBe(true);
+  });
+
   it('does not say the notification twice when the last words only repeat it', () => {
     // Recorded with a free model: it notified, then answered with the same sentence.
     const said = 'Two chairs: shipped, due Monday.';

@@ -13,4 +13,8 @@ describe('what the demo agent says after a call that asked the person', () => {
       'That did not work. I will try another way.',
     );
   });
+
+  it('says nothing after handing a task on: the task’s card says it', () => {
+    expect(saidAfterCall('assign', { agent: 'Scout', task: 'Find it.' }, true)).toBe('');
+  });
 });

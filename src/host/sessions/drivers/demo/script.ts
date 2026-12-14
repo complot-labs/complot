@@ -82,8 +82,8 @@ const CALL =
 
 /**
  * What the demo agent says after a tool call, in a sentence of its own, as a
- * model would. It never repeats the tool's result: that is written for the
- * model and stays in the tool's card.
+ * model would; nothing when the call left a card that says it. It never repeats
+ * the tool's result: that is written for the model and stays in the tool's card.
  */
 export function saidAfterCall(
   tool: string,
@@ -102,10 +102,9 @@ export function saidAfterCall(
   if (!ok && output.trimStart().startsWith(ASK_DENIED)) return 'Understood. I will not do that.';
   if (!ok) return 'That did not work. I will try another way.';
   switch (tool) {
-    case 'assign': {
-      const agent = named('agent');
-      return agent === null ? 'I handed that on.' : `I asked ${agent} to take this on.`;
-    }
+    // The task's card names the agent and the task: handing it on adds no sentence.
+    case 'assign':
+      return '';
     case 'send_message': {
       const to = named('to');
       return to === null ? 'I sent the message.' : `I wrote to ${to}.`;

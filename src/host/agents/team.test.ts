@@ -185,8 +185,8 @@ describe('team tools', () => {
       said: 'Draft the launch note.',
     });
     expect(task?.text).toContain('Draft the launch note.');
-    // The chief's own words after handing it on are its own sentence, never the tool's result.
-    expect(texts(items(chiefThread))).toContain('I asked Writer to take this on.');
+    // The task's card says it was handed on: no words repeat it, and never the tool's result.
+    expect(texts(items(chiefThread)).some((text) => text.includes('Writer'))).toBe(false);
 
     // The answer arrives as the chief's next message, without polling.
     await until(() =>

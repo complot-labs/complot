@@ -27,7 +27,7 @@
 
 import type { AgentQuestion } from '../../../../shared/agents';
 import { approvalAnswered } from '../../../../shared/asks';
-import { addsTo } from '../../../../shared/said';
+import { addsTo, HANDING_OVER } from '../../../../shared/said';
 import type { Item, PersonRequest, ToolCall } from '../../../../shared/sessions';
 import { CONNECTED_APP_PREFIX } from '../../../../shared/tools';
 import type { WorkNode } from '../../thread';
@@ -170,6 +170,9 @@ function toldBefore(
         add(told, item.turnId, `${origin.app ?? ''} ${origin.count ?? ''}`);
       }
     }
+    // A task handed out is said by its card: the agent, the task and handing it over.
+    const handed = item.kind === 'tool' ? handedOver(item.tool) : null;
+    if (handed !== null) add(told, item.turnId, handed);
     // A card that asks whether a routine is still wanted asks; the words above it explain.
     if (item.kind === 'notice' && item.notice.life != null && item.notice.code === 'ended') {
       const { life } = item.notice;
@@ -181,6 +184,21 @@ function toldBefore(
     }
   }
   return { told, ends };
+}
+
+/** What a task's card says when a call handed a task to an agent: its name, the task, the act. */
+function handedOver(tool: ToolCall): string | null {
+  const own = ownCall(tool.name);
+  if (own?.toolset !== 'agents' || own.tool !== 'assign' || tool.status !== 'done') return null;
+  let input: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(tool.detail?.type === 'generic' ? tool.detail.input : '');
+    if (typeof parsed === 'object' && parsed !== null) input = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const words = (value: unknown): string => (typeof value === 'string' ? value : '');
+  return `${words(input.agent)}. ${words(input.task)}. ${HANDING_OVER.join(' ')}`;
 }
 
 /**
