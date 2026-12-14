@@ -181,6 +181,11 @@ describe('what a watch takes', () => {
       kind: 'until',
       at: '2026-12-20T23:59',
     });
+    // A day and an hour as people write them, with a space: the same moment.
+    expect(watchLifeOf({ lasts: 'until_date', end_date: '2027-05-30 18:00' })).toEqual({
+      kind: 'until',
+      at: '2027-05-30T18:00',
+    });
     expect(() => watchLifeOf({ lasts: 'until_date' })).toThrow();
     expect(() => watchLifeOf({})).toThrow();
     expect(parseWatchLife({ kind: 'once' })).toEqual({ kind: 'once' });

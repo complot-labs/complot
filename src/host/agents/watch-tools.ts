@@ -130,8 +130,11 @@ export function watchLifeOf(input: Input): WatchLife {
   if (lasts === 'once') return { kind: 'once' };
   if (lasts === 'always') return { kind: 'always' };
   if (lasts === 'until_date') {
-    const at = endMoment(text(input.end_date));
-    if (at === null) throw new ToolError('until_date needs end_date as YYYY-MM-DD');
+    // A day and an hour as people write them ("2027-05-30 18:00") are the same moment.
+    const at = endMoment(text(input.end_date).replace(/^(\d{4}-\d{2}-\d{2}) +(?=\d)/, '$1T'));
+    if (at === null) {
+      throw new ToolError('until_date needs end_date as YYYY-MM-DD or YYYY-MM-DDTHH:mm');
+    }
     return { kind: 'until', at };
   }
   const condition = text(input.end_condition);
