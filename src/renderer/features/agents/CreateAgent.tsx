@@ -1,5 +1,6 @@
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { AGENT_COLORS, type Agent, type AgentColor } from '../../../shared/agents';
+import type { PolicyMode } from '../../../shared/browser';
 import type { ProviderStatus, SessionControl } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
@@ -14,6 +15,7 @@ import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions
 import { chiefStrings } from './chief/strings';
 import { useControls } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
+import { LevelChoice } from './LevelChoice';
 import { forAgents, reasonOf } from './model';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
 import { agentsStrings } from './strings';
@@ -89,6 +91,8 @@ function CreateForm({ preset }: FormProps) {
   const [instructions, setInstructions] = useState(preset.instructions);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  // How much it may do without asking: chosen here, the same control as in its details.
+  const [level, setLevel] = useState<PolicyMode>(preset.browserMode ?? 'guided');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -162,7 +166,7 @@ function CreateForm({ preset }: FormProps) {
         instructions: instructions.trim(),
         providerId: provider.id,
         controls: values,
-        browserMode: preset.browserMode,
+        browserMode: level,
         tools: preset.tools,
         folders: preset.folders,
       })
@@ -275,6 +279,18 @@ function CreateForm({ preset }: FormProps) {
         )}
         {!chief && <RiskNotes controls={controls} />}
       </div>
+      {!chief && usable && (
+        <div className="ag-field" data-field="permission">
+          <span>{s.permission}</span>
+          <LevelChoice
+            name={`${ids}level`}
+            controls={controls}
+            values={values}
+            level={level}
+            onPick={setLevel}
+          />
+        </div>
+      )}
       {chief && (
         <div className="ag-field ch-brief-field">
           <div className="ch-brief-pick">

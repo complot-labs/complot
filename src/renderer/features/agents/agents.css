@@ -2091,6 +2091,10 @@
   .ag-routine-last[data-outcome="failed"] {
     color: var(--bad);
   }
+  /* Why a fire was skipped is an explanation: it reads in the second ink. */
+  .ag-routine-why {
+    color: var(--text-2);
+  }
   /* The routine that is the chief's daily briefing: its mark before the name. */
   .ag-routine-mark {
     display: inline-flex;
@@ -2421,6 +2425,12 @@
   .ag-modes + .ui-settings-row {
     border-top: var(--hair) solid var(--line);
   }
+  /* What no level changes closes the card, under a line as its rows are. */
+  .ui-settings-card > .ag-level-keeps {
+    margin: 0;
+    padding: var(--space-12) var(--space-16);
+    border-top: var(--hair) solid var(--line);
+  }
   .ag-site {
     display: flex;
     align-items: center;
@@ -2600,68 +2610,6 @@
     margin-inline-start: var(--space-6);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
-  }
-  /* Two columns of services; one under 600 px of page (a window of about 720 px). */
-  .ag-catalog {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 0;
-    padding: 0;
-    border-radius: var(--r-lg);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
-    list-style: none;
-  }
-  .ag-catalog-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-    min-width: 0;
-    min-height: var(--h-settings-row);
-    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
-    /* Rows after the first two start with a line; the right column with a line too. */
-    &:nth-child(n + 3) {
-      border-top: var(--hair) solid var(--line);
-    }
-    &:nth-child(2n) {
-      border-inline-start: var(--hair) solid var(--line);
-    }
-    /* A service alone on its line takes the whole line: no empty half, its action at the end. */
-    &:last-child:nth-child(odd) {
-      grid-column: 1 / -1;
-    }
-  }
-  @container ag-apps (width < 600px) {
-    .ag-catalog {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .ag-catalog-row {
-      &:nth-child(n + 2) {
-        border-top: var(--hair) solid var(--line);
-      }
-      &:nth-child(2n) {
-        border-inline-start: 0;
-      }
-    }
-  }
-  /* Two services side by side start level: names on one line across the row, whatever the
-     length of what each lets the agent do; the action centred on the name's line. */
-  .ag-catalog-row {
-    align-items: flex-start;
-    & > .ag-catalog-state {
-      margin-block-start: calc((var(--type-ui-line) - var(--type-meta-line)) / 2);
-    }
-    & > button {
-      margin-block-start: calc((var(--type-ui-line) - var(--h-control-sm)) / 2);
-    }
-  }
-  .ag-catalog-state {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-4);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
   }
   /* A service's initial on a neutral square: no service's logo is drawn. */
   .ag-tile {

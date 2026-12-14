@@ -21,6 +21,7 @@ import { POLICY_MODES, type PolicyMode } from '../../shared/browser';
 import { RpcError } from '../../shared/rpc/errors';
 import { type OsBridge, parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
+import { checkedAddress, connectWithKey, type KeyTarget } from './app-keys';
 import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
@@ -265,6 +266,21 @@ function serviceAddress(service: string): string {
   return listed.url;
 }
 
+/** A listed service's address for a key: its own key address when it has one. */
+function keyServiceAddress(service: string): string {
+  // A stand-in a test points the service at wins; otherwise the key's own address, if it has one.
+  const address = serviceAddress(service);
+  const listed = catalogApp(service);
+  return listed !== null && address === listed.url ? (listed.key?.url ?? address) : address;
+}
+
+/** Whom a pasted key is for: a listed service, an address, or an app connected so before. */
+function keyTargetOf(p: Record<string, unknown>): KeyTarget {
+  if (p.id !== undefined) return { id: id(p.id) };
+  if (p.service !== undefined) return { service: id(p.service, 'service') };
+  return { name: str(p.name, 'name', 200), url: str(p.url, 'url', 2000) };
+}
+
 /**
  * A listed service signed in to on an agent's computer. Test hook (never
  * passed to a packaged build): `COMPLOT_TEST_SITE_ADDRESSES`, a JSON object of
@@ -289,10 +305,10 @@ function listedSite(service: string): ListedSite | null {
         signIn: typeof o.signIn === 'string' ? o.signIn : listed.site.signIn,
         origins: texts(o.origins),
         domains: texts(o.domains),
-        signedIn: {
-          host: typeof signedIn.host === 'string' ? signedIn.host : listed.site.signedIn.host,
-          path: typeof signedIn.path === 'string' ? signedIn.path : listed.site.signedIn.path,
-        },
+        signedIn:
+          typeof signedIn.host === 'string' && typeof signedIn.path === 'string'
+            ? { host: signedIn.host, path: signedIn.path }
+            : listed.site.signedIn,
         feed: typeof o.feed === 'string' ? o.feed : listed.site.feed,
       },
     };
@@ -479,7 +495,10 @@ export default defineDomain('agents', {
       },
       greet: (params) => guard(() => core.greet(id(obj(params).agentId))),
       instructions: (params) =>
-        guard(() => ({ text: core.instructionsOf(core.require(id(obj(params).agentId)), null) })),
+        guard(async () => {
+          const agent = core.require(id(obj(params).agentId));
+          return { text: core.instructionsOf(agent, null, await core.levelOf(agent)) };
+        }),
 
       memories: (params) => {
         const p = obj(params);
@@ -624,6 +643,30 @@ export default defineDomain('agents', {
           return core.connectService(service, serviceAddress(service));
         }),
       reconnectApp: (params) => guard(() => core.reconnectApp(id(obj(params).id))),
+      connectAppKey: (params) => {
+        const p = obj(params);
+        return guard(async () => {
+          const result = await connectWithKey(
+            {
+              apps: core.apps,
+              accounts: core.accounts,
+              now: Date.now,
+              address: keyServiceAddress,
+            },
+            keyTargetOf(p),
+            str(p.key, 'key', 4000),
+            AbortSignal.timeout(30_000),
+          );
+          appsChanged();
+          return result;
+        });
+      },
+      connectAddress: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.connectAddress(str(p.name, 'name', 200), checkedAddress(str(p.url, 'url', 2000))),
+        );
+      },
       cancelSignIn: (params) => guard(() => core.cancelSignIn(id(obj(params).id))),
       signInSite: (params) => {
         const p = obj(params);

@@ -547,3 +547,23 @@ function parseWeb(text: string): string | null {
     return null;
   }
 }
+
+/**
+ * A site as the person names it, everywhere it is shown (a card, a step, a
+ * rule): its host, without the scheme, `www.`, the port or the page. A local
+ * or numeric address keeps its port, where it is what tells two sites apart.
+ * The full address is for where the page itself matters.
+ */
+export function siteName(address: string): string {
+  const text = address.trim();
+  if (text === '') return text;
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+  } catch {
+    return text;
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  if (host === '' || /\s/.test(text)) return text;
+  return addressKind(host) === 'name' || url.port === '' ? host : `${host}:${url.port}`;
+}
