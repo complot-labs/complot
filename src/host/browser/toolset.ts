@@ -769,7 +769,7 @@ export class BrowserTools {
       if (state.tabId === tab.id) state.tabId = null;
       return result(`Closed tab ${tab.id}.`, tab);
     }
-    const tabs = core.listSync().filter((tab) => tab.profile === profile);
+    const tabs = this.#agentTabs(profile);
     if (tabs.length === 0) return 'No tabs are open. Call navigate with a url to open one.';
     const current = state.tabId ?? this.#fallbackTab(profile)?.id ?? null;
     const lines = tabs
@@ -1440,17 +1440,21 @@ export class BrowserTools {
 
   #ownTab(tabId: string, profile: ProfileId): EngineTab {
     const tab = this.#o.core.engineTab(tabId);
-    if (tab === null || tab.profile !== profile) {
+    if (tab === null || tab.profile !== profile || tab.openedBy === 'watch') {
       throw new ToolError(`There is no tab ${tabId} in this browser. Call tabs to list them.`);
     }
     return tab;
   }
 
-  #fallbackTab(profile: ProfileId): EngineTab | null {
-    const tabs = this.#o.core
+  /** The agent's pages: a watch's own page is never one of them (`watch-pages.ts`). */
+  #agentTabs(profile: ProfileId): EngineTab[] {
+    return this.#o.core
       .listSync()
-      .filter((tab) => tab.profile === profile)
-      .sort((a, b) => b.createdAt - a.createdAt);
+      .filter((tab) => tab.profile === profile && tab.openedBy !== 'watch');
+  }
+
+  #fallbackTab(profile: ProfileId): EngineTab | null {
+    const tabs = this.#agentTabs(profile).sort((a, b) => b.createdAt - a.createdAt);
     return tabs[0] ?? null;
   }
 
