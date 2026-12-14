@@ -10,6 +10,7 @@ import { ShipDevPage } from '../features/ship/dev/ShipDevPage';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
 import { UsageDev } from '../features/usage/dev/UsageDev';
 import { UsageLiveDev } from '../features/usage/dev/UsageLiveDev';
+import { UsageSwitchDev } from '../features/usage/dev/UsageSwitchDev';
 import { ComposerPage } from './composer/ComposerPage';
 import { Gallery } from './Gallery';
 import {
@@ -81,4 +82,5 @@ export const devPages = {
   'agents/reading': { title: 'Agents · How the work reads', Component: ReadingDev },
   usage: { title: 'Plan usage', Component: UsageDev },
   'usage/live': { title: 'Plan usage · Live', Component: UsageLiveDev },
+  'usage/switch': { title: 'Plan usage · One tool at a time', Component: UsageSwitchDev },
 } satisfies Record<string, DevPage>;

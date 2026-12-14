@@ -5,7 +5,7 @@
 import type { ThreadWorkspace } from '../../../shared/code';
 import type { Project } from '../../../shared/projects';
 import type { Thread } from '../../../shared/sessions';
-import type { CodeData } from './state';
+import type { CodeData, View } from './state';
 
 /** Pinned first, then the order the person gave them. */
 export function orderedProjects(projects: readonly Project[]): Project[] {
@@ -193,4 +193,20 @@ export function search(data: CodeData, query: string, placeholder: string): Sear
   );
   for (const { thread, project } of threads) hits.push({ kind: 'thread', thread, project });
   return hits.slice(0, HITS);
+}
+
+/**
+ * The tool of what the section shows: the open thread's, or the one chosen in the composer of
+ * the thread not yet started (`chosenForNew`, as `resolveChoices` settles it).
+ */
+export function toolOnScreen(
+  data: CodeData,
+  view: View,
+  chosenForNew: string | null,
+): string | null {
+  if (view.kind === 'thread') {
+    const thread = data.threads.get(view.threadId);
+    if (thread !== undefined) return thread.providerId;
+  }
+  return chosenForNew;
 }

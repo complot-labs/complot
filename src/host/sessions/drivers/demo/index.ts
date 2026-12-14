@@ -22,6 +22,7 @@ import type {
 import { contentMedia } from '../../media/wire';
 import { DriverLife, killProcessTree } from '../lifecycle';
 import { callSteps, chunks, type Step, saidAfterCall, scriptFor } from './script';
+import type { StandIn } from './stand-ins';
 import { type DemoStrings, demoWords } from './strings';
 
 /**
@@ -71,6 +72,8 @@ export interface DemoOptions {
    * that stopping the app leaves none behind. Off unless a test asks.
    */
   readonly child?: boolean;
+  /** In place of another tool, for tests (`stand-ins.ts`): its id, name, state and usage. */
+  readonly standIn?: StandIn & { readonly id: string };
 }
 
 const MODELS = [
@@ -630,8 +633,8 @@ class DemoSession implements DriverSession {
 }
 
 export class DemoDriver implements ProviderDriver {
-  readonly id = 'demo';
-  readonly name = 'Demo';
+  readonly id: string;
+  readonly name: string;
   readonly delayMs: number;
   /** Turn count per conversation id: what "resume" brings back. */
   readonly conversations = new Map<string, number>();
@@ -642,9 +645,13 @@ export class DemoDriver implements ProviderDriver {
   readonly #life = new DriverLife('Demo');
   readonly #releases = new Map<DemoSession, () => void>();
   readonly #context: DriverContext;
+  readonly #standIn: (StandIn & { readonly id: string }) | null;
 
   constructor(context: DriverContext, options: DemoOptions = {}) {
     this.#context = context;
+    this.#standIn = options.standIn ?? null;
+    this.id = this.#standIn?.id ?? 'demo';
+    this.name = this.#standIn?.name ?? 'Demo';
     this.delayMs = options.delayMs ?? 20;
     this.#child = options.child === true;
   }
@@ -674,6 +681,25 @@ export class DemoDriver implements ProviderDriver {
 
   async probe(): Promise<ProviderProbe> {
     this.#life.check();
+    const standIn = this.#standIn;
+    if (standIn?.state !== undefined) {
+      return {
+        state: standIn.state,
+        reason: standIn.reason ?? null,
+        version: null,
+        path: null,
+        account: null,
+        capabilities: [],
+        missing: {},
+      };
+    }
+    const probe = this.#readyProbe();
+    return standIn?.usage === false
+      ? { ...probe, capabilities: probe.capabilities.filter((c) => c !== 'limits') }
+      : probe;
+  }
+
+  #readyProbe(): ProviderProbe {
     return {
       state: 'ready',
       reason: null,
@@ -775,7 +801,8 @@ export class DemoDriver implements ProviderDriver {
         {
           id: 'five_hour',
           label: '5-hour',
-          usedPercent: state === 'ok' ? 12 : state === 'reached' ? 100 : 85,
+          usedPercent:
+            state === 'ok' ? (this.#standIn?.used ?? 12) : state === 'reached' ? 100 : 85,
           resetsAt: fiveHourReset,
           durationMs: 5 * hour,
         },

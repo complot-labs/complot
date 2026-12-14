@@ -38,6 +38,22 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
     packaged: 'absent',
     where: 'the demo tool (sessions/drivers/demo)',
   },
+  {
+    name: 'COMPLOT_TEST_STAND_INS',
+    packaged: 'absent',
+    where: 'the demo tool standing in for named tools (sessions/drivers/demo/stand-ins.ts)',
+  },
+  {
+    name: 'COMPLOT_DEV_PAGES',
+    packaged: 'absent',
+    where:
+      'a build-time constant of the renderer (the development pages), false in the release build',
+  },
+  {
+    name: 'COMPLOT_DEV_DEFAULT_DATA',
+    packaged: 'inert',
+    where: 'main, the data folder of a development start (src/main/data-dir.ts)',
+  },
   { name: 'COMPLOT_TEST_CODEX_REPLAY', packaged: 'absent', where: 'drivers/codex/dev-replay.ts' },
   { name: 'COMPLOT_TEST_CLAUDE_REPLAY', packaged: 'absent', where: 'drivers/claude/dev-replay.ts' },
   { name: 'COMPLOT_TEST_SIGNIN_FILE', packaged: 'inert', where: 'host/agents' },
@@ -72,7 +88,7 @@ export interface CodeFile {
   readonly text: string;
 }
 
-const NAME = /COMPLOT_(?:TEST_[A-Z0-9_]*[A-Z0-9]|DEMO_DRIVER)\b/g;
+const NAME = /COMPLOT_(?:TEST_[A-Z0-9_]*[A-Z0-9]|DEV_[A-Z0-9_]*[A-Z0-9]|DEMO_DRIVER)\b/g;
 /** Main's own code: it loads Electron (the host and the speech process never do). */
 const MAIN_SIDE = /\bfrom\s*["']electron["']|\brequire\(\s*["']electron["']\s*\)/;
 /** Main drops every `COMPLOT_TEST_*` variable on the way to a process it starts... */
