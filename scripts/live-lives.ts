@@ -280,6 +280,15 @@ async function runNow(name: string): Promise<void> {
   await page.getByRole('menuitem', { name: 'Run now' }).click();
 }
 
+/** Dismisses a question still open in the room (no turn: the agent is not asked again). */
+async function dismissLeft(): Promise<void> {
+  const left = page.locator(`${room} .ab-question-form`);
+  if ((await left.count()) === 0) return;
+  say('  dismissing a question an earlier case left');
+  await left.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await left.waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
+}
+
 const CASES = [
   {
     key: 'daily',
@@ -375,10 +384,10 @@ try {
       const before = new Set(routines().map((r) => r.id));
       stepStart = turnsRecorded();
       answerWith = 'answer' in item ? item.answer : null;
-      // A question left from an earlier run of this case is answered, not asked again.
-      const asked = (await page.locator(`${room} .ab-question-form input`).count()) > 0;
-      if (asked && answerWith !== null) say(`  answering the question left by ${item.key}`);
-      else await send(item.prompt);
+      // A question another case left (a follow-up the person would not answer now) is
+      // dismissed, so this case's answer never lands on it; then this case is asked.
+      await dismissLeft();
+      await send(item.prompt);
       const allowed = await idle();
       const made = routines().filter((r) => !before.has(r.id));
       const said = (await bubbles()).at(-1) ?? '';
@@ -444,13 +453,14 @@ try {
 
   if (steps.includes('date')) {
     // A routine whose end is a few minutes away: the app ends it by its date, no turn needed.
-    const end = new Date(Date.now() + 4 * 60_000);
+    await dismissLeft();
+    const end = new Date(Date.now() + 5 * 60_000);
     const pad = (n: number): string => String(n).padStart(2, '0');
     const clockText = `${end.getHours() % 12 === 0 ? 12 : end.getHours() % 12}:${pad(end.getMinutes())} ${end.getHours() < 12 ? 'am' : 'pm'}`;
     const before = new Set(routines().map((r) => r.id));
     stepStart = turnsRecorded();
-    answerWith = 'Yes, today only, it ends then.';
-    const prompt = `Every day at 9 am, check example.com/sale for the lamp price, but only until today at ${clockText}: the sale ends then.`;
+    answerWith = 'Yes: every 3 minutes, and it stops at that time today.';
+    const prompt = `Check example.com/sale for the lamp price every 3 minutes until ${clockText} today, when the sale ends.`;
     await send(prompt);
     await idle();
     const made = routines().filter((r) => !before.has(r.id));
@@ -460,7 +470,7 @@ try {
     });
     const target = made[0];
     if (target !== undefined) {
-      const until = Date.now() + 6 * 60_000;
+      const until = Date.now() + 8 * 60_000;
       while (Date.now() < until) {
         if (routines().find((r) => r.id === target.id)?.ended_by != null) break;
         await page.waitForTimeout(5000);
@@ -477,8 +487,13 @@ try {
   }
 
   if (steps.includes('person')) {
+    await dismissLeft();
+    // The bets case's routine: the one that lasts until a date and checks results.
     const bets = routines().find(
-      (r) => r.life?.includes('"until"') === true && r.ended_by === null && /bet/i.test(r.name),
+      (r) =>
+        r.life?.includes('"until"') === true &&
+        r.ended_by === null &&
+        /bet|match|result/i.test(`${r.name} ${r.reason ?? ''}`),
     );
     if (bets === undefined) say('person: no bets routine to end');
     else {
