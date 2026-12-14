@@ -4,6 +4,7 @@ import {
   showSection,
   togglePanel,
   toggleSidebar,
+  yieldSidebar,
 } from './state';
 
 /**
@@ -19,6 +20,7 @@ export const shell = {
   toggleSidebar,
   closeSidebarSheet,
   togglePanel,
+  yieldSidebar,
 };
 
 export { useHeaderNames, useNamedByHeader } from './heading';

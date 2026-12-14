@@ -28,7 +28,7 @@ export function Shell() {
   const active = useSetting('workspace.section');
   const collapsed = useSetting('workspace.sidebarCollapsed');
   const storedWidth = useSetting('workspace.sidebarWidth');
-  const { narrow, sheetOpen } = useStore(shellState);
+  const { narrow, sheetOpen, yielded } = useStore(shellState);
   const [width, setWidth] = useState(storedWidth);
   const [seenStored, setSeenStored] = useState(storedWidth);
   if (seenStored !== storedWidth) {
@@ -70,7 +70,7 @@ export function Shell() {
     leaving === null || SECTIONS.indexOf(leaving.to) > SECTIONS.indexOf(leaving.from) ? 1 : -1;
 
   // The sidebar slides; the card's layout commits under it (docs/design.md §2.5).
-  const open = narrow ? sheetOpen : !collapsed;
+  const open = narrow ? sheetOpen : !collapsed && !yielded;
   const presence = usePresence(open, narrow, (opening) => {
     const duration = tokenMs('--dur-slide');
     const shell = root.current;

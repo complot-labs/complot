@@ -31,10 +31,10 @@ export function TitleBar() {
   const status = useHostStatus();
   const section = useSetting('workspace.section');
   const collapsed = useSetting('workspace.sidebarCollapsed');
-  const { mounted, narrow, sheetOpen } = useStore(shellState);
+  const { mounted, narrow, sheetOpen, yielded } = useStore(shellState);
   const { breadcrumb: Breadcrumb, titleTools: TitleTools } = useSectionSlots(section);
   // Settings lives at the foot of the sidebar; it moves up here whenever that foot is not on screen.
-  const sidebarShown = mounted && (narrow ? sheetOpen : !collapsed);
+  const sidebarShown = mounted && (narrow ? sheetOpen : !collapsed && !yielded);
   const crumbs = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => (crumbs.current === null ? undefined : watchToastSlot(crumbs.current)), []);
   return (
