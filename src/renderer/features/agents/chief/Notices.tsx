@@ -18,6 +18,7 @@ import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
 import { clock, scheduleWords, whenWords } from '../format';
+import { BriefingRetry } from '../reading/Briefing';
 import { useReported, useRoom } from '../room-context';
 import { agentOf, focusDetails, selectAgent, useAgents } from '../store';
 import { agentsStrings } from '../strings';
@@ -406,11 +407,7 @@ export function BriefingMark({
         </span>
       </span>
       {briefing.state === 'writing' && <span className="ab-marker-note">{s.briefWriting}</span>}
-      {briefing.state === 'failed' && (
-        <span className="ch-deleg-problem" title={briefing.error ?? undefined}>
-          {s.briefFailed}
-        </span>
-      )}
+      {briefing.state === 'failed' && <BriefingRetry briefing={briefing} failed={s.briefFailed} />}
     </div>
   );
 }
