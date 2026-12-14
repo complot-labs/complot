@@ -1279,6 +1279,25 @@
     flex: none;
     color: var(--text-2);
   }
+  /*
+   * What the page asks, in the agent's words, under its name: only where the panel is a sheet
+   * over the conversation, which says it above the field everywhere else.
+   */
+  .ag-card-reason {
+    display: none;
+    margin-top: calc(-1 * var(--space-4));
+    padding-inline-start: calc(var(--space-16) + var(--space-8));
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .shell-split[data-sheet] .ag-card-reason {
+    display: -webkit-box;
+  }
   .ag-card-more {
     flex: none;
     margin-inline-start: auto;
@@ -1369,44 +1388,33 @@
     min-width: 0;
     padding: var(--space-6) var(--space-12) 0;
   }
+  /*
+   * Only whole tabs: the pages the row has no room for are in the menu at its end
+   * (`tabsInRow`), never a tab cut at the edge.
+   */
   .ag-cs-tabs {
     display: flex;
     flex: 0 1 auto;
     align-items: center;
     gap: var(--space-4);
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    /* The page brought into view stops clear of a faded end. */
-    scroll-padding-inline: var(--space-32);
-
-    /* An end with pages behind it fades: no tab is cut mid-word at the row's edge. */
-    &[data-more] {
-      mask-image: linear-gradient(
-        to right,
-        transparent,
-        black var(--fade-start, 0%),
-        black calc(100% - var(--fade-end, 0%)),
-        transparent
-      );
-    }
-    &[data-more~="start"] {
-      --fade-start: var(--space-32);
-    }
-    &[data-more~="end"] {
-      --fade-end: var(--space-32);
-    }
+    overflow: hidden;
+  }
+  /* The menu of the rest says its count whole ("3 more", never "3 …"): the tabs give way. */
+  .ag-cs-tabrow > .ag-cs-more {
+    flex: none;
   }
   /*
    * A page's tab and its close glyph, which sits over the tab's end. As wide as what it says,
    * up to a limit, so the gaps between tabs are even; short of room the other pages give way
-   * first, and the page in front keeps what it says.
+   * first, and the page in front keeps what it says. `TAB_ROW` in `stage/stage.ts` counts on
+   * these widths.
    */
   .ag-cs-tab-wrap {
     position: relative;
     display: flex;
     flex: 0 1 auto;
-    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
+    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before it goes in the menu */
     max-width: 220px; /* design-guard: allow the widest a page's tab grows */
     &[data-selected] {
       flex-shrink: 0;
@@ -1553,16 +1561,30 @@
    * still picture (while a divider is dragged, or something floats over it) has the same
    * corners, and the shape does not change when one takes the other's place. Its inset is
    * `PAGE_EDGES` in `stage/chat-column.ts`.
+   *
+   * The frame is drawn only around what is drawn of the page: while the exchange floats at its
+   * foot (`--ag-cs-foot`, the height main does not draw), the frame's lower hairline is the
+   * page's edge, and the band under it is the stage's own surface, the dock's, holding the
+   * card. Nothing paints there: no second layer over the stage, no dark bar across the page.
    */
   .ag-cs-page {
+    --ag-cs-foot: 0px;
     position: relative;
     display: flex;
     flex: 1;
     min-height: 0;
     margin-inline: var(--space-12);
+    /* The page inside its frame's hairline. */
+    padding: var(--hair);
     overflow: hidden;
-    border: var(--hair) solid var(--line);
-    background: var(--bg-inset);
+    &::before {
+      position: absolute;
+      inset: 0 0 var(--ag-cs-foot);
+      border: var(--hair) solid var(--line);
+      background: var(--bg-inset);
+      content: "";
+      pointer-events: none;
+    }
   }
   .ag-cs-real {
     position: absolute;
@@ -1616,32 +1638,50 @@
    * one exchange at a time. Main does not draw the page under it (the page keeps its size,
    * nothing in it moves). Its content fades; the surface never slides, it is cut to its content.
    */
+  /*
+   * Exactly the field's width, at every size: the field is the dock's width less its padding
+   * (16 a side), and this box is the dock's width less the page's margin (12 a side). Its
+   * height is set at the send and kept: the message sent, and room for the answer's lines,
+   * however many have arrived (`--ag-cs-lines`, by the room the page keeps: `answerLines`).
+   */
   .ag-cs-exchange {
     --glass-drop: var(--drop-pill);
+    --ag-cs-lines: 4;
     position: absolute;
     z-index: 1;
     inset-inline: 0;
     bottom: var(--space-12);
     display: grid;
-    width: calc(100% - 2 * var(--space-16));
+    align-content: start;
+    width: calc(100% - 2 * (var(--space-16) - var(--space-12)));
     max-width: var(--column-w);
+    height: calc(
+      2 *
+      var(--space-12) +
+      var(--type-ui-line) +
+      var(--space-4) +
+      var(--ag-cs-lines) *
+      var(--type-ui-line)
+    );
     margin-inline: auto;
     padding: var(--space-12) var(--space-16);
     border-radius: var(--r-xl);
+    line-height: var(--type-ui-line);
     /* Stepped back: one quiet line, as wide as its words. */
     &[data-phase="quiet"] {
       width: fit-content;
       max-width: min(calc(100% - 2 * var(--space-16)), calc(var(--column-w) / 2));
+      height: auto;
       padding: 0;
       border-radius: var(--r-full);
     }
   }
-  /* One exchange's content; the one it replaces fades out in the same place. */
+  /* One exchange's content; the one it replaces fades out in the same place first. */
   .ag-cs-x {
     display: flex;
     grid-area: 1 / 1;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-4);
     min-width: 0;
     animation: ag-cs-x-in var(--dur-swap) var(--ease-out) both;
     /* Seen going after a key too: the keyboard takes the swap to nothing and keeps a short exit. */
@@ -1701,23 +1741,39 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /*
+   * The answer's lines, as many as the room gives (`--ag-cs-lines`), cut at a line's end with
+   * no mark: the action at the end of the last line says there is more. Its control is a little
+   * taller than a line, so the cut lets it out by the difference.
+   */
   .ag-cs-x-answer {
-    display: flex;
+    position: relative;
     flex: 1;
-    flex-direction: column;
-    gap: var(--space-4);
     min-width: 0;
+    height: calc(var(--ag-cs-lines) * var(--type-ui-line));
+    overflow: clip;
+    overflow-clip-margin: var(--space-2);
   }
-  /* A few lines of the answer; the rest is in the conversation, one press away. */
+  /*
+   * Room on the last line for the action: a float the action's own width (an unseen copy of
+   * it) at that line, under a float as tall as the lines above it, so the words wrap there
+   * and only there.
+   */
+  .ag-cs-x-lift {
+    float: right;
+    width: 0;
+    height: calc((var(--ag-cs-lines) - 1) * var(--type-ui-line));
+  }
+  .ag-cs-x-room {
+    float: right;
+    clear: right;
+    height: var(--type-ui-line);
+    visibility: hidden;
+  }
   .ag-cs-x-words {
-    display: -webkit-box;
     margin: 0;
-    overflow: hidden;
     white-space: pre-line;
     overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
   }
   .ag-cs-x-note {
     margin: 0;
@@ -1727,12 +1783,16 @@
     display: flex;
     align-items: center;
     gap: var(--space-12);
-    margin: 0;
+    height: var(--type-ui-line);
+    padding-inline-start: var(--space-8);
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    & > .ui-btn {
-      margin-inline-start: auto;
+    white-space: nowrap;
+    &:not(.ag-cs-x-room) {
+      position: absolute;
+      right: 0;
+      bottom: 0;
     }
   }
   .ag-cs-x-made {
@@ -1755,7 +1815,8 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     cursor: default;
-    & > .ag-face {
+    & > .ag-face,
+    & > .ui-icon {
       flex: none;
     }
     &:focus-visible {
@@ -2553,68 +2614,6 @@
     margin-inline-start: var(--space-6);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
-  }
-  /* Two columns of services; one under 600 px of page (a window of about 720 px). */
-  .ag-catalog {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 0;
-    padding: 0;
-    border-radius: var(--r-lg);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
-    list-style: none;
-  }
-  .ag-catalog-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-    min-width: 0;
-    min-height: var(--h-settings-row);
-    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
-    /* Rows after the first two start with a line; the right column with a line too. */
-    &:nth-child(n + 3) {
-      border-top: var(--hair) solid var(--line);
-    }
-    &:nth-child(2n) {
-      border-inline-start: var(--hair) solid var(--line);
-    }
-    /* A service alone on its line takes the whole line: no empty half, its action at the end. */
-    &:last-child:nth-child(odd) {
-      grid-column: 1 / -1;
-    }
-  }
-  @container ag-apps (width < 600px) {
-    .ag-catalog {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .ag-catalog-row {
-      &:nth-child(n + 2) {
-        border-top: var(--hair) solid var(--line);
-      }
-      &:nth-child(2n) {
-        border-inline-start: 0;
-      }
-    }
-  }
-  /* Two services side by side start level: names on one line across the row, whatever the
-     length of what each lets the agent do; the action centred on the name's line. */
-  .ag-catalog-row {
-    align-items: flex-start;
-    & > .ag-catalog-state {
-      margin-block-start: calc((var(--type-ui-line) - var(--type-meta-line)) / 2);
-    }
-    & > button {
-      margin-block-start: calc((var(--type-ui-line) - var(--h-control-sm)) / 2);
-    }
-  }
-  .ag-catalog-state {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-4);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
   }
   /* A service's initial on a neutral square: no service's logo is drawn. */
   .ag-tile {

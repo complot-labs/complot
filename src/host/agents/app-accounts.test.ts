@@ -105,7 +105,10 @@ describe('an app signed in with its own account', () => {
     expect(leaks(JSON.stringify(events), server)).toEqual([]);
     expect(leaks(JSON.stringify(core.apps.list()), server)).toEqual([]);
 
-    // Every agent has it by default; its session gets the hub's address, not the service's.
+    // A new app reaches no agent until it is switched on for one; then its session gets the
+    // hub's address, not the service's.
+    expect(core.apps.get(app.id)?.grants).toEqual([]);
+    core.apps.grant(app.id, { kind: 'agent', agentId: agent.id }, true, 2);
     expect(core.apps.get(app.id)?.grants).toEqual([{ kind: 'agent', agentId: agent.id }]);
     await say(agent.id, 'call app-mail.list_mail {}');
     const threadId = core.require(agent.id).mainThreadId as string;
@@ -138,6 +141,7 @@ describe('an app signed in with its own account', () => {
     const app = core.connectAddress('Mail', server.url);
     await signIn(server);
     await until(() => stateOf(app.id) === 'connected');
+    core.apps.grant(app.id, { kind: 'agent', agentId: agent.id }, true, 2);
     const asked: string[] = [];
     const details: unknown[] = [];
     const off = answerApprovals(sessions, 'deny', asked, details);
@@ -189,6 +193,7 @@ describe('an app signed in with its own account', () => {
     const app = core.connectAddress('Mail', server.url);
     await signIn(server);
     await until(() => stateOf(app.id) === 'connected');
+    core.apps.grant(app.id, { kind: 'agent', agentId: agent.id }, true, 2);
     const threadId = async () => core.require(agent.id).mainThreadId as string;
 
     // The access token ends: the 401 renews it once, and the call goes through.
@@ -245,6 +250,25 @@ describe('an app signed in with its own account', () => {
   });
 
   it('keeps who had an app before: turned off for the agents it was not granted to', async () => {
+    const { core, harness } = await setup();
+    const planner = await core.create(draft('Planner'));
+    const writer = await core.create(draft('Writer'));
+    const app = await core.apps.add(
+      'Tracker',
+      { kind: 'http', url: 'https://tracker.example/mcp', headers: {} },
+      1,
+    );
+    // An app added before the switches reached every agent: it still does.
+    harness.db.prepare('UPDATE agents_apps SET chosen = 0 WHERE id = ?').run(app.id);
+    // Off for one agent, on for the other; a new agent gets it.
+    core.apps.grant(app.id, { kind: 'agent', agentId: writer.id }, false, 2);
+    const later = await core.create(draft('Later'));
+    expect(
+      core.apps.get(app.id)?.grants.map((g) => (g.kind === 'agent' ? g.agentId : g.threadId)),
+    ).toEqual([planner.id, later.id]);
+  });
+
+  it('reaches only the agents a new app is switched on for, and forgets them with the agent', async () => {
     const { core } = await setup();
     const planner = await core.create(draft('Planner'));
     const writer = await core.create(draft('Writer'));
@@ -253,12 +277,25 @@ describe('an app signed in with its own account', () => {
       { kind: 'http', url: 'https://tracker.example/mcp', headers: {} },
       1,
     );
-    // Off for one agent, on for the other; a new agent gets it.
-    core.apps.grant(app.id, { kind: 'agent', agentId: writer.id }, false, 2);
+    const agentsOf = () =>
+      core.apps.get(app.id)?.grants.map((g) => (g.kind === 'agent' ? g.agentId : g.threadId));
+    // A new app reaches nobody, and a new agent does not get it either.
+    expect(agentsOf()).toEqual([]);
+    core.apps.grant(app.id, { kind: 'agent', agentId: writer.id }, true, 2);
     const later = await core.create(draft('Later'));
-    expect(
-      core.apps.get(app.id)?.grants.map((g) => (g.kind === 'agent' ? g.agentId : g.threadId)),
-    ).toEqual([planner.id, later.id]);
+    expect(agentsOf()).toEqual([writer.id]);
+    expect(core.apps.grantedTo([`agent:${planner.id}`])).toEqual([]);
+    expect(core.apps.grantedTo([`agent:${writer.id}`]).map((a) => a.id)).toEqual([app.id]);
+    // Switched off again, and on for another: each switch is its own.
+    core.apps.grant(app.id, { kind: 'agent', agentId: later.id }, true, 3);
+    core.apps.grant(app.id, { kind: 'agent', agentId: writer.id }, false, 4);
+    expect(agentsOf()).toEqual([later.id]);
+    // An agent that goes takes its switch with it; removing the app takes all of them.
+    await core.remove(later.id, 'trash', false);
+    expect(agentsOf()).toEqual([]);
+    core.apps.grant(app.id, { kind: 'agent', agentId: planner.id }, true, 5);
+    core.apps.remove(app.id);
+    expect(core.apps.list().filter((a) => a.id === app.id)).toEqual([]);
   });
 
   it('carries the grants made before over the migration, unchanged', () => {

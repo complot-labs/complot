@@ -1,9 +1,9 @@
 /**
  * The host as the client of a service's own tool server (streamable HTTP,
- * bearer token): it starts the session, lists the tools and calls them. The
- * token comes from the account's keeper on every request and goes nowhere
- * else; a 401 asks the keeper to renew once, and a second 401 is a lapsed
- * sign-in.
+ * bearer token, or a key in the header the service names): it starts the
+ * session, lists the tools and calls them. The token comes from the
+ * account's keeper on every request and goes nowhere else; a 401 asks the
+ * keeper to renew once, and a second 401 is a lapsed sign-in.
  */
 import type { RemoteResult, RemoteTool } from '../tools/remote';
 import type { ToolContent } from '../tools/types';
@@ -17,17 +17,28 @@ export interface TokenSource {
   renew(signal: AbortSignal): Promise<string>;
 }
 
-export type RemoteFailure = 'lapsed' | 'unreachable' | 'status' | 'protocol';
+export type RemoteFailure = 'lapsed' | 'unreachable' | 'timeout' | 'status' | 'protocol';
 
 export class RemoteError extends Error {
   override readonly name = 'RemoteError';
   readonly reason: RemoteFailure;
+  /** The status the server answered, for `status`. */
+  readonly status: number | null;
 
-  constructor(reason: RemoteFailure, message: string) {
+  constructor(reason: RemoteFailure, message: string, status: number | null = null) {
     super(message);
     this.reason = reason;
+    this.status = status;
   }
 }
+
+/** Where the credential travels: a header the service names, after a prefix (`Bearer `). */
+export interface CredentialHeader {
+  readonly name: string;
+  readonly prefix: string;
+}
+
+const BEARER: CredentialHeader = { name: 'authorization', prefix: 'Bearer ' };
 
 /** The server forgot the session: start a new one. */
 class SessionGone extends Error {}
@@ -47,16 +58,31 @@ export class RemoteClient {
   readonly #auth: TokenSource;
   readonly #fetch: Fetch;
   readonly #now: () => number;
+  readonly #header: CredentialHeader;
+  readonly #timeoutMs: number;
   #session: string | null = null;
   #initialized: Promise<void> | null = null;
   #tools: { at: number; list: readonly RemoteTool[] } | null = null;
   #nextId = 1;
 
-  constructor(url: string, auth: TokenSource, options: { fetch?: Fetch; now?: () => number } = {}) {
+  constructor(
+    url: string,
+    auth: TokenSource,
+    options: {
+      fetch?: Fetch;
+      now?: () => number;
+      /** The header the credential goes in (a bearer token when absent). */
+      header?: CredentialHeader;
+      /** How long one request may take. */
+      timeoutMs?: number;
+    } = {},
+  ) {
     this.#url = url;
     this.#auth = auth;
     this.#fetch = options.fetch ?? fetch;
     this.#now = options.now ?? Date.now;
+    this.#header = options.header ?? BEARER;
+    this.#timeoutMs = options.timeoutMs ?? REQUEST_MS;
   }
 
   /** Forgets the session and the tool list (after a new sign-in). */
@@ -144,21 +170,24 @@ export class RemoteClient {
     let token = await this.#auth.token(signal);
     for (let attempt = 0; ; attempt++) {
       let response: Response;
+      const timeout = AbortSignal.timeout(this.#timeoutMs);
       try {
         response = await this.#fetch(this.#url, {
           method: 'POST',
           headers: {
-            authorization: `Bearer ${token}`,
+            [this.#header.name]: `${this.#header.prefix}${token}`,
             'content-type': 'application/json',
             accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-06-18',
             ...(this.#session === null ? {} : { 'mcp-session-id': this.#session }),
           },
           body: JSON.stringify(message),
-          signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
+          signal: AbortSignal.any([signal, timeout]),
         });
       } catch (error) {
         if (signal.aborted) throw error;
+        if (timeout.aborted)
+          throw new RemoteError('timeout', 'The app’s server did not answer in time');
         throw new RemoteError('unreachable', 'The app’s server did not answer');
       }
       if (response.status === 401) {
@@ -173,14 +202,26 @@ export class RemoteClient {
       }
       if (!response.ok) {
         await response.body?.cancel();
-        throw new RemoteError('status', `The app’s server answered ${response.status}`);
+        throw new RemoteError(
+          'status',
+          `The app’s server answered ${response.status}`,
+          response.status,
+        );
       }
       this.#session = response.headers.get('mcp-session-id') ?? this.#session;
       if (message.id === undefined) {
         await response.body?.cancel();
         return null;
       }
-      const reply = await readReply(response, message.id);
+      let reply: Awaited<ReturnType<typeof readReply>>;
+      try {
+        reply = await readReply(response, message.id);
+      } catch (error) {
+        if (signal.aborted || error instanceof RemoteError) throw error;
+        if (timeout.aborted)
+          throw new RemoteError('timeout', 'The app’s server did not answer in time');
+        throw new RemoteError('unreachable', 'The app’s server stopped answering');
+      }
       if (reply === null) throw new RemoteError('protocol', 'The app’s server gave no answer');
       if (reply.error !== undefined) {
         const said = (reply.error as { message?: unknown } | null)?.message;
