@@ -427,6 +427,22 @@ describe('what the app tells the person about', () => {
     ]);
   });
 
+  it('leaves an agent’s ask to the one notification it raised itself', () => {
+    // The agents domain announces each ask once, with what it asks (questions.ts): the state
+    // change to waiting on that ask would be a second, vaguer line for the same thing.
+    const { watcher, raised, fire } = rig();
+    watcher.start();
+    fire('status', status({ state: 'working' }));
+    fire('status', status({ state: 'waiting', waitingFor: 'review', questionId: 'q1' }));
+    fire('status', status({ state: 'working' }));
+    fire('status', status({ state: 'waiting', waitingFor: 'review', questionId: 'q1' }));
+    expect(raised).toEqual([]);
+    // A request that is not an ask of the agent’s (a coding tool’s own) still says so.
+    fire('status', status({ state: 'working' }));
+    fire('status', status({ state: 'waiting', waitingFor: 'review' }));
+    expect(raised.map((entry) => entry.kind)).toEqual(['needsYou']);
+  });
+
   it('an agent that answered in a room, pointing at that room', () => {
     const { watcher, raised, fire } = rig();
     watcher.start();

@@ -1,0 +1,331 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Item, MessageOrigin, RequestAnswer, ToolCall } from '../../../shared/sessions';
+import { openDatabase } from '../../kernel/database';
+import { runMigrations } from '../../kernel/migrations';
+import { sessionsMigrations } from '../migrations';
+import { SessionStore } from './store';
+import { type Harness, ManualDriver, makeHarness, silent, sleep, threadParams } from './testing';
+
+/**
+ * The queue and Send now, as the person meets them: messages typed while the
+ * agent works wait in order; Send now delivers one at once, without losing
+ * what the agent had done (into the running turn when the tool takes it,
+ * otherwise by stopping at the next safe point and sending it first); a
+ * message sent while the tool asks something answers that ask in words.
+ */
+
+const cleanup: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const task of cleanup.splice(0).reverse()) await task();
+});
+
+const NO_STEER = ['approvals', 'questions', 'interrupt', 'resume', 'fork'] as const;
+
+async function setup(
+  options: { steer?: boolean; endOnInterrupt?: boolean; stopTimeoutMs?: number; dir?: string } = {},
+) {
+  const driver = new ManualDriver();
+  if (options.steer === false) driver.capabilities = [...NO_STEER];
+  if (options.endOnInterrupt === false) driver.endOnInterrupt = false;
+  const harness = await makeHarness({
+    drivers: [driver],
+    ...(options.stopTimeoutMs === undefined ? {} : { stopTimeoutMs: options.stopTimeoutMs }),
+    ...(options.dir === undefined ? {} : { dir: options.dir }),
+  });
+  cleanup.push(() => harness.dispose());
+  const engine = harness.engine;
+  const thread = await engine.createThread(threadParams());
+  const send = (text: string, origin: MessageOrigin | null = null) =>
+    engine.send({ threadId: thread.id, text, attachments: [], whenBusy: 'queue', origin });
+  const queued = () => engine.thread({ id: thread.id })?.queued ?? [];
+  const texts = () => queued().map((q) => q.text);
+  const idOf = (text: string) => queued().find((q) => q.text === text)?.id ?? '';
+  const end = (status: 'completed' | 'failed' | 'interrupted' = 'completed', error = null) =>
+    driver.last.emit({ type: 'turnEnded', status, model: null, error });
+  return { harness, driver, engine, thread, send, queued, texts, idOf, end };
+}
+
+const settle = () => sleep(5);
+const items = (harness: Harness, threadId: string): Item[] => [
+  ...harness.engine.items({ threadId, beforeSeq: null, limit: 500 }).items,
+];
+const sentTexts = (driver: ManualDriver) =>
+  driver.sessions.flatMap((s) => s.sent.map((i) => i.text));
+const notices = (harness: Harness, threadId: string) =>
+  items(harness, threadId).flatMap((i) => (i.kind === 'notice' ? [i.notice] : []));
+
+describe('the queue: order', () => {
+  it('keeps the order; edits, removes, and removes the last one', async () => {
+    const { engine, thread, send, texts, idOf, end, driver } = await setup();
+    await send('first');
+    await settle();
+    for (const text of ['a', 'b', 'c']) await send(text);
+    expect(texts()).toEqual(['a', 'b', 'c']);
+    engine.editQueued({ threadId: thread.id, queuedId: idOf('b'), text: 'b2' });
+    engine.editQueued({ threadId: thread.id, queuedId: idOf('a'), text: null });
+    expect(texts()).toEqual(['b2', 'c']);
+    engine.editQueued({ threadId: thread.id, queuedId: idOf('c'), text: null });
+    engine.editQueued({ threadId: thread.id, queuedId: idOf('b2'), text: null });
+    expect(texts()).toEqual([]);
+    end();
+    await settle();
+    expect(sentTexts(driver)).toEqual(['first']);
+  });
+
+  it('puts the person’s messages before a routine’s fire that was queued earlier', async () => {
+    const { engine, thread, send, texts, end, driver } = await setup();
+    await send('first');
+    await settle();
+    const fire = engine.sendAndWait({
+      threadId: thread.id,
+      text: 'routine fire',
+      origin: { kind: 'routine', routineId: 'r1', name: 'Check' },
+    });
+    await send('agent reply', { kind: 'agent', agentId: 'a2', name: 'Helper' });
+    await send('mine');
+    expect(texts()).toEqual(['agent reply', 'mine', 'routine fire']);
+    end();
+    await settle();
+    end();
+    await settle();
+    end();
+    await settle();
+    expect(sentTexts(driver)).toEqual(['first', 'agent reply', 'mine', 'routine fire']);
+    end();
+    await expect(fire).resolves.toMatchObject({ status: 'completed' });
+  });
+});
+
+describe('Send now', () => {
+  it('steers into the running turn when the tool takes it, the rest keep their order', async () => {
+    const { engine, thread, send, texts, idOf, driver } = await setup();
+    await send('first');
+    await settle();
+    for (const text of ['a', 'b', 'c']) await send(text);
+    await engine.sendQueued({ threadId: thread.id, queuedId: idOf('b') });
+    expect(driver.last.steered.map((s) => s.text)).toEqual(['b']);
+    expect(texts()).toEqual(['a', 'c']);
+    expect(driver.last.interrupts).toBe(0);
+  });
+
+  it('stops a tool that cannot take it mid-turn and sends that message at once', async () => {
+    const { harness, engine, thread, send, texts, idOf, driver, end } = await setup({
+      steer: false,
+    });
+    await send('first');
+    await settle();
+    driver.last.emit({ type: 'text', id: 't1', delta: 'Working on it' });
+    for (const text of ['a', 'b', 'c']) await send(text);
+    await engine.sendQueued({ threadId: thread.id, queuedId: idOf('b') });
+    await settle();
+    expect(driver.last.interrupts).toBe(1);
+    // What the agent had written stays; the chosen message goes first, the rest wait in order.
+    expect(items(harness, thread.id).some((i) => i.kind === 'text')).toBe(true);
+    expect(sentTexts(driver)).toEqual(['first', 'b']);
+    expect(texts()).toEqual(['a', 'c']);
+    // No "messages wait" line: the person asked for this one now.
+    expect(notices(harness, thread.id).filter((n) => n.code === 'queueHeld')).toEqual([]);
+    end();
+    await settle();
+    expect(sentTexts(driver)).toEqual(['first', 'b', 'a']);
+  });
+
+  it('sends it after the stop wait when a long call does not stop', async () => {
+    const { engine, thread, send, idOf, driver } = await setup({
+      steer: false,
+      endOnInterrupt: false,
+      stopTimeoutMs: 50,
+    });
+    await send('first');
+    await settle();
+    driver.last.emit({ type: 'tool', id: 'x', tool: longCall() });
+    await send('now please');
+    await engine.sendQueued({ threadId: thread.id, queuedId: idOf('now please') });
+    await sleep(150);
+    expect(sentTexts(driver)).toEqual(['first', 'now please']);
+    expect(engine.thread({ id: thread.id })?.queued).toEqual([]);
+  });
+
+  it('answers an open ask with the message, in words, and the turn goes on', async () => {
+    const { harness, engine, thread, send, texts, idOf, driver } = await setup();
+    await send('first');
+    await settle();
+    const asked = driver.last.ask({ title: 'Open shop.example?' });
+    await send('Use the other shop');
+    await engine.sendQueued({ threadId: thread.id, queuedId: idOf('Use the other shop') });
+    const answer: RequestAnswer = await asked;
+    expect(answer).toMatchObject({ choiceId: 'deny', note: 'Use the other shop' });
+    expect(texts()).toEqual([]);
+    expect(driver.last.interrupts).toBe(0);
+    const card = items(harness, thread.id).find((i) => i.kind === 'request');
+    expect(card).toMatchObject({
+      request: { state: 'answered', answeredWith: 'deny', note: 'Use the other shop' },
+    });
+    expect(engine.thread({ id: thread.id })?.state).toBe('running');
+  });
+
+  it('answers an open question with the message as the answer', async () => {
+    const { engine, thread, send, idOf, driver } = await setup();
+    await send('first');
+    await settle();
+    const asked = driver.last.ask({
+      type: 'question',
+      title: 'Which color?',
+      choices: [],
+      questions: [
+        { id: 'q', prompt: 'Which color?', options: [], multiple: false, allowText: true },
+      ],
+    });
+    await send('Blue');
+    await engine.sendQueued({ threadId: thread.id, queuedId: idOf('Blue') });
+    await expect(asked).resolves.toMatchObject({ texts: { q: 'Blue' } });
+  });
+});
+
+describe('the queue when the turn does not complete', () => {
+  it('waits after Stop, says so, and lets a routine’s fire go', async () => {
+    const { harness, engine, thread, send, texts, end, driver } = await setup();
+    await send('first');
+    await settle();
+    await send('a');
+    await send('b');
+    const fire = engine.sendAndWait({
+      threadId: thread.id,
+      text: 'routine fire',
+      origin: { kind: 'routine', routineId: 'r1', name: 'Check' },
+    });
+    await engine.interrupt({ threadId: thread.id });
+    await settle();
+    expect(texts()).toEqual(['a', 'b']);
+    await expect(fire).resolves.toMatchObject({ status: 'cancelled' });
+    expect(notices(harness, thread.id).find((n) => n.code === 'queueHeld')?.text).toBe(
+      '2 messages wait in the queue. Send them when you are ready.',
+    );
+    expect(sentTexts(driver)).toEqual(['first']);
+    void end;
+  });
+
+  it('waits after a failed turn, and says so', async () => {
+    const { harness, thread, send, texts, end, driver } = await setup();
+    await send('first');
+    await settle();
+    await send('a');
+    end('failed');
+    await settle();
+    expect(texts()).toEqual(['a']);
+    expect(sentTexts(driver)).toEqual(['first']);
+    expect(notices(harness, thread.id).find((n) => n.code === 'queueHeld')?.text).toBe(
+      '1 message waits in the queue. Send it when you are ready.',
+    );
+  });
+
+  it('waits at a plan limit: the limit line first, then what waits', async () => {
+    const { harness, thread, send, texts, end, driver } = await setup();
+    await send('first');
+    await settle();
+    await send('a');
+    await send('b');
+    driver.last.emit({
+      type: 'notice',
+      level: 'error',
+      code: 'usageLimit',
+      text: 'You reached your plan limit.',
+      resetsAt: Date.now() + 3_600_000,
+    });
+    end('failed');
+    await settle();
+    expect(texts()).toEqual(['a', 'b']);
+    expect(notices(harness, thread.id).map((n) => n.code)).toEqual(['usageLimit', 'queueHeld']);
+  });
+});
+
+describe('the queue across a restart', () => {
+  it('keeps who each message came from, says it waits, and drops a routine’s fire', async () => {
+    const first = await setup();
+    await first.send('first');
+    await settle();
+    await first.send('agent reply', { kind: 'agent', agentId: 'a2', name: 'Helper' });
+    await first.send('mine');
+    void first.engine.sendAndWait({
+      threadId: first.thread.id,
+      text: 'routine fire',
+      origin: { kind: 'routine', routineId: 'r1', name: 'Check' },
+    });
+    await settle();
+    await first.harness.close();
+    cleanup.splice(0);
+
+    const again = await setup({ dir: first.harness.dir });
+    const queued = again.engine.thread({ id: first.thread.id })?.queued ?? [];
+    expect(queued.map((q) => [q.text, q.origin?.kind ?? null])).toEqual([
+      ['agent reply', 'agent'],
+      ['mine', null],
+    ]);
+    expect(notices(again.harness, first.thread.id).find((n) => n.code === 'queueHeld')?.text).toBe(
+      '2 messages wait in the queue. Send them when you are ready.',
+    );
+  });
+});
+
+function longCall(): ToolCall {
+  return {
+    name: 'Bash',
+    category: 'other',
+    title: 'Run a long build',
+    status: 'running',
+    detail: null,
+    startedAt: 1,
+    endedAt: null,
+    parentItemId: null,
+  };
+}
+
+describe('the queue after a crash', () => {
+  it('keeps the person’s messages, drops a routine’s fire, and says what waits', async () => {
+    const first = await makeHarness({ drivers: [new ManualDriver()] });
+    const thread = await first.engine.createThread(threadParams());
+    for (const text of ['hi', 'later']) {
+      await first.engine.send({ threadId: thread.id, text, attachments: [], whenBusy: 'auto' });
+    }
+    void first.engine.sendAndWait({
+      threadId: thread.id,
+      text: 'routine fire',
+      origin: { kind: 'routine', routineId: 'r1', name: 'Check' },
+    });
+    await settle();
+    // The host dies: nothing is closed.
+    const second = await makeHarness({ drivers: [new ManualDriver()], dir: first.dir });
+    cleanup.push(async () => {
+      first.db.close();
+      await second.dispose();
+    });
+    expect(second.engine.thread({ id: thread.id })?.queued.map((q) => q.text)).toEqual(['later']);
+    expect(notices(second, thread.id).map((n) => n.code)).toEqual(['interrupted', 'queueHeld']);
+  });
+});
+
+describe('the owner’s data from before', () => {
+  it('reads a queue kept before origins were stored: each message is the person’s', () => {
+    const db = openDatabase(':memory:');
+    const at = sessionsMigrations.findIndex((m) => m.name === 'queue-origins');
+    expect(sessionsMigrations[at - 1]?.name).toBe('provider-commands');
+    runMigrations(
+      db,
+      [{ domain: 'sessions', migrations: sessionsMigrations.slice(0, at) }],
+      silent,
+    );
+    db.prepare(
+      `INSERT INTO sessions_threads (id, scope_kind, scope_id, title, title_source, provider_id,
+         controls, cwd, state, unread, created_at, updated_at)
+       VALUES ('t1', 'project', 'p', '', 'placeholder', 'demo', '{}', 'C:/x', 'idle', 0, 1, 1)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO sessions_queue (id, thread_id, position, text, attachments, created_at)
+       VALUES ('q1', 't1', 1, 'later', '[]', 1)`,
+    ).run();
+    runMigrations(db, [{ domain: 'sessions', migrations: sessionsMigrations }], silent);
+    expect(new SessionStore(db).listQueue('t1')).toEqual([
+      { id: 'q1', text: 'later', attachments: [] },
+    ]);
+  });
+});

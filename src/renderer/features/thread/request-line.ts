@@ -40,8 +40,10 @@ export function settledLine(request: PersonRequest, words: SettledWords): Settle
   const choice = request.choices.find((entry) => entry.id === request.answeredWith);
   if (choice !== undefined) {
     const outcome = outcomeOf(choice);
+    // A decline carries what the person said to do instead: "Denied · Use the other shop".
+    const said = outcome === 'denied' ? (request.note?.trim() ?? '') : '';
     const past = settledChoice(choice.label);
-    if (past !== null) return { verdict: past, outcome, answer: null };
+    if (past !== null) return { verdict: past, outcome, answer: said === '' ? null : said };
     const verb =
       outcome === 'allowed'
         ? words.requestAllowed
@@ -50,6 +52,7 @@ export function settledLine(request: PersonRequest, words: SettledWords): Settle
           : words.requestAnswered;
     // A plain allow or deny says nothing the verb does not; any other choice keeps its words.
     const plain = choice.role === 'allow' || choice.role === 'deny';
+    if (said !== '') return { verdict: verb, outcome, answer: said };
     return { verdict: verb, outcome, answer: plain ? null : choice.label };
   }
   const secret = request.questions.some((question) => question.secret === true);

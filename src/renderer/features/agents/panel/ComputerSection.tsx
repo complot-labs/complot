@@ -44,16 +44,24 @@ function SiteRules({ agent }: { readonly agent: Agent }) {
 
   useEffect(() => {
     let live = true;
-    host.call('browser.siteRules', { profile }).then(
-      (list) => {
-        if (live) setRules(list);
-      },
-      (error: unknown) => {
-        if (live) setProblem(messageOf(error));
-      },
-    );
+    const load = (): void => {
+      host.call('browser.siteRules', { profile }).then(
+        (list) => {
+          if (live) setRules(list);
+        },
+        (error: unknown) => {
+          if (live) setProblem(messageOf(error));
+        },
+      );
+    };
+    load();
+    // An "Always allow" given on a card shows here at once.
+    const off = host.on('browser.siteRulesChanged', (changed) => {
+      if (changed.profile === profile) load();
+    });
     return () => {
       live = false;
+      off();
     };
   }, [profile]);
 
@@ -182,6 +190,17 @@ export function ComputerSection({ agent }: { readonly agent: Agent }) {
             </label>
           ))}
         </fieldset>
+        <SettingsRow label={s.spending} helper={s.spendingLine}>
+          <Segmented
+            label={s.spending}
+            value={agent.spending ?? 'ask'}
+            onValueChange={(next) => void updateAgent(agent.id, { spending: next })}
+            options={[
+              { value: 'ask', label: s.spendingAsk },
+              { value: 'never', label: s.spendingNever },
+            ]}
+          />
+        </SettingsRow>
         <SettingsRow className="ag-row-inline" label={s.clearBrowsing} helper={s.clearBrowsingLine}>
           <Button size={28} variant="danger" data-action="clear-browsing" onClick={clear}>
             {s.clearBrowsingConfirm}

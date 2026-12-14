@@ -11,6 +11,11 @@ export interface QuestionsHost {
   note(threadId: string, notice: Notice, replace: string | null): string;
   /** How the thread's last turn ended, to tell a stopped turn from a finished one. */
   lastTurn(threadId: string): 'completed' | 'interrupted' | 'failed' | 'cancelled' | null;
+  /**
+   * Whether a turn still runs in the thread (a request can end before its
+   * turn does: the person stopped it). Optional: without it, the last turn decides.
+   */
+  turnRunning?(threadId: string): boolean;
   emit(question: AgentQuestion): void;
   now(): number;
   readonly words: {
@@ -18,12 +23,31 @@ export interface QuestionsHost {
     answered(text: string, answer: string): string;
     dismissed(text: string): string;
   };
+  /**
+   * A new ask (a question or an approval, not one joined): the person hears of it once,
+   * wherever they are. Optional: tests of the questions alone leave it out.
+   */
+  asked?(question: AgentQuestion): void;
+  /** An approval answered after its call returned: what the agent is told as its next message. */
+  approvalMessage?(question: AgentQuestion, choiceId: string, note: string | null): string;
+  /** "Always allow" answered after its call returned: the rule is kept for the agent's browser. */
+  allowSite?(agentId: string, origin: string): void;
 }
 
 export type AskResult =
   | { readonly state: 'answered'; readonly id: string; readonly answer: string }
   | { readonly state: 'pending'; readonly id: string }
   | { readonly state: 'cancelled'; readonly id: string };
+
+/** How an approval ended for the call that asked: a choice, or still waiting for the person. */
+export type ApproveResult =
+  | {
+      readonly state: 'decided';
+      readonly id: string;
+      readonly choiceId: string;
+      readonly note: string | null;
+    }
+  | { readonly state: 'pending'; readonly id: string };
 
 interface Row {
   id: string;
@@ -37,9 +61,29 @@ interface Row {
   notice_item_id: string | null;
   asked_at: number;
   answered_at: number | null;
+  kind: string | null;
+  ask_key: string | null;
+  request: string | null;
+  note: string | null;
+}
+
+/** What an approval keeps beside its card: the site an "always" covers. */
+interface Stored {
+  readonly card: PersonRequest;
+  readonly origin: string | null;
+}
+
+function stored(row: Row): Stored | null {
+  if (row.request === null) return null;
+  try {
+    return JSON.parse(row.request) as Stored;
+  } catch {
+    return null;
+  }
 }
 
 function toQuestion(row: Row): AgentQuestion {
+  const kind = row.kind === 'approval' ? 'approval' : 'question';
   return {
     id: row.id,
     agentId: row.agent_id,
@@ -51,13 +95,23 @@ function toQuestion(row: Row): AgentQuestion {
     answer: row.answer,
     askedAt: row.asked_at,
     answeredAt: row.answered_at,
+    kind,
+    request: kind === 'approval' ? (stored(row)?.card ?? null) : null,
+    note: row.note,
   };
 }
 
+/** How an ask ended for a call still waiting on it. */
+type Settled =
+  | { readonly kind: 'answered'; readonly answer: string }
+  /** Dismissed, or the work that asked was stopped. */
+  | { readonly kind: 'closed' }
+  /** Its request left the turn; the ask stays open for the person. */
+  | { readonly kind: 'moved' };
+
 interface Live {
-  /** Settles the waiting call: the answer, or `null` when it was dismissed or cancelled. */
-  readonly settle: (answer: string | null) => void;
-  readonly answered: Promise<string | null>;
+  readonly settle: (settled: Settled) => void;
+  readonly answered: Promise<Settled>;
   readonly controller: AbortController;
 }
 
@@ -66,18 +120,27 @@ export function answerMessage(question: string, answer: string): string {
   return `The person replied to what you asked earlier ("${question}"): ${answer}`;
 }
 
+/** An "Allow" given after the call that asked had returned holds this long for the agent's retry. */
+export const PASS_MS = 30 * 60_000;
+
 /**
- * Questions an agent asks the person with `ask`. The asking call waits a
- * bounded time (well under a coding tool's own call timeout) while the
- * question is a request in the running turn. When the call returns first,
- * the question stays: as a request while the turn runs, then as an open
- * notice in the conversation. Its answer goes to the agent as its next
- * message, marked as the answer it was.
+ * Questions an agent asks the person with `ask`, and approvals its tools ask
+ * for (open a site, place an order). The asking call waits a bounded time
+ * (well under a coding tool's own call timeout) while the ask is a request in
+ * the running turn. When the call returns first, the ask stays: as a request
+ * while the turn runs, then as an open notice in the conversation. One ask
+ * for one thing: asking the same again joins the open one. Its answer goes to
+ * the agent as its next message, marked as the answer it was.
  */
 export class Questions {
   readonly #db: Database;
   readonly #host: QuestionsHost;
   readonly #live = new Map<string, Live>();
+  /** "Allow" given late, by agent and key: the agent's next try of that thing passes once. */
+  readonly #passes = new Map<string, number>();
+  /** Asks whose request ended while their turn still ran, by thread: the turn's end decides. */
+  readonly #parked = new Map<string, Set<string>>();
+  #stopped = false;
 
   constructor(db: Database, host: QuestionsHost) {
     this.#db = db;
@@ -85,10 +148,8 @@ export class Questions {
   }
 
   get(id: string): AgentQuestion | null {
-    const row = this.#db.prepare('SELECT * FROM agents_questions WHERE id = ?').get(id) as
-      | Row
-      | undefined;
-    return row === undefined ? null : toQuestion(row);
+    const row = this.#row(id);
+    return row === null ? null : toQuestion(row);
   }
 
   list(agentId: string | null): AgentQuestion[] {
@@ -140,7 +201,8 @@ export class Questions {
     // Asking the same thing again (a retry after a timeout) waits on the same question.
     const same = this.#db
       .prepare(
-        `SELECT * FROM agents_questions WHERE thread_id = ? AND text = ? AND state IN ('waiting', 'open')
+        `SELECT * FROM agents_questions WHERE thread_id = ? AND text = ? AND kind = 'question'
+           AND state IN ('waiting', 'open')
          ORDER BY asked_at DESC LIMIT 1`,
       )
       .get(input.threadId, input.text) as Row | undefined;
@@ -149,33 +211,17 @@ export class Questions {
       if (live === undefined) return { state: 'pending', id: same.id };
       return this.#wait(same.id, live, input.waitMs, input.signal);
     }
-    const id = crypto.randomUUID();
-    const now = this.#host.now();
     const allowText = input.allowText || input.options.length === 0;
-    this.#db
-      .prepare(
-        `INSERT INTO agents_questions (id, agent_id, thread_id, text, options, allow_text, state,
-           answer, notice_item_id, asked_at, answered_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'waiting', NULL, NULL, ?, NULL)`,
-      )
-      .run(
-        id,
-        input.agentId,
-        input.threadId,
-        input.text,
-        JSON.stringify(input.options),
-        allowText ? 1 : 0,
-        now,
-      );
-    this.#changed(id);
-
-    const controller = new AbortController();
-    let settle: (answer: string | null) => void = () => undefined;
-    const answered = new Promise<string | null>((resolve) => {
-      settle = resolve;
+    const id = this.#insert({
+      agentId: input.agentId,
+      threadId: input.threadId,
+      text: input.text,
+      options: input.options,
+      allowText,
+      kind: 'question',
+      key: null,
+      request: null,
     });
-    const live: Live = { settle, answered, controller };
-    this.#live.set(id, live);
     const request: PersonRequest = {
       id: '',
       type: 'question',
@@ -194,25 +240,88 @@ export class Questions {
       state: 'pending',
       answeredWith: null,
     };
-    this.#host.ask(input.threadId, request, controller.signal).then(
-      (answer) => {
-        const picked = answer.picks.answer?.[0];
-        const label =
-          picked === undefined ? null : (input.options[Number(picked.slice(1))] ?? null);
-        const text = answer.texts?.answer ?? label ?? answer.text ?? '';
-        this.#answered(id, text, false);
-      },
-      // After the turn-ended event, so a stopped turn is told from a finished one.
-      () => setTimeout(() => this.#requestEnded(id), 0),
-    );
+    const live = this.#start(id, input.threadId, request, (answer) => {
+      const picked = answer.picks.answer?.[0];
+      const label = picked === undefined ? null : (input.options[Number(picked.slice(1))] ?? null);
+      const text = answer.texts?.answer ?? label ?? answer.text ?? '';
+      this.#answered(id, text, false);
+    });
     return this.#wait(id, live, input.waitMs, input.signal);
+  }
+
+  /**
+   * Asks the person to allow something (a tool's approval). One ask for one
+   * thing: while an approval with the same `key` is open for this agent, this
+   * call joins it instead of asking again. The ask is the person's until they
+   * answer or stop the work that asked: a call that cannot wait longer returns
+   * `pending`, and the answer reaches the agent as its next message.
+   */
+  async approve(input: {
+    readonly agentId: string;
+    readonly threadId: string;
+    readonly key: string;
+    /** The card: title, detail and choices (its id and state are the engine's). */
+    readonly request: PersonRequest;
+    /** The site an "Always allow" answered late is kept for. */
+    readonly origin: string | null;
+    readonly waitMs: number;
+    readonly signal: AbortSignal;
+  }): Promise<ApproveResult> {
+    const pass = `${input.agentId}\n${input.key}`;
+    const until = this.#passes.get(pass);
+    if (until !== undefined) {
+      this.#passes.delete(pass);
+      if (until > this.#host.now())
+        return { state: 'decided', id: '', choiceId: 'allow', note: null };
+    }
+    const same = this.#db
+      .prepare(
+        `SELECT * FROM agents_questions WHERE agent_id = ? AND ask_key = ? AND kind = 'approval'
+           AND state IN ('waiting', 'open')
+         ORDER BY asked_at DESC LIMIT 1`,
+      )
+      .get(input.agentId, input.key) as Row | undefined;
+    if (same !== undefined) {
+      const live = this.#live.get(same.id);
+      if (live === undefined) return { state: 'pending', id: same.id };
+      return this.#waitApproval(same.id, live, input.waitMs, input.signal);
+    }
+    const card: PersonRequest = { ...input.request, id: '', state: 'pending', answeredWith: null };
+    const id = this.#insert({
+      agentId: input.agentId,
+      threadId: input.threadId,
+      text: input.request.title,
+      options: [],
+      allowText: false,
+      kind: 'approval',
+      key: input.key,
+      request: { card, origin: input.origin },
+    });
+    const live = this.#start(id, input.threadId, card, (answer) =>
+      this.#decided(id, answer.choiceId ?? 'deny', answer.note ?? answer.text ?? null, false),
+    );
+    return this.#waitApproval(id, live, input.waitMs, input.signal);
   }
 
   /** The person answers a question (from its open notice, or while its request shows). */
   answer(id: string, answer: string): AgentQuestion {
     const question = this.#require(id);
     if (question.state !== 'waiting' && question.state !== 'open') return question;
+    if (question.kind === 'approval') return this.answerApproval(id, answer, null);
     this.#answered(id, answer, true);
+    return this.#require(id);
+  }
+
+  /** The person takes one of an open approval's choices (from its card after the call returned). */
+  answerApproval(id: string, choiceId: string, note: string | null): AgentQuestion {
+    const question = this.#require(id);
+    if (question.kind !== 'approval') throw new Error(`${id} is not an approval`);
+    if (question.state !== 'waiting' && question.state !== 'open') return question;
+    const choices = question.request?.choices ?? [];
+    if (!choices.some((choice) => choice.id === choiceId)) {
+      throw new Error(`${choiceId} is not one of this request's choices`);
+    }
+    this.#decided(id, choiceId, note, true);
     return this.#require(id);
   }
 
@@ -226,6 +335,15 @@ export class Questions {
   /** The agent was paused or deleted: nothing it asked waits any more. */
   cancelAll(agentId: string): void {
     for (const question of this.pending(agentId)) this.#close(question.id, 'cancelled', null);
+    for (const key of [...this.#passes.keys()]) {
+      if (key.startsWith(`${agentId}\n`)) this.#passes.delete(key);
+    }
+  }
+
+  /** The host stops: nothing settles after this (the database closes next). */
+  stop(): void {
+    this.#stopped = true;
+    this.#parked.clear();
   }
 
   /** At startup: requests of a previous host are gone, so its waiting questions are open now. */
@@ -236,30 +354,131 @@ export class Questions {
     for (const row of rows) this.#open(row.id);
   }
 
+  /** Whether an agent's ask raised in this conversation since `since` still waits for the person. */
+  waitingIn(threadId: string, since: number): AgentQuestion | null {
+    const row = this.#db
+      .prepare(
+        `SELECT * FROM agents_questions WHERE thread_id = ? AND asked_at >= ?
+           AND state IN ('waiting', 'open') ORDER BY asked_at LIMIT 1`,
+      )
+      .get(threadId, since) as Row | undefined;
+    return row === undefined ? null : toQuestion(row);
+  }
+
   // ------------------------------------------------------------ internals
 
-  async #wait(id: string, live: Live, waitMs: number, signal: AbortSignal): Promise<AskResult> {
+  #row(id: string): Row | null {
+    const row = this.#db.prepare('SELECT * FROM agents_questions WHERE id = ?').get(id) as
+      | Row
+      | undefined;
+    return row ?? null;
+  }
+
+  #insert(input: {
+    agentId: string;
+    threadId: string;
+    text: string;
+    options: readonly string[];
+    allowText: boolean;
+    kind: 'question' | 'approval';
+    key: string | null;
+    request: Stored | null;
+  }): string {
+    const id = crypto.randomUUID();
+    this.#db
+      .prepare(
+        `INSERT INTO agents_questions (id, agent_id, thread_id, text, options, allow_text, state,
+           answer, notice_item_id, asked_at, answered_at, kind, ask_key, request, note)
+         VALUES (?, ?, ?, ?, ?, ?, 'waiting', NULL, NULL, ?, NULL, ?, ?, ?, NULL)`,
+      )
+      .run(
+        id,
+        input.agentId,
+        input.threadId,
+        input.text,
+        JSON.stringify(input.options),
+        input.allowText ? 1 : 0,
+        this.#host.now(),
+        input.kind,
+        input.key,
+        input.request === null ? null : JSON.stringify(input.request),
+      );
+    this.#changed(id);
+    const question = this.get(id);
+    if (question !== null) this.#host.asked?.(question);
+    return id;
+  }
+
+  /**
+   * Shows the ask as a request in the running turn. Its signal is the ask's
+   * own, never the call's: a call the tool gave up on leaves the card standing.
+   */
+  #start(
+    id: string,
+    threadId: string,
+    request: PersonRequest,
+    onAnswer: (answer: RequestAnswer) => void,
+  ): Live {
+    const controller = new AbortController();
+    let settle: (settled: Settled) => void = () => undefined;
+    const answered = new Promise<Settled>((resolve) => {
+      settle = resolve;
+    });
+    const live: Live = { settle, answered, controller };
+    this.#live.set(id, live);
+    this.#host.ask(threadId, request, controller.signal).then(onAnswer, () =>
+      // After the turn-ended event, so a stopped turn is told from a finished one.
+      setTimeout(() => this.#requestEnded(id), 0),
+    );
+    return live;
+  }
+
+  async #race(live: Live, waitMs: number, signal: AbortSignal): Promise<Settled | 'timeout'> {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = (resolve: (value: 'timeout') => void) => () => resolve('timeout');
+    let off = (): void => undefined;
     const outcome = await Promise.race([
       live.answered,
       new Promise<'timeout'>((resolve) => {
+        if (signal.aborted) {
+          resolve('timeout');
+          return;
+        }
         timer = setTimeout(() => resolve('timeout'), waitMs);
-        signal.addEventListener('abort', () => resolve('timeout'), { once: true });
+        const listener = onAbort(resolve);
+        signal.addEventListener('abort', listener, { once: true });
+        off = () => signal.removeEventListener('abort', listener);
       }),
     ]);
     clearTimeout(timer);
-    if (outcome === 'timeout') return { state: 'pending', id };
-    if (outcome === null) return { state: 'cancelled', id };
+    off();
+    return outcome;
+  }
+
+  async #wait(id: string, live: Live, waitMs: number, signal: AbortSignal): Promise<AskResult> {
+    const outcome = await this.#race(live, waitMs, signal);
+    if (outcome === 'timeout' || outcome.kind === 'moved') return { state: 'pending', id };
+    if (outcome.kind === 'closed') return { state: 'cancelled', id };
     // Answered while the call waited: the call carries it, no message needed.
-    this.#markDeliveredInline(id);
-    return { state: 'answered', id, answer: outcome };
+    this.#inline.add(id);
+    return { state: 'answered', id, answer: outcome.answer };
+  }
+
+  async #waitApproval(
+    id: string,
+    live: Live,
+    waitMs: number,
+    signal: AbortSignal,
+  ): Promise<ApproveResult> {
+    const outcome = await this.#race(live, waitMs, signal);
+    if (outcome === 'timeout' || outcome.kind === 'moved') return { state: 'pending', id };
+    // Closed without a choice: the person stopped the work, or dismissed it.
+    if (outcome.kind === 'closed') return { state: 'decided', id, choiceId: 'deny', note: null };
+    this.#inline.add(id);
+    return { state: 'decided', id, choiceId: outcome.answer, note: this.#row(id)?.note ?? null };
   }
 
   readonly #inline = new Set<string>();
-
-  #markDeliveredInline(id: string): void {
-    this.#inline.add(id);
-  }
 
   #answered(id: string, answer: string, fromApp: boolean): void {
     const question = this.get(id);
@@ -270,7 +489,7 @@ export class Questions {
     // Let a waiting call take the answer first; deliver it as a message otherwise.
     queueMicrotask(() =>
       setTimeout(() => {
-        if (this.#inline.delete(id)) return;
+        if (this.#inline.delete(id) || this.#stopped) return;
         void this.#host
           .deliver(question.threadId, answerMessage(question.text, answer), {
             kind: 'answer',
@@ -282,10 +501,66 @@ export class Questions {
     );
   }
 
+  /** An approval's choice: the waiting call takes it, or the agent hears it as its next message. */
+  #decided(id: string, choiceId: string, note: string | null, fromApp: boolean): void {
+    const row = this.#row(id);
+    if (row === null || (row.state !== 'waiting' && row.state !== 'open')) return;
+    const question = toQuestion(row);
+    const said = note !== null && note.trim() !== '' ? note.trim() : null;
+    this.#db.prepare('UPDATE agents_questions SET note = ? WHERE id = ?').run(said, id);
+    const live = this.#live.get(id);
+    this.#close(id, 'answered', choiceId);
+    if (fromApp) live?.controller.abort();
+    queueMicrotask(() =>
+      setTimeout(() => {
+        if (this.#inline.delete(id) || this.#stopped) return;
+        // Late: the agent's next try of this thing passes, and it hears the answer.
+        if (choiceId === 'allow') {
+          this.#passes.set(`${question.agentId}\n${row.ask_key ?? ''}`, this.#host.now() + PASS_MS);
+        }
+        const origin = stored(row)?.origin ?? null;
+        if (choiceId === 'allowForSite' && origin !== null) {
+          this.#host.allowSite?.(question.agentId, origin);
+        }
+        const text =
+          this.#host.approvalMessage?.(question, choiceId, said) ??
+          answerMessage(question.text, choiceId);
+        // What the person did, in their words: what they wrote, else the choice they took.
+        const label = question.request?.choices.find((c) => c.id === choiceId)?.label ?? null;
+        void this.#host
+          .deliver(question.threadId, text, {
+            kind: 'answer',
+            questionId: id,
+            said: said ?? label,
+          })
+          .catch(() => undefined);
+      }, 0),
+    );
+  }
+
+  /** A turn ended: the asks whose request it took with it are settled by how it ended. */
+  turnEnded(threadId: string): void {
+    const parked = this.#parked.get(threadId);
+    if (parked === undefined) return;
+    this.#parked.delete(threadId);
+    for (const id of parked) this.#requestEnded(id);
+  }
+
   /** The request left the conversation: the turn ended, or the app removed it. */
   #requestEnded(id: string): void {
+    if (this.#stopped) return;
     const question = this.get(id);
     if (question === null || question.state !== 'waiting') return;
+    if (this.#host.turnRunning?.(question.threadId) === true) {
+      // Stopped by the person, or ending: the turn's outcome decides (`turnEnded`).
+      const parked = this.#parked.get(question.threadId) ?? new Set<string>();
+      parked.add(id);
+      this.#parked.set(question.threadId, parked);
+      // The call that waits returns now, so the turn can end.
+      this.#live.get(id)?.settle({ kind: 'moved' });
+      this.#live.delete(id);
+      return;
+    }
     const last = this.#host.lastTurn(question.threadId);
     if (last === 'interrupted' || last === 'cancelled') {
       // The person stopped the turn: the question goes with it.
@@ -299,7 +574,7 @@ export class Questions {
   #open(id: string): void {
     const question = this.get(id);
     if (question === null) return;
-    this.#live.get(id)?.settle(null);
+    this.#live.get(id)?.settle({ kind: 'moved' });
     this.#live.delete(id);
     const itemId = this.#note(question, this.#host.words.open(question.text), 'warn', null);
     this.#db
@@ -317,14 +592,18 @@ export class Questions {
       .run(state, answer, this.#host.now(), id);
     const live = this.#live.get(id);
     this.#live.delete(id);
-    live?.settle(answer);
+    live?.settle(answer === null ? { kind: 'closed' } : { kind: 'answered', answer });
     if (state === 'cancelled') live?.controller.abort();
     if (notice !== null) {
       const words = this.#host.words;
+      const shown =
+        question.kind === 'approval'
+          ? (question.request?.choices.find((choice) => choice.id === answer)?.label ?? '')
+          : (answer ?? '');
       this.#note(
         question,
         state === 'answered'
-          ? words.answered(question.text, answer ?? '')
+          ? words.answered(question.text, shown)
           : words.dismissed(question.text),
         'info',
         notice,
