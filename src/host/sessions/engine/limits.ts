@@ -6,6 +6,11 @@ import type { SessionStore } from './store';
 
 /** A tool started only to be asked (Grok's agent, Claude Code) answers within this. */
 const LIMITS_TIMEOUT_MS = 25_000;
+/**
+ * How old a figure must be before focusing the window asks for it again: the
+ * slow timer's period (the renderer's `USAGE_PERIOD_MS`), as a read can start a tool.
+ */
+export const LIMITS_FOCUS_MS = 5 * 60_000;
 /** A timer never waits longer than this before it looks at the resets again. */
 const LONGEST_WAIT_MS = 6 * 60 * 60_000;
 
