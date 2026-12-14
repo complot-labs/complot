@@ -253,16 +253,19 @@ for (const theme of ['dark', 'light'] as const) {
         task: 'Find the three sources for the launch note',
       }),
     );
-    await page.waitForSelector('[data-delegation][data-state="replied"]', { timeout: 60_000 });
+    await page.waitForSelector(
+      '[data-delegation]:is([data-state="replied"], [data-state="answered"], [data-state="done"])',
+      { timeout: 60_000 },
+    );
     await idle(page);
     await away();
     await shot('delegation-chief');
-    await page.locator('[data-delegation] .ch-deleg-chip').first().click();
+    await page.locator('[data-delegation] :is(.ch-deleg-chip, .ch-task)').first().click();
     await page.waitForSelector('.ag-head-name:has-text("Research")');
     await settle(page, 900);
     await away();
     await shot('delegation-specialist');
-    await page.locator('[data-delegation] .ch-deleg-chip').first().click();
+    await page.locator('[data-delegation] :is(.ch-deleg-chip, .ch-task)').first().click();
     await page.waitForSelector('.ag-head-name .ch-mark');
     await settle(page, 400);
     await shot('delegation-back');

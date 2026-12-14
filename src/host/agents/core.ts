@@ -146,6 +146,7 @@ import { catalogSite, type ListedSite, SiteError, SiteSignIns } from './sites';
 import { abilitiesOf, StatusTracker } from './status';
 import { AgentStore } from './store';
 import { agentStrings } from './strings';
+import type { Waits } from './supervise';
 import { chiefWords } from './team-lead/strings';
 import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
 import {
@@ -225,6 +226,8 @@ export interface CoreOptions {
   readonly signInMs?: number;
   /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
   readonly site?: (service: string) => ListedSite | null;
+  /** How long the chief's wakes wait (tests shorten them). */
+  readonly chiefWaits?: Waits;
 }
 
 const NAME_LIMIT = 40;
@@ -457,6 +460,7 @@ export class AgentsCore {
     );
     this.lead = new TeamLead({
       clock: this.#clock,
+      ...(options.chiefWaits === undefined ? {} : { waits: options.chiefWaits }),
       log: options.log.child('lead'),
       sessions,
       store: this.store,

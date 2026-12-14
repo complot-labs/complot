@@ -46,6 +46,9 @@ async function wordsOnScreen(page: Page): Promise<string[]> {
         '.rm-notice',
         '.ag-row[data-agent]',
         '.ch-tile',
+        '.ch-task',
+        '.ch-news',
+        '.ch-made',
         '.ui-toast-text',
       ].join(', '),
     )
@@ -148,16 +151,17 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(page.locator('.ag-row[data-agent]')).toHaveCount(1);
     });
 
-    await test.step('the chief hands a task over: an event on both sides, each opening the other', async () => {
+    await test.step('the chief hands a task over: its card on one side, an event on the other, each opening the other', async () => {
       await page.locator('.ch-tile-hit').click();
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
       await send(
         page,
         call('complot-agents.assign', { agent: 'Research', task: 'Find the sources' }),
       );
+      // The chief's side is one card that follows the task to its answer.
       const sent = page.locator(`${room} [data-delegation][data-side="from"]`);
-      await expect(sent).toHaveAttribute('data-state', 'replied', { timeout: 90_000 });
-      await expect(sent).toContainText('Asked Research');
+      await expect(sent).toHaveAttribute('data-state', /^(answered|done)$/, { timeout: 90_000 });
+      await expect(sent).toContainText('Research');
       await expect(sent).toContainText('Find the sources');
       await idle(page);
       // The chief says what it did in its own words; the tool's result stays in the step's row.
@@ -165,18 +169,18 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(page.locator(`${room} .ab-bubble`, { hasText: 'I asked Research' })).toHaveCount(
         1,
       );
-      // The answer arrives as Research's bubble with its caption, never the sentence around it.
+      // The answer is in the card, said once: no bubble says it again beside it.
+      await expect(sent.locator('.ch-task-answer')).not.toBeEmpty();
       await expect(
         page.locator(`${room} .ab-peer .ab-caption`, { hasText: 'Answer from Research' }),
-      ).toHaveCount(1);
+      ).toHaveCount(0);
       // The guard reads the very places the engine's sentences used to reach.
       const read = (await wordsOnScreen(page)).join(' | ');
       expect(read).toContain('I asked Research');
-      expect(read).toContain('Answer from Research');
       expect(await engineWordsOnScreen(page)).toEqual([]);
       // A task handed over is drawn once, as its event: no step row above it.
       await expect(page.locator(`${room} .th-col`)).not.toContainText('Handed a task to');
-      await sent.locator('.ch-deleg-chip').click();
+      await sent.locator('.ch-task').click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
       const taken = page.locator(`${room} [data-delegation][data-side="to"]`);
       await expect(taken).toContainText('Vera asked');

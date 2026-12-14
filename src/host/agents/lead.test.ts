@@ -546,6 +546,43 @@ describe('the chief supervises', () => {
     expect(woke).toHaveLength(WAKES_PER_HOUR + 1);
     supervisor.stop();
   });
+
+  it('gathers for 20 seconds unless told otherwise', async () => {
+    const clock = new FakeClock(START);
+    const woke: number[] = [];
+    const host = (waits?: { beforeWake: number; gather: number }) =>
+      new Supervisor({
+        clock,
+        ...(waits === undefined ? {} : { waits }),
+        stillTrue: () => true,
+        busy: () => false,
+        wake: (_threadId, news) => woke.push(news.length),
+        skipped: () => undefined,
+      });
+    const news = (key: string): News => ({
+      kind: 'limit',
+      key,
+      delegationId: key,
+      agentId: 'a',
+      agentName: 'Writer',
+      threadId: 'chief',
+      subject: null,
+      options: [],
+      resetsAt: null,
+    });
+    const usual = host();
+    usual.expect(news('a'), clock.now());
+    await clock.advance(19_000);
+    expect(woke).toEqual([]);
+    await clock.advance(1_000);
+    expect(woke).toEqual([1]);
+    const short = host({ beforeWake: 2_000, gather: 500 });
+    short.expect(news('b'), clock.now());
+    await clock.advance(500);
+    expect(woke).toEqual([1, 1]);
+    usual.stop();
+    short.stop();
+  });
 });
 
 describe('open tasks across a restart', () => {

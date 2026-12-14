@@ -32,13 +32,14 @@ import type { Questions } from './questions';
 import type { SchedulerClock } from './scheduler';
 import type { StatusTracker } from './status';
 import type { AgentStore } from './store';
-import { type News, Supervisor, WAIT_BEFORE_WAKE_MS } from './supervise';
+import { type News, Supervisor, WAITS, type Waits } from './supervise';
 import { chiefWords } from './team-lead/strings';
 import type { AgentProposalInput } from './toolsets';
 
 /** What the chief of staff's work needs of the rest of the engine. */
 export interface LeadHost {
   readonly clock: SchedulerClock;
+  readonly waits?: Waits;
   readonly log: Logger;
   readonly sessions: SessionsService;
   readonly store: AgentStore;
@@ -122,6 +123,7 @@ export class TeamLead {
     this.#h = host;
     this.#supervisor = new Supervisor({
       clock: host.clock,
+      waits: host.waits ?? WAITS,
       stillTrue: (news) => this.#stillTrue(news),
       busy: (threadId) => {
         const state = host.sessions.thread({ id: threadId })?.state;
@@ -512,7 +514,7 @@ export class TeamLead {
             subject: question.text,
             options: question.options,
           },
-          question.askedAt + WAIT_BEFORE_WAKE_MS,
+          question.askedAt + (h.waits ?? WAITS).beforeWake,
         );
         continue;
       }
@@ -527,7 +529,7 @@ export class TeamLead {
           key: `request:${requestId}`,
           subject: this.#requestTitle(delegation.toThreadId as string, requestId),
         },
-        h.clock.now() + WAIT_BEFORE_WAKE_MS,
+        h.clock.now() + (h.waits ?? WAITS).beforeWake,
       );
     }
   }

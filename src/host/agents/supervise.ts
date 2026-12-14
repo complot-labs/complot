@@ -36,8 +36,17 @@ export interface News {
   readonly resetsAt: number | null;
 }
 
+/** How long a wake waits: for the person, and for events close by (tests shorten them). */
+export interface Waits {
+  readonly beforeWake: number;
+  readonly gather: number;
+}
+
+export const WAITS: Waits = { beforeWake: WAIT_BEFORE_WAKE_MS, gather: GATHER_MS };
+
 export interface SupervisorHost {
   readonly clock: SchedulerClock;
+  readonly waits?: Waits;
   /** Still true when its time came (the question still waits, the limit still holds). */
   stillTrue(news: News): boolean;
   /** The conversation runs a turn: the wake waits until it ends, so one turn reads it all. */
@@ -115,7 +124,7 @@ export class Supervisor {
       clock.setTimeout(() => {
         this.#gathering.delete(news.threadId);
         this.#flush(news.threadId);
-      }, GATHER_MS),
+      }, this.#host.waits?.gather ?? GATHER_MS),
     );
   }
 

@@ -78,6 +78,11 @@ function nowLine(
   }
 }
 
+/** The task in one line: its first line, the rest one click away (and in the tooltip). */
+function headline(task: string): string {
+  return plainLine(task.split(/\r?\n/).find((line) => line.trim() !== '') ?? task);
+}
+
 export function TaskCard({ root }: { readonly root: Delegation }) {
   const s = useStrings(chiefStrings);
   const a = useStrings(agentsStrings);
@@ -107,7 +112,12 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
     }
   };
   return (
-    <div className="ab-row ch-task-row" data-delegation={root.id} data-life={life}>
+    <div
+      className="ab-row ch-task-row"
+      data-delegation={root.id}
+      data-side="from"
+      data-state={life}
+    >
       <button
         type="button"
         className="ch-task"
@@ -134,11 +144,11 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
             </span>
             <span className="ch-task-time">{time}</span>
           </span>
-          <span className="ch-task-line">{plainLine(root.task)}</span>
+          <span className="ch-task-line">{headline(root.task)}</span>
           {chain.slice(1).map((round) => (
             <span key={round.id} className="ch-task-more" data-delegation={round.id}>
               <span className="ch-task-more-kind">{s.taskFollowUp}</span>
-              <span className="ch-task-more-text">{plainLine(round.task)}</span>
+              <span className="ch-task-more-text">{headline(round.task)}</span>
             </span>
           ))}
           {now !== null && now !== '' && (

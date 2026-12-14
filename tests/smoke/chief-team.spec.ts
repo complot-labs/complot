@@ -1,0 +1,229 @@
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { engineWordsIn } from '../../src/host/agents/framing.ts';
+
+/**
+ * The chief of staff leading its team in the real built app, with the demo
+ * tool: it creates an agent itself and hands it work in the same turn; the
+ * task is one card that follows the work to its answer; a follow-up goes on
+ * in the same conversation, on the same card; a question the agent asks is
+ * news for the chief, which answers it for the person; an approval stays the
+ * person's. The chief's wakes are shortened for the run
+ * (`COMPLOT_TEST_CHIEF_WAITS`). Every wait is for something the screen shows.
+ */
+
+const room = '.ag-room';
+const call = (tool: string, args: unknown): string => `call ${tool} ${JSON.stringify(args)}`;
+
+async function send(page: Page, text: string): Promise<void> {
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+}
+
+async function idle(page: Page): Promise<void> {
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 90_000 });
+}
+
+/** What the person reads of the team's work in the conversation shown, run through the guard. */
+async function engineWordsOnScreen(page: Page): Promise<string[]> {
+  const texts = await page
+    .locator(
+      [
+        '.ab-agent',
+        '.ab-person:has(.ab-caption)',
+        '.ab-marker',
+        '.ag-row[data-agent]',
+        '.ch-task',
+        '.ch-news',
+        '.ch-made',
+        '.ch-answered-for',
+        '.ui-toast-text',
+      ].join(', '),
+    )
+    .allInnerTexts();
+  return texts.flatMap((text) => engineWordsIn(text).map((found) => `${found} in "${text}"`));
+}
+
+test('the chief creates an agent, hands it a task, follows the work and follows it up', async () => {
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  const work = mkdtempSync(join(ROOT, '.tmp', 'chief-team-'));
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchApp({
+      dataDir: join(work, 'data'),
+      settings: { 'workspace.section': 'agents' },
+      env: { COMPLOT_TEST_CHIEF_WAITS: '2500,300' },
+    });
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const chiefHead = page.locator('.ag-head-name .ch-mark');
+    const openChief = async (): Promise<void> => {
+      await page.locator('.ch-tile-hit').click();
+      await expect(chiefHead).toBeVisible();
+      await idle(page);
+    };
+
+    await test.step('the chief is made, and its details say how it gets new agents', async () => {
+      await page.locator('[data-action="create-chief"]').click();
+      await page.locator('[data-form="create-agent"] [data-action="create"]').click();
+      await expect(page.locator('.ch-tile[data-chief]')).toHaveCount(1);
+      await idle(page);
+      await page.locator('[data-control="details"]').click();
+      const team = page.locator('[data-section="team"]');
+      await expect(team).toContainText('New agents');
+      await expect(team.getByRole('radio', { name: 'Creates them itself' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(team.getByRole('radio', { name: 'Asks first' })).toHaveCount(1);
+      await page.locator('[data-control="details"]').click();
+    });
+
+    const card = page.locator(`${room} [data-delegation][data-side="from"]`);
+
+    await test.step('it creates an agent and hands it work in the same turn', async () => {
+      await send(
+        page,
+        [
+          call('complot-agents.create_agent', {
+            name: 'Scout',
+            role: 'Finds facts on the web',
+            instructions: 'Find facts and say where each came from. Be brief.',
+          }),
+          call('complot-agents.assign', {
+            agent: 'Scout',
+            task: 'slow Find the opening hours of the stand-in museum',
+          }),
+        ].join('\n'),
+      );
+      const made = page.locator(`${room} [data-made]`);
+      await expect(made).toHaveCount(1, { timeout: 60_000 });
+      await expect(made).toContainText('Scout');
+      await expect(made).toContainText('Finds facts on the web');
+      await expect(page.locator('.ag-row[data-agent]')).toHaveCount(1);
+      // One card follows the task: the agent at work, and the roster says for whom.
+      await expect(card).toHaveCount(1);
+      await expect(card).toHaveAttribute('data-state', 'working', { timeout: 30_000 });
+      await expect(card.locator('.ch-task-line')).toHaveText(
+        'slow Find the opening hours of the stand-in museum',
+      );
+      await expect(page.locator('.ag-row[data-agent]', { hasText: 'Scout' })).toContainText(
+        'Working for Vera',
+      );
+      // The answer arrives in the card; no bubble says it again.
+      await expect(card).toHaveAttribute('data-state', /^(answered|done)$/, { timeout: 90_000 });
+      await expect(card.locator('.ch-task-answer')).toContainText('Line 1 of a long answer');
+      await idle(page);
+      await expect(page.locator(`${room} .ab-peer`)).toHaveCount(0);
+      await expect(page.locator('.ag-row[data-agent]', { hasText: 'Scout' })).not.toContainText(
+        'Working for',
+      );
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+    });
+
+    await test.step('a follow-up goes on in the same conversation, on the same card', async () => {
+      await send(
+        page,
+        call('complot-agents.assign', {
+          agent: 'Scout',
+          task: 'One more detail: the day it closes',
+          follow_up: true,
+        }),
+      );
+      await expect(card.locator('.ch-task-more')).toHaveCount(1, { timeout: 60_000 });
+      await expect(card.locator('.ch-task-more')).toContainText(
+        'One more detail: the day it closes',
+      );
+      await expect(card).toHaveCount(1);
+      await expect(card).toHaveAttribute('data-state', /^(answered|done)$/, { timeout: 90_000 });
+      await idle(page);
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+      // A click opens the agent's conversation at that work: both from the chief, one conversation.
+      await card.locator('.ch-task').click();
+      await expect(page.locator('.ag-head-name')).toContainText('Scout');
+      const taken = page.locator(`${room} [data-delegation][data-side="to"]`);
+      await expect(taken).toHaveCount(2);
+      await expect(taken.first()).toContainText('Vera');
+      await expect(taken.nth(1)).toContainText('One more detail');
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+      await openChief();
+    });
+
+    await test.step('a question the agent asks is news for the chief, which answers it for the person', async () => {
+      await send(
+        page,
+        call('complot-agents.assign', {
+          agent: 'Scout',
+          task: `Pick the tone of the note\n${call('complot-person.ask', {
+            question: 'Which tone should the note take?',
+            options: ['Warm', 'Plain'],
+          })}`,
+        }),
+      );
+      const asked = card.nth(1);
+      await expect(asked).toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
+      await expect(asked.locator('.ch-task-line')).toHaveText('Pick the tone of the note');
+      await expect(asked.locator('.ch-task-state')).toHaveText('Needs you');
+      await expect(asked.locator('.ch-task-now')).toHaveText('Which tone should the note take?');
+      // Its wait is news for the chief, once, in a line of its own.
+      const news = page.locator(`${room} .ch-news`);
+      await expect(news).toHaveCount(1, { timeout: 30_000 });
+      await expect(news).toContainText('Scout');
+      await expect(news).toContainText('Which tone should the note take?');
+      await idle(page);
+      await send(page, call('complot-agents.answer_question', { agent: 'Scout', answer: 'Warm' }));
+      await expect(asked).toHaveAttribute('data-state', /^(answered|done)$/, { timeout: 90_000 });
+      await idle(page);
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+      await asked.locator('.ch-task').click();
+      await expect(page.locator('.ag-head-name')).toContainText('Scout');
+      await expect(page.locator(`${room} .ch-answered-for`)).toHaveText('Answered by Vera');
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+      await openChief();
+      await expect(news).toHaveCount(1);
+    });
+
+    await test.step('an approval stays the person’s: the chief is refused and tells the person', async () => {
+      await send(page, call('complot-agents.assign', { agent: 'Scout', task: 'approve' }));
+      const asks = card.nth(2);
+      await expect(asks).toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
+      await idle(page);
+      await send(page, call('complot-agents.answer_question', { agent: 'Scout', answer: 'Yes' }));
+      await idle(page);
+      await expect(asks).toHaveAttribute('data-state', 'waiting');
+      const news = page.locator(`${room} .ch-news`);
+      await expect(news).toHaveCount(2, { timeout: 30_000 });
+      await expect(news.nth(1)).toContainText('Scout');
+      await idle(page);
+      // The person allows it in the agent's own conversation; the task then ends.
+      await asks.locator('.ch-task').click();
+      await expect(page.locator('.ag-head-name')).toContainText('Scout');
+      const request = page.locator(`${room} .th-request`);
+      await expect(request).toBeVisible();
+      await request.locator('.th-request-actions button').first().click();
+      await idle(page);
+      await openChief();
+      await expect(asks).not.toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
+      expect(await engineWordsOnScreen(page)).toEqual([]);
+    });
+
+    await test.step('removing an agent that worked asks first', async () => {
+      const made = page.locator(`${room} [data-made]`);
+      await made.locator('[data-action="remove-made"]').click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.ag-row[data-agent]')).toHaveCount(1);
+    });
+
+    expect(errors).toEqual([]);
+  } finally {
+    // The app closes before its folder goes.
+    await app?.close().catch(() => undefined);
+    removeDir(work);
+  }
+});

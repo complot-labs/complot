@@ -26,6 +26,7 @@ import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
 import { upcoming } from './schedule';
 import { catalogSite, type ListedSite } from './sites';
+import type { Waits } from './supervise';
 import {
   agentsTestHooks,
   askWaitTestHook,
@@ -249,6 +250,19 @@ function signInOpener(os: OsBridge | null): ((url: string) => Promise<void>) | n
 }
 
 /**
+ * How long the chief's wakes wait. Test hook (never passed to a packaged
+ * build): `COMPLOT_TEST_CHIEF_WAITS`, "<before a wake>,<gathering>" in
+ * milliseconds, so a scripted run sees a wake without waiting minutes.
+ */
+function chiefWaits(): { readonly chiefWaits?: Waits } {
+  const raw = process.env.COMPLOT_TEST_CHIEF_WAITS;
+  if (raw === undefined || raw === '') return {};
+  const [beforeWake, gather] = raw.split(',').map(Number);
+  if (!Number.isFinite(beforeWake) || !Number.isFinite(gather)) return {};
+  return { chiefWaits: { beforeWake: beforeWake as number, gather: gather as number } };
+}
+
+/**
  * A listed service's address. Test hook: `COMPLOT_TEST_APP_ADDRESSES`, a JSON
  * object of service id → address, points a listed service at a stand-in.
  */
@@ -365,6 +379,7 @@ export default defineDomain('agents', {
       box: os,
       trash: os === null ? null : (path) => os.trash(path),
       openUrl: signInOpener(os),
+      ...chiefWaits(),
       site: listedSite,
     });
     const tools = ctx.service('tools');
