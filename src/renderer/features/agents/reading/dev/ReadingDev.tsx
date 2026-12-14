@@ -88,7 +88,7 @@ function drawIcon(letter: string, token: string): string | null {
 export function ReadingDev() {
   const s = useStrings(agentsStrings);
   const language = useLanguage();
-  const cases = useMemo(() => readingCases(), []);
+  const cases = useMemo(() => readingCases(language), [language]);
   const [caseId, setCaseId] = useState(() => param('case') ?? 'routine');
   const [width, setWidth] = useState<Width>(() => {
     const asked = param('width');

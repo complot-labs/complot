@@ -8,20 +8,43 @@ import type { Item, PersonRequest, ToolCall } from '../../../../shared/sessions'
 
 export const SHOP = 'shop.example.test';
 export const TICKETS = 'tickets.example.test';
-export const ROUTINE_NAME = 'Order check';
-export const INSTRUCTION = [
-  'Look at the open orders on the shop page in your browser (Orders, then Open).',
-  'There are four: a desk lamp, two chairs, a bookshelf and a rug.',
-  'For each one read the delivery date and the state shown on its page.',
-  'Tell me with notify only when something changed: a date moved, an order shipped,',
-  'one was cancelled or a refund appeared. Keep the message short, four lines at most,',
-  'in plain words. When every order has arrived, tell me once and end this routine.',
-].join(' ');
+
+/** What the person and the agent wrote, in the language of the screen it is drawn on. */
+const w = (en: string, es: string): string => (Recorder.language === 'es' ? es : en);
+
+const routineName = (): string => w('Order check', 'Revisar pedidos');
+const instruction = (): string =>
+  w(
+    [
+      'Look at the open orders on the shop page in your browser (Orders, then Open).',
+      'There are four: a desk lamp, two chairs, a bookshelf and a rug.',
+      'For each one read the delivery date and the state shown on its page.',
+      'Tell me with notify only when something changed: a date moved, an order shipped,',
+      'one was cancelled or a refund appeared. Keep the message short, four lines at most,',
+      'in plain words. When every order has arrived, tell me once and end this routine.',
+    ].join(' '),
+    [
+      'Mira los pedidos abiertos en la página de la tienda en tu navegador (Pedidos, luego Abiertos).',
+      'Son cuatro: una lámpara de escritorio, dos sillas, una estantería y una alfombra.',
+      'De cada uno lee la fecha de entrega y el estado que muestra su página.',
+      'Avísame solo cuando algo cambie: una fecha que se mueve, un pedido enviado,',
+      'uno cancelado o un reembolso. Mensajes cortos, cuatro líneas como mucho,',
+      'en palabras simples. Cuando hayan llegado todos, dímelo una vez y termina esta rutina.',
+    ].join(' '),
+  );
 
 type ToolStatus = ToolCall['status'];
 
 /** Builds a conversation item by item, a few seconds apart, from a fixed start. */
+/** The words the app gives a request's choices, in the screen's language (the host's own). */
+const CHOICES = {
+  en: { allow: 'Allow', deny: 'Deny' },
+  es: { allow: 'Permitir', deny: 'Denegar' },
+} as const;
+
 export class Recorder {
+  /** The language the requests' choices are written in. */
+  static language: 'en' | 'es' = 'en';
   readonly items: Item[] = [];
   private seq = 0;
   private turnId: string | null = null;
@@ -65,7 +88,7 @@ export class Recorder {
     return this;
   }
 
-  routine(name = ROUTINE_NAME, id = 'routine-orders', text = INSTRUCTION): this {
+  routine(name = routineName(), id = 'routine-orders', text = instruction()): this {
     return this.user(text, { kind: 'routine', routineId: id, name });
   }
 
@@ -141,8 +164,8 @@ export class Recorder {
         detail: null,
         questions: [],
         choices: [
-          { id: 'allow', label: 'Allow', role: 'allow' },
-          { id: 'deny', label: 'Deny', role: 'deny' },
+          { id: 'allow', label: CHOICES[Recorder.language].allow, role: 'allow' },
+          { id: 'deny', label: CHOICES[Recorder.language].deny, role: 'deny' },
         ],
         state,
         answeredWith,
@@ -198,7 +221,7 @@ export function quietCheck(r: Recorder, said: string): Recorder {
     .thought()
     .browse('navigate', { url: `https://${SHOP}/orders` }, 2100)
     .browse('wait', {}, 3200)
-    .browse('find', { query: 'Open orders' }, 900)
+    .browse('find', { query: w('Open orders', 'Pedidos abiertos') }, 900)
     .browse('read', {}, 1300)
     .say(said)
     .end();
@@ -212,11 +235,11 @@ export function thirteenSteps(r: Recorder): Recorder {
     .browse('wait', {}, 3300)
     .thought('')
     .browse('navigate', { action: 'reload' }, 1700)
-    .browse('find', { query: 'First order' }, 400)
+    .browse('find', { query: w('First order', 'Primer pedido') }, 400)
     .thought('')
     .browse('navigate', { url: `https://${SHOP}/orders/open` }, 600)
     .browse('wait', {}, 5200)
-    .browse('find', { query: 'Second order' }, 1100)
+    .browse('find', { query: w('Second order', 'Segundo pedido') }, 1100)
     .thought('', 1500)
     .browse('read', {}, 1300)
     .thought('', 1300);
@@ -224,7 +247,7 @@ export function thirteenSteps(r: Recorder): Recorder {
 
 /** The fifth picture's shape: an open asked five times (four not answered, one allowed), tries that failed. */
 export function askedFiveTimes(r: Recorder): Recorder {
-  const title = `Open ${TICKETS}?`;
+  const title = w(`Open ${TICKETS}?`, `¿Abrir ${TICKETS}?`);
   const open = (status?: ToolStatus, ms = 300) =>
     r.browse('navigate', { url: `https://${TICKETS}/live` }, ms, status);
   r.thought('');
@@ -237,7 +260,9 @@ export function askedFiveTimes(r: Recorder): Recorder {
   r.thought('');
   open('failed');
   r.ask(title, 'cancelled');
-  r.thought('The page asks first. I will try again.');
+  r.thought(
+    w('The page asks first. I will try again.', 'La página pregunta antes. Lo intento otra vez.'),
+  );
   r.browse('wait', {}, 100, 'failed');
   open('failed');
   r.ask(title, 'cancelled');
@@ -267,13 +292,29 @@ const FIVE_MIN = 5 * 60_000;
 
 function routineCase(): ReadingCase {
   const r = new Recorder('routine', START);
-  r.user('Check the shop orders every five minutes and tell me only when something changes.')
+  r.user(
+    w(
+      'Check the shop orders every five minutes and tell me only when something changes.',
+      'Revisa los pedidos de la tienda cada cinco minutos y avísame solo si algo cambia.',
+    ),
+  )
     .thought('')
-    .call('routines', 'create_routine', { name: ROUTINE_NAME }, { ms: 300 })
-    .say('Done. I will look every five minutes and only write when something changes.')
+    .call('routines', 'create_routine', { name: routineName() }, { ms: 300 })
+    .say(
+      w(
+        'Done. I will look every five minutes and only write when something changes.',
+        'Hecho. Miraré cada cinco minutos y solo escribiré si algo cambia.',
+      ),
+    )
     .end();
   r.at(START + FIVE_MIN);
-  quietCheck(r, 'Nothing changed. The four orders are as they were.');
+  quietCheck(
+    r,
+    w(
+      'Nothing changed. The four orders are as they were.',
+      'Nada cambió. Los cuatro pedidos siguen igual.',
+    ),
+  );
   return { id: 'routine', title: 'A routine run', items: r.items };
 }
 
@@ -284,8 +325,11 @@ function quietCase(): ReadingCase {
     quietCheck(
       r,
       run === 11
-        ? 'Nothing changed. The lamp is still due Friday.'
-        : `Nothing changed (check ${run + 1}).`,
+        ? w(
+            'Nothing changed. The lamp is still due Friday.',
+            'Nada cambió. La lámpara sigue llegando el viernes.',
+          )
+        : w(`Nothing changed (check ${run + 1}).`, `Nada cambió (revisión ${run + 1}).`),
     );
   }
   r.at(START + 12 * FIVE_MIN);
@@ -293,8 +337,15 @@ function quietCase(): ReadingCase {
     .thought()
     .browse('navigate', { url: `https://${SHOP}/orders` }, 2000)
     .browse('read', {}, 1200)
-    .notify('The two chairs shipped. They arrive Monday.')
-    .say('The two chairs shipped and arrive Monday. The rest is as before.')
+    .notify(
+      w('The two chairs shipped. They arrive Monday.', 'Las dos sillas salieron. Llegan el lunes.'),
+    )
+    .say(
+      w(
+        'The two chairs shipped and arrive Monday. The rest is as before.',
+        'Las dos sillas salieron y llegan el lunes. El resto sigue igual.',
+      ),
+    )
     .end();
   return { id: 'quiet', title: 'Twelve quiet runs, then news', items: r.items };
 }
@@ -303,15 +354,30 @@ function stepsCase(): ReadingCase {
   const r = new Recorder('steps', START);
   r.routine();
   thirteenSteps(r);
-  r.say('Both orders are still on their way. Nothing to tell.').end();
+  r.say(
+    w(
+      'Both orders are still on their way. Nothing to tell.',
+      'Los dos pedidos siguen en camino. Nada que contar.',
+    ),
+  ).end();
   return { id: 'steps', title: 'A turn of thirteen steps', items: r.items };
 }
 
 function asksCase(): ReadingCase {
   const r = new Recorder('asks', START);
-  r.user(`Open ${TICKETS} and tell me when the doors open.`);
+  r.user(
+    w(
+      `Open ${TICKETS} and tell me when the doors open.`,
+      `Abre ${TICKETS} y dime a qué hora abren las puertas.`,
+    ),
+  );
   askedFiveTimes(r);
-  r.say('Doors open at 7:30 pm. I will tell you if it changes.').end();
+  r.say(
+    w(
+      'Doors open at 7:30 pm. I will tell you if it changes.',
+      'Las puertas abren a las 19:30. Te aviso si cambia.',
+    ),
+  ).end();
   return { id: 'asks', title: 'An ask put five times', items: r.items };
 }
 
@@ -322,7 +388,7 @@ function liveCase(): ReadingCase {
     .thought('')
     .browse('navigate', { url: `https://${SHOP}/orders` }, 2100)
     .browse('wait', {}, 3200)
-    .browse('find', { query: 'Open orders' }, 900);
+    .browse('find', { query: w('Open orders', 'Pedidos abiertos') }, 900);
   r.at(now - 4000);
   r.browse('read', {}, 0, 'running');
   return { id: 'live', title: 'A run under way', items: r.items, running: true };
@@ -333,31 +399,55 @@ function failedCase(): ReadingCase {
   r.routine()
     .thought('')
     .browse('navigate', { url: `https://${SHOP}/orders` }, 30_000, 'failed')
-    .end('failed', `${SHOP} did not answer in 30 s`);
+    .end('failed', w(`${SHOP} did not answer in 30 s`, `${SHOP} no respondió en 30 s`));
   return { id: 'failed', title: 'A run that failed', items: r.items };
 }
 
 function watchCase(): ReadingCase {
   const r = new Recorder('watch', START);
-  r.user('Watch my mail for anything from the shop and tell me what it says.', {
-    kind: 'watch',
-    watchId: 'watch-mail',
-    app: 'Mail',
-    count: 3,
-    said: 'Tell me about anything from the shop: shipping, delays, refunds.',
-  })
+  r.user(
+    w(
+      'Watch my mail for anything from the shop and tell me what it says.',
+      'Vigila mi correo por si escribe la tienda y dime qué dice.',
+    ),
+    {
+      kind: 'watch',
+      watchId: 'watch-mail',
+      app: 'Mail',
+      count: 3,
+      said: w(
+        'Tell me about anything from the shop: shipping, delays, refunds.',
+        'Cuéntame lo que llegue de la tienda: envíos, retrasos, reembolsos.',
+      ),
+    },
+  )
     .app('mail', 'list_messages', { folder: 'Inbox' }, 900)
     .app('mail', 'read_message', { id: 'm1' }, 700)
-    .notify('The shop moved the rug to next Thursday.')
-    .say('Three new mails. One matters: the rug now arrives next Thursday.')
+    .notify(
+      w(
+        'The shop moved the rug to next Thursday.',
+        'La tienda pasó la alfombra al jueves que viene.',
+      ),
+    )
+    .say(
+      w(
+        'Three new mails. One matters: the rug now arrives next Thursday.',
+        'Tres correos nuevos. Importa uno: la alfombra llega el jueves que viene.',
+      ),
+    )
     .end();
   r.at(START + 40 * 60_000);
-  r.user('Call the shop about the rug.', {
+  r.user(w('Call the shop about the rug.', 'Llamar a la tienda por la alfombra.'), {
     kind: 'routine',
     routineId: 'reminder-rug',
-    name: 'Call about the rug',
+    name: w('Call about the rug', 'Llamar por la alfombra'),
   })
-    .say('Reminder: call the shop about the rug today.')
+    .say(
+      w(
+        'Reminder: call the shop about the rug today.',
+        'Recordatorio: hoy llama a la tienda por la alfombra.',
+      ),
+    )
     .end();
   return { id: 'watch', title: 'A watch woke it, a reminder came due', items: r.items };
 }
@@ -368,31 +458,50 @@ function endedCase(): ReadingCase {
     .thought('')
     .browse('navigate', { url: `https://${SHOP}/orders` }, 2000)
     .browse('read', {}, 1200)
-    .notify('All four orders have arrived.')
+    .notify(w('All four orders have arrived.', 'Llegaron los cuatro pedidos.'))
     .call(
       'routines',
       'end_routine',
-      { name: ROUTINE_NAME, reason: 'every order arrived' },
+      { name: routineName(), reason: w('every order arrived', 'llegaron todos los pedidos') },
       { ms: 200 },
     )
     .notice({
       level: 'info',
       code: 'ended',
-      text: `${ROUTINE_NAME} ended: every order has arrived`,
+      text: w(
+        `${routineName()} ended: every order has arrived`,
+        `${routineName()} terminó: llegaron todos los pedidos`,
+      ),
       resetsAt: null,
       subject: { kind: 'routine', id: 'routine-orders' },
-      life: { kind: 'routine', name: ROUTINE_NAME, reason: 'every order has arrived' },
+      life: {
+        kind: 'routine',
+        name: routineName(),
+        reason: w('every order has arrived', 'llegaron todos los pedidos'),
+      },
     })
-    .say('The rug arrived this morning, so all four orders are in. I stopped checking.')
+    .say(
+      w(
+        'The rug arrived this morning, so all four orders are in. I stopped checking.',
+        'La alfombra llegó esta mañana: están los cuatro pedidos. Dejé de revisar.',
+      ),
+    )
     .end();
   r.at(START + 3 * 60 * 60_000).outside();
   r.notice({
     level: 'info',
     code: 'ended',
-    text: 'Mail watch ended: the shop closed the account',
+    text: w(
+      'Shop mail ended: the shop closed the account',
+      'Correo de la tienda terminó: la tienda cerró la cuenta',
+    ),
     resetsAt: null,
     subject: { kind: 'watch', id: 'watch-mail' },
-    life: { kind: 'watch', name: 'Shop mail', reason: 'the shop closed the account' },
+    life: {
+      kind: 'watch',
+      name: w('Shop mail', 'Correo de la tienda'),
+      reason: w('the shop closed the account', 'la tienda cerró la cuenta'),
+    },
   });
   return { id: 'ended', title: 'A routine and a watch that ended', items: r.items };
 }
@@ -400,25 +509,36 @@ function endedCase(): ReadingCase {
 function keepCase(): ReadingCase {
   const r = new Recorder('keep', START);
   r.routine(
-    'Ticket price check',
+    w('Ticket price check', 'Precio de entradas'),
     'routine-tickets',
-    `Check ${TICKETS} for the concert price every hour.`,
+    w(
+      `Check ${TICKETS} for the concert price every hour.`,
+      `Mira el precio del concierto en ${TICKETS} cada hora.`,
+    ),
   )
     .thought('')
     .browse('navigate', { url: `https://${TICKETS}/concert` }, 1800)
     .browse('read', {}, 900)
-    .say('The concert was last night, so the price no longer matters.')
+    .say(
+      w(
+        'The concert was last night, so the price no longer matters.',
+        'El concierto fue anoche: el precio ya no importa.',
+      ),
+    )
     .end();
   r.notice({
     level: 'info',
     code: 'stillWanted',
-    text: 'Keep Ticket price check?',
+    text: w('Keep Ticket price check?', '¿Mantener Precio de entradas?'),
     resetsAt: null,
     subject: { kind: 'routine', id: 'routine-tickets' },
     life: {
       kind: 'routine',
-      name: 'Ticket price check',
-      reason: 'The concert it watches was last night. Nothing is left to check.',
+      name: w('Ticket price check', 'Precio de entradas'),
+      reason: w(
+        'The concert it watches was last night. Nothing is left to check.',
+        'El concierto que mira fue anoche. No queda nada que revisar.',
+      ),
       answer: null,
     },
   });
@@ -426,13 +546,16 @@ function keepCase(): ReadingCase {
   r.notice({
     level: 'info',
     code: 'stillWanted',
-    text: 'Keep Order check?',
+    text: w('Keep Order check?', '¿Mantener Revisar pedidos?'),
     resetsAt: null,
     subject: { kind: 'routine', id: 'routine-orders' },
     life: {
       kind: 'routine',
-      name: ROUTINE_NAME,
-      reason: 'Three of four orders arrived a week ago.',
+      name: routineName(),
+      reason: w(
+        'Three of four orders arrived a week ago.',
+        'Tres de los cuatro pedidos llegaron hace una semana.',
+      ),
       answer: 'keep',
     },
   });
@@ -440,7 +563,8 @@ function keepCase(): ReadingCase {
 }
 
 /** Every case the dev page draws, in order. */
-export function readingCases(): readonly ReadingCase[] {
+export function readingCases(language: 'en' | 'es' = 'en'): readonly ReadingCase[] {
+  Recorder.language = language;
   return [
     routineCase(),
     quietCase(),
