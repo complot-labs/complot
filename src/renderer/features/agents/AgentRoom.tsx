@@ -832,9 +832,9 @@ export function AgentConversationView({
   );
 
   const onAnswer = useCallback(
-    (requestId: string, answer: RequestAnswer) => {
+    (requestId: string, answer: RequestAnswer, via: 'press' | 'key') => {
       if (threadId === null) return;
-      void host.call('sessions.answer', { threadId, requestId, answer }).catch(fail);
+      void host.call('sessions.answer', { threadId, requestId, answer, via }).catch(fail);
     },
     [threadId],
   );

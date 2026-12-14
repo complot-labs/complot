@@ -261,6 +261,8 @@ function handlers(engine: SessionEngine): Handlers {
         threadId: v.id(p.threadId, 'threadId'),
         requestId: v.id(p.requestId, 'requestId'),
         answer: v.answer(p.answer),
+        // A renderer says only which of its own ways it was: the rest are the host's.
+        via: p.via === undefined ? 'interface' : v.oneOf(p.via, 'via', ['press', 'key'] as const),
       });
     },
     editQueued: (raw) => {

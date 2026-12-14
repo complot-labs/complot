@@ -49,7 +49,8 @@ export interface ThreadActions {
   readonly onOpenChanges?: (turnId: string) => void;
   /** "Open in changes" under one edit. */
   readonly onOpenEdit?: (itemId: string, path: string) => void;
-  readonly onAnswer?: (requestId: string, answer: RequestAnswer) => void;
+  /** `via`: how the person gave it, a press or a key on the card. */
+  readonly onAnswer?: (requestId: string, answer: RequestAnswer, via: 'press' | 'key') => void;
   readonly onRetry?: (turnId: string) => void;
   readonly onFork?: (turnId: string) => void;
   /**

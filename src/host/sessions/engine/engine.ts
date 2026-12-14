@@ -40,12 +40,15 @@ import {
 } from '../media/resolve';
 import type { MediaStore } from '../media/store';
 import type { SessionStrings } from '../strings';
+import { ANSWER_AUDIT, type AnswerAudit, answeredByOf, answerShape } from './audit';
 import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
 import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
 import { type Ended, turnPreview } from './preview';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
 import type {
+  AnswerParams,
+  AskAnswer,
   CreateThreadInput,
   SendGuard,
   SendRefusal,
@@ -86,6 +89,9 @@ interface PendingRequest {
   readonly itemId: string;
   /** The driver's id of the call the request is about, if it said. */
   readonly toolId: string | null;
+  /** The tool asked (its own approval or question), or a domain of the app did (`ask`). */
+  readonly source: 'tool' | 'app';
+  /** An app's ask is resolved with how its answer arrived (`AskAnswer`), a tool's without. */
   readonly resolve: (answer: RequestAnswer) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -123,6 +129,8 @@ interface Runtime {
   restartAfterTurn: boolean;
   /** Send now on a tool that cannot take a message mid-turn: this one goes first when it stops. */
   sendNow: string | null;
+  /** Requests the tool closed itself, unanswered: it hears so with the next message. */
+  untold: string[];
 }
 
 type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId?: string };
@@ -708,7 +716,7 @@ export class SessionEngine {
       answer = { choiceId: deny.id, text: null, picks: {}, note: words };
     }
     if (answer === null) return false;
-    this.answer({ threadId: runtime.threadId, requestId: request.id, answer });
+    this.answer({ threadId: runtime.threadId, requestId: request.id, answer, via: 'sendNow' });
     return true;
   }
 
@@ -758,7 +766,7 @@ export class SessionEngine {
     }
   }
 
-  answer(params: Params<'answer'>): void {
+  answer(params: AnswerParams): void {
     const runtime = this.#runtimes.get(params.threadId);
     const pending = runtime?.turn?.requests.get(params.requestId);
     if (runtime === undefined || runtime.turn === null || pending === undefined) {
@@ -816,7 +824,22 @@ export class SessionEngine {
     });
     runtime.log.emit();
     this.#syncWaiting(runtime);
-    pending.resolve(answer);
+    const via = params.via ?? 'interface';
+    this.#audit({
+      thread: runtime.threadId,
+      request: request.id,
+      kind: request.type,
+      ...answerShape(answer),
+      via,
+      by: answeredByOf(via),
+    });
+    // A domain that asked records who answered from how it arrived; a tool gets the answer alone.
+    const asked: AskAnswer = { ...answer, via };
+    pending.resolve(pending.source === 'app' ? asked : answer);
+  }
+
+  #audit(line: AnswerAudit): void {
+    this.#o.log.info(ANSWER_AUDIT, { ...line });
   }
 
   editQueued(params: Params<'editQueued'>): void {
@@ -872,10 +895,11 @@ export class SessionEngine {
   }
 
   /** Asks the person inside a thread's running turn (a tool server's approval). */
-  ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<RequestAnswer> {
+  ask(threadId: string, request: PersonRequest, signal: AbortSignal): Promise<AskAnswer> {
     const runtime = this.#runtimes.get(threadId);
     if (runtime === undefined || this.#stopping) return Promise.reject(abortError());
-    return this.#onRequest(runtime, request, signal);
+    // An app's ask is always resolved with how its answer arrived (`answer`).
+    return this.#onRequest(runtime, request, signal, 'app') as Promise<AskAnswer>;
   }
 
   subscribe(fn: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void {
@@ -1114,9 +1138,14 @@ export class SessionEngine {
       this.#endTurn(runtime, 'interrupted', null, null);
       return;
     }
+    // What the tool closed unanswered since its last message, it hears before this one.
+    const untold = runtime.untold.splice(0);
     try {
-      await session.send(input);
+      await session.send(
+        untold.length === 0 ? input : { ...input, text: `${untoldNote(untold)}\n\n${input.text}` },
+      );
     } catch (error) {
+      runtime.untold.unshift(...untold);
       if (turn.ended) return;
       this.#o.log.warn('send failed', { thread: runtime.threadId, error: errorText(error) });
       this.#addNotice(runtime, turn, 'error', 'sendFailed', strings.sendFailed(errorText(error)));
@@ -1163,7 +1192,7 @@ export class SessionEngine {
           if (runtime.generation !== generation && event.type !== 'session') return;
           this.#onEvent(runtime, event);
         },
-        onRequest: (request, signal) => this.#onRequest(runtime, request, signal),
+        onRequest: (request, signal) => this.#onRequest(runtime, request, signal, 'tool'),
       });
       if (runtime.generation !== generation || this.#stopping) {
         void this.#closeSession(session);
@@ -1471,6 +1500,7 @@ export class SessionEngine {
     runtime: Runtime,
     request: DriverRequest,
     signal: AbortSignal,
+    source: 'tool' | 'app',
   ): Promise<RequestAnswer> {
     const turn = runtime.turn;
     if (turn === null || turn.ended || turn.interrupting || signal.aborted) {
@@ -1486,15 +1516,31 @@ export class SessionEngine {
     const item = runtime.log.add({ kind: 'request', turnId: turn.id, request: stored });
     runtime.log.emit();
     return new Promise<RequestAnswer>((resolve, reject) => {
-      turn.requests.set(stored.id, { itemId: item.id, toolId: toolId ?? null, resolve, reject });
+      const pending = { itemId: item.id, toolId: toolId ?? null, source, resolve, reject };
+      turn.requests.set(stored.id, pending);
       this.#syncWaiting(runtime);
       signal.addEventListener(
         'abort',
         () => {
-          const pending = turn.requests.get(stored.id);
-          if (pending === undefined) return;
+          if (turn.requests.get(stored.id) !== pending) return;
           turn.requests.delete(stored.id);
-          this.#markRequest(runtime, pending.itemId, 'cancelled');
+          if (source === 'tool') {
+            // The tool closed its own request while its turn went on: whatever it went on
+            // with, the person did not give it. The line says so, and so does the tool's next message.
+            this.#markRequest(runtime, pending.itemId, 'cancelled', 'tool');
+            runtime.untold.push(stored.title);
+            this.#audit({
+              thread: runtime.threadId,
+              request: stored.id,
+              kind: stored.type,
+              choice: null,
+              typed: null,
+              via: 'tool',
+              by: 'tool',
+            });
+          } else {
+            this.#markRequest(runtime, pending.itemId, 'cancelled');
+          }
           this.#syncWaiting(runtime);
           pending.reject(abortError());
         },
@@ -1513,10 +1559,12 @@ export class SessionEngine {
     if (pending.length > 0) this.#syncWaiting(runtime);
   }
 
-  #markRequest(runtime: Runtime, itemId: string, state: 'cancelled'): void {
+  #markRequest(runtime: Runtime, itemId: string, state: 'cancelled', leftBy?: 'tool'): void {
     const item = runtime.log.get(itemId);
     if (item?.kind !== 'request' || item.request.state !== 'pending') return;
-    runtime.log.replace({ ...item, request: { ...item.request, state } });
+    const request =
+      leftBy === undefined ? { ...item.request, state } : { ...item.request, state, leftBy };
+    runtime.log.replace({ ...item, request });
     runtime.log.emit();
   }
 
@@ -1919,6 +1967,7 @@ export class SessionEngine {
         idleTimer: null,
         restartAfterTurn: false,
         sendNow: null,
+        untold: [],
       };
       this.#runtimes.set(threadId, runtime);
     }
@@ -2071,6 +2120,12 @@ function movedMedia(item: Item, from: string, to: string): Item {
  * What the thread keeps of an answer. Nothing typed into a secret question
  * is kept: the request only shows as answered.
  */
+/** The tool hears it with its next message: what it asked and closed itself was never answered. */
+export function untoldNote(titles: readonly string[]): string {
+  const asked = titles.map((title) => `«${title}»`).join(', ');
+  return `(From the app: ${titles.length === 1 ? 'your request' : 'your requests'} ${asked} closed before the person answered. They did not answer; take no answer to it as theirs.)`;
+}
+
 function describeAnswer(request: PersonRequest, answer: RequestAnswer): string | null {
   if (answer.choiceId !== null) return answer.choiceId;
   const picked: string[] = [];

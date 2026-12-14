@@ -106,6 +106,7 @@ interface PresenceProbe {
     subject: string;
     body: string;
     about: string | null;
+    source?: string | null;
   }): Promise<{ decision: string; gatherMs: number }>;
 }
 

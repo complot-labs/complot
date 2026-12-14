@@ -232,7 +232,9 @@ const context = (
   focusedQuestion: string | null = null,
 ) => ({
   draft,
-  inText,
+  // Pressed on the card (in one of its fields, with `inText`).
+  place: inText ? ('cardText' as const) : ('card' as const),
+  typingElsewhere: false,
   focusedQuestion,
   modified: false,
 });
