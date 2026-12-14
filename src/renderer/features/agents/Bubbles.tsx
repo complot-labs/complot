@@ -59,6 +59,7 @@ import { AgentSteps, showsWork } from './reading/Steps';
 import { readingStrings } from './reading/strings';
 import { askVerdict } from './reading/words';
 import { useRoom } from './room-context';
+import { startRoutineAgain } from './schedule/start-again';
 import { focusDetails, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 
@@ -677,7 +678,7 @@ function LifeNotice({
       ? null
       : life.kind === 'watch'
         ? () => void host.call('agents.setWatchActive', { id, active: true }).catch(fail)
-        : () => void host.call('agents.setRoutineActive', { id, active: true }).catch(fail);
+        : () => startRoutineAgain(id);
   // The mark that started its turn says the minute already: the line does not say it again.
   const startedAt = turnStartOf(item);
   const timed =

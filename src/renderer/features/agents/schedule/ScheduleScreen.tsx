@@ -37,6 +37,7 @@ import { fail, messageOf } from '../actions';
 import { agentPaint } from '../colors';
 import { clock, scheduleWords, whenWords } from '../format';
 import { RoutineEditor, type RoutineStart, secondLine } from '../panel/RoutinesSection';
+import { readingStrings } from '../reading/strings';
 import { agentOf, chooseThread, selectAgent, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { openAt } from '../team';
@@ -435,6 +436,7 @@ function EndedRow({
 }) {
   const s = useStrings(agentsStrings);
   const w = useStrings(scheduleStrings);
+  const r = useStrings(readingStrings);
   const language = useLanguage();
   const state = useAgents();
   const [editing, setEditing] = useState(false);
@@ -457,12 +459,12 @@ function EndedRow({
         <span className="sc-row-hit" data-still="">
           <AgentFace agent={agent} status={state.statuses[agent.id]} size={20} hint={false} />
           <span className="sc-row-text">
-            <span className="sc-row-name">{routine.name}</span>
+            <span className="sc-row-name">{r.ended(routine.name)}</span>
             <span className="sc-row-life">{secondLine(routine, agent, now, language, s, w)}</span>
           </span>
         </span>
         <Button size={24} variant="outline" data-action="start-again" onClick={startAgain}>
-          {w.startAgain}
+          {r.startAgain}
         </Button>
         {/* The form opens here only when starting again needs a new end first. */}
         <RoutineEditor

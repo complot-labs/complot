@@ -13,6 +13,7 @@
  *   about once ("keep it?"), after `STALE_RUNS` runs and `STALE_DAYS` days;
  * - ended is kept, not deleted, for `ENDED_KEPT_DAYS` days.
  */
+
 import type { Routine, RoutineRun } from '../../shared/agents';
 import { clockTime, type Language } from '../../shared/i18n';
 import {
@@ -25,6 +26,7 @@ import {
   untilParts,
 } from '../../shared/routine-life';
 import type { Notice } from '../../shared/sessions';
+import { todayForModel } from './model-date';
 import type { RoutineRecord, RoutineStore } from './routines';
 import { endInstant } from './schedule';
 import { type LifeWords, lifeStrings } from './strings';
@@ -91,20 +93,6 @@ export function publicRoutine(
     running,
     ended: record.ended ?? ran,
   };
-}
-
-/** A date in words for a model: "Sunday, 13 December 2026, 14:05". */
-function todayForModel(now: number, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone,
-  }).format(now);
 }
 
 function lifeForModel(life: Life, timeZone: string): string {

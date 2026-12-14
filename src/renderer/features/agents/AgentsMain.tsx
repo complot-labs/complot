@@ -20,6 +20,7 @@ import { DetailsTab } from './panel/DetailsTab';
 import { RoomDialog } from './rooms/RoomDialog';
 import { MemberStack, membersOf } from './rooms/RoomRows';
 import { RoomView } from './rooms/RoomView';
+import { wireLifeAnswers } from './schedule/life-answers';
 import { useScheduleOpen } from './schedule/store';
 import { scheduleStrings } from './schedule/strings';
 import { useAgentOpener } from './services';
@@ -101,6 +102,8 @@ function AgentsBreadcrumb() {
 }
 
 shell.registerSection({ id: 'agents', breadcrumb: AgentsBreadcrumb });
+// Keep and End on a "Keep it?" card in the room reach the engine.
+wireLifeAnswers();
 
 function Room({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);

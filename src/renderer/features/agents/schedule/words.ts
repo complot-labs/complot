@@ -70,7 +70,7 @@ export function markWords(
         ? w.markNews(when)
         : mark === 'failed'
           ? w.markFailed(when)
-          : w.markSkipped(when);
+          : s.skippedAt(when);
   // Why: what held a skipped fire back (one run at a time), else what the run recorded.
   const hold = run.heldBy ?? null;
   const why =

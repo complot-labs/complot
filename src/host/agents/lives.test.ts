@@ -232,12 +232,12 @@ describe('routine lives', () => {
     const asked = notices(items(thread)).filter((n) => n.code === 'stillWanted');
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({
-      text: 'Keep Parcels?',
+      text: 'Keep “Parcels”?',
       subject: { kind: 'routine', id: made.id },
       life: { kind: 'routine', name: 'Parcels', answer: null },
     });
     expect(asked[0]?.life?.reason).toBe('Nothing new in 8 days and 7 runs');
-    expect(told.at(-1)).toBe('Keep Parcels? Nothing new in 8 days and 7 runs');
+    expect(told.at(-1)).toBe('Keep “Parcels”? Nothing new in 8 days and 7 runs');
     // Another quiet run: not asked again.
     core.runRoutine(made.id);
     await until(() => completed() === 2);

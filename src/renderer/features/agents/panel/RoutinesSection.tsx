@@ -32,6 +32,7 @@ import { Tooltip } from '../../../ui/Tooltip';
 import { fail, messageOf } from '../actions';
 import { chiefStrings } from '../chief/strings';
 import { clock, scheduleWords, weekdayName, whenWords } from '../format';
+import { readingStrings } from '../reading/strings';
 import { useRoutines, useScheduler } from '../routines';
 import { openSchedule } from '../schedule/store';
 import { type ScheduleStrings, scheduleStrings } from '../schedule/strings';
@@ -609,9 +610,10 @@ export function secondLine(
 ): string {
   const ended = routine.ended ?? null;
   if (ended !== null) {
-    return ended.reason === ''
-      ? w.endedAt(whenWords(ended.at, now, language, s))
-      : w.endedWhy(ended.reason);
+    // The name above says "… ended", in the room's words; this line says why, and when.
+    return [ended.reason, whenWords(ended.at, now, language, s)]
+      .filter((part) => part !== '')
+      .join(' · ');
   }
   return [
     stateWords(routine, agent, now, language, s),
@@ -662,6 +664,7 @@ function RoutineRow({
 }) {
   const s = useStrings(agentsStrings);
   const w = useStrings(scheduleStrings);
+  const r = useStrings(readingStrings);
   const c = useStrings(chiefStrings);
   const language = useLanguage();
   const { conversations } = useAgents();
@@ -740,9 +743,11 @@ function RoutineRow({
           {routine.reason != null && routine.reason !== '' ? (
             <Tooltip label={routine.reason} side="top">
               <span className="ag-routine-title" data-reason="">
-                {routine.name}
+                {ended ? r.ended(routine.name) : routine.name}
               </span>
             </Tooltip>
+          ) : ended ? (
+            r.ended(routine.name)
           ) : (
             routine.name
           )}
@@ -797,7 +802,7 @@ function RoutineRow({
       </div>
       {ended ? (
         <Button size={24} variant="outline" data-action="start-again" onClick={startAgain}>
-          {w.startAgain}
+          {r.startAgain}
         </Button>
       ) : (
         <Switch
