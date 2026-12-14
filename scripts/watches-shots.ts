@@ -252,7 +252,9 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     }
     await closeDialogs(page);
 
-    // One stand-in board serves both languages: its sign-in page counts from here.
+    // One stand-in board serves both languages: the match starts again, and its sign-in page
+    // counts from here.
+    live.restart();
     const signIns = live.hits.signIn;
     const seats = live.seats();
     await openAllowed(page, w.open, 'score.test', () => live.hits.signIn > signIns);
@@ -363,6 +365,7 @@ function wakes(dataDir: string, name: string): number {
 async function setUpRoom(): Promise<string> {
   const into = join(work, 'data-room');
   say(`setting up the room: news, ${ROOM.quiet} quiet wakes, an ended watch (about 15 min)`);
+  live.restart();
   const { app, page } = await launchApp({
     dataDir: into,
     env,

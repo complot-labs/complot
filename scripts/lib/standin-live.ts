@@ -82,6 +82,8 @@ export interface LiveStandIns {
   point(team: string): void;
   /** Ends every seat: the board now asks to sign in again. */
   signOut(): void;
+  /** The match as it began (1 – 0, no goals since), for a second run against the same board. */
+  restart(): void;
   /** The network is gone: connections are refused until `mend` (same address, same seats). */
   cut(): Promise<void>;
   mend(): Promise<void>;
@@ -344,6 +346,13 @@ export async function serveLive(): Promise<LiveStandIns> {
       seats.clear();
       for (const socket of sockets) socket.destroy();
       sockets.clear();
+    },
+    restart() {
+      home = 1;
+      away = 0;
+      next = 'home';
+      goals.length = 0;
+      push();
     },
     cut: () =>
       new Promise<void>((resolve) => {
