@@ -1394,11 +1394,28 @@
   }
 
   /* ── Requests: the thread needs the person ────────────────────────────── */
+  /* One column of parts; the way to the level, written last, stands in the head's row. */
   .th-request {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-12);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-8);
+    row-gap: var(--space-12);
     min-width: 0;
+    & > * {
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+    &:has(> .th-request-level) > .th-request-head {
+      grid-area: 1 / 1;
+    }
+    /* The way out to the level of asking: quiet, at the head's end, not taller than the line. */
+    & > .th-request-level {
+      grid-area: 1 / 2;
+      align-self: start;
+      margin-block: calc(var(--space-2) * -1);
+      font-weight: var(--weight-regular);
+      color: var(--text-2);
+    }
     padding: var(--space-12) var(--space-16) var(--space-16);
     border-radius: var(--r-xl-smooth);
     corner-shape: squircle;
@@ -1419,23 +1436,29 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
-    & > .ui-icon {
-      flex: none;
-      margin-top: var(--hair);
-      color: var(--warn);
-    }
-    & > span {
+    & > span:not(.th-request-mark) {
       min-width: 0;
       overflow-wrap: anywhere;
       text-wrap: pretty;
     }
-    /* The way out to the level of asking: quiet, at the head's end, not taller than the line. */
-    & > .th-request-level {
-      flex: none;
-      margin-inline-start: auto;
-      margin-block: calc(var(--space-2) * -1);
-      font-weight: var(--weight-regular);
-      color: var(--text-2);
+  }
+  /*
+   * What the card asks, as a mark in a badge, centred on the title's first line: the head grows
+   * by nothing. One set for the three cards; only the one that asks to allow is warm.
+   */
+  .th-request-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-badge);
+    height: var(--h-badge);
+    margin-block: calc((var(--type-ui-line) - var(--h-badge)) / 2);
+    border-radius: var(--r-badge);
+    background: var(--fill-2);
+    color: var(--text-2);
+    .th-request[data-type="approval"] & {
+      background: var(--warn-soft);
+      color: var(--warn-mark);
     }
   }
   .th-request-plan {

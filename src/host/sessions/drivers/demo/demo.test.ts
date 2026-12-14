@@ -145,3 +145,32 @@ it('demo: a limit in the thread is said in the language and the words of the com
     rmSync(cacheDir, { recursive: true, force: true });
   }
 });
+
+it('demo: a second access control, how far it reaches, only when a test asks for it', async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-demo-'));
+  const driver = createDemoDriver(
+    {
+      cacheDir,
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      executableOverride: null,
+      language: 'en',
+    },
+    { delayMs: 1 },
+  );
+  try {
+    const accessOf = async () =>
+      (await driver.controls({})).filter((control) => control.role === 'access');
+    expect((await accessOf()).map((control) => control.id)).toEqual(['access']);
+    process.env.COMPLOT_TEST_DEMO_REACH = '1';
+    const both = await accessOf();
+    expect(both.map((control) => control.id)).toEqual(['access', 'reach']);
+    expect(both[1]?.options.map((option) => [option.label, option.risk])).toEqual([
+      ['This folder', 'none'],
+      ['Everywhere', 'unrestricted'],
+    ]);
+  } finally {
+    delete process.env.COMPLOT_TEST_DEMO_REACH;
+    await driver.dispose();
+    rmSync(cacheDir, { recursive: true, force: true });
+  }
+});

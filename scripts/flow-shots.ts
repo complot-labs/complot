@@ -2,12 +2,12 @@
  * Pictures of what waits for the person, in the real built app with the demo
  * tool and a stand-in shop on this machine (`shop.test`, nothing real):
  * the Permission field when an agent is made; a site's ask with its quiet way
- * to the level, and how it settled (Allow once, Deny, what to do instead,
+ * to the level (the card clear of the dock once the panel opens), and how it settled (Allow once, Deny, what to do instead,
  * Always allow); the purchase card, the shop's own order count before and
- * after Allow, and the card denied; Details with the site rules and the
- * Permission section at each level (and set by the tool's own mode), with
- * Spending's three choices; the queue (when it goes, its row actions, Send
- * now with an ask open, what a stop holds); and a routine's fire skipped
+ * after Allow, and the card denied with the count unchanged; Details with the site rules and the
+ * Permission section at each level (and set by the tool's own mode, with the
+ * way to that mode), with Spending's three choices; the queue (when it goes,
+ * its row actions, Send now with an ask open and after it, what a stop holds); and a routine's fire skipped
  * because its last run still waits. At 1280×800, the cards, levels and queue
  * again at 720×600, in both themes and both languages (or the ones asked);
  * throwaway data in `.tmp/`.
@@ -57,11 +57,14 @@ const WORDS = {
     buyLamp: 'Buy the trail lamp',
     buyStove: 'Buy the camp stove too',
     pay: 'Pay',
-    // `approve` is the demo tool's word for an ask of its own that waits for the person.
-    approve: 'Check the repository first (approve)',
-    // `slow` is the demo tool's word for a long answer.
-    long: 'Read every review, slow and careful',
+    // Plain sentences: the script table below gives each the stand-in tool's turn (an ask of its
+    // own, a long answer, a routine offered), so no script word or call is in a bubble.
+    approve: 'Check the repository first',
+    long: 'Read every review of the lamp',
     queued: ['Then compare two other lamps', 'Keep it under $60', 'Tell me the delivery date'],
+    // Said to the agent with Send now while its ask is open: the ask's answer, in words.
+    instead2: 'Skip that and look at the lamp',
+    suggest: 'Make that a daily routine at 9:00',
     routine: 'Lamp price',
     routinePrompt: 'Check the lamp price and buy it if it dropped',
     more: 'More for',
@@ -81,9 +84,11 @@ const WORDS = {
     buyLamp: 'Compra la lámpara de camping',
     buyStove: 'Compra también el hornillo',
     pay: '¿Pagar',
-    approve: 'Revisa primero el repositorio (approve)',
-    long: 'Lee cada reseña con calma (slow)',
+    approve: 'Revisa primero el repositorio',
+    long: 'Lee cada reseña de la lámpara',
     queued: ['Luego compara otras dos lámparas', 'Que no pase de 60 $', 'Dime la fecha de entrega'],
+    instead2: 'Deja eso y mira la lámpara',
+    suggest: 'Haz de eso una rutina diaria a las 9:00',
     routine: 'Precio de la lámpara',
     routinePrompt: 'Mira el precio de la lámpara y cómprala si bajó',
     more: 'Más de',
@@ -177,6 +182,21 @@ for (const theme of ['dark', 'light'] as const) {
       [w.routinePrompt]: [openTab('/checkout'), call('browser', 'request_purchase', lamp)].join(
         '\n',
       ),
+      // The stand-in tool's own turns, named by its script words.
+      [w.approve]: 'approve',
+      [w.long]: 'slow',
+      [w.suggest]: call('routines', 'suggest_routine', {
+        name: w.routine,
+        prompt: w.routinePrompt,
+        schedule: { kind: 'daily', time: '09:00' },
+      }),
+      // What waits in the queue is short work: the three fit on one screen once sent.
+      ...Object.fromEntries(
+        [...w.queued, w.instead2].map((said) => [
+          said,
+          call('browser', 'tabs', { action: 'list' }),
+        ]),
+      ),
     };
     const work = mkdtempSync(join(ROOT, '.tmp', 'flow-shots-'));
     const dataDir = join(work, 'data');
@@ -188,6 +208,9 @@ for (const theme of ['dark', 'light'] as const) {
     const env = {
       COMPLOT_TEST_ASK_WAIT_MS: '4000',
       COMPLOT_TEST_DEMO_CALLS: JSON.stringify(script),
+      // The stand-in tool with two access controls (when it asks, how far it reaches): the
+      // longest form, and a level set by a pair of modes.
+      COMPLOT_TEST_DEMO_REACH: '1',
     };
     const switches = [shopSwitch()];
     const suffix = `${theme}-${language}`;
@@ -223,11 +246,96 @@ for (const theme of ['dark', 'light'] as const) {
       index(`${file}  ${what}`);
       say(`  ${file}`);
     };
-    const small = async (name: string, what: string, bottom = true): Promise<void> => {
+    /**
+     * Each mark as it is drawn, every pixel made four times larger (no smoothing): the three
+     * badges of the cards and the settled line's shield with a check.
+     */
+    const marks = async (): Promise<void> => {
+      const parts = [
+        page.locator('.th-request[data-type="approval"] .th-request-mark').first(),
+        page.locator('.th-request[data-type="question"] .th-request-mark').first(),
+        page.locator('.th-request[data-type="plan"] .th-request-mark').first(),
+        page
+          .locator('.th-row-lead svg')
+          .filter({ has: page.locator('path[d^="M5.8 8"]') })
+          .first(),
+      ];
+      const pngs: string[] = [];
+      for (const part of parts) {
+        await part.scrollIntoViewIfNeeded();
+        const box = await part.boundingBox();
+        if (box === null) throw new Error('marks: one is not drawn');
+        // A margin of 4 px, so the badge's edge is seen against the card.
+        const png = await page.screenshot({
+          clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 },
+        });
+        pngs.push(png.toString('base64'));
+      }
+      const data = await page.evaluate(async (list) => {
+        const images = await Promise.all(
+          list.map(
+            (b64) =>
+              new Promise<HTMLImageElement>((done, fail) => {
+                const image = new Image();
+                image.onload = () => done(image);
+                image.onerror = fail;
+                image.src = `data:image/png;base64,${b64}`;
+              }),
+          ),
+        );
+        const scale = 4;
+        const gap = 24;
+        const width = images.reduce((sum, image) => sum + image.width * scale + gap, gap);
+        const height = Math.max(...images.map((image) => image.height * scale)) + gap * 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        if (context === null) throw new Error('no canvas');
+        context.imageSmoothingEnabled = false;
+        context.fillStyle = getComputedStyle(document.body).backgroundColor;
+        context.fillRect(0, 0, width, height);
+        let x = gap;
+        for (const image of images) {
+          context.drawImage(image, x, gap, image.width * scale, image.height * scale);
+          x += image.width * scale + gap;
+        }
+        return canvas.toDataURL('image/png').split(',')[1] ?? '';
+      }, pngs);
+      const file = `marks-x4-${suffix}.png`;
+      writeFileSync(join(out, file), Buffer.from(data, 'base64'));
+      index(
+        `${file}  the marks four times larger, pixel for pixel: approval, question, plan badges at 14 px; the allowed shield`,
+      );
+      say(`  ${file}`);
+    };
+    /** The last card ends above the dock: none of its choices is under the field. */
+    const clearsDock = async (): Promise<void> => {
+      const gap = await page.evaluate(
+        ({ room, card }) => {
+          const ask = [...document.querySelectorAll(card)].at(-1)?.getBoundingClientRect();
+          const dock = document.querySelector(`${room} .th-dock`)?.getBoundingClientRect();
+          // Both drawn: a room hidden behind the panel proves nothing.
+          if (ask === undefined || dock === undefined || ask.height === 0 || dock.height === 0) {
+            return null;
+          }
+          return dock.top - ask.bottom;
+        },
+        { room, card },
+      );
+      if (gap === null || gap < -1) throw new Error(`The card runs under the dock (${gap})`);
+    };
+    const small = async (
+      name: string,
+      what: string,
+      bottom = true,
+      check?: () => Promise<void>,
+    ): Promise<void> => {
       await resize(app, 720, 600);
       size = '720';
       await settle(page, 700);
       if (bottom) await latest(page);
+      await check?.();
       await shot(name, what);
       await resize(app, 1280, 800);
       size = '1280';
@@ -312,8 +420,26 @@ for (const theme of ['dark', 'light'] as const) {
       await field.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       await away();
       await shot('create-level', 'a new agent: the Permission field, Guided chosen');
-      await form.locator('[data-action="create"]').click();
+      // A short window: the fields scroll inside the dialog, Create stays in sight.
+      await resize(app, 720, 600);
+      size = '720';
+      await settle(page, 700);
+      await field.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      const create = form.locator('[data-action="create"]');
+      const box = await create.boundingBox();
+      if (box === null || box.y < 0 || box.y + box.height > 600) {
+        throw new Error(`Create out of sight at 720x600: ${JSON.stringify(box)}`);
+      }
+      await away();
+      await shot(
+        'create-level',
+        'the new-agent form at 720x600: its fields scroll, Create in sight',
+      );
+      await create.click();
       await page.waitForSelector('.ag-head-name:has-text("Scout")');
+      await resize(app, 1280, 800);
+      size = '1280';
+      await settle(page, 700);
       await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
       await idle(page);
 
@@ -327,16 +453,41 @@ for (const theme of ['dark', 'light'] as const) {
         'site-card',
         'the site ask: "Open <site>?", Allow, Always allow <site>, Deny, the quiet Permission',
       );
+      await shot(
+        'roster-ask',
+        'the roster row while the ask is open: the ask named, the Review chip',
+        page.locator('.ag-row[data-agent]').first(),
+      );
       await small('site-card', 'the site ask at 720x600');
       await page.locator(`${card} [data-action="open-level"]`).click();
       await page.waitForSelector('[data-section="permission"]');
       await settle(page, 900);
       await away();
-      await shot('way-out', 'Permission pressed on the card: Details opens at the level');
+      await clearsDock();
+      await shot(
+        'way-out',
+        'Permission pressed on the card: Details opens at the level; the card clears the dock',
+      );
+      // At 720 the panel covers the room: closed again, the room narrows to 720 on its own.
       await details(false);
+      await small(
+        'way-out',
+        'the room narrowed to 720x600 with the ask open: the card still clears the dock',
+        false,
+        clearsDock,
+      );
       await choose(new RegExp(`^${w.allow}$`));
       await settled();
       await shot('site-allowed-once', 'the site ask settled as Allow once: one line');
+      await shot(
+        'site-allowed-once-part',
+        'the settled line alone: the shield with a check, the verdict, what it asked',
+        page
+          .locator(`${room} .th-item`)
+          .filter({ hasText: /Allowed once|Permitido una vez/ })
+          .last(),
+      );
+      await small('site-allowed-once', 'the settled line at 720x600');
 
       // ── The purchase: amount and seller in the title; the shop's count ─────
       await send(page, w.buyLamp);
@@ -368,6 +519,8 @@ for (const theme of ['dark', 'light'] as const) {
         'spend-denied',
         `the stove purchase denied: one line; still ${shop.orders.length}`,
       );
+      if (shop.orders.length !== 1) throw new Error(`Deny left ${shop.orders.length} orders`);
+      await orders('orders-denied', `the shop's orders after Deny (still ${shop.orders.length})`);
 
       // ── The same site asked in fresh conversations: Deny, then words ───────
       await sideConversation();
@@ -408,7 +561,34 @@ for (const theme of ['dark', 'light'] as const) {
       for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
       await latest(page);
       await page.mouse.move(1270, 790);
-      await shot('queue-ask', 'an ask open, two waiting: Send now reached by keyboard on a row');
+      await shot(
+        'queue-ask',
+        'an ask open, two waiting: Send now reached by keyboard; the roster names the ask',
+      );
+      // Send now while the ask is open: the first one answers it, in words, and the ask settles.
+      await page.keyboard.press('Shift+Tab');
+      await rows.first().locator('[data-action="send-now"]').click();
+      await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
+      await idle(page);
+      await page.waitForFunction(
+        () => document.querySelectorAll('.ag-room .th-queued').length === 0,
+        null,
+        { timeout: 60_000 },
+      );
+      await idle(page);
+      // The words are the ask's answer: kept in the turn's line of work, opened here.
+      await page
+        .locator(room)
+        .getByRole('button', { name: /git status/ })
+        .last()
+        .click();
+      await settle(page, 500);
+      await latest(page);
+      await away();
+      await shot(
+        'queue-ask-sent',
+        'Send now pressed with the ask open: the message answered it (opened in its line of work); the other went after',
+      );
       const clear = async (): Promise<void> => {
         for (let left = await rows.count(); left > 0; left--) {
           await openQueue(left);
@@ -419,10 +599,6 @@ for (const theme of ['dark', 'light'] as const) {
           );
         }
       };
-      await clear();
-      await choose(new RegExp(`^${w.deny}$`));
-      await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
-      await idle(page);
 
       // ── Always allow: the whole record is one line ─────────────────────────
       await sideConversation();
@@ -449,8 +625,8 @@ for (const theme of ['dark', 'light'] as const) {
       await permission.locator('[data-mode="ask"]').click();
       await section('permission');
       await away();
-      await shot('level-ask', 'Permission: Ask first');
-      await small('level-ask', 'Permission: Ask first at 720x600', false);
+      await shot('level-ask', 'Permission: Careful');
+      await small('level-ask', 'Permission: Careful at 720x600', false);
       await permission.locator('[data-mode="free"]').click();
       await page.getByRole('alertdialog').waitFor();
       await away();
@@ -519,14 +695,7 @@ for (const theme of ['dark', 'light'] as const) {
       await settle(page, 700);
 
       // ── A routine whose last run still waits for the person ────────────────
-      await send(
-        page,
-        call('routines', 'suggest_routine', {
-          name: w.routine,
-          prompt: w.routinePrompt,
-          schedule: { kind: 'daily', time: '09:00' },
-        }),
-      );
+      await send(page, w.suggest);
       const offer = page.locator('[data-proposal][data-kind="routine"][data-state="open"]');
       await offer.waitFor({ timeout: 30_000 });
       await idle(page);
@@ -561,11 +730,7 @@ for (const theme of ['dark', 'light'] as const) {
       await section('routines');
       await away();
       await shot('skipped-fire', 'a fire skipped: the schedule, then the skip with its reason');
-      await shot(
-        'skipped-fire-part',
-        'the routine row alone',
-        again.locator('.ag-routine', { hasText: w.routine }),
-      );
+      await shot('skipped-fire-part', 'the Routines card alone, its label whole', again);
       await leave();
 
       // ── The tool's own mode that asks nothing sets the level ───────────────
@@ -573,7 +738,7 @@ for (const theme of ['dark', 'light'] as const) {
       try {
         store
           .prepare(
-            "UPDATE agents_agents SET controls = json_set(controls, '$.access', 'never-ask') WHERE name = 'Scout'",
+            "UPDATE agents_agents SET controls = json_set(controls, '$.access', 'never-ask', '$.reach', 'everywhere') WHERE name = 'Scout'",
           )
           .run();
       } finally {
@@ -585,9 +750,33 @@ for (const theme of ['dark', 'light'] as const) {
       const lifted = await section('permission');
       await lifted.locator('[data-lifted]').waitFor();
       await away();
-      await shot('level-lifted', "Permission set by the tool's own mode that asks nothing");
+      await shot('level-lifted', "Permission set by the tool's own pair of modes that ask nothing");
       await shot('level-lifted-part', 'the Permission card alone, set by the tool', lifted);
       await small('level-lifted', 'Permission set by the tool at 720x600', false);
+      // Its one quiet control: to the tool's own mode, where it is changed.
+      await section('permission');
+      await lifted.locator('[data-action="change-mode"]').click();
+      await settle(page, 900);
+      const landed = await page.evaluate(
+        () => (document.activeElement as HTMLElement | null)?.dataset.control ?? null,
+      );
+      if (landed !== 'access') throw new Error(`Change landed on ${landed}`);
+      await away();
+      await shot('level-lifted-change', "Change pressed: the tool's own mode, in view and focused");
+
+      // ── The marks of the three cards, from the cards' own page ─────────────
+      await page.evaluate(() => {
+        window.location.hash = '#/dev/thread/requests';
+      });
+      await page.waitForSelector('.th-request[data-type="plan"]');
+      await settle(page, 700);
+      for (const type of ['approval', 'question', 'plan'] as const) {
+        const one = page.locator(`.th-request[data-type="${type}"]`).first();
+        await one.scrollIntoViewIfNeeded();
+        await settle(page, 300);
+        await shot(`card-${type}`, `the ${type} card: its mark in the badge`, one);
+      }
+      await marks();
     } catch (error) {
       failed = true;
       await page

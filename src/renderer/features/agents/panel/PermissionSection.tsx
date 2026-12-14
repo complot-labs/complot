@@ -23,7 +23,7 @@ export function PermissionSection({ agent }: { readonly agent: Agent }) {
   const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
   const controls = reading.controls ?? [];
   const level = levelOf(controls, agent.controls, agent.browserMode);
-  // "Free" asks nothing afterwards, so it asks once before.
+  // The level that asks nothing asks nothing afterwards, so it asks once before.
   const pick = (mode: PolicyMode): void => {
     if (mode === agent.browserMode) return;
     if (mode !== 'free') {
@@ -51,6 +51,7 @@ export function PermissionSection({ agent }: { readonly agent: Agent }) {
     <SettingsCard label={s.permission}>
       <LevelChoice
         name={`level-${agent.id}`}
+        tool={provider?.name ?? ''}
         controls={controls}
         values={agent.controls}
         level={agent.browserMode}
@@ -59,7 +60,8 @@ export function PermissionSection({ agent }: { readonly agent: Agent }) {
       {agent.tools.browser && (
         // Three choices of a few words each do not fit side by side in a narrow panel (nor in
         // Spanish at its default width): one under the other, under the title, as the level is.
-        <SettingsRow label={s.spending} helper={s.spendingLine} layout="stack">
+        // The choices say what they do; the note under them says what holds at every level.
+        <SettingsRow label={s.spending} layout="stack">
           {(labelId) => (
             <RadioGroup
               labelledBy={labelId}
