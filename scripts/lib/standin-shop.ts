@@ -183,8 +183,22 @@ export async function serveShop(): Promise<StandInShop> {
       return;
     }
     const checkout = CHECKOUTS[url.pathname];
+    // The shop's own record of what was ordered, for a picture of the count.
+    const list = page(
+      'en',
+      'Orders',
+      `<h1>Orders</h1><p class="total">${orders.length === 1 ? '1 order' : `${orders.length} orders`}</p><ul>${orders
+        .map((order) => `<li>${esc(order.item)} · ${esc(order.total)}</li>`)
+        .join('')}</ul>`,
+    );
     const html =
-      url.pathname === '/' ? HOME : checkout ? checkoutPage(url.pathname, checkout) : null;
+      url.pathname === '/'
+        ? HOME
+        : url.pathname === '/orders'
+          ? list
+          : checkout
+            ? checkoutPage(url.pathname, checkout)
+            : null;
     if (html === null) {
       response.writeHead(404).end();
       return;
