@@ -12,7 +12,6 @@
  *   node scripts/apps-live.ts --provider opencode --model "<part of its name>" [--no-build]
  */
 import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
@@ -43,8 +42,8 @@ const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
 
 const KEY = 'invented-live-key-7a51';
 const server = await startKeyStandIn({ name: 'GitHub stand-in', key: KEY });
-// The agents' folders live under the OS temp folder, away from this repository's instructions.
-const work = mkdtempSync(join(tmpdir(), 'complot-apps-live-'));
+// The app's data folder lives in this tree's own .tmp, never beside an installed copy's.
+const work = mkdtempSync(join(ROOT, '.tmp', 'apps-live-'));
 const { app, page } = await launchApp({
   dataDir: join(work, 'data'),
   settings: { 'appearance.theme': 'dark', 'workspace.section': 'agents' },

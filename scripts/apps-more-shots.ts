@@ -409,6 +409,25 @@ for (const theme of ['dark', 'light'] as const) {
           'The catalogue’s groups: one mark and one name per entry, a state under the connected ones, a count per group and See all',
         );
 
+        // Each group whole, so every mark is seen in this theme.
+        for (const [kind, what] of [
+          ['software', 'Development'],
+          ['work', 'Work'],
+          ['marketing', 'Marketing and sales'],
+          ['messages', 'Mail and messages'],
+        ] as const) {
+          await settings(page)
+            .locator(`section[data-kind="${kind}"] [data-action="see-all"]`)
+            .click();
+          await settings(page).locator('.ag-apps-back').first().waitFor();
+          await shot(
+            `apps-group-${kind}`,
+            `See all on ${what}: the whole group, each entry with its mark or its initial`,
+          );
+          await settings(page).locator('.ag-apps-back').first().click();
+          await settings(page).locator('section[data-kind]').first().waitFor();
+        }
+
         await search(page, QUERY[language]);
         await shot(
           'apps-search',
