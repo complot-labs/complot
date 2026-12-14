@@ -4,9 +4,12 @@
  * the Browser tab's one card with no page, one page, five pages, the agent
  * acting, a page that failed, a page that asks the person to sign in and a
  * page in the person's hands; the page large with its conversation hidden
- * (the field floats under it) and beside it (sent from the floating field),
+ * (the field floats under it) and beside it (shown with the head's switch),
  * the divider being dragged, an ask said on the page with the conversation
  * hidden; at 720 the head switches between the page and the conversation;
+ * the exchange that floats over the page after a send from the field under
+ * it (just sent, the answer arriving, finished, a long one cut, queued,
+ * stepped back to one line, a second send fading the first in two frames);
  * the side panel dragged as wide as it goes; then the state beside the
  * agent's name in the header of its conversation. The large view holds the
  * real page, a native view a picture of the app's own page leaves out:
@@ -261,9 +264,24 @@ const SIZES = [
   [720, 600],
 ] as const;
 const WORDS = {
-  en: { name: 'Scout', role: 'Looks things up on the web', sent: 'Thanks, keep going' },
-  es: { name: 'Scout', role: 'Busca cosas en la web', sent: 'Gracias, sigue' },
+  en: {
+    name: 'Scout',
+    role: 'Looks things up on the web',
+    sent: 'Thanks, keep going',
+    // The demo tool's plain answer, and its long one (a plan, then forty lines).
+    ask: 'What does the April section say?',
+    long: 'Make a plan for the beds',
+  },
+  es: {
+    name: 'Scout',
+    role: 'Busca cosas en la web',
+    sent: 'Gracias, sigue',
+    ask: '¿Qué dice la sección de abril?',
+    long: 'Haz un plan para los bancales',
+  },
 } as const;
+/** The demo tool's pause between stream deltas: slow enough to picture an answer arriving. */
+const PACE_MS = '200';
 
 const indexFile = join(out, 'index.txt');
 const site = await serve();
@@ -286,6 +304,7 @@ try {
             'general.language': language,
             'workspace.section': 'agents',
           },
+          env: { COMPLOT_TEST_DEMO_PACE_MS: PACE_MS },
         });
         const errors: string[] = [];
         p.on('pageerror', (error) => errors.push(error.message));
@@ -432,15 +451,22 @@ try {
           await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
           await p.keyboard.insertText(WORDS[language].sent);
           await p.keyboard.press('Enter');
-          if (!wide) await p.locator(`${stage} .ag-cs-peek`).waitFor();
-          await settle(p, 800);
+          await p.locator(`${stage} .ag-cs-exchange [data-who="queue"]`).waitFor();
           await p.mouse.move(4, 4);
           await windowShot(
-            'stage-column-working',
-            wide
-              ? 'Sent from the floating field: the conversation opened on the left (about 380 px), the same bubbles and the field at its foot, one hairline between it and the page; the page still there on the right, narrower, the larger part (never under 560 px); no floating field under it any more, the pill alone; the switch, a conversation glyph, drawn pressed'
-              : 'Sent from the floating field at 720: the page stays in front (the window is too narrow for both); over the field a peek holds the message just sent, and the agent’s reply line under it once it arrives; one press on it opens the conversation',
+            'stage-exchange-queued',
+            'Sent from the floating field while the agent works: the layout as it was (no column, the field under the page); over the page’s foot the message just sent and under it, in one quiet line, Queued with Send now; the pill under it still says what the agent does; the page not moved or narrowed, only its foot covered',
           );
+          if (wide) {
+            // The column only from the head's switch.
+            await chat(p, true);
+            await settle(p, 800);
+            await p.mouse.move(4, 4);
+            await windowShot(
+              'stage-column-working',
+              'The head’s switch showed the conversation on the left (about 380 px), the same bubbles and the field at its foot, one hairline between it and the page; the page on the right, the larger part (never under 560 px); no floating field and no floating exchange (the column says the same); the switch, a conversation glyph, drawn pressed',
+            );
+          }
           if (!wide) {
             await chat(p, true);
             await p.mouse.move(4, 4);
@@ -562,7 +588,7 @@ try {
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-question-hidden',
-            'It waits for an answer while the conversation is hidden: the header’s badge says the state; the pill under the page says the question’s own first words, with Answer, seen without leaving the page',
+            'It waits for an answer while the conversation is hidden: the header’s badge says the state; the message just sent floats over the page’s foot, and the ask is on the pill under it (never only in the exchange): the question’s own first words, with Answer, seen without leaving the page',
           );
           await p.locator(`${stage} [data-action="show-ask"]`).click();
           await p.locator(`${stage} .ag-cs-chat .th-request`).waitFor({ timeout: 10_000 });
@@ -581,6 +607,73 @@ try {
             .catch(() => undefined);
           await question.locator('.th-request-actions button').first().click();
           await idle(p);
+
+          // ---- the exchange over the page: the column hidden again, the page in front
+          await chat(p, false);
+          const exchange = `${stage} .ag-cs-exchange`;
+          await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
+          await p.keyboard.insertText(WORDS[language].ask);
+          await p.keyboard.press('Enter');
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-exchange-sent',
+            'Just sent from the floating field: over the page’s foot, a glass card the field’s width with the message in the quieter ink after an arrow; nothing back yet (the pill under it says what the agent does, so the card does not say it again); the page not moved or resized, only its foot not drawn under the card; no column',
+            50,
+          );
+          await p.locator(`${exchange} [data-who="agent"]`).waitFor({ timeout: 20_000 });
+          await windowShot(
+            'stage-exchange-streaming',
+            'The answer arriving: under the message, the agent’s face and the first words of its answer as they stream, the card growing upward from its foot (never past four lines of answer); the page and the field where they were',
+            50,
+          );
+          await idle(p);
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-exchange-done',
+            'The answer finished: four lines of plain words (the code left out, read in the conversation), and Read in chat at the end, one press to the whole of it; it stays whole for 8 s, longer while the pointer is on it',
+          );
+          await p.waitForSelector(`${exchange}[data-phase="quiet"]`, { timeout: 20_000 });
+          await windowShot(
+            'stage-exchange-quiet',
+            'Stepped back 8 s after the answer ended: one quiet line, the face and the answer’s first words, as wide as its words; the page’s foot drawn again but for that line; under the pointer or on a click the whole exchange comes back',
+          );
+          // A second send: the first exchange fades out where it is while the new one fades in.
+          await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
+          await p.keyboard.insertText(WORDS[language].long);
+          await p.keyboard.press('Enter');
+          await p.evaluate(() => {
+            for (const animation of document.getAnimations()) {
+              const name = (animation as CSSAnimation).animationName ?? '';
+              if (!name.startsWith('ag-cs-x')) continue;
+              animation.pause();
+              animation.currentTime = 90;
+            }
+          });
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-exchange-second-a',
+            'A second send, halfway (frame held for the picture): the first exchange’s words fading out in place while the new message fades in over them, in the same card; nothing slides, the card does not move',
+            50,
+          );
+          await p.evaluate(() => {
+            for (const animation of document.getAnimations()) {
+              const name = (animation as CSSAnimation).animationName ?? '';
+              if (name.startsWith('ag-cs-x')) animation.finish();
+            }
+          });
+          await p.locator(`${exchange} .ag-cs-x[data-leaving]`).waitFor({ state: 'detached' });
+          await windowShot(
+            'stage-exchange-second-b',
+            'The second send, done: only the new message (and its answer beginning), the first one gone; one exchange at a time',
+            50,
+          );
+          await p.locator(`${exchange} [data-action="read-in-chat"]`).waitFor({ timeout: 30_000 });
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-exchange-long',
+            'A long answer: four lines of it and no more, cut at the fourth, with Read in chat at the end; the card never grows past that, the page above it whole',
+          );
+          await stopIn(p, stage);
           await p.keyboard.press('Escape');
           if ((await p.locator(stage).count()) > 0) await p.keyboard.press('Escape');
           await p.locator(stage).waitFor({ state: 'detached' });

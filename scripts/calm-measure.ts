@@ -604,6 +604,29 @@ async function agentsBrowser(): Promise<void> {
       await pageCaptures(app);
       await measure(app, page, 'agents: acting in its browser, the page open large');
       say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+      // A message sent from the field under the page while it acts: queued, its exchange floats
+      // over the page's foot (an earlier build opens its conversation instead: not measured).
+      const field = page.locator('.ag-cs-dock .composer-editor');
+      if ((await field.count()) > 0) {
+        await field.click();
+        await page.keyboard.insertText('Keep going');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(2000);
+        if ((await page.locator('.ag-cs-exchange').count()) > 0) {
+          await blur(page);
+          await page.mouse.move(900, 500);
+          await pageCaptures(app);
+          await measure(
+            app,
+            page,
+            'agents: acting in its browser, the page large, an exchange over it',
+          );
+          say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+        } else if ((await page.locator('.ag-cs-chat').count()) > 0) {
+          await page.locator('[data-action="toggle-chat"]').click();
+          await page.waitForTimeout(1000);
+        }
+      }
       // Its conversation beside the page (an earlier build has no such column).
       const column = page.locator('[data-action="toggle-chat"]');
       if ((await column.count()) > 0) {

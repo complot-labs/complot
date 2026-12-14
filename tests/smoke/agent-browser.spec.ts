@@ -117,24 +117,53 @@ async function personActs(
     `({ downs: window.__got.downs, keys: window.__got.keys, scrolled: Math.round(scrollY - window.__y0) })`,
   );
 }
-/** Where main has placed the live view of the page at this address, if it is on screen. */
+/**
+ * Where main has placed the live view of the page at this address, if it is on screen: the
+ * page's own box in the window, and how much of its height is drawn (`shown`: its frame cuts
+ * its foot while something of the app floats there).
+ */
 async function placedAt(
   app: ElectronApplication,
   path: string,
-): Promise<{ x: number; width: number; visible: boolean } | null> {
+): Promise<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  shown: number;
+  visible: boolean;
+} | null> {
   return app.evaluate(({ BrowserWindow }, where) => {
     const win = BrowserWindow.getAllWindows()[0];
-    const found = (win?.contentView.children ?? [])
-      .map((view) => ({
-        url: 'webContents' in view ? (view as Electron.WebContentsView).webContents.getURL() : '',
-        bounds: view.getBounds(),
-        visible: view.getVisible(),
-      }))
-      .filter((entry) => entry.url.endsWith(where));
-    const one = found[0];
-    return one === undefined
-      ? null
-      : { x: one.bounds.x, width: one.bounds.width, visible: one.visible };
+    const found: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      shown: number;
+      visible: boolean;
+    }[] = [];
+    for (const child of win?.contentView.children ?? []) {
+      const held =
+        'webContents' in child
+          ? [{ view: child, frame: null }]
+          : child.children.map((view) => ({ view, frame: child }));
+      for (const { view, frame } of held) {
+        if (!('webContents' in view)) continue;
+        if (!(view as Electron.WebContentsView).webContents.getURL().endsWith(where)) continue;
+        const own = view.getBounds();
+        const outer = frame?.getBounds() ?? { x: 0, y: 0, width: own.width, height: own.height };
+        found.push({
+          x: outer.x + own.x,
+          y: outer.y + own.y,
+          width: own.width,
+          height: own.height,
+          shown: Math.min(own.height, outer.height),
+          visible: view.getVisible() && (frame?.getVisible() ?? true),
+        });
+      }
+    }
+    return found[0] ?? null;
   }, path);
 }
 
@@ -161,6 +190,7 @@ test('the agent’s computer is one card; it opens large as the real page, with 
     const pill = () => page.locator(`${stage} .ag-cs-pill`);
     const column = () => page.locator(`${stage} .ag-cs-chat`);
     const floating = () => page.locator(`${stage} .ag-cs-dock .composer-editor`);
+    const exchange = () => page.locator(`${stage} .ag-cs-exchange`);
     let forms = '';
 
     await test.step('an agent with no page: its Browser tab says what to do next', async () => {
@@ -324,9 +354,10 @@ test('the agent’s computer is one card; it opens large as the real page, with 
           ]).flat(),
         ].join('\n'),
       );
-      // Sent from the field under the page: the conversation opened beside it.
-      await expect(column()).toHaveCount(1);
-      await expect(floating()).toHaveCount(0);
+      // Sent from the field under the page: the layout stays, the message floats over the page.
+      await expect(column()).toHaveCount(0);
+      await expect(floating()).toHaveCount(1);
+      await expect(exchange().locator('[data-who="person"]')).toContainText('navigate');
       // The person looks at the table while the agent works on its own page.
       await tabs().nth(1).click();
       await expect(tabs().nth(1)).toHaveAttribute('aria-selected', 'true');
@@ -400,36 +431,91 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await idle(page);
     });
 
-    await test.step('sent from the field under the page, the conversation opens beside it', async () => {
+    await test.step('sent from the field under the page, the exchange floats over it and nothing moves', async () => {
+      const running = app as ElectronApplication;
       // The long page, scrolled: its place is what must not move.
       await tabs().first().click();
       await expect(page.locator(`${stage} .ag-cs-address`)).toContainText('/long.html');
-      const scrolled = await inPage<number>(app as ElectronApplication, '/long.html', 'scrollY');
+      const scrolled = await inPage<number>(running, '/long.html', 'scrollY');
       expect(scrolled).toBeGreaterThan(0);
-      // Hidden from its head, the field floats under the page again.
+      const tall = await inPage<number>(running, '/long.html', 'innerHeight');
       const toggle = page.locator(`${stage} [data-action="toggle-chat"]`);
-      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-      await toggle.click();
-      await expect(column()).toHaveCount(0);
-      await expect(floating()).toHaveCount(1);
-      const before = await placedAt(app as ElectronApplication, '/long.html?first');
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      const before = await placedAt(running, '/long.html?first');
       await floating().click();
       await page.keyboard.insertText('Which row is first?');
       await page.keyboard.press('Enter');
-      // One place to type: the column's field, and the floating one gone.
-      await expect(column()).toHaveCount(1);
-      await expect(floating()).toHaveCount(0);
-      await expect(column().locator('.composer-editor')).toHaveCount(1);
-      await expect(column().locator('.th-scroll')).toContainText('Which row is first?');
-      // The page is still there, beside it, narrower, at the same place in it.
-      await expect(page.locator(`${stage} .ag-cs-page`)).toBeVisible();
-      const after = await placedAt(app as ElectronApplication, '/long.html?first');
+      // Both sides float over the page's foot; the layout is what it was: no column, the field.
+      await expect(exchange().locator('[data-who="person"]')).toHaveText(/Which row is first\?/);
+      await expect(exchange().locator('[data-who="agent"]')).toBeVisible({ timeout: 30_000 });
+      await expect(column()).toHaveCount(0);
+      await expect(floating()).toHaveCount(1);
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      // The page did not move, shrink or reflow: main only stops drawing its foot under it.
+      const after = await placedAt(running, '/long.html?first');
       expect(after?.visible).toBe(true);
-      expect((after?.x ?? 0) - (before?.x ?? 0)).toBeGreaterThan(300);
-      expect(await inPage<number>(app as ElectronApplication, '/long.html', 'scrollY')).toBe(
-        scrolled,
-      );
+      expect([after?.x, after?.y, after?.width, after?.height]).toEqual([
+        before?.x,
+        before?.y,
+        before?.width,
+        before?.height,
+      ]);
+      const over = await exchange().boundingBox();
+      expect(after?.shown ?? 0).toBeLessThan(after?.height ?? 0);
+      expect((after?.y ?? 0) + (after?.shown ?? 0)).toBeLessThanOrEqual(Math.round(over?.y ?? 0));
+      expect(await inPage<number>(running, '/long.html', 'innerHeight')).toBe(tall);
+      expect(await inPage<number>(running, '/long.html', 'scrollY')).toBe(scrolled);
       await idle(page);
+      // A long answer is a few lines, code left out: the whole of it is one press away.
+      await expect(exchange().locator('[data-who="agent"]')).toContainText('That is all.');
+      await expect(exchange().locator('.ag-cs-x-words')).not.toContainText('export function');
+      await expect(exchange().locator('[data-action="read-in-chat"]')).toBeVisible();
+
+      // A while after the answer ended it steps back to one quiet line, and the page's foot is
+      // drawn again; under the pointer it is whole again, and steps back once the pointer goes.
+      await expect(exchange()).toHaveAttribute('data-phase', 'quiet', { timeout: 15_000 });
+      await expect(exchange()).toContainText('Here is a short answer');
+      await expect
+        .poll(async () => (await placedAt(running, '/long.html?first'))?.shown ?? 0)
+        .toBeGreaterThan(after?.shown ?? 0);
+      await exchange().hover();
+      await expect(exchange()).toHaveAttribute('data-phase', 'full');
+      await expect(exchange().locator('[data-who="person"]')).toContainText('Which row is first?');
+      await page.locator(`${stage} .ag-cs-head`).hover();
+      await expect(exchange()).toHaveAttribute('data-phase', 'quiet', { timeout: 10_000 });
+
+      // An ask: the pill carries it, whatever the exchange shows. A second send takes the first
+      // one's place, waiting behind the ask, and says so with Send now beside it.
+      await send(page, 'Please approve the status check');
+      const review = pill().locator('[data-action="show-ask"]');
+      await expect(review).toBeVisible({ timeout: 30_000 });
+      await send(page, 'Then tell me what changed');
+      await expect(exchange().locator('[data-who="person"]')).toHaveText(
+        /Then tell me what changed/,
+      );
+      await expect(exchange().locator('.ag-cs-x[data-leaving]')).toHaveCount(0);
+      await expect(exchange()).not.toContainText('approve the status check');
+      await expect(exchange().locator('[data-who="queue"]')).toContainText('Queued');
+      await expect(exchange().locator('[data-action="send-now"]')).toBeVisible();
+      await expect(review).toBeVisible();
+      // Answered where the ask is: the conversation comes on screen beside the page, and the
+      // exchange goes, the column saying the same.
+      await review.click();
+      await expect(column()).toHaveCount(1);
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect(exchange()).toHaveCount(0);
+      await column().getByRole('button', { name: 'Allow', exact: true }).click();
+      // The queued message goes out by itself once the ask is answered.
+      await expect(column().locator('.th-scroll')).toContainText('Then tell me what changed', {
+        timeout: 30_000,
+      });
+      await idle(page);
+      // The page is beside the column now, narrower, at the same place in it.
+      const beside = await placedAt(running, '/long.html?first');
+      expect(beside?.visible).toBe(true);
+      expect((beside?.x ?? 0) - (before?.x ?? 0)).toBeGreaterThan(300);
+      expect(beside?.shown).toBe(beside?.height);
+      expect(await inPage<number>(running, '/long.html', 'scrollY')).toBe(scrolled);
     });
 
     await test.step('the divider moves the page once, when it is let go', async () => {
