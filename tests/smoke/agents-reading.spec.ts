@@ -171,22 +171,30 @@ test('twelve quiet runs are one block, and five asks are one row', async () => {
       // Opened, the earlier answers are behind it.
       await lines.locator('.ab-marker-chip').click();
       await expect(lines.locator('.ab-earlier-run')).toHaveCount(5);
-      await expect(lines.locator('.ab-earlier-run').first()).toContainText('Nothing changed (11).');
+      // In the order they happened: the newest of them last, right above the latest answer.
+      await expect(lines.locator('.ab-earlier-run').last()).toContainText('Nothing changed (11).');
       await lines.locator('.ab-marker-chip').click();
       await expect(lines.locator('.ab-earlier-run')).toHaveCount(0);
     });
 
-    await test.step('a turn that asked five times shows one ask row', async () => {
+    await test.step('a turn that asked five times shows one ask row and no red', async () => {
       const turn = page.locator(`${room} .th-work[data-reading]`).last();
       await turn.locator('> .th-row[data-group]').click();
       const asks = turn.locator('.th-row').filter({ hasText: `Open ${TICKETS}?`, visible: true });
       await expect(asks).toHaveCount(1);
-      await expect(asks.first()).toContainText('Allowed');
-      await expect(asks.first()).toContainText('5 times');
-      // Red is only for what ended failed: the open that worked after three failed tries is not.
-      const opened = turn.locator('.th-row').filter({ hasText: '4 tries', visible: true });
-      await expect(opened).toHaveCount(1);
-      await expect(opened).not.toHaveAttribute('data-tone', 'bad');
+      // It counts what it names: asked five times, allowed once.
+      await expect(asks.first()).toContainText('Allowed once');
+      await expect(asks.first()).toContainText('Asked 5 times');
+      // A turn that worked carries no red: the tries that waited on the answer are behind the ask.
+      await expect(turn.locator('.th-row[data-tone="bad"]').filter({ visible: true })).toHaveCount(
+        0,
+      );
+      await expect(
+        turn
+          .locator('.th-row')
+          .filter({ hasText: TICKETS, visible: true })
+          .filter({ hasText: /^Opened/ }),
+      ).toHaveCount(1);
     });
     expect(errors).toEqual([]);
   } finally {
