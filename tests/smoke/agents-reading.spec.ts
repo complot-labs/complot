@@ -69,7 +69,18 @@ function seed(dataDir: string, agent: string, items: ReturnType<typeof recorded>
 /** Twelve quiet checks of the shop five minutes apart, then a turn that asked five times. */
 function recorded() {
   const start = Date.now() - 90 * 60_000;
-  const r = new Recorder('seeded', start);
+  const r = new Recorder('seeded', start - 30 * 60_000);
+  // Earlier talk, long enough that the room scrolls.
+  for (let turn = 0; turn < 4; turn++) {
+    r.user(`What is left to do for order ${turn + 1}?`)
+      .say(
+        `Order ${turn + 1} is packed and waits for the courier. The label is printed, the ` +
+          'invoice is in the box, and the courier comes between two and four. Nothing else ' +
+          'is needed from you: I will look again after the pickup and write only if ' +
+          'something went wrong on the way.',
+      )
+      .end();
+  }
   for (let run = 0; run < 12; run++) {
     r.at(start + run * 5 * 60_000);
     quietCheck(
@@ -175,6 +186,89 @@ test('twelve quiet runs are one block, and five asks are one row', async () => {
       await expect(lines.locator('.ab-earlier-run').last()).toContainText('Nothing changed (11).');
       await lines.locator('.ab-marker-chip').click();
       await expect(lines.locator('.ab-earlier-run')).toHaveCount(0);
+    });
+
+    await test.step('scrolled away, "Jump to latest" stands on no words', async () => {
+      const scroller = page.locator(`${room} .th-scroll`);
+      const jump = page.locator(`${room} .th-jump`);
+      await scroller.hover();
+      await page.mouse.wheel(0, -900);
+      await expect(jump).not.toHaveAttribute('data-hidden', '');
+      const chip = await jump.boundingBox();
+      if (chip === null) throw new Error('no Jump to latest on the page');
+      // A line of the thread is brought to the chip's middle: the place it would cover.
+      const brought = await scroller.evaluate(
+        (view, middle) => {
+          const lines: DOMRect[] = [];
+          const col = view.querySelector('.th-col');
+          const walker = document.createTreeWalker(col ?? view, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            if (node.textContent?.trim() === '' || parent === null) continue;
+            if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width > 4 && rect.height > 4) lines.push(rect);
+            }
+          }
+          const line = lines
+            .filter((rect) => rect.bottom < middle - 120 && rect.top > middle - 400)
+            .sort((a, b) => b.bottom - a.bottom)[0];
+          if (line === undefined) return false;
+          view.scrollTop -= middle - (line.top + line.height / 2);
+          return true;
+        },
+        chip.y + chip.height / 2,
+      );
+      expect(brought).toBe(true);
+      await page.waitForTimeout(500);
+      await expect(jump).not.toHaveAttribute('data-hidden', '');
+      // What the person can read: every line, down to where the thread is covered (the band
+      // the chip brings while it shows, else the dock). The last of it ends above the chip.
+      const read = await page.evaluate((root) => {
+        const area = document.querySelector(`${root} .th-scroll`);
+        const button = document.querySelector(`${root} .th-jump`);
+        const dock = document.querySelector(`${root} .th-dock`);
+        if (area === null || button === null || dock === null) return null;
+        const band = document.querySelector(`${root} .th-jump-band`);
+        const covered =
+          band !== null && getComputedStyle(band).opacity === '1'
+            ? band.getBoundingClientRect().top
+            : dock.getBoundingClientRect().top;
+        const box = button.getBoundingClientRect();
+        const view = area.getBoundingClientRect();
+        let last = Number.NEGATIVE_INFINITY;
+        let words = '';
+        const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          const parent = node.parentElement;
+          if (node.textContent?.trim() === '' || parent === null) continue;
+          if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+            continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) {
+            const across = rect.right > box.left && rect.left < box.right;
+            const shown = rect.top < covered && rect.bottom > view.top;
+            if (!across || !shown) continue;
+            const bottom = Math.min(rect.bottom, covered);
+            if (bottom > last) {
+              last = bottom;
+              words = node.textContent ?? '';
+            }
+          }
+        }
+        return { chipTop: box.top, last, words: words.trim().slice(0, 60) };
+      }, room);
+      expect(read).not.toBeNull();
+      expect(read?.last, `"${read?.words}" runs under the chip`).toBeLessThanOrEqual(
+        (read?.chipTop ?? 0) + 0.5,
+      );
+      // Back to the end, the chip and what it brought leave.
+      await jump.click();
+      await expect(jump).toHaveAttribute('data-hidden', '');
     });
 
     await test.step('a turn that asked five times shows one ask row and no red', async () => {
