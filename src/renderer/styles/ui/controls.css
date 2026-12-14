@@ -464,6 +464,10 @@
     border-radius: var(--r-full);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
     -webkit-app-region: no-drag;
+    /* Bare (not floating glass): the theme's track under the thumb. */
+    &:not(.ui-glass) {
+      background: var(--seg-track);
+    }
 
     /* Floating (the section switch): the material draws its edge. */
     &.ui-glass {
@@ -481,7 +485,8 @@
     left: var(--seg-pad);
     width: calc((100% - 2 * var(--seg-pad)) / var(--count));
     border-radius: var(--r-full);
-    background: var(--fill-2);
+    background: var(--seg-thumb);
+    box-shadow: var(--seg-thumb-shadow);
     translate: calc(100% * var(--index)) 0;
     transition: translate var(--dur-slide) var(--ease-move);
   }

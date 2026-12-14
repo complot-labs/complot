@@ -364,6 +364,10 @@ export interface PersonRequest {
   readonly answeredWith: string | null;
   /** With a decline: what the person said to do instead, as they wrote it. */
   readonly note?: string | null;
+  /** What the title names in short (a site): the whole of it (its full address), on hover. */
+  readonly address?: string | null;
+  /** It moves money: no choice is the one Enter takes; each needs a deliberate press. */
+  readonly money?: boolean;
 }
 
 export interface Question {
@@ -488,10 +492,22 @@ export interface ProviderLimits {
   readonly providerId: ProviderId;
   readonly account: string | null;
   readonly state: 'ok' | 'warning' | 'reached' | 'unknown';
+  /**
+   * Every window the tool reported for the whole account, as the tool counts
+   * it. A window whose reset has passed is left out until the tool is asked
+   * again: what it said before the reset is no longer true.
+   */
   readonly windows: readonly LimitWindow[];
+  /** When the tool reported these windows: the figure's age. */
   readonly updatedAt: number | null;
   /** Why there is nothing to show (the tool reports no usage); `null` otherwise. */
   readonly unavailable: string | null;
+  /** When the app last asked the tool, whether or not it answered. */
+  readonly checkedAt?: number | null;
+  /** Why the last ask failed, in the tool's words when it gave some; `null` when it answered. */
+  readonly error?: string | null;
+  /** The plan the figure was read under: another plan signed in makes it someone else's. */
+  readonly plan?: string | null;
 }
 
 export interface LimitWindow {
@@ -641,6 +657,17 @@ export interface SessionsDomain {
     };
 
     limits: { params: void; result: readonly ProviderLimits[] };
+    /**
+     * Asks the tools for their usage again, through each tool's own way (never a
+     * turn): one tool, or every tool when `providerId` is left out, and only
+     * those whose last ask is older than `maxAgeMs` (a minute when left out).
+     * The answer arrives as `limitsChanged`. The window calls it while it is
+     * on screen; nothing asks while it is hidden.
+     */
+    refreshLimits: {
+      params: { readonly providerId?: ProviderId | null; readonly maxAgeMs?: number } | undefined;
+      result: void;
+    };
     generate: { params: GenerateRequest; result: GenerateResult };
 
     /**

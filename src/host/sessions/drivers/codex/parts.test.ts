@@ -182,8 +182,14 @@ describe('LimitsStore', () => {
     );
     const limits = store.toLimits('a***@***');
     expect(limits.windows).toEqual([
-      { id: 'primary', label: '5h', usedPercent: 85, resetsAt: 1_000_000 },
-      { id: 'secondary', label: 'Weekly', usedPercent: 40, resetsAt: 9_000_000 },
+      { id: 'primary', label: '5h', usedPercent: 85, resetsAt: 1_000_000, durationMs: 18_000_000 },
+      {
+        id: 'secondary',
+        label: 'Weekly',
+        usedPercent: 40,
+        resetsAt: 9_000_000,
+        durationMs: 604_800_000,
+      },
     ]);
     expect(limits.state).toBe('warning');
   });

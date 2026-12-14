@@ -15,7 +15,8 @@ export const settingsDevStrings = defineStrings({
     noAnswer: 'Antigravity did not answer: exit code 2',
     // Cursor, not installed.
     notInstalled: "Cursor's terminal agent is not installed. Install it, then check again.",
-    usageLater: 'Usage appears after the first turn with this tool',
+    // Codex, when its usage was not read again: the engine's words for a read that timed out.
+    usageTimedOut: 'The tool did not answer in time',
   },
   es: {
     signedOut:
@@ -23,7 +24,7 @@ export const settingsDevStrings = defineStrings({
     noAnswer: 'Antigravity no respondió: código de salida 2',
     notInstalled:
       'El agente de terminal de Cursor no está instalado. Instalarlo y volver a verificar.',
-    usageLater: 'El uso aparece tras el primer turno con esta herramienta',
+    usageTimedOut: 'La herramienta no respondió a tiempo',
   },
 });
 

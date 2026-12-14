@@ -5,9 +5,10 @@ import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 
 /**
  * Settings › Accounts in Spanish over every state its fixtures hold (`#/dev/settings`: signed
- * in, signed out, a check that failed, not installed, usage not reported yet, an update the app
- * runs, one installed another way, one that failed): no line of it is English. A tool's own
- * names, versions, commands and the fixture's address are the tool's, and stay as written.
+ * in, signed out, a check that failed, not installed, a usage figure that could not be read
+ * again, an update the app runs, one installed another way, one that failed): no line of it is
+ * English. A tool's own names, versions, commands and the fixture's address are the tool's, and
+ * stay as written.
  */
 
 /** Words an English line has and a Spanish one does not. */
@@ -33,7 +34,7 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
     const dialog = page.getByRole('dialog', { name: 'Configuración' });
     await expect(dialog).toBeVisible();
     // Every state is there: the failed update's line and its command by hand among them.
-    await expect(dialog.getByText('La actualización falló', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('En uso por otro programa', { exact: true })).toBeVisible();
     await expect(dialog.locator('.tu-command')).toHaveCount(1);
     // The tools that are not installed fold into one row: open it, its lines are words too.
     await dialog.getByRole('button', { name: /sin instalar/ }).click();
@@ -58,9 +59,8 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
         ENGLISH.test(line),
     );
     expect(english).toEqual([]);
-    // The tooltips are words too: the failed update's exit code.
-    await dialog.getByRole('status').filter({ hasText: 'falló' }).hover();
-    await expect(page.locator('.ui-tip')).toHaveText('Código de salida 1');
+    // The failed update's exit code, beside its Details, in the person's words.
+    await expect(dialog.locator('.tu-details')).toContainText('Código de salida 1');
     // A failed check's detail too: the exit code in the person's words, not an error's.
     await page.mouse.move(2, 2);
     await dialog.getByText('La verificación de Antigravity falló').hover();

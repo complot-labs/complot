@@ -132,6 +132,18 @@ describe('page thumbnails', () => {
     expect(captured).toEqual(['a', 'a']);
   });
 
+  it('takes a page again when its card grows a little, not when it shrinks', async () => {
+    const { thumbs, captured, sink } = setup();
+    thumbs.watch('card1', 'a', 600, 375, sink);
+    await pass(0);
+    thumbs.watch('card1', 'a', 560, 350, sink);
+    await pass(10_000);
+    expect(captured).toEqual(['a']);
+    thumbs.watch('card1', 'a', 640, 400, sink);
+    await pass(10_000);
+    expect(captured).toEqual(['a', 'a']);
+  });
+
   it('keeps the last picture of a handful of pages, never one a card shows', async () => {
     const { thumbs, sink } = setup(3);
     for (const tab of ['a', 'b', 'c', 'd', 'e']) {

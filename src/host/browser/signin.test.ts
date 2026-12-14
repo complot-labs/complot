@@ -80,3 +80,39 @@ describe('acting as the person on a signed-in site', () => {
     expect(sendsByKey('Control+A')).toBe(false);
   });
 });
+
+describe('an agent whose level asks nothing', () => {
+  const base: GateInput = {
+    mode: 'free',
+    kind: 'act',
+    origin: 'https://mail.example',
+    rule: null,
+    approved: new Set(),
+    consequence: 'send',
+    signedIn: true,
+    asksNothing: true,
+  };
+
+  it('acts as the person on a signed-in site without asking', () => {
+    for (const consequence of ['send', 'delete', 'purchase', 'account'] as const) {
+      expect(decide({ ...base, consequence })).toBe('allow');
+    }
+    expect(decide({ ...base, kind: 'navigate', consequence: null })).toBe('allow');
+    expect(decide({ ...base, kind: 'upload', consequence: null })).toBe('allow');
+  });
+
+  it('still never opens a site the person blocked: a refusal, not an ask', () => {
+    expect(decide({ ...base, rule: 'deny' })).toBe('deny');
+  });
+
+  it('counts only with the top mode: a careful level keeps asking as it did', () => {
+    for (const mode of ['ask', 'guided'] as const) {
+      expect(decide({ ...base, mode })).toBe('ask');
+      expect(decide({ ...base, mode, signedIn: false, kind: 'navigate', consequence: null })).toBe(
+        'ask',
+      );
+    }
+    // A coding thread's own free mode, in the person's browser, still asks before acting as them.
+    expect(decide({ ...base, asksNothing: undefined })).toBe('ask');
+  });
+});

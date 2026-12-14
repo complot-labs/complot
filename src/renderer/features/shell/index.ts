@@ -4,6 +4,7 @@ import {
   showSection,
   togglePanel,
   toggleSidebar,
+  yieldSidebar,
 } from './state';
 
 /**
@@ -19,9 +20,12 @@ export const shell = {
   toggleSidebar,
   closeSidebarSheet,
   togglePanel,
+  yieldSidebar,
 };
 
 export { useHeaderNames, useNamedByHeader } from './heading';
 export { PanelHead, PanelToggle, SidePanelFrame, type SidePanelFrameProps } from './SidePanelFrame';
+export { isPanelOpen, usePanelOpen } from './section-context';
 export type { SectionRegistration } from './state';
+export { isSidebarSheetOpen } from './state';
 export { useSectionVisible } from './visible';

@@ -39,6 +39,13 @@ export interface QueryLike extends AsyncIterable<SDKMessage> {
   setModel(model?: string): Promise<void>;
   setPermissionMode(mode: PermissionMode): Promise<unknown>;
   applyFlagSettings(settings: Record<string, unknown>): Promise<void>;
+  /**
+   * The report behind the tool's own `/usage` (its `get_usage` request). Absent
+   * from recordings that predate it; the SDK marks it as subject to change.
+   */
+  usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?(options?: {
+    skipBehaviors?: boolean;
+  }): Promise<unknown>;
   initializationResult(): Promise<{
     readonly models: readonly unknown[];
     /** The tool's commands with their descriptions (absent in recordings that predate them). */
@@ -294,6 +301,14 @@ export class ClaudeSession implements DriverSession {
     if (this.#goneReported) return;
     this.#goneReported = true;
     this.#deps.onGone?.();
+  }
+
+  /** The tool's usage report, asked on this session's own process; `null` once it is closing. */
+  usage(): Promise<unknown> | null {
+    if (this.#closing) return null;
+    const ask = this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+    if (typeof ask !== 'function') return null;
+    return ask.call(this.#query, { skipBehaviors: true });
   }
 
   async send(input: TurnInput): Promise<void> {

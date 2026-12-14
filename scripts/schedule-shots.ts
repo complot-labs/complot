@@ -107,7 +107,7 @@ const settings = {
   'appearance.theme': theme,
   'workspace.section': 'agents',
   'general.language': language,
-  'workspace.panelOpen': false,
+  'workspace.agentsPanelOpen': false,
 };
 const index = join(out, 'index.txt');
 
@@ -334,7 +334,7 @@ try {
         'The form: why, how long (until a date), the time written as the app writes it',
       );
     },
-    { 'workspace.panelOpen': true },
+    { 'workspace.agentsPanelOpen': true },
   );
 } finally {
   removeDir(work);

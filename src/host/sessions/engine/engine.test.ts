@@ -503,6 +503,8 @@ describe('session engine: sending while busy', () => {
     await engine.interrupt({ threadId: thread.id });
     await settle();
     expect(engine.thread({ id: thread.id })?.queued).toHaveLength(1);
+    // Where the conversation is listed, it says it stopped, never an earlier answer.
+    expect(engine.thread({ id: thread.id })?.preview).toBe('Stopped');
     const run = await engine.sendQueued({ threadId: thread.id, queuedId: c.queuedId ?? '' });
     expect(run.turnId).not.toBeNull();
     await settle();

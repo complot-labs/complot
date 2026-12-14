@@ -470,6 +470,12 @@ export class CodexDriver implements ProviderDriver {
     );
   }
 
+  /** Before and after an update: the next use reads the tool again (see `ProviderDriver.release`). */
+  async release(): Promise<void> {
+    this.catalog = null;
+    await this.closeService();
+  }
+
   /**
    * Stops every process it started (sessions, the shared service, version
    * checks, generations) by PID tree and resolves when they are gone; nothing

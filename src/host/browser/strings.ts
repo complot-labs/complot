@@ -6,7 +6,6 @@ export const browserStrings = defineStrings({
     openSite: (host: string) => `Open ${host}?`,
     /** A purchase the agent asks to make: the total and the seller, as the page shows them. */
     spendTitle: (total: string, seller: string) => `Pay ${total} to ${seller}?`,
-    openSiteDetail: (who: string, url: string) => `${who} wants to open ${url}`,
     act: (verb: string, name: string, host: string) =>
       name === '' ? `${verb} on ${host}?` : `${verb} “${name}” on ${host}?`,
     verbClick: 'Click',
@@ -31,7 +30,6 @@ export const browserStrings = defineStrings({
   es: {
     openSite: (host: string) => `¿Abrir ${host}?`,
     spendTitle: (total: string, seller: string) => `¿Pagar ${total} a ${seller}?`,
-    openSiteDetail: (who: string, url: string) => `${who} quiere abrir ${url}`,
     act: (verb: string, name: string, host: string) =>
       name === '' ? `¿${verb} en ${host}?` : `¿${verb} “${name}” en ${host}?`,
     verbClick: 'Hacer clic en',

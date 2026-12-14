@@ -1,16 +1,20 @@
 /**
  * Pictures of what waits for the person, in the real built app with the demo
- * tool and a stand-in shop on this machine (`shop.test`, nothing real): a
- * site's ask with its choices and how it settled, the purchase card and how it
- * settled (allowed, denied), the Details rows for always-allowed sites and
- * Spending, three queued messages and what a stop leaves waiting, and a
- * routine's fire skipped because its last run still waits for the person.
- * Each at 1280×800 and the cards and queue again at 720×600, in both themes and
- * both languages (or the ones asked); throwaway data in `.tmp/`.
+ * tool and a stand-in shop on this machine (`shop.test`, nothing real):
+ * the Permission field when an agent is made; a site's ask with its quiet way
+ * to the level, and how it settled (Allow once, Deny, what to do instead,
+ * Always allow); the purchase card, the shop's own order count before and
+ * after Allow, and the card denied; Details with the site rules and the
+ * Permission section at each level (and set by the tool's own mode), with
+ * Spending's three choices; the queue (when it goes, its row actions, Send
+ * now with an ask open, what a stop holds); and a routine's fire skipped
+ * because its last run still waits. At 1280×800, the cards, levels and queue
+ * again at 720×600, in both themes and both languages (or the ones asked);
+ * throwaway data in `.tmp/`.
  *
  *   node scripts/flow-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es]
  */
-import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
@@ -49,9 +53,12 @@ const WORDS = {
     always: 'Always allow',
     deny: 'Deny',
     openShop: 'Open the shop and look at the lamp',
+    instead: 'Look at the other lamp first',
     buyLamp: 'Buy the trail lamp',
     buyStove: 'Buy the camp stove too',
     pay: 'Pay',
+    // `approve` is the demo tool's word for an ask of its own that waits for the person.
+    approve: 'Check the repository first (approve)',
     // `slow` is the demo tool's word for a long answer.
     long: 'Read every review, slow and careful',
     queued: ['Then compare two other lamps', 'Keep it under $60', 'Tell me the delivery date'],
@@ -59,6 +66,8 @@ const WORDS = {
     routinePrompt: 'Check the lamp price and buy it if it dropped',
     more: 'More for',
     runNow: 'Run now',
+    newSide: 'New side conversation',
+    remove: 'Remove',
   },
   es: {
     name: 'Nombre',
@@ -68,15 +77,19 @@ const WORDS = {
     always: 'Permitir siempre',
     deny: 'Denegar',
     openShop: 'Abre la tienda y mira la lámpara',
+    instead: 'Mira primero la otra lámpara',
     buyLamp: 'Compra la lámpara de camping',
     buyStove: 'Compra también el hornillo',
     pay: '¿Pagar',
+    approve: 'Revisa primero el repositorio (approve)',
     long: 'Lee cada reseña con calma (slow)',
     queued: ['Luego compara otras dos lámparas', 'Que no pase de 60 $', 'Dime la fecha de entrega'],
     routine: 'Precio de la lámpara',
     routinePrompt: 'Mira el precio de la lámpara y cómprala si bajó',
     more: 'Más de',
     runNow: 'Ejecutar ahora',
+    newSide: 'Nueva conversación aparte',
+    remove: 'Quitar',
   },
 } as const;
 
@@ -135,12 +148,12 @@ for (const theme of ['dark', 'light'] as const) {
     const lamp = {
       item: 'Trail lamp, 1 unit',
       seller: 'Northwind Outfitters',
-      total: '$48.20 USD',
+      total: '$48.20',
     };
     const stove = {
       item: 'Camp stove, 1 unit',
       seller: 'Northwind Outfitters',
-      total: '$31.00 USD',
+      total: '$31.00',
     };
     const openTab = (path: string) =>
       [
@@ -157,6 +170,7 @@ for (const theme of ['dark', 'light'] as const) {
       'allowed your earlier request': call('browser', 'navigate', { url: at('/') }),
       // Told no: it looks at what it has open, and stops there.
       'said no to': call('browser', 'tabs', { action: 'list' }),
+      'was answered': call('browser', 'tabs', { action: 'list' }),
       [w.openShop]: call('browser', 'navigate', { url: at('/') }),
       [w.buyLamp]: [openTab('/checkout'), call('browser', 'request_purchase', lamp)].join('\n'),
       [w.buyStove]: [openTab('/express'), call('browser', 'request_purchase', stove)].join('\n'),
@@ -187,21 +201,54 @@ for (const theme of ['dark', 'light'] as const) {
     const shot = async (name: string, what: string, part?: Locator): Promise<void> => {
       await settle(page);
       const file = `${name}-${size}-${suffix}.png`;
-      if (part === undefined) await page.screenshot({ path: join(out, file) });
-      else await part.screenshot({ path: join(out, file) });
+      if (part === undefined) {
+        await page.screenshot({ path: join(out, file) });
+      } else {
+        // A part keeps its label and its edges: a margin around it, inside the window.
+        const box = await part.boundingBox();
+        if (box === null) throw new Error(`${name}: nothing to picture`);
+        const view = page.viewportSize() ?? { width: 1280, height: 800 };
+        const x = Math.max(0, box.x - 16);
+        const y = Math.max(0, box.y - 28);
+        await page.screenshot({
+          path: join(out, file),
+          clip: {
+            x,
+            y,
+            width: Math.min(view.width - x, box.width + 32),
+            height: Math.min(view.height - y, box.height + 44),
+          },
+        });
+      }
       index(`${file}  ${what}`);
       say(`  ${file}`);
     };
-    const small = async (name: string, what: string): Promise<void> => {
+    const small = async (name: string, what: string, bottom = true): Promise<void> => {
       await resize(app, 720, 600);
       size = '720';
       await settle(page, 700);
-      await latest(page);
+      if (bottom) await latest(page);
       await shot(name, what);
       await resize(app, 1280, 800);
       size = '1280';
       await settle(page, 700);
-      await latest(page);
+      if (bottom) await latest(page);
+    };
+    /** The shop's own page of orders, as the shop draws it: what was really ordered. */
+    const orders = async (name: string, what: string): Promise<void> => {
+      const png = await app.evaluate(async ({ BrowserWindow }, url) => {
+        const win = new BrowserWindow({ show: false, width: 640, height: 360 });
+        try {
+          await win.loadURL(url);
+          return (await win.webContents.capturePage()).toPNG().toString('base64');
+        } finally {
+          win.destroy();
+        }
+      }, `${shop.origin}/orders`);
+      const file = `${name}-${suffix}.png`;
+      writeFileSync(join(out, file), Buffer.from(png, 'base64'));
+      index(`${file}  ${what}`);
+      say(`  ${file}`);
     };
     const away = (): Promise<void> => page.mouse.move(1270, 790);
     /** Opens or closes Details, whatever state the room came back in. */
@@ -211,17 +258,48 @@ for (const theme of ['dark', 'light'] as const) {
       if ((await control.getAttribute('aria-pressed')) !== String(open)) await control.click();
       await page.waitForSelector(`[data-control="details"][aria-pressed="${open}"]`);
     };
+    const section = async (id: string): Promise<Locator> => {
+      const found = page.locator(`[data-section="${id}"]`);
+      await found.waitFor();
+      await found.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await settle(page, 400);
+      return found;
+    };
     const choose = (label: string | RegExp) =>
       page.locator(`${card} .th-request-actions button`, { hasText: label }).click();
+    const settled = async (): Promise<void> => {
+      await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
+      await page.waitForTimeout(1500);
+      await idle(page);
+      await latest(page);
+      await away();
+    };
+    const sideConversation = async (): Promise<void> => {
+      await page.locator('[data-control="conversations"]').click();
+      await page.getByRole('menuitem', { name: w.newSide }).click();
+      await page.waitForSelector(`${room} .th-request`, { state: 'detached' });
+      await settle(page, 700);
+    };
     const leave = async (): Promise<void> => {
       await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
       await app.close().catch(() => undefined);
+    };
+    const openScout = async (): Promise<void> => {
+      await resize(app, 1280, 800);
+      await page
+        .locator('.ag-row[data-agent]', { hasText: 'Scout' })
+        .first()
+        .locator('.ag-row-hit')
+        .click();
+      await page.waitForSelector('.ag-head-name:has-text("Scout")');
     };
     let failed = false;
     try {
       say(`${theme} ${language}`);
       await resize(app, 1280, 800);
       await page.waitForSelector('.ag-starts[data-ready]');
+
+      // ── Made: the Permission field is part of the form ─────────────────────
       await page.locator('[data-action="new-agent"]').click();
       const form = page.locator('[data-form="create-agent"]');
       await form.getByLabel(w.name, { exact: true }).fill('Scout');
@@ -229,12 +307,17 @@ for (const theme of ['dark', 'light'] as const) {
         .getByLabel(w.role, { exact: true })
         .fill(language === 'es' ? 'Compras' : 'Shopping');
       await form.getByLabel(w.instructions).fill('Be brief.');
+      const field = form.locator('[data-field="permission"]');
+      await field.waitFor();
+      await field.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await away();
+      await shot('create-level', 'a new agent: the Permission field, Guided chosen');
       await form.locator('[data-action="create"]').click();
       await page.waitForSelector('.ag-head-name:has-text("Scout")');
       await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
       await idle(page);
 
-      // ── A site's ask: one card with its choices, the turn waiting ─────────
+      // ── A site's ask: one card, its quiet way to the level, Allow once ─────
       await send(page, w.openShop);
       await page.waitForSelector(card, { timeout: 30_000 });
       await idle(page);
@@ -242,107 +325,198 @@ for (const theme of ['dark', 'light'] as const) {
       await away();
       await shot(
         'site-card',
-        'the site ask: Allow, Always allow <site>, Deny, say what to do instead',
+        'the site ask: "Open <site>?", Allow, Always allow <site>, Deny, the quiet Permission',
       );
       await small('site-card', 'the site ask at 720x600');
-      await choose(w.always);
-      await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
-      await idle(page);
-      await latest(page);
+      await page.locator(`${card} [data-action="open-level"]`).click();
+      await page.waitForSelector('[data-section="permission"]');
+      await settle(page, 900);
       await away();
-      await shot('site-settled', 'the site ask settled as always allowed; the page opened');
+      await shot('way-out', 'Permission pressed on the card: Details opens at the level');
+      await details(false);
+      await choose(new RegExp(`^${w.allow}$`));
+      await settled();
+      await shot('site-allowed-once', 'the site ask settled as Allow once: one line');
 
-      // ── The purchase: what, from whom, the total; then allowed ────────────
+      // ── The purchase: amount and seller in the title; the shop's count ─────
       await send(page, w.buyLamp);
       await page.waitForSelector(card, { timeout: 30_000 });
       await idle(page);
       await latest(page);
       await away();
-      await shot('spend-card', 'the purchase card: item, seller, total, page; Allow / Deny');
+      await shot(
+        'spend-card',
+        'the purchase card: amount and seller once, item and site; no Enter',
+      );
       await small('spend-card', 'the purchase card at 720x600');
+      await orders('orders-before', `the shop's orders before Allow (${shop.orders.length})`);
       await choose(new RegExp(`^${w.allow}$`));
       await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
       for (let i = 0; i < 60 && shop.orders.length === 0; i++) await page.waitForTimeout(500);
       if (shop.orders.length !== 1) throw new Error(`Allow placed ${shop.orders.length} orders`);
-      await idle(page);
-      await latest(page);
-      await away();
-      await shot('spend-allowed', `the purchase allowed; one order placed (${shop.orders.length})`);
+      await settled();
+      await shot('spend-allowed', `the purchase allowed: one line; ${shop.orders.length} order`);
+      await orders('orders-after', `the shop's orders after Allow (${shop.orders.length})`);
 
       // ── Denied ─────────────────────────────────────────────────────────────
       await send(page, w.buyStove);
       await page.waitForSelector(card, { timeout: 30_000 });
       await idle(page);
       await choose(new RegExp(`^${w.deny}$`));
-      await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
-      await page.waitForTimeout(1500);
+      await settled();
+      await shot(
+        'spend-denied',
+        `the stove purchase denied: one line; still ${shop.orders.length}`,
+      );
+
+      // ── The same site asked in fresh conversations: Deny, then words ───────
+      await sideConversation();
+      await send(page, w.openShop);
+      await page.waitForSelector(card, { timeout: 30_000 });
       await idle(page);
-      await latest(page);
-      await away();
-      await shot('spend-denied', `the stove purchase denied; still ${shop.orders.length} order`);
+      await choose(new RegExp(`^${w.deny}$`));
+      await settled();
+      await shot('site-denied', 'the site ask settled as Deny: one line');
 
-      // ── Details: always-allowed sites and Spending ─────────────────────────
-      await details(true);
-      const computer = page.locator('[data-section="computer"]');
-      await computer.waitFor();
-      await computer.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await away();
-      await shot('details', 'Details: Spending row and the always-allowed site');
-      await shot('details-part', 'Details, the computer part alone', computer);
-      await details(false);
+      await sideConversation();
+      await send(page, w.openShop);
+      await page.waitForSelector(card, { timeout: 30_000 });
+      await idle(page);
+      const note = page.locator(`${card} [data-note]`);
+      await note.fill(w.instead);
+      await note.press('Enter');
+      await settled();
+      await shot('site-instead', 'the site ask answered with what to do instead: the words once');
 
-      // ── The queue: three waiting, then a stop ──────────────────────────────
-      // The slow answer lasts a few seconds: each picture of the queue is taken
-      // while it still runs, and Stop comes right after.
+      // ── An ask open, messages waiting behind it: Send now on a row ─────────
+      await sideConversation();
+      await send(page, w.approve);
+      await page.waitForSelector(card, { timeout: 30_000 });
+      for (const text of w.queued.slice(0, 2)) await send(page, text);
       const word = page.locator(`${room} .th-status-word[aria-expanded]`);
-      const openQueue = async (count = 3): Promise<void> => {
+      const rows = page.locator(`${room} .th-queue .th-queued`);
+      const openQueue = async (count: number): Promise<void> => {
         if ((await word.getAttribute('aria-expanded')) !== 'true') await word.click();
         await page.waitForFunction(
-          (rows) => document.querySelectorAll('.ag-room .th-queue .th-queued').length === rows,
+          (want) => document.querySelectorAll('.ag-room .th-queue .th-queued').length === want,
           count,
         );
       };
+      await openQueue(2);
+      // By keyboard: back from the list's word into the last row's actions.
+      await word.focus();
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
+      await latest(page);
+      await page.mouse.move(1270, 790);
+      await shot('queue-ask', 'an ask open, two waiting: Send now reached by keyboard on a row');
+      const clear = async (): Promise<void> => {
+        for (let left = await rows.count(); left > 0; left--) {
+          await openQueue(left);
+          await rows.first().getByRole('button', { name: w.remove, exact: true }).click();
+          await page.waitForFunction(
+            (count) => document.querySelectorAll('.ag-room .th-queued').length < count,
+            left,
+          );
+        }
+      };
+      await clear();
+      await choose(new RegExp(`^${w.deny}$`));
+      await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
+      await idle(page);
+
+      // ── Always allow: the whole record is one line ─────────────────────────
+      await sideConversation();
+      await send(page, w.openShop);
+      await page.waitForSelector(card, { timeout: 30_000 });
+      await idle(page);
+      await choose(w.always);
+      await settled();
+      await shot('site-settled', 'the site ask settled as Always allow: one line, the page opened');
+
+      // ── Details: the site rules, then the Permission section at each level ──
+      await details(true);
+      const computer = await section('computer');
+      await away();
+      await shot('details', 'Details: the always-allowed site, named by its host');
+      await shot('details-part', 'Details, the browser part alone', computer);
+      const permission = await section('permission');
+      await away();
+      await shot(
+        'level-guided',
+        'Permission: Guided (the default), Spending, what no level changes',
+      );
+      await small('level-guided', 'Permission: Guided at 720x600', false);
+      await permission.locator('[data-mode="ask"]').click();
+      await section('permission');
+      await away();
+      await shot('level-ask', 'Permission: Ask first');
+      await small('level-ask', 'Permission: Ask first at 720x600', false);
+      await permission.locator('[data-mode="free"]').click();
+      await page.getByRole('alertdialog').waitFor();
+      await away();
+      await shot('level-free-confirm', 'Asks nothing is confirmed once, in plain words');
+      await page.getByRole('alertdialog').getByRole('button').last().click();
+      await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+      await section('permission');
+      await away();
+      await shot('level-free', 'Permission: Asks nothing; Spending has its three choices');
+      await shot(
+        'level-free-part',
+        'the Permission card alone: three Spending choices',
+        permission,
+      );
+      await small('level-free', 'Permission: Asks nothing at 720x600', false);
+      // Back to the default for the rest of the run.
+      await permission.locator('[data-mode="guided"]').click();
+      await details(false);
+
+      // ── The queue: when it goes, then a stop ───────────────────────────────
+      // The slow answer lasts a few seconds: each picture of the queue is taken
+      // while it still runs, and Stop comes right after.
       const stop = async (): Promise<void> => {
         await page.locator(`${room} [data-control="stop"]`).click();
         await idle(page);
         await latest(page);
       };
-      await send(page, w.long);
-      await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
-      for (const text of w.queued) await send(page, text);
-      await openQueue();
+      const three = async (): Promise<void> => {
+        await send(page, w.long);
+        await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
+        for (const text of w.queued) await send(page, text);
+        await openQueue(3);
+        await latest(page);
+      };
+      await three();
       await away();
-      await shot('queue-three', 'three queued messages while the agent works, opened');
+      await shot('queue-three', 'three queued while it works: one line says when they go');
+      await rows.nth(1).hover();
+      await shot('queue-actions', 'a row hovered: Send now, Edit, Remove');
       await stop();
       await away();
-      await shot('queue-held', 'after Stop: the three wait, and the conversation says so');
-      // The same at 720x600: a new slow answer starts, the three still wait behind it.
+      await shot('queue-held', 'after Stop: what is held, said once, beside Send');
+      // Send: the first now, the rest after it.
+      await page.locator(`${room} .th-status-word[data-held]`).click();
+      await page.waitForFunction(
+        () => document.querySelectorAll('.ag-room .th-queued').length === 0,
+        null,
+        { timeout: 60_000 },
+      );
+      await idle(page);
+      await latest(page);
+      await away();
+      await shot('queue-sent', 'Send pressed: the three went, in order');
       await resize(app, 720, 600);
       size = '720';
       await settle(page, 700);
-      await send(page, w.long);
-      await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
-      await openQueue();
-      await latest(page);
+      await three();
       await away();
-      await shot('queue-three', 'three queued at 720x600, opened');
+      await shot('queue-three', 'three queued at 720x600');
       await stop();
+      await away();
+      await shot('queue-held', 'after Stop at 720x600');
+      await clear();
       await resize(app, 1280, 800);
       size = '1280';
       await settle(page, 700);
-      // Leave none for the next run.
-      for (let left = 3; left > 0; left--) {
-        await openQueue(left);
-        await page
-          .locator(`${room} .th-queue .th-queued`)
-          .first()
-          .getByRole('button', { name: language === 'es' ? 'Quitar' : 'Remove', exact: true })
-          .click();
-        await page.waitForFunction(
-          (count) => document.querySelectorAll('.ag-room .th-queued').length < count,
-          left,
-        );
-      }
 
       // ── A routine whose last run still waits for the person ────────────────
       await send(
@@ -358,9 +532,7 @@ for (const theme of ['dark', 'light'] as const) {
       await idle(page);
       await offer.locator('[data-action="accept"]').click();
       await details(true);
-      const routines = page.locator('[data-section="routines"]');
-      await routines.waitFor();
-      await routines.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      const routines = await section('routines');
       const row = routines.locator('.ag-routine', { hasText: w.routine });
       await row.waitFor();
       await row.getByRole('button', { name: w.more }).click();
@@ -382,25 +554,40 @@ for (const theme of ['dark', 'light'] as const) {
         db.close();
       }
       ({ app, page } = await launchApp({ dataDir, settings, env, switches }));
-      await resize(app, 1280, 800);
-      await page
-        .locator('.ag-row[data-agent]', { hasText: 'Scout' })
-        .first()
-        .locator('.ag-row-hit')
-        .click();
-      await page.waitForSelector('.ag-head-name:has-text("Scout")');
+      await openScout();
       await details(true);
-      const again = page.locator('[data-section="routines"]');
-      await again.waitFor();
+      const again = await section('routines');
       await again.locator('.ag-routine-last[data-outcome="skipped"]').waitFor({ timeout: 30_000 });
-      await again.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await section('routines');
       await away();
-      await shot('skipped-fire', 'a fire skipped: its last run still waits for the person');
+      await shot('skipped-fire', 'a fire skipped: the schedule, then the skip with its reason');
       await shot(
         'skipped-fire-part',
         'the routine row alone',
         again.locator('.ag-routine', { hasText: w.routine }),
       );
+      await leave();
+
+      // ── The tool's own mode that asks nothing sets the level ───────────────
+      const store = new DatabaseSync(join(dataDir, 'complot.db'));
+      try {
+        store
+          .prepare(
+            "UPDATE agents_agents SET controls = json_set(controls, '$.access', 'never-ask') WHERE name = 'Scout'",
+          )
+          .run();
+      } finally {
+        store.close();
+      }
+      ({ app, page } = await launchApp({ dataDir, settings, env, switches }));
+      await openScout();
+      await details(true);
+      const lifted = await section('permission');
+      await lifted.locator('[data-lifted]').waitFor();
+      await away();
+      await shot('level-lifted', "Permission set by the tool's own mode that asks nothing");
+      await shot('level-lifted-part', 'the Permission card alone, set by the tool', lifted);
+      await small('level-lifted', 'Permission set by the tool at 720x600', false);
     } catch (error) {
       failed = true;
       await page

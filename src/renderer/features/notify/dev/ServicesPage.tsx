@@ -12,19 +12,16 @@ import { type ReactNode, useEffect, useState } from 'react';
 import type { Decision } from '../../../../shared/notify';
 import type { Item, ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
-import { useLanguage, useStrings } from '../../../lib/i18n';
 import { onWindowVisibility } from '../../../lib/visibility';
 import { Button, commandPalette } from '../../../ui';
 import { ContinuingLine, useContinuations, useLimitActions } from '../../limits';
 import { Onboarding } from '../../onboarding/Onboarding';
 import { openWelcome } from '../../onboarding/store';
-import { durationText } from '../../settings/data/usage-model';
 import { openSettings } from '../../settings/dialog-store';
 import { NoticeLine, ThreadScope } from '../../thread';
 import { showUpdateState } from '../../updates/store';
 import { UsageIndicator, UsageList, UsageWarning } from '../../usage';
 import { freezeUsage } from '../../usage/store';
-import { usageStrings } from '../../usage/strings';
 import { registerOpener } from '../seams';
 import { playSound, soundProbe } from '../sounds';
 
@@ -76,7 +73,7 @@ const LIMITS: readonly ProviderLimits[] = [
         resetsAt: NOW + 9 * 24 * HOUR,
       },
     ],
-    updatedAt: NOW - 2 * 60_000,
+    updatedAt: NOW - 2 * HOUR,
     unavailable: null,
   },
 ];
@@ -136,9 +133,6 @@ function Continuations() {
 }
 
 export function ServicesPage() {
-  // The popover drawn open below is the app's own: its last line follows the language too.
-  const usageWords = useStrings(usageStrings);
-  const language = useLanguage();
   // Fixtures before anything below mounts; the toggle switches before the pieces remount.
   const [live, setLive] = useState(() => {
     freezeUsage({ limits: LIMITS, providers: PROVIDERS });
@@ -270,9 +264,6 @@ export function ServicesPage() {
                 data-static-popover=""
               >
                 <UsageList limits={LIMITS} providers={PROVIDERS} now={Date.now()} single={false} />
-                <p className="usage-updated">
-                  {usageWords.updated(durationText(2 * 60_000, language))}
-                </p>
               </div>
             )}
           </Block>

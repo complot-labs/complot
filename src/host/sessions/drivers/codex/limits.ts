@@ -140,6 +140,10 @@ export class LimitsStore {
           label: name,
           usedPercent: Math.max(0, Math.min(100, window.usedPercent)),
           resetsAt: window.resetsAt === null ? null : window.resetsAt * 1000,
+          durationMs:
+            window.windowDurationMins === null || !Number.isFinite(window.windowDurationMins)
+              ? null
+              : window.windowDurationMins * 60_000,
         });
       }
     }

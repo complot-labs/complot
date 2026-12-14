@@ -10,6 +10,8 @@
  *   stream   the thread gallery's long answer at 300 characters a second
  *   agents   one agent working with no text arriving, caret out
  *   chief    the Code section at rest, the working chief in the title bar
+ *   computer an agent acting on a page (a scroll and a pause, over and over),
+ *            the page open large; `--column on` with its conversation beside
  *
  *   node scripts/perf-trace.ts [--no-build] [--scene working] [--seconds 8]
  *                              [--glass on|off] [--app <folder>] [--keep file.json]
@@ -25,10 +27,12 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { buildApp, hostPid, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { serveTestSite } from './lib/browser-site.ts';
 import { machineLoad } from './lib/measure.ts';
 import { ask, installThreadProbe } from './lib/thread-page.ts';
 
@@ -47,6 +51,7 @@ const { values } = parseArgs({
     css: { type: 'string' },
     profile: { type: 'boolean', default: false },
     more: { type: 'string' },
+    column: { type: 'string', default: 'on' },
   },
 });
 const APP = values.app === undefined ? undefined : resolve(values.app);
@@ -389,6 +394,7 @@ function analyze(file: string, seconds: number): void {
 
 /** Quitting asks first while something works: the script says yes, and gives up after a while. */
 async function close(app: ElectronApplication): Promise<void> {
+  const host = await hostPid(app).catch(() => undefined);
   await app
     .evaluate(({ dialog }) => {
       dialog.showMessageBox = (async () => ({
@@ -400,12 +406,22 @@ async function close(app: ElectronApplication): Promise<void> {
   const closed = app.close().then(() => true);
   const late = new Promise<boolean>((done) => setTimeout(() => done(false), 30_000));
   if (!(await Promise.race([closed, late]))) app.process().kill();
+  // Its host may still be finishing a write (a git among them): nothing is deleted before it is gone.
+  for (let waited = 0; host !== undefined && waited < 30_000; waited += 250) {
+    try {
+      process.kill(host, 0);
+    } catch {
+      break;
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
 }
 
 // ---------------------------------------------------------------- the scenes
 
 async function sceneWorking(): Promise<void> {
-  const box = mkdtempSync(join(ROOT, '.tmp', 'trace-box-'));
+  // Its own repository, outside every other one (never one the tree belongs to).
+  const box = mkdtempSync(join(tmpdir(), 'complot-trace-'));
   const { repo, env } = makeRepository(box);
   const dataDir = mkdtempSync(join(ROOT, '.tmp', 'trace-data-'));
   const { app, page } = await launchApp({
@@ -510,6 +526,63 @@ async function sceneAgents(): Promise<void> {
     await trace(app, page);
   } finally {
     await close(app);
+    removeDir(dataDir);
+  }
+}
+
+async function sceneComputer(): Promise<void> {
+  const dataDir = mkdtempSync(join(ROOT, '.tmp', 'trace-data-'));
+  const site = await serveTestSite();
+  const { app, page } = await launchApp({
+    dataDir,
+    appDir: APP,
+    settings: {
+      'appearance.glass': values.glass !== 'off',
+      'workspace.section': 'agents',
+      'workspace.computerChat': values.column === 'on',
+    },
+  });
+  const room = '.ag-room';
+  const tell = async (text: string): Promise<void> => {
+    await page.locator(`${room} .composer-editor`).click();
+    await page.keyboard.insertText(text);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
+  };
+  const call = (tool: string, args: object): string =>
+    `call complot-browser.${tool} ${JSON.stringify(args)}`;
+  try {
+    await placeWindow(app, 1440, 900);
+    await page.waitForSelector('.ag-starts[data-ready]');
+    await page.locator('[data-action="new-agent"]').click();
+    const form = page.locator('[data-form="create-agent"]');
+    await form.waitFor();
+    await form.getByLabel('Name').fill('Agent 1');
+    await form.getByLabel('Role').fill('Measured');
+    await form.getByLabel('Instructions').fill('Be brief.');
+    await form.locator('[data-action="create"]').click();
+    await page.waitForSelector('.ag-head-name:text-is("Agent 1")');
+    await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
+    await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 90_000 });
+    await tell(call('tabs', { action: 'new', url: `${site.origin}/long.html` }));
+    await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 60_000 });
+    await page.locator('[data-control="browser"]').first().click();
+    const acting = Array.from({ length: 60 }, (_, step) => [
+      call('scroll', { direction: step % 2 === 0 ? 'down' : 'up', amount: 600 }),
+      call('wait', { ms: 1500 }),
+    ]).flat();
+    await tell(acting.join('\n'));
+    await page.locator('.ag-card').last().click();
+    await page.waitForSelector('.ag-cs');
+    await page.waitForTimeout(4000);
+    await blur(page);
+    await page.mouse.move(900, 500);
+    await page.waitForTimeout(1000);
+    say(`the conversation beside the page: ${(await page.locator('.ag-cs-chat').count()) > 0}`);
+    await trace(app, page);
+  } finally {
+    await close(app);
+    await site.close();
     removeDir(dataDir);
   }
 }
@@ -691,6 +764,7 @@ const scenes: Record<string, () => Promise<void>> = {
   stream: sceneStream,
   agents: sceneAgents,
   chief: sceneChief,
+  computer: sceneComputer,
 };
 if (values.analyze !== undefined) {
   analyze(resolve(values.analyze), SECONDS);

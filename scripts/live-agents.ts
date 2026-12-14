@@ -792,7 +792,7 @@ async function browser(): Promise<void> {
   const title = ((await page.locator('.ag-card-title').first().textContent()) ?? '').trim();
   check('the Browser tab shows the page as a card', title === TITLE);
   await shot('03-browser');
-  await page.locator('.ag-card-open').first().click();
+  await page.locator('.ag-card').first().click();
   await page.locator('.ag-cs-pill [data-action="take-over"]').click();
   await page.locator('.ag-cs-pill[data-held]').waitFor({ timeout: 15_000 });
   await shot('03-taken-over');
@@ -1238,7 +1238,7 @@ async function failStep(): Promise<void> {
   check('its Browser tab shows the page', title === TITLE);
   await shot('i11-computer');
   if ((await page.locator('.ag-card').count()) > 0) {
-    await page.locator('.ag-card-open').first().click();
+    await page.locator('.ag-card').first().click();
     await page.locator('.ag-cs-pill [data-action="take-over"]').click();
     await page.locator('.ag-cs-pill[data-held]').waitFor({ timeout: 15_000 });
     await shot('i11-taken-over');
@@ -1294,7 +1294,7 @@ async function holdProbe(): Promise<void> {
     gaps.slice(1).every((gap) => gap >= 0),
   );
   await shot('i11-held-line');
-  await page.locator('.ag-card-open').first().click();
+  await page.locator('.ag-card').first().click();
   await page.locator('[data-action="hand-back"]').click();
   await page.locator('.ag-cs-pill[data-held]').waitFor({ state: 'detached', timeout: 15_000 });
   await page.locator('[data-action="back-to-chat"]').click();

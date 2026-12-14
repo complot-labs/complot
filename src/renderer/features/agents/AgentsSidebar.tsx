@@ -24,6 +24,7 @@ import { openAgentDialog } from './dialogs';
 import { clock } from './format';
 import {
   lastActivity,
+  latestConversation,
   reorderPinned,
   rosterGroups,
   type Verb,
@@ -65,6 +66,7 @@ function threadOf(
   const named = status?.threadId ?? null;
   return (
     list.find((entry) => entry.thread.id === named)?.thread ??
+    latestConversation(list)?.thread ??
     mainConversation(state, agent.id)?.thread ??
     null
   );
