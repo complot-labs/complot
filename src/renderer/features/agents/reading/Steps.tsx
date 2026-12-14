@@ -34,7 +34,7 @@ import {
   sitesAlong,
 } from './fold';
 import { readingStrings } from './strings';
-import { liveWords, summaryWords, toolLabel } from './words';
+import { appStep, liveWords, summaryWords, toolLabel } from './words';
 
 type WorkRowData = Extract<TimelineRow, { kind: 'work' }>;
 
@@ -111,7 +111,11 @@ function useShape(nodes: readonly WorkNode[]) {
     [actions, sites],
   );
   const label = useCallback(
-    (tool: ToolCall) => actions.toolWords?.(tool)?.name ?? toolLabel(tool, language),
+    // A group's line names an app's steps by what they were about, once: "Mail: read messages".
+    (tool: ToolCall) =>
+      appStep(tool.name, language, true) ??
+      actions.toolWords?.(tool)?.name ??
+      toolLabel(tool, language),
     [actions, language],
   );
   return { sites, keyOf, label };

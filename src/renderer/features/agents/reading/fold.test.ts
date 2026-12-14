@@ -25,7 +25,7 @@ import {
   withOwnLines,
 } from './fold';
 import { readingStrings } from './strings';
-import { liveWords, summaryWords } from './words';
+import { appStep, liveWords, summaryWords } from './words';
 
 const SITE = 'bets.example.test';
 const T0 = Date.UTC(2026, 11, 10, 13, 0);
@@ -416,6 +416,21 @@ describe('own lines', () => {
         language,
       ).toBe(false);
     }
+  });
+
+  it('names an app’s step by the app and a plain verb, in the screen’s language', () => {
+    expect(appStep('mcp__app-mail__read_message', 'en')).toBe('Mail: read a message');
+    expect(appStep('mcp__app-mail__list_messages', 'en')).toBe('Mail: read messages');
+    expect(appStep('mcp__app-mail__read_message', 'es')).toBe('Mail: leyó un mensaje');
+    // A group's line: two actions about the same things say them once.
+    expect(appStep('mcp__app-mail__read_message', 'en', true)).toBe(
+      appStep('mcp__app-mail__list_messages', 'en', true),
+    );
+    expect(appStep('app-calendar.create_event', 'es')).toBe('Calendar: creó un evento');
+    // No words for it yet: the app and a neutral verb, never its id.
+    expect(appStep('mcp__app-mail__sync_mailbox_now', 'en')).toBe('Mail: used');
+    expect(appStep('mcp__app-mail__sync_mailbox_now', 'es')).toBe('Mail: usó');
+    expect(appStep('mcp__complot-browser__navigate', 'en')).toBeNull();
   });
 
   it('says when a notification was not shown, from the toolset’s own answer', () => {

@@ -10,7 +10,6 @@ import '../../chief/chief.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Agent } from '../../../../../shared/agents';
 import type { ToolCall } from '../../../../../shared/sessions';
-import { appStepSpanish } from '../../../../../shared/wording';
 import { useLanguage, useStrings } from '../../../../lib/i18n';
 import { Button } from '../../../../ui/Button';
 import { ThreadStage, Timeline } from '../../../thread';
@@ -22,6 +21,7 @@ import { callSaid, callWords, refusedCredential } from '../../tool-words';
 import { readingCases, SHOP, TICKETS } from '../fixtures';
 import { foldQuietRuns, withAsides, withOwnLines } from '../fold';
 import { answerLifeWith } from '../Lines';
+import { appStep } from '../words';
 
 const AGENT: Agent = {
   id: 'dev-wren',
@@ -135,7 +135,7 @@ export function ReadingDev() {
     (tool: ToolCall) => {
       const named = callWords(tool, s);
       if (named === null) {
-        const step = language === 'es' ? appStepSpanish(tool.name) : null;
+        const step = appStep(tool.name, language);
         return step === null ? null : { name: step, target: null };
       }
       if (refusedCredential(tool)) {

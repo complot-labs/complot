@@ -6,15 +6,152 @@
 
 import type { Language } from '../../../../shared/i18n';
 import type { ToolCall } from '../../../../shared/sessions';
-import { actionName, appStepSpanish } from '../../../../shared/wording';
+import { CONNECTED_APP_PREFIX } from '../../../../shared/tools';
+import { actionName, humanize, splitIdentifier } from '../../../../shared/wording';
 import type { WorkNode } from '../../thread';
 import { ownCall, siteOf } from '../tool-words';
 import type { Phrase } from './fold';
 import type { ReadingStrings } from './strings';
 
+type AppVerb = 'read' | 'searched' | 'sent' | 'made' | 'changed' | 'removed';
+
+/** What a connected app's action did, by the first word of its name: a plain verb. */
+const APP_VERBS: Readonly<Record<string, AppVerb>> = {
+  read: 'read',
+  get: 'read',
+  fetch: 'read',
+  list: 'read',
+  view: 'read',
+  show: 'read',
+  check: 'read',
+  retrieve: 'read',
+  download: 'read',
+  open: 'read',
+  search: 'searched',
+  find: 'searched',
+  query: 'searched',
+  lookup: 'searched',
+  send: 'sent',
+  reply: 'sent',
+  forward: 'sent',
+  post: 'sent',
+  publish: 'sent',
+  submit: 'sent',
+  share: 'sent',
+  create: 'made',
+  add: 'made',
+  new: 'made',
+  draft: 'made',
+  schedule: 'made',
+  write: 'made',
+  upload: 'made',
+  save: 'made',
+  insert: 'made',
+  book: 'made',
+  update: 'changed',
+  edit: 'changed',
+  modify: 'changed',
+  set: 'changed',
+  move: 'changed',
+  rename: 'changed',
+  label: 'changed',
+  mark: 'changed',
+  archive: 'changed',
+  patch: 'changed',
+  delete: 'removed',
+  remove: 'removed',
+  trash: 'removed',
+  cancel: 'removed',
+};
+
+const VERB_WORDS: Readonly<Record<Language, Readonly<Record<AppVerb | 'used', string>>>> = {
+  en: {
+    read: 'read',
+    searched: 'searched',
+    sent: 'sent',
+    made: 'created',
+    changed: 'changed',
+    removed: 'deleted',
+    used: 'used',
+  },
+  es: {
+    read: 'leyó',
+    searched: 'buscó',
+    sent: 'envió',
+    made: 'creó',
+    changed: 'cambió',
+    removed: 'borró',
+    used: 'usó',
+  },
+};
+
+/** Things an app's action is about: one and many, in English and in Spanish. */
+const APP_NOUNS: Readonly<Record<string, readonly [string, string, string, string]>> = {
+  message: ['a message', 'messages', 'un mensaje', 'mensajes'],
+  email: ['an email', 'emails', 'un correo', 'correos'],
+  mail: ['an email', 'emails', 'un correo', 'correos'],
+  thread: ['a thread', 'threads', 'un hilo', 'hilos'],
+  draft: ['a draft', 'drafts', 'un borrador', 'borradores'],
+  event: ['an event', 'events', 'un evento', 'eventos'],
+  meeting: ['a meeting', 'meetings', 'una reunión', 'reuniones'],
+  file: ['a file', 'files', 'un archivo', 'archivos'],
+  document: ['a document', 'documents', 'un documento', 'documentos'],
+  folder: ['a folder', 'folders', 'una carpeta', 'carpetas'],
+  page: ['a page', 'pages', 'una página', 'páginas'],
+  note: ['a note', 'notes', 'una nota', 'notas'],
+  task: ['a task', 'tasks', 'una tarea', 'tareas'],
+  issue: ['an issue', 'issues', 'una incidencia', 'incidencias'],
+  comment: ['a comment', 'comments', 'un comentario', 'comentarios'],
+  contact: ['a contact', 'contacts', 'un contacto', 'contactos'],
+  invoice: ['an invoice', 'invoices', 'una factura', 'facturas'],
+  payment: ['a payment', 'payments', 'un pago', 'pagos'],
+  order: ['an order', 'orders', 'un pedido', 'pedidos'],
+  project: ['a project', 'projects', 'un proyecto', 'proyectos'],
+  label: ['a label', 'labels', 'una etiqueta', 'etiquetas'],
+};
+
+/** A connected app's server and action, from its tool's name; `null` for any other tool. */
+function appAction(name: string): { readonly app: string; readonly action: string } | null {
+  const trimmed = name.trim();
+  const parts = trimmed.split('__');
+  const pair =
+    parts.length >= 3 && parts[0] === 'mcp'
+      ? ([parts[1] ?? '', parts.slice(2).join('_')] as const)
+      : (/^([A-Za-z][\w-]*)[.]([A-Za-z][\w-]*)$/.exec(trimmed)?.slice(1, 3) ?? null);
+  if (pair === null) return null;
+  const [server = '', action = ''] = pair;
+  if (!server.startsWith(CONNECTED_APP_PREFIX)) return null;
+  const app = humanize(server.slice(CONNECTED_APP_PREFIX.length));
+  return app === '' ? null : { app, action };
+}
+
+/**
+ * A connected app's step in plain words, in the screen's language: the app's name, a verb in
+ * the past and what it was about ("Mail: read messages", "Mail: leyó un mensaje"). Where its
+ * action has no words yet, the app's name and a neutral verb ("Mail: used"), never its id.
+ * `many` says the thing in the plural (a group's line counts no single calls). `null` for a
+ * tool that is not a connected app's.
+ */
+export function appStep(name: string, language: Language, many = false): string | null {
+  const pair = appAction(name);
+  if (pair === null) return null;
+  const words = splitIdentifier(pair.action).map((word) => word.toLowerCase());
+  const verb = APP_VERBS[words[0] ?? ''];
+  const said = words[1] ?? '';
+  const singular = said.endsWith('s') && APP_NOUNS[said] === undefined ? said.slice(0, -1) : said;
+  const noun = APP_NOUNS[singular];
+  const verbs = VERB_WORDS[language];
+  if (verb === undefined || noun === undefined || words.length > 2) {
+    return `${pair.app}: ${verbs.used}`;
+  }
+  const plural = many || singular !== said || words[0] === 'list' || words[0] === 'search';
+  const at = (language === 'es' ? 2 : 0) + (plural ? 1 : 0);
+  return `${pair.app}: ${verbs[verb]} ${noun[at] ?? ''}`;
+}
+
 /** A tool the app has no words of its own for, named as a step row names it. */
 export function toolLabel(tool: ToolCall, language: Language): string {
-  return (language === 'es' ? appStepSpanish(tool.name) : null) ?? actionName(tool.name);
+  return appStep(tool.name, language) ?? actionName(tool.name);
 }
 
 function many(things: readonly string[], one: (thing: string) => string, w: ReadingStrings) {

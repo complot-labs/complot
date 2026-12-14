@@ -6,7 +6,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
 import type { BrowserTab } from '../../../shared/browser';
 import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sessions';
-import { appStepSpanish } from '../../../shared/wording';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
@@ -57,6 +56,7 @@ import {
 } from './model';
 import { titleOf } from './panel/pages';
 import { foldQuietRuns, routineRetryOf, withAsides, withOwnLines } from './reading/fold';
+import { appStep } from './reading/words';
 import {
   answeredMessages,
   ReportedContext,
@@ -644,8 +644,8 @@ function AgentConversationView({
     (tool: ToolCall) => {
       const named = callWords(tool, s);
       if (named === null) {
-        // A connected app's action reads in the screen's language where its words are known.
-        const step = language === 'es' ? appStepSpanish(tool.name) : null;
+        // A connected app's action reads as the app's name and a plain verb, in the screen's language.
+        const step = appStep(tool.name, language);
         return step === null ? null : { name: step, target: null };
       }
       // Stopped from typing a password: said as that, never as the agent's failure.
