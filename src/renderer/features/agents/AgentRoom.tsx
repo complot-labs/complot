@@ -308,10 +308,11 @@ function RoomHeader({
 
   // Whether the name and its state are whole in what the controls leave them: each part's own
   // width (they clip, so their scroll width is what they need), against the line's room.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new words or a new name are measured again
   useLayoutEffect(() => {
     const box = who.current;
     if (box === null) return;
-    const fit = (): void => {
+    const measure = (): void => {
       const line = box.querySelector<HTMLElement>('.ag-head-title');
       const name = line?.querySelector<HTMLElement>('.ag-head-name');
       if (line === undefined || line === null || name === null || name === undefined) return;
@@ -332,8 +333,8 @@ function RoomHeader({
         return need > room - modelRoom.current + 0.5;
       });
     };
-    fit();
-    const observer = new ResizeObserver(fit);
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(box);
     const line = box.querySelector('.ag-head-title');
     if (line !== null) observer.observe(line);
