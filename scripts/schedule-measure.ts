@@ -9,10 +9,11 @@
  */
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
-import { cpuOver, formatCpu, machineLoad } from './lib/measure.ts';
+import { type CpuRow, cpuOver, formatCpu, machineLoad } from './lib/measure.ts';
 import { fifty, seedRoutines } from './lib/schedule-seed.ts';
 
 const { values } = parseArgs({
@@ -64,6 +65,36 @@ function openTime(page: Page): Promise<number> {
   );
 }
 
+/** How many runs have started, read-only from the app's database: a run inside an idle window is not idle. */
+function runsStarted(): number {
+  const db = new DatabaseSync(join(dataDir, 'complot.db'), { readOnly: true });
+  try {
+    const row = db
+      .prepare('SELECT COUNT(*) AS n FROM agents_runs WHERE started_at IS NOT NULL')
+      .get() as {
+      n: number;
+    };
+    return row.n;
+  } finally {
+    db.close();
+  }
+}
+
+/** The app at rest for the window; measured again (up to three times) when a routine ran inside it. */
+async function atRest(app: ElectronApplication, page: Page, label: string): Promise<CpuRow> {
+  for (let attempt = 1; ; attempt += 1) {
+    const before = runsStarted();
+    const row = await cpuOver(app, seconds * 1000);
+    const ran = runsStarted() - before;
+    if (ran === 0 || attempt === 3) {
+      say(formatCpu(`${label}, idle ${seconds} s${ran === 0 ? '' : ` (${ran} runs inside)`}`, row));
+      return row;
+    }
+    say(`  ${label}: a routine ran inside the window; measured again`);
+    await page.waitForTimeout(5000);
+  }
+}
+
 const median = (list: readonly number[]): number => {
   const sorted = [...list].sort((a, b) => a - b);
   return Math.round((sorted[Math.floor(sorted.length / 2)] ?? 0) * 10) / 10;
@@ -96,7 +127,7 @@ try {
     const again: number[] = [];
     for (let round = 0; round < 10; round += 1) {
       await page.keyboard.press('Control+Shift+S');
-      await page.waitForSelector('.sc-screen', { state: 'detached' });
+      await page.waitForSelector('.sc-screen', { state: 'hidden' });
       await page.waitForTimeout(200);
       again.push(await openTime(page));
     }
@@ -107,13 +138,11 @@ try {
 
     // Opened and left alone, then the room in its place, the same length of time.
     await page.waitForTimeout(2000);
-    const open = await cpuOver(app, seconds * 1000);
-    say(formatCpu(`schedule open, idle ${seconds} s`, open));
+    await atRest(app, page, 'schedule open');
     await page.keyboard.press('Control+Shift+S');
-    await page.waitForSelector('.sc-screen', { state: 'detached' });
+    await page.waitForSelector('.sc-screen', { state: 'hidden' });
     await page.waitForTimeout(2000);
-    const room = await cpuOver(app, seconds * 1000);
-    say(formatCpu(`room instead, idle ${seconds} s`, room));
+    await atRest(app, page, 'room instead');
   } finally {
     await app.close();
   }
