@@ -886,11 +886,19 @@
     flex: 0 1000 auto;
     min-width: 0;
   }
+  /* A count is said whole or not at all: when it no longer fits it drops to a second line
+     that is not shown (the first holds an empty mark that keeps the text's baseline). */
   .ab-work .th-row-note {
+    display: flex;
     flex: 0 100000 auto;
+    flex-wrap: wrap;
     min-width: 0;
+    height: var(--type-meta-line);
     overflow: hidden;
-    text-overflow: clip;
+    white-space: nowrap;
+    &::before {
+      content: "\200b";
+    }
   }
   /* What the agent did that is no bubble (it remembered, it asks): under its face, in its run. */
   .ab-aside {

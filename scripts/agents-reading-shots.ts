@@ -167,7 +167,8 @@ for (const theme of ['dark', 'light'] as const) {
           // A fresh page each time: what was opened for the last picture is not open in this one.
           await page.reload();
           await page.waitForSelector(`[data-reading-dev="${entry.id}"] .th-item`);
-          await settle(page, 700);
+          // The line above the field comes in after a moment, as in the room.
+          await settle(page, entry.id === 'states' ? 1800 : 700);
           const base = `${entry.id}-${theme}-${language}-${size.name}`;
           await shot(page, base, entry.about);
           if (entry.open !== undefined) {

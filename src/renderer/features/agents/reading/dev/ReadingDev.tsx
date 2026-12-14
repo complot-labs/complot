@@ -111,14 +111,16 @@ function statusOf(state: AgentStatus['state'], more: Partial<AgentStatus> = {}):
   };
 }
 
-const STATES: readonly AgentStatus[] = [
+const statesIn = (language: string): readonly AgentStatus[] => [
   statusOf('idle'),
   statusOf('working', { activityKind: 'thinking' }),
   statusOf('working', { activityKind: 'browser', activity: SHOP }),
   statusOf('working', { activityKind: 'command', activity: 'npm test' }),
   statusOf('waiting', { waitingFor: 'answer' }),
   statusOf('doneUnread'),
-  statusOf('failed', { error: 'The page did not load' }),
+  statusOf('failed', {
+    error: language === 'es' ? 'La página no cargó' : 'The page did not load',
+  }),
   statusOf('paused'),
 ];
 
@@ -126,25 +128,28 @@ const STATES: readonly AgentStatus[] = [
 function States() {
   const s = useStrings(agentsStrings);
   const language = useLanguage();
+  const states = statesIn(language);
+  // Its role is the person's words: here in the page's language.
+  const agent = language === 'es' ? { ...AGENT, role: 'Vigila los pedidos' } : AGENT;
   return (
     <>
       <div className="flex flex-wrap items-start justify-center gap-12 pb-8" data-states="">
-        {STATES.map((status, at) => (
+        {states.map((status, at) => (
           <figure
             // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of made-up states
             key={at}
             className="m-0 flex w-80 flex-col items-center gap-4 text-center"
             data-state={status.state}
           >
-            <AgentFace agent={AGENT} status={status} size={32} hint={false} />
+            <AgentFace agent={agent} status={status} size={32} hint={false} />
             <figcaption className="text-micro text-ink-2">
-              {hintWords(AGENT, status, s, language, true) || AGENT.role}
+              {hintWords(agent, status, s, language, true) || agent.role}
             </figcaption>
           </figure>
         ))}
       </div>
-      <ActivityLine agent={AGENT} status={STATES[2]} working held={false} />
-      <ActivityLine agent={AGENT} status={STATES[4]} working={false} held={false} waiting />
+      <ActivityLine agent={agent} status={states[2]} working held={false} />
+      <ActivityLine agent={agent} status={states[4]} working={false} held={false} waiting />
     </>
   );
 }
