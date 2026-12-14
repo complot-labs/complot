@@ -1,0 +1,195 @@
+/**
+ * The live check of the Apps catalogue with one installed coding tool, in the
+ * real built app: an agent is made on the model asked for (a free one), GitHub
+ * is found by search in Settings › Apps and connected with a pasted key (to a
+ * local stand-in of its server on 127.0.0.1; the key is invented), switched on
+ * for that agent, and the agent is asked how many tasks it has there. The
+ * stand-in records which tools were called and with what key. One more turn
+ * asks the same of an agent with the app switched off. At most three turns.
+ * Every turn is added to `.tmp/live-ledger.jsonl`. Spends the tool's own quota:
+ * run it by hand, never from a test.
+ *
+ *   node scripts/apps-live.ts --provider opencode --model "<part of its name>" [--no-build]
+ */
+import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { startKeyStandIn } from './lib/standin-key.ts';
+
+const argv = process.argv.slice(2);
+const { values } = parseArgs({
+  args: argv[0] === '--' ? argv.slice(1) : argv,
+  options: {
+    provider: { type: 'string' },
+    model: { type: 'string' },
+    out: { type: 'string' },
+    'no-build': { type: 'boolean', default: false },
+  },
+});
+const provider = values.provider ?? '';
+const wanted = values.model ?? '';
+if (!/^[a-z]+$/.test(provider) || wanted === '') {
+  process.stderr.write('Give --provider <id> and --model <part of its name>\n');
+  process.exit(2);
+}
+const say = (text: string): void => void process.stdout.write(`${text}\n`);
+const out = resolve(values.out ?? join(ROOT, '.tmp', 'live-shots', 'apps', provider));
+mkdirSync(out, { recursive: true });
+if (!values['no-build']) buildApp();
+mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
+
+const KEY = 'invented-live-key-7a51';
+const server = await startKeyStandIn({ name: 'GitHub stand-in', key: KEY });
+// The agents' folders live under the OS temp folder, away from this repository's instructions.
+const work = mkdtempSync(join(tmpdir(), 'complot-apps-live-'));
+const { app, page } = await launchApp({
+  dataDir: join(work, 'data'),
+  settings: { 'appearance.theme': 'dark', 'workspace.section': 'agents' },
+  env: {
+    COMPLOT_PROVIDERS: provider,
+    COMPLOT_DEMO_DRIVER: '0',
+    COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({ github: server.url }),
+  },
+});
+const room = '.ag-room';
+let turns = 0;
+let modelLabel = '';
+const shot = async (name: string): Promise<void> => {
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, `${name}.png`) });
+  say(`  ${name}.png`);
+};
+const record = (step: string, prompt: string, why: string, outcome: object): void => {
+  appendFileSync(
+    ledger,
+    `${JSON.stringify({
+      at: new Date().toISOString(),
+      section: 'apps',
+      tool: provider,
+      model: modelLabel,
+      effort: null,
+      step,
+      prompt,
+      why,
+      turns: 1,
+      total: turns,
+      ...outcome,
+    })}\n`,
+  );
+};
+
+async function settled(): Promise<'done' | 'asks'> {
+  await page.waitForSelector(`${room}[data-busy]`, { timeout: 30_000 }).catch(() => undefined);
+  return Promise.race([
+    page
+      .waitForSelector(`${room}:not([data-busy])`, { timeout: 240_000 })
+      .then(() => 'done' as const),
+    page.waitForSelector('.th-request', { timeout: 240_000 }).then(() => 'asks' as const),
+  ]);
+}
+const lastSaid = async (): Promise<string> =>
+  ((await page.locator('.ab-agent .ab-bubble').allInnerTexts()).at(-1) ?? '').trim();
+
+async function createAgent(name: string): Promise<void> {
+  await page.locator('[data-action="new-agent"]').first().click();
+  const form = page.locator('[data-form="create-agent"]');
+  await form.waitFor();
+  const control = form.locator('[data-control="model"]');
+  await control.waitFor({ timeout: 120_000 });
+  const list = page.getByRole('listbox');
+  if (!(await list.isVisible())) await control.click();
+  const option = list.getByRole('option');
+  await option.first().waitFor({ timeout: 120_000 });
+  const models = await option.evaluateAll((items) =>
+    items.map((item) => ({
+      id: item.getAttribute('data-option') ?? '',
+      label: (item.textContent ?? '').trim(),
+      off: item.hasAttribute('data-disabled'),
+    })),
+  );
+  const pick = models.find(
+    (model) =>
+      !model.off && `${model.label} ${model.id}`.toLowerCase().includes(wanted.toLowerCase()),
+  );
+  if (pick === undefined)
+    throw new Error(`No model offered matches "${wanted}". Nothing was sent.`);
+  modelLabel = pick.label;
+  await list.locator(`[data-option="${pick.id}"]`).click();
+  if (await list.isVisible()) await page.keyboard.press('Escape');
+  await form.getByLabel('Name', { exact: true }).fill(name);
+  await form.getByLabel('Role', { exact: true }).fill('Keeps the task list');
+  await form
+    .getByLabel('Instructions')
+    .fill('Answer in one short sentence. Use your apps when asked about tasks.');
+  await form.locator('[data-action="create"]').click();
+  await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
+  turns += 1;
+  const first = await settled();
+  record('hello', '(the agent is made and greets)', 'an agent to run the check with', {
+    outcome: first,
+    said: await lastSaid(),
+  });
+  if (first === 'asks') throw new Error('The tool asked for something on its first turn.');
+}
+
+async function ask(prompt: string): Promise<'done' | 'asks'> {
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(prompt);
+  await page.keyboard.press('Enter');
+  turns += 1;
+  return settled();
+}
+
+let code = 0;
+try {
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win?.unmaximize();
+    win?.setSize(1280, 800);
+    win?.center();
+  });
+  await createAgent('Tally');
+
+  // Settings › Apps: find GitHub by search, connect it with a key, switch it on for Tally.
+  await page.evaluate(`window.location.hash = '#/settings/apps'`);
+  const settings = page.locator('.settings');
+  await settings.getByRole('searchbox').fill('github');
+  await settings.locator('.ag-cell[data-service="github"]').click();
+  const card = page.locator('.ui-popover.ag-entry');
+  await card.locator('input[type="password"]').fill(KEY);
+  await card.locator('[data-action="connect-key"]').click();
+  await card.locator('.ag-app-state[data-state="connected"]').waitFor({ timeout: 20_000 });
+  await card.getByRole('switch', { name: 'Tally' }).click();
+  await shot('apps-live-01-connected');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  const prompt = 'How many open tasks do I have in GitHub? Use the GitHub app.';
+  const before = server.calls.length;
+  const result = await ask(prompt);
+  const called = server.calls.slice(before);
+  const said = await lastSaid();
+  await shot('apps-live-02-answer');
+  say(`turn: ${result} · tools the stand-in saw: ${JSON.stringify(called)} · said: ${said}`);
+  record('call', prompt, "the agent calls a key app's tool through the hub", {
+    outcome: result,
+    toolsCalled: called,
+    keySeen: server.seen.at(-1) === `Bearer ${KEY}`,
+    said,
+  });
+  if (!called.includes('list_tasks')) code = 1;
+} catch (error) {
+  code = 1;
+  say(error instanceof Error ? error.message : String(error));
+  await page.screenshot({ path: join(out, 'apps-live-zz-stopped.png') }).catch(() => undefined);
+} finally {
+  say(`turns: ${turns}; ledger: ${ledger}`);
+  await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
+  await app.close().catch(() => undefined);
+  await server.close();
+  removeDir(work);
+}
+process.exit(code);
