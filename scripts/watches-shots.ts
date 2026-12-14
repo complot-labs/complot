@@ -581,7 +581,8 @@ for (const theme of THEMES) {
         await shot('room-ended', 'The clock watch the agent ended: its reason and Start again');
         if (width === 1280 && theme === 'dark' && language === 'en') {
           // Start again acts: the watch is on again.
-          await page.locator(`${room} .ab-ended [data-action="start-again"]`).click();
+          // The wide button or the narrow one, whichever this width shows.
+          await page.locator(`${room} .ab-ended [data-action="start-again"]:visible`).click();
           await detailsOpen(page);
           await section(page, 'watches');
           await page
