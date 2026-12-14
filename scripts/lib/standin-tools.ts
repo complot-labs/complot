@@ -61,6 +61,8 @@ function body(kind: StandInKind, name: string, to: string): string[] {
     case 'steps':
       return [
         `echo Downloading ${to}`,
+        // Two seconds with no amount yet, as a real download starts.
+        'ping -n 3 127.0.0.1 >nul',
         // `%%p%%` is the step and a percent sign.
         'for %%p in (12 37 64 88 100) do (',
         '  echo Downloading... %%p%%',

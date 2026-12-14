@@ -105,11 +105,6 @@ export interface ToolUpdatesState {
   readonly checking: boolean;
   readonly checkedAt: number | null;
   readonly tools: readonly ToolUpdate[];
-  /**
-   * Updates the person has not been told about: the window shows one notice that counts them,
-   * then calls `announced` with `key`. Never told twice about the same version.
-   */
-  readonly unannounced: { readonly key: string; readonly count: number } | null;
 }
 
 export interface ToolUpdatesDomain {
@@ -127,8 +122,6 @@ export interface ToolUpdatesDomain {
     dismiss: { params: { readonly providerId: string }; result: ToolUpdatesState };
     /** What the last update of the tool printed: plain text, its end kept when long. */
     output: { params: { readonly providerId: string }; result: string };
-    /** The window told the person about the updates under `key`. */
-    announced: { params: { readonly key: string }; result: void };
     /** The window is on screen, or no longer: a check never runs for a hidden window. */
     visible: { params: { readonly visible: boolean }; result: void };
   };
@@ -216,5 +209,4 @@ export const EMPTY_TOOL_UPDATES: ToolUpdatesState = {
   checking: false,
   checkedAt: null,
   tools: [],
-  unannounced: null,
 };

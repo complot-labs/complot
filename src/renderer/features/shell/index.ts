@@ -2,6 +2,7 @@ import {
   closeSidebarSheet,
   registerSection,
   showSection,
+  showSidebar,
   togglePanel,
   toggleSidebar,
   yieldSidebar,
@@ -17,6 +18,7 @@ import {
 export const shell = {
   registerSection,
   showSection,
+  showSidebar,
   toggleSidebar,
   closeSidebarSheet,
   togglePanel,

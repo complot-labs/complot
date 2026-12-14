@@ -1,7 +1,7 @@
 import { Menu, type MenuItemConstructorOptions, nativeImage, nativeTheme, Tray } from 'electron';
 import { PRODUCT_NAME } from './paths';
 
-/** The tray glyph for each taskbar theme, plain and with the attention dot. */
+/** The tray glyph for each taskbar theme, plain and with its disc lit for attention. */
 export interface TrayIcons {
   readonly onDark: string;
   readonly onLight: string;
@@ -38,7 +38,7 @@ declare global {
 
 /** What is working and what waits for the person, shown above Open and Quit. */
 export interface TrayView {
-  /** Turns the glyph's attention dot on. */
+  /** Lights the glyph's disc: something needs the person. */
   readonly attention: boolean;
   /** After the product name in the tooltip: "3 working · 1 needs you". Empty: the name alone. */
   readonly summary: string;

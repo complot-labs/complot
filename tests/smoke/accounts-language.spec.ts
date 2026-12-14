@@ -33,13 +33,14 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
     await page.locator('[data-open="accounts"]').click();
     const dialog = page.getByRole('dialog', { name: 'Configuración' });
     await expect(dialog).toBeVisible();
-    // Every state is there: the failed update's line, what to do and its command among them.
+    // Every state is there: the failed update's line and what to do among them.
     await expect(dialog.getByText('En uso por otro programa', { exact: true })).toBeVisible();
     await expect(dialog.getByText('Cerrar Grok donde esté abierto y reintentar')).toBeVisible();
-    await expect(dialog.locator('.tu-command')).toHaveCount(1);
-    // Its exit code is not on the card: it is behind Details, with the whole command.
-    await expect(dialog.locator('.tu-exit')).toHaveCount(0);
+    // Its command and exit code are not on the card: they are behind Details.
+    await expect(dialog.locator('.tu-full-command')).toBeHidden();
+    await expect(dialog.locator('.tu-exit')).toBeHidden();
     await dialog.locator('.tu-details').getByRole('button', { name: 'Detalles' }).click();
+    await expect(dialog.locator('.tu-full-command')).toHaveText(/grok@latest$/);
     await expect(dialog.locator('.tu-exit')).toHaveText('Código de salida 1');
     // The tools that are not installed fold into one row: open it, its lines are words too.
     await dialog.getByRole('button', { name: /sin instalar/ }).click();
@@ -51,8 +52,8 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
         const text = node.textContent?.trim() ?? '';
         const parent = node.parentElement;
-        // A command is the tool's own, as written; one cut in the middle is in two pieces.
-        const asWritten = parent?.closest('.tu-command, .tu-full-command, .settings-step-command');
+        // A command is the tool's own, as written.
+        const asWritten = parent?.closest('.tu-full-command, .settings-step-command');
         if (
           text !== '' &&
           asWritten == null &&
@@ -63,7 +64,9 @@ test('Settings › Accounts in Spanish has no English line, in any state of its 
       }
       return out;
     });
-    const commands = await dialog.locator('.tu-command, .settings-step-command').allInnerTexts();
+    const commands = await dialog
+      .locator('.tu-full-command, .settings-step-command')
+      .allInnerTexts();
     const english = lines.filter(
       (line) =>
         !commands.includes(line) &&

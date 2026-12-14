@@ -8,13 +8,12 @@
 import { RpcError } from '../../shared/rpc/errors';
 import type { ProviderStatus, Thread } from '../../shared/sessions';
 import type { ToolUpdatesState, UpdateHold } from '../../shared/toolUpdates';
-import type { Database } from '../kernel/database';
 import { defineDomain } from '../kernel/domain';
-import { type AnnouncedStore, ToolUpdatesChecker } from './checker';
+import { ToolUpdatesChecker } from './checker';
 import { readLatest } from './feeds';
 import { planFor } from './plans';
 import { startUpdate, UPDATE_LIMIT_MS } from './runner';
-import { standInPlan, standInsOf, standInVersion } from './test-hooks';
+import { standInPlan, standInProviders, standInsOf, standInVersion } from './test-hooks';
 
 export const toolUpdatesMigrations = [
   {
@@ -27,28 +26,12 @@ export const toolUpdatesMigrations = [
       );
     `,
   },
+  {
+    // The rows show at every start while an update exists: nothing remembers who was told.
+    name: 'drop-tool-updates-announced',
+    up: 'DROP TABLE IF EXISTS tool_updates_announced;',
+  },
 ];
-
-function announcedStore(db: Database): AnnouncedStore {
-  const all = db.prepare('SELECT provider_id, version FROM tool_updates_announced');
-  const put = db.prepare(
-    `INSERT INTO tool_updates_announced (provider_id, version, at) VALUES (?, ?, ?)
-     ON CONFLICT(provider_id) DO UPDATE SET version = excluded.version, at = excluded.at`,
-  );
-  return {
-    all: () =>
-      new Map(
-        (all.all() as unknown as { provider_id: string; version: string }[]).map((row) => [
-          row.provider_id,
-          row.version,
-        ]),
-      ),
-    put: (entries) => {
-      const at = Date.now();
-      for (const [id, version] of entries) put.run(id, version, at);
-    },
-  };
-}
 
 export default defineDomain('toolUpdates', {
   migrations: toolUpdatesMigrations,
@@ -83,7 +66,10 @@ export default defineDomain('toolUpdates', {
     };
 
     const checker = new ToolUpdatesChecker({
-      providers: () => sessions.providers(),
+      providers: async () => {
+        const loaded = await sessions.providers();
+        return [...loaded, ...standInProviders(standIns, loaded)];
+      },
       plan: (provider) => {
         const standIn = standInOf(provider);
         return standIn !== null ? standInPlan(standIn) : planFor(provider);
@@ -94,7 +80,6 @@ export default defineDomain('toolUpdates', {
       },
       latest: (plan, signal) => readLatest(plan.feed, (url, init) => fetch(url, init), signal),
       enabled: () => ctx.settings.get('toolUpdates.check'),
-      announced: announcedStore(ctx.db),
       start: (launch, onProgress) =>
         startUpdate(launch, {
           limitMs,
@@ -159,11 +144,6 @@ export default defineDomain('toolUpdates', {
       cancel: (params) => checker.cancel(providerIdOf(params)),
       dismiss: (params) => checker.dismiss(providerIdOf(params)),
       output: (params) => checker.output(providerIdOf(params)),
-      announced: (params) => {
-        const key = (params as { key?: unknown } | undefined)?.key;
-        if (typeof key !== 'string') throw new RpcError('invalid_params', 'key is needed');
-        checker.announced(key);
-      },
       visible: (params) => {
         const visible = (params as { visible?: unknown } | undefined)?.visible;
         if (typeof visible !== 'boolean') throw new RpcError('invalid_params', 'visible is needed');
