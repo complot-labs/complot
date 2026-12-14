@@ -101,7 +101,7 @@ test('the catalogue lists services by group, searches, and ends with any server'
   await expect(card()).toContainText('Search, write and edit pages and databases');
   await expect(card()).toContainText('Its own server · your sign-in');
   await closeCard();
-  await cell('hubspot').click();
+  await cell('google-ads').click();
   await expect(card()).toContainText('In an agent’s browser');
   await expect(card()).toContainText('Create an agent first');
   await closeCard();
