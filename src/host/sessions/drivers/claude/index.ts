@@ -422,7 +422,8 @@ export class ClaudeDriver implements ProviderDriver {
     const reading = readUsage(await this.#usageReport());
     if (reading === null) throw new Error(this.#strings().usageUnread);
     const snapshot = this.#limits.fromReport(reading);
-    return reading.kind === 'none'
+    // A report that names no window says, as much as one that says so, that there is no limit to show.
+    return reading.kind === 'none' || reading.windows.length === 0
       ? { ...snapshot, unavailable: this.#strings().limitsNone }
       : snapshot;
   }

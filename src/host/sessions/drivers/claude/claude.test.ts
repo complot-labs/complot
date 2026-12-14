@@ -1477,3 +1477,22 @@ describe('claude usage, as its own /usage reports it', () => {
     });
   });
 });
+
+describe('claude usage, a report with no window', () => {
+  it('is a reason, not a tool waiting for a figure', async () => {
+    const report = usageFixture();
+    const limits = { ...(report.rate_limits as Record<string, unknown>) };
+    limits.limits = [];
+    limits.seven_day = null;
+    limits.model_scoped = [];
+    const driver = new ClaudeDriver(
+      context(),
+      fakeDeps([], undefined, { usage: () => ({ ...report, rate_limits: limits }) }),
+    );
+    cleanup.push(() => driver.dispose());
+    await driver.probe();
+    const read = await driver.limits();
+    expect(read?.windows).toEqual([]);
+    expect(read?.unavailable).toBe(claudeStrings.en.limitsNone);
+  });
+});
