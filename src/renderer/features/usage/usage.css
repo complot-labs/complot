@@ -63,20 +63,14 @@
 
   /* When it resets is what a person reads to decide: an explanation. When it was read is metadata. */
   .usage-row-reset,
-  .usage-updated {
+  .usage-age {
     color: var(--text-2);
     font-size: var(--type-meta);
     font-variant-numeric: tabular-nums;
     line-height: var(--type-meta-line);
   }
-  .usage-updated {
+  .usage-age {
     color: var(--text-3);
-  }
-
-  .usage-updated {
-    margin-top: var(--space-12);
-    padding-top: var(--space-8);
-    border-top: var(--hair) solid var(--line);
   }
 
   /* ── The composer's warning line ──────────────────────────────────────── */

@@ -1429,6 +1429,14 @@
       overflow-wrap: anywhere;
       text-wrap: pretty;
     }
+    /* The way out to the level of asking: quiet, at the head's end, not taller than the line. */
+    & > .th-request-level {
+      flex: none;
+      margin-inline-start: auto;
+      margin-block: calc(var(--space-2) * -1);
+      font-weight: var(--weight-regular);
+      color: var(--text-2);
+    }
   }
   .th-request-plan {
     max-height: calc(var(--type-prose-line) * 14);
@@ -1826,6 +1834,14 @@
   .th-status-time {
     flex: none;
     font-variant-numeric: tabular-nums;
+  }
+  /* When what waits goes: quiet, and the first to give way on a narrow line. */
+  .th-status-when {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .th-status-word {
     display: inline-flex;

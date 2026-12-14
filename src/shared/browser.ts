@@ -380,6 +380,17 @@ export type ViewsToMain =
        * the page (an agent drives it). Absent means they act on it.
        */
       readonly readOnly?: boolean;
+      /**
+       * With `rect: null`: an agent's page goes back to the size the agent
+       * works at. Absent, it keeps the size it was last shown at.
+       */
+      readonly rest?: boolean;
+      /**
+       * Of the rect's height, how much at its foot is not drawn: something of
+       * the app floats there (the large view's exchange). The page keeps the
+       * whole rect's size, so nothing in it moves or reflows. Absent, none.
+       */
+      readonly foot?: number;
     }
   /** The still image is painted: main may hide the live view. */
   | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }
@@ -535,4 +546,24 @@ function parseWeb(text: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A site as the person names it, everywhere it is shown (a card, a step, a
+ * rule): its host, without the scheme, `www.`, the port or the page. A local
+ * or numeric address keeps its port, where it is what tells two sites apart.
+ * The full address is for where the page itself matters.
+ */
+export function siteName(address: string): string {
+  const text = address.trim();
+  if (text === '') return text;
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+  } catch {
+    return text;
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  if (host === '' || /\s/.test(text)) return text;
+  return addressKind(host) === 'name' || url.port === '' ? host : `${host}:${url.port}`;
 }

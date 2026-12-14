@@ -163,7 +163,9 @@ function describe(
       return {
         icon: line.outcome === 'allowed' || line.outcome === 'answered' ? 'check' : 'x',
         name: line.verdict,
-        target: pathsFromFolder(askedOf(item.request) ?? item.request.title, cwd),
+        target: line.whole
+          ? null
+          : pathsFromFolder(askedOf(item.request) ?? item.request.title, cwd),
         mono: false,
         result: null,
         bad: false,

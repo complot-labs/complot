@@ -13,6 +13,8 @@ export interface HandshakeResult {
   readonly result: InitializeResult;
   /** Notifications that arrived while listening, in order. */
   readonly notifications: readonly { readonly method: string; readonly params: unknown }[];
+  /** The answer to `ask`, when one was asked. */
+  readonly answer?: unknown;
 }
 
 export interface HandshakeOptions {
@@ -26,6 +28,11 @@ export interface HandshakeOptions {
   readonly listenMs: number;
   /** Stops the agent at once (the driver is being disposed). */
   readonly signal?: AbortSignal;
+  /**
+   * One request of the agent's own to make once it is initialized, after the
+   * listening; its failure is the handshake's.
+   */
+  readonly ask?: { readonly method: string; readonly params: unknown; readonly timeoutMs: number };
   readonly log: {
     debug(message: string, fields?: Record<string, unknown>): void;
     warn(message: string, fields?: Record<string, unknown>): void;
@@ -81,7 +88,13 @@ export async function handshake(options: HandshakeOptions): Promise<HandshakeRes
       });
       wake = null;
     }
-    return { result, notifications };
+    if (options.ask === undefined) return { result, notifications };
+    const answer = await peer.request<unknown>(
+      options.ask.method,
+      options.ask.params,
+      options.ask.timeoutMs,
+    );
+    return { result, notifications, answer };
   } finally {
     options.signal?.removeEventListener('abort', stop);
     await process.kill();

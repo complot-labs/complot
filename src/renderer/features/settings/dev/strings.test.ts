@@ -13,7 +13,7 @@ describe('the Settings fixtures', () => {
       expect(words.signedOut).toBe(openCodeStrings[language].signedOut);
       expect(words.noAnswer).toBe(agyStrings[language].probeExit(2));
       expect(words.notInstalled).toBe(cursorStrings[language].notInstalled);
-      expect(words.usageLater).toBe(sessionStrings[language].limitsNotYet);
+      expect(words.usageTimedOut).toBe(sessionStrings[language].limitsTimedOut);
     }
   });
 });

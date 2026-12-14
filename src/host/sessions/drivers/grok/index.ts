@@ -14,7 +14,7 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Capability, SessionControl } from '../../../../shared/sessions.ts';
+import type { Capability, ProviderLimits, SessionControl } from '../../../../shared/sessions.ts';
 import type {
   DriverContext,
   DriverFactory,
@@ -41,10 +41,19 @@ import {
   parseModelState,
   resolveValues,
 } from './controls.ts';
+import { BILLING_METHOD, grokLimits } from './limits.ts';
 import { grokWords } from './strings.ts';
 import { grokToolHooks } from './tools.ts';
 
 export const GROK_ARGS = ['agent', '--no-leader', 'stdio'] as const;
+
+/**
+ * Grok's own per-process switch for its updater. Its docs (1.0.106): the stdio agent
+ * updates itself in the background when it runs from its managed install
+ * (`~/.grok/bin`), which is where the app finds it; agent hosts set this. An update
+ * is the person's to start, from Tools.
+ */
+export const GROK_ENV: Readonly<Record<string, string>> = { GROK_DISABLE_AUTOUPDATER: '1' };
 
 /**
  * The arguments for a session: an allow rule per app's own tool server, then
@@ -62,6 +71,9 @@ export function sessionArgs(servers: SessionOptions['toolServers']): string[] {
 const CATALOG_TTL_MS = 10 * 60 * 1000;
 /** ACP's "authentication required" error code. */
 const AUTH_REQUIRED = -32000;
+const METHOD_NOT_FOUND = -32601;
+/** Grok's billing answer took 2.3 s on a fresh start (1.0.106), 0.2 s after. */
+const BILLING_TIMEOUT_MS = 20_000;
 
 export interface GrokDeps {
   /** Starts the agent process; tests replay recordings instead. */
@@ -101,6 +113,8 @@ export class GrokDriver implements ProviderDriver {
   #looking: Promise<ProviderProbe> | null = null;
   /** Every process this driver started, until it closes; refuses work after dispose. */
   readonly #life = new DriverLife('Grok');
+  /** Sessions opened, so usage is asked on one that runs before a process is started for it. */
+  readonly #sessions = new Set<AcpSession>();
 
   constructor(context: DriverContext, deps: GrokDeps = {}) {
     this.#context = context;
@@ -161,7 +175,7 @@ export class GrokDriver implements ProviderDriver {
     let looked: Awaited<ReturnType<typeof handshake>>;
     try {
       looked = await handshake({
-        spec: { path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: {} },
+        spec: { path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: GROK_ENV },
         start: this.#start(),
         clientVersion: this.#deps.clientVersion ?? '0.0.0',
         timeoutMs: 30_000,
@@ -213,9 +227,10 @@ export class GrokDriver implements ProviderDriver {
       questions: words.questions,
       steer: words.steer,
       fork: words.fork,
-      limits: words.limits,
       sandbox: words.sandbox,
     };
+    // Its usage is asked with its own billing request; a Grok without it says so then.
+    capabilities.push('limits');
     if (caps.promptCapabilities?.image) capabilities.push('images');
     if (caps.sessionCapabilities?.resume || caps.loadSession) capabilities.push('resume');
     if (caps.mcpCapabilities?.http) capabilities.push('tools');
@@ -358,7 +373,7 @@ export class GrokDriver implements ProviderDriver {
         path: located.path,
         args: sessionArgs(options.toolServers),
         cwd: options.cwd,
-        env: { ...options.env },
+        env: { ...options.env, ...GROK_ENV },
       },
       start: this.#start(),
       hooks: this.#hooks(options),
@@ -372,7 +387,58 @@ export class GrokDriver implements ProviderDriver {
       ...(this.#deps.now ? { now: this.#deps.now } : {}),
     });
     this.#learn(session.config, session.setup.models);
+    for (const old of this.#sessions) if (!old.running) this.#sessions.delete(old);
+    this.#sessions.add(session);
     return session;
+  }
+
+  /**
+   * Grok's own figure for the account (its `_x.ai/billing` request, the one
+   * behind its `/usage`): asked on a session that runs, else on the agent
+   * started for that alone, without a session, and stopped right after.
+   */
+  async limits(): Promise<ProviderLimits | null> {
+    this.#life.check();
+    const words = this.#words();
+    let answer: unknown;
+    try {
+      answer = await this.#billing();
+    } catch (error) {
+      if (error instanceof RpcFailure && error.code === METHOD_NOT_FOUND) {
+        return grokLimits(null, words.limits, this.#now());
+      }
+      throw error;
+    }
+    return grokLimits(answer, words.limitsNone, this.#now());
+  }
+
+  async #billing(): Promise<unknown> {
+    for (const session of this.#sessions) {
+      if (!session.running) {
+        this.#sessions.delete(session);
+        continue;
+      }
+      try {
+        return await session.handle.request(BILLING_METHOD, {}, BILLING_TIMEOUT_MS);
+      } catch (error) {
+        if (error instanceof RpcFailure && error.code === METHOD_NOT_FOUND) throw error;
+        this.#context.log.debug('usage on a running session failed', { error: String(error) });
+      }
+    }
+    const located = this.#locate();
+    if (located.kind !== 'found') throw new Error(this.#words().notInstalled);
+    mkdirSync(this.#context.cacheDir, { recursive: true });
+    const looked = await handshake({
+      spec: { path: located.path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: GROK_ENV },
+      start: this.#start(),
+      clientVersion: this.#deps.clientVersion ?? '0.0.0',
+      timeoutMs: 30_000,
+      listenMs: 0,
+      signal: this.#life.signal,
+      ask: { method: BILLING_METHOD, params: {}, timeoutMs: BILLING_TIMEOUT_MS },
+      log: this.#context.log,
+    });
+    return looked.answer;
   }
 
   /** The version the last probe saw. */

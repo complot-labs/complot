@@ -1,7 +1,7 @@
-/** How the agent uses its browser: how much it may do without asking, its site rules, and clearing what it stored. */
+/** How the agent uses its browser: its site rules, and clearing what it stored. How much it may do without asking is in Permission. */
 import { type FormEvent, useEffect, useState } from 'react';
 import type { Agent } from '../../../../shared/agents';
-import type { PolicyMode, SiteRule, SiteRuleKind } from '../../../../shared/browser';
+import { type SiteRule, type SiteRuleKind, siteName } from '../../../../shared/browser';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
@@ -11,15 +11,9 @@ import { Input } from '../../../ui/Input';
 import { Segmented } from '../../../ui/Segmented';
 import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { toast } from '../../../ui/Toast';
-import { fail, messageOf, updateAgent } from '../actions';
-import { type AgentsStrings, agentsStrings } from '../strings';
+import { fail, messageOf } from '../actions';
+import { agentsStrings } from '../strings';
 import { profileOf } from '../tabs';
-
-const MODES = [
-  ['ask', 'modeAsk', 'modeAskLine'],
-  ['guided', 'modeGuided', 'modeGuidedLine'],
-  ['free', 'modeFree', 'modeFreeLine'],
-] as const satisfies readonly (readonly [PolicyMode, keyof AgentsStrings, keyof AgentsStrings])[];
 
 /** `example.com` or a full address, as the origin a rule is kept under; `null` when it is not a web address. */
 function originOf(text: string): string | null {
@@ -85,9 +79,12 @@ function SiteRules({ agent }: { readonly agent: Agent }) {
       {rules.length === 0 && <p className="ag-detail-note">{s.siteRulesEmpty}</p>}
       {rules.map((rule) => (
         <div key={rule.origin} className="ag-site" data-site={rule.origin}>
-          <span className="ag-site-origin">{rule.origin}</span>
+          {/* The site by its name, as everywhere else; the full address on hover. */}
+          <span className="ag-site-origin" title={rule.origin}>
+            {siteName(rule.origin)}
+          </span>
           <Segmented
-            label={s.siteRule(rule.origin)}
+            label={s.siteRule(siteName(rule.origin))}
             value={rule.rule}
             onValueChange={(next) => set(rule.origin, next)}
             options={[
@@ -133,23 +130,6 @@ function SiteRules({ agent }: { readonly agent: Agent }) {
 
 export function ComputerSection({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
-  // "Free" asks nothing afterwards, so it asks once before.
-  const pick = (mode: PolicyMode): void => {
-    if (mode === agent.browserMode) return;
-    if (mode !== 'free') {
-      void updateAgent(agent.id, { browserMode: mode });
-      return;
-    }
-    void confirm({
-      title: s.modeFreeTitle(agent.name),
-      body: s.modeFreeLine,
-      confirmLabel: s.modeFreeConfirm,
-      // A limit lifted, nothing lost: the warning tone, as the value itself is drawn.
-      warn: true,
-    }).then((yes) => {
-      if (yes) void updateAgent(agent.id, { browserMode: mode });
-    });
-  };
   const clear = (): void => {
     void confirm({
       title: s.clearBrowsingTitle(agent.name),
@@ -167,40 +147,6 @@ export function ComputerSection({ agent }: { readonly agent: Agent }) {
   return (
     <>
       <SettingsCard label={s.browserMode}>
-        <fieldset className="ag-modes" aria-label={s.browserMode}>
-          {MODES.map(([mode, name, line]) => (
-            <label
-              key={mode}
-              className="ag-mode"
-              data-mode={mode}
-              data-tone={mode === 'free' ? 'bad' : undefined}
-              data-checked={agent.browserMode === mode ? '' : undefined}
-            >
-              <input
-                type="radio"
-                name={`browser-mode-${agent.id}`}
-                checked={agent.browserMode === mode}
-                onChange={() => pick(mode)}
-              />
-              <span className="ag-mode-dot" aria-hidden="true" />
-              <span className="ag-mode-text">
-                <span className="ag-mode-name">{s[name]}</span>
-                <span className="ag-mode-line">{s[line]}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        <SettingsRow label={s.spending} helper={s.spendingLine}>
-          <Segmented
-            label={s.spending}
-            value={agent.spending ?? 'ask'}
-            onValueChange={(next) => void updateAgent(agent.id, { spending: next })}
-            options={[
-              { value: 'ask', label: s.spendingAsk },
-              { value: 'never', label: s.spendingNever },
-            ]}
-          />
-        </SettingsRow>
         <SettingsRow className="ag-row-inline" label={s.clearBrowsing} helper={s.clearBrowsingLine}>
           <Button size={28} variant="danger" data-action="clear-browsing" onClick={clear}>
             {s.clearBrowsingConfirm}

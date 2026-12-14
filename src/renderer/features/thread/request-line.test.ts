@@ -31,7 +31,7 @@ const app: readonly RequestChoice[] = [
 describe('a settled request', () => {
   it('says what the person wrote with a decline', () => {
     const denied = { ...settled(app, 'deny'), note: 'Use the other shop' };
-    expect(settledLine(denied, en)).toEqual({
+    expect(settledLine(denied, en)).toMatchObject({
       verdict: 'Denied',
       outcome: 'denied',
       answer: 'Use the other shop',
@@ -42,11 +42,11 @@ describe('a settled request', () => {
 
   it('starts with a verb in the past tense, whatever was chosen', () => {
     const line = (id: string) => settledLine(settled(app, id), en);
-    expect(line('allow')).toEqual({ verdict: 'Allowed', outcome: 'allowed', answer: null });
+    expect(line('allow')).toMatchObject({ verdict: 'Allowed', outcome: 'allowed', answer: null });
     expect(line('session').verdict).toBe('Allowed for this session');
     expect(line('always').verdict).toBe('Always allowed npm test');
     expect(line('mode').verdict).toBe('Allowed and switched to Accept edits');
-    expect(line('deny')).toEqual({ verdict: 'Denied', outcome: 'denied', answer: null });
+    expect(line('deny')).toMatchObject({ verdict: 'Denied', outcome: 'denied', answer: null });
     expect(line('stop').verdict).toBe('Denied and stopped');
     for (const choice of app) {
       // No line repeats the button it came from.
@@ -85,14 +85,14 @@ describe('a settled request', () => {
       { id: 'other', label: 'Open the file first', role: 'other' },
     ];
     const line = (id: string) => settledLine(settled(own, id), en);
-    expect(line('once')).toEqual({ verdict: 'Allowed', outcome: 'allowed', answer: null });
-    expect(line('always')).toEqual({
+    expect(line('once')).toMatchObject({ verdict: 'Allowed', outcome: 'allowed', answer: null });
+    expect(line('always')).toMatchObject({
       verdict: 'Allowed',
       outcome: 'allowed',
       answer: "Yes, and don't ask again for edits",
     });
-    expect(line('no')).toEqual({ verdict: 'Denied', outcome: 'denied', answer: null });
-    expect(line('other')).toEqual({
+    expect(line('no')).toMatchObject({ verdict: 'Denied', outcome: 'denied', answer: null });
+    expect(line('other')).toMatchObject({
       verdict: 'Answered',
       outcome: 'answered',
       answer: 'Open the file first',
@@ -101,7 +101,7 @@ describe('a settled request', () => {
   });
 
   it('says a cancelled request and an answered question', () => {
-    expect(settledLine({ ...settled(app, 'allow'), state: 'cancelled' }, en)).toEqual({
+    expect(settledLine({ ...settled(app, 'allow'), state: 'cancelled' }, en)).toMatchObject({
       verdict: 'Cancelled',
       outcome: 'cancelled',
       answer: null,
@@ -113,7 +113,7 @@ describe('a settled request', () => {
         { id: 'color', prompt: 'Which color?', options: [], multiple: false, allowText: true },
       ],
     };
-    expect(settledLine(question, en)).toEqual({
+    expect(settledLine(question, en)).toMatchObject({
       verdict: 'Answered',
       outcome: 'answered',
       answer: 'Blue',
@@ -160,5 +160,52 @@ describe('what a settled question was', () => {
     expect(askedOf(asked([one, { ...one, id: 'size' }]))).toBeNull();
     expect(askedOf(asked([{ ...one, prompt: ' ' }]))).toBeNull();
     expect(askedOf(asked([one], { type: 'approval' }))).toBeNull();
+  });
+});
+
+describe('a settled ask for a site', () => {
+  const site = (answeredWith: string): PersonRequest => ({
+    id: 'r',
+    type: 'approval',
+    title: 'Open shop.test?',
+    detail: null,
+    questions: [],
+    choices: [
+      { id: 'allow', label: 'Allow', role: 'allow' },
+      { id: 'allowForSite', label: 'Always allow shop.test', role: 'allowAlways' },
+      { id: 'deny', label: 'Deny', role: 'deny', dismisses: true },
+    ],
+    state: 'answered',
+    answeredWith,
+  });
+
+  it('is said whole by "Always allowed <site>": nothing repeats the site after it', () => {
+    expect(settledLine(site('allowForSite'), en)).toMatchObject({
+      verdict: 'Always allowed shop.test',
+      whole: true,
+    });
+    const spanish: PersonRequest = {
+      ...site('allowForSite'),
+      title: '¿Abrir shop.test?',
+      choices: [
+        { id: 'allow', label: 'Permitir', role: 'allow' },
+        { id: 'allowForSite', label: 'Permitir siempre shop.test', role: 'allowAlways' },
+        { id: 'deny', label: 'Denegar', role: 'deny', dismisses: true },
+      ],
+    };
+    expect(settledLine(spanish, es)).toMatchObject({
+      verdict: 'Permitido siempre shop.test',
+      whole: true,
+    });
+  });
+
+  it('keeps what was asked after a plain Allow or Deny, which do not name it', () => {
+    expect(settledLine(site('allow'), en).whole).toBe(false);
+    expect(settledLine(site('deny'), en).whole).toBe(false);
+  });
+
+  it('keeps the request after an "always" that does not name a site', () => {
+    expect(settledLine(settled(app, 'always'), en).whole).toBe(false);
+    expect(settledLine(settled(app, 'session'), en).whole).toBe(false);
   });
 });

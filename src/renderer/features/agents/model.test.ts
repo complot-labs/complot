@@ -11,6 +11,7 @@ import {
   forAgents,
   isSilent,
   lastActivity,
+  latestConversation,
   placeRow,
   RUN_GAP_MS,
   reorderPinned,
@@ -162,6 +163,25 @@ describe('the roster', () => {
     expect(lastActivity(a, undefined)).toBe(7);
     const conversations = [{ thread: { updatedAt: 3 } }, { thread: { updatedAt: 42 } }];
     expect(lastActivity(a, conversations as never)).toBe(42);
+  });
+
+  it('takes the conversation that moved last for the roster, archived ones left out', () => {
+    const entry = (
+      id: string,
+      updatedAt: number,
+      main = false,
+      archivedAt: number | null = null,
+    ) => ({
+      main,
+      roomId: null,
+      routineId: null,
+      thread: { id, updatedAt, archivedAt },
+    });
+    // A side conversation stopped after the main one finished: the roster speaks of the stop.
+    const list = [entry('main', 5, true), entry('side', 9), entry('gone', 20, false, 21)];
+    expect(latestConversation(list as never)?.thread.id).toBe('side');
+    expect(latestConversation([entry('main', 5, true)] as never)?.thread.id).toBe('main');
+    expect(latestConversation([] as never)).toBeNull();
   });
 
   it('moves an agent among the pinned ones and keeps the others behind', () => {
@@ -534,6 +554,7 @@ describe("an agent's details", () => {
     expect(detailSections(tools(true))).toEqual([
       'about',
       'model',
+      'permission',
       'memory',
       'routines',
       'watches',
@@ -544,6 +565,7 @@ describe("an agent's details", () => {
     expect(detailSections(tools(false))).toEqual([
       'about',
       'model',
+      'permission',
       'memory',
       'routines',
       'watches',
