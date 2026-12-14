@@ -1,3 +1,4 @@
+import { ASK_DENIED, ASK_WAITING } from '../../../../shared/asks';
 import type { PlanStep, ToolCall } from '../../../../shared/sessions';
 import type { DriverMedia } from '../../driver';
 import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
@@ -87,11 +88,17 @@ export function saidAfterCall(
   tool: string,
   args: Readonly<Record<string, unknown>>,
   ok: boolean,
+  output = '',
 ): string {
   const named = (key: string): string | null => {
     const value = args[key];
     return typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 80) : null;
   };
+  // Asked the person, as the app told it: it says what it waits for, or that it stops.
+  if (!ok && output.trimStart().startsWith(ASK_WAITING)) {
+    return 'I asked you first. I will go on once you answer.';
+  }
+  if (!ok && output.trimStart().startsWith(ASK_DENIED)) return 'Understood. I will not do that.';
   if (!ok) return 'That did not work. I will try another way.';
   switch (tool) {
     case 'assign': {

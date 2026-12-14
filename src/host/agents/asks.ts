@@ -1,0 +1,173 @@
+/**
+ * How an agent's tools ask the person (a site to open, an action on a page,
+ * a purchase, an app's acting tool), and what the agent is told meanwhile.
+ *
+ * One ask for one thing: the same request while one is open joins it. The ask
+ * is the person's until they answer or stop the work that asked; a tool call
+ * cannot wait that long (a coding tool gives up on a call after about a
+ * minute), so after a bounded wait the call returns and the model is told, in
+ * plain words, that the person has not answered, that it must not try again,
+ * and that the answer will arrive as its next message. When the answer comes,
+ * the agent is woken with it and goes on with the same work; a denial reaches
+ * it too, so it can say what it will do instead.
+ */
+import type { AgentQuestion } from '../../shared/agents';
+import { ASK_DENIED, ASK_WAITING } from '../../shared/asks';
+import type { PersonRequest, ToolDetail } from '../../shared/sessions';
+import { argumentLines } from '../../shared/wording';
+import type { ApprovalHandler, ApprovalRequest } from '../tools/types';
+import { ToolError } from '../tools/types';
+import type { ApproveResult, Questions } from './questions';
+import type { agentStrings } from './strings';
+import { DEFAULT_WAIT_MS } from './toolsets';
+
+type Words = (typeof agentStrings)['en'];
+
+/** How long a call waits for the person, from the agent toolsets' options (tests shorten it). */
+export function waitOf(options: Readonly<Record<string, unknown>>): number {
+  const person = options.person as { readonly waitMs?: unknown } | undefined;
+  return typeof person?.waitMs === 'number' ? person.waitMs : DEFAULT_WAIT_MS;
+}
+
+/** An app's acting tool: its arguments as labelled lines in words, never its raw input. */
+export function appDetail(request: ApprovalRequest, words: Words): ToolDetail | null {
+  if (request.input !== undefined) {
+    const args = argumentLines(
+      request.input,
+      { yes: words.yes, no: words.no },
+      words.argumentLabel,
+    );
+    return { type: 'fields', fields: args.lines, hidden: args.hidden };
+  }
+  return request.detail === null ? null : { type: 'generic', input: request.detail, output: null };
+}
+
+/**
+ * What joins two asks: the tool's own key, or else the title, the site and the input (an app's
+ * two different mails are two asks; the same mail asked again is one).
+ */
+export function askKey(request: ApprovalRequest): string {
+  return (
+    request.key ??
+    `${request.title}\n${request.origin ?? ''}\n${JSON.stringify(request.input ?? null).slice(0, 2000)}`
+  );
+}
+
+/** The card the person sees: the title, the detail, and Allow · Always allow <site> · Deny. */
+export function approvalCard(
+  request: ApprovalRequest,
+  words: Words,
+  detail: (request: ApprovalRequest) => ToolDetail | null,
+): PersonRequest {
+  const always =
+    request.kind !== 'spend' && request.site !== undefined && request.site !== null
+      ? [
+          {
+            id: 'allowForSite',
+            label: words.allowSiteAlways(request.site),
+            role: 'allowAlways' as const,
+          },
+        ]
+      : [];
+  return {
+    id: '',
+    type: 'approval',
+    title: request.title,
+    detail: detail(request),
+    questions: [],
+    choices: [
+      { id: 'allow', label: words.allow, role: 'allow' },
+      ...always,
+      { id: 'deny', label: words.deny, role: 'deny', dismisses: true },
+    ],
+    state: 'pending',
+    answeredWith: null,
+  };
+}
+
+/** A purchase's card lines, in the person's words; the values as the agent read them on the page. */
+export function spendDetail(input: unknown, words: Words): ToolDetail | null {
+  if (typeof input !== 'object' || input === null) return null;
+  const o = input as Record<string, unknown>;
+  const line = (label: string, value: unknown) =>
+    typeof value === 'string' && value.trim() !== '' ? [{ label, value: value.trim() }] : [];
+  return {
+    type: 'fields',
+    fields: [
+      ...line(words.spendItem, o.item),
+      ...line(words.spendSeller, o.seller),
+      ...line(words.spendTotal, o.total),
+      ...line(words.spendPage, o.page),
+    ],
+    hidden: 0,
+  };
+}
+
+const quoted = (title: string): string => `"${title.replace(/\s+/g, ' ').trim().slice(0, 200)}"`;
+
+/** For the model, when its call cannot wait longer: plain, short, and final. */
+export function waitingText(title: string): string {
+  return `${ASK_WAITING} they have not answered ${quoted(title)} yet. It was not done. Do not call this again and do not try another way. Their answer will arrive as your next message. End your turn now with one short sentence that tells them what you are waiting for.`;
+}
+
+/** For the model, when the person said no. */
+export function deniedText(title: string, note: string | null): string {
+  const said = note === null || note.trim() === '' ? '' : ` They said: "${note.trim()}".`;
+  return `${ASK_DENIED} ${quoted(title)}. It was not done.${said} Do not try it again or another way. Tell them in one short sentence what you will do instead.`;
+}
+
+/** What the agent is told when the person answered after its call had returned. */
+export function lateAnswerText(
+  question: AgentQuestion,
+  choiceId: string,
+  note: string | null,
+): string {
+  const title = quoted(question.text);
+  if (choiceId === 'deny')
+    return `Your earlier request ${title} was answered. ${deniedText(question.text, note)}`;
+  const always = choiceId === 'allowForSite' ? ' They allowed it always on that site.' : '';
+  return `The person allowed your earlier request ${title}.${always} Go on with the work you were doing: do that now; it will not be asked again.`;
+}
+
+export interface AgentApprovals {
+  readonly questions: Pick<Questions, 'approve'>;
+  readonly words: () => Words;
+  /** How long a call waits for the person before it returns (well under a tool's own limit). */
+  readonly waitMs: () => number;
+  /** The card's detail for a request that is not a purchase (an app's labelled arguments). */
+  readonly detail: (request: ApprovalRequest) => ToolDetail | null;
+}
+
+/**
+ * The approval handler of one agent conversation: every ask goes through the
+ * agent's waiting asks. A pending ask and a denial are refusals the model
+ * reads; an allow lets the call go on.
+ */
+export function agentApprovals(
+  deps: AgentApprovals,
+  agentId: string,
+  threadId: string,
+): ApprovalHandler {
+  return async (request, signal) => {
+    const words = deps.words();
+    const detail =
+      request.kind === 'spend'
+        ? (_: ApprovalRequest) => spendDetail(request.input, words)
+        : deps.detail;
+    const result: ApproveResult = await deps.questions.approve({
+      agentId,
+      threadId,
+      key: askKey(request),
+      request: approvalCard(request, words, detail),
+      origin: request.origin,
+      waitMs: deps.waitMs(),
+      signal,
+    });
+    const target = request.origin ?? null;
+    if (result.state === 'pending') {
+      throw new ToolError(waitingText(request.title), { denied: true, target });
+    }
+    if (result.choiceId === 'allow' || result.choiceId === 'allowForSite') return result.choiceId;
+    throw new ToolError(deniedText(request.title, result.note), { denied: true, target });
+  };
+}

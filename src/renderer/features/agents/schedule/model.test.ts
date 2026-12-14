@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Routine, RoutineRun, ScheduleView } from '../../../../shared/agents';
+import { agentsStrings } from '../strings';
 import {
   addDays,
   atTime,
@@ -10,8 +11,9 @@ import {
   markOf,
   nextOfAgent,
   partsOf,
-  whyOf,
 } from './model';
+import { scheduleStrings } from './strings';
+import { markWords } from './words';
 
 const HOUR = 60 * 60_000;
 const NOW = new Date(2026, 11, 14, 10, 0).getTime();
@@ -149,14 +151,13 @@ describe('a run’s mark', () => {
     expect(markOf(run('a', 'x', { outcome: 'skipped' }))).toBe('skipped');
     expect(markOf(run('a', 'x', { outcome: 'missed' }))).toBe('skipped');
     expect(markOf(run('a', 'x', { outcome: 'running' }))).toBeNull();
-    expect(whyOf(run('a', 'x', { outcome: 'skipped', error: 'Still running from 9:00' }))).toBe(
-      'Still running from 9:00',
-    );
-    const held = {
-      ...run('a', 'x', { outcome: 'skipped' }),
-      heldBy: { reason: 'Over the spending limit' },
-    };
-    expect(whyOf(held)).toBe('Over the spending limit');
+    const say = (part: Partial<RoutineRun>) =>
+      markWords(run('a', 'x', part), NOW, 'en', agentsStrings.en, scheduleStrings.en)?.line;
+    expect(say({ outcome: 'failed', error: 'No network' })).toMatch(/^Failed .*: No network$/);
+    expect(
+      say({ outcome: 'skipped', heldBy: { reason: 'running', since: NOW - 2 * HOUR } }),
+    ).toMatch(/^Skipped .*: the 8:00 am run was still running$/);
+    expect(say({ news: true })).toMatch(/^Ran .* and had news$/);
   });
 });
 

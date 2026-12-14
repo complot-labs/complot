@@ -64,7 +64,7 @@ const REASONS: Readonly<Record<SeedRun, string | null>> = {
   ran: null,
   news: null,
   failed: 'The stand-in page did not load',
-  skipped: 'It was still running from the time before',
+  skipped: null,
 };
 
 /** The dozen of the pictures, for agents named Scout, Ledger and Courier. */
@@ -276,8 +276,9 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
     );
     const run = db.prepare(
       `INSERT INTO agents_runs (id, routine_id, agent_id, thread_id, turn_id, scheduled_for,
-         started_at, ended_at, outcome, catch_up, missed_count, error, nothing_new, news)
-       VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, 0, 0, ?, 0, ?)`,
+         started_at, ended_at, outcome, catch_up, missed_count, error, nothing_new, news,
+         held_reason, held_since)
+       VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?)`,
     );
     const now = Date.now();
     let written = 0;
@@ -328,6 +329,9 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
           kind === 'ran' || kind === 'news' ? 'completed' : kind,
           REASONS[kind],
           kind === 'news' ? 1 : 0,
+          // A skipped fire records what held it back: the run before, still going.
+          kind === 'skipped' ? 'running' : null,
+          kind === 'skipped' ? at - 30 * MINUTE : null,
         );
       });
       written += 1;

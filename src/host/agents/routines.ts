@@ -79,6 +79,8 @@ interface RunRow {
   error: string | null;
   nothing_new: number;
   news?: number | null;
+  held_reason?: string | null;
+  held_since?: number | null;
 }
 
 const ENDED_BY: readonly EndedBy[] = ['date', 'agent', 'person', 'ran'];
@@ -145,6 +147,10 @@ function toRun(row: RunRow): RoutineRun {
     error: row.error,
     nothingNew: row.nothing_new === 1,
     news: row.news === 1,
+    heldBy:
+      row.held_reason === 'running' || row.held_reason === 'waiting'
+        ? { reason: row.held_reason, since: row.held_since ?? row.scheduled_for }
+        : null,
   };
 }
 
@@ -342,8 +348,9 @@ export class RoutineStore {
     this.#db
       .prepare(
         `INSERT INTO agents_runs (id, routine_id, agent_id, thread_id, turn_id, scheduled_for,
-           started_at, ended_at, outcome, catch_up, missed_count, error, nothing_new)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           started_at, ended_at, outcome, catch_up, missed_count, error, nothing_new, held_reason,
+           held_since)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         run.id,
@@ -359,6 +366,8 @@ export class RoutineStore {
         run.missedCount,
         run.error,
         run.nothingNew ? 1 : 0,
+        run.heldBy?.reason ?? null,
+        run.heldBy?.since ?? null,
       );
     // Bounded history per routine.
     this.#db

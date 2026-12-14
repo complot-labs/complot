@@ -5,9 +5,9 @@
 import type { Routine, RoutineRun } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { type Life, untilParts } from '../../../../shared/routine-life';
-import { clockOf, whenWords } from '../format';
+import { clock, clockOf, whenWords } from '../format';
 import type { AgentsStrings } from '../strings';
-import { type Mark, markOf, whyOf } from './model';
+import { type Mark, markOf } from './model';
 import type { ScheduleStrings } from './strings';
 
 /** This computer's time zone. */
@@ -71,6 +71,13 @@ export function markWords(
         : mark === 'failed'
           ? w.markFailed(when)
           : w.markSkipped(when);
-  const why = mark === 'failed' || mark === 'skipped' ? whyOf(run) : null;
+  // Why: what held a skipped fire back (one run at a time), else what the run recorded.
+  const hold = run.heldBy ?? null;
+  const why =
+    mark === 'skipped' && hold !== null
+      ? (hold.reason === 'waiting' ? s.heldWaiting : s.heldRunning)(clock(hold.since, language))
+      : mark === 'failed' || mark === 'skipped'
+        ? run.error
+        : null;
   return { mark, line: why === null || why === '' ? line : w.markWhy(line, why) };
 }

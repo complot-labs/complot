@@ -23,6 +23,13 @@ export const agentStrings = defineStrings({
       'Routines start turns on a timer while Complot runs (the tray counts). Each run uses your subscription to the coding tool, as if you had sent the message yourself.',
     allow: 'Allow',
     deny: 'Deny',
+    /** "Always allow" followed by what it covers: the site, every page of it. */
+    allowSiteAlways: (site: string) => `Always allow ${site}`,
+    // A purchase the agent asks to make: one labelled line each, the page one click away.
+    spendItem: 'Item',
+    spendSeller: 'From',
+    spendTotal: 'Total',
+    spendPage: 'Page',
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} is paused`,
     // Why an agent cannot use something: the app's words (a tool's own reason is shown as given).
@@ -94,6 +101,7 @@ export const agentStrings = defineStrings({
     roomRequest: (name: string, title: string) =>
       `${name} needs you in its conversation for this room: ${title}`,
     roomFailed: (name: string, error: string) => `${name} could not answer: ${error}`,
+    roomStopped: (name: string) => `${name} stopped`,
     // Apps a person signs in to.
     appApproval: (app: string, tool: string) => {
       const action = appAction(tool);
@@ -126,6 +134,11 @@ export const agentStrings = defineStrings({
       'Las rutinas empiezan turnos con un temporizador mientras Complot está abierto (también en la bandeja). Cada ejecución usa la suscripción a la herramienta, como un mensaje enviado a mano.',
     allow: 'Permitir',
     deny: 'Denegar',
+    allowSiteAlways: (site: string) => `Permitir siempre ${site}`,
+    spendItem: 'Artículo',
+    spendSeller: 'Vendedor',
+    spendTotal: 'Total',
+    spendPage: 'Página',
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} está en pausa`,
     abilityNoTool: 'La herramienta no está disponible',
@@ -188,6 +201,7 @@ export const agentStrings = defineStrings({
     roomRequest: (name: string, title: string) =>
       `${name} requiere atención en su conversación de esta sala: ${title}`,
     roomFailed: (name: string, error: string) => `${name} no pudo responder: ${error}`,
+    roomStopped: (name: string) => `${name} se detuvo`,
     appApproval: (app: string, tool: string) => {
       const action = appActionSpanish(tool);
       return action === null

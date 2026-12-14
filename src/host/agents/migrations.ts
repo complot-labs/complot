@@ -380,6 +380,23 @@ export const agentsMigrations: readonly Migration[] = [
     `,
   },
   {
+    // Asks that wait for the person: an approval (open a site, place an order) is kept like a
+    // question, so it outlives the call that asked and is answered once (`kind`, `ask_key`:
+    // what joins a second ask for the same thing, `request`: the card as shown, `note`: what
+    // the person wrote with a denial). An agent's spending rule. What held a routine's fire back.
+    name: 'asks-spending-holds',
+    up: `
+      ALTER TABLE agents_questions ADD COLUMN kind TEXT NOT NULL DEFAULT 'question';
+      ALTER TABLE agents_questions ADD COLUMN ask_key TEXT;
+      ALTER TABLE agents_questions ADD COLUMN request TEXT;
+      ALTER TABLE agents_questions ADD COLUMN note TEXT;
+      CREATE INDEX agents_questions_key ON agents_questions(agent_id, ask_key, state);
+      ALTER TABLE agents_agents ADD COLUMN spending TEXT NOT NULL DEFAULT 'ask';
+      ALTER TABLE agents_runs ADD COLUMN held_reason TEXT;
+      ALTER TABLE agents_runs ADD COLUMN held_since INTEGER;
+    `,
+  },
+  {
     // A routine knows why it exists and when it ends. `life` is JSON (`routine-life.ts`), NULL
     // for the routines made before: they keep running as they were, and their agent records a
     // reason and a life on its next run. `ends_at`: the instant an `until` life ends. Ended

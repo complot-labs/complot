@@ -13,6 +13,8 @@ import {
   type MemoryKind,
   type RoutineDraft,
   type RoutinePatch,
+  SPENDING_RULES,
+  type SpendingRule,
 } from '../../shared/agents';
 import { catalogApp } from '../../shared/app-catalog';
 import { POLICY_MODES, type PolicyMode } from '../../shared/browser';
@@ -25,7 +27,12 @@ import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
 import { systemTimeZone, upcoming } from './schedule';
 import { catalogSite, type ListedSite } from './sites';
-import { agentsTestHooks, chiefLiveCheck, clearProfileTestHook } from './test-hooks';
+import {
+  agentsTestHooks,
+  askWaitTestHook,
+  chiefLiveCheck,
+  clearProfileTestHook,
+} from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
 import { readSchedule } from './understand';
@@ -166,6 +173,7 @@ function patchOf(value: unknown): AgentPatch {
     controls:
       p.controls === null || p.controls === undefined ? null : stringRecord(p.controls, 'controls'),
     browserMode: oneOfOrNull<PolicyMode>(p.browserMode, POLICY_MODES, 'browserMode'),
+    spending: oneOfOrNull<SpendingRule>(p.spending, SPENDING_RULES, 'spending'),
     tools: toolsOf(p.tools),
     folders: p.folders === null || p.folders === undefined ? null : foldersOf(p.folders),
     pinned: boolOrNull(p.pinned, 'pinned'),
@@ -397,6 +405,7 @@ export default defineDomain('agents', {
       roomOfThread: (threadId) => core.roomStore.roomOfThread(threadId)?.roomId ?? null,
       subscribe: (listener) => core.subscribe(listener),
     });
+    askWaitTestHook(core);
     await core.start();
     void agentsTestHooks(core, sessions, ctx.log);
     void chiefLiveCheck(core, sessions, ctx.log);
@@ -533,6 +542,13 @@ export default defineDomain('agents', {
         return guard(() => core.questions.answer(id(p.id), str(p.answer, 'answer', 20_000)));
       },
       dismissQuestion: (params) => guard(() => core.questions.dismiss(id(obj(params).id))),
+      answerAsk: (params) => {
+        const p = obj(params);
+        const note = p.note === null || p.note === undefined ? null : str(p.note, 'note', 2000);
+        return guard(() =>
+          core.questions.answerApproval(id(p.id), str(p.choiceId, 'choiceId', 64), note),
+        );
+      },
       messages: (params) => {
         const p = obj(params);
         return core.messages.list(id(p.agentId), int(p.limit ?? 50, 'limit', 1, 500));

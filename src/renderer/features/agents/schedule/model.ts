@@ -128,15 +128,6 @@ export function markOf(run: RoutineRun): Mark | null {
   }
 }
 
-/** Why a run was skipped or failed, when the run says: its recorded reason, else nothing. */
-export function whyOf(run: RoutineRun): string | null {
-  const held = (run as { heldBy?: { reason?: unknown } | null }).heldBy;
-  if (held !== null && typeof held === 'object' && typeof held.reason === 'string') {
-    return held.reason;
-  }
-  return run.error;
-}
-
 /**
  * Whether a mark on the day ruler can be dragged to another time of day: only
  * a routine that runs at one time of day can; a cycle or a custom schedule

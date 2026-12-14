@@ -13,6 +13,11 @@ export const sessionStrings = defineStrings({
     sendFailed: (detail: string) => `The message could not be sent: ${detail}`,
     openFailed: (detail: string) => `The session could not start: ${detail}`,
     stopTimedOut: 'The tool did not confirm the stop in time; the turn was closed',
+    /** Messages typed while it worked wait after a turn that did not finish. */
+    queueHeld: (count: number) =>
+      count === 1
+        ? '1 message waits in the queue. Send it when you are ready.'
+        : `${count} messages wait in the queue. Send them when you are ready.`,
     stopped: 'Complot is quitting: nothing new can start now',
     probeTimedOut: 'The check did not answer in time. Try again from Settings.',
     probeFailed: (detail: string) => `The check failed: ${detail}`,
@@ -40,6 +45,10 @@ export const sessionStrings = defineStrings({
     sendFailed: (detail: string) => `No se pudo enviar el mensaje: ${detail}`,
     openFailed: (detail: string) => `No se pudo iniciar la sesión: ${detail}`,
     stopTimedOut: 'La herramienta no confirmó la detención a tiempo; el turno se cerró',
+    queueHeld: (count: number) =>
+      count === 1
+        ? '1 mensaje espera en la cola, listo para enviar'
+        : `${count} mensajes esperan en la cola, listos para enviar`,
     stopped: 'Complot se está cerrando: ya no puede empezar nada nuevo',
     probeTimedOut:
       'La verificación no respondió a tiempo. Se puede reintentar desde Configuración.',
