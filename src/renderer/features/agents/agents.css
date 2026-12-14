@@ -1644,9 +1644,11 @@
     gap: var(--space-8);
     min-width: 0;
     animation: ag-cs-x-in var(--dur-swap) var(--ease-out) both;
+    /* Seen going after a key too: the keyboard takes the swap to nothing and keeps a short exit. */
     &[data-leaving],
     &[data-fading] {
       animation-name: ag-cs-x-out;
+      animation-duration: max(var(--dur-swap), var(--dur-exit));
     }
     &[data-leaving] {
       pointer-events: none;

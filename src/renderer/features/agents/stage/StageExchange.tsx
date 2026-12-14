@@ -40,16 +40,24 @@ const FOOT_GAP = 8;
 
 type Phase = 'full' | 'fading' | 'quiet';
 
+/** A duration token's value now, in milliseconds. */
+function tokenMs(style: CSSStyleDeclaration, name: string): number {
+  const raw = style.getPropertyValue(name).trim();
+  const value = Number.parseFloat(raw);
+  if (!Number.isFinite(value)) return 0;
+  return raw.endsWith('ms') ? value : value * 1000;
+}
+
 /**
- * How long its words take to fade, as the motion tokens say now (`--dur-swap`; none at all
- * after a key, as every surface the keyboard moves). Timed, not read from the animation's end:
- * an animation of no length may never say it ended.
+ * How long its words take to fade out, as the stylesheet times it: the swap's time, and never
+ * less than a closing surface's, so the words that go are seen going after a key too (the
+ * keyboard takes the swap's time to nothing and keeps a short exit). Timed, not read from the
+ * animation's end, which a fade of no length does not always say.
  */
 function fadeMs(element: Element | null): number {
-  const raw = element === null ? '' : getComputedStyle(element).getPropertyValue('--dur-swap');
-  const value = Number.parseFloat(raw);
-  if (!Number.isFinite(value)) return 180;
-  return raw.trim().endsWith('ms') ? value : value * 1000;
+  if (element === null) return 180;
+  const style = getComputedStyle(element);
+  return Math.max(tokenMs(style, '--dur-swap'), tokenMs(style, '--dur-exit'));
 }
 
 function queuedOf(queued: readonly QueuedMessage[], sent: Sent): QueuedMessage | null {
