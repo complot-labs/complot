@@ -57,7 +57,7 @@ export function teamWords(
 
 export const KIND_ICONS: Readonly<Record<AttentionKind, IconName>> = {
   question: 'circle-help',
-  approval: 'shield-check',
+  approval: 'ask-waits',
   takeOver: 'hand',
   proposal: 'lightbulb',
   routinePaused: 'circle-pause',

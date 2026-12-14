@@ -37,8 +37,7 @@
     font: inherit;
     text-align: start;
     cursor: pointer;
-    &:hover,
-    &[data-popup-open] {
+    &:hover {
       background: var(--fill-1);
     }
     &:focus-visible {
@@ -73,100 +72,327 @@
     }
   }
 
-  /* ── An entry's card ─────────────────────────────────────────────────── */
-  .ui-popover.ag-entry {
-    width: min(22rem, var(--available-width, 100vw));
-  }
-  .ag-entry-body {
+  /* ── A page in place of the list ─────────────────────────────────────── */
+  .ag-page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-16);
     min-width: 0;
   }
-  .ag-entry-line,
-  .ag-entry-why,
-  .ag-entry-note {
+  .ag-page-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+  }
+  .ag-page-title {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ag-page-name {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--type-title);
+    font-weight: var(--weight-semibold);
+    line-height: var(--type-title-line);
+    letter-spacing: var(--type-title-track);
+  }
+  /* How it connects, and every explanation on the page: the second ink, read at 7:1. */
+  .ag-page-way,
+  .ag-page-note,
+  .ag-help,
+  .ag-aside-why {
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .ag-page-way,
+  .ag-help {
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ag-page-what,
+  .ag-page-note {
     margin: 0;
     text-wrap: pretty;
   }
-  .ag-entry-line {
+  .ag-page-what {
     color: var(--text);
   }
-  .ag-entry-way {
-    margin: calc(-1 * var(--space-6)) 0 0;
-    color: var(--text-3);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+  .ag-page-step {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-8);
+    min-width: 0;
+    & > .ui-btn {
+      align-self: flex-start;
+    }
   }
-  .ag-entry-why,
-  .ag-entry-note {
+  .ag-page-label {
+    margin: var(--space-8) 0 0;
     color: var(--text-2);
     font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-  }
-  .ag-entry-label {
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
     font-weight: var(--weight-medium);
+    line-height: var(--type-meta-line);
   }
-  .ag-entry-actions {
+  .ag-page-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    min-height: var(--h-settings-row);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+    &[data-layout="stack"] {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+  .ag-page-state {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+  .ag-page-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-6);
     &[data-column] {
       flex-direction: column;
-      align-items: stretch;
+      align-items: flex-start;
     }
   }
+  .ag-page-foot {
+    display: flex;
+    margin-inline-start: calc(-1 * var(--space-8));
+  }
+  /* Remove is quiet: its colour says what it does; only its confirmation is filled. */
+  .ui-btn.ag-remove {
+    color: var(--bad);
+  }
 
-  /* ── The key field ───────────────────────────────────────────────────── */
-  .ag-key {
+  /* A sentence to act on: the text's own ink, its colour only in the mark. */
+  .ag-problem {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    margin: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    & > .ui-icon {
+      flex: none;
+      margin-block-start: 3px;
+      color: var(--bad);
+    }
+  }
+  .ag-field-label {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
+    line-height: var(--type-meta-line);
+  }
+  /* A link is one label: it never breaks over two lines. */
+  .ag-link {
+    align-self: flex-start;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+  }
+
+  /* ── The person's own app ────────────────────────────────────────────── */
+  .ag-own {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .ag-address {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    max-width: 100%;
+    padding: 2px 2px 2px var(--space-8);
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .ag-address-text {
+    overflow: hidden;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The scopes to add: the service's own names, wrapped, with a Copy control. */
+  .ag-scopes {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-4);
+    max-width: 100%;
+    padding: 2px 2px 2px var(--space-8);
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    & > code {
+      flex: 1;
+      min-width: 0;
+      padding-block: 3px;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: var(--type-code);
+      line-height: var(--type-code-line);
+      overflow-wrap: anywhere;
+    }
+  }
+  .ag-steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    margin: 0;
+    padding-inline-start: var(--space-20);
+    color: var(--text);
+    & > li {
+      padding-inline-start: var(--space-4);
+      text-wrap: pretty;
+      &::marker {
+        color: var(--text-3);
+        font-variant-numeric: tabular-nums;
+      }
+      & > span {
+        display: block;
+      }
+      & > .ag-link,
+      & > .ag-address,
+      & > .ag-scopes,
+      & > .ag-help {
+        margin-block-start: var(--space-4);
+      }
+      & > .ag-link {
+        display: inline-block;
+      }
+    }
+  }
+  .ag-own-form {
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
-    min-width: 0;
+    max-width: 24rem;
+    margin-block-start: var(--space-8);
   }
-  .ag-key-row {
+  .ag-own-actions {
     display: flex;
-    align-items: center;
-    gap: var(--space-6);
+    gap: var(--space-8);
+    margin-block-start: var(--space-4);
   }
-  .ag-key-field {
+
+  /* ── A store, through the app's own connector ────────────────────────── */
+  /* A refusal, and beside it its one action. */
+  .ag-store-problem {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+  }
+
+  /* ── A wanted service that is not offered ────────────────────────────── */
+  .ag-asides {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ag-aside {
+    display: flex;
+    flex-direction: column;
+    padding-inline: var(--space-2);
+  }
+  .ag-aside-name {
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+
+  /* ── Your apps: quiet rows that open a page ──────────────────────────── */
+  .ag-apps-list {
+    overflow: hidden;
+    border-radius: inherit;
+  }
+  .ag-app-item {
+    display: flex;
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+  button.ag-app {
     flex: 1;
-    min-width: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    &:hover {
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
   }
-  .ag-key-help,
-  .ag-key-kept {
+  .ag-app-line {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-4);
+    min-width: 0;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
+    & > .ui-icon {
+      color: var(--warn-mark);
+    }
   }
-  .ag-key-kept {
+  /* The counts are metadata: the third ink, after a dot. */
+  .ag-app-count {
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    &::before {
+      content: "·";
+      margin-inline-end: var(--space-4);
+    }
+  }
+  .ui-icon.ag-app-go {
+    flex: none;
     color: var(--text-3);
   }
-  /* In a row of Your apps, the field sits under the app's state. */
-  .ag-app-text > .ag-key {
-    margin-block-start: var(--space-6);
+
+  /* The list fades where it meets the page's head, as any scrolled list does. */
+  .settings-page-scroll:has(.ag-apps) > .ui-scroll-view {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black min(var(--fade), var(--scroll-area-overflow-y-start, 0px)),
+      black calc(100% - min(var(--fade), var(--scroll-area-overflow-y-end, 0px))),
+      transparent
+    );
   }
 
   /* ── The agents an app reaches ───────────────────────────────────────── */
-  .ag-use-with {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    min-width: 12rem;
-  }
   .ag-use-list {
     display: flex;
     flex-direction: column;
-    max-height: 15rem;
     margin: 0;
     padding: 0;
-    overflow-y: auto;
     list-style: none;
   }
   .ag-use-row {
@@ -174,7 +400,11 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-12);
-    min-height: var(--h-control-sm);
+    min-height: var(--h-settings-row);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
   }
   .ag-use-name {
     overflow: hidden;

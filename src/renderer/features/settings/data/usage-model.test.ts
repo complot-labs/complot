@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { aLaHora } from '../../../../shared/i18n';
 import type { LimitWindow } from '../../../../shared/sessions';
 import {
   clockText,
@@ -6,7 +7,6 @@ import {
   forecast,
   isEmail,
   maskEmail,
-  paceOf,
   percentText,
   type UsageSample,
   usageLine,
@@ -44,20 +44,6 @@ describe('how long a window lasts', () => {
     expect(windowDuration(win({ id: 'monthly', label: 'Monthly' }))).toBeNull();
     expect(windowDuration(win({ id: 'primary', label: 'Requests' }))).toBeNull();
     expect(windowDuration(win({ id: 'x', durationMs: 0 }))).toBeNull();
-  });
-});
-
-describe('the pace tick', () => {
-  it('is how much of the window has passed', () => {
-    const window = win({ id: 'five_hour', resetsAt: NOW + HOUR });
-    expect(paceOf(window, NOW)).toBeCloseTo(80);
-  });
-
-  it('is unknown without a length, without an end, or outside the window', () => {
-    expect(paceOf(win({ id: 'requests', resetsAt: NOW + HOUR }), NOW)).toBeNull();
-    expect(paceOf(win({ id: 'five_hour' }), NOW)).toBeNull();
-    expect(paceOf(win({ id: 'five_hour', resetsAt: NOW - 1 }), NOW)).toBeNull();
-    expect(paceOf(win({ id: 'five_hour', resetsAt: NOW + 6 * HOUR }), NOW)).toBeNull();
   });
 });
 
@@ -153,22 +139,32 @@ describe('a reset in the person’s own zone', () => {
     const reset = Date.parse('2026-12-19T15:00:00Z');
     const now = Date.parse('2026-12-14T00:30:00Z');
     // The tool's own line for this reset read "Dec 19, 12pm (America/Asuncion)".
-    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Sat 12:00 pm');
-    expect(clockText(reset, now, 'es', 'America/Asuncion')).toBe('sáb 12:00');
-    expect(clockText(reset, now, 'en', 'Europe/Madrid')).toBe('Sat 4:00 pm');
+    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Saturday 12:00 pm');
+    expect(clockText(reset, now, 'es', 'America/Asuncion')).toBe('sábado 12:00');
+    expect(clockText(reset, now, 'en', 'Europe/Madrid')).toBe('Saturday 4:00 pm');
   });
 
   it('tells today from tomorrow by the calendar of the zone, not of the machine', () => {
     const now = Date.parse('2026-12-13T02:00:00Z');
     const reset = Date.parse('2026-12-13T23:00:00Z');
     expect(clockText(reset, now, 'en', 'Europe/London')).toBe('11:00 pm');
-    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Sun 8:00 pm');
-    expect(clockText(reset, now, 'en', 'Asia/Tokyo')).toBe('Mon 8:00 am');
+    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Sunday 8:00 pm');
+    expect(clockText(reset, now, 'en', 'Asia/Tokyo')).toBe('Monday 8:00 am');
   });
 
   it('writes a reset more than a week away with its date', () => {
     const now = Date.parse('2026-12-14T00:30:00Z');
     const reset = Date.parse('2027-01-11T18:44:00Z');
-    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Jan 11, 3:44 pm');
+    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('January 11, 3:44 pm');
+    expect(clockText(reset, now, 'es', 'America/Asuncion')).toBe('11 de enero 15:44');
+  });
+
+  it('writes a day whole in a Spanish sentence: "el mar" reads as the sea', () => {
+    const now = Date.parse('2026-12-14T00:30:00Z');
+    const reset = Date.parse('2026-12-15T04:53:00Z');
+    expect(aLaHora(clockText(reset, now, 'es', 'America/Asuncion'))).toBe('el martes a la 1:53');
+    expect(
+      aLaHora(clockText(Date.parse('2027-01-11T18:44:00Z'), now, 'es', 'America/Asuncion')),
+    ).toBe('el 11 de enero a las 15:44');
   });
 });
