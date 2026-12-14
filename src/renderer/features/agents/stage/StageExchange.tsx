@@ -293,7 +293,7 @@ function Lines({
     <>
       <p className="ag-cs-x-line" data-who="person">
         <Icon name="arrow-up" size={14} />
-        <span className="sr-only">{c.youSent}</span>
+        <span className="sr-only">{c.sent}</span>
         <span className="ag-cs-x-sent" title={sent.text}>
           {sent.text}
         </span>

@@ -12,7 +12,7 @@ export const computerStrings = defineStrings({
     conversation: 'Conversation',
     // The exchange that floats over the page after a send from the field under it.
     exchange: 'Last message',
-    youSent: 'You',
+    sent: 'Sent',
     queued: 'Queued',
     readInChat: 'Read in chat',
     showAnswer: 'Show the answer',
@@ -26,7 +26,7 @@ export const computerStrings = defineStrings({
     resizeChat: 'Cambiar el ancho de la conversación',
     conversation: 'Conversación',
     exchange: 'Último mensaje',
-    youSent: 'Tú',
+    sent: 'Enviado',
     queued: 'En cola',
     readInChat: 'Leer en el chat',
     showAnswer: 'Mostrar la respuesta',
