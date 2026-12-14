@@ -221,6 +221,22 @@ describe('cursor driver', () => {
     ]);
   });
 
+  it('starts every Cursor agent with its own updater off', async () => {
+    const commands: Parameters<CommandRunner>[0][] = [];
+    const replayed = SCENARIOS.tiny();
+    const driver = setup(replayed, async (spec, timeoutMs) => {
+      commands.push(spec);
+      return listing(MODELS)(spec, timeoutMs);
+    });
+    await driver.probe();
+    const session = await driver.open(recorder(CWD, { model: 'cheap-1' }).options());
+    cleanup.push(() => session.close());
+    // The model list, the probe's agent and the session's agent.
+    const starts = [...commands, ...replayed.processes.map((process) => process.spec)];
+    expect(starts.length).toBeGreaterThanOrEqual(3);
+    for (const spec of starts) expect(spec.args[1]).toBe(NO_UPDATE);
+  });
+
   it('starts the chosen model and permission with the process, and a change needs a new one', async () => {
     const replayed = SCENARIOS.tiny();
     const driver = setup(replayed);
