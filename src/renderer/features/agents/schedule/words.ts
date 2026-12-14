@@ -62,6 +62,12 @@ export function markWords(
 ): { readonly mark: Mark; readonly line: string } | null {
   const mark = markOf(run);
   if (mark === null) return null;
+  // A fire held back (one run at a time) reads as the room reads it: which fire, and why.
+  const hold = run.heldBy ?? null;
+  if (mark === 'skipped' && hold !== null) {
+    const held = hold.reason === 'waiting' ? s.heldWaiting : s.heldRunning;
+    return { mark, line: held(clock(run.scheduledFor, language)) };
+  }
   const when = whenWords(run.startedAt ?? run.scheduledFor, now, language, s);
   const line =
     mark === 'ran'
@@ -70,14 +76,8 @@ export function markWords(
         ? w.markNews(when)
         : mark === 'failed'
           ? w.markFailed(when)
-          : s.skippedAt(when);
-  // Why: what held a skipped fire back (one run at a time), else what the run recorded.
-  const hold = run.heldBy ?? null;
-  const why =
-    mark === 'skipped' && hold !== null
-      ? (hold.reason === 'waiting' ? s.heldWaiting : s.heldRunning)(clock(hold.since, language))
-      : mark === 'failed' || mark === 'skipped'
-        ? run.error
-        : null;
+          : w.markSkipped(when);
+  // Why, for a failed or skipped run: what the run recorded.
+  const why = mark === 'failed' || mark === 'skipped' ? run.error : null;
   return { mark, line: why === null || why === '' ? line : w.markWhy(line, why) };
 }

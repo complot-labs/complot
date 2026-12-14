@@ -143,7 +143,7 @@ describe('the schedule’s parts', () => {
 });
 
 describe('a run’s mark', () => {
-  it('says ran, had news, failed or skipped, with the reason it records', () => {
+  it('says ran, had news, failed or skipped, with the reason it records; a held fire in the room’s words', () => {
     expect(markOf(run('a', 'x'))).toBe('ran');
     expect(markOf(run('a', 'x', { news: true }))).toBe('news');
     expect(markOf(run('a', 'x', { outcome: 'failed', error: 'No network' }))).toBe('failed');
@@ -154,9 +154,10 @@ describe('a run’s mark', () => {
     const say = (part: Partial<RoutineRun>) =>
       markWords(run('a', 'x', part), NOW, 'en', agentsStrings.en, scheduleStrings.en)?.line;
     expect(say({ outcome: 'failed', error: 'No network' })).toMatch(/^Failed .*: No network$/);
-    expect(
-      say({ outcome: 'skipped', heldBy: { reason: 'running', since: NOW - 2 * HOUR } }),
-    ).toMatch(/^Skipped .*: the 8:00 am run was still running$/);
+    expect(say({ outcome: 'skipped', heldBy: { reason: 'running', since: NOW - 2 * HOUR } })).toBe(
+      'Skipped the 9:00 am run: the one before was still running',
+    );
+    expect(say({ outcome: 'skipped' })).toMatch(/^Skipped /);
     expect(say({ news: true })).toMatch(/^Ran .* and had news$/);
   });
 });
