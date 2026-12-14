@@ -44,7 +44,12 @@ async function engineWordsOnScreen(page: Page): Promise<string[]> {
       ].join(', '),
     )
     .allInnerTexts();
-  return texts.flatMap((text) => engineWordsIn(text).map((found) => `${found} in "${text}"`));
+  // A task this test hands out carries the demo tool's scripted call: the test's own words,
+  // shown as the task's text, not the app's.
+  const scripted = /call complot-[a-z-]+\.[a-z_]+ \{.*\}/g;
+  return texts.flatMap((text) =>
+    engineWordsIn(text.replace(scripted, '')).map((found) => `${found} in "${text}"`),
+  );
 }
 
 test('the chief creates an agent, hands it a task, follows the work and follows it up', async () => {
@@ -190,8 +195,11 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
 
     await test.step('an approval stays the person’s: the chief is refused and tells the person', async () => {
       await send(page, call('complot-agents.assign', { agent: 'Scout', task: 'approve' }));
-      const asks = card.nth(2);
-      await expect(asks).toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
+      // The newest card, then held by its task: a long conversation draws only what is near the
+      // view, so a count from the top is not stable once the person scrolls or comes back.
+      await expect(card.last()).toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
+      const task = await card.last().getAttribute('data-delegation');
+      const asks = page.locator(`${room} [data-delegation="${task}"][data-side="from"]`);
       await idle(page);
       await send(page, call('complot-agents.answer_question', { agent: 'Scout', answer: 'Yes' }));
       await idle(page);
@@ -214,6 +222,17 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
 
     await test.step('removing an agent that worked asks first', async () => {
       const made = page.locator(`${room} [data-made]`);
+      // The card is at the top of a long conversation: only rows near the view are drawn.
+      const scroller = page.locator(`${room} .th-scroll`);
+      await expect
+        .poll(
+          async () => {
+            await scroller.evaluate((view) => view.scrollTo({ top: 0 }));
+            return made.count();
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(1);
       await made.locator('[data-action="remove-made"]').click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.keyboard.press('Escape');
