@@ -2,7 +2,7 @@
  * What the Apps page and an agent's Apps card share: the words for what an
  * app does and where its sign-in stands, its mark, and its state line.
  */
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { AppSignState, ConnectedApp } from '../../../../shared/agents';
 import { type CatalogApp, OWN_APP_PORT } from '../../../../shared/app-catalog';
 import { Icon } from '../../../ui/Icon';
@@ -87,7 +87,13 @@ export function AppTile({
   const logo = logoOf(service);
   if (logo !== null) {
     return (
-      <span className="ag-tile" data-size={size} data-logo="" aria-hidden="true">
+      <span
+        className="ag-tile"
+        data-size={size}
+        data-logo=""
+        style={{ '--logo-fit': logo.fit } as CSSProperties}
+        aria-hidden="true"
+      >
         {logo.light === logo.dark ? (
           <img src={logo.light} alt="" draggable={false} />
         ) : (

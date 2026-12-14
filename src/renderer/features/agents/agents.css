@@ -2595,14 +2595,15 @@
         font-size: var(--type-ui);
       }
     }
-    /* A service's own logo is the whole picture, in its own colours: the tile
-       paints nothing behind it, and only the file made for the theme's
-       background is shown (docs/assets.md). */
+    /* A service's own logo sits inside the same tile, in its own colours, cut by
+       the tile's corners: an app icon fills it, a bare mark takes the share set
+       for it by eye (logos.ts). Only the file made for the theme's background
+       is shown (docs/assets.md). */
     &[data-logo] {
-      background: none;
       & > img {
-        width: 100%;
-        height: 100%;
+        flex: none;
+        width: calc(var(--logo-fit, 1) * 100%);
+        height: calc(var(--logo-fit, 1) * 100%);
         object-fit: contain;
       }
       :root[data-theme="light"] & > img[data-for="dark"],
