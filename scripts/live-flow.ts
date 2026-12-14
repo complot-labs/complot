@@ -20,6 +20,7 @@
  * app's own records; `--budget` (40) is a ceiling. Spends the tool's own
  * quota: run it by hand.
  */
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -81,6 +82,30 @@ function turnsRecorded(): number {
 }
 
 let stepStart = turnsRecorded();
+/**
+ * The tool's own version for the ledger, read once with `--version` (prints and exits; it
+ * changes nothing). Only for the tool whose command is known here; null otherwise.
+ */
+const COMMANDS: Readonly<Record<string, string>> = { opencode: 'opencode' };
+let version: string | null | undefined;
+function toolVersion(): string | null {
+  if (version !== undefined) return version;
+  const command = COMMANDS[provider];
+  version = null;
+  if (command === undefined) return version;
+  try {
+    const out = execFileSync(command, ['--version'], {
+      encoding: 'utf8',
+      shell: true,
+      timeout: 20_000,
+    });
+    version = out.trim().split(/\s+/).at(-1) ?? null;
+  } catch {
+    version = null;
+  }
+  return version;
+}
+
 function record(step: string, prompt: string, why: string, extra: Record<string, unknown>): void {
   appendFileSync(
     ledger,
@@ -89,6 +114,7 @@ function record(step: string, prompt: string, why: string, extra: Record<string,
         at: new Date().toISOString(),
         section: 'agents',
         tool: provider,
+        toolVersion: toolVersion(),
         model: values.model ?? null,
         effort: values.effort ?? null,
         step,
