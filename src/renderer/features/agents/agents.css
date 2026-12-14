@@ -1225,6 +1225,16 @@
       max-width: none;
     }
   }
+  /* What a watch saw change, before → after: the first thing behind its line. */
+  .ab-behind-change {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
   .ab-said {
     display: flex;
     flex-direction: column;

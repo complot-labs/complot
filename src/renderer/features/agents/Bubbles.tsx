@@ -244,7 +244,7 @@ function wakeGlyph(origin: { readonly on?: string; readonly shape?: WatchShape }
 
 /**
  * A turn a watch started: one line with what it follows and what was new (how many new items,
- * or that its value changed); its instruction behind it.
+ * or that its value changed); behind it, what changed (before → after), then its instruction.
  */
 function WatchMarker({ row }: { readonly row: Row<'user'> }) {
   const r = useStrings(readingStrings);
@@ -266,6 +266,7 @@ function WatchMarker({ row }: { readonly row: Row<'user'> }) {
       }
       at={row.item.at}
       fold={fold}
+      change={origin.change ?? null}
       said={origin.said}
       open={{ label: r.openWatch, run: () => focusDetails('watches', origin.watchId) }}
       openKey={`trigger:${row.item.id}`}

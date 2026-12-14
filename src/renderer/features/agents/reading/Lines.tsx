@@ -35,6 +35,8 @@ export interface TriggerLineProps {
   readonly at?: number;
   /** Runs folded behind this one that had nothing to tell. */
   readonly fold?: QuietFold | null;
+  /** What changed, in one line ("1 – 0 → 2 – 0"): first behind the line. */
+  readonly change?: string | null;
   /** What the turn was told: behind the line, never open by default. */
   readonly said?: string | null;
   /** The way to what started it ("Open the routine"). */
@@ -129,6 +131,7 @@ export function TriggerLine({
   what = null,
   at,
   fold = null,
+  change = null,
   said = null,
   open = null,
   openKey,
@@ -148,7 +151,11 @@ export function TriggerLine({
     }
     setOpened(next);
   };
-  const hasMore = (said !== null && said.trim() !== '') || fold !== null || open !== null;
+  const hasMore =
+    (change !== null && change !== '') ||
+    (said !== null && said.trim() !== '') ||
+    fold !== null ||
+    open !== null;
   // One shape for every kind: its name, then what (how many), then when, a dot apart.
   const counted = fold !== null && fold.count > 1;
   const head = (
@@ -210,6 +217,7 @@ export function TriggerLine({
       </Collapsible.Trigger>
       <Collapsible.Panel className="th-panel ab-marker-panel">
         <div className="ab-behind">
+          {change !== null && change !== '' && <p className="ab-behind-change">{change}</p>}
           {said !== null && said.trim() !== '' && <Clamped text={said} />}
           {fold !== null && fold.earlier.length > 0 && <Earlier fold={fold} />}
           {open !== null && (

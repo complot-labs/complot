@@ -226,6 +226,9 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       // One line: what it follows, that it changed, when.
       await expect(markers.first()).toContainText(/Harbor City v Rovers\s*·\s*changed/);
       await idle(page);
+      // Behind the line, first, what changed.
+      await markers.first().locator('.ab-marker-chip').click();
+      await expect(markers.first().locator('.ab-behind-change')).toHaveText('1 – 0 → 2 – 0');
       await expect(pageRow.locator('.ag-watch-log li[data-outcome="woke"]')).toContainText(
         'Woke Scout · 1 – 0 → 2 – 0',
       );
