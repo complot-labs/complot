@@ -164,14 +164,20 @@ const APP_NOUNS: Readonly<Record<string, readonly [string, string, string, strin
   stock: ['stock', 'stock', 'el inventario', 'el inventario'],
 };
 
-/** A connected app's server and action, from its tool's name; `null` for any other tool. */
+/**
+ * A connected app's server and action, from its tool's name; `null` for any other tool. Each
+ * tool names it its own way: `mcp__app-gmail__list_messages`, `app-gmail.list_messages`, or
+ * `app-gmail_list_messages` (a server's slug has no underscore, so the first one ends it).
+ */
 function appAction(name: string): { readonly app: string; readonly action: string } | null {
   const trimmed = name.trim();
   const parts = trimmed.split('__');
   const pair =
     parts.length >= 3 && parts[0] === 'mcp'
       ? ([parts[1] ?? '', parts.slice(2).join('_')] as const)
-      : (/^([A-Za-z][\w-]*)[.]([A-Za-z][\w-]*)$/.exec(trimmed)?.slice(1, 3) ?? null);
+      : (/^([A-Za-z][\w-]*)[.]([A-Za-z][\w-]*)$/.exec(trimmed)?.slice(1, 3) ??
+        /^([a-z0-9-]+)_([A-Za-z][\w-]*)$/.exec(trimmed)?.slice(1, 3) ??
+        null);
   if (pair === null) return null;
   const [server = '', action = ''] = pair;
   if (!server.startsWith(CONNECTED_APP_PREFIX)) return null;

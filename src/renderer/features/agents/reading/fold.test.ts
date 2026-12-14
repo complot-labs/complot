@@ -460,6 +460,13 @@ describe('own lines', () => {
     expect(appStep('mcp__app-shopify__fulfil_order', 'en', false, { failed: true })).toBe(
       'Shopify: could not fulfil an order',
     );
+    // The same steps as each tool names them: server and tool joined by a dot or an underscore.
+    expect(appStep('app-shopify_list_orders', 'en', false, { count: 4 })).toBe(
+      'Shopify: read 4 orders',
+    );
+    expect(appStep('app-github.list_tasks', 'en')).toBe('GitHub: read tasks');
+    expect(appStep('app-github_list_tasks', 'es')).toBe('GitHub: leyó tareas');
+    expect(appStep('read_file', 'en')).toBeNull();
   });
 
   it('says how many an app step brought back when it says: on its row and on its group’s line', () => {
