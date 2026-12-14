@@ -1,6 +1,7 @@
 /**
  * The agent's computer, large: the real page it works on, filling the room.
- * Above it, who it is and what state it is in, a row of its pages, and one
+ * Above it, who it is (its face moves with its state; the pill under the page
+ * says the state, once), a row of its pages, and one
  * quiet row of the page's own controls that act only once the person has
  * taken the page over; under it, what the agent is doing, Take over, and a
  * field to talk to it without leaving. While the agent works the page is the
@@ -31,7 +32,6 @@ import type { PersonRequest } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
-import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
 import { ChevronControl } from '../../../ui/ChevronControl';
 import { confirm } from '../../../ui/ConfirmDialog';
@@ -79,27 +79,26 @@ import { computerStrings } from './strings';
 
 // ---------------------------------------------------------------- title row
 
+/**
+ * Who it is: its face, which moves with its state, and its name. The state in words is the
+ * pill's, beside what answers it: the head does not say it again.
+ */
 function StageHead({
   agent,
   status,
-  holding,
   chat,
   onChat,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
-  /** The person holds one of its pages: the pill says so, and the title row says nothing else. */
-  readonly holding: boolean;
   /** The conversation is on screen; `null` while there is no page to show beside it. */
   readonly chat: boolean | null;
   readonly onChat: () => void;
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(computerStrings);
-  const language = useLanguage();
   // The name is written here: the title bar's path does not write it again.
   useHeaderNames('agents');
-  const state = headerState(status, s, language, holding);
   return (
     <header className="ag-cs-head ui-glass" data-weight="bar">
       {chat !== null && (
@@ -115,11 +114,6 @@ function StageHead({
       <div className="ag-cs-who">
         <AgentFace agent={agent} status={status} size={24} hint="state" />
         <span className="ag-cs-name">{agent.name}</span>
-        {state !== null && (
-          <span className="ag-head-state" role="status" data-state={status?.state}>
-            <Badge tone={state.tone}>{state.words}</Badge>
-          </span>
-        )}
       </div>
       <Button
         size={28}
@@ -449,6 +443,7 @@ function StagePill({
   readonly onShowChat: () => void;
 }) {
   const s = useStrings(agentsStrings);
+  const language = useLanguage();
   const apps = useApps();
   const state = useAgents();
   const [busy, setBusy] = useState(false);
@@ -469,9 +464,10 @@ function StagePill({
   const asked = !page.held && page.request !== null;
   // Asked, the reason is the whole line: Take over beside it already says what is asked.
   const reason = page.request?.reason.trim() ?? '';
-  // It waits on the person in the conversation (an approval, a question): the badge in the head
-  // says that it waits; the pill says what, in the ask's own words, with the one button that
-  // answers it. Never Take over beside it: that is not what is asked.
+  // It waits on the person in the conversation (an approval, a question): the pill says what, in
+  // the ask's own words, with the one button that answers it; with the conversation beside the
+  // page, where the ask's card says its words, only that it waits. Never Take over beside it:
+  // that is not what is asked.
   const waits =
     !page.held && !asked && status?.state === 'waiting'
       ? status.waitingFor === 'review'
@@ -483,6 +479,11 @@ function StagePill({
   const question =
     waits === 'answer' && status?.questionId != null
       ? (state.questions[status.questionId] ?? null)
+      : null;
+  // A turn that failed, or a plan's limit: the pill is where the large view says it.
+  const stopped =
+    !page.held && !asked && (status?.state === 'failed' || status?.state === 'limited')
+      ? (headerState(status, s, language)?.words ?? null)
       : null;
   const words = confirming
     ? s.signedInAsk(siteName(page.url, apps.apps))
@@ -497,12 +498,14 @@ function StagePill({
           : waits === 'review'
             ? s.asksReview
             : waits === 'answer'
-              ? (question?.text.trim() ?? '') || s.asksAnswer
-              : stageWords(page, acting, status, s);
+              ? (chat ? '' : (question?.text.trim() ?? '')) || s.asksAnswer
+              : (stopped ?? stageWords(page, acting, status, s));
   // The ask of a tool (a question of its own, something to allow) is read from the conversation,
-  // only while it waits.
+  // only while it waits, and only while the conversation that shows it is not on screen.
   const askThread =
-    waits !== null && question === null && status?.threadId != null ? status.threadId : null;
+    waits !== null && question === null && !chat && status?.threadId != null
+      ? status.threadId
+      : null;
   // With the conversation open, Answer goes to the ask itself, in the column.
   const answer = (): void => {
     if (!chat) {
@@ -892,7 +895,6 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
       <StageHead
         agent={agent}
         status={status}
-        holding={holding}
         chat={page === null || view === null ? null : view.chat}
         onChat={toggleChat}
       />
