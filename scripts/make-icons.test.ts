@@ -166,6 +166,26 @@ describe('the icon files', { timeout: 60_000 }, () => {
     }
   });
 
+  it('light the disc in the warning-mark color of each theme', () => {
+    const tokens = readFileSync(
+      new URL('../src/renderer/styles/tokens.css', import.meta.url),
+      'utf8',
+    );
+    const theme = (name: string): string => {
+      const start = tokens.indexOf(`:root[data-theme="${name}"] {`);
+      expect(start, name).toBeGreaterThan(-1);
+      return tokens.slice(start, tokens.indexOf('\n}', start));
+    };
+    const seed = (css: string, name: string): string =>
+      new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1]?.toLowerCase() ?? '';
+    const hex = (color: readonly number[]): string =>
+      `#${color.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
+    // Dark draws a warning mark in --warn itself; light has a seed of its own.
+    expect(theme('dark')).toContain('--warn-mark: var(--warn);');
+    expect(hex(TRAY_ATTENTION['on-dark'])).toBe(seed(theme('dark'), '--warn'));
+    expect(hex(TRAY_ATTENTION['on-light'])).toBe(seed(theme('light'), '--warn-mark'));
+  });
+
   it('draws the 16 px tray frame as the approved 16 px drawing', () => {
     const expected = rasterize(polygons(APPROVED_16), 16);
     for (const tone of ['on-dark', 'on-light'] as const) {
