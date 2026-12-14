@@ -43,6 +43,8 @@ export class Writer {
   writerId(): ProviderId | null {
     const usable = (id: ProviderId): boolean =>
       this.#providers.status(id)?.state === 'ready' &&
+      // A tool that is updating is left alone (`ProviderRegistry.quiet`).
+      !this.#providers.isQuiet(id) &&
       this.#providers.driver(id)?.generate !== undefined;
     const chosen = this.#choice();
     if (chosen !== '' && usable(chosen)) return chosen;
