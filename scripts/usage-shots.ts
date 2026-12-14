@@ -11,7 +11,10 @@
  * them. Dark in English and light in Spanish. Takes a heavy-work slot; prints the
  * machine's load with the time.
  *
- *   node scripts/usage-shots.ts --out <folder> [--no-build]
+ *   node scripts/usage-shots.ts --out <folder> [--no-build] [--only popover,agree-agent]
+ *
+ * `--only` retakes the pictures whose names start with one of the prefixes and keeps the other
+ * lines of the folder's `index.txt` as they were.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, freemem, loadavg, totalmem } from 'node:os';
@@ -26,6 +29,7 @@ const { values } = parseArgs({
   options: {
     out: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
+    only: { type: 'string' },
   },
 });
 if (values.out === undefined) {
@@ -34,6 +38,23 @@ if (values.out === undefined) {
 }
 const OUT = resolve(values.out);
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
+
+/** The prefixes of the pictures to retake; none given, every picture. */
+const ONLY =
+  values.only === undefined
+    ? null
+    : values.only
+        .split(',')
+        .map((prefix) => prefix.trim())
+        .filter((prefix) => prefix !== '');
+const wanted = (name: string): boolean =>
+  ONLY === null || ONLY.some((prefix) => name.startsWith(prefix));
+/** Whether any picture of a scene group (named by its prefixes) is retaken. */
+const anyOf = (...prefixes: string[]): boolean =>
+  ONLY === null ||
+  prefixes.some((group) =>
+    ONLY.some((prefix) => group.startsWith(prefix) || prefix.startsWith(group)),
+  );
 
 // The shared machine has two heavy-work slots, taken by their queue (`heavy.queue`): this script
 // runs only inside one this lane already holds, and never takes one itself.
@@ -88,6 +109,7 @@ async function resize(app: ElectronApplication, width: number, height: number): 
 }
 
 async function shot(page: Page, name: string, what: string): Promise<void> {
+  if (!wanted(name)) return;
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(OUT, `${name}.png`) });
   index.push(`${name}.png  ${what}`);
@@ -127,6 +149,7 @@ async function scrollAccounts(page: Page, to: 'top' | 'stale' | 'grok' | 'nothin
 for (const theme of ['dark', 'light']) {
   for (const language of ['en', 'es']) {
     if (!PAIRS.has(`${theme}-${language}`)) continue;
+    if (!anyOf('accounts', 'indicator', 'popover')) continue;
     const root = join(ROOT, '.tmp');
     mkdirSync(root, { recursive: true });
     const dataDir = mkdtempSync(join(root, 'usage-shots-'));
@@ -212,7 +235,7 @@ for (const theme of ['dark', 'light']) {
         await shot(
           page,
           `popover-${tag}`,
-          'The ring’s own popover on hover, whole inside the window: every window of every tool, an old figure’s age beside its tool',
+          'The ring’s own popover on hover, whole inside the window: every window of every tool; an old figure’s age after its tool’s name, whole on the line under it when the two do not fit one',
         );
         await page.mouse.move(2, 2);
         await staticCopy.evaluate((node) => {
@@ -266,6 +289,7 @@ async function sideBySide(
 for (const theme of ['dark', 'light']) {
   for (const language of ['en', 'es']) {
     if (!PAIRS.has(`${theme}-${language}`)) continue;
+    if (!anyOf('agree', 'ring-code')) continue;
     const root = join(ROOT, '.tmp');
     const dataDir = mkdtempSync(join(root, 'usage-agree-'));
     const runStarted = Date.now();
@@ -301,12 +325,13 @@ for (const theme of ['dark', 'light']) {
       await page.locator(`${room} .limits-continuing`).waitFor();
       await page.mouse.move(2, 790);
       await page.waitForTimeout(800);
+      const together = wanted(`agree-${tag}`);
       const agentPart = join(OUT, `.agree-agent-${tag}.png`);
-      await page.locator(room).screenshot({ path: agentPart });
+      if (together) await page.locator(room).screenshot({ path: agentPart });
       await shot(
         page,
         `agree-agent-${tag}`,
-        'An agent at its plan limit (its character limited), the notice with the reset, “Continuing at …” for that same moment, and the red ring of its room',
+        'An agent at its plan limit (its character limited), the notice “5-hour limit reached · resets …” in the composer’s words, “Continuing at …” for that same moment, and the red ring of its room',
       );
       const ring = page.locator('.usage-indicator').first();
       await ring.hover();
@@ -327,19 +352,21 @@ for (const theme of ['dark', 'light']) {
         .first();
       await card.waitFor();
       const cardPart = join(OUT, `.agree-card-${tag}.png`);
-      await card.screenshot({ path: cardPart });
+      if (together) await card.screenshot({ path: cardPart });
       await shot(
         page,
         `agree-card-${tag}`,
         'Settings › Accounts, opened from that ring: the demo tool’s card says “Limit reached · resets …”, the same words and minute',
       );
-      await sideBySide(app, [agentPart, cardPart], join(OUT, `agree-${tag}.png`));
-      rmSync(agentPart, { force: true });
-      rmSync(cardPart, { force: true });
-      index.push(
-        `agree-${tag}.png  The agent’s room and the Accounts card of its tool, taken a moment apart and put side by side: the limit, the continuing line and the card’s figure agree`,
-      );
-      log(`agree-${tag}`);
+      if (together) {
+        await sideBySide(app, [agentPart, cardPart], join(OUT, `agree-${tag}.png`));
+        rmSync(agentPart, { force: true });
+        rmSync(cardPart, { force: true });
+        index.push(
+          `agree-${tag}.png  The agent’s room and the Accounts card of its tool, taken a moment apart and put side by side: the limit, the continuing line and the card’s figure agree`,
+        );
+        log(`agree-${tag}`);
+      }
       await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
 
@@ -378,6 +405,7 @@ for (const theme of ['dark', 'light']) {
 
 // ── The kit's meter in one other place: the gallery's specimen ─────────────
 for (const theme of ['dark', 'light']) {
+  if (!anyOf('meter-gallery')) continue;
   const dataDir = mkdtempSync(join(ROOT, '.tmp', 'usage-meter-'));
   const { app, page } = await launchApp({ dataDir, settings: { 'appearance.theme': theme } });
   try {
@@ -399,7 +427,25 @@ for (const theme of ['dark', 'light']) {
   }
 }
 
-writeFileSync(join(OUT, 'index.txt'), `${index.join('\n')}\n`);
+/** A line's picture name: what comes before its two spaces. */
+const nameOf = (line: string): string => line.slice(0, line.indexOf('  '));
+let lines = index;
+if (ONLY !== null) {
+  // A partial retake: every other picture keeps its line, in its place.
+  let before: string[] = [];
+  try {
+    before = readFileSync(join(OUT, 'index.txt'), 'utf8').split('\n').filter(Boolean);
+  } catch {
+    before = [];
+  }
+  const fresh = new Map(index.map((line) => [nameOf(line), line]));
+  const known = new Set(before.map(nameOf));
+  lines = [
+    ...before.map((line) => fresh.get(nameOf(line)) ?? line),
+    ...index.filter((line) => !known.has(nameOf(line))),
+  ];
+}
+writeFileSync(join(OUT, 'index.txt'), `${lines.join('\n')}\n`);
 log(
-  `${index.length} pictures in ${OUT} (${Math.round((Date.now() - started) / 1000)} s, ${load()})`,
+  `${index.length} pictures taken, ${lines.length} listed in ${OUT} (${Math.round((Date.now() - started) / 1000)} s, ${load()})`,
 );
