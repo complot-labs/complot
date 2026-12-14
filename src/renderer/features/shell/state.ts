@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type { Section } from '../../../shared/workspace';
 import { getSetting, setSetting } from '../../lib/settings';
 import { createStore } from '../../lib/store';
+import { panelKeys } from './panel-keys';
 
 /**
  * The shell's own state and actions. This file imports no interface code, so
@@ -30,6 +31,12 @@ export interface ShellState {
   readonly narrow: boolean;
   /** The sheet is open (narrow only; never persisted). */
   readonly sheetOpen: boolean;
+  /**
+   * A view on screen needs the window's whole width for now (an agent's page
+   * large in a window too narrow for it beside the sidebar): the docked
+   * sidebar gives way. Never persisted: the remembered choice stays as it is.
+   */
+  readonly yielded: boolean;
   /** Side panels currently mounted in the shown section. */
   readonly panels: number;
   readonly sections: Readonly<Partial<Record<Section, SectionRegistration>>>;
@@ -39,6 +46,7 @@ export const shellState = createStore<ShellState>({
   mounted: false,
   narrow: false,
   sheetOpen: false,
+  yielded: false,
   panels: 0,
   sections: {},
 });
@@ -77,7 +85,19 @@ export function showSection(section: Section): void {
 export function toggleSidebar(): void {
   const state = shellState.get();
   if (state.narrow) patch({ sheetOpen: !state.sheetOpen });
+  // Given way for a view: the person brings it back, and the remembered choice stays.
+  else if (state.yielded && !getSetting('workspace.sidebarCollapsed')) patch({ yielded: false });
   else void setSetting('workspace.sidebarCollapsed', !getSetting('workspace.sidebarCollapsed'));
+}
+
+/** The docked sidebar gives way while a view needs the whole width (see `yielded`), or comes back. */
+export function yieldSidebar(on: boolean): void {
+  if (shellState.get().yielded !== on) patch({ yielded: on });
+}
+
+/** The narrow sheet of the sidebar is open over the content: Escape is its first. */
+export function isSidebarSheetOpen(): boolean {
+  return shellState.get().sheetOpen;
 }
 
 /** Closes the narrow sheet, e.g. after the person picked something in it. */
@@ -85,10 +105,19 @@ export function closeSidebarSheet(): void {
   if (shellState.get().sheetOpen) patch({ sheetOpen: false });
 }
 
-/** Opens or closes the side panel of the shown section, when it has one. */
+/**
+ * Opens or closes the side panel of the shown section, when it has one. Each
+ * section keeps its own (`panelKeys`); outside the shell, the keys of Code.
+ */
 export function togglePanel(): void {
   if (shellState.get().panels === 0) return;
-  void setSetting('workspace.panelOpen', !getSetting('workspace.panelOpen'));
+  const { open } = panelKeys(sectionOnScreen());
+  void setSetting(open, !getSetting(open));
+}
+
+/** The section on screen, or `null` while the shell itself is not (a development page). */
+export function sectionOnScreen(): Section | null {
+  return shellState.get().mounted ? getSetting('workspace.section') : null;
 }
 
 export function hasPanel(): boolean {

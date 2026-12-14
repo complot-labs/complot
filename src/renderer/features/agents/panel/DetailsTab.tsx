@@ -30,6 +30,7 @@ import { RiskNotes, ToolControls } from '../ToolControls';
 import { AgentAppsCard } from './AgentApps';
 import { ComputerSection } from './ComputerSection';
 import { MemorySection } from './MemorySection';
+import { PermissionSection } from './PermissionSection';
 import { RoutinesSection } from './RoutinesSection';
 import { WatchesSection } from './WatchesSection';
 
@@ -476,6 +477,7 @@ export function DetailsTab({ agent }: { readonly agent: Agent }) {
           <Section key={id} id={id}>
             {id === 'about' && <AboutSection agent={agent} />}
             {id === 'model' && <ModelSection agent={agent} busy={busy} />}
+            {id === 'permission' && <PermissionSection agent={agent} />}
             {id === 'memory' && <MemorySection agent={agent} />}
             {id === 'routines' && <RoutinesSection agent={agent} />}
             {id === 'watches' && <WatchesSection agent={agent} />}

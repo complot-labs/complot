@@ -5,7 +5,7 @@
  * Nothing here touches the window.
  */
 import type { Agent, AgentQuestion, AgentStatus, Delegation } from '../../../../shared/agents';
-import type { MessageOrigin, SessionControl } from '../../../../shared/sessions';
+import type { MessageOrigin } from '../../../../shared/sessions';
 
 /** Where a task stands, the last of its rounds deciding. */
 export type TaskLife =
@@ -104,18 +104,4 @@ export function workingFor(
   if (task === undefined) return null;
   const chief = agents.find((agent) => agent.id === task.fromAgentId) ?? null;
   return chief?.primary === true ? chief : null;
-}
-
-/** Every access control of the tool at its option that asks nothing. */
-export function liftsEverything(
-  controls: readonly SessionControl[],
-  values: Readonly<Record<string, string>>,
-): boolean {
-  const access = controls.filter((control) => control.role === 'access');
-  if (access.length === 0) return false;
-  return access.every((control) => {
-    const id = values[control.id] ?? control.value;
-    const option = control.options.find((entry) => entry.id === id);
-    return option !== undefined && option.unavailable === null && option.risk === 'unrestricted';
-  });
 }

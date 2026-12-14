@@ -35,6 +35,11 @@ export interface QuestionsHost {
   approvalMessage?(question: AgentQuestion, choiceId: string, note: string | null): string;
   /** "Always allow" answered after its call returned: the rule is kept for the agent's browser. */
   allowSite?(agentId: string, origin: string): void;
+  /**
+   * A purchase allowed after its call returned: its one final action may go on that site, in
+   * that conversation, without asking for it again.
+   */
+  allowSpend?(agentId: string, threadId: string, origin: string): void;
 }
 
 export type AskResult =
@@ -539,6 +544,10 @@ export class Questions {
         // Late: the agent's next try of this thing passes, and it hears the answer.
         if (choiceId === 'allow') {
           this.#passes.set(`${question.agentId}\n${row.ask_key ?? ''}`, this.#host.now() + PASS_MS);
+          const spent = stored(row)?.origin ?? null;
+          if (question.request?.money === true && spent !== null) {
+            this.#host.allowSpend?.(question.agentId, question.threadId, spent);
+          }
         }
         const origin = stored(row)?.origin ?? null;
         if (choiceId === 'allowForSite' && origin !== null) {

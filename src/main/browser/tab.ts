@@ -3,6 +3,7 @@ import {
   type BrowserWindow,
   type NavigationEntry,
   type Session,
+  View,
   WebContentsView,
 } from 'electron';
 import type { Logger } from '../../node/log';
@@ -33,6 +34,8 @@ export interface TabHooks {
 interface Placement {
   readonly window: BrowserWindow;
   rect: Rect;
+  /** Of the rect's height, how much at its foot is not drawn: something of the app floats there. */
+  foot: number;
 }
 
 /**
@@ -49,6 +52,11 @@ export class Tab {
   readonly createdAt = Date.now();
   readonly #hooks: TabHooks;
   #view: WebContentsView | null = null;
+  /**
+   * What holds the view on the app window: it cuts what is drawn of the page
+   * (its foot, while something of the app floats there) without resizing it.
+   */
+  #frame: View | null = null;
   #home: BaseWindow | null = null;
   #placement: Placement | null = null;
   #size: { width: number; height: number } = { ...AGENT_VIEWPORT };
@@ -197,10 +205,24 @@ export class Tab {
     this.#hooks.changed(this);
   }
 
-  /** Puts the view on the app window at `rect`, or takes it off screen (`null`). */
-  place(window: BrowserWindow | null, rect: Rect | null): void {
+  /**
+   * Puts the view on the app window at `rect`, or takes it off screen (`null`).
+   * Off screen it keeps the size it was shown at, unless `rest`: an agent's
+   * page goes back to the size the agent works at. On screen, `foot` is the
+   * height at the rect's foot that is not drawn: the page keeps the whole
+   * rect's size, so nothing in it moves.
+   */
+  place(window: BrowserWindow | null, rect: Rect | null, rest = false, foot = 0): void {
     if (window === null || rect === null || window.isDestroyed()) {
-      if (this.#placement === null) return;
+      const resized =
+        rest &&
+        (this.#size.width !== AGENT_VIEWPORT.width || this.#size.height !== AGENT_VIEWPORT.height);
+      if (resized) this.#size = { ...AGENT_VIEWPORT };
+      if (this.#placement === null) {
+        // Already off screen at another size: its hidden home takes the agent's size now.
+        if (resized) this.#mount();
+        return;
+      }
       // Taken off screen with the keyboard in it: the keyboard goes back to the app itself,
       // which would otherwise stay without it (and its own views without focus).
       const held = this.#placement.window;
@@ -214,7 +236,8 @@ export class Tab {
     if (bounds.width > 0 && bounds.height > 0)
       this.#size = { width: bounds.width, height: bounds.height };
     const same = this.#placement?.window === window;
-    this.#placement = { window, rect: bounds };
+    const cut = Math.max(0, Math.min(bounds.height, Math.round(foot)));
+    this.#placement = { window, rect: bounds, foot: cut };
     this.lastUsedAt = Date.now();
     const view = this.#view;
     if (view === null) {
@@ -222,7 +245,7 @@ export class Tab {
       return;
     }
     if (!same) this.#mount();
-    else view.setBounds(bounds);
+    else this.#fit(view);
   }
 
   /** Hides or shows the live view where it is placed (the still-image swap). */
@@ -323,11 +346,12 @@ export class Tab {
 
   destroy(): void {
     const view = this.#view;
-    this.#view = null;
     if (view !== null) {
       this.#unmount();
       if (!view.webContents.isDestroyed()) view.webContents.close();
     }
+    this.#view = null;
+    this.#frame = null;
     this.#placement = null;
     if (this.#home !== null && !this.#home.isDestroyed()) this.#home.destroy();
     this.#home = null;
@@ -344,20 +368,42 @@ export class Tab {
       if (this.#home !== null && !this.#home.isDestroyed()) {
         this.#home.contentView.removeChildView(view);
       }
-      placement.window.contentView.addChildView(view);
-      view.setBounds(placement.rect);
+      this.#frame ??= new View();
+      const frame = this.#frame;
+      for (const window of windowsHolding(frame)) {
+        if (window !== placement.window) window.contentView.removeChildView(frame);
+      }
+      if (!frame.children.includes(view)) frame.addChildView(view);
+      // Added again it comes on top of the window's other views, as a page brought on screen does.
+      placement.window.contentView.addChildView(frame);
+      this.#fit(view);
       return;
     }
     const home = this.#homeWindow();
-    for (const window of windowsHolding(view)) window.contentView.removeChildView(view);
+    this.#unmount();
     home.setContentSize(this.#size.width, this.#size.height);
     home.contentView.addChildView(view);
     view.setBounds({ x: 0, y: 0, width: this.#size.width, height: this.#size.height });
   }
 
+  /** The frame shows the rect but its foot; the page inside it keeps the whole rect's size. */
+  #fit(view: WebContentsView): void {
+    const placement = this.#placement;
+    const frame = this.#frame;
+    if (placement === null || frame === null) return;
+    const { rect, foot } = placement;
+    frame.setBounds({ x: rect.x, y: rect.y, width: rect.width, height: rect.height - foot });
+    view.setBounds({ x: 0, y: 0, width: rect.width, height: rect.height });
+  }
+
   #unmount(): void {
+    const frame = this.#frame;
+    if (frame !== null) {
+      for (const window of windowsHolding(frame)) window.contentView.removeChildView(frame);
+    }
     const view = this.#view;
     if (view === null) return;
+    if (frame?.children.includes(view) === true) frame.removeChildView(view);
     for (const window of windowsHolding(view)) window.contentView.removeChildView(view);
   }
 
@@ -519,8 +565,8 @@ function roundRect(rect: Rect): Rect {
   };
 }
 
-/** Every window whose content tree holds the view (at most one in practice). */
-function windowsHolding(view: WebContentsView): BaseWindow[] {
+/** Every window whose content view holds the view directly (at most one in practice). */
+function windowsHolding(view: View): BaseWindow[] {
   return BaseWindow.getAllWindows().filter(
     (window) => !window.isDestroyed() && window.contentView.children.includes(view),
   );

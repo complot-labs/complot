@@ -49,25 +49,6 @@ export function chiefCreates(setting: ChiefCreates, asksNothing: boolean): Chief
   return asksNothing ? 'itself' : setting;
 }
 
-/**
- * The tool's own mode asks nothing: every access control at its option that
- * asks nothing. A tool whose sandbox is lifted but that still asks before it
- * acts does ask. The same rule as the shared level's (`liftedBy`), which
- * takes its place once it lands; the interface reads it the same way.
- */
-export function liftsEverything(
-  controls: readonly SessionControl[],
-  values: Readonly<Record<string, string>>,
-): boolean {
-  const access = controls.filter((control) => control.role === 'access');
-  if (access.length === 0) return false;
-  return access.every((control) => {
-    const id = values[control.id] ?? control.value;
-    const option = control.options.find((entry) => entry.id === id);
-    return option !== undefined && option.unavailable === null && option.risk === 'unrestricted';
-  });
-}
-
 /** Why a new agent of the chief's is refused: the code, and the sentence for the model. */
 export interface MakingRefusal {
   readonly code: 'name' | 'role' | 'teamSize' | 'perDay';

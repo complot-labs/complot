@@ -23,6 +23,13 @@ export interface StatusLineProps {
   readonly onRemoveQueued?: (id: string) => void;
   /** Sends a queued message at once, ahead of the turn's end. */
   readonly onSendQueuedNow?: (id: string) => void;
+  /** Who the queue waits for: one quiet line says they go when it finishes. */
+  readonly waitsFor?: string | null;
+  /**
+   * A turn that did not finish holds the queue: the line says so once, with the control
+   * that sends what waits (the first now, the rest after it, in order).
+   */
+  readonly held?: boolean;
 }
 
 interface QueuedRowProps {
@@ -121,6 +128,8 @@ export const StatusLine = memo(function StatusLine({
   onEditQueued,
   onRemoveQueued,
   onSendQueuedNow,
+  waitsFor = null,
+  held = false,
 }: StatusLineProps) {
   const s = useStrings(threadStrings);
   const [open, setOpen] = useState(false);
@@ -169,9 +178,26 @@ export const StatusLine = memo(function StatusLine({
               aria-expanded={listed}
               onClick={() => setOpen((value) => !value)}
             >
-              {s.statusQueued(queued.length)}
+              {held ? s.queueHeld(queued.length) : s.statusQueued(queued.length)}
               <Icon name="chevron-up" size={12} />
             </button>
+            {held && onSendQueuedNow !== undefined && queued[0] !== undefined && (
+              <button
+                type="button"
+                className="th-status-word"
+                data-action=""
+                data-held=""
+                onClick={() => onSendQueuedNow(queued[0]?.id ?? '')}
+              >
+                {s.sendHeld}
+              </button>
+            )}
+            {!held && waitsFor !== null && (
+              <>
+                <i aria-hidden="true">·</i>
+                <span className="th-status-when">{s.queueSendsWhen(waitsFor, queued.length)}</span>
+              </>
+            )}
           </>
         )}
         {busy && onStop !== undefined && (

@@ -21,8 +21,11 @@
  */
 import type { ControlFacts } from './policy';
 
-/** How an agent may spend money: ask every time (the default), or never. */
-export type Spending = 'ask' | 'never';
+/**
+ * How an agent may spend money: ask every time (the default), never, or without asking (given
+ * to the browser only for an agent whose level asks nothing: `spendingAt` in `shared/levels.ts`).
+ */
+export type Spending = 'ask' | 'never' | 'without';
 
 /** How long an allowed purchase waits for its one final action. */
 export const SPEND_MS = 2 * 60_000;
@@ -99,11 +102,30 @@ export function paysOrOrders(facts: ControlFacts): boolean {
   return MARKS.test(facts.marks ?? '');
 }
 
-/** One allowed purchase: the one final action it permits, on that page, for a short time. */
+/**
+ * One allowed purchase: the one final action it permits, on that page, for a short time.
+ * `tabId: null`, an Allow that came after the call had returned: any tab of that site.
+ */
 export interface SpendPass {
-  readonly tabId: string;
+  readonly tabId: string | null;
   readonly origin: string;
   readonly until: number;
+}
+
+/**
+ * Whether the one action that pays may go now: `off` when spending is not allowed, `allow`
+ * without asking or on the purchase the person allowed (that page, in time), else
+ * `askFirst`: the agent asks with request_purchase.
+ */
+export function spendGate(
+  spending: Spending,
+  pass: SpendPass | undefined,
+  at: { readonly tabId: string; readonly origin: string | null; readonly now: number },
+): 'allow' | 'askFirst' | 'off' {
+  if (spending === 'never') return 'off';
+  if (spending === 'without') return 'allow';
+  if (pass === undefined || pass.origin !== at.origin || pass.until < at.now) return 'askFirst';
+  return pass.tabId === null || pass.tabId === at.tabId ? 'allow' : 'askFirst';
 }
 
 /** What the model is told when a final action is refused. */

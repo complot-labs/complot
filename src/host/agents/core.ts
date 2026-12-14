@@ -53,6 +53,7 @@ import {
 import { catalogApp } from '../../shared/app-catalog';
 import type { PolicyMode } from '../../shared/browser';
 import { clockTime, type Language } from '../../shared/i18n';
+import { levelOf, spendingAt } from '../../shared/levels';
 import type {
   Item,
   ItemOp,
@@ -76,7 +77,6 @@ import type {
 import type { ApprovalHandler, ToolsService } from '../tools/types';
 import {
   accessRisk,
-  asksNothing,
   clampBrowser,
   clampControls,
   clampFolders,
@@ -89,7 +89,7 @@ import { agentApprovals, appDetail, lateAnswerText, waitOf } from './asks';
 import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
 import { BriefingStore } from './briefings';
 import { attentionCauses, type Cause, CheckInStore, nextWait, statusCause } from './checkins';
-import { type ChiefCreates, liftsEverything, stateWords } from './chief';
+import { type ChiefCreates, stateWords } from './chief';
 import {
   type DelegationRecord,
   DelegationStore,
@@ -416,6 +416,8 @@ export class AgentsCore {
           ?.allowSite?.(`agent:${agentId}`, origin)
           .catch((error: unknown) => this.#o.log.warn('a site was not allowed', { error }));
       },
+      allowSpend: (agentId, threadId, origin) =>
+        this.#browser()?.allowSpend?.(`agent:${agentId}`, threadId, origin),
     });
     this.status = new StatusTracker(
       {
@@ -475,7 +477,8 @@ export class AgentsCore {
       },
       stopped: () => this.#stopped,
       refuse: (code, message) => new AgentsError(code, message),
-      asksNothing: (agent) => this.#asksNothing(agent),
+      // The top level (`shared/levels.ts`): the chief creates without asking there.
+      asksNothing: async (agent) => (await this.#levelOf(agent)) === 'free',
       providers: () => [...this.#providers.values()],
       controlsOf: (providerId, values) => this.#controlsOf(providerId, values),
       create: (draft, creator) => this.create(draft, creator),
@@ -856,7 +859,15 @@ export class AgentsCore {
       mainThreadId: providerChanged ? null : agent.mainThreadId,
       updatedAt: this.#clock.now(),
     };
-    this.store.save(updated);
+    // The level rules every ask; a change of the tool's mode can move it (`shared/levels.ts`).
+    const level = await this.#levelOf(updated);
+    const moved = level !== (await this.#levelOf(agent));
+    // "Without asking" counts only where nothing else asks: anywhere else it is "Ask every time".
+    const kept: Agent =
+      updated.spending === 'without' && level !== 'free'
+        ? { ...updated, spending: 'ask' }
+        : updated;
+    this.store.save(kept);
     const threads = this.#threads(id, false);
     if (providerChanged && agent.mainThreadId !== null) {
       // Conversations stay on the tool they began with: a new main one starts on the new tool.
@@ -877,6 +888,7 @@ export class AgentsCore {
       }
     }
     const reshaped =
+      moved ||
       patch.name !== null ||
       patch.role !== null ||
       patch.instructions !== null ||
@@ -884,17 +896,16 @@ export class AgentsCore {
       patch.browserMode !== null ||
       (patch.spending ?? null) !== null ||
       patch.folders !== null;
-    // The chief's level decides how it gets new agents: its tools say so from its next message.
-    const moved = updated.primary && patch.controls !== null && (await this.lead.moved(updated));
-    if (reshaped || moved) {
+    // A level that moved also changes how the chief gets new agents (`lead.creates`).
+    if (reshaped) {
       // The next message starts a session with the new identity and tools.
       for (const thread of threads) this.#restart(thread.id);
     }
-    this.#changed(updated);
+    this.#changed(kept);
     if (patch.name !== null || patch.role !== null || patch.instructions !== null) {
       this.#teamChanged(id);
     }
-    return this.store.get(id) ?? updated;
+    return this.store.get(id) ?? kept;
   }
 
   reorder(ids: readonly string[]): Agent[] {
@@ -1085,7 +1096,11 @@ export class AgentsCore {
   }
 
   /** The instructions the agent's next session gets. */
-  instructionsOf(agent: Agent, subject: string | null): string {
+  instructionsOf(
+    agent: Agent,
+    subject: string | null,
+    level: PolicyMode = agent.browserMode,
+  ): string {
     const provider = this.#providers.get(agent.providerId) ?? null;
     const abilities = abilitiesOf(
       agent,
@@ -1128,7 +1143,8 @@ export class AgentsCore {
         person: can('person'),
         apps,
         sites,
-        ...(can('browser') ? { spending: agent.spending } : {}),
+        ...(can('browser') ? { spending: spendingAt(level, agent.spending) } : {}),
+        asksNothing: level === 'free',
       },
       toolsMissing,
       memories,
@@ -1175,11 +1191,13 @@ export class AgentsCore {
     if (agent === null) return null;
     this.#threadAgent.set(thread.id, agent.id);
     const subject = [thread.title, thread.preview ?? ''].join(' ').trim();
+    // The level the person chose rules every ask of the app (`shared/levels.ts`).
+    const level = await this.#levelOf(agent);
     // How the chief gets a new agent, so its instructions and tools say it as it is.
     const creates = agent.primary ? await this.lead.creates(agent) : 'ask';
     const instructions =
       provider?.capabilities.includes('instructions') === true
-        ? this.instructionsOf(agent, subject === '' ? null : subject)
+        ? this.instructionsOf(agent, subject === '' ? null : subject, level)
         : null;
     const additionalDirectories = agent.folders.map((folder) => folder.path);
     if (!toolsOk || agent.paused) return { instructions, additionalDirectories };
@@ -1194,10 +1212,12 @@ export class AgentsCore {
       ? this.apps.grantedTo([`agent:${agent.id}`, `thread:${thread.id}`])
       : [];
     const apps = await this.apps.servers(granted);
-    const remotes = this.#remotes(granted, thread.id, [
-      ...apps.servers.map((server) => server.name),
-      ...apps.relays.map((relay) => relay.name),
-    ]);
+    const remotes = this.#remotes(
+      granted,
+      thread.id,
+      [...apps.servers.map((server) => server.name), ...apps.relays.map((relay) => relay.name)],
+      level === 'free',
+    );
     const grant = await this.#o.tools.grant({
       sessionKey: `thread:${thread.id}`,
       toolsets,
@@ -1217,8 +1237,9 @@ export class AgentsCore {
           ? {
               browser: {
                 profile: `agent:${agent.id}`,
-                mode: agent.browserMode,
-                spending: agent.spending,
+                mode: level,
+                asksNothing: level === 'free',
+                spending: spendingAt(level, agent.spending),
                 evaluate: false,
                 uploadRoots: [agent.workspace, ...additionalDirectories],
               },
@@ -1259,7 +1280,12 @@ export class AgentsCore {
    * lapsed is, and its calls say so. An acting tool asks first, except in a
    * watch's wake that was allowed to act.
    */
-  #remotes(apps: readonly ConnectedApp[], threadId: string, taken: readonly string[]) {
+  #remotes(
+    apps: readonly ConnectedApp[],
+    threadId: string,
+    taken: readonly string[],
+    free = false,
+  ) {
     const used = new Set(taken);
     return apps
       .filter(
@@ -1272,7 +1298,7 @@ export class AgentsCore {
         if (used.has(name)) name = `${name}-${app.id.slice(0, 4)}`;
         used.add(name);
         return this.accounts.remote(app, name, {
-          actsFreely: () => this.#watchMayAct(threadId, app.id),
+          actsFreely: () => free || this.#watchMayAct(threadId, app.id),
           approvalTitle: (tool) => this.#words().appApproval(app.name, tool),
         });
       });
@@ -3502,13 +3528,15 @@ export class AgentsCore {
     return this.#providers.get(id) ?? null;
   }
 
-  /**
-   * The agent's level asks nothing: its tool's own mode that asks nothing, or its permission
-   * set to ask nothing. (With the shared level, `levelOf(…) === 'free'`.)
-   */
-  async #asksNothing(agent: Agent): Promise<boolean> {
+  /** The level an agent works at (`shared/levels.ts`), for what it is told about asking. */
+  levelOf(agent: Agent): Promise<PolicyMode> {
+    return this.#levelOf(agent);
+  }
+
+  /** The level an agent works at: its tool's mode that asks nothing, else its own level. */
+  async #levelOf(agent: Agent): Promise<PolicyMode> {
     const controls = await this.#controlsOf(agent.providerId, agent.controls).catch(() => []);
-    return agent.browserMode === 'free' || liftsEverything(controls, agent.controls);
+    return levelOf(controls, agent.controls, agent.browserMode);
   }
 
   async #controlsOf(
@@ -3838,9 +3866,9 @@ export class AgentsCore {
   /** Whether an agent's routine change must be approved, and whether it is the first ever. */
   async #mustAsk(agent: Agent): Promise<{ ask: boolean; first: boolean }> {
     const first = this.store.state(CONSENT_KEY) !== '1';
-    if (first) return { ask: true, first };
-    const controls = await this.#controlsOf(agent.providerId, agent.controls).catch(() => []);
-    return { ask: !asksNothing(controls, agent.controls), first };
+    // A level that asks nothing asks nothing here either, the first time included.
+    if ((await this.#levelOf(agent)) === 'free') return { ask: false, first };
+    return { ask: true, first };
   }
 
   async #agentCreatesRoutine(
@@ -4191,7 +4219,8 @@ export class AgentsCore {
         'Proposed to the person; nothing is created until they accept',
       );
     }
-    if (!(await this.#approve(threadId, `${creator.name}: ${name}?`, detail, signal))) {
+    const free = (await this.#levelOf(creator)) === 'free';
+    if (!free && !(await this.#approve(threadId, `${creator.name}: ${name}?`, detail, signal))) {
       throw new AgentsError('agents.denied', 'The person did not approve the new agent');
     }
     const created = await this.create(

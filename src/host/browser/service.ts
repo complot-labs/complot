@@ -52,6 +52,11 @@ export interface BrowserService {
    * its call returned). Optional: test doubles leave it out.
    */
   allowSite?(profile: ProfileId, origin: string): Promise<void>;
+  /**
+   * A purchase allowed after its call returned: its one final action may go on that site in
+   * that conversation, once, for a short time. Optional: test doubles leave it out.
+   */
+  allowSpend?(profile: ProfileId, threadId: string, origin: string): void;
   /** The person stopped an agent: the sites they allowed for its conversations ask again. */
   forgetAllowed?(profile: ProfileId): void;
 }

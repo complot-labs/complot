@@ -506,6 +506,21 @@
     overflow: hidden;
     white-space: nowrap;
   }
+  /*
+   * The name and its state, one item of the line: the state never wraps away onto the line
+   * that is not seen (a long state in a narrow room did); it is cut past its words first, the
+   * name last.
+   */
+  .ag-head-title {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: var(--space-8);
+    min-width: 0;
+    & > .ag-head-state {
+      flex-shrink: 100;
+    }
+  }
   .ag-head-name {
     flex: 0 1 auto;
     min-width: 0;
@@ -1079,11 +1094,12 @@
   }
 
   /*
-   * The agent's browser, without a browser's frame: a card per page it has
-   * open (a picture of the page, its title, where it is). The cards sit on the
-   * panel's surface: the picture is the page itself, edged by a hairline;
-   * nothing paints a box. On hover a card says "Open" over its picture and
-   * offers to close the page at its corner.
+   * The agent's browser, without a browser's frame: one card, its computer. The
+   * picture is the page it shows now, edged by a hairline on the panel's surface;
+   * under it one line: the page's icon and title, its marks, and how many more
+   * pages are open. The card takes the panel's width up to the largest size a
+   * page's picture is drawn at (`--computer-max`: half an agent's page of
+   * 1280 × 800), so it is always a reduction, sharp, never stretched.
    */
   .ag-browser {
     display: flex;
@@ -1096,44 +1112,49 @@
     flex: 1;
     min-height: 0;
   }
-  .ag-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr));
-    gap: var(--space-20) var(--space-16);
-    margin: 0;
+  .ag-computer {
+    --computer-max: 640px; /* design-guard: allow the largest picture of a page: half its 1280 px */
     padding: var(--space-16);
-    list-style: none;
   }
   .ag-card {
     position: relative;
-    min-width: 0;
-  }
-  .ag-card-open {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-8);
     width: 100%;
+    max-width: var(--computer-max);
     min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
     color: var(--text);
     text-align: start;
+    &:has(> .ag-card-hit:focus-visible) > .ag-card-shot {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  /* The card's one target, laid over all of it. */
+  .ag-card-hit {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-lg);
+    background: none;
     cursor: default;
     &:focus-visible {
       outline: none;
-      & > .ag-card-shot {
-        outline: var(--focus-w) solid var(--focus);
-        outline-offset: var(--focus-off);
-      }
     }
+  }
+  /* The one action a failed page offers stands over the card's target. */
+  .ag-card-retry {
+    z-index: 2;
+    margin-top: var(--space-4);
   }
   .ag-card-shot {
     position: relative;
     display: grid;
     place-items: center;
     aspect-ratio: 16 / 10;
-    margin-bottom: var(--space-6);
     overflow: hidden;
     border: var(--hair) solid var(--line);
     border-radius: var(--r-lg);
@@ -1192,7 +1213,7 @@
     color: var(--text-2);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
   }
-  /* What a click does, over the picture, while the pointer is on the card: shown, not faded. */
+  /* What a press does, over the picture, while the pointer is on the card: shown, not faded. */
   .ag-card-pill {
     position: absolute;
     display: none;
@@ -1200,57 +1221,73 @@
     height: var(--h-control-sm);
     padding-inline: var(--space-12);
     border-radius: var(--r-full);
-    background: var(--bg-raised);
-    color: var(--text);
+    /*
+     * Drawn like the primary button, the inverse of the app: a raised surface vanished on a
+     * white page. A ring of its own ink keeps it apart from a page of its color. An edge, no
+     * drop: a shadow on a white page reads as a smudge.
+     */
+    background: var(--accent);
+    color: var(--on-accent);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
-    /* An edge, no drop: a shadow on a white page reads as a smudge. */
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    box-shadow: 0 0 0 var(--hair) color-mix(in srgb, var(--on-accent) 50%, transparent);
   }
-  /* Two classes: the kit's button sets its own position and display. */
-  .ag-card > .ag-card-close {
-    position: absolute;
-    top: var(--space-6);
-    right: var(--space-6);
+  .ag-card:hover .ag-card-pill,
+  .ag-card:has(> .ag-card-hit:focus-visible) .ag-card-pill {
+    display: inline-flex;
+  }
+  /* A failed page's picture says why and offers Try again: no Open over it. */
+  .ag-card[data-state="failed"] .ag-card-pill {
     display: none;
-    background: var(--bg-raised);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
   }
-  .ag-card:hover,
-  .ag-card:focus-within {
-    & .ag-card-pill {
-      display: inline-flex;
-    }
-    & > .ag-card-close {
-      display: inline-flex;
-    }
-  }
-  .ag-card-title,
-  .ag-card-host {
+  /* Under the picture, one line: the page's icon and name, its marks, the count of the rest. */
+  .ag-card-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .ag-card-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-16);
+    height: var(--space-16);
+    color: var(--text-2);
+    & > img {
+      border-radius: var(--r-xs);
+    }
   }
   .ag-card-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
     &[data-quiet] {
       color: var(--text-2);
       font-weight: var(--weight-regular);
     }
   }
-  .ag-card-where {
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
-    min-width: 0;
+  .ag-card-held {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-2);
+  }
+  .ag-card-more {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: var(--space-4);
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .ag-card-dot {
     flex: none;
@@ -1323,15 +1360,25 @@
     grid-column: 3;
     justify-self: end;
   }
-  .ag-cs-tabs {
+  /* The pages, then New page: it stays past the row's end however many pages scroll. */
+  .ag-cs-tabrow {
     display: flex;
     flex: none;
     align-items: center;
     gap: var(--space-4);
     min-width: 0;
     padding: var(--space-6) var(--space-12) 0;
+  }
+  .ag-cs-tabs {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
+    /* The page brought into view stops clear of a faded end. */
+    scroll-padding-inline: var(--space-32);
 
     /* An end with pages behind it fades: no tab is cut mid-word at the row's edge. */
     &[data-more] {
@@ -1350,10 +1397,45 @@
       --fade-end: var(--space-32);
     }
   }
+  /*
+   * A page's tab and its close glyph, which sits over the tab's end. As wide as what it says,
+   * up to a limit, so the gaps between tabs are even; short of room the other pages give way
+   * first, and the page in front keeps what it says.
+   */
+  .ag-cs-tab-wrap {
+    position: relative;
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
+    max-width: 220px; /* design-guard: allow the widest a page's tab grows */
+    &[data-selected] {
+      flex-shrink: 0;
+    }
+  }
+  /* Over the kit's own button rule, which may come later in the page. */
+  .ag-cs-tab-wrap > .ag-cs-tab-close {
+    position: absolute;
+    inset-block: 0;
+    right: var(--space-2);
+    margin-block: auto;
+    visibility: hidden;
+  }
+  /*
+   * Shown on the page in front, and on another while the pointer or the keyboard is on it; the
+   * tab makes room for it then, so what the tab says never runs under it.
+   */
+  .ag-cs-tab-wrap:is([data-selected], :hover, :focus-within) {
+    & > .ag-cs-tab-close {
+      visibility: visible;
+    }
+    & > .ag-cs-tab {
+      padding-inline-end: calc(var(--h-control-xs) + var(--space-4));
+    }
+  }
   .ag-cs-tab {
     display: flex;
-    flex: 0 1 220px; /* design-guard: allow the widest a page's tab grows */
-    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
+    flex: 1;
+    min-width: 0;
     align-items: center;
     gap: var(--space-6);
     height: var(--h-control-sm);
@@ -1466,6 +1548,12 @@
   .ag-cs-address:focus-within {
     box-shadow: inset 0 0 0 var(--focus-w) var(--focus);
   }
+  /*
+   * The live page is drawn square by the system over this box, so the box is square too: its
+   * still picture (while a divider is dragged, or something floats over it) has the same
+   * corners, and the shape does not change when one takes the other's place. Its inset is
+   * `PAGE_EDGES` in `stage/chat-column.ts`.
+   */
   .ag-cs-page {
     position: relative;
     display: flex;
@@ -1474,7 +1562,6 @@
     margin-inline: var(--space-12);
     overflow: hidden;
     border: var(--hair) solid var(--line);
-    border-radius: var(--r-lg);
     background: var(--bg-inset);
   }
   .ag-cs-real {
@@ -1506,21 +1593,174 @@
     --glass-drop: var(--drop-pill);
     border-radius: var(--r-full);
   }
-  /* What the pill says is read whole: where the room is short it wraps rather than being cut. */
+  /*
+   * One line, always: a pill that wrapped into a box took the page's height when an ask came.
+   * Cut at its end where the room is short; the whole of it is its tooltip and is read out.
+   */
   .ag-cs-pill-words {
     min-width: 0;
+    overflow: hidden;
     padding-inline: var(--space-2) var(--space-4);
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
-    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  /* Asked, the reason is the line, and it is often longer than one: a card's corner, not a capsule's. */
-  .ag-cs-pill[data-asks] {
+  .ag-cs-pill > .ui-btn {
+    flex: none;
+  }
+  /*
+   * Over the page's foot after a send from the field under it: what was sent and the answer,
+   * one exchange at a time. Main does not draw the page under it (the page keeps its size,
+   * nothing in it moves). Its content fades; the surface never slides, it is cut to its content.
+   */
+  .ag-cs-exchange {
+    --glass-drop: var(--drop-pill);
+    position: absolute;
+    z-index: 1;
+    inset-inline: 0;
+    bottom: var(--space-12);
+    display: grid;
+    width: calc(100% - 2 * var(--space-16));
+    max-width: var(--column-w);
+    margin-inline: auto;
+    padding: var(--space-12) var(--space-16);
     border-radius: var(--r-xl);
-    & > .ag-cs-pill-words {
-      padding-block: var(--space-4);
+    /* Stepped back: one quiet line, as wide as its words. */
+    &[data-phase="quiet"] {
+      width: fit-content;
+      max-width: min(calc(100% - 2 * var(--space-16)), calc(var(--column-w) / 2));
+      padding: 0;
+      border-radius: var(--r-full);
+    }
+  }
+  /* One exchange's content; the one it replaces fades out in the same place. */
+  .ag-cs-x {
+    display: flex;
+    grid-area: 1 / 1;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+    animation: ag-cs-x-in var(--dur-swap) var(--ease-out) both;
+    /* Seen going after a key too: the keyboard takes the swap to nothing and keeps a short exit. */
+    &[data-leaving],
+    &[data-fading] {
+      animation-name: ag-cs-x-out;
+      animation-duration: max(var(--dur-swap), var(--dur-exit));
+    }
+    &[data-leaving] {
+      pointer-events: none;
+    }
+  }
+  @keyframes ag-cs-x-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes ag-cs-x-out {
+    to {
+      opacity: 0;
+    }
+  }
+  .ag-cs-x-line {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-8);
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    /* The arrow and the face take the same width: the lines start their words together. */
+    & > .ui-icon,
+    & > .ag-face {
+      flex: none;
+      margin-block: calc((var(--type-ui-line) - var(--space-16)) / 2);
+    }
+    & > .ui-icon {
+      width: var(--space-16);
+      color: var(--text-3);
+    }
+    /* What the person sent, in the quieter ink: the answer under it is what is new. */
+    &[data-who="person"] {
+      color: var(--text-2);
+    }
+    &[data-who="queue"] {
+      align-items: center;
+      & > .ui-icon {
+        margin-block: 0;
+      }
+    }
+  }
+  .ag-cs-x-sent,
+  .ag-cs-x-one {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ag-cs-x-answer {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  /* A few lines of the answer; the rest is in the conversation, one press away. */
+  .ag-cs-x-words {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+  .ag-cs-x-note {
+    margin: 0;
+    color: var(--text-3);
+  }
+  .ag-cs-x-more {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    margin: 0;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > .ui-btn {
+      margin-inline-start: auto;
+    }
+  }
+  .ag-cs-x-made {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .ag-cs-x-recall {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8) var(--space-12);
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    cursor: default;
+    & > .ag-face {
+      flex: none;
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
     }
   }
   /* The agent's details. */
@@ -1793,6 +2033,10 @@
   }
   .ag-routine-last[data-outcome="failed"] {
     color: var(--bad);
+  }
+  /* Why a fire was skipped is an explanation: it reads in the second ink. */
+  .ag-routine-why {
+    color: var(--text-2);
   }
   /* The routine that is the chief's daily briefing: its mark before the name. */
   .ag-routine-mark {
@@ -2122,6 +2366,12 @@
     color: var(--warn);
   }
   .ag-modes + .ui-settings-row {
+    border-top: var(--hair) solid var(--line);
+  }
+  /* What no level changes closes the card, under a line as its rows are. */
+  .ui-settings-card > .ag-level-keeps {
+    margin: 0;
+    padding: var(--space-12) var(--space-16);
     border-top: var(--hair) solid var(--line);
   }
   .ag-site {

@@ -150,12 +150,6 @@ export class TeamLead {
     return creates;
   }
 
-  /** Its level changed how the chief gets new agents (an edit of its permission). */
-  async moved(chief: Agent): Promise<boolean> {
-    const before = this.known(chief);
-    return (await this.creates(chief)) !== before;
-  }
-
   /** The last `creates` worked out for this chief (its setting before any session). */
   known(chief: Agent): ChiefCreates {
     return this.#creates.get(chief.id) ?? this.#h.settings.creates();

@@ -1,4 +1,4 @@
-import type { Agent, Memory } from '../../shared/agents';
+import type { Agent, Memory, SpendingRule } from '../../shared/agents';
 import type { Language } from '../../shared/i18n';
 import { appServerName } from '../../shared/tools';
 
@@ -24,7 +24,9 @@ export interface InstructionInput {
     /** Sites the person signed in to in this agent's browser, with their page. */
     readonly sites?: readonly { readonly name: string; readonly url: string }[];
     /** How the agent may spend money in its browser (`browser` only); absent: no buying tool. */
-    readonly spending?: 'ask' | 'never';
+    readonly spending?: SpendingRule;
+    /** Its level asks nothing (`shared/levels.ts`): nothing of the app waits for an Allow. */
+    readonly asksNothing?: boolean;
   };
   /** Why the app's tools are missing, when the tool cannot take them. */
   readonly toolsMissing: string | null;
@@ -161,20 +163,36 @@ export function composeInstructions(input: InstructionInput): string {
       `- Memory (${appServerName('memory')}): before you start on something, recall what you know about it. When you learn something worth keeping (a fact, a preference of the person, a lesson from a mistake), remember it in one short sentence. Never store passwords, tokens or other secrets. Forget what turns out to be wrong.`,
     );
   }
+  const free = tools.asksNothing === true;
   if (tools.person) {
     how.push(
-      `- The person (${appServerName('person')}): when you need them (a decision, a missing detail, a confirmation), ask them with the ask tool and wait for the answer instead of guessing. If ask returns before they answer, end your turn: the answer arrives as your next message. Use notify only to tell them something important while they are away.`,
+      `- The person (${appServerName('person')}): when the task is unclear, or you do not know which of several things they mean or where to look, ask them one short question with a few options (the ask tool) instead of guessing. If ask returns before they answer, end your turn: the answer arrives as your next message. Use notify only to tell them something important while they are away.`,
     );
   }
+  // Kept to two plain lines: a free model asks for what it lacks, never for what it may do.
+  if (free) {
+    how.push(
+      '- You may act without asking: the person lets you open sites, act on pages and use your apps. Ask only for what you do not know.',
+    );
+  }
+  how.push(
+    '- Never ask the person for permission in words: when an action needs their Allow, the app asks them itself.',
+  );
   if (tools.browser) {
     how.push(
       `- Browser (${appServerName('browser')}): the browser is your own and keeps its sign-ins. When a page needs the person to sign in or pass a check, ask them to take over the page (ask_person, with signIn for a sign-in): they sign in themselves. Never type a password or a code, never try credentials, never ask for a password in the conversation.`,
     );
     // Kept short on purpose: a free model follows two plain lines, not a paragraph.
-    how.push(
-      '- Some browser actions wait for the person to allow them. If a tool says they have not answered yet, do not try again: end your turn; their answer arrives as your next message.',
-    );
-    if (tools.spending === 'ask') {
+    if (!free) {
+      how.push(
+        '- Some browser actions wait for the person to allow them. If a tool says they have not answered yet, do not try again: end your turn; their answer arrives as your next message.',
+      );
+    }
+    if (tools.spending === 'without') {
+      how.push(
+        '- Money: you may place orders and pay without asking when the task calls for it. Never type card numbers; the person does that.',
+      );
+    } else if (tools.spending === 'ask') {
       how.push(
         '- Money: before the click that places an order, pays, transfers or bets, call request_purchase with the item, the seller and the total exactly as the page shows them. Make that one final click only after the person allows it. Never type card numbers; the person does that.',
       );
@@ -186,7 +204,7 @@ export function composeInstructions(input: InstructionInput): string {
     const sites = tools.sites ?? [];
     if (sites.length > 0) {
       how.push(
-        `- Signed in for you in your browser: ${sites.map((site) => `${site.name} (${site.url})`).join(', ')}. The person signed in there themselves; you act as them, so anything that sends, deletes, buys or changes the account asks them first.`,
+        `- Signed in for you in your browser: ${sites.map((site) => `${site.name} (${site.url})`).join(', ')}. The person signed in there themselves; you act as them${free ? '.' : ', so anything that sends, deletes, buys or changes the account asks them first.'}`,
       );
     }
   }

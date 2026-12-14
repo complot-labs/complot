@@ -3,7 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { BrowserTab, ProfileId } from '../../../shared/browser';
 import { host } from '../../lib/host';
 import { createStore, type Store, useStore } from '../../lib/store';
-import { sortedTabs, withoutTab, withTab } from './panel/pages';
+import { sortedTabs, usedAfter, usedIn, withoutTab, withTab } from './panel/pages';
 import { actingPage } from './stage/stage';
 import { useAgents } from './store';
 
@@ -13,9 +13,11 @@ export interface AgentTabs {
   readonly error: string | null;
   /** Oldest first. */
   readonly tabs: readonly BrowserTab[];
+  /** The page the agent acted on last while this window looked, if it is still open. */
+  readonly lastUsed: string | null;
 }
 
-const NOTHING: AgentTabs = { phase: 'loading', error: null, tabs: [] };
+const NOTHING: AgentTabs = { phase: 'loading', error: null, tabs: [], lastUsed: null };
 const stores = new Map<ProfileId, Store<AgentTabs>>();
 let wired = false;
 
@@ -27,14 +29,20 @@ function wire(): void {
   host.on('browser.tabChanged', (tab) => {
     const store = stores.get(tab.profile);
     if (store === undefined || store.get().phase !== 'ready') return;
-    store.set((before) => ({ ...before, tabs: withTab(before.tabs, tab) }));
+    store.set((before) => ({
+      ...before,
+      tabs: withTab(before.tabs, tab),
+      // Its computer shows the page it used last, once the action itself is over.
+      lastUsed: usedAfter(before.lastUsed, before.tabs, tab),
+    }));
   });
   host.on('browser.tabClosed', ({ tabId, profile }) => {
     const store = stores.get(profile);
     if (store === undefined) return;
     store.set((before) => {
       const tabs = withoutTab(before.tabs, tabId);
-      return tabs === before.tabs ? before : { ...before, tabs };
+      if (tabs === before.tabs) return before;
+      return { ...before, tabs, lastUsed: before.lastUsed === tabId ? null : before.lastUsed };
     });
   });
   // After the host comes back its tabs are read again.
@@ -48,12 +56,22 @@ function read(profile: ProfileId): Promise<void> {
   const store = stores.get(profile);
   if (store === undefined) return Promise.resolve();
   return host.call('browser.tabs', { profile }).then(
-    (tabs) => store.set({ phase: 'ready', error: null, tabs: sortedTabs(tabs) }),
+    (tabs) =>
+      store.set((before) => {
+        const sorted = sortedTabs(tabs);
+        return {
+          phase: 'ready',
+          error: null,
+          tabs: sorted,
+          lastUsed: usedIn(sorted, before.lastUsed),
+        };
+      }),
     (error: unknown) =>
       store.set({
         phase: 'error',
         error: error instanceof Error ? error.message : String(error),
         tabs: [],
+        lastUsed: null,
       }),
   );
 }
@@ -75,6 +93,28 @@ function storeOf(profile: ProfileId): Store<AgentTabs> {
 export function useHolding(agentId: string): boolean {
   const store = storeOf(profileOf(agentId));
   return useSyncExternalStore(store.subscribe, () => store.get().tabs.some((tab) => tab.held));
+}
+
+/**
+ * Keeps an agent's pages read and current without drawing again on every
+ * change of them: for a view that reads one page or one fact (`useAgentTab`,
+ * `useHolding`). While an agent works its pages change on every action.
+ */
+export function useAgentTabsKept(agentId: string): void {
+  const profile = profileOf(agentId);
+  storeOf(profile);
+  useEffect(() => {
+    wire();
+    void read(profile);
+  }, [profile]);
+}
+
+/** One page of an agent's browser, or `null`: drawn again only when that page changes. */
+export function useAgentTab(agentId: string, tabId: string | null): BrowserTab | null {
+  const store = storeOf(profileOf(agentId));
+  return useSyncExternalStore(store.subscribe, () =>
+    tabId === null ? null : (store.get().tabs.find((tab) => tab.id === tabId) ?? null),
+  );
 }
 
 export function useAgentTabs(agentId: string): AgentTabs {

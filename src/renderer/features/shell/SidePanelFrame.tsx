@@ -15,6 +15,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Splitter } from '../../ui/Splitter';
 import { slideX, tokenMs, usePresence, windowShown } from './motion';
 import { PANEL, sheetWidth } from './panel-size';
+import { usePanelKeys, usePanelOpen } from './section-context';
 import { shellInternals, shellState, togglePanel } from './state';
 import { shellStrings } from './strings';
 
@@ -54,9 +55,10 @@ export interface SidePanelFrameProps {
  * the content by one hairline. Default 44 % of the card, never under 340 px.
  * When the card is narrower than 900 px it overlays the content as a sheet.
  *
- * Open state and width are the shell's (`workspace.panelOpen`, shared by
- * every panel): toggle with `shell.togglePanel()`, `<PanelToggle />` or the
- * shortcut. Mount one frame per section, inside the section's main area.
+ * Open state and width are the shell's, one pair per section (`panelKeys`):
+ * a trip to the other section leaves them as they were. Toggle with
+ * `shell.togglePanel()`, `<PanelToggle />` or the shortcut. Mount one frame
+ * per section, inside the section's main area.
  *
  * With tabs, put one `<Tabs className="contents">` around the frame: the tab
  * list goes in `tabs` (the panel head) and the tab panels in `panel`.
@@ -70,8 +72,9 @@ export function SidePanelFrame({
   disabled = false,
 }: SidePanelFrameProps) {
   const s = useStrings(shellStrings);
-  const open = useSetting('workspace.panelOpen') && !disabled;
-  const stored = useSetting('workspace.panelWidth');
+  const keys = usePanelKeys();
+  const open = useSetting(keys.open) && !disabled;
+  const stored = useSetting(keys.width);
   const frame = useRef<HTMLDivElement>(null);
   const aside = useRef<HTMLElement>(null);
   const [space, setSpace] = useState(0);
@@ -154,7 +157,7 @@ export function SidePanelFrame({
               onCommit={(next) => {
                 setDragged(null);
                 // The default share is stored as 0, so it keeps following the card's width.
-                void setSetting('workspace.panelWidth', next === auto ? 0 : next);
+                void setSetting(keys.width, next === auto ? 0 : next);
               }}
               min={PANEL.min}
               max={max}
@@ -171,7 +174,7 @@ export function SidePanelFrame({
 /** The glyph that opens and closes the side panel; put it in a header or in the title tools. */
 export function PanelToggle() {
   const s = useStrings(shellStrings);
-  const open = useSetting('workspace.panelOpen');
+  const open = usePanelOpen();
   return (
     <IconButton
       label={s.togglePanel}

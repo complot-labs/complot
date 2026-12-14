@@ -73,6 +73,8 @@ export const threadStrings = defineStrings({
     showSecret: 'Show',
     hideSecret: 'Hide',
     insteadPlaceholder: 'Or say what to do instead',
+    /** The quiet way from an approval to where the level of asking is set. */
+    openLevel: 'Permission',
     needsYou: 'Needs you',
 
     files: (count: number) => (count === 1 ? '1 file' : `${count} files`),
@@ -94,6 +96,11 @@ export const threadStrings = defineStrings({
     editQueued: 'Edit',
     removeQueued: 'Remove',
     sendQueuedNow: 'Send now',
+    /** While messages wait for the agent's turn: when they go. */
+    queueSendsWhen: (name: string, _count: number) => `Sends when ${name} finishes`,
+    /** After a turn that did not finish: what waits, said once, beside the control that sends it. */
+    queueHeld: (count: number) => (count === 1 ? '1 message held' : `${count} messages held`),
+    sendHeld: 'Send',
     saveQueued: 'Save',
     cancelEdit: 'Cancel',
 
@@ -168,6 +175,7 @@ export const threadStrings = defineStrings({
     showSecret: 'Mostrar',
     hideSecret: 'Ocultar',
     insteadPlaceholder: 'O decir qué hacer en su lugar',
+    openLevel: 'Permiso',
     needsYou: 'Requiere atención',
 
     files: (count: number) => (count === 1 ? '1 archivo' : `${count} archivos`),
@@ -189,6 +197,11 @@ export const threadStrings = defineStrings({
     editQueued: 'Editar',
     removeQueued: 'Quitar',
     sendQueuedNow: 'Enviar ahora',
+    queueSendsWhen: (name: string, count: number) =>
+      count === 1 ? `Se envía cuando ${name} termine` : `Se envían cuando ${name} termine`,
+    queueHeld: (count: number) =>
+      count === 1 ? '1 mensaje retenido' : `${count} mensajes retenidos`,
+    sendHeld: 'Enviar',
     saveQueued: 'Guardar',
     cancelEdit: 'Cancelar',
 

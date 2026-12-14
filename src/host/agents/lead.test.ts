@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentDraft, AgentPatch, Delegation } from '../../shared/agents';
 import type { ProfileId } from '../../shared/browser';
-import type { Item, SessionControl } from '../../shared/sessions';
+import type { Item } from '../../shared/sessions';
 import type { BrowserService } from '../browser/service';
 import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import { silent } from '../sessions/engine/testing';
 import type { ToolsetDefinition } from '../tools/types';
-import { chiefCreates, liftsEverything, makingRefusal, readBack, roleKey } from './chief';
+import { makingRefusal, readBack, roleKey } from './chief';
 import { DelegationStore } from './delegations';
 import { agentsMigrations } from './migrations';
 import { Questions } from './questions';
@@ -649,28 +649,6 @@ describe('open tasks across a restart', () => {
 });
 
 describe('the rules, as functions', () => {
-  it('reads a permission as asking nothing only when every access control is at its top', () => {
-    const access = (id: string, value: string) =>
-      ({
-        id,
-        role: 'access',
-        label: id,
-        value,
-        defaultValue: 'ask',
-        options: [
-          { id: 'ask', label: 'Ask', risk: 'none', unavailable: null },
-          { id: 'all', label: 'All', risk: 'unrestricted', unavailable: null },
-        ],
-      }) as unknown as SessionControl;
-    // A tool whose sandbox is lifted but which still asks before it acts does ask.
-    const two = [access('sandbox', 'all'), access('approvals', 'ask')];
-    expect(liftsEverything(two, {})).toBe(false);
-    expect(liftsEverything(two, { approvals: 'all' })).toBe(true);
-    expect(liftsEverything([], {})).toBe(false);
-    expect(chiefCreates('ask', liftsEverything(two, {}))).toBe('ask');
-    expect(chiefCreates('ask', liftsEverything(two, { approvals: 'all' }))).toBe('itself');
-  });
-
   it('compares roles without their articles and punctuation', () => {
     expect(roleKey('The researcher.')).toBe(roleKey('researcher'));
     expect(roleKey('Un investigador')).toBe(roleKey('investigador'));

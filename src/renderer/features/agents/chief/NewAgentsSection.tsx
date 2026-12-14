@@ -10,13 +10,14 @@ import { setSetting, useSetting } from '../../../lib/settings';
 import { Segmented } from '../../../ui/Segmented';
 import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { fail } from '../actions';
-import { useAsksNothing } from './level';
+import { useLevel } from '../level';
 import { chiefStrings } from './strings';
 
 export function NewAgentsSection({ agent }: { readonly agent: Agent }) {
   const s = useStrings(chiefStrings);
   const creates = useSetting('agents.chiefCreates');
-  const free = useAsksNothing(agent);
+  // At the top level ("Asks nothing") it never asks: the choice does not apply.
+  const free = useLevel(agent) === 'free';
   return (
     <SettingsCard label={s.teamSection}>
       {free ? (

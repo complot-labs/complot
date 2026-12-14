@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Agent, AgentQuestion, AgentStatus, Delegation } from '../../../../shared/agents';
-import type { SessionControl } from '../../../../shared/sessions';
 import { detailSections } from '../model';
 import { chiefStrings } from './strings';
-import {
-  answeredByChief,
-  chainOf,
-  chiefDraws,
-  lifeOf,
-  liftsEverything,
-  rootOf,
-  workingFor,
-} from './team-model';
+import { answeredByChief, chainOf, chiefDraws, lifeOf, rootOf, workingFor } from './team-model';
 
 const task = (id: string, extra: Partial<Delegation> = {}): Delegation =>
   ({
@@ -155,22 +146,5 @@ describe('the chief’s details', () => {
     );
     expect(detailSections({ ...base, primary: false })).not.toContain('team');
     expect(detailSections(base)).not.toContain('team');
-  });
-
-  it('read its permission as asking nothing only with every access control at the top', () => {
-    const access = (id: string, value: string): SessionControl =>
-      ({
-        id,
-        role: 'access',
-        value,
-        options: [
-          { id: 'ask', risk: 'none', unavailable: null },
-          { id: 'all', risk: 'unrestricted', unavailable: null },
-        ],
-      }) as unknown as SessionControl;
-    expect(liftsEverything([access('mode', 'ask')], {})).toBe(false);
-    expect(liftsEverything([access('mode', 'ask')], { mode: 'all' })).toBe(true);
-    expect(liftsEverything([access('mode', 'all'), access('net', 'ask')], {})).toBe(false);
-    expect(liftsEverything([], {})).toBe(false);
   });
 });

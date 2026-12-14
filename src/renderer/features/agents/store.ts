@@ -51,7 +51,8 @@ export type DetailsSection =
   | 'computer'
   | 'team'
   | 'tools'
-  | 'danger';
+  | 'danger'
+  | 'permission';
 
 export interface AgentsState {
   readonly phase: 'loading' | 'ready' | 'error';
