@@ -105,6 +105,11 @@ export function chiefAnsweredForModel(chief: string, question: string, answer: s
   return `${chief} (who leads the agents here) answered what you asked the person earlier ("${question}"): ${answer}`;
 }
 
+/** A plain question the chief answered while the asking call still waited, as that call's result. */
+export function chiefAnsweredInCall(chief: string, answer: string): string {
+  return `${chief} (who leads the agents here) answered for the person: ${answer}`;
+}
+
 /** A task that did not finish, as the chief's next message. */
 export function failureForModel(name: string, id: string, task: string, error: string): string {
   return `${name} could not finish the task you assigned (delegation ${id}):\n${quoted(firstLine(task))}\n\n${quoted(error)}`;

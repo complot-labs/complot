@@ -43,7 +43,13 @@ export interface QuestionsHost {
 }
 
 export type AskResult =
-  | { readonly state: 'answered'; readonly id: string; readonly answer: string }
+  | {
+      readonly state: 'answered';
+      readonly id: string;
+      readonly answer: string;
+      /** The chief, when it answered for the person; null when the person did. */
+      readonly by: AnsweredBy | null;
+    }
   | { readonly state: 'pending'; readonly id: string }
   | { readonly state: 'cancelled'; readonly id: string };
 
@@ -119,7 +125,7 @@ function toQuestion(row: Row): AgentQuestion {
 
 /** How an ask ended for a call still waiting on it. */
 type Settled =
-  | { readonly kind: 'answered'; readonly answer: string }
+  | { readonly kind: 'answered'; readonly answer: string; readonly by: AnsweredBy | null }
   /** Dismissed, or the work that asked was stopped. */
   | { readonly kind: 'closed' }
   /** Its request left the turn; the ask stays open for the person. */
@@ -484,7 +490,7 @@ export class Questions {
     if (outcome.kind === 'closed') return { state: 'cancelled', id };
     // Answered while the call waited: the call carries it, no message needed.
     this.#inline.add(id);
-    return { state: 'answered', id, answer: outcome.answer };
+    return { state: 'answered', id, answer: outcome.answer, by: outcome.by };
   }
 
   async #waitApproval(
@@ -630,9 +636,20 @@ export class Questions {
       .run(state, answer, this.#host.now(), by?.id ?? null, id);
     const live = this.#live.get(id);
     this.#live.delete(id);
-    live?.settle(answer === null ? { kind: 'closed' } : { kind: 'answered', answer });
+    live?.settle(answer === null ? { kind: 'closed' } : { kind: 'answered', answer, by });
     if (state === 'cancelled') live?.controller.abort();
-    if (notice !== null) {
+    if (notice === null && state === 'answered' && by !== null && answer !== null) {
+      // The chief answered while the asking call still waited: its request card goes with the
+      // call, so one line in the agent's conversation keeps the question, the answer and who
+      // gave it. The person answering in the call needs none: the card settles in place.
+      const words = this.#host.words;
+      const said =
+        words.answeredBy?.(by.name, question.text, answer) ?? words.answered(question.text, answer);
+      const itemId = this.#note(question, said, 'info', null);
+      this.#db
+        .prepare('UPDATE agents_questions SET notice_item_id = ? WHERE id = ?')
+        .run(itemId, id);
+    } else if (notice !== null) {
       const words = this.#host.words;
       const shown =
         question.kind === 'approval'

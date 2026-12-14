@@ -456,6 +456,31 @@ describe('the chief supervises', () => {
     expect(carried?.text).toContain('Lead (who leads the agents here) answered what you asked');
   }, 45_000);
 
+  it('answers a question its agent still waits on in its call, and says who answered', async () => {
+    const { core, say, items, chief, writer, thread, settled } = await team({ waitMs: 20_000 });
+    void say(
+      chief.id,
+      call('assign', {
+        agent: 'Writer',
+        task: 'call complot-person.ask {"question":"Which tone?","options":["Warm","Dry"]}',
+      }),
+    );
+    await until(() => core.questions.pending(writer.id).length === 1, 15_000);
+    await settled(thread(chief.id));
+    await say(chief.id, call('answer_question', { agent: 'Writer', answer: 'Warm' }));
+    await settled(thread(writer.id));
+    // The agent reads who answered, never that the person did.
+    const said = results(items(thread(writer.id)));
+    expect(said.some((text) => text.includes('Lead (who leads the agents here) answered'))).toBe(
+      true,
+    );
+    expect(said.some((text) => text.startsWith('The person answered'))).toBe(false);
+    // The person reads it in the agent's conversation: the question, the answer, who gave it.
+    const kept = notices(items(thread(writer.id))).filter((n) => n.code === 'agentQuestion');
+    expect(kept.map((n) => n.text)).toEqual(['Lead answered · Which tone? · Warm']);
+    expect(core.questions.list(writer.id)[0]).toMatchObject({ answeredBy: chief.id });
+  }, 45_000);
+
   it('makes events close together one wake', async () => {
     const { core, say, items, clock, chief, writer, scout, thread, settled } = await team({
       waitMs: 30,

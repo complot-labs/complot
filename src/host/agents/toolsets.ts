@@ -8,6 +8,7 @@ import type {
   ToolsetDefinition,
 } from '../tools/types';
 import { ToolError } from '../tools/types';
+import { chiefAnsweredInCall } from './framing';
 import type { AskResult } from './questions';
 
 /** Options every agent toolset takes: how long a waiting call holds before it returns. */
@@ -413,7 +414,11 @@ export function personToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
             waitMs: context.options.waitMs,
             signal: context.signal,
           });
-          if (result.state === 'answered') return `The person answered: ${result.answer}`;
+          if (result.state === 'answered') {
+            return result.by === null
+              ? `The person answered: ${result.answer}`
+              : chiefAnsweredInCall(result.by.name, result.answer);
+          }
           if (result.state === 'cancelled')
             return 'The person dismissed the question. Go on without it.';
           return 'The person has not answered yet. The question stays open in the conversation. End your turn now; their answer will arrive as your next message.';
