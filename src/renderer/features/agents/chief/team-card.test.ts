@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { Agent, AgentQuestion, AgentStatus, Delegation } from '../../../../shared/agents';
 import { detailSections } from '../model';
 import { chiefStrings } from './strings';
-import { answeredByChief, chainOf, chiefDraws, lifeOf, rootOf, workingFor } from './team-model';
+import {
+  answeredByChief,
+  answerShown,
+  chainOf,
+  chiefDraws,
+  lifeOf,
+  rootOf,
+  workingFor,
+} from './team-model';
 
 const task = (id: string, extra: Partial<Delegation> = {}): Delegation =>
   ({
@@ -69,6 +77,23 @@ describe('a task the chief handed out', () => {
     expect(lifeOf([task('d1', { state: 'done' })], undefined)).toBe('done');
     expect(lifeOf([task('d1', { state: 'failed' })], undefined)).toBe('failed');
     expect(lifeOf([task('d1', { state: 'refused' })], undefined)).toBe('refused');
+  });
+
+  it('holds the latest answer once the task has one, never an older one under new work', () => {
+    const first = task('d1', { state: 'replied', reply: 'Open 10 to 5.' });
+    expect(answerShown([first], 'answered')).toBe('Open 10 to 5.');
+    // A follow-up at work: the card says what it does now, not the earlier answer under it.
+    const more = task('d2', { parentId: 'd1', state: 'working' });
+    expect(answerShown([first, more], 'working')).toBeNull();
+    expect(answerShown([first, more], 'waiting')).toBeNull();
+    expect(answerShown([first, task('d2', { parentId: 'd1', state: 'sent' })], 'sent')).toBeNull();
+    const told = task('d2', { parentId: 'd1', state: 'done', reply: 'Closed on Mondays.' });
+    expect(answerShown([first, told], 'done')).toBe('Closed on Mondays.');
+    // A failed or refused round says why, not an answer.
+    expect(
+      answerShown([first, task('d2', { parentId: 'd1', state: 'failed' })], 'failed'),
+    ).toBeNull();
+    expect(answerShown([task('d1', { state: 'replied', reply: '  ' })], 'answered')).toBeNull();
   });
 
   it('keeps the answer in the card: the chief’s conversation does not say it again', () => {

@@ -20,7 +20,7 @@ import { openAt, teamStore } from '../team';
 import { plainLine } from '../text';
 import { failureWords, refusalWords } from './refusal';
 import { type ChiefStrings, chiefStrings } from './strings';
-import { chainOf, lifeOf, type TaskLife } from './team-model';
+import { answerShown, chainOf, lifeOf, type TaskLife } from './team-model';
 
 const STATE_WORDS: Readonly<Record<TaskLife, keyof ChiefStrings>> = {
   sent: 'taskSent',
@@ -100,9 +100,7 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
   const ended = last.endedAt ?? last.updatedAt;
   // When the round started while it runs; when it ended once it has.
   const time = clock(live || life === 'sent' ? last.createdAt : ended, language);
-  // The latest answer: the follow-up's once it has one, else the task's.
-  const answered = [...chain].reverse().find((round) => (round.reply ?? '').trim() !== '');
-  const answer = life === 'failed' || answered === undefined ? null : answered.reply;
+  const answer = answerShown(chain, life);
   const open = (): void => {
     // Where the agent took the latest round; at its answer once there is one.
     if (last.toTurnId !== null && !live && life !== 'sent') {
@@ -156,9 +154,7 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
               {now}
             </span>
           )}
-          {answer !== null && answer !== undefined && (
-            <span className="ch-task-answer">{plainLine(answer)}</span>
-          )}
+          {answer !== null && <span className="ch-task-answer">{plainLine(answer)}</span>}
         </span>
       </button>
     </div>

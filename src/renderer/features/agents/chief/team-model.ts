@@ -60,6 +60,17 @@ export function lifeOf(chain: readonly Delegation[], status: AgentStatus | undef
 }
 
 /**
+ * The answer the card holds: the latest round's, once the task is answered or done. While a
+ * follow-up is handed out or at work, none: an earlier answer under "Writing" would read as the
+ * new one. A round that failed or was refused says why instead.
+ */
+export function answerShown(chain: readonly Delegation[], life: TaskLife): string | null {
+  if (life !== 'answered' && life !== 'done') return null;
+  const answered = [...chain].reverse().find((round) => (round.reply ?? '').trim() !== '');
+  return answered?.reply ?? null;
+}
+
+/**
  * How the chief's part draws another agent's message in this conversation: `news`, a line of
  * what woke it; `card`, nothing (the task's card says it); `null`, the conversation's own way.
  */
