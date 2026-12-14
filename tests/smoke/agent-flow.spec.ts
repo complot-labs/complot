@@ -47,6 +47,13 @@ async function createAgent(page: Page, name: string): Promise<void> {
   await idle(page);
 }
 
+/** The last ask card ends above what floats over the end of the thread. */
+async function clearsDock(page: Page): Promise<boolean> {
+  const ask = await page.locator(card).last().boundingBox();
+  const dock = await page.locator(`${room} .th-dock`).boundingBox();
+  return ask !== null && dock !== null && ask.y + ask.height <= dock.y + 1;
+}
+
 type Shown = { title: string; body: string };
 const shown = (app: ElectronApplication): Promise<Shown[]> =>
   app.evaluate(
@@ -148,7 +155,12 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
     const site = 'shop.test';
     const launched = await launchApp({
       dataDir: join(work, 'data'),
-      settings: { 'workspace.section': 'agents' },
+      // Each section keeps its own panel: Code's open says nothing about Agents' (closed here).
+      settings: {
+        'workspace.section': 'agents',
+        'workspace.panelOpen': true,
+        'workspace.agentsPanelOpen': false,
+      },
       switches: [shopSwitch()],
       env: {
         COMPLOT_TEST_ASK_WAIT_MS: '4000',
@@ -176,9 +188,14 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
         'title',
         `${shop?.named}/`,
       );
-      // One quiet way out: to where the level of asking is set, not a third choice.
+      // One quiet way out: to where the level of asking is set, not a third choice. Agents'
+      // panel was closed (Code's open): the way out opens it.
+      await expect(page.locator('[data-section="agents"] .shell-panel')).toBeHidden();
       await page.locator(`${card} [data-action="open-level"]`).click();
+      await expect(page.locator('[data-section="agents"] .shell-panel')).toBeVisible();
       await expect(page.locator('[data-section="permission"]')).toBeVisible();
+      // The room narrowed and the card grew: it still clears the dock, its choices in view.
+      await expect.poll(() => clearsDock(page), { timeout: 5_000 }).toBe(true);
       await page.locator('[data-control="details"]').click();
       await idle(page);
       // Its two tries joined the one ask: still one card, nothing opened, the turn ended waiting.
@@ -398,6 +415,26 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       if ((await rows.count()) === 0) await word.click();
       await rows.nth(0).getByRole('button', { name: 'Remove' }).click();
       await expect(word).toHaveCount(0);
+    });
+
+    await test.step('an ask open: the roster names it, and Send now answers it with the words', async () => {
+      await send(page, 'approve');
+      await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
+      // The line names the ask, as for a site; the chip beside it says a review waits.
+      const line = page
+        .locator('.ag-row[data-agent]', { hasText: 'Keeper' })
+        .locator('.ag-row-preview');
+      await expect(line).toHaveText('Run git status?');
+      await send(page, 'Look at the log instead');
+      await expect(word).toHaveText('1 queued');
+      if ((await rows.count()) === 0) await word.click();
+      // Said in words on its row, not a bare arrow.
+      await expect(rows.nth(0).locator('[data-action="send-now"]')).toHaveText('Send now');
+      await rows.nth(0).getByRole('button', { name: 'Send now' }).click();
+      await expect(page.locator(card)).toHaveCount(0, { timeout: 15_000 });
+      await expect(word).toHaveCount(0);
+      await expect(page.locator(room)).toContainText('Look at the log instead');
+      await idle(page);
     });
 
     expect(errors).toEqual([]);

@@ -2,12 +2,12 @@
  * Pictures of what waits for the person, in the real built app with the demo
  * tool and a stand-in shop on this machine (`shop.test`, nothing real):
  * the Permission field when an agent is made; a site's ask with its quiet way
- * to the level, and how it settled (Allow once, Deny, what to do instead,
+ * to the level (the card clear of the dock once the panel opens), and how it settled (Allow once, Deny, what to do instead,
  * Always allow); the purchase card, the shop's own order count before and
- * after Allow, and the card denied; Details with the site rules and the
- * Permission section at each level (and set by the tool's own mode), with
- * Spending's three choices; the queue (when it goes, its row actions, Send
- * now with an ask open, what a stop holds); and a routine's fire skipped
+ * after Allow, and the card denied with the count unchanged; Details with the site rules and the
+ * Permission section at each level (and set by the tool's own mode, with the
+ * way to that mode), with Spending's three choices; the queue (when it goes,
+ * its row actions, Send now with an ask open and after it, what a stop holds); and a routine's fire skipped
  * because its last run still waits. At 1280×800, the cards, levels and queue
  * again at 720×600, in both themes and both languages (or the ones asked);
  * throwaway data in `.tmp/`.
@@ -57,11 +57,14 @@ const WORDS = {
     buyLamp: 'Buy the trail lamp',
     buyStove: 'Buy the camp stove too',
     pay: 'Pay',
-    // `approve` is the demo tool's word for an ask of its own that waits for the person.
-    approve: 'Check the repository first (approve)',
-    // `slow` is the demo tool's word for a long answer.
-    long: 'Read every review, slow and careful',
+    // Plain sentences: the script table below gives each the stand-in tool's turn (an ask of its
+    // own, a long answer, a routine offered), so no script word or call is in a bubble.
+    approve: 'Check the repository first',
+    long: 'Read every review of the lamp',
     queued: ['Then compare two other lamps', 'Keep it under $60', 'Tell me the delivery date'],
+    // Said to the agent with Send now while its ask is open: the ask's answer, in words.
+    instead2: 'Skip that and look at the lamp',
+    suggest: 'Make that a daily routine at 9:00',
     routine: 'Lamp price',
     routinePrompt: 'Check the lamp price and buy it if it dropped',
     more: 'More for',
@@ -81,9 +84,11 @@ const WORDS = {
     buyLamp: 'Compra la lámpara de camping',
     buyStove: 'Compra también el hornillo',
     pay: '¿Pagar',
-    approve: 'Revisa primero el repositorio (approve)',
-    long: 'Lee cada reseña con calma (slow)',
+    approve: 'Revisa primero el repositorio',
+    long: 'Lee cada reseña de la lámpara',
     queued: ['Luego compara otras dos lámparas', 'Que no pase de 60 $', 'Dime la fecha de entrega'],
+    instead2: 'Deja eso y mira la lámpara',
+    suggest: 'Haz de eso una rutina diaria a las 9:00',
     routine: 'Precio de la lámpara',
     routinePrompt: 'Mira el precio de la lámpara y cómprala si bajó',
     more: 'Más de',
@@ -176,6 +181,21 @@ for (const theme of ['dark', 'light'] as const) {
       [w.buyStove]: [openTab('/express'), call('browser', 'request_purchase', stove)].join('\n'),
       [w.routinePrompt]: [openTab('/checkout'), call('browser', 'request_purchase', lamp)].join(
         '\n',
+      ),
+      // The stand-in tool's own turns, named by its script words.
+      [w.approve]: 'approve',
+      [w.long]: 'slow',
+      [w.suggest]: call('routines', 'suggest_routine', {
+        name: w.routine,
+        prompt: w.routinePrompt,
+        schedule: { kind: 'daily', time: '09:00' },
+      }),
+      // What waits in the queue is short work: the three fit on one screen once sent.
+      ...Object.fromEntries(
+        [...w.queued, w.instead2].map((said) => [
+          said,
+          call('browser', 'tabs', { action: 'list' }),
+        ]),
       ),
     };
     const work = mkdtempSync(join(ROOT, '.tmp', 'flow-shots-'));
@@ -332,7 +352,11 @@ for (const theme of ['dark', 'light'] as const) {
       await page.waitForSelector('[data-section="permission"]');
       await settle(page, 900);
       await away();
-      await shot('way-out', 'Permission pressed on the card: Details opens at the level');
+      await shot(
+        'way-out',
+        'Permission pressed on the card: Details opens at the level; the card clears the dock',
+      );
+      await small('way-out', 'the way out at 720x600: the card still clears the dock', false);
       await details(false);
       await choose(new RegExp(`^${w.allow}$`));
       await settled();
@@ -368,6 +392,8 @@ for (const theme of ['dark', 'light'] as const) {
         'spend-denied',
         `the stove purchase denied: one line; still ${shop.orders.length}`,
       );
+      if (shop.orders.length !== 1) throw new Error(`Deny left ${shop.orders.length} orders`);
+      await orders('orders-denied', `the shop's orders after Deny (still ${shop.orders.length})`);
 
       // ── The same site asked in fresh conversations: Deny, then words ───────
       await sideConversation();
@@ -408,7 +434,27 @@ for (const theme of ['dark', 'light'] as const) {
       for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
       await latest(page);
       await page.mouse.move(1270, 790);
-      await shot('queue-ask', 'an ask open, two waiting: Send now reached by keyboard on a row');
+      await shot(
+        'queue-ask',
+        'an ask open, two waiting: Send now reached by keyboard; the roster names the ask',
+      );
+      // Send now while the ask is open: the first one answers it, in words, and the ask settles.
+      await page.keyboard.press('Shift+Tab');
+      await rows.first().locator('[data-action="send-now"]').click();
+      await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
+      await idle(page);
+      await page.waitForFunction(
+        () => document.querySelectorAll('.ag-room .th-queued').length === 0,
+        null,
+        { timeout: 60_000 },
+      );
+      await idle(page);
+      await latest(page);
+      await away();
+      await shot(
+        'queue-ask-sent',
+        'Send now pressed with the ask open: the message answered it; the other went after',
+      );
       const clear = async (): Promise<void> => {
         for (let left = await rows.count(); left > 0; left--) {
           await openQueue(left);
@@ -419,10 +465,6 @@ for (const theme of ['dark', 'light'] as const) {
           );
         }
       };
-      await clear();
-      await choose(new RegExp(`^${w.deny}$`));
-      await page.waitForSelector(card, { state: 'detached', timeout: 15_000 });
-      await idle(page);
 
       // ── Always allow: the whole record is one line ─────────────────────────
       await sideConversation();
@@ -449,8 +491,8 @@ for (const theme of ['dark', 'light'] as const) {
       await permission.locator('[data-mode="ask"]').click();
       await section('permission');
       await away();
-      await shot('level-ask', 'Permission: Ask first');
-      await small('level-ask', 'Permission: Ask first at 720x600', false);
+      await shot('level-ask', 'Permission: Careful');
+      await small('level-ask', 'Permission: Careful at 720x600', false);
       await permission.locator('[data-mode="free"]').click();
       await page.getByRole('alertdialog').waitFor();
       await away();
@@ -519,14 +561,7 @@ for (const theme of ['dark', 'light'] as const) {
       await settle(page, 700);
 
       // ── A routine whose last run still waits for the person ────────────────
-      await send(
-        page,
-        call('routines', 'suggest_routine', {
-          name: w.routine,
-          prompt: w.routinePrompt,
-          schedule: { kind: 'daily', time: '09:00' },
-        }),
-      );
+      await send(page, w.suggest);
       const offer = page.locator('[data-proposal][data-kind="routine"][data-state="open"]');
       await offer.waitFor({ timeout: 30_000 });
       await idle(page);
@@ -561,11 +596,7 @@ for (const theme of ['dark', 'light'] as const) {
       await section('routines');
       await away();
       await shot('skipped-fire', 'a fire skipped: the schedule, then the skip with its reason');
-      await shot(
-        'skipped-fire-part',
-        'the routine row alone',
-        again.locator('.ag-routine', { hasText: w.routine }),
-      );
+      await shot('skipped-fire-part', 'the Routines card alone, its label whole', again);
       await leave();
 
       // ── The tool's own mode that asks nothing sets the level ───────────────
@@ -588,6 +619,16 @@ for (const theme of ['dark', 'light'] as const) {
       await shot('level-lifted', "Permission set by the tool's own mode that asks nothing");
       await shot('level-lifted-part', 'the Permission card alone, set by the tool', lifted);
       await small('level-lifted', 'Permission set by the tool at 720x600', false);
+      // Its one quiet control: to the tool's own mode, where it is changed.
+      await section('permission');
+      await lifted.locator('[data-action="change-mode"]').click();
+      await settle(page, 900);
+      const landed = await page.evaluate(
+        () => (document.activeElement as HTMLElement | null)?.dataset.control ?? null,
+      );
+      if (landed !== 'access') throw new Error(`Change landed on ${landed}`);
+      await away();
+      await shot('level-lifted-change', "Change pressed: the tool's own mode, in view and focused");
     } catch (error) {
       failed = true;
       await page

@@ -36,8 +36,9 @@ export function enabled(): boolean {
 
 /**
  * `COMPLOT_TEST_DEMO_CALLS` (JSON: words → call lines): a prompt that holds those words plays
- * those calls, as if the lines had been written. A picture's person then writes plain words
- * and the conversation never shows a call. Never read in a packaged build (the demo tool is
+ * those calls, as if the lines had been written (or, given one of the script's own words such
+ * as `approve`, that turn). A picture's person then writes plain words and the conversation
+ * never shows a call or a script word. Never read in a packaged build (the demo tool is
  * not in one). A prompt that writes its own call lines plays those: its arguments may quote
  * the very words (a routine's prompt, offered in a call).
  */
