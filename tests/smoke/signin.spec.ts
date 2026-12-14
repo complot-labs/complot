@@ -269,7 +269,7 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await scoutSite.locator('[data-action="sign-in-site"]').click();
       await expect(dialog()).toHaveCount(0);
       await expect(page.locator(pill)).toContainText('Sign in to Gmail, then hand it back');
-      // The page Sign in again opened, not the agent's older tab still at the same address.
+      // The page this sign-in opened, not the agent's older tab still at the same address.
       await pageAt(running, '/signin', opened);
       await inPage(running, '/signin', PERSON_SIGNS_IN);
       await expect.poll(() => cookies(running, scout), { timeout: 15_000 }).toBe(1);
