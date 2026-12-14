@@ -224,11 +224,34 @@ async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
 }
 
 /** A fresh conversation of the agent: nothing allowed in an earlier one counts. */
+/** How many conversations the app has recorded, read from its own database. */
+function threadsRecorded(): number {
+  const file = join(dataDir, 'complot.db');
+  if (!existsSync(file)) return 0;
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    const row = db.prepare('SELECT COUNT(*) AS n FROM sessions_threads').get() as { n: number };
+    return row.n;
+  } catch {
+    return 0;
+  } finally {
+    db?.close();
+  }
+}
+
 async function newConversation(): Promise<void> {
+  const before = threadsRecorded();
   await page.locator('[data-control="conversations"]').click();
   await page.getByRole('menuitem', { name: 'New side conversation' }).click();
-  // Its thread starts with the tool's own session, which takes a moment: a message sent
-  // before it shows would land in the conversation still on screen.
+  // Its thread starts with the tool's own session, which takes a moment, and an empty
+  // conversation already on screen looks the same: a message sent before the new one
+  // exists lands in the one still shown. So wait for the app to record it.
+  const end = Date.now() + 60_000;
+  while (threadsRecorded() <= before) {
+    if (Date.now() > end) throw new Error('The side conversation did not start. Nothing was sent.');
+    await page.waitForTimeout(250);
+  }
   await page.waitForFunction(
     () => document.querySelectorAll('.ag-room .ab-bubble, .ag-room .th-request').length === 0,
     null,
