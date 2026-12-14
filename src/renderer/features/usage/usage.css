@@ -30,11 +30,12 @@
     gap: var(--space-8);
   }
 
+  /* The age follows the name, and drops whole under it when the two do not fit one line. */
   .usage-tool-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-8);
+    column-gap: var(--space-8);
     min-width: 0;
   }
 
@@ -84,6 +85,7 @@
   }
   .usage-age {
     color: var(--text-3);
+    white-space: nowrap;
   }
   /* A figure that could not be read again: the glyph says a reason is on hover. */
   [data-usage-age][data-failed] {
