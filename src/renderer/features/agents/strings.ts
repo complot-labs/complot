@@ -946,7 +946,7 @@ export const agentsStrings = defineStrings({
     outcomeRunCancelled: 'se canceló',
     outcomeMissed: 'se perdió',
     outcomeSkipped: 'se omitió',
-    heldWaiting: (time: string) => `la ejecución de las ${time} seguía esperando respuesta`,
+    heldWaiting: (time: string) => `la ejecución de las ${time} seguía a la espera`,
     heldRunning: (time: string) => `la ejecución de las ${time} seguía en curso`,
     schedOnce: (when: string) => `Una vez, ${when}`,
     schedEveryHours: (count: number) => (count === 1 ? 'Cada hora' : `Cada ${count} horas`),
