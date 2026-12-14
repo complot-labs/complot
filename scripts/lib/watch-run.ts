@@ -201,7 +201,9 @@ export async function detailsOpen(page: Page): Promise<void> {
 export async function detailsClosed(page: Page): Promise<void> {
   const button = page.locator('[data-control="details"]');
   if ((await button.count()) > 0 && (await button.getAttribute('aria-pressed')) === 'true') {
-    await button.click();
+    // In a narrow window the open panel lies over the control: pressed as the keyboard would.
+    await button.evaluate((element) => (element as HTMLElement).click());
+    await page.locator('.ag-details').waitFor({ state: 'hidden' });
   }
 }
 
