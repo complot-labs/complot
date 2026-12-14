@@ -17,6 +17,7 @@ import { CONNECTED_APP_PREFIX } from '../../shared/tools';
 import type { Database } from '../kernel/database';
 import type { ToolServerRef } from '../sessions/driver';
 import { appEnvironment, type RelaySpec } from '../tools/relay';
+import { untilAborted } from './remote-client';
 
 /** Encrypts with the OS-protected store (`OsBridge` of the git domain). */
 export interface SecretBox {
@@ -500,16 +501,21 @@ export class AppStore {
 
   /**
    * Connects, asks for the server's tools, disconnects. Stores the result.
-   * An app the person signed in to is asked through its account (`account`).
+   * An app the person signed in to is asked through its account (`account`),
+   * under one limit for all of it (`limitMs`): whatever that waits on, the
+   * test ends then, says it had no answer in time, and tells the work to stop.
    */
   async test(
     id: string,
     now: () => number,
-    account: ((app: ConnectedApp) => Promise<string[]>) | null = null,
+    account: ((app: ConnectedApp, signal: AbortSignal) => Promise<string[]>) | null = null,
+    limitMs = TEST_MS,
   ): Promise<AppTest> {
     const app = this.get(id);
     if (app === null) throw new AppError(`No app ${id}`);
     const started = now();
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), limitMs);
     let result: AppTest;
     try {
       let tools: string[];
@@ -518,7 +524,14 @@ export class AppStore {
       }
       if (app.transport.kind === 'account' || app.transport.kind === 'key') {
         if (account === null) throw new AppError('This app is reached only through its sign-in');
-        tools = await account(app);
+        tools = await untilAborted(account(app, limit.signal), limit.signal).catch(
+          (error: unknown) => {
+            if (limit.signal.aborted) {
+              throw new AppError('The app did not answer in time', 'timeout');
+            }
+            throw error;
+          },
+        );
       } else {
         const secrets = await this.#open(id);
         tools =
@@ -536,6 +549,10 @@ export class AppStore {
         at: started,
         ms: now() - started,
       };
+    } finally {
+      clearTimeout(timer);
+      // Whatever the test began and still runs is told to stop.
+      limit.abort();
     }
     this.#db
       .prepare('UPDATE agents_apps SET last_test = ? WHERE id = ?')

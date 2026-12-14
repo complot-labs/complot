@@ -19,7 +19,7 @@ import { useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { KeyField, UseWith } from './EntryCard';
 import { entryStrings } from './entries/strings';
-import { connectedAs, entryLine, storeAddressOf, wayLine } from './listing';
+import { connectedAs, entryLine, failedTest, storeAddressOf, wayLine } from './listing';
 import { OwnAppSetup, ReturnAddress } from './OwnApp';
 import {
   AppState,
@@ -181,6 +181,7 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
     void host.call('agents.reconnectApp', { id: app.id }).catch(fail);
   };
   const last = app.lastTest;
+  const failed = failedTest(app);
   const usable = state === null || state === 'connected' || state === 'lapsed';
 
   // The service refused what the person's own app holds: its form again, ready for it.
@@ -205,6 +206,9 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
               ) : (
                 <Problem>{testWords(last, a)}</Problem>
               )
+            ) : state === 'connected' && failed !== null ? (
+              // The sign-in holds, but its last Test had no answer: said in words, Test again.
+              <Problem>{testWords(failed, a)}</Problem>
             ) : (
               <AppState
                 state={state}
