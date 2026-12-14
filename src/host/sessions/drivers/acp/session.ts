@@ -91,6 +91,16 @@ export interface AcpHooks extends ToolHooks {
   update?(update: Record<string, unknown>, session: AcpSessionHandle): void;
   /** The person's words for an error at start, when the agent's own message needs help. */
   describeStartError?(error: unknown): string | null;
+  /**
+   * One line the agent wrote to its error stream, while the session lives (a
+   * tool that says a refusal only there, in its own log).
+   */
+  stderr?(line: string, session: AcpSessionHandle): void;
+  /**
+   * What an error-stream line says to the person when the agent stops: `null`
+   * skips the line (its own log chatter). Without this hook a line is shown as is.
+   */
+  describeStderr?(line: string): string | null;
 }
 
 /** What hooks may do with a live session. */
@@ -109,6 +119,14 @@ export interface AcpSessionHandle {
   mcpServers(): HttpMcpServer[];
   /** Whether the agent asked the person about this tool call in the running turn. */
   asked(toolCallId: string): boolean;
+  /** When the running turn began (the session's clock); `null` between turns. */
+  readonly turnStartedAt: number | null;
+  /**
+   * Ends the running turn as failed with `error` (the agent's reason, in its
+   * own words), after `notice` when given, and cancels the prompt on the agent
+   * so the next turn starts clean. Nothing happens between turns.
+   */
+  failTurn(error: string, notice?: { readonly code: string; readonly text: string } | null): void;
 }
 
 export interface AcpOpenOptions {
@@ -217,6 +235,7 @@ function stopStatus(reason: string, cancelled: boolean): 'completed' | 'interrup
 
 interface Turn {
   readonly id: number;
+  readonly startedAt: number;
   readonly stream: TurnStream;
   readonly abort: AbortController;
   cancelRequested: boolean;
@@ -278,6 +297,8 @@ export class AcpSession implements DriverSession {
     const process = options.start(options.launch);
     let session: AcpSession | null = null;
     const early: { method: string; params: unknown }[] = [];
+    // The agent's error stream, once the session exists: lines before it belong to the start.
+    process.onStderr?.((line) => session?.stderrLine(line));
     const peer = new RpcPeer(
       process.transport,
       {
@@ -299,7 +320,7 @@ export class AcpSession implements DriverSession {
       if (described) throw new Error(described);
       const detail =
         error instanceof RpcClosed
-          ? process.stderrTail().split('\n').at(-1) || error.message
+          ? lastSaid(process, options.hooks) || error.message
           : error instanceof Error
             ? error.message
             : String(error);
@@ -415,6 +436,11 @@ export class AcpSession implements DriverSession {
         this.options.hooks.sessionMeta?.(values, this.options.session.instructions) ?? null,
       cwd: () => this.options.session.cwd,
       asked: (toolCallId) => this.askedAbout.has(toolCallId),
+      turnStartedAt: this.turn === null || this.turn.ended ? null : this.turn.startedAt,
+      failTurn: (error, notice) => {
+        const turn = this.turn;
+        if (turn !== null) this.failTurn(turn, error, notice ?? null);
+      },
       mcpServers: () =>
         this.agent.agentCapabilities?.mcpCapabilities?.http
           ? toolServers(this.options.session.toolServers)
@@ -584,6 +610,7 @@ export class AcpSession implements DriverSession {
     });
     const turn: Turn = {
       id,
+      startedAt: this.now(),
       stream: new TurnStream(
         `${this.nonce}:${id}`,
         (event) => this.emit(event),
@@ -606,6 +633,8 @@ export class AcpSession implements DriverSession {
       )
       .then(
         (result) => {
+          // A turn already ended (refused, say): the agent's late reply changes nothing.
+          if (turn.ended) return;
           if (result) this.options.hooks.promptResult?.(result, this.handle);
           const reason = typeof result?.stopReason === 'string' ? result.stopReason : 'end_turn';
           const status = stopStatus(reason, turn.cancelRequested);
@@ -641,6 +670,42 @@ export class AcpSession implements DriverSession {
     const timeout = new Promise<void>((resolve) => setTimeout(resolve, 15_000).unref?.());
     await Promise.race([turn.done, timeout]);
     if (!turn.ended) this.endTurn(turn, 'interrupted', null);
+  }
+
+  /**
+   * Ends a turn the agent will not finish by itself: says `notice` first, then
+   * cancels the prompt on the agent (it still holds it, and would hold the next
+   * one behind it) and ends the turn as failed with `error`.
+   */
+  private failTurn(
+    turn: Turn,
+    error: string,
+    notice: { readonly code: string; readonly text: string } | null,
+  ): void {
+    if (turn.ended) return;
+    if (notice !== null) {
+      this.emit({
+        type: 'notice',
+        level: 'error',
+        code: notice.code,
+        text: notice.text,
+        resetsAt: null,
+      });
+    }
+    this.peer.notify(METHODS.sessionCancel, { sessionId: this.sessionId });
+    this.endTurn(turn, 'failed', error);
+  }
+
+  /** One line of the agent's error stream, for its hooks. */
+  private stderrLine(line: string): void {
+    if (this.closing !== null || this.options.hooks.stderr === undefined) return;
+    try {
+      this.options.hooks.stderr(line, this.handle);
+    } catch (error) {
+      this.options.log.warn('acp: an error-stream line was not read', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private endTurn(
@@ -759,7 +824,7 @@ export class AcpSession implements DriverSession {
 
   private processClosed(error: string | null): void {
     const words = this.options.words();
-    const detail = error === null ? null : this.process.stderrTail().split('\n').at(-1) || error;
+    const detail = error === null ? null : lastSaid(this.process, this.options.hooks) || error;
     const turn = this.turn;
     if (turn && !turn.ended) {
       this.endTurn(
@@ -790,6 +855,18 @@ export class AcpSession implements DriverSession {
     })();
     return this.closing;
   }
+}
+
+/** The last line of the agent's error stream worth showing the person, or ''. */
+function lastSaid(process: ToolProcess, hooks: AcpHooks): string {
+  const lines = process.stderrTail().split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index] ?? '';
+    if (line === '') continue;
+    const shown = hooks.describeStderr === undefined ? line : hooks.describeStderr(line);
+    if (shown !== null && shown !== '') return shown;
+  }
+  return '';
 }
 
 /** Updates that belong to a conversation's content (replayed on load) rather than its state. */

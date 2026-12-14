@@ -11,17 +11,25 @@ import { readFileSync } from 'node:fs';
 import type { LineTransport } from './jsonrpc.ts';
 import type { ProcessSpec, ProcessStarter, ToolProcess } from './process.ts';
 
+/**
+ * One recorded line: a message to the tool (`out`), from it (`in`), or a line
+ * it wrote to its error stream (`err`, in `line`; `msg` is empty).
+ */
 export interface Recorded {
   readonly conn: number;
-  readonly dir: 'in' | 'out';
+  readonly dir: 'in' | 'out' | 'err';
   readonly msg: Record<string, unknown>;
+  readonly line?: string;
 }
 
 export function loadRecording(path: string): Recorded[] {
   return readFileSync(path, 'utf8')
     .split('\n')
     .filter((line) => line.trim() !== '')
-    .map((line) => JSON.parse(line) as Recorded);
+    .map((line) => {
+      const entry = JSON.parse(line) as Recorded;
+      return entry.msg === undefined ? { ...entry, msg: {} } : entry;
+    });
 }
 
 /** What one replayed process saw. */
@@ -91,6 +99,8 @@ export function replay(recording: readonly Recorded[], options: ReplayOptions = 
     let scheduled = false;
     const lineListeners: ((line: string) => void)[] = [];
     const closeListeners: ((error: string | null) => void)[] = [];
+    const stderrListeners: ((line: string) => void)[] = [];
+    const stderr: string[] = [];
     let closed = false;
 
     const seen: ReplayedProcess = {
@@ -112,7 +122,7 @@ export function replay(recording: readonly Recorded[], options: ReplayOptions = 
 
     const pump = () => {
       scheduled = false;
-      const batch: string[] = [];
+      const batch: { readonly err: boolean; readonly line: string }[] = [];
       while (emitAt < script.length) {
         const entry = script[emitAt];
         if (!entry) break;
@@ -121,16 +131,22 @@ export function replay(recording: readonly Recorded[], options: ReplayOptions = 
           emitAt++;
           continue;
         }
+        if (entry.dir === 'err') {
+          batch.push({ err: true, line: entry.line ?? '' });
+          emitAt++;
+          continue;
+        }
         const message = { ...entry.msg };
         if (remap && message.method === undefined && ids.has(message.id)) {
           message.id = ids.get(message.id);
         }
-        batch.push(JSON.stringify(message));
+        batch.push({ err: false, line: JSON.stringify(message) });
         emitAt++;
       }
-      for (const line of batch) {
+      for (const { err, line } of batch) {
         if (closed) return;
-        for (const listener of lineListeners) listener(line);
+        if (err) stderr.push(line);
+        for (const listener of err ? stderrListeners : lineListeners) listener(line);
       }
       if (emitAt >= script.length && options.afterLast === 'exit') setImmediate(() => close(null));
     };
@@ -176,7 +192,10 @@ export function replay(recording: readonly Recorded[], options: ReplayOptions = 
     const process: ToolProcess = {
       pid: conn === undefined ? null : 90_000 + conn,
       transport,
-      stderrTail: () => '',
+      stderrTail: () => stderr.slice(-20).join('\n'),
+      onStderr: (listener) => {
+        stderrListeners.push(listener);
+      },
       stop: async () => {
         if (seen.ending === 'running') seen.ending = 'ended';
         close(null);
