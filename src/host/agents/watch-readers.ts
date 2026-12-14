@@ -7,13 +7,14 @@
  */
 import type { ConnectedApp } from '../../shared/agents';
 import type { ProfileId } from '../../shared/browser';
-import type { WatchTarget } from '../../shared/watch-kinds';
+import type { AddressPart, WatchTarget } from '../../shared/watch-kinds';
 import type { BrowserService } from '../browser/service';
 import { WHOLE_PART } from '../browser/watch-pages';
 import type { CallResult } from './remote-client';
 import { type Reading, reading } from './watch-read';
 import {
   type AddressResponse,
+  addressParts,
   readAddressBody,
   toolReading,
   WatchLookError,
@@ -109,6 +110,15 @@ export class WatchReaders {
     part: string | null,
     signal: AbortSignal,
   ): Promise<Reading> {
+    return readAddressBody(await this.#fetch(agentId, url, signal), part);
+  }
+
+  /** An address read once for the form, as the parts it offers (`addressParts`). */
+  async parts(agentId: string, url: string, signal: AbortSignal): Promise<AddressPart[]> {
+    return addressParts(await this.#fetch(agentId, url, signal));
+  }
+
+  async #fetch(agentId: string, url: string, signal: AbortSignal): Promise<AddressResponse> {
     let response: AddressResponse;
     try {
       const browser = this.#o.browser();
@@ -130,7 +140,7 @@ export class WatchReaders {
     if (movedToSignIn(url, response.url)) {
       throw new WatchLookError('signedOut', 'The site asks to sign in');
     }
-    return readAddressBody(response, part);
+    return response;
   }
 
   /** Every page watches keep closes, except those of these watches. */

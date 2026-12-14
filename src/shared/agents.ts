@@ -19,7 +19,14 @@ import type { PolicyMode } from './browser';
 import type { Ending } from './routine-life';
 import type { PersonRequest, ProviderId, Thread } from './sessions';
 import { choice, flag, integer } from './setting';
-import type { WatchKind, WatchLife, WatchStop, WatchTarget, WatchTest } from './watch-kinds';
+import type {
+  AddressPart,
+  WatchKind,
+  WatchLife,
+  WatchStop,
+  WatchTarget,
+  WatchTest,
+} from './watch-kinds';
 
 // ------------------------------------------------------------------- agents
 
@@ -1466,6 +1473,14 @@ export interface AgentsDomain {
      * asleep and once each on waking. Main only.
      */
     power: { params: { readonly state: 'suspend' | 'resume' }; result: void };
+    /**
+     * Reads an address once, as the agent's watch would, for the form: all of it first, then
+     * each part it can follow with what it holds now. Fails with why it could not be read.
+     */
+    readAddress: {
+      params: { readonly agentId: string; readonly url: string };
+      result: readonly AddressPart[];
+    };
 
     // ------------------------------------------------------ chief of staff
     /**

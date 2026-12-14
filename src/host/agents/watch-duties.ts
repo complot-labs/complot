@@ -11,7 +11,7 @@ import type { Language } from '../../shared/i18n';
 import type { NotifyAbout } from '../../shared/notify';
 import { cleanReason, type EndedBy, STALE_DAYS } from '../../shared/routine-life';
 import type { MessageOrigin, Notice } from '../../shared/sessions';
-import { watchShapeOf } from '../../shared/watch-kinds';
+import { type AddressPart, watchShapeOf } from '../../shared/watch-kinds';
 import type { BrowserService } from '../browser/service';
 import { ToolError } from '../tools/types';
 import type { Accounts } from './accounts';
@@ -33,6 +33,9 @@ import {
   type WatchRunner,
   type WatchStore,
 } from './watches';
+
+/** How long the form waits for an address it reads once. */
+const READ_ADDRESS_MS = 20_000;
 
 /** How long a tool waits for a new watch's first look before it answers anyway. */
 const FIRST_LOOK_MS = 40_000;
@@ -453,6 +456,21 @@ export class WatchDuties {
       });
     }
     if (ending.by === 'date') d.notify(agent.id, threadId, text);
+  }
+
+  /** An address read once for the form, in the agent's own browser profile: the parts it offers. */
+  async readAddress(agentId: string, url: string): Promise<AddressPart[]> {
+    const d = this.#d;
+    d.require(agentId);
+    if (!d.readsAddresses()) {
+      throw d.refuse('agents.invalid', 'Addresses are read only inside the app');
+    }
+    try {
+      return await d.readers.parts(agentId, url, AbortSignal.timeout(READ_ADDRESS_MS));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw d.refuse('agents.invalid', message.slice(0, 200));
+    }
   }
 
   /** Opens what a page or an address watch reads in its agent's browser, held by the person. */

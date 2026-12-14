@@ -4,7 +4,9 @@
  * browser, and an app's read tool called with fixed arguments. Each gives a
  * `Reading`, or fails with a `WatchLookError` the runner words and counts.
  */
+
 import type { WatchFailure } from '../../shared/agents';
+import type { AddressPart } from '../../shared/watch-kinds';
 import type { CallResult } from './remote-client';
 import { type Reading, reading, tidy } from './watch-read';
 
@@ -66,6 +68,83 @@ export function readAddressBody(response: AddressResponse, part: string | null):
   }
   const text = /<html[\s>]|<body[\s>]|<div[\s>]|<p[\s>]/i.test(body) ? htmlText(body) : body;
   return reading(partOfText(tidy(text), part));
+}
+
+/** How many parts the form offers past Everything. */
+const PARTS_OFFERED = 12;
+const NOW_TEXT = 60;
+
+const clip = (text: string, limit: number): string =>
+  text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
+
+/**
+ * What an address answered, as parts to pick from: all of it first, then each value of a JSON
+ * answer (its path as words, what it is now) or each line of a page. A feed is read whole.
+ */
+export function addressParts(response: AddressResponse): AddressPart[] {
+  const whole = readAddressBody(response, null);
+  const all: AddressPart = {
+    part: null,
+    label: '',
+    now: clip(whole.text.split('\n')[0] ?? '', NOW_TEXT),
+  };
+  const body = response.body.trimStart();
+  const type = (response.contentType ?? '').toLowerCase();
+  if (type.includes('json') || body.startsWith('{') || body.startsWith('[')) {
+    try {
+      return [all, ...jsonParts(JSON.parse(response.body) as unknown)];
+    } catch {
+      // Not JSON after all: read as text below.
+    }
+  }
+  if (whole.ids !== null) return [all];
+  const lines = whole.text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  return [
+    all,
+    ...[...new Set(lines)]
+      .slice(0, PARTS_OFFERED)
+      .map((line) => ({ part: clip(line, 80), label: clip(line, NOW_TEXT), now: '' })),
+  ];
+}
+
+function jsonParts(value: unknown): AddressPart[] {
+  const parts: AddressPart[] = [];
+  const walk = (at: unknown, path: string, words: string, depth: number): void => {
+    if (parts.length >= PARTS_OFFERED) return;
+    if (Array.isArray(at)) {
+      if (path !== '') {
+        parts.push({
+          part: path,
+          label: words,
+          now: at.length === 1 ? '1 item' : `${at.length} items`,
+        });
+      }
+      return;
+    }
+    if (at !== null && typeof at === 'object') {
+      if (depth > 4) return;
+      for (const [key, item] of Object.entries(at)) {
+        walk(
+          item,
+          path === '' ? key : `${path}.${key}`,
+          words === '' ? key : `${words} › ${key}`,
+          depth + 1,
+        );
+      }
+      return;
+    }
+    if (path === '') return;
+    parts.push({
+      part: path,
+      label: words,
+      now: clip(typeof at === 'string' ? at : JSON.stringify(at), NOW_TEXT),
+    });
+  };
+  walk(value, '', '', 0);
+  return parts;
 }
 
 /** The lines from the first one holding `part` (up to ten); all of it with no part. */

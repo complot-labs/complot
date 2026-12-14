@@ -196,17 +196,17 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       expect(boards, 'the agent’s page and the watch’s own').toBe(2);
     });
 
-    await test.step('nothing changes: looks go on, no turn is spent', async () => {
+    await test.step('nothing changes: checks go on, no turn is spent', async () => {
       await page.locator('[data-action="watch-log"]').first().click();
       const log = pageRow.locator('.ag-watch-log li');
       await expect(pageRow.locator('.ag-watch-log li[data-outcome="nothingNew"]')).toHaveCount(1, {
         timeout: 40_000,
       });
-      await expect(log.last()).toContainText('First look');
+      await expect(log.last()).toContainText('First check');
       // The page's own match clock ticked all along; the score did not.
       await expect(markers).toHaveCount(0);
-      // Looked a few seconds ago, said to the second while the row is on screen.
-      await expect(pageRow.locator('.ag-routine-when-words')).toContainText(/Looked \d+ s ago/);
+      // Checked a few seconds ago, said to the second while the row is on screen.
+      await expect(pageRow.locator('.ag-routine-when-words')).toContainText(/Checked \d+ s ago/);
     });
 
     await test.step('a goal wakes the agent once, with before and after', async () => {
@@ -216,18 +216,25 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await expect(markers.first()).toContainText(/Harbor City v Rovers\s*·\s*changed/);
       await idle(page);
       await expect(pageRow.locator('.ag-watch-log li[data-outcome="woke"]')).toContainText(
-        'Woke it · 1 – 0 → 2 – 0',
+        'Woke Scout · 1 – 0 → 2 – 0',
       );
-      await expect(pageRow.locator('.ag-routine-when-words')).toContainText('Changed');
+      await expect(pageRow.locator('.ag-routine-when-words')).toContainText(/Checked /);
     });
 
     await test.step('an address is watched from the form', async () => {
       await page.locator('[data-action="new-watch"]').click();
       const form = page.locator('[data-form="watch"]');
       await expect(form).toHaveAttribute('data-shape', 'address');
+      // The form keeps to the window: Save is in sight without scrolling.
+      await expect(form.locator('[data-action="save-watch"]')).toBeInViewport();
+      // No path is typed: the address is read once and its parts are offered, all of it first.
       await form.locator('[data-field="url"]').fill(live?.json ?? '');
-      await form.locator('[data-field="part"]').fill('match.score');
-      await form.getByRole('button', { name: /^Look every/ }).click();
+      await form.locator('[data-action="read-address"]').click();
+      const which = form.getByRole('button', { name: /^Which part/ });
+      await expect(which).toContainText('Everything', { timeout: 20_000 });
+      await which.click();
+      await page.getByRole('menuitemradio', { name: /^match › score · 1 – 0/ }).click();
+      await form.getByRole('button', { name: /^Check every/ }).click();
       await page.getByRole('menuitemradio', { name: 'Every 10 s' }).click();
       await form.locator('textarea[id$="do"]').fill('Tell me the new score');
       await form.locator('[data-field="reason"]').fill('A second eye on the score');
@@ -297,10 +304,10 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await expect.poll(told, { timeout: 90_000 }).toBe(1);
       await setShown(app as ElectronApplication, true);
       await expect(pageRow).toHaveAttribute('data-state', 'stopped', { timeout: 15_000 });
-      await expect(pageRow.locator('.ag-watch-stopped')).toHaveText(
-        'Signed out · Sign in on Scout’s computer',
-      );
-      await expect(pageRow.locator('[data-action="open-watch-page"]')).toBeVisible();
+      // Its reason in the warning ink, and the one thing that fixes it; the switch stays, off.
+      await expect(pageRow.locator('.ag-watch-stopped > span')).toHaveText('Signed out');
+      await expect(pageRow.locator('[data-action="sign-in-watch"]')).toBeVisible();
+      await expect(pageRow.getByRole('switch', { name: 'Turn on' })).not.toBeChecked();
       // Stopped is stopped: no more looks, no second word, no turn.
       const reads = live?.hits.signIn ?? 0;
       await page.waitForTimeout(25_000);
@@ -313,9 +320,9 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await expect(markers).toHaveCount(1);
     });
 
-    await test.step('the person signs in again and turns it back on', async () => {
+    await test.step('the person signs in on the agent’s computer and the watch starts again', async () => {
       const before = live?.hits.signIn ?? 0;
-      await pageRow.locator('[data-action="open-watch-page"]').click();
+      await pageRow.locator('[data-action="sign-in-watch"]').click();
       await expect.poll(() => live?.hits.signIn ?? 0, { timeout: 15_000 }).toBeGreaterThan(before);
       await inPage(app as ElectronApplication, '/signin', PERSON_SIGNS_IN);
       await expect.poll(() => live?.seats() ?? 0, { timeout: 15_000 }).toBe(1);
@@ -327,8 +334,7 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       const details = page.locator('[data-control="details"]');
       if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
       await pageRow.evaluate((element) => element.scrollIntoView({ block: 'center' }));
-      await pageRow.locator('[data-action="turn-watch-on"]').click();
-      // On once its page is open again, a few seconds on a loaded machine.
+      // Handed back signed in, it starts again by itself: nothing to turn on.
       await expect(pageRow).toHaveAttribute('data-state', 'on', { timeout: 15_000 });
       await expect(pageRow.locator('.ag-watch-log li').first()).toHaveAttribute(
         'data-outcome',
@@ -351,7 +357,7 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await expect(tool).toHaveAttribute('data-state', 'ended');
       await expect(tool.locator('.ag-routine-when-words')).toContainText('Ended by the agent');
       await expect(tool.locator('.ag-routine-when-words')).toContainText('The season is over');
-      await expect(tool.locator('[data-action="start-watch-again"]')).toBeVisible();
+      await expect(tool.getByRole('switch', { name: 'Start again' })).not.toBeChecked();
     });
 
     expect(errors).toEqual([]);

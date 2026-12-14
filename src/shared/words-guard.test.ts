@@ -123,6 +123,10 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   ...['since'].map((key) => `renderer/features/agents/reading/strings.ts:${key}`),
   // After a watch's name on its line: "Harbor City v Rovers · changed · 10:02".
   'renderer/features/agents/reading/strings.ts:changed',
+  // The unit after a watch's hourly ceiling: "Wake Ada at most [4] times an hour".
+  'renderer/features/agents/catalog/strings.ts:watchPerHourUnit',
+  // An address written as one types it, as the example in its empty field.
+  'renderer/features/agents/catalog/strings.ts:watchAddressHint',
 ]);
 
 /**

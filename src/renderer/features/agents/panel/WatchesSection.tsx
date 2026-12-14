@@ -8,12 +8,13 @@
  * Mail and addresses can be made here by hand; a page is chosen by the agent
  * (the empty state says to ask it).
  */
-import { type FormEvent, type ReactElement, useId, useRef, useState } from 'react';
+import { cloneElement, type FormEvent, type ReactElement, useId, useRef, useState } from 'react';
 import type { Agent, ConnectedApp, Watch, WatchLook } from '../../../../shared/agents';
 import { catalogApp } from '../../../../shared/app-catalog';
 import type { Language } from '../../../../shared/i18n';
 import { CONDITION_LIMIT, REASON_LIMIT } from '../../../../shared/routine-life';
 import {
+  type AddressPart,
   paceOf,
   WATCH_FLOOR,
   type WatchLife,
@@ -24,11 +25,11 @@ import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { confirm } from '../../../ui/ConfirmDialog';
+import { Dialog } from '../../../ui/Dialog';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
 import { Menu, MenuItem } from '../../../ui/Menu';
-import { Popover } from '../../../ui/Popover';
 import { Select } from '../../../ui/Select';
 import { SettingsCard } from '../../../ui/Settings';
 import { Stepper } from '../../../ui/Stepper';
@@ -38,7 +39,7 @@ import { openSettings } from '../../settings/dialog-store';
 import { fail, messageOf } from '../actions';
 import { useApps } from '../apps';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
-import { clock, clockOf, clockRange, whenWords } from '../format';
+import { clock, clockRange, whenWords } from '../format';
 import { useLevel } from '../level';
 import { listedSiteOf, siteOf } from '../sites';
 import { type AgentsStrings, agentsStrings } from '../strings';
@@ -198,6 +199,47 @@ function lifeOf(draft: Draft): WatchLife | 'until' | 'when' {
   }
 }
 
+/** Where a form's address stands: not read yet, being read, read (its parts), or not readable. */
+type PartsRead =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'reading'; readonly url: string }
+  | { readonly phase: 'read'; readonly url: string; readonly parts: readonly AddressPart[] }
+  | { readonly phase: 'failed'; readonly url: string; readonly detail: string };
+
+/** What an existing watch follows, in a few words (the edit form names it, it cannot change). */
+function followsWords(watch: Watch, apps: readonly ConnectedApp[], s: AppsStrings): string {
+  const target = watch.target;
+  const app = apps.find((entry) => entry.id === watch.appId)?.name ?? watch.name;
+  switch (watchShape(watch)) {
+    case 'mail':
+      return `${s.watchKindMail} · ${app}`;
+    case 'tool':
+      return target?.kind === 'app' && target.tool !== null
+        ? `${s.watchKindTool} · ${app} · ${target.tool}`
+        : `${s.watchKindTool} · ${app}`;
+    case 'page': {
+      const url = target !== null && target.kind === 'page' ? target.url : '';
+      return `${s.watchKindPage} · ${siteOfUrl(url)}`;
+    }
+    default: {
+      // The address itself is its own field below; the part it reads is said in words.
+      const part = target !== null && target.kind === 'address' ? target.part : null;
+      return part === null || part === ''
+        ? s.watchKindAddress
+        : `${s.watchKindAddress} · ${part.split('.').join(' › ')}`;
+    }
+  }
+}
+
+function siteOfUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host}${parsed.pathname === '/' ? '' : parsed.pathname}`;
+  } catch {
+    return url;
+  }
+}
+
 function WatchForm({
   agent,
   watch,
@@ -223,6 +265,7 @@ function WatchForm({
   );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [parts, setParts] = useState<PartsRead>({ phase: 'idle' });
   const change = (part: Partial<Draft>): void => {
     setDraft((before) => ({ ...before, ...part }));
     setProblem(null);
@@ -239,6 +282,27 @@ function WatchForm({
   const refuse = (message: string, field: string): void => {
     setProblem(message);
     document.getElementById(`${ids}${field}`)?.focus();
+  };
+
+  // A new address is read once, as the watch would read it: what it offers is picked from a list.
+  const readParts = (): void => {
+    const url = draft.url.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) return;
+    if (parts.phase !== 'idle' && parts.url === url) return;
+    setParts({ phase: 'reading', url });
+    change({ part: '' });
+    host.call('agents.readAddress', { agentId: agent.id, url }).then(
+      (found) =>
+        setParts((now) =>
+          now.phase === 'reading' && now.url === url ? { phase: 'read', url, parts: found } : now,
+        ),
+      (error: unknown) =>
+        setParts((now) =>
+          now.phase === 'reading' && now.url === url
+            ? { phase: 'failed', url, detail: messageOf(error) }
+            : now,
+        ),
+    );
   };
 
   const submit = (event: FormEvent): void => {
@@ -318,292 +382,339 @@ function WatchForm({
   const kinds: { value: WatchShape; label: string }[] = [];
   if (apps.length > 0) kinds.push({ value: 'mail', label: s.watchKindMail });
   if (canAddress) kinds.push({ value: 'address', label: s.watchKindAddress });
+  const partOptions =
+    parts.phase === 'read'
+      ? parts.parts.map((offered) => ({
+          value: offered.part ?? '',
+          label:
+            offered.part === null
+              ? s.watchPartAll
+              : offered.now === ''
+                ? offered.label
+                : `${offered.label} · ${offered.now}`,
+        }))
+      : [];
   return (
-    <form className="ag-routine-form" onSubmit={submit} data-form="watch" data-shape={shape}>
-      {watch === null && kinds.length > 1 && (
-        <div className="ag-field">
-          <span id={`${ids}kind`}>{s.watchKind}</span>
-          <Select
-            size={28}
-            labelledBy={`${ids}kind`}
-            value={shape}
-            onValueChange={(value) =>
-              change({ shape: value, everySeconds: value === 'mail' ? 60 : 300 })
-            }
-            options={kinds}
-          />
-        </div>
-      )}
-      {watch === null && mail && apps.length > 1 && (
-        <div className="ag-field">
-          <span id={`${ids}app`}>{s.watchApp}</span>
-          <Select
-            size={28}
-            labelledBy={`${ids}app`}
-            value={draft.appId}
-            onValueChange={(appId) => change({ appId })}
-            options={apps.map((app) => ({ value: app.id, label: app.name }))}
-          />
-        </div>
-      )}
-      {!mail && (
-        <label className="ag-field" htmlFor={`${ids}name`}>
-          <span>{s.watchName}</span>
-          <Input
-            id={`${ids}name`}
-            size={28}
-            value={draft.name}
-            maxLength={80}
-            onChange={(event) => change({ name: event.currentTarget.value })}
-          />
-        </label>
-      )}
-      {shape === 'address' && (
-        <>
-          <label className="ag-field" htmlFor={`${ids}url`}>
-            <span>{s.watchAddress}</span>
-            <Input
-              id={`${ids}url`}
-              size={28}
-              type="url"
-              value={draft.url}
-              placeholder={s.watchAddressHint}
-              data-field="url"
-              onChange={(event) => change({ url: event.currentTarget.value })}
-            />
-          </label>
-          {watch === null && (
-            <label className="ag-field" htmlFor={`${ids}part`}>
-              <span>{s.watchPart}</span>
-              <Input
-                id={`${ids}part`}
-                size={28}
-                value={draft.part}
-                placeholder={s.watchPartHint}
-                data-field="part"
-                onChange={(event) => change({ part: event.currentTarget.value })}
-              />
-            </label>
-          )}
-        </>
-      )}
-      {!mail && (
-        <div className="ag-field">
-          <span id={`${ids}wake`}>{s.watchWake}</span>
-          <Select
-            size={28}
-            labelledBy={`${ids}wake`}
-            value={draft.test}
-            onValueChange={(test) => change({ test })}
-            options={[
-              { value: 'changes', label: s.watchTestChanges },
-              { value: 'appears', label: s.watchTestAppears },
-              { value: 'disappears', label: s.watchTestDisappears },
-              { value: 'above', label: s.watchTestAbove },
-              { value: 'below', label: s.watchTestBelow },
-              { value: 'gains', label: s.watchTestGains },
-            ]}
-          />
-          {(draft.test === 'appears' || draft.test === 'disappears') && (
-            <Input
-              id={`${ids}test`}
-              size={28}
-              value={draft.words}
-              aria-label={s.watchTestWords}
-              placeholder={s.watchTestWords}
-              onChange={(event) => change({ words: event.currentTarget.value })}
-            />
-          )}
-          {(draft.test === 'above' || draft.test === 'below') && (
-            <Input
-              id={`${ids}test`}
-              size={28}
-              inputMode="decimal"
-              value={draft.value}
-              aria-label={s.watchTestNumber}
-              placeholder={s.watchTestNumber}
-              onChange={(event) => change({ value: event.currentTarget.value })}
-            />
-          )}
-        </div>
-      )}
-      <label className="ag-field" htmlFor={`${ids}do`}>
-        <span>{mail ? s.watchInstruction : s.watchOnChange}</span>
-        <Textarea
-          id={`${ids}do`}
-          rows={mail ? 3 : 2}
-          maxHeight="9rem"
-          value={draft.instruction}
-          placeholder={mail ? s.watchInstructionHint : s.watchOnChangeHint}
-          autoFocus={mail}
-          onChange={(event) => change({ instruction: event.currentTarget.value })}
-        />
-      </label>
-      <div className="ag-watch-pair">
-        <div className="ag-field">
-          <span id={`${ids}every`}>{s.watchEvery}</span>
-          {mail ? (
-            <Stepper
-              value={Math.max(1, Math.round(draft.everySeconds / 60))}
-              min={1}
-              max={60}
-              unit={a.settingsMinutes}
-              labelledBy={`${ids}every`}
-              onValueChange={(minutes) => change({ everySeconds: minutes * 60 })}
-            />
-          ) : (
-            <Select
-              size={28}
-              labelledBy={`${ids}every`}
-              value={String(draft.everySeconds)}
-              onValueChange={(value) => change({ everySeconds: Number(value) })}
-              options={(paces.includes(draft.everySeconds)
-                ? paces
-                : [...paces, draft.everySeconds].sort((x, y) => x - y)
-              ).map((seconds) => ({ value: String(seconds), label: s.watchPace(seconds) }))}
-            />
-          )}
-        </div>
-        <div className="ag-field">
-          <span id={`${ids}hour`}>{s.watchPerHour}</span>
-          <Stepper
-            value={draft.perHour}
-            min={1}
-            max={60}
-            labelledBy={`${ids}hour`}
-            onValueChange={(perHour) => change({ perHour })}
-          />
-        </div>
-      </div>
-      <label className="ag-field" htmlFor={`${ids}reason`}>
-        <span>{s.watchReason}</span>
-        <Input
-          id={`${ids}reason`}
-          size={28}
-          value={draft.reason}
-          maxLength={REASON_LIMIT}
-          placeholder={s.watchReasonHint}
-          data-field="reason"
-          onChange={(event) => change({ reason: event.currentTarget.value })}
-        />
-      </label>
-      <div className="ag-field">
-        <span id={`${ids}lasts`}>{s.watchLasts}</span>
-        <Select
-          size={28}
-          labelledBy={`${ids}lasts`}
-          value={draft.lasts}
-          onValueChange={(lasts) => change({ lasts })}
-          options={[
-            { value: 'always', label: s.watchLastsAlways },
-            { value: 'until', label: s.watchLastsUntil },
-            { value: 'when', label: s.watchLastsWhen },
-            { value: 'once', label: s.watchLastsOnce },
-          ]}
-        />
-        {draft.lasts === 'until' && (
-          <div className="ag-routine-when">
-            <Input
-              id={`${ids}until`}
-              size={28}
-              type="date"
-              value={draft.endDate}
-              aria-label={s.watchLastsDate}
-              onChange={(event) => change({ endDate: event.currentTarget.value })}
-            />
-            <Input
-              size={28}
-              type="time"
-              value={draft.endTime}
-              aria-label={s.watchLastsTime}
-              onChange={(event) => change({ endTime: event.currentTarget.value || '23:59' })}
-            />
-          </div>
-        )}
-        {draft.lasts === 'when' && (
-          <Input
-            id={`${ids}when`}
-            size={28}
-            value={draft.condition}
-            maxLength={CONDITION_LIMIT}
-            aria-label={s.watchLastsCondition}
-            placeholder={s.watchLastsConditionHint}
-            onChange={(event) => change({ condition: event.currentTarget.value })}
-          />
-        )}
-      </div>
-      <div className="ag-field">
-        <div className="ag-watch-switch">
-          <span id={`${ids}quiet`}>{s.watchQuiet}</span>
-          <Switch
-            labelledBy={`${ids}quiet`}
-            checked={draft.quietOn}
-            onCheckedChange={(quietOn) => change({ quietOn })}
-          />
-        </div>
-        {draft.quietOn && (
-          <div className="ag-routine-when">
-            <Input
-              size={28}
-              type="time"
-              value={draft.from}
-              aria-label={s.watchQuietFrom}
-              onChange={(event) => change({ from: event.currentTarget.value || '22:00' })}
-            />
-            <span className="ag-watch-dash">–</span>
-            <Input
-              size={28}
-              type="time"
-              value={draft.to}
-              aria-label={s.watchQuietTo}
-              onChange={(event) => change({ to: event.currentTarget.value || '07:00' })}
-            />
-          </div>
-        )}
-      </div>
-      {free ? (
-        // Its permission asks nothing: the switch does not apply, and the line says why.
-        <div className="ag-field">
-          <span className="ag-watch-hint" data-warn="">
-            {s.watchFree}
-          </span>
-        </div>
-      ) : (
-        mail &&
-        (onSite ? (
+    <form className="ag-form" onSubmit={submit} data-form="watch" data-shape={shape} noValidate>
+      {/* The fields scroll inside the dialog; its foot, with Save, stays in sight. */}
+      <div className="ag-form-fields">
+        {/* What it follows: the kind, then where. An existing watch names it; it cannot change. */}
+        {watch !== null ? (
           <div className="ag-field">
-            <span className="ag-watch-hint">{s.watchSiteAsks}</span>
-            {undocumentedFeed(chosen) && (
-              <span className="ag-watch-hint">{s.watchSiteFeed(chosen?.name ?? '')}</span>
-            )}
+            <span>{s.watchKind}</span>
+            <span className="ag-watch-follows">{followsWords(watch, apps, s)}</span>
           </div>
         ) : (
-          <div className="ag-field">
-            <div className="ag-watch-switch">
-              <span id={`${ids}acts`}>{s.watchActs}</span>
-              <Switch
-                labelledBy={`${ids}acts`}
-                checked={draft.actsFreely}
-                onCheckedChange={(actsFreely) => change({ actsFreely })}
+          kinds.length > 1 && (
+            <div className="ag-field">
+              <span id={`${ids}kind`}>{s.watchKind}</span>
+              <Select
+                size={28}
+                labelledBy={`${ids}kind`}
+                value={shape}
+                onValueChange={(value) =>
+                  change({ shape: value, everySeconds: value === 'mail' ? 60 : 300 })
+                }
+                options={kinds}
               />
             </div>
-            <span className="ag-watch-hint" data-warn={draft.actsFreely ? '' : undefined}>
-              {s.watchActsLine}
+          )
+        )}
+        {watch === null && mail && apps.length > 1 && (
+          <div className="ag-field">
+            <span id={`${ids}app`}>{s.watchApp}</span>
+            <Select
+              size={28}
+              labelledBy={`${ids}app`}
+              value={draft.appId}
+              onValueChange={(appId) => change({ appId })}
+              options={apps.map((app) => ({ value: app.id, label: app.name }))}
+            />
+          </div>
+        )}
+        {shape === 'address' && (
+          <div className="ag-field">
+            <label htmlFor={`${ids}url`}>{s.watchAddress}</label>
+            <div className="ag-watch-read">
+              <Input
+                id={`${ids}url`}
+                size={28}
+                type="url"
+                value={draft.url}
+                placeholder={s.watchAddressHint}
+                data-field="url"
+                onChange={(event) => change({ url: event.currentTarget.value })}
+                onBlur={watch === null ? readParts : undefined}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && watch === null) {
+                    event.preventDefault();
+                    readParts();
+                  }
+                }}
+              />
+              {watch === null && (
+                <Button
+                  size={28}
+                  onClick={readParts}
+                  loading={parts.phase === 'reading'}
+                  data-action="read-address"
+                >
+                  {s.watchPartRead}
+                </Button>
+              )}
+            </div>
+            {parts.phase === 'failed' && (
+              <span className="ag-watch-hint" data-warn="" role="status">
+                {s.watchPartFailed(parts.detail)}
+              </span>
+            )}
+          </div>
+        )}
+        {watch === null && parts.phase === 'read' && partOptions.length > 1 && (
+          <div className="ag-field">
+            <span id={`${ids}part`}>{s.watchPart}</span>
+            <Select
+              size={28}
+              labelledBy={`${ids}part`}
+              value={draft.part}
+              onValueChange={(part) => change({ part })}
+              options={partOptions}
+            />
+          </div>
+        )}
+        {!mail && (
+          <label className="ag-field" htmlFor={`${ids}name`}>
+            <span>{s.watchName}</span>
+            <Input
+              id={`${ids}name`}
+              size={28}
+              value={draft.name}
+              maxLength={80}
+              onChange={(event) => change({ name: event.currentTarget.value })}
+            />
+          </label>
+        )}
+        {/* When to wake the agent, then what it does. */}
+        {!mail && (
+          <div className="ag-field">
+            <span id={`${ids}wake`}>{s.watchWake(agent.name)}</span>
+            <Select
+              size={28}
+              labelledBy={`${ids}wake`}
+              value={draft.test}
+              onValueChange={(test) => change({ test })}
+              options={[
+                { value: 'changes', label: s.watchTestChanges },
+                { value: 'appears', label: s.watchTestAppears },
+                { value: 'disappears', label: s.watchTestDisappears },
+                { value: 'above', label: s.watchTestAbove },
+                { value: 'below', label: s.watchTestBelow },
+                { value: 'gains', label: s.watchTestGains },
+              ]}
+            />
+            {(draft.test === 'appears' || draft.test === 'disappears') && (
+              <Input
+                id={`${ids}test`}
+                size={28}
+                value={draft.words}
+                aria-label={s.watchTestWords}
+                placeholder={s.watchTestWords}
+                onChange={(event) => change({ words: event.currentTarget.value })}
+              />
+            )}
+            {(draft.test === 'above' || draft.test === 'below') && (
+              <Input
+                id={`${ids}test`}
+                size={28}
+                inputMode="decimal"
+                value={draft.value}
+                aria-label={s.watchTestNumber}
+                placeholder={s.watchTestNumber}
+                onChange={(event) => change({ value: event.currentTarget.value })}
+              />
+            )}
+          </div>
+        )}
+        <label className="ag-field" htmlFor={`${ids}do`}>
+          <span>{mail ? s.watchInstruction : s.watchThen}</span>
+          <Textarea
+            id={`${ids}do`}
+            rows={mail ? 3 : 2}
+            maxHeight="9rem"
+            value={draft.instruction}
+            placeholder={mail ? s.watchInstructionHint : s.watchThenHint}
+            onChange={(event) => change({ instruction: event.currentTarget.value })}
+          />
+        </label>
+        {/* How often it checks, and the most it may wake the agent in an hour. */}
+        <div className="ag-watch-pair">
+          <div className="ag-field">
+            <span id={`${ids}every`}>{s.watchEvery}</span>
+            {mail ? (
+              <Stepper
+                value={Math.max(1, Math.round(draft.everySeconds / 60))}
+                min={1}
+                max={60}
+                unit={a.settingsMinutes}
+                labelledBy={`${ids}every`}
+                onValueChange={(minutes) => change({ everySeconds: minutes * 60 })}
+              />
+            ) : (
+              <Select
+                size={28}
+                labelledBy={`${ids}every`}
+                value={String(draft.everySeconds)}
+                onValueChange={(value) => change({ everySeconds: Number(value) })}
+                options={(paces.includes(draft.everySeconds)
+                  ? paces
+                  : [...paces, draft.everySeconds].sort((x, y) => x - y)
+                ).map((seconds) => ({ value: String(seconds), label: s.watchPace(seconds) }))}
+              />
+            )}
+          </div>
+          <div className="ag-field">
+            <span id={`${ids}hour`}>{s.watchPerHour(agent.name)}</span>
+            <Stepper
+              value={draft.perHour}
+              min={1}
+              max={60}
+              unit={s.watchPerHourUnit}
+              labelledBy={`${ids}hour`}
+              onValueChange={(perHour) => change({ perHour })}
+            />
+          </div>
+        </div>
+        {/* Why, and until when. */}
+        <label className="ag-field" htmlFor={`${ids}reason`}>
+          <span>{s.watchReason}</span>
+          <Input
+            id={`${ids}reason`}
+            size={28}
+            value={draft.reason}
+            maxLength={REASON_LIMIT}
+            placeholder={s.watchReasonHint}
+            data-field="reason"
+            onChange={(event) => change({ reason: event.currentTarget.value })}
+          />
+        </label>
+        <div className="ag-field">
+          <span id={`${ids}lasts`}>{s.watchLasts}</span>
+          <Select
+            size={28}
+            labelledBy={`${ids}lasts`}
+            value={draft.lasts}
+            onValueChange={(lasts) => change({ lasts })}
+            options={[
+              { value: 'always', label: s.watchLastsAlways },
+              { value: 'until', label: s.watchLastsUntil },
+              { value: 'when', label: s.watchLastsWhen },
+              { value: 'once', label: s.watchLastsOnce },
+            ]}
+          />
+          {draft.lasts === 'until' && (
+            <div className="ag-routine-when">
+              <Input
+                id={`${ids}until`}
+                size={28}
+                type="date"
+                value={draft.endDate}
+                aria-label={s.watchLastsDate}
+                onChange={(event) => change({ endDate: event.currentTarget.value })}
+              />
+              <Input
+                size={28}
+                type="time"
+                value={draft.endTime}
+                aria-label={s.watchLastsTime}
+                onChange={(event) => change({ endTime: event.currentTarget.value || '23:59' })}
+              />
+            </div>
+          )}
+          {draft.lasts === 'when' && (
+            <Input
+              id={`${ids}when`}
+              size={28}
+              value={draft.condition}
+              maxLength={CONDITION_LIMIT}
+              aria-label={s.watchLastsCondition}
+              placeholder={s.watchLastsConditionHint}
+              onChange={(event) => change({ condition: event.currentTarget.value })}
+            />
+          )}
+        </div>
+        <div className="ag-field">
+          <div className="ag-watch-switch">
+            <span id={`${ids}quiet`}>{s.watchQuiet}</span>
+            <Switch
+              labelledBy={`${ids}quiet`}
+              checked={draft.quietOn}
+              onCheckedChange={(quietOn) => change({ quietOn })}
+            />
+          </div>
+          {draft.quietOn && (
+            <div className="ag-routine-when">
+              <Input
+                size={28}
+                type="time"
+                value={draft.from}
+                aria-label={s.watchQuietFrom}
+                onChange={(event) => change({ from: event.currentTarget.value || '22:00' })}
+              />
+              <span className="ag-watch-dash">–</span>
+              <Input
+                size={28}
+                type="time"
+                value={draft.to}
+                aria-label={s.watchQuietTo}
+                onChange={(event) => change({ to: event.currentTarget.value || '07:00' })}
+              />
+            </div>
+          )}
+        </div>
+        {free ? (
+          // Its permission asks nothing: the switch does not apply, and the line says why.
+          <div className="ag-field">
+            <span className="ag-watch-hint" data-warn="">
+              {s.watchFree}
             </span>
           </div>
-        ))
-      )}
-      {problem !== null && (
-        <p className="ag-routine-preview" role="status" data-problem="">
-          {problem}
-        </p>
-      )}
+        ) : (
+          mail &&
+          (onSite ? (
+            <div className="ag-field">
+              <span className="ag-watch-hint">{s.watchSiteAsks}</span>
+              {undocumentedFeed(chosen) && (
+                <span className="ag-watch-hint">{s.watchSiteFeed(chosen?.name ?? '')}</span>
+              )}
+            </div>
+          ) : (
+            <div className="ag-field">
+              <div className="ag-watch-switch">
+                <span id={`${ids}acts`}>{s.watchActs}</span>
+                <Switch
+                  labelledBy={`${ids}acts`}
+                  checked={draft.actsFreely}
+                  onCheckedChange={(actsFreely) => change({ actsFreely })}
+                />
+              </div>
+              <span className="ag-watch-hint" data-warn={draft.actsFreely ? '' : undefined}>
+                {s.watchActsLine}
+              </span>
+            </div>
+          ))
+        )}
+        {problem !== null && (
+          <p className="ag-form-problem" role="alert">
+            {problem}
+          </p>
+        )}
+      </div>
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
-        <Button size={28} onClick={onDone}>
+        <Button size={36} onClick={onDone}>
           {s.watchCancel}
         </Button>
-        <Button type="submit" size={28} variant="primary" loading={busy} data-action="save-watch">
+        <Button type="submit" size={36} variant="primary" loading={busy} data-action="save-watch">
           {s.watchSave}
         </Button>
       </div>
@@ -611,6 +722,10 @@ function WatchForm({
   );
 }
 
+/**
+ * The form in a dialog of the kit's: it keeps to the window at any size, clear of the title bar,
+ * its fields scroll and Cancel and Save stay in sight.
+ */
 function WatchEditor({
   agent,
   watch,
@@ -630,25 +745,26 @@ function WatchEditor({
 }) {
   const s = useStrings(appsStrings);
   return (
-    <Popover
-      trigger={trigger}
-      title={watch === null ? s.watchAdd : s.watchEdit}
-      side="left"
-      align="start"
-      open={open}
-      onOpenChange={onOpenChange}
-      className="ag-routine-pop"
-    >
-      {open && (
-        <WatchForm
-          agent={agent}
-          watch={watch}
-          apps={apps}
-          canAddress={canAddress}
-          onDone={() => onOpenChange(false)}
-        />
-      )}
-    </Popover>
+    <>
+      {cloneElement(trigger, { onClick: () => onOpenChange(true) })}
+      <Dialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={watch === null ? s.watchAdd : s.watchEdit}
+        size="md"
+        className="ag-watch-dialog"
+      >
+        {open && (
+          <WatchForm
+            agent={agent}
+            watch={watch}
+            apps={apps}
+            canAddress={canAddress}
+            onDone={() => onOpenChange(false)}
+          />
+        )}
+      </Dialog>
+    </>
   );
 }
 
@@ -659,7 +775,7 @@ function dayStart(at: number): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
 
-/** When a dated watch ends: "Until today at 6:00 pm", "Until Monday at 9:00", "Until Dec 20 at 9:00". */
+/** When a dated watch ends: "Until today at 6:00 pm", "Until Monday at 9:00", "Until December 20 at 9:00". */
 function untilWords(
   at: string,
   now: number,
@@ -673,9 +789,10 @@ function untilWords(
   const time = clock(instant, language);
   if (days === 0) return s.watchUntil(a.whenToday(time));
   if (days === 1) return s.watchUntil(a.whenTomorrow(time));
+  // A day and a month are written whole, in both languages (words 11).
   const day = new Intl.DateTimeFormat(
     language,
-    days > 1 && days < 7 ? { weekday: 'long' } : { month: 'short', day: 'numeric' },
+    days > 1 && days < 7 ? { weekday: 'long' } : { month: 'long', day: 'numeric' },
   ).format(instant);
   return s.watchUntilDay(day, time);
 }
@@ -696,8 +813,9 @@ function lifeWords(
 }
 
 /**
- * The second line: switched off, how often, when it last looked (to the second while the row is
- * on screen) or changed, its quiet hours and how long it lasts.
+ * Its one grey line, in the same order in every row and state: how often it checks, when it
+ * last checked (to the second while the row is on screen), and how long it lasts (or why it
+ * ended). Whether it is on is the switch's to say; why it failed is the warning line's.
  */
 function howWords(
   watch: Watch,
@@ -706,30 +824,20 @@ function howWords(
   s: AppsStrings,
   a: AgentsStrings,
 ): string[] {
-  const parts: string[] = [];
-  if (!watch.active && watch.stopped === null) parts.push(s.watchPaused);
-  if (watch.stopped !== null) parts.push(s.watchStopped);
-  parts.push(s.watchPace(watch.everySeconds));
-  const looked = watch.lastLookAt;
-  if (watch.active) {
-    if (looked === null) parts.push(s.watchNotLooked);
-    else {
-      const ago = Math.max(0, Math.round((now - looked) / 1000));
-      parts.push(
-        ago < 60 ? s.watchLookedAgo(ago) : s.watchLookedAt(whenWords(looked, now, language, a)),
-      );
-    }
-  }
-  if (watch.changedAt !== null && watch.kind !== 'app') {
-    parts.push(s.watchChangedAt(whenWords(watch.changedAt, now, language, a)));
-  }
-  if (watch.quiet !== null) {
+  const parts: string[] = [s.watchPace(watch.everySeconds)];
+  const checked = watch.lastLookAt;
+  if (checked === null) parts.push(s.watchNotLooked);
+  else {
+    const ago = Math.max(0, Math.round((now - checked) / 1000));
     parts.push(
-      s.watchQuietWords(clockOf(watch.quiet.from, language), clockOf(watch.quiet.to, language)),
+      ago < 60 ? s.watchLookedAgo(ago) : s.watchLookedAt(whenWords(checked, now, language, a)),
     );
   }
-  const life = lifeWords(watch, now, language, s, a);
-  if (life !== null) parts.push(life);
+  if (watch.ended !== null) parts.push(...endedWords(watch, s));
+  else {
+    const life = lifeWords(watch, now, language, s, a);
+    if (life !== null) parts.push(life);
+  }
   return parts;
 }
 
@@ -751,18 +859,24 @@ function Parts({ parts }: { readonly parts: readonly string[] }) {
   );
 }
 
-/** One entry of the log: what the look found and did. */
-function lookWords(look: WatchLook, s: AppsStrings, site: boolean, mail: boolean): string {
+/** One entry of the log: what the check found and did, naming the agent it woke. */
+function lookWords(
+  look: WatchLook,
+  s: AppsStrings,
+  site: boolean,
+  mail: boolean,
+  agent: string,
+): string {
   switch (look.outcome) {
     case 'first':
       return mail ? s.lookFirst(look.found) : s.lookFirstRead;
     case 'nothingNew':
       return mail ? s.lookNothing(look.looks) : s.lookSame(look.looks);
     case 'woke':
-      if (mail) return s.lookWoke(look.found);
+      if (mail) return s.lookWoke(agent, look.found);
       return look.detail !== null && look.detail !== ''
-        ? s.lookWokeLine(look.detail)
-        : s.lookWokeItems(look.found);
+        ? s.lookWokeLine(agent, look.detail)
+        : s.lookWokeItems(agent, look.found);
     case 'held':
       return look.held === 'waiting'
         ? s.lookHeldWaiting
@@ -801,7 +915,24 @@ function lookWords(look: WatchLook, s: AppsStrings, site: boolean, mail: boolean
   }
 }
 
-function WatchLog({ watch, site }: { readonly watch: Watch; readonly site: boolean }) {
+/** One minute is one time: a span of checks inside a minute reads as that minute. */
+function spanWords(look: WatchLook, language: Language): string {
+  if (look.looks <= 1) return clock(look.at, language);
+  const minute = (at: number) => Math.floor(at / 60_000);
+  return minute(look.at) === minute(look.until)
+    ? clock(look.at, language)
+    : clockRange(look.at, look.until, language);
+}
+
+function WatchLog({
+  watch,
+  site,
+  agent,
+}: {
+  readonly watch: Watch;
+  readonly site: boolean;
+  readonly agent: string;
+}) {
   const s = useStrings(appsStrings);
   const language = useLanguage();
   const looks = useWatchLooks(watch.id);
@@ -813,22 +944,25 @@ function WatchLog({ watch, site }: { readonly watch: Watch; readonly site: boole
   return (
     <ol className="ag-watch-log" aria-label={s.watchLog}>
       {looks.list.map((look) => (
-        <li key={look.id} data-outcome={look.outcome}>
-          <span className="ag-watch-log-at">
-            {look.looks > 1 ? clockRange(look.at, look.until, language) : clock(look.at, language)}
-          </span>
-          <span className="ag-watch-log-what">{lookWords(look, s, site, mail)}</span>
+        <li
+          key={look.id}
+          data-outcome={look.outcome}
+          // Signed out is one state with one word and one ink, here as on its row.
+          data-reason={look.reason === 'lapsed' ? 'signedOut' : (look.reason ?? undefined)}
+        >
+          <span className="ag-watch-log-at">{spanWords(look, language)}</span>
+          <span className="ag-watch-log-what">{lookWords(look, s, site, mail, agent)}</span>
         </li>
       ))}
     </ol>
   );
 }
 
-/** Why a watch stopped looking on its own, and what to do. */
-function stoppedWords(watch: Watch, agent: Agent, s: AppsStrings): string {
+/** Why a watch failed and the app turned it off, in a few words. */
+function stoppedWords(watch: Watch, s: AppsStrings): string {
   switch (watch.stopped?.reason) {
     case 'signedOut':
-      return s.watchStoppedSignedOut(agent.name);
+      return s.watchStoppedSignedOut;
     case 'blocked':
       return s.watchStoppedBlocked;
     case 'gone':
@@ -848,12 +982,20 @@ function endedWords(watch: Watch, s: AppsStrings): string[] {
       : ended.by === 'agent'
         ? s.watchEndedAgent
         : s.watchEnded;
-  return ended.reason === '' ? [by] : [by, ended.reason];
+  const reason = ended.reason.trim().replace(/(?<!\.)\.$/u, '');
+  return reason === '' ? [by] : [by, reason];
 }
 
 /** Watches whose log is open: kept while the window lives, so a row keeps it open. */
 const logsOpen = new Set<string>();
 
+/**
+ * One watch: its kind's glyph, its name, one grey line, and its switch, log, Edit and menu,
+ * in the same places whatever its state. A watch the app turned off after failing adds why, in
+ * the warning ink, and the one thing that fixes it where there is one (signed out: signing in
+ * on the agent's computer, which starts it again). The switch turns it on, or starts an ended
+ * one again.
+ */
 function WatchRow({
   agent,
   watch,
@@ -872,12 +1014,11 @@ function WatchRow({
   const [logOpen, setLogOpen] = useState(() => logsOpen.has(watch.id));
   const row = useRef<HTMLLIElement>(null);
   const state = watchState(watch);
-  // "Looked 8 s ago" and "Changed 3 min ago" move only while the row is on screen and the
-  // window is visible; an ended watch says nothing that moves.
+  // "Checked 8 s ago" moves only while the row is on screen and the window is visible; an
+  // ended watch says nothing that moves.
   const now = useSecondsOnScreen(row, state !== 'ended');
   const all = useApps();
   const app = all.apps.find((entry) => entry.id === watch.appId);
-  const shape = watchShape(watch);
   const toggleLog = (): void => {
     if (logOpen) logsOpen.delete(watch.id);
     else logsOpen.add(watch.id);
@@ -893,19 +1034,16 @@ function WatchRow({
       if (yes) void host.call('agents.removeWatch', { id: watch.id }).catch(fail);
     });
   };
-  const turnOn = (): void =>
-    void host.call('agents.setWatchActive', { id: watch.id, active: true }).catch(fail);
-  const openPage = (): void => void host.call('agents.openWatchPage', { id: watch.id }).catch(fail);
-  const line =
-    state === 'ended'
-      ? endedWords(watch, s)
-      : [
-          ...(app === undefined || shape !== 'mail' ? [] : [app.name]),
-          ...howWords(watch, now, language, s, a),
-          ...(shape === 'mail' ? [s.watchPerHourWords(watch.perHour)] : []),
-          ...(undocumentedFeed(app) ? s.watchSiteFeed(app?.name ?? '').split(' · ') : []),
-        ];
-  const signIn =
+  const signIn = (): void => void host.call('agents.openWatchPage', { id: watch.id }).catch(fail);
+  const line = [
+    // A mail watch named after its app is not named twice.
+    ...(app === undefined || watchShape(watch) !== 'mail' || app.name === watch.name
+      ? []
+      : [app.name]),
+    ...howWords(watch, now, language, s, a),
+    ...(undocumentedFeed(app) ? s.watchSiteFeed(app?.name ?? '').split(' · ') : []),
+  ];
+  const signedOut =
     state === 'stopped' &&
     watch.stopped?.reason === 'signedOut' &&
     watch.target !== null &&
@@ -915,14 +1053,12 @@ function WatchRow({
       ref={row}
       className="ag-watch"
       data-watch={watch.id}
-      data-kind={shape}
+      data-kind={watchShape(watch)}
       data-state={state}
       data-active={watch.active ? '' : undefined}
     >
       <div className="ag-watch-head">
-        <span className="ag-tile ag-watch-glyph" data-size="20" aria-hidden="true">
-          <Icon name={watchGlyph(watch)} size={14} />
-        </span>
+        <Icon name={watchGlyph(watch)} size={14} className="ag-watch-glyph" aria-hidden="true" />
         <div className="ag-routine-text">
           <span className="ag-routine-name ag-watch-said" title={watch.instruction}>
             {watch.name}
@@ -932,40 +1068,40 @@ function WatchRow({
           </span>
           {state === 'stopped' && (
             <span className="ag-watch-stopped" role="status">
-              {stoppedWords(watch, agent, s)}
+              <span>{stoppedWords(watch, s)}</span>
+              {signedOut && (
+                <Button
+                  size={24}
+                  icon="log-in"
+                  onClick={signIn}
+                  aria-label={s.watchSignInLabel(agent.name)}
+                  data-action="sign-in-watch"
+                >
+                  {s.watchSignIn}
+                </Button>
+              )}
             </span>
           )}
           {watch.actsFreely && state !== 'ended' && (
             <span className="ag-watch-acts">{s.watchActsWords}</span>
           )}
-          {(state === 'stopped' || state === 'ended') && (
-            <span className="ag-watch-actions">
-              {signIn && (
-                <Button size={24} icon="log-in" onClick={openPage} data-action="open-watch-page">
-                  {s.watchOpenPage}
-                </Button>
-              )}
-              <Button
-                size={24}
-                icon={state === 'ended' ? 'rotate-ccw' : 'power'}
-                onClick={turnOn}
-                data-action={state === 'ended' ? 'start-watch-again' : 'turn-watch-on'}
-              >
-                {state === 'ended' ? s.watchStartAgain : s.watchTurnOn}
-              </Button>
-            </span>
-          )}
         </div>
         <div className="ag-watch-controls">
-          {(state === 'on' || state === 'off') && (
-            <Switch
-              label={watch.active ? s.watchPause : s.watchResume}
-              checked={watch.active}
-              onCheckedChange={(active) =>
-                void host.call('agents.setWatchActive', { id: watch.id, active }).catch(fail)
-              }
-            />
-          )}
+          <Switch
+            label={
+              state === 'on'
+                ? s.watchPause
+                : state === 'ended'
+                  ? s.watchStartAgain
+                  : state === 'stopped'
+                    ? s.watchTurnOn
+                    : s.watchResume
+            }
+            checked={watch.active}
+            onCheckedChange={(active) =>
+              void host.call('agents.setWatchActive', { id: watch.id, active }).catch(fail)
+            }
+          />
           <IconButton
             label={s.watchLog}
             icon="history"
@@ -994,8 +1130,22 @@ function WatchRow({
           </Menu>
         </div>
       </div>
-      {logOpen && <WatchLog watch={watch} site={app?.transport.kind === 'site'} />}
+      {logOpen && (
+        <WatchLog watch={watch} site={app?.transport.kind === 'site'} agent={agent.name} />
+      )}
     </li>
+  );
+}
+
+/** The empty state's one line: its quoted example is never broken across two lines. */
+function EmptyLine({ text }: { readonly text: string }) {
+  const at = text.search(/[“«]/u);
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className="ag-nowrap">{text.slice(at)}</span>
+    </>
   );
 }
 
@@ -1029,7 +1179,7 @@ export function WatchesSection({ agent }: { readonly agent: Agent }) {
         )}
         {none && (
           <p className="ag-detail-note" data-empty="watches">
-            {agent.tools.browser ? s.watchEmpty(agent.name) : s.watchNone}
+            {agent.tools.browser ? <EmptyLine text={s.watchEmpty(agent.name)} /> : s.watchNone}
           </p>
         )}
         {canMake ? (

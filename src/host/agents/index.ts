@@ -893,6 +893,13 @@ export default defineDomain('agents', {
         if (state === 'suspend') core.watchRunner.suspend();
         else core.watchRunner.resume();
       },
+      readAddress: (params) => {
+        const p = obj(params);
+        const url = checkedWatch(
+          () => (parseWatchTarget({ kind: 'address', url: p.url }) as { url: string }).url,
+        );
+        return guard(() => core.watchDuties.readAddress(id(p.agentId, 'agentId'), url));
+      },
       watchLooks: (params) => {
         const p = obj(params);
         return core.watchLooks(id(p.watchId, 'watchId'), int(p.limit ?? 20, 'limit', 1, 100));

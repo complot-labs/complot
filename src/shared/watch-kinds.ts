@@ -103,6 +103,15 @@ export const WATCH_LONGEST = 24 * 60 * 60;
 
 export type WatchPace = keyof typeof WATCH_FLOOR;
 
+/** A part of an address the form offers: where it is, its words, and what it holds now. */
+export interface AddressPart {
+  /** What the watch reads (a JSON path, or the words a line starts with); `null`: all of it. */
+  readonly part: string | null;
+  /** Its path in words ("match › score"), or the line; empty for all of it. */
+  readonly label: string;
+  readonly now: string;
+}
+
 /**
  * What a watch follows as the person tells kinds apart (one glyph each, everywhere it is drawn):
  * mail arriving in an app, an app's read tool, a page in the agent's browser, a web address.

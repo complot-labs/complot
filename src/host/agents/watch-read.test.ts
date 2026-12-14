@@ -219,3 +219,59 @@ describe('a reason said after a middle dot', () => {
     expect(noFinalPeriod('Two. Sentences.')).toBe('Two. Sentences');
   });
 });
+
+describe('the parts an address offers the form', () => {
+  const answer = (body: string, contentType = 'application/json') => ({
+    status: 200,
+    url: 'https://score.test/live.json',
+    contentType,
+    body,
+  });
+
+  it('offers everything first, then each value of a JSON answer with what it is now', async () => {
+    const { addressParts } = await import('./watch-sources');
+    const parts = addressParts(
+      answer(
+        JSON.stringify({
+          match: { home: 'Harbor City', away: 'Rovers', score: '1 – 0', clock: 25 },
+          goals: [{ id: 1, minute: 12 }],
+        }),
+      ),
+    );
+    expect(parts[0]).toMatchObject({ part: null });
+    expect(parts.slice(1)).toEqual([
+      { part: 'match.home', label: 'match › home', now: 'Harbor City' },
+      { part: 'match.away', label: 'match › away', now: 'Rovers' },
+      { part: 'match.score', label: 'match › score', now: '1 – 0' },
+      { part: 'match.clock', label: 'match › clock', now: '25' },
+      { part: 'goals', label: 'goals', now: '1 item' },
+    ]);
+    // Each part offered reads as the watch would read it.
+    expect(
+      readAddressBody(answer(JSON.stringify({ match: { score: '1 – 0' } })), 'match.score').text,
+    ).toBe('1 – 0');
+  });
+
+  it('offers the lines of a page, and only everything for a feed', async () => {
+    const { addressParts } = await import('./watch-sources');
+    const page = addressParts(
+      answer(
+        '<html><body><h1>Harbor City v Rovers</h1><p>Score 1 – 0</p></body></html>',
+        'text/html',
+      ),
+    );
+    expect(page.map((p) => p.part)).toEqual([null, 'Harbor City v Rovers', 'Score 1 – 0']);
+    const feed = addressParts(
+      answer(
+        '<rss><channel><item><title>Goal</title><guid>1</guid></item></channel></rss>',
+        'application/rss+xml',
+      ),
+    );
+    expect(feed.map((p) => p.part)).toEqual([null]);
+  });
+
+  it('says why when the address answers with an error', async () => {
+    const { addressParts } = await import('./watch-sources');
+    expect(() => addressParts({ ...answer('{}'), status: 404 })).toThrow();
+  });
+});
