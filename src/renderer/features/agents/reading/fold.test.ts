@@ -4,6 +4,7 @@ import type { Item, ToolCall } from '../../../../shared/sessions';
 import { buildRows, type WorkNode } from '../../thread/model';
 import { ownCall, refusedCredential } from '../tool-words';
 import { briefingReason } from './briefing-reason';
+import { readingCases } from './fixtures';
 import {
   ASIDE_MAX,
   actOf,
@@ -375,6 +376,48 @@ describe('own lines', () => {
     }
   });
 
+  it('says each piece of news once: the bell, the reminder, the end', () => {
+    for (const language of ['en', 'es'] as const) {
+      const cases = new Map(readingCases(language).map((one) => [one.id, one.items]));
+      const read = (id: string) =>
+        withAsides(
+          withOwnLines(cases.get(id) ?? [], {
+            isReminder: (routine) => routine === 'reminder-rug',
+          }),
+          false,
+        );
+      const kinds = (id: string) => buildRows(read(id), { running: false }).map((row) => row.kind);
+      // A watch's news is its bell line; the bubble that says it again folds into the work.
+      // A reminder that came due is its mark; the bubble that says it again is not drawn.
+      expect(kinds('watch'), language).toEqual([
+        'user',
+        'work',
+        'notice',
+        'footer',
+        'user',
+        'footer',
+      ]);
+      // A routine that ended: the end says the reason; the bell that says the same is not drawn;
+      // the last words stand, as they say more (what arrived last).
+      const ended = read('ended');
+      expect(
+        ended.filter((item) => item.kind === 'notice' && item.notice.subject?.kind === NOTIFIED),
+        language,
+      ).toEqual([]);
+      expect(
+        ended.filter((item) => item.kind === 'text'),
+        language,
+      ).toHaveLength(1);
+      // The run that notified among quiet ones: the bell, no bubble.
+      const quiet = read('quiet');
+      const news = quiet.filter((item) => item.turnId === quiet.at(-1)?.turnId);
+      expect(
+        news.some((item) => item.kind === 'text'),
+        language,
+      ).toBe(false);
+    }
+  });
+
   it('says when a notification was not shown, from the toolset’s own answer', () => {
     const off = call(
       'complot-person.notify',
@@ -402,9 +445,19 @@ describe('own lines', () => {
         life: { kind: 'routine', name: 'Bet check', reason: 'all four bets are settled' },
       },
     };
-    const lines = withOwnLines([...run, ended]);
+    const said = (text: string) =>
+      withOwnLines([
+        ...run.map((item) => (item.kind === 'text' ? { ...item, text } : item)),
+        ended,
+      ]);
+    // Last words that say more than the reason stand, right under the end.
+    const lines = said('The last one paid out forty euros.');
     const at = lines.findIndex((item) => item.id === 'end');
     expect(lines[at + 1]?.kind).toBe('text');
+    // Words that only say it again fold into the work: the end says it once.
+    const again = said('All four bets are settled now. I stopped checking.');
+    expect(again.some((item) => item.kind === 'text')).toBe(false);
+    expect(again.some((item) => isAside(item))).toBe(true);
   });
 });
 
@@ -554,13 +607,13 @@ describe('steps', () => {
       'a3',
       'newtab',
       'a4',
+      'o4',
     ]);
     expect(failed(entries)).toEqual([]);
-    // Twenty-four items read as seven rows.
+    // Twenty-four items read as six rows; the site is said opened once, after the ask.
     expect(entries.map((entry) => entry.node.item.id)).toEqual([
       'tabs',
       't5',
-      'o4',
       'a5',
       'o5',
       'w2',

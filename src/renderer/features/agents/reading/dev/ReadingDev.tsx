@@ -112,7 +112,12 @@ export function ReadingDev() {
     () =>
       shown === undefined
         ? []
-        : foldQuietRuns(withAsides(withOwnLines(shown.items), shown.running === true)).items,
+        : foldQuietRuns(
+            withAsides(
+              withOwnLines(shown.items, { isReminder: (id) => id === 'reminder-rug' }),
+              shown.running === true,
+            ),
+          ).items,
     [shown],
   );
   const room = useMemo<Room>(

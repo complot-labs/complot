@@ -611,6 +611,17 @@ function AgentConversationView({
   // runs of a routine folded into one block, empty thoughts gone, the short words it said
   // between its steps kept among them (only its last words in a turn are its answer).
   const turnLive = threadState === 'running' || threadState === 'waiting';
+  const routines = useRoutines(agent.id);
+  // A reminder (a routine that runs once) is said by its mark: words that repeat it fold.
+  const reminders = useMemo(
+    () =>
+      new Set(
+        routines.list
+          .filter((routine) => routine.schedule.kind === 'once')
+          .map((routine) => routine.id),
+      ),
+    [routines.list],
+  );
   const shownItems = useMemo(
     () =>
       foldQuietRuns(
@@ -622,11 +633,12 @@ function AgentConversationView({
                 standing,
               ),
             ),
+            { isReminder: (id) => reminders.has(id) },
           ),
           turnLive,
         ),
       ).items,
-    [items, questions, threadId, standing, turnLive],
+    [items, questions, threadId, standing, turnLive, reminders],
   );
   const toolWords = useCallback(
     (tool: ToolCall) => {
@@ -661,7 +673,6 @@ function AgentConversationView({
   // is drawn, so neither makes every row draw again when a tab or a routine changes.
   const tabsRef = useRef(tabs.tabs);
   tabsRef.current = tabs.tabs;
-  const routines = useRoutines(agent.id);
   const routinesRef = useRef(routines.list);
   routinesRef.current = routines.list;
   // What was there when the room opened is just there; what arrives after rises into place.

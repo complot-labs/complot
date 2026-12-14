@@ -129,18 +129,45 @@ const SMALL_WORDS = new Set(
     'my me us also just still now then than too very all any some no not will would has have ' +
     'had do does did can could should one ones what which who ' +
     'nothing else rest same before again unchanged changed change everything other others ' +
-    'el la los las un una unos unas y e o u pero que de del en al con por para es son era fue ' +
+    'stopped stop ended end finished done over new ' +
+    'el la los las un uno una unos unas y e o u pero que de del en al con por para es son era fue ' +
     'ser está están estaba se su sus lo le les este esta estos estas eso esto ese esa ya ' +
     'también aún todavía muy hay ha han sin mi tu nos ' +
     'nada más resto demás igual mismo misma mismos antes otra otro otros otras cambió cambio ' +
-    'sigue siguen todo todos toda todas'
+    'sigue siguen todo todos toda todas ' +
+    'dejé paré terminé terminó detuve acabó listo nuevo nuevos nueva nuevas'
   ).split(' '),
+);
+
+/** Counts said in words read as the digits a line shows ("three" and "3" say the same). */
+const NUMBERS = new Map(
+  [
+    'two three four five six seven eight nine ten',
+    'dos tres cuatro cinco seis siete ocho nueve diez',
+  ].flatMap((line) => line.split(' ').map((word, at) => [word, String(at + 2)] as const)),
 );
 
 /** The words of a text that carry something: lower case, without the small ones. */
 function contentWords(text: string): string[] {
-  return (text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
-    (word) => !SMALL_WORDS.has(word),
+  return (text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+    .map((word) => NUMBERS.get(word) ?? word)
+    .filter((word) => !SMALL_WORDS.has(word));
+}
+
+/** A text's clauses: what is said between stops. */
+const clausesOf = (text: string): string[] => text.split(/[.;:!?¡¿\n]+/u);
+
+/**
+ * Whether words bring something the texts already said did not: one clause of them with at
+ * least `ADDS_MIN` words none of those texts had (small words, and words that only say the
+ * rest is the same or that it stopped, do not count).
+ */
+export function addsTo(text: string, said: readonly string[]): boolean {
+  const known = said.flatMap(contentWords);
+  return clausesOf(text).some(
+    (clause) =>
+      new Set(contentWords(clause).filter((word) => !known.some((other) => sameWord(word, other))))
+        .size >= ADDS_MIN,
   );
 }
 
@@ -152,20 +179,52 @@ const sameWord = (a: string, b: string): boolean =>
 export const ADDS_MIN = 2;
 
 /**
- * Words that only say again what the notification of the same turn said: the bell line is the
- * news and says it once. Words stand when they bring at least `ADDS_MIN` words the notification
- * did not have (small words, and words that only say the rest is the same, do not count).
- * While they are still being written, a beginning that adds nothing yet is the same.
+ * Words that only say again what the turn already said to the person (its notification, the
+ * reminder that started it, the end of its routine or watch): that line is the news and says
+ * it once. Words stand when they add to it (`addsTo`). While they are still being written, a
+ * beginning that adds nothing yet is the same.
  */
 function repeatsTold(item: Item, told: ReadonlyMap<string, readonly string[]>): boolean {
   if (item.kind !== 'text' || item.turnId === null || !hasWords(item)) return false;
   const said = told.get(item.turnId);
-  if (said === undefined) return false;
-  const known = said.flatMap(contentWords);
-  const adds = contentWords(item.text).filter(
-    (word) => !known.some((other) => sameWord(word, other)),
-  );
-  return new Set(adds).size < ADDS_MIN;
+  return said !== undefined && !addsTo(item.text, said);
+}
+
+/**
+ * What each turn said to the person before its words, by turn: the reminder that started it
+ * (its name and what it asked), what a watch's mark says (the app, how many are new), and the
+ * end of a routine or a watch in it (its name and reason). A routine's own instruction is not
+ * among them: the answer to a routine is about what it asked.
+ */
+function toldBefore(
+  items: readonly Item[],
+  isReminder: (routineId: string) => boolean,
+): { readonly told: Map<string, string[]>; readonly ends: Map<string, string[]> } {
+  const told = new Map<string, string[]>();
+  const ends = new Map<string, string[]>();
+  const add = (into: Map<string, string[]>, turnId: string, text: string): void => {
+    into.set(turnId, [...(into.get(turnId) ?? []), text]);
+  };
+  for (const item of items) {
+    if (item.turnId === null) continue;
+    if (item.kind === 'user') {
+      const origin = item.origin ?? null;
+      if (origin?.kind === 'routine' && isReminder(origin.routineId)) {
+        add(told, item.turnId, `${origin.name}. ${item.text}`);
+      }
+      if (origin?.kind === 'watch') {
+        add(told, item.turnId, `${origin.app ?? ''} ${origin.count ?? ''}`);
+      }
+    }
+    // A card that asks whether a routine is still wanted asks; the words above it explain.
+    if (item.kind === 'notice' && item.notice.life != null && item.notice.code === 'ended') {
+      const { life } = item.notice;
+      const said = `${life.name}. ${life.reason}`;
+      add(told, item.turnId, said);
+      add(ends, item.turnId, said);
+    }
+  }
+  return { told, ends };
 }
 
 /**
@@ -194,11 +253,14 @@ export function isEnded(item: Item): item is NoticeItem {
  * - a thought with nothing in it is not drawn at all (a thought being had still is).
  * Returns the same list when nothing moved.
  */
-export function withOwnLines(items: readonly Item[]): readonly Item[] {
+export function withOwnLines(
+  items: readonly Item[],
+  options: { readonly isReminder?: (routineId: string) => boolean } = {},
+): readonly Item[] {
   let changed = false;
   const out: Item[] = [];
   let waiting: NoticeItem[] = [];
-  const told = new Map<string, string[]>();
+  const { told, ends } = toldBefore(items, options.isReminder ?? (() => false));
   const place = (): void => {
     if (waiting.length === 0) return;
     out.push(...waiting);
@@ -220,8 +282,13 @@ export function withOwnLines(items: readonly Item[]): readonly Item[] {
       const said = notifyOf(item.tool);
       if (said !== null) {
         changed = true;
-        if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
-        waiting.push(notifiedLine(item, said.text, said.shown));
+        // A routine or watch that ended in the same turn says the news: its line wins, and a
+        // notification that adds nothing to its reason is not drawn a second time.
+        const end = item.turnId === null ? undefined : ends.get(item.turnId);
+        if (end === undefined || addsTo(said.text, end)) {
+          if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
+          waiting.push(notifiedLine(item, said.text, said.shown));
+        }
         if (item.turnId !== null) {
           told.set(item.turnId, [...(told.get(item.turnId) ?? []), said.text]);
         }
@@ -248,6 +315,20 @@ export function withOwnLines(items: readonly Item[]): readonly Item[] {
     out.push(item);
   }
   place();
+
+  // Words folded into the work of a turn that did no work have nothing to fold behind: the
+  // line that said the news is all of it.
+  const worked = new Set<string>();
+  for (const item of out) {
+    if (item.turnId === null || toldAgain.has(item)) continue;
+    if (item.kind === 'tool' || item.kind === 'request') worked.add(item.turnId);
+    if (item.kind === 'reasoning' && item.text.trim() !== '') worked.add(item.turnId);
+  }
+  if (out.some((item) => toldAgain.has(item) && !worked.has(item.turnId ?? ''))) {
+    const kept = out.filter((item) => !toldAgain.has(item) || worked.has(item.turnId ?? ''));
+    out.length = 0;
+    out.push(...kept);
+  }
 
   // An end said right above the last words of its turn.
   const lastWords = new Map<string, number>();
@@ -604,9 +685,19 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
     if (last !== undefined && last !== node) hold(last, node);
   }
 
+  const keys = new Map<WorkNode, string | null>();
+  const keyOfNode = (node: WorkNode): string | null => {
+    if (!keys.has(node)) {
+      const plain = node.item.kind === 'tool' && node.children.length === 0;
+      keys.set(node, plain ? keyOf(node) : null);
+    }
+    return keys.get(node) ?? null;
+  };
+
   // A try that failed while an ask waited for the answer the person then gave failed for want
-  // of that answer: it is part of the ask, behind its row, never a failure of its own. The
-  // ask's span runs from the failed tries right before its first time to its last.
+  // of that answer: it is part of the ask, behind its row, never a failure of its own; so is
+  // the asked act done in the meantime, which is said once, after the ask. The ask's span
+  // runs from the failed tries right before its first time to its last.
   const failedTry = (node: WorkNode): boolean =>
     node.item.kind === 'tool' &&
     node.item.tool.status === 'failed' &&
@@ -623,9 +714,20 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
       start = at;
     }
     const end = list.indexOf(last);
+    const after = new Set(
+      list
+        .slice(end + 1)
+        .filter((node) => node.item.kind === 'tool' && node.item.tool.status === 'done')
+        .map(keyOfNode)
+        .filter((key) => key !== null),
+    );
     for (let at = start; at < end; at++) {
       const node = list[at] as WorkNode;
-      if (failedTry(node)) hold(last, node);
+      const done =
+        node.item.kind === 'tool' &&
+        node.item.tool.status === 'done' &&
+        after.has(keyOfNode(node) ?? '');
+      if (failedTry(node) || done) hold(last, node);
     }
     // Behind the row, in the order they happened.
     const order = new Map(list.map((node, at) => [node, at]));
@@ -633,14 +735,6 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
   }
 
   // A try that failed is behind the same act that worked after it.
-  const keys = new Map<WorkNode, string | null>();
-  const keyOfNode = (node: WorkNode): string | null => {
-    if (!keys.has(node)) {
-      const plain = node.item.kind === 'tool' && node.children.length === 0;
-      keys.set(node, plain ? keyOf(node) : null);
-    }
-    return keys.get(node) ?? null;
-  };
   list.forEach((node, at) => {
     if (node.item.kind !== 'tool' || node.item.tool.status !== 'failed' || node.stopped === true)
       return;
