@@ -4,8 +4,11 @@
  * is found by search in Settings › Apps and connected with a pasted key (to a
  * local stand-in of its server on 127.0.0.1; the key is invented), switched on
  * for that agent, and the agent is asked how many tasks it has there. The
- * stand-in records which tools were called and with what key. Two turns: the
- * agent's greeting and the question.
+ * stand-in records which tools were called and with what key. Then Shopify is
+ * connected through an invented store's own app (a local stand-in of its Admin
+ * API) and the agent is asked how many orders the store has. Three turns: the
+ * agent's greeting (and, if it asks something, one answer) and the two
+ * questions.
  * Every turn is added to `.tmp/live-ledger.jsonl`. Spends the tool's own quota:
  * run it by hand, never from a test.
  *
@@ -16,6 +19,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { startKeyStandIn } from './lib/standin-key.ts';
+import { startShopifyStandIn } from './lib/standin-shopify.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -42,6 +46,11 @@ const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
 
 const KEY = 'invented-live-key-7a51';
 const server = await startKeyStandIn({ name: 'GitHub stand-in', key: KEY });
+const CLIENT = 'invented-live-client-3f20';
+const SECRET = 'invented-live-secret-9c4e';
+const shop = await startShopifyStandIn([
+  { domain: 'harbor-goods.myshopify.com', clientId: CLIENT, secret: SECRET },
+]);
 // The app's data folder lives in this tree's own .tmp, never beside an installed copy's.
 const work = mkdtempSync(join(ROOT, '.tmp', 'apps-live-'));
 const { app, page } = await launchApp({
@@ -50,7 +59,7 @@ const { app, page } = await launchApp({
   env: {
     COMPLOT_PROVIDERS: provider,
     COMPLOT_DEMO_DRIVER: '0',
-    COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({ github: server.url }),
+    COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({ github: server.url, shopify: shop.origin }),
   },
 });
 const room = '.ag-room';
@@ -132,7 +141,19 @@ async function createAgent(name: string): Promise<void> {
     outcome: first,
     said: await lastSaid(),
   });
-  if (first === 'asks') throw new Error('The tool asked for something on its first turn.');
+  if (first === 'asks') {
+    // A greeting may come as a question: answered once in the person's own words.
+    const reply = 'Nothing yet, I will add tasks later.';
+    await page.locator('.th-request-field input').last().fill(reply);
+    await page.getByRole('button', { name: 'Send answer' }).last().click();
+    turns += 1;
+    const next = await settled();
+    record('hello-answer', reply, 'the greeting asked a question', {
+      outcome: next,
+      said: await lastSaid(),
+    });
+    if (next === 'asks') throw new Error('The tool asked again after its question was answered.');
+  }
 }
 
 async function ask(prompt: string): Promise<'done' | 'asks'> {
@@ -191,6 +212,42 @@ try {
     said,
   });
   if (!called.includes('list_tasks')) code = 1;
+
+  // Shopify, through the store's own app: its address, client ID and secret, all invented.
+  await page.evaluate(`window.location.hash = '#/settings/apps'`);
+  await settings.getByRole('searchbox').fill('shopify');
+  await settings.locator('.ag-cell[data-service="shopify"]').click();
+  const store = settings.locator('.ag-page[data-service="shopify"]');
+  const form = store.locator('[data-form="store"]');
+  await form.locator('[data-field="address"]').fill('harbor-goods');
+  await form.locator('[data-field="clientId"]').fill(CLIENT);
+  await form.locator('[data-field="secret"]').fill(SECRET);
+  await form.locator('[data-action="connect-store"]').click();
+  await store.locator('[data-held][data-state="connected"]').waitFor({ timeout: 20_000 });
+  await store.getByRole('switch', { name: 'Tally' }).click();
+  await page.mouse.move(640, 3);
+  await shot('apps-live-03-store');
+  await page.keyboard.press('Escape');
+
+  const orders = 'How many orders are in my Shopify store? Use the Shopify app.';
+  const first = shop.calls.length;
+  const answer = await ask(orders);
+  const operations = shop.calls.slice(first);
+  const told = await lastSaid();
+  for (const group of await page.locator(`${room} .ab-work .th-row[data-group]`).all()) {
+    if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
+  }
+  await page.mouse.move(640, 3);
+  await page.waitForTimeout(400);
+  await shot('apps-live-04-orders');
+  say(`turn: ${answer} · operations the store saw: ${JSON.stringify(operations)} · said: ${told}`);
+  record('store', orders, "the agent reads a store's orders through the app's own connector", {
+    outcome: answer,
+    operations,
+    secretSent: shop.seen.includes(SECRET),
+    said: told,
+  });
+  if (!operations.includes('ListOrders')) code = 1;
 } catch (error) {
   code = 1;
   say(error instanceof Error ? error.message : String(error));
@@ -200,6 +257,7 @@ try {
   await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
   await app.close().catch(() => undefined);
   await server.close();
+  await shop.close();
   removeDir(work);
 }
 process.exit(code);
