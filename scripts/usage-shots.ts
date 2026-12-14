@@ -8,19 +8,12 @@
  * real app, everything agreeing on one limit: an agent at it, the line that
  * says when it continues, its ring and popover, its Accounts card, and the ring
  * at the Code sidebar's foot; and the kit's meter in the gallery. Writes an `index.txt` beside
- * them. Takes the heavy-work lock; prints the machine's load with the time.
+ * them. Dark in English and light in Spanish. Takes a heavy-work slot; prints the
+ * machine's load with the time.
  *
  *   node scripts/usage-shots.ts --out <folder> [--no-build]
  */
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, freemem, loadavg, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -42,26 +35,20 @@ if (values.out === undefined) {
 const OUT = resolve(values.out);
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
 
-const LOCK = 'D:/Complot/research/tmp/heavy.lock';
+// The shared machine has two heavy-work slots, taken by their queue (`heavy.queue`): this script
+// runs only inside one this lane already holds, and never takes one itself.
+const SLOTS = ['D:/Complot/research/tmp/heavy.lock', 'D:/Complot/research/tmp/heavy-b.lock'];
 const LANE = 'usage-real';
-const lockText = (): string => {
+const slotText = (file: string): string => {
   try {
-    return readFileSync(LOCK, 'utf8');
+    return readFileSync(file, 'utf8');
   } catch {
     return '';
   }
 };
-const held = lockText().startsWith(LANE);
-if (!held && existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 30 * 60_000) {
-  log(`The heavy-work lock is taken: ${lockText().trim()}`);
+if (!SLOTS.some((file) => slotText(file).startsWith(LANE))) {
+  log('Run inside a heavy-work slot this lane holds (heavy.lock or heavy-b.lock).');
   process.exit(3);
-}
-if (!held) {
-  mkdirSync('D:/Complot/research/tmp', { recursive: true });
-  writeFileSync(LOCK, `${LANE}, usage pictures, ${new Date().toISOString()}\n`);
-  process.on('exit', () => {
-    if (lockText().startsWith(LANE)) rmSync(LOCK, { force: true });
-  });
 }
 
 /** The machine's load beside a time: free memory and, where the system keeps it, the run queue. */
@@ -82,6 +69,8 @@ const SIZES = [
   { width: 720, height: 600 },
 ] as const;
 const index: string[] = [];
+/** The pairs pictured: dark in English and light in Spanish, at both sizes. */
+const PAIRS = new Set(['dark-en', 'light-es']);
 
 async function resize(app: ElectronApplication, width: number, height: number): Promise<void> {
   await app.evaluate(
@@ -137,6 +126,7 @@ async function scrollAccounts(page: Page, to: 'top' | 'stale' | 'grok' | 'nothin
 
 for (const theme of ['dark', 'light']) {
   for (const language of ['en', 'es']) {
+    if (!PAIRS.has(`${theme}-${language}`)) continue;
     const root = join(ROOT, '.tmp');
     mkdirSync(root, { recursive: true });
     const dataDir = mkdtempSync(join(root, 'usage-shots-'));
@@ -275,6 +265,7 @@ async function sideBySide(
 
 for (const theme of ['dark', 'light']) {
   for (const language of ['en', 'es']) {
+    if (!PAIRS.has(`${theme}-${language}`)) continue;
     const root = join(ROOT, '.tmp');
     const dataDir = mkdtempSync(join(root, 'usage-agree-'));
     const runStarted = Date.now();
