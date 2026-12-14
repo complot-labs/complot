@@ -2,194 +2,228 @@
  * Draws the mark into pixels. Pure arithmetic, no canvas: the icon script runs
  * it under Node and the dev page runs it in the browser, so what the page
  * shows is exactly what the icon files hold.
+ *
+ * Every pixel takes the share of it each shape covers, counted on a 16 × 16
+ * grid of points inside it (256 steps, as many as an 8-bit alpha holds). Only
+ * pixels an edge crosses are counted; the others are wholly in or out.
  */
-import { cropRows, type DotRows, fitGrid, type GridLayout, isFused, readDots } from '../grid.ts';
-import type { IconFrame } from './definition.ts';
+import { type IconFrame, type MarkDrawing, markCorners, markDisc, markSide } from './definition.ts';
 
 export type Rgb = readonly [number, number, number];
+
+/** Straight (not premultiplied) RGBA, `size` × `size`. */
+export type Pixels = Uint8ClampedArray<ArrayBuffer>;
 
 /** Colors of the app icon's tile. Icons are files for the OS and cannot read tokens. */
 export interface TileStyle {
   readonly top: Rgb;
   readonly bottom: Rgb;
-  /** The hairline inside the edge, and how strong it is at the top and at the bottom. */
+  /** The hairline inside the edge, and how strong it is at the top, the middle and the foot. */
   readonly rim: Rgb;
   readonly rimTop: number;
+  readonly rimMiddle: number;
   readonly rimBottom: number;
   readonly ink: Rgb;
-  /** Strength of the unlit dots of the matrix, shown only on large icons. */
-  readonly unlit: number;
 }
 
-export interface Badge {
-  readonly color: Rgb;
-}
-
-/** Straight (not premultiplied) RGBA, `size` × `size`. */
-export type Pixels = Uint8ClampedArray<ArrayBuffer>;
-
-const SAMPLES = 6;
+/** Points counted along each side of a pixel. */
+const SAMPLES = 16;
 /** Exponent of the tile's superellipse: between a rounded square and a circle. */
 export const TILE_CURVE = 5;
-/** The mark's dots stand apart from three pixels up; smaller, the figure is a silhouette. */
-export const MARK_MIN_DOT = 3;
+/** Half a pixel's diagonal: a center farther than this from an edge has the whole pixel on one side. */
+const HALF_DIAGONAL = Math.SQRT1_2 + 1e-9;
 
-type Sample = readonly [number, number, number, number];
-type Shader = (x: number, y: number) => Sample | undefined;
+interface Shape {
+  /** Whether a point is inside the shape. */
+  contains(x: number, y: number): boolean;
+  /** For the pixel at (px, py): 1 or 0 when it is wholly inside or outside, `undefined` when an edge crosses it. */
+  whole(px: number, py: number): 0 | 1 | undefined;
+}
 
-function rasterize(size: number, shade: Shader): Pixels {
-  const out: Pixels = new Uint8ClampedArray(size * size * 4);
-  const count = SAMPLES * SAMPLES;
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
-      for (let sy = 0; sy < SAMPLES; sy++) {
-        for (let sx = 0; sx < SAMPLES; sx++) {
-          const sample = shade(px + (sx + 0.5) / SAMPLES, py + (sy + 0.5) / SAMPLES);
-          if (sample === undefined) continue;
-          r += sample[0] * sample[3];
-          g += sample[1] * sample[3];
-          b += sample[2] * sample[3];
-          a += sample[3];
-        }
+function coverage(shape: Shape, px: number, py: number): number {
+  const whole = shape.whole(px, py);
+  if (whole !== undefined) return whole;
+  let hits = 0;
+  for (let sy = 0; sy < SAMPLES; sy++) {
+    const y = py + (sy + 0.5) / SAMPLES;
+    for (let sx = 0; sx < SAMPLES; sx++) {
+      if (shape.contains(px + (sx + 0.5) / SAMPLES, y)) hits++;
+    }
+  }
+  return hits / (SAMPLES * SAMPLES);
+}
+
+/** The tile: a superellipse of the given center and half side. */
+function superellipse(center: number, half: number): Shape {
+  const contains = (x: number, y: number): boolean => {
+    const dx = Math.abs(x - center) / half;
+    const dy = Math.abs(y - center) / half;
+    return dx * dx * dx * dx * dx + dy * dy * dy * dy * dy <= 1;
+  };
+  return {
+    contains,
+    whole(px, py) {
+      const inside =
+        Number(contains(px, py)) +
+        Number(contains(px + 1, py)) +
+        Number(contains(px, py + 1)) +
+        Number(contains(px + 1, py + 1));
+      // The shape is convex: four corners inside hold the whole pixel.
+      if (inside === 4) return 1;
+      if (inside > 0) return undefined;
+      // With no corner inside, an edge can still bulge into the pixel where it runs
+      // parallel to the pixel's side: at the four extremes, on the lines through the center.
+      const nearAxis = Math.abs(px + 0.5 - center) < 1.5 || Math.abs(py + 0.5 - center) < 1.5;
+      return nearAxis ? undefined : 0;
+    },
+  };
+}
+
+function discShape(mark: MarkDrawing): Shape {
+  const { cx, cy, r } = markDisc(mark);
+  return {
+    contains: (x, y) => (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r,
+    whole(px, py) {
+      const distance = Math.hypot(px + 0.5 - cx, py + 0.5 - cy) - r;
+      if (distance > HALF_DIAGONAL) return 0;
+      if (distance < -HALF_DIAGONAL) return 1;
+      return undefined;
+    },
+  };
+}
+
+type Box = readonly [x0: number, y0: number, x1: number, y1: number];
+
+function pieceShape(mark: MarkDrawing): Shape {
+  const { x, y, arm: a } = mark;
+  const side = markSide(mark);
+  const { outer: r, end: e, inner: k } = markCorners(mark);
+  const right = x + side;
+  const bottom = y + side;
+  const armX = x + a;
+  const armY = y + a;
+  const sq = (value: number): number => value * value;
+
+  const contains = (px: number, py: number): boolean => {
+    const u = px - x;
+    const v = py - y;
+    if (u < 0 || v < 0 || u > side || v > side) return false;
+    // The cut, its corner rounded by the gap.
+    if (u > a && v > a) return u < a + k && v < a + k && sq(u - a - k) + sq(v - a - k) > k * k;
+    // The three outer corners take the disc's radius.
+    if (u < r && v < r) return sq(u - r) + sq(v - r) <= r * r;
+    if (u > side - r && v < r) return sq(u - side + r) + sq(v - r) <= r * r;
+    if (u < r && v > side - r) return sq(u - r) + sq(v - side + r) <= r * r;
+    // The ends of the arms take half the gap.
+    if (u > side - e && v > a - e) return sq(u - side + e) + sq(v - a + e) <= e * e;
+    if (v > side - e && u > a - e) return sq(u - a + e) + sq(v - side + e) <= e * e;
+    return true;
+  };
+
+  // The outline, piece by piece: straight edges as thin boxes, each corner as the box of its arc.
+  const outline: readonly Box[] = [
+    [x, y, x + r, y + r],
+    [x + r, y, right - r, y],
+    [right - r, y, right, y + r],
+    [right, y + r, right, armY - e],
+    [right - e, armY - e, right, armY],
+    [armX + k, armY, right - e, armY],
+    [armX, armY, armX + k, armY + k],
+    [armX, armY + k, armX, bottom - e],
+    [armX - e, bottom - e, armX, bottom],
+    [x + r, bottom, armX - e, bottom],
+    [x, bottom - r, x + r, bottom],
+    [x, y + r, x, bottom - r],
+  ];
+
+  return {
+    contains,
+    whole(px, py) {
+      for (const [x0, y0, x1, y1] of outline) {
+        // An edge on a pixel line crosses no pixel; one inside the pixel's span does.
+        if (px < x1 && px + 1 > x0 && py < y1 && py + 1 > y0) return undefined;
       }
-      if (a === 0) continue;
+      return contains(px + 0.5, py + 0.5) ? 1 : 0;
+    },
+  };
+}
+
+/** How much of each pixel the piece and the disc cover, 0 to 1. */
+export function markCoverage(
+  size: number,
+  mark: MarkDrawing,
+): { readonly piece: Float64Array; readonly disc: Float64Array } {
+  const pieceOf = pieceShape(mark);
+  const discOf = discShape(mark);
+  const piece = new Float64Array(size * size);
+  const disc = new Float64Array(size * size);
+  // Only the mark's own square can hold any of it (the swell reaches a little past it).
+  const reach = markDisc(mark).r - mark.disc / 2;
+  const from = Math.max(0, Math.floor(Math.min(mark.x, mark.y)));
+  const to = Math.min(size, Math.ceil(Math.max(mark.x, mark.y) + markSide(mark) + reach));
+  for (let py = from; py < to; py++) {
+    for (let px = from; px < to; px++) {
+      piece[py * size + px] = coverage(pieceOf, px, py);
+      disc[py * size + px] = coverage(discOf, px, py);
+    }
+  }
+  return { piece, disc };
+}
+
+const mix = (from: number, to: number, t: number): number => from + (to - from) * t;
+
+/** The app icon: the mark in ink on the dark tile. */
+export function drawTileIcon(size: number, frame: IconFrame, style: TileStyle): Pixels {
+  const out: Pixels = new Uint8ClampedArray(size * size * 4);
+  const half = frame.tile / 2;
+  const center = frame.at + half;
+  const rimWidth = Math.max(1, size / 128);
+  const tile = superellipse(center, half);
+  const inner = superellipse(center, half - rimWidth);
+  const { piece, disc } = markCoverage(size, frame.mark);
+  for (let py = 0; py < size; py++) {
+    const t = (py + 0.5 - frame.at) / frame.tile;
+    const rimStrength =
+      t < 0.5
+        ? mix(style.rimTop, style.rimMiddle, t / 0.5)
+        : mix(style.rimMiddle, style.rimBottom, (t - 0.5) / 0.5);
+    for (let px = 0; px < size; px++) {
+      const covered = coverage(tile, px, py);
+      if (covered === 0) continue;
+      const within = coverage(inner, px, py);
+      const ink = (piece[py * size + px] ?? 0) + (disc[py * size + px] ?? 0);
       const at = (py * size + px) * 4;
-      out[at] = Math.round(r / a);
-      out[at + 1] = Math.round(g / a);
-      out[at + 2] = Math.round(b / a);
-      out[at + 3] = Math.round((a / count) * 255);
+      for (let channel = 0; channel < 3; channel++) {
+        const base = mix(style.top[channel] ?? 0, style.bottom[channel] ?? 0, t);
+        const rim = mix(base, style.rim[channel] ?? 0, rimStrength);
+        const sum =
+          (within - ink) * base + (covered - within) * rim + ink * (style.ink[channel] ?? 0);
+        out[at + channel] = Math.round(sum / covered);
+      }
+      out[at + 3] = Math.round(covered * 255);
     }
   }
   return out;
 }
 
-const mix = (from: number, to: number, t: number): number => from + (to - from) * t;
-const mixRgb = (from: Rgb, to: Rgb, t: number): Rgb => [
-  mix(from[0], to[0], t),
-  mix(from[1], to[1], t),
-  mix(from[2], to[2], t),
-];
-
-/** Levels of a grid of cells: 1 lit, less for dim, 0 unlit, -1 for no dot at all. */
-interface Cells {
-  readonly cols: number;
-  readonly rows: number;
-  readonly level: Float32Array;
-  /** Grid coordinates of the first cell (the full matrix starts before the figure). */
-  readonly col0: number;
-  readonly row0: number;
-}
-
-function figureCells(rows: DotRows): Cells {
-  const cols = rows[0]?.length ?? 0;
-  const level = new Float32Array(cols * rows.length).fill(-1);
-  for (const dot of readDots(rows)) level[dot.row * cols + dot.col] = dot.level;
-  return { cols, rows: rows.length, level, col0: 0, row0: 0 };
-}
-
-function levelOf(cells: Cells, col: number, row: number): number {
-  const c = col - cells.col0;
-  const w = row - cells.row0;
-  if (c < 0 || w < 0 || c >= cells.cols || w >= cells.rows) return -1;
-  return cells.level[w * cells.cols + c] ?? -1;
-}
-
-/** Looks up the dot under a point: its level, or `undefined` between dots. */
-function dotAt(x: number, y: number, layout: GridLayout, cells: Cells): number | undefined {
-  const r = layout.dot / 2;
-  const col = Math.round((x - layout.x - r) / layout.pitch);
-  const row = Math.round((y - layout.y - r) / layout.pitch);
-  const level = levelOf(cells, col, row);
-  if (level < 0) return undefined;
-  const dx = x - (layout.x + col * layout.pitch + r);
-  const dy = y - (layout.y + row * layout.pitch + r);
-  if (isFused(layout)) {
-    // One silhouette: square where a neighbor continues it, round on outer corners.
-    const side = dx < 0 ? -1 : 1;
-    const lift = dy < 0 ? -1 : 1;
-    if (levelOf(cells, col + side, row) > 0 || levelOf(cells, col, row + lift) > 0) return level;
-    return dx * dx + dy * dy <= r * r ? level : undefined;
+/**
+ * The mark alone in one ink, as the tray shows it. `discInk` colors the disc
+ * alone: the tray's attention state.
+ */
+export function drawGlyph(size: number, mark: MarkDrawing, ink: Rgb, discInk: Rgb = ink): Pixels {
+  const out: Pixels = new Uint8ClampedArray(size * size * 4);
+  const { piece, disc } = markCoverage(size, mark);
+  for (let index = 0; index < size * size; index++) {
+    const p = piece[index] ?? 0;
+    const d = disc[index] ?? 0;
+    const covered = p + d;
+    if (covered === 0) continue;
+    for (let channel = 0; channel < 3; channel++) {
+      out[index * 4 + channel] = Math.round(
+        (p * (ink[channel] ?? 0) + d * (discInk[channel] ?? 0)) / covered,
+      );
+    }
+    out[index * 4 + 3] = Math.round(covered * 255);
   }
-  // Dots of two pixels are drawn as whole pixels: a circle that small is only a blur.
-  const inside =
-    layout.dot <= 2 ? Math.abs(dx) <= r && Math.abs(dy) <= r : dx * dx + dy * dy <= r * r;
-  return inside ? level : undefined;
-}
-
-/** The app icon: the figure in lit dots on a dark tile. */
-export function drawTileIcon(
-  rows: DotRows,
-  size: number,
-  style: TileStyle,
-  frame: IconFrame,
-): Pixels {
-  const figure = cropRows(rows);
-  const cols = figure[0]?.length ?? 0;
-  const lit = figureCells(figure);
-  const { tile, at, pitch, dot } = frame;
-  const layout: GridLayout = {
-    pitch,
-    dot,
-    x: at + (tile - ((cols - 1) * pitch + dot)) / 2,
-    y: at + (tile - ((figure.length - 1) * pitch + dot)) / 2,
-  };
-  // Every cell of the full grid, in the cropped figure's coordinates.
-  const dots = readDots(rows);
-  const fullCols = rows[0]?.length ?? 0;
-  const all: Cells = {
-    cols: fullCols,
-    rows: rows.length,
-    level: new Float32Array(fullCols * rows.length),
-    col0: -Math.min(...dots.map((each) => each.col)),
-    row0: -Math.min(...dots.map((each) => each.row)),
-  };
-  const matrix = frame.matrix === true;
-  const half = tile / 2;
-  const center = at + half;
-  const rimWidth = Math.max(1, size / 128);
-  const inSuper = (x: number, y: number, radius: number): boolean =>
-    (Math.abs(x - center) / radius) ** TILE_CURVE + (Math.abs(y - center) / radius) ** TILE_CURVE <=
-    1;
-
-  return rasterize(size, (x, y) => {
-    if (!inSuper(x, y, half)) return undefined;
-    const t = (y - at) / tile;
-    let color = mixRgb(style.top, style.bottom, t);
-    if (!inSuper(x, y, half - rimWidth)) {
-      color = mixRgb(color, style.rim, mix(style.rimTop, style.rimBottom, t));
-    }
-    const level = dotAt(x, y, layout, lit) ?? (matrix ? dotAt(x, y, layout, all) : undefined);
-    if (level !== undefined) {
-      color = mixRgb(color, style.ink, level === 0 ? style.unlit : level);
-    }
-    return [color[0], color[1], color[2], 1];
-  });
-}
-
-/** The figure alone in one color, as large as the box allows: the tray icon. */
-export function drawGlyphIcon(rows: DotRows, size: number, ink: Rgb, badge?: Badge): Pixels {
-  const figure = cropRows(rows);
-  const layout = fitGrid(size, figure[0]?.length ?? 0, figure.length, { minDot: MARK_MIN_DOT });
-  const cells = figureCells(figure);
-  // The attention dot sits in the bottom right corner, where the figure has no
-  // features to lose, with a clear ring around it.
-  const badgeRadius = Math.round(size * 0.19);
-  const badgeX = size - badgeRadius;
-  const badgeY = size - badgeRadius;
-  const ring = Math.max(1, Math.round(size / 16));
-
-  return rasterize(size, (x, y) => {
-    if (badge !== undefined) {
-      const distance = Math.hypot(x - badgeX, y - badgeY);
-      if (distance <= badgeRadius) return [badge.color[0], badge.color[1], badge.color[2], 1];
-      if (distance <= badgeRadius + ring) return undefined;
-    }
-    const level = dotAt(x, y, layout, cells);
-    if (level === undefined) return undefined;
-    return [ink[0], ink[1], ink[2], level];
-  });
+  return out;
 }
