@@ -1,4 +1,5 @@
 import type { DriverLoader } from '../engine/providers';
+import { standInLoaders } from './demo/stand-ins';
 
 /**
  * Every driver, by provider id, in display order. APPEND-ONLY: add one line
@@ -18,4 +19,6 @@ export const driverLoaders: Readonly<Record<string, DriverLoader>> = {
   opencode: () => import('./opencode'),
   antigravity: () => import('./antigravity'),
   cursor: () => import('./cursor'),
+  // Tests only: the demo tool in place of the tools `COMPLOT_TEST_STAND_INS` names (in their place in this order).
+  ...(import.meta.env.MODE === 'package' ? {} : standInLoaders()),
 };
