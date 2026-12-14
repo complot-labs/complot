@@ -8,15 +8,20 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import type { Item } from '../../../shared/sessions';
+import { useSetting } from '../../lib/settings';
+import { useStore } from '../../lib/store';
 import { useLimitActions } from '../limits';
 import { registerOpener } from '../notify';
 import { Timeline } from '../thread';
 import { UsageIndicator } from '../usage';
 import { openNew, openThread } from './actions';
+import { toolOnScreen } from './derive';
+import { choices, resolveChoices, useCodeData, useView } from './state';
 import { useSetupAgain } from './useSetupAgain';
 
 /**
@@ -44,9 +49,22 @@ export function CodeTimeline(props: ComponentProps<typeof Timeline>) {
   return <Timeline {...(present ? { noticeChoices } : {})} {...props} />;
 }
 
-/** The most constrained plan window of the tools in use; nothing while no tool reports one. */
+/**
+ * The usage ring of the tool on screen: the open thread's, or the one chosen for the thread not
+ * yet started; the most constrained tool while neither is known.
+ */
 export function CodeFoot() {
-  return <UsageIndicator />;
+  const data = useCodeData();
+  const current = useView();
+  const chosen = useStore(choices);
+  const lastProject = useSetting('code.lastProject');
+  const lastProvider = useSetting('code.lastProvider');
+  const forNew = useMemo(
+    () => resolveChoices(data, chosen, lastProject, lastProvider).provider?.id ?? null,
+    [data, chosen, lastProject, lastProvider],
+  );
+  const tool = toolOnScreen(data, current, forNew);
+  return <UsageIndicator {...(tool === null ? {} : { providerId: tool })} />;
 }
 
 /** Registered from the section and not when this file loads: the notifications feature and this one import each other. */

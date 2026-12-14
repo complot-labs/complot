@@ -11,6 +11,7 @@ import {
   rangeBetween,
   search,
   titleOf,
+  toolOnScreen,
 } from './derive';
 import type { CodeData } from './state';
 
@@ -229,5 +230,22 @@ describe('what the sidebar reads out of the data', () => {
     expect(ids('login validates')).toEqual(['t2']);
     expect(ids('login nothing')).toEqual([]);
     expect(ids('   ')).toEqual([]);
+  });
+});
+
+describe('the tool of what the section shows', () => {
+  const shown = data([project('web')], [thread('t1', { providerId: 'codex' })]);
+
+  it('is the tool of the open thread, whatever is chosen for a new one', () => {
+    expect(toolOnScreen(shown, { kind: 'thread', threadId: 't1' }, 'claude')).toBe('codex');
+  });
+
+  it('is the tool chosen in the composer of a thread not yet started', () => {
+    expect(toolOnScreen(shown, { kind: 'new' }, 'claude')).toBe('claude');
+    expect(toolOnScreen(shown, { kind: 'new' }, null)).toBeNull();
+  });
+
+  it('falls back to that choice while a thread it names is not known yet', () => {
+    expect(toolOnScreen(shown, { kind: 'thread', threadId: 'gone' }, 'claude')).toBe('claude');
   });
 });

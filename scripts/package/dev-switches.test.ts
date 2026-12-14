@@ -103,6 +103,32 @@ describe('the development switches in the installable app', () => {
     expect(checkDevSwitches([open]).problems).toHaveLength(2);
   });
 
+  it('a development switch of main is held to the same rule as a test switch', () => {
+    const beside = {
+      ...MAIN,
+      text: `${MAIN.text}\nif (isPackaged) return own;\nif (env.COMPLOT_DEV_DEFAULT_DATA === "1") return shared;`,
+    };
+    const report = checkDevSwitches([beside]);
+    expect(report.problems).toEqual([]);
+    expect(report.found).toContain('COMPLOT_DEV_DEFAULT_DATA: inert');
+    const alone = {
+      ...MAIN,
+      text: `${MAIN.text}\n${' '.repeat(400)}if (env.COMPLOT_DEV_DEFAULT_DATA === "1") return shared;`,
+    };
+    expect(checkDevSwitches([alone]).problems).toEqual([
+      expect.stringMatching(
+        /^COMPLOT_DEV_DEFAULT_DATA in out\/main\/index.js: main reads it without/,
+      ),
+    ]);
+    const unlisted = {
+      path: 'out/main/host.js',
+      text: 'if (process.env.COMPLOT_DEV_NEW_THING) open();',
+    };
+    expect(checkDevSwitches([MAIN, unlisted]).problems).toEqual([
+      expect.stringMatching(/^COMPLOT_DEV_NEW_THING in out\/main\/host.js: not a listed switch/),
+    ]);
+  });
+
   it('lists every switch the source reads', async () => {
     const { readFileSync, readdirSync } = await import('node:fs');
     const { join } = await import('node:path');
@@ -114,7 +140,7 @@ describe('the development switches in the installable app', () => {
         if (entry.isDirectory()) walk(path);
         else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
           for (const match of readFileSync(path, 'utf8').matchAll(
-            /COMPLOT_(?:TEST_[A-Z0-9_]*[A-Z0-9]|DEMO_DRIVER)\b/g,
+            /COMPLOT_(?:TEST_[A-Z0-9_]*[A-Z0-9]|DEV_[A-Z0-9_]*[A-Z0-9]|DEMO_DRIVER)\b/g,
           )) {
             names.add(match[0]);
           }

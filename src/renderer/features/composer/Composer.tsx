@@ -38,6 +38,7 @@ import {
   planAttachments,
   type RefusalReason,
 } from './attachments';
+import { notReadyWords } from './blocked';
 import { ChipBody } from './Chip';
 import { ContextStrip } from './ContextStrip';
 import { ControlsRow } from './controls/ControlsRow';
@@ -830,23 +831,7 @@ export function Composer(props: ComposerProps) {
       : { provider, threadId, busy, started, onControlChange: props.onControlChange };
 
   if (!ready || scope === null) {
-    const reason =
-      provider === null
-        ? s.noTool
-        : (provider.reason ??
-          (provider.state === 'signedOut'
-            ? s.signedOut(provider.name)
-            : provider.state === 'notInstalled'
-              ? s.notInstalled(provider.name)
-              : provider.state === 'unsupported'
-                ? s.unsupported(provider.name)
-                : s.toolError(provider.name)));
-    const action =
-      provider === null || provider.state === 'notInstalled'
-        ? s.setUp
-        : provider.state === 'signedOut'
-          ? s.signIn
-          : s.openSettings;
+    const { reason, action } = notReadyWords(provider, s);
     return (
       <div className={cx('composer', className)} data-state="blocked">
         <div className="composer-card ui-glass">
