@@ -2,7 +2,7 @@ import type { ScheduleView, Weekday } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Icon } from '../../../ui/Icon';
-import { Keycap } from '../../../ui/Keycap';
+import { Tooltip } from '../../../ui/Tooltip';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { shell } from '../../shell';
 import { clock, weekdayName } from '../format';
@@ -25,16 +25,17 @@ export function soonestOf(view: ScheduleView | null, now: number): number | null
   return null;
 }
 
-/** "2:45 pm" today; "Tue 9:00 am" on another day of the week. */
+/** "2:45 pm" today; "Tuesday 9:00 am" on another day of the week, the day whole ("mar" reads as the sea). */
 export function dueWords(at: number, now: number, language: Language): string {
   if (dayStartOf(at) === dayStartOf(now)) return clock(at, language);
-  const day = weekdayName(new Date(at).getDay() as Weekday, language, 'short');
+  const day = weekdayName(new Date(at).getDay() as Weekday, language, 'long');
   return `${day} ${clock(at, language)}`;
 }
 
 /**
  * The Schedule's one entry in the Agents sidebar, at its foot above Settings: the roster above
- * it keeps its place. Its second ink says what is due next, or that something runs.
+ * it keeps its place. Its second ink always says what is due next (with the working mark while
+ * something runs); its shortcut is in its tooltip, not on the row.
  */
 export function ScheduleEntry() {
   const w = useStrings(scheduleStrings);
@@ -52,30 +53,28 @@ export function ScheduleEntry() {
         data-interactive=""
         data-selected={open ? '' : undefined}
       >
-        <button
-          type="button"
-          className="ui-row-hit"
-          data-action="open-schedule"
-          aria-current={open ? 'page' : undefined}
-          onClick={() => {
-            openSchedule();
-            shell.closeSidebarSheet();
-          }}
-        >
-          <span className="ui-row-lead">
-            <Icon name="calendar-clock" />
-          </span>
-          <span className="ui-row-title">{w.schedule}</span>
-        </button>
+        <Tooltip label={w.openSchedule} shortcut="agents.schedule" side="right">
+          <button
+            type="button"
+            className="ui-row-hit"
+            data-action="open-schedule"
+            aria-current={open ? 'page' : undefined}
+            onClick={() => {
+              openSchedule();
+              shell.closeSidebarSheet();
+            }}
+          >
+            <span className="ui-row-lead">
+              <Icon name="calendar-clock" />
+            </span>
+            <span className="ui-row-title">{w.schedule}</span>
+          </button>
+        </Tooltip>
         <span className="ui-row-trail" data-entry-state={running ? 'running' : 'next'}>
-          {running ? (
-            <WorkingIndicator size={12} label={w.entryRunning} />
-          ) : next !== null ? (
+          {running && <WorkingIndicator size={12} label={w.entryRunning} />}
+          {next !== null && (
             <span className="ag-schedule-entry-next">{dueWords(next, now, language)}</span>
-          ) : null}
-          <span className="ag-schedule-entry-key ui-row-reveal">
-            <Keycap shortcut="agents.schedule" />
-          </span>
+          )}
         </span>
       </div>
     </div>

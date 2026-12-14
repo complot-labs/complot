@@ -1,8 +1,9 @@
 /**
- * The Schedule, pictured with the demo tool: both places for its sidebar entry, the empty
- * screen, three agents with a dozen things (a day with a window, something running, a failed
- * and a skipped run), the field understood and not read, a mark being dragged, an opened row,
- * and the routines section with lives and the app's own time field. 1280×800 and 720×600.
+ * The Schedule, pictured with the demo tool from one fixture: the sidebar entry and the palette,
+ * the empty screen, three agents with a dozen things (the whole of today on the ruler, a window,
+ * close marks, something running, a failed and a held run), the field, a drag and its toast, an
+ * opened row with Edit and Delete, the routines card and its form with the kit's date field, and
+ * a routine that fires by itself with the screen open. 1280×800 and 720×600.
  * Throwaway data in `.tmp/`; the agents and their routines are invented.
  *
  *   node scripts/schedule-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es]
@@ -46,8 +47,9 @@ const WORDS = {
     instructions: 'Instructions',
     colors: { Blue: 'Blue', Green: 'Green', Pink: 'Pink' },
     details: 'Details',
-    understood: 'every weekday at 9 am summarize my inbox',
+    understood: 'every weekday at 9 am sum up my inbox',
     unread: 'every other day at 9 read the news',
+    once: 'tomorrow at 5 pm remind me to call the shop',
     edit: 'Edit',
   },
   es: {
@@ -58,6 +60,7 @@ const WORDS = {
     details: 'Detalles',
     understood: 'de lunes a viernes a las 9 resumir mi correo',
     unread: 'cada dos días a las 9 leer las noticias',
+    once: 'mañana a las 5 recordarme llamar a la tienda',
     edit: 'Editar',
   },
 }[language];
@@ -187,119 +190,213 @@ try {
   await session(
     async (app, page) => {
       const shot = shooter(page);
+      /** The same moment at 720×600, then back. */
+      const narrow = async (name: string, what: string, before?: () => Promise<void>) => {
+        await resize(app, page, 720, 600);
+        if (before !== undefined) await before();
+        await shot(name, what);
+        await resize(app, page, 1280, 800);
+      };
+      const top = () =>
+        page.locator('.sc-view').evaluate((element) => element.scrollTo({ top: 0 }));
+      const to = (part: string) =>
+        page
+          .locator(`.sc-part[data-part="${part}"]`)
+          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      const away = () => page.mouse.move(5, 5);
+
       await resize(app, page, 1280, 800);
       await page.locator('.ag-row', { hasText: 'Ledger' }).first().click();
       await page.waitForSelector('.ag-schedule-entry');
       await shot(
         '02-entry-foot',
-        'The chosen place: the entry at the foot, above Settings; the roster says “Next …”',
+        'The entry at the sidebar foot always says the next time (its shortcut only in its tooltip); a roster line says what its agent last said, or “Next …” when it said nothing',
       );
-      // The other place, pictured by moving the same entry under "New agent": the roster moves down.
-      await page.evaluate(() => {
-        const entry = document.querySelector('.ag-schedule-entry');
-        const top = document.querySelector('.ag-roster-top');
-        const parent = entry?.parentElement;
-        if (!entry || !top || !parent) return;
-        (window as unknown as { __entryHome: Element }).__entryHome = parent;
-        top.firstElementChild?.after(entry);
-        entry.setAttribute('data-placed', 'top');
-      });
-      await shot(
-        '03-entry-top',
-        'The place not chosen: the entry under “New agent”, the roster pushed down',
-      );
-      await page.evaluate(() => {
-        const entry = document.querySelector('.ag-schedule-entry');
-        const home = (window as unknown as { __entryHome?: Element }).__entryHome;
-        if (entry && home) home.append(entry);
-      });
 
-      await openSchedule(page);
+      // The palette's command.
+      await page.keyboard.press('Control+K');
+      await page
+        .waitForSelector('.ui-palette, [data-palette]', { timeout: 5000 })
+        .catch(() => undefined);
+      await page.keyboard.type(language === 'es' ? 'agenda' : 'schedule');
+      await shot('03-palette', 'The palette finds “Open the schedule”, with its shortcut');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.sc-screen[data-ready]');
+
       await shot(
         '04-dozen',
-        'Three agents, a dozen things: field, week, today’s ruler, Now and Next',
+        'A dozen things: the week strip marks the days that hold something others do not and dims empty ones; today’s ruler is the whole day, what ran dimmed where it ran; Now; Next',
       );
-      await page
-        .locator('.sc-part[data-part="next"]')
-        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await shot('05-next', 'Next by day, the nearest counting down, Paused');
-      await page
-        .locator('.sc-part[data-part="before"]')
-        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await narrow(
+        '04-dozen-narrow',
+        'The same at 720×600: fewer hour labels, close marks drawn as one with their count',
+      );
+      await to('next');
+      await shot(
+        '05-next',
+        'Next: every row’s line is its schedule in words, then its life (“Weekdays at …”, “Once”, “… in New York”); rows past tomorrow lead with their day; the paused row says since when',
+      );
+      await to('before');
       await shot(
         '06-before',
-        'Before: the last runs as marks; Ended, kept 30 days, with Start again',
+        'Before: each row’s last run from the same record as the panel; a failed one says why and offers Run again on the row; marks by form, not colour',
+      );
+      await narrow('06-before-narrow', 'Before at 720×600', () => to('before'));
+      await narrow(
+        '06-ended-narrow',
+        'Ended at 720×600: the name, why and when once, Start again, the 30-day note whole',
+        () => to('ended'),
       );
 
-      // A failed and a skipped run, said on hover.
+      // A failed and a held run, said on hover.
+      await to('before');
       await page.locator('.sc-mark[data-mark="failed"]').first().hover();
       await page.waitForSelector('.ui-tip');
-      await shot('07-mark-failed', 'A failed run: when, and why');
+      await shot(
+        '07-mark-failed',
+        'A failed run’s hover: when, and why; the cross reads in grey as in colour',
+      );
       await page.locator('.sc-mark[data-mark="skipped"]').first().hover();
-      await page.waitForTimeout(300);
-      await shot('08-mark-skipped', 'A skipped run: when, and the reason recorded');
-      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      await shot('08-mark-skipped', 'A held run’s hover names the run that was still going');
+      await away();
+
+      // Today's ruler: a past time says what it did.
+      await top();
+      const past = page.locator('.sc-ruler-mark[data-past][data-mark]').first();
+      if ((await past.count()) > 0) {
+        await past.hover();
+        await page.waitForSelector('.ui-tip');
+        await page.waitForTimeout(400);
+        await shot(
+          '09-ruler-past',
+          'Today’s ruler keeps what already ran, dimmed, its result on hover',
+        );
+        await away();
+      }
+      const cluster = page.locator('.sc-ruler-mark[data-cluster]').first();
+      if ((await cluster.count()) > 0) {
+        await cluster.focus();
+        await page.waitForSelector('.ui-tip');
+        await page.waitForTimeout(400);
+        await shot(
+          '09-ruler-cluster',
+          'Marks closer than their width are one mark with its count; focus lists them',
+        );
+        await page.locator('.sc-title').click();
+      }
 
       // A weekday shows the window of the headlines check.
-      await page.locator('.sc-view').evaluate((element) => element.scrollTo({ top: 0 }));
       const weekday = await page.evaluate(() => {
         const days = [...document.querySelectorAll<HTMLElement>('.sc-day')];
         const today = new Date().getDay();
         return days.findIndex((_, i) => {
           const day = (today + i) % 7;
-          return day >= 1 && day <= 5;
+          return i > 0 && day >= 1 && day <= 5;
         });
       });
       await page.locator(`.sc-day[data-day="${weekday}"]`).click();
       await page.locator('.sc-band').first().hover();
       await page.waitForSelector('.ui-tip');
-      await shot('09-window', 'A day with a window: every 30 minutes from 9 to 5, drawn as a band');
-      await page.mouse.move(5, 5);
+      await shot(
+        '09-window',
+        'A window drawn from its true start to its true end (9 to 5), its hover above it',
+      );
+      await away();
 
-      // A drag in progress, then its Undo.
+      // Draggable and fixed told apart; a drag, its toast with the new schedule and Undo.
       await page.locator('.sc-day[data-day="1"]').click();
       const budget = language === 'es' ? 'Presupuesto' : 'Budget check';
-      const mark = page.locator(`.sc-ruler-mark[aria-label^="${budget}"]`).first();
-      const box = await mark.boundingBox();
-      if (box !== null) {
+      const drag = async (name: string, what: string) => {
+        const mark = page
+          .locator(`.sc-ruler-mark[data-drag="yes"][aria-label^="${budget}"]`)
+          .first();
+        const box = await mark.boundingBox();
+        if (box === null) return;
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.down();
         for (let step = 1; step <= 8; step += 1) {
           await page.mouse.move(box.x + box.width / 2 + step * 14, box.y + box.height / 2);
         }
-        await shot('10-drag', 'A mark being dragged: the time it would land on');
+        await shot(name, what);
         await page.mouse.up();
         await page.waitForSelector('.ui-toast');
-        await shot('11-drag-undo', 'Moved, with Undo in the toast');
+        return true;
+      };
+      if (
+        await drag(
+          '10-drag',
+          'A draggable mark (solid) being dragged beside fixed ones (outlined): the time it would land on',
+        )
+      ) {
+        await shot(
+          '11-drag-undo',
+          'Moved: the toast names the routine and its new schedule in words (it moves every day), with Undo',
+        );
         await page
           .locator('.ui-toast button', { hasText: language === 'es' ? 'Deshacer' : 'Undo' })
           .first()
           .click();
+        await page.waitForTimeout(800);
       }
-      // A cycle does not drag and says why.
+      await resize(app, page, 720, 600);
+      if (await drag('10-drag-narrow', 'A drag at 720×600')) {
+        await page
+          .locator('.ui-toast button', { hasText: language === 'es' ? 'Deshacer' : 'Undo' })
+          .first()
+          .click();
+        await page.waitForTimeout(800);
+      }
+      await resize(app, page, 1280, 800);
       await page.locator('.sc-ruler-mark[data-drag="no"]').first().hover();
       await page.waitForSelector('.ui-tip');
-      // The tip fades in.
       await page.waitForTimeout(600);
-      await shot('12-no-drag', 'A cycle does not drag: the hover says why');
-      await page.mouse.move(5, 5);
+      await shot('12-no-drag', 'A fixed mark: outlined, its hover says why it does not drag');
+      await away();
+      await page.locator('.sc-ruler-mark[data-drag="yes"]').first().focus();
+      await page.waitForTimeout(600);
+      await shot('12-mark-focus', 'Keyboard focus on a ruler mark: the ring, and its tooltip');
+      // A click on an empty time opens the form there.
+      const track = page.locator('.sc-track').first();
+      const tbox = await track.boundingBox();
+      if (tbox !== null) {
+        await page.mouse.move(tbox.x + tbox.width * 0.93, tbox.y + tbox.height / 2);
+        await page.waitForTimeout(300);
+        await shot(
+          '12-ruler-hover',
+          'The time under the pointer, written above the lanes, covering none',
+        );
+        await page.mouse.click(tbox.x + tbox.width * 0.93, tbox.y + tbox.height / 2);
+        await page.waitForSelector('.ag-routine-form');
+        await shot(
+          '12-empty-click',
+          'A click on an empty ruler time: the form opens there, at that time',
+        );
+        await page.keyboard.press('Escape');
+      }
+      await page.locator('.sc-day[data-day="0"]').click();
 
       // The field.
       const field = page.locator('[data-field="say"]');
       await field.fill(WORDS.understood);
       await page.waitForSelector('.sc-add-reading[data-reading="ok"]');
-      await shot('13-field-understood', 'The field read: what it understood and the next time');
+      await shot(
+        '13-field-understood',
+        'The field read, each moment once: “Weekdays at 9:00 am · next tomorrow”',
+      );
+      await field.fill(WORDS.once);
+      await page.waitForSelector('.sc-add-reading[data-reading="ok"]');
+      await shot('13-field-once', 'The field reading a one-time reminder');
       await field.fill(WORDS.unread);
       await page.waitForSelector('.sc-add-reading[data-reading="unread"]');
-      await shot('14-field-unread', 'The field not read: the words it could not place');
-      await resize(app, page, 720, 600);
-      await shot('15-field-narrow', 'The field at 720×600');
+      await shot(
+        '14-field-unread',
+        'Unread text: what it could not read and what it can, in one line',
+      );
       await field.fill('');
-      await page.locator('.sc-view').evaluate((element) => element.scrollTo({ top: 0 }));
-      await shot('16-dozen-narrow', 'The schedule at 720×600');
-      await resize(app, page, 1280, 800);
+      await narrow('15-field-narrow', 'The field at 720×600: its placeholder whole');
 
-      // A row opened: why it exists (editable), its runs, its actions.
+      // A row opened: no time said twice; Edit and Delete from the schedule.
       const row = page
         .locator('.sc-row', {
           has: page.locator('.sc-row-name', {
@@ -313,34 +410,69 @@ try {
       await row.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       await shot(
         '17-row-open',
-        'A row opened with Enter: reason to edit, its runs, Run now, Edit, Open, Delete',
+        'A row opened: its reason, its runs, its actions; its time is said once, in the column',
       );
+      await narrow('17-row-open-narrow', 'An open row at 720×600', () =>
+        row.evaluate((element) => element.scrollIntoView({ block: 'center' })),
+      );
+      await row.locator('[data-action="edit"]').click();
+      await page.waitForSelector('.ag-routine-form');
+      await shot('17-edit', 'Edit opened from the Schedule: the form under the row');
+      await page.keyboard.press('Escape');
+      await row.locator('[data-action="delete"]').click();
+      await page.waitForSelector('[role="alertdialog"], .ui-dialog');
+      await shot('17-delete', 'Delete asks first, its button in the danger colour');
+      await page.keyboard.press('Escape');
+      await row.locator('.ui-switch, [role="switch"]').first().focus();
+      await page.waitForTimeout(300);
+      await shot('17-switch-focus', 'Keyboard focus on a row’s switch');
 
-      // Something running: Run now moves it to Now.
+      // Something running: only its row wears the working face; Now says what it does.
       await row.locator('[data-action="run-now"]').click();
       await page.waitForSelector('.sc-row[data-now]');
-      await page.locator('.sc-view').evaluate((element) => element.scrollTo({ top: 0 }));
       await page
         .locator('.sc-part[data-part="now"]')
         .evaluate((element) => element.scrollIntoView({ block: 'center' }));
       await shot(
         '18-running',
-        'Run now: the row stands in Now; the sidebar entry shows the working mark',
+        'Run now: Now says what the agent does (“Writing”) and since when; only that row wears the working face',
+      );
+      await narrow('18-running-narrow', 'A running routine at 720×600', () =>
+        page
+          .locator('.sc-part[data-part="now"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'center' })),
       );
       await page.waitForSelector('.sc-row[data-now]', { state: 'detached', timeout: 120_000 });
+      // Its run is in Before now: a click on its mark opens the conversation at that run.
+      await to('before');
+      const ran = page
+        .locator('.sc-row[data-before]', {
+          has: page.locator('.sc-row-name', {
+            hasText: language === 'es' ? /^Paquete$/ : /^Package watch$/,
+          }),
+        })
+        .locator('.sc-mark')
+        .last();
+      await ran.click();
+      await page.waitForSelector('.ag-room');
+      await page.waitForTimeout(800);
+      await shot('18-open-at-run', 'A click on a run’s mark opens the conversation at that run');
 
-      // The routines section: lives in the second ink, an ended one, the app's time field.
+      // The routines card in the side panel.
       await page.locator('.ag-row', { hasText: 'Scout' }).first().click();
       await page.waitForSelector('.ag-room');
       await page.getByRole('tab', { name: WORDS.details }).click();
       await page.waitForSelector('[data-section="routines"]');
-      await page
-        .locator('[data-section="routines"]')
-        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      const card = () =>
+        page
+          .locator('[data-section="routines"]')
+          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await card();
       await shot(
         '19-routines-section',
-        'The routines section: lives, an ended one with Start again, the way to the schedule',
+        'The Routines card: one grey line a row, Open never alone, the way to the schedule one quiet action on the button’s baseline',
       );
+      await narrow('19-routines-section-narrow', 'The Routines card at 720×600', card);
       await page
         .locator('.ag-routine', { hasText: language === 'es' ? 'Partido' : 'Match tracker' })
         .getByRole('button', { name: WORDS.edit, exact: true })
@@ -348,11 +480,79 @@ try {
       await page.waitForSelector('.ag-routine-form');
       await shot(
         '20-routine-form',
-        'The form: why, how long (until a date), the time written as the app writes it',
+        'The form of a routine that ran (“Next run …”, not “First run”); the end date in the kit’s field, written as dates are',
+      );
+      await page.locator('[data-field="end-date"]').click();
+      await page.waitForSelector('.ui-date-grid');
+      await shot(
+        '20-date-picker',
+        'The kit’s date field: a month to pick from, by pointer or keys',
+      );
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowDown');
+      await page.waitForTimeout(200);
+      await shot('20-date-keys', 'The month by keyboard: the focused day moves with the arrows');
+      await page.keyboard.press('Escape');
+      await page.locator('.ag-routine-form .ui-select').nth(1).click();
+      await page.waitForTimeout(400);
+      await shot(
+        '20-form-lives',
+        'The form’s three lives: Always, Until a date, Until something happens',
+      );
+      await page.keyboard.press('Escape');
+      await narrow(
+        '20-routine-form-narrow',
+        'The form at 720×600: inside the panel and the window, its actions in sight',
       );
     },
     { 'workspace.agentsPanelOpen': true },
   );
+
+  // A routine that fires by itself with the screen open goes from Next to Now to Before.
+  await session(async (app, page) => {
+    const shot = shooter(page);
+    await resize(app, page, 1280, 800);
+    await page.locator('.ag-row', { hasText: 'Courier' }).first().click();
+    await openSchedule(page);
+    const soon = new Date(Date.now() + 150_000);
+    const hh = soon.getHours();
+    const mm = String(soon.getMinutes()).padStart(2, '0');
+    const field = page.locator('[data-field="say"]');
+    await field.fill(
+      language === 'es'
+        ? `hoy a las ${hh}:${mm} anotar el número del pedido`
+        : `today at ${hh % 12 === 0 ? 12 : hh % 12}:${mm} ${hh < 12 ? 'am' : 'pm'} note the order number`,
+    );
+    const read = await page
+      .waitForSelector('.sc-add-reading[data-reading="ok"]', { timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (!read) {
+      say('  the field did not read the one-time note: no firing pictures');
+      return;
+    }
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.ui-toast');
+    await page
+      .locator('.sc-part[data-part="next"]')
+      .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await shot(
+      '21-fires-next',
+      'A one-time note due in two minutes, in Next, the screen left open',
+    );
+    await page.waitForSelector('.sc-row[data-now]', { timeout: 240_000 });
+    await page
+      .locator('.sc-part[data-part="now"]')
+      .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await shot('21-fires-now', 'It fired by itself: in Now while it runs');
+    await page.waitForSelector('.sc-row[data-now]', { state: 'detached', timeout: 120_000 });
+    await page
+      .locator('.sc-part[data-part="before"]')
+      .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await shot('21-fires-before', 'Done: it went to Before on its own, with its mark');
+  });
 } finally {
   removeDir(work);
 }

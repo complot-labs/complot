@@ -2588,9 +2588,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A routine's one grey line is read: the second ink. */
   .ag-routine-when-words,
   .ag-routine-last {
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     font-variant-numeric: tabular-nums;
@@ -2602,6 +2603,50 @@
   /* A skip says why: one sentence, read in the second ink, the time and the reason alike. */
   .ag-routine-last[data-outcome="skipped"] {
     color: var(--text-2);
+  }
+  /* A line's action keeps its last word with it: never alone on a line. */
+  .ag-nowrap {
+    white-space: nowrap;
+  }
+  /* New routine, and the way to the schedule: one quiet action on the button's baseline. */
+  .ag-routines-start {
+    align-items: center;
+    gap: var(--space-12);
+    & > [data-action="to-schedule"] {
+      color: var(--text-2);
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+      font-weight: var(--weight-regular, 400);
+      &:hover {
+        color: var(--text);
+      }
+    }
+  }
+  /* Start again on a passed date: the new end, asked in place. */
+  .sc-new-end-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    width: min(280px, 100%);
+  }
+  .sc-new-end-why {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .sc-new-end-actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  /* The form opened by a click on the ruler hangs from where the click was. */
+  .sc-new-anchor {
+    position: fixed;
+    top: var(--y);
+    left: var(--x);
+    width: 0;
+    height: 0;
+    pointer-events: none;
   }
   /* The routine that is the chief's daily briefing: its mark before the name. */
   .ag-routine-mark {

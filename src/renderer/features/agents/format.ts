@@ -68,41 +68,61 @@ export function whenWords(at: number, now: number, language: Language, s: Words)
   if (days === 1) return s.whenTomorrow(time);
   if (days === -1) return s.whenYesterday(time);
   const near = Math.abs(days) < 7;
-  const day = new Intl.DateTimeFormat(
-    language,
-    near ? { weekday: 'long' } : { month: 'short', day: 'numeric' },
-  ).format(at);
+  const day = near
+    ? new Intl.DateTimeFormat(language, { weekday: 'long' }).format(at)
+    : dateOf(at, language);
   return s.whenDay(day, time);
+}
+
+/**
+ * A day of the year, written whole, the one way a date is written: "December 14",
+ * "14 de diciembre" (a short month reads as another word: "mar").
+ */
+export function dateOf(at: number, language: Language, timeZone?: string): string {
+  return new Intl.DateTimeFormat(language, {
+    month: 'long',
+    day: 'numeric',
+    ...(timeZone === undefined ? {} : { timeZone }),
+  }).format(at);
 }
 
 /** The short name of a weekday (0 is Sunday). */
 export function weekdayName(
   day: Weekday,
   language: Language,
-  width: 'short' | 'narrow' = 'short',
+  width: 'long' | 'short' | 'narrow' = 'short',
 ): string {
   // 2023-01-01 was a Sunday.
   return new Intl.DateTimeFormat(language, { weekday: width }).format(new Date(2023, 0, 1 + day));
 }
 
+/** Days in a sentence, whole and Monday first: "Monday, Wednesday, and Friday". */
 function dayList(days: readonly Weekday[], language: Language): string {
   const sorted = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-  return new Intl.ListFormat(language, { style: 'short', type: 'conjunction' }).format(
-    sorted.map((day) => weekdayName(day, language)),
+  return new Intl.ListFormat(language, { style: 'long', type: 'conjunction' }).format(
+    sorted.map((day) => weekdayName(day, language, 'long')),
   );
 }
 
 const sameDays = (days: readonly Weekday[], set: readonly Weekday[]): boolean =>
   days.length === set.length && set.every((day) => days.includes(day));
 
-/** A schedule as a sentence: "Every weekday at 9:00". */
-export function scheduleWords(schedule: RoutineSchedule, language: Language, s: Words): string {
+/**
+ * A schedule as a sentence, the one way it is written: "Weekdays at 9:00 am". Where its
+ * moment is said beside it (a row's time), a one-time schedule is only "Once" (`timed`).
+ */
+export function scheduleWords(
+  schedule: RoutineSchedule,
+  language: Language,
+  s: Words,
+  timed = false,
+): string {
   switch (schedule.kind) {
     case 'once': {
+      if (timed) return s.schedOnceBare;
       const at = new Date(schedule.at).getTime();
       if (Number.isNaN(at)) return s.schedOnce(schedule.at);
-      const date = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(at);
-      return s.schedOnce(s.whenDay(date, clock(at, language)));
+      return s.schedOnce(s.whenDay(dateOf(at, language), clock(at, language)));
     }
     case 'interval': {
       const parts = [

@@ -11,7 +11,6 @@ import { withoutFinalPeriod } from '../../../../shared/wording';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { Icon, type IconName } from '../../../ui/Icon';
-import { IconButton } from '../../../ui/IconButton';
 import { useThread } from '../../thread/context';
 import { threadStrings } from '../../thread/strings';
 import { AgentAside } from '../aside';
@@ -309,14 +308,15 @@ export interface EndedLineProps {
   readonly reason: string;
   readonly at: number;
   readonly place: RowPlace;
-  /** Starts it again; left out where it cannot be (it was deleted, or it runs again). */
-  readonly onStart?: (() => void) | null;
+  /** Its Start again, wide or as its glyph; left out where it cannot be (it was deleted, or it runs again). */
+  readonly start?: ((narrow: boolean) => ReactNode) | null;
   /** Its time is said: not when the mark that started its turn says the same minute. */
   readonly timed?: boolean;
 }
 
 /**
- * A routine or a watch that ended: its glyph, "Bet check ended", why, and Start again. Start
+ * A routine or a watch that ended, the one shape of an end whoever ended it: its glyph,
+ * "Ended · Bet check", why (once, from a capital), Start again and the time. Start
  * again and the time keep the first line's end; the reason follows the name on that line, or
  * wraps whole under it (no dot left at a line's end). Under 420 px Start again is its glyph.
  */
@@ -327,7 +327,7 @@ export function EndedLine({
   reason,
   at,
   place,
-  onStart = null,
+  start = null,
   timed = true,
 }: EndedLineProps) {
   const r = useStrings(readingStrings);
@@ -346,28 +346,16 @@ export function EndedLine({
             {reason.trim() !== '' && (
               <span className="ab-ended-reason">
                 <i aria-hidden="true">·</i>
-                <span>{reason}</span>
+                <span>{fromCapital(reason)}</span>
               </span>
             )}
           </span>
-          {(onStart !== null || timed) && (
+          {(start !== null || timed) && (
             <span className="ab-ended-side">
-              {onStart !== null && (
+              {start !== null && (
                 <>
-                  <span className="ab-ended-wide">
-                    <Button size={24} icon="rotate-ccw" data-action="start-again" onClick={onStart}>
-                      {r.startAgain}
-                    </Button>
-                  </span>
-                  <span className="ab-ended-narrow">
-                    <IconButton
-                      size={24}
-                      icon="rotate-ccw"
-                      label={r.startAgain}
-                      data-action="start-again"
-                      onClick={onStart}
-                    />
-                  </span>
+                  <span className="ab-ended-wide">{start(false)}</span>
+                  <span className="ab-ended-narrow">{start(true)}</span>
                 </>
               )}
               {timed && <Clock at={at} />}
@@ -378,6 +366,10 @@ export function EndedLine({
     </AgentAside>
   );
 }
+
+/** A reason said as a sentence starts with a capital ("The package arrived"). */
+const fromCapital = (text: string): string =>
+  text.length === 0 ? text : text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 // --------------------------------------------------------- is it still wanted
 
@@ -399,7 +391,7 @@ export function answerLifeWith(next: LifeAnswerer | null): void {
 }
 
 export interface KeepOrEndCardProps {
-  readonly item: { readonly id: string; readonly seq: number };
+  readonly item: { readonly id: string; readonly seq: number; readonly at: number };
   readonly kind: 'routine' | 'watch';
   readonly id: string;
   readonly name: string;
@@ -410,6 +402,8 @@ export interface KeepOrEndCardProps {
   /** The agent's words right above it say why: the card only asks. */
   readonly explained?: boolean;
   readonly place: RowPlace;
+  /** Answered End, it is an end like any other: with its Start again. */
+  readonly start?: ((narrow: boolean) => ReactNode) | null;
 }
 
 /**
@@ -425,6 +419,7 @@ export function KeepOrEndCard({
   answer,
   explained = false,
   place,
+  start = null,
 }: KeepOrEndCardProps) {
   const r = useStrings(readingStrings);
   const enter = useArrival(item);
@@ -433,14 +428,27 @@ export function KeepOrEndCard({
   const [failed, setFailed] = useState<string | null>(null);
   const settled = answer ?? sent;
   const glyph: IconName = kind === 'watch' ? 'inbox' : 'alarm-clock';
+  if (settled === 'end') {
+    return (
+      <EndedLine
+        item={item}
+        kind={kind}
+        name={name}
+        reason={r.endedByYou}
+        at={item.at}
+        place={place}
+        start={start}
+      />
+    );
+  }
   if (settled !== null) {
     return (
       <AgentAside place={place} enter={enter}>
         <div className="th-row" data-settled="">
           <span className="th-row-lead">
-            <Icon name={settled === 'keep' ? 'check' : 'x'} size={14} className="th-glyph" />
+            <Icon name="check" size={14} className="th-glyph" />
           </span>
-          <span className="th-row-name">{settled === 'keep' ? r.kept : r.endedByPerson}</span>
+          <span className="th-row-name">{r.kept}</span>
           <i aria-hidden="true">·</i>
           <span className="th-row-target">{name}</span>
         </div>

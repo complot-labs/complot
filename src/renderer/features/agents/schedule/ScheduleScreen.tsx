@@ -13,10 +13,15 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Agent, Routine, RoutineRun, ScheduleReading } from '../../../../shared/agents';
+import type {
+  Agent,
+  AgentStatus,
+  Routine,
+  RoutineRun,
+  ScheduleReading,
+} from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { ENDED_KEPT_DAYS } from '../../../../shared/routine-life';
-import { RpcError } from '../../../../shared/rpc/errors';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { watchOnScreen } from '../../../lib/on-screen';
@@ -33,20 +38,21 @@ import { Switch } from '../../../ui/Switch';
 import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
 import { AgentFace } from '../AgentFace';
-import { fail, messageOf } from '../actions';
+import { fail } from '../actions';
+import { activityWords } from '../activity';
 import { agentPaint } from '../colors';
-import { clock, scheduleWords, whenWords } from '../format';
-import { RoutineEditor, type RoutineStart, secondLine, stateWords } from '../panel/RoutinesSection';
-import { readingStrings } from '../reading/strings';
+import { clock, dateOf, scheduleWords, whenWords } from '../format';
+import { RoutineEditor, type RoutineStart } from '../panel/RoutinesSection';
 import { agentOf, chooseThread, selectAgent, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { openAt } from '../team';
 import { useWatches } from '../watches';
 import { DayRuler, WeekStrip } from './DayRuler';
 import { dayStartOf, hhmm, leftOf, type NextGroup, type NextRow, partsOf } from './model';
+import { StartAgain } from './StartAgain';
 import { closeSchedule, useSchedule } from './store';
 import { type ScheduleStrings, scheduleStrings } from './strings';
-import { lifeWords, markWords, zoneWords } from './words';
+import { fromCapital, hasHour, lifeWords, markWords, nextDayWords, routineLine } from './words';
 import './schedule.css';
 
 const MINUTE = 60_000;
@@ -102,6 +108,10 @@ function Countdown({ at }: { readonly at: number }) {
   );
 }
 
+/** A face for a row that is not running: whatever else its agent does, this waits. */
+const restingOf = (status: AgentStatus | undefined): AgentStatus | undefined =>
+  status?.state === 'working' ? undefined : status;
+
 function openRoutine(routine: Routine): void {
   closeSchedule();
   if (routine.threadId !== null) openAt(routine.agentId, routine.threadId, null);
@@ -155,7 +165,7 @@ function Marks({
   return (
     <fieldset className="sc-marks" aria-label={w.marksOf(routine.name)} onKeyDown={onKeyDown}>
       {shown.map((run) => {
-        const words = markWords(run, now, language, s, w);
+        const words = markWords(run, routine.name, now, language, s, w);
         if (words === null) return null;
         return (
           <Tooltip key={run.id} label={words.line} side="top">
@@ -178,6 +188,8 @@ interface RowProps {
   readonly routine: Routine;
   readonly agent: Agent;
   readonly row: NextRow | null;
+  /** Beyond tomorrow a row leads with its day. */
+  readonly group: NextGroup | null;
   readonly soonest: boolean;
   readonly open: boolean;
   readonly onOpen: (open: boolean) => void;
@@ -186,7 +198,7 @@ interface RowProps {
 }
 
 /** A routine in Next (or paused): its agent, its name and life, its next time and its switch. */
-function ScheduleRow({ routine, agent, row, soonest, open, onOpen, now, runs }: RowProps) {
+function ScheduleRow({ routine, agent, row, group, soonest, open, onOpen, now, runs }: RowProps) {
   const s = useStrings(agentsStrings);
   const w = useStrings(scheduleStrings);
   const language = useLanguage();
@@ -194,11 +206,14 @@ function ScheduleRow({ routine, agent, row, soonest, open, onOpen, now, runs }: 
   const [editing, setEditing] = useState(false);
   const [reason, setReason] = useState(routine.reason ?? '');
   useEffect(() => setReason(routine.reason ?? ''), [routine.reason]);
-  // Its second ink: how long it runs, and the zone it keeps when that is not this computer's.
-  const life =
-    [lifeWords(routine.life, language, w), zoneWords(routine, w)]
-      .filter((part) => part !== null)
-      .join(' · ') || null;
+  // Its one grey line: how often and how long; the time column says when.
+  const line = routineLine(routine, agent.paused, now, language, s, w, row !== null);
+  const day =
+    row === null || (group !== 'thisWeek' && group !== 'later')
+      ? null
+      : group === 'thisWeek'
+        ? new Intl.DateTimeFormat(language, { weekday: 'long' }).format(row.at)
+        : dateOf(row.at, language);
   const setActive = (active: boolean): void => {
     void host.call('agents.setRoutineActive', { id: routine.id, active }).catch(fail);
   };
@@ -241,16 +256,24 @@ function ScheduleRow({ routine, agent, row, soonest, open, onOpen, now, runs }: 
           onClick={() => onOpen(!open)}
           onKeyDown={onKeyDown}
         >
-          <AgentFace agent={agent} status={state.statuses[agent.id]} size={20} hint={false} />
+          {/* Only what runs wears the working face: this routine waits. */}
+          <AgentFace
+            agent={agent}
+            status={restingOf(state.statuses[agent.id])}
+            size={20}
+            hint={false}
+          />
           <span className="sc-row-text">
             <span className="sc-row-name">{routine.name}</span>
-            {life !== null && <span className="sc-row-life">{life}</span>}
+            <span className="sc-row-life">{line}</span>
           </span>
           {row !== null && (
             <span className="sc-row-when">
               {soonest && row.at - now < COUNTDOWN_WITHIN && <Countdown at={row.at} />}
-              <span className="sc-row-time">{clock(row.at, language)}</span>
-              {row.count > 1 && <span className="sc-row-count">{w.times(row.count)}</span>}
+              <span className="sc-row-time">
+                {day !== null && <span className="sc-row-day">{day}</span>}
+                {clock(row.at, language)}
+              </span>
             </span>
           )}
         </button>
@@ -262,8 +285,6 @@ function ScheduleRow({ routine, agent, row, soonest, open, onOpen, now, runs }: 
       </div>
       {open && (
         <div className="sc-row-more">
-          {/* Its life and zone are on the line above: this says the schedule and what comes next. */}
-          <p className="sc-row-words">{stateWords(routine, agent, now, language, s)}</p>
           <div className="sc-reason">
             <span aria-hidden="true">{w.reason}</span>
             <Input
@@ -338,9 +359,13 @@ function NowRun({
   readonly routine: Routine | undefined;
   readonly agent: Agent;
 }) {
+  const s = useStrings(agentsStrings);
   const w = useStrings(scheduleStrings);
   const language = useLanguage();
   const state = useAgents();
+  const status = state.statuses[agent.id];
+  // What the agent is doing, in the roster's words ("Writing"), and since when.
+  const doing = status?.state === 'working' ? activityWords(status, s) : w.entryRunning;
   return (
     <li className="sc-row" data-run={run.id} data-now="" style={agentPaint(agent.color)}>
       <div className="sc-row-line">
@@ -349,7 +374,7 @@ function NowRun({
           <span className="sc-row-text">
             <span className="sc-row-name">{routine?.name ?? agent.name}</span>
             <span className="sc-row-life">
-              {w.runningSince(clock(run.startedAt ?? run.scheduledFor, language))}
+              {w.doingSince(doing, clock(run.startedAt ?? run.scheduledFor, language))}
             </span>
           </span>
         </button>
@@ -377,7 +402,12 @@ function AgentWatches({ agent }: { readonly agent: Agent }) {
           >
             <div className="sc-row-line">
               <span className="sc-row-hit" data-still="">
-                <AgentFace agent={agent} status={state.statuses[agent.id]} size={20} hint={false} />
+                <AgentFace
+                  agent={agent}
+                  status={restingOf(state.statuses[agent.id])}
+                  size={20}
+                  hint={false}
+                />
                 <span className="sc-row-text">
                   <span className="sc-row-name">{watch.instruction}</span>
                   <span className="sc-row-life">
@@ -411,27 +441,51 @@ function BeforeRow({
   const language = useLanguage();
   const state = useAgents();
   const last = runs[0];
+  const words = last === undefined ? null : markWords(last, routine.name, now, language, s, w);
+  const failed = words?.mark === 'failed' && !routine.running && routine.ended == null;
   return (
-    <li className="sc-row" data-routine={routine.id} data-before="" style={agentPaint(agent.color)}>
+    <li
+      className="sc-row"
+      data-routine={routine.id}
+      data-before=""
+      data-failed={failed ? '' : undefined}
+      style={agentPaint(agent.color)}
+    >
       <div className="sc-row-line">
         <span className="sc-row-hit" data-still="">
-          <AgentFace agent={agent} status={state.statuses[agent.id]} size={20} hint={false} />
+          <AgentFace
+            agent={agent}
+            status={restingOf(state.statuses[agent.id])}
+            size={20}
+            hint={false}
+          />
           <span className="sc-row-text">
             <span className="sc-row-name">{routine.name}</span>
-            {last !== undefined && (
-              <span className="sc-row-life">
-                {markWords(last, now, language, s, w)?.line ?? ''}
-              </span>
-            )}
+            {words !== null && <span className="sc-row-life">{words.line}</span>}
           </span>
         </span>
+        {failed && (
+          <Button
+            size={24}
+            icon="rotate-ccw"
+            data-action="run-again"
+            disabled={agent.paused}
+            onClick={() => void host.call('agents.runRoutine', { id: routine.id }).catch(fail)}
+          >
+            {w.runAgain}
+          </Button>
+        )}
         <Marks routine={routine} runs={runs} now={now} />
       </div>
     </li>
   );
 }
 
-/** A routine that ended, kept a while: why, and the way to start it again. */
+/**
+ * A routine that ended, kept a while: under the Ended heading its name alone, then why (from
+ * a capital) and when, each once, and Start again, which asks for a new end in place when its
+ * date has passed.
+ */
 function EndedRow({
   routine,
   agent,
@@ -443,45 +497,25 @@ function EndedRow({
 }) {
   const s = useStrings(agentsStrings);
   const w = useStrings(scheduleStrings);
-  const r = useStrings(readingStrings);
   const language = useLanguage();
-  const state = useAgents();
-  const [editing, setEditing] = useState(false);
-  const startAgain = (): void => {
-    host
-      .call('agents.setRoutineActive', { id: routine.id, active: true })
-      .catch((error: unknown) => {
-        // Its end date passed: the form opens to give it a new one.
-        if (error instanceof RpcError && error.code === 'agents.life_passed') {
-          toast({ text: messageOf(error) });
-          setEditing(true);
-          return;
-        }
-        fail(error);
-      });
-  };
+  const ended = routine.ended ?? null;
+  const line =
+    ended === null
+      ? ''
+      : [fromCapital(ended.reason), whenWords(ended.at, now, language, s)]
+          .filter((part) => part !== '')
+          .join(' · ');
   return (
     <li className="sc-row" data-routine={routine.id} data-ended="" style={agentPaint(agent.color)}>
       <div className="sc-row-line">
         <span className="sc-row-hit" data-still="">
-          <AgentFace agent={agent} status={state.statuses[agent.id]} size={20} hint={false} />
+          <AgentFace agent={agent} size={20} hint={false} />
           <span className="sc-row-text">
-            <span className="sc-row-name">{r.ended(routine.name)}</span>
-            <span className="sc-row-life">{secondLine(routine, agent, now, language, s, w)}</span>
+            <span className="sc-row-name">{routine.name}</span>
+            <span className="sc-row-life">{line}</span>
           </span>
         </span>
-        <Button size={24} variant="outline" data-action="start-again" onClick={startAgain}>
-          {r.startAgain}
-        </Button>
-        {/* The form opens here only when starting again needs a new end first. */}
-        <RoutineEditor
-          agent={agent}
-          routine={routine}
-          open={editing}
-          onOpenChange={setEditing}
-          side="left"
-          trigger={<span className="sc-edit-anchor" aria-hidden="true" />}
-        />
+        <StartAgain kind="routine" id={routine.id} name={routine.name} variant="outline" />
         <Menu
           side="bottom"
           align="end"
@@ -515,8 +549,14 @@ function readingWords(
   }
   const when = scheduleWords(reading.schedule, language, s);
   const first = reading.next[0];
-  const next = first === undefined ? s.routinePreviewNone : whenWords(first, now, language, s);
   const life = reading.schedule.kind === 'once' ? null : lifeWords(reading.life, language, w);
+  // Each moment once: a schedule that names its hour says only the day of the next run.
+  const next =
+    first === undefined
+      ? s.routinePreviewNone
+      : hasHour(reading.schedule)
+        ? nextDayWords(first, now, language, w)
+        : whenWords(first, now, language, s);
   return life === null ? w.understood(when, next) : w.understoodLife(when, life, next);
 }
 
@@ -696,7 +736,7 @@ export default function ScheduleScreen() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
 
-  const row = (routine: Routine, entry: NextRow | null) => {
+  const row = (routine: Routine, entry: NextRow | null, group: NextGroup | null) => {
     const agent = agentById.get(routine.agentId);
     if (agent === undefined) return null;
     return (
@@ -705,6 +745,7 @@ export default function ScheduleScreen() {
         routine={routine}
         agent={agent}
         row={entry}
+        group={group}
         soonest={entry !== null && parts?.soonest?.routine.id === routine.id}
         open={opened === routine.id}
         onOpen={(open) => setOpened(open ? routine.id : null)}
@@ -777,7 +818,7 @@ export default function ScheduleScreen() {
                     <div key={group} className="sc-group" data-group={group}>
                       <h3 className="sc-group-label">{w[group]}</h3>
                       <ul className="sc-list">
-                        {parts.next[group].map((entry) => row(entry.routine, entry))}
+                        {parts.next[group].map((entry) => row(entry.routine, entry, group))}
                       </ul>
                     </div>
                   ),
@@ -788,7 +829,9 @@ export default function ScheduleScreen() {
                 {parts.paused.length > 0 && (
                   <div className="sc-group" data-group="paused">
                     <h3 className="sc-group-label">{w.paused}</h3>
-                    <ul className="sc-list">{parts.paused.map((routine) => row(routine, null))}</ul>
+                    <ul className="sc-list">
+                      {parts.paused.map((routine) => row(routine, null, null))}
+                    </ul>
                   </div>
                 )}
               </Part>

@@ -5,6 +5,7 @@
  * returns.
  */
 import type { Routine, RoutineRun, RoutineSchedule, ScheduleView } from '../../../../shared/agents';
+import type { Life } from '../../../../shared/routine-life';
 
 const DAY = 24 * 60 * 60_000;
 
@@ -206,4 +207,92 @@ export function nextOfAgent(
     if (best === null || at < best) best = at;
   }
   return best;
+}
+
+/** A new end for a routine started again after its date passed. */
+export interface NewEnd {
+  readonly lasts: 'until' | 'always' | 'when';
+  /** `YYYY-MM-DD`, for `until`. */
+  readonly date: string;
+  readonly condition: string;
+}
+
+/** The life a new end describes; `null` while something it needs is missing. */
+export function newLife(end: NewEnd): Life | null {
+  if (end.lasts === 'always') return { kind: 'always' };
+  if (end.lasts === 'until') return end.date === '' ? null : { kind: 'until', at: end.date };
+  const condition = end.condition.trim();
+  return condition === '' ? null : { kind: 'when', condition };
+}
+
+/** One time a routine runs on the ruler's day: past or to come, and what a past one did. */
+export interface RulerItem {
+  readonly routine: Routine;
+  readonly at: number;
+  readonly minute: number;
+  readonly past: boolean;
+  /** The run recorded at that time, when there is one. */
+  readonly run: RoutineRun | null;
+  readonly mark: Mark | null;
+}
+
+/**
+ * A routine's times on the ruler's day, each with its run when it already passed: the day is
+ * drawn whole, what ran stays where it ran.
+ */
+export function rulerItems(
+  routine: Routine,
+  times: readonly number[],
+  runs: readonly RoutineRun[],
+  now: number,
+): RulerItem[] {
+  return times.map((at) => {
+    const past = at < now;
+    const run = past
+      ? (runs.find((entry) => Math.abs(entry.scheduledFor - at) < 60_000) ?? null)
+      : null;
+    return {
+      routine,
+      at,
+      minute: minuteOfDay(at),
+      past,
+      run,
+      mark: run === null ? null : markOf(run),
+    };
+  });
+}
+
+/** Marks on the ruler: one time, or several closer than a mark is wide, drawn as one. */
+export interface RulerMark {
+  readonly key: string;
+  /** Where it sits: a cluster where its first and last meet. */
+  readonly minute: number;
+  readonly items: readonly RulerItem[];
+}
+
+/** Marks closer than `gap` minutes become one mark that says how many it holds. */
+export function clusterMarks(items: readonly RulerItem[], gap: number): RulerMark[] {
+  const sorted = [...items].sort((a, b) => a.minute - b.minute);
+  const marks: RulerItem[][] = [];
+  for (const item of sorted) {
+    const group = marks[marks.length - 1];
+    const last = group?.[group.length - 1];
+    if (group !== undefined && last !== undefined && item.minute - last.minute < gap)
+      group.push(item);
+    else marks.push([item]);
+  }
+  return marks.map((group) => {
+    const first = group[0] as RulerItem;
+    const last = group[group.length - 1] as RulerItem;
+    return {
+      key: `${first.routine.id}-${first.minute}`,
+      minute: (first.minute + last.minute) / 2,
+      items: group,
+    };
+  });
+}
+
+/** The hours the ruler labels: every three, or every six when it is too narrow for eight. */
+export function hoursLabeled(width: number): number[] {
+  return width >= 560 ? [0, 3, 6, 9, 12, 15, 18, 21] : [0, 6, 12, 18];
 }

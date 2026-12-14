@@ -1,8 +1,9 @@
 /*
  * The Schedule (docs/design.md §5.10): what runs now, what comes next and what
  * ran, across every agent, in the main area. Calm like the rest of the chrome:
- * the agents' color marks only what is theirs (a mark on the ruler, a lane).
- * Nothing moves by itself but the one countdown, which is words.
+ * the agents' faces say whose a lane or a row is; marks and results speak by
+ * form and state colour, never the agent's. Nothing moves by itself; the one
+ * countdown is words, read again once a minute.
  */
 
 /* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
@@ -88,9 +89,10 @@
     }
   }
 
+  /* Notes and empty states are read: the second ink. */
   .sc-empty,
   .sc-quiet {
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
   }
@@ -150,11 +152,21 @@
     line-height: var(--type-ui-line);
     font-weight: 600;
   }
-  .sc-day-count {
-    min-height: var(--type-micro-line);
-    color: var(--text-3);
-    font-size: var(--type-micro);
-    line-height: var(--type-micro-line);
+  /* A day that holds what others do not: one small mark, named on hover. */
+  .sc-day-mark {
+    width: var(--space-4);
+    height: var(--space-4);
+    border-radius: var(--r-full);
+    &[data-marked] {
+      background: var(--text-2);
+    }
+  }
+  /* A day with nothing: dimmed, still a day to pick. */
+  .sc-day[data-empty] {
+    & .sc-day-name,
+    & .sc-day-date {
+      color: var(--text-3);
+    }
   }
 
   /* ── Day ruler: one lane per agent, the day from left to right ────────── */
@@ -225,6 +237,10 @@
     background: var(--line-strong);
     pointer-events: none;
   }
+  .sc-ruler-hours > .sc-hover-time {
+    bottom: 0;
+    left: calc(var(--at) * 100%);
+  }
   .sc-hover-time,
   .sc-mark-time {
     position: absolute;
@@ -243,31 +259,114 @@
     translate: -50% 0;
     pointer-events: none;
   }
+  /*
+   * A mark is 24 px to hit; what it draws says what it is, never in the agent's colour:
+   * to come and draggable, a solid bar; to come and fixed, an outlined one; past, its result
+   * by form (ran a dot, news a ring around a dot, failed a cross, skipped an empty ring).
+   * Every form holds 3:1 against the lane.
+   */
   .sc-ruler-mark {
     position: absolute;
     top: 50%;
     left: calc(var(--at) * 100%);
-    width: var(--space-8);
-    height: var(--space-16);
-    border-radius: var(--r-full);
-    background: var(--ag-color);
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-sm);
     translate: -50% -50%;
     cursor: grab;
     touch-action: none;
+    &::before {
+      content: "";
+      width: var(--space-6);
+      height: var(--space-16);
+      border-radius: var(--r-full);
+      background: var(--text);
+    }
     &[data-drag="no"] {
-      cursor: not-allowed;
+      cursor: default;
+      &::before {
+        background: transparent;
+        box-shadow: inset 0 0 0 var(--focus-w) var(--text);
+      }
+    }
+    &[data-past] {
+      cursor: pointer;
+      &::before {
+        width: var(--space-8);
+        height: var(--space-8);
+        background: var(--text-2);
+        box-shadow: none;
+      }
+      &[data-mark="news"]::before {
+        background: var(--text-2);
+        box-shadow:
+          0 0 0 var(--space-2) var(--bg-window-solid),
+          0 0 0 calc(var(--space-2) + var(--focus-w)) var(--text-2);
+      }
+      &[data-mark="skipped"]::before {
+        background: transparent;
+        box-shadow: inset 0 0 0 var(--focus-w) var(--text-2);
+      }
+      &[data-mark="failed"]::before {
+        width: var(--space-10, 10px);
+        height: var(--space-10, 10px);
+        border-radius: unset;
+        background:
+          linear-gradient(
+            45deg,
+            transparent calc(50% - 1px),
+            var(--bad) calc(50% - 1px) calc(50% + 1px),
+            transparent calc(50% + 1px)
+          ),
+          linear-gradient(
+            -45deg,
+            transparent calc(50% - 1px),
+            var(--bad) calc(50% - 1px) calc(50% + 1px),
+            transparent calc(50% + 1px)
+          );
+      }
+    }
+    /* Several times closer than a mark is wide: one mark that says how many. */
+    &[data-cluster] {
+      width: auto;
+      min-width: 24px;
+      cursor: default;
+      &::before {
+        display: none;
+      }
+    }
+    &:hover {
+      background: var(--fill-2);
     }
     &[data-moving] {
       cursor: grabbing;
-      box-shadow: 0 0 0 var(--space-2) var(--bg-window-solid);
     }
     &:focus-visible {
       outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
+      outline-offset: 0;
     }
     & > .sc-mark-time {
       left: 50%;
     }
+  }
+  .sc-cluster-count {
+    display: grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding-inline: var(--space-4);
+    border-radius: var(--r-full);
+    background: var(--text);
+    color: var(--bg-window-solid);
+    font-size: var(--type-micro);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--weight-medium);
+  }
+  .sc-ruler-mark[data-cluster][data-past] .sc-cluster-count {
+    background: var(--text-2);
   }
   .sc-ruler[data-dragging] .sc-track {
     cursor: grabbing;
@@ -280,9 +379,14 @@
     width: max(var(--space-8), calc(var(--to) * 100%));
     height: var(--space-8);
     border-radius: var(--r-full);
-    background: color-mix(in srgb, var(--ag-color) 55%, transparent);
+    /* What already passed of it, in the second ink; what comes, in the first. */
+    background: linear-gradient(
+      to right,
+      var(--text-2) 0 calc(var(--past, 0) * 100%),
+      var(--text) calc(var(--past, 0) * 100%) 100%
+    );
     translate: 0 -50%;
-    cursor: not-allowed;
+    cursor: default;
   }
 
   /* ── Parts and rows ───────────────────────────────────────────────────── */
@@ -365,17 +469,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A row's one grey line, in the second ink: it wraps whole rather than being cut. */
   .sc-row-life {
-    overflow-x: clip;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .sc-row:not([data-active]):not([data-now]):not([data-before]):not([data-ended]):not([data-watch])
-    .sc-row-name {
-    color: var(--text-2);
+    text-wrap: pretty;
   }
   .sc-row-when {
     display: inline-flex;
@@ -390,9 +489,13 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
   }
-  .sc-countdown,
-  .sc-row-count {
-    color: var(--text-3);
+  /* Beyond tomorrow a row leads with its day, in the time's own column. */
+  .sc-row-day {
+    margin-inline-end: var(--space-6);
+    color: var(--text-2);
+  }
+  .sc-countdown {
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
   }
@@ -439,8 +542,8 @@
     position: relative;
     display: inline-grid;
     place-items: center;
-    width: var(--space-12);
-    height: var(--h-control-xs);
+    width: 24px;
+    height: 24px;
     border-radius: var(--r-sm);
     cursor: default;
     &::before {
@@ -448,7 +551,7 @@
       width: var(--space-8);
       height: var(--space-8);
       border-radius: var(--r-full);
-      background: var(--text-3);
+      background: var(--text-2);
     }
     &:hover {
       background: var(--fill-2);
@@ -457,33 +560,34 @@
       outline: var(--focus-w) solid var(--focus);
       outline-offset: var(--focus-off);
     }
-    /* Had news: the agent's own color, the one thing of the row that is. */
+    /* Told apart by form, in grey as in colour: news a ring around the dot, failed a cross,
+       skipped an empty ring. */
     &[data-mark="news"]::before {
-      background: var(--ag-color);
+      box-shadow:
+        0 0 0 var(--space-2) var(--bg-window-solid),
+        0 0 0 calc(var(--space-2) + var(--focus-w)) var(--text-2);
     }
     &[data-mark="failed"]::before {
-      background: var(--bad);
+      width: 10px;
+      height: 10px;
+      border-radius: unset;
+      background:
+        linear-gradient(
+          45deg,
+          transparent calc(50% - 1px),
+          var(--bad) calc(50% - 1px) calc(50% + 1px),
+          transparent calc(50% + 1px)
+        ),
+        linear-gradient(
+          -45deg,
+          transparent calc(50% - 1px),
+          var(--bad) calc(50% - 1px) calc(50% + 1px),
+          transparent calc(50% + 1px)
+        );
     }
-    /* Skipped: nothing ran, an empty ring where the dot would be. */
     &[data-mark="skipped"]::before {
       background: transparent;
-      box-shadow: inset 0 0 0 var(--focus-w) var(--text-3);
+      box-shadow: inset 0 0 0 var(--focus-w) var(--text-2);
     }
-  }
-
-  /* Where the form of an ended routine hangs, when starting it again needs a new end. */
-  .sc-edit-anchor {
-    width: 0;
-    height: var(--h-control-xs);
-  }
-
-  /* The form opened by a click on the ruler hangs from where the click was. */
-  .sc-new-anchor {
-    position: fixed;
-    top: var(--y);
-    left: var(--x);
-    width: 0;
-    height: 0;
-    pointer-events: none;
   }
 }

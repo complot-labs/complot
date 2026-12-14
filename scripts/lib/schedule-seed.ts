@@ -10,6 +10,8 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { occurrences } from '../../src/host/agents/schedule';
+import type { RoutineSchedule } from '../../src/shared/agents';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -47,7 +49,10 @@ export interface SeedRoutine {
   readonly timeZone?: string;
   readonly paused?: boolean;
   readonly ended?: { readonly by: 'date' | 'agent' | 'person'; readonly reason: string };
-  /** Oldest first, one a day back from yesterday. */
+  /**
+   * Oldest first, at the routine's own last times before now (or before it ended): a run every
+   * two hours ran within the last two, and the panel and Before read the same last run.
+   */
   readonly runs?: readonly SeedRun[];
   /** Nothing to tell for this many days and runs (the question "keep it?" counts them). */
   readonly quiet?: { readonly days: number; readonly runs: number };
@@ -271,8 +276,8 @@ export function dozen(language: 'en' | 'es' = 'en'): SeedRoutine[] {
       ended: {
         by: 'date',
         reason: w(
-          `It was set to run until ${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(Date.now() - DAY)}`,
-          `Estaba programada hasta el ${new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' }).format(Date.now() - DAY)}`,
+          `It was set to run until ${new Intl.DateTimeFormat('en', { month: 'long', day: 'numeric' }).format(Date.now() - DAY)}`,
+          `Estaba programada hasta el ${new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long' }).format(Date.now() - DAY)}`,
         ),
       },
       runs: ['ran', 'ran', 'news'],
@@ -346,20 +351,37 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
       const agentId = agents.get(entry.agent);
       if (agentId === undefined) continue;
       const id = randomUUID();
-      const runs = entry.runs ?? [];
-      const created = now - (runs.length + 2) * DAY;
-      const last = runs.length === 0 ? null : now - DAY;
+      const timeZone = entry.timeZone ?? zone;
+      // The routine's own past times, up to now or to when it ended: its runs are the last ones.
+      const anchor = now - 40 * DAY - (now % HOUR);
+      const until = entry.ended === undefined ? now : now - 20 * HOUR;
+      const past = occurrences(
+        entry.schedule as RoutineSchedule,
+        timeZone,
+        anchor,
+        until,
+        anchor,
+        100_000,
+      ).times;
+      const wanted = entry.runs ?? [];
+      const times = past.slice(-wanted.length || past.length);
+      const runs = wanted.slice(-times.length);
+      const at = wanted.length === 0 ? [] : times.slice(-runs.length);
+      // Made just before its first run (or a minute ago): nothing before it is due on the ruler.
+      const created = at[0] === undefined ? now - MINUTE : at[0] - MINUTE;
+      const lastAt = at[at.length - 1];
       const lastRun = runs[runs.length - 1];
+      const last = lastAt === undefined ? null : lastRun === 'skipped' ? lastAt : lastAt + 20_000;
       routine.run(
         id,
         agentId,
         entry.name,
         entry.instruction,
         JSON.stringify(entry.schedule),
-        entry.timeZone ?? zone,
+        timeZone,
         entry.paused || entry.ended ? 0 : 1,
         entry.paused ? 'person' : null,
-        created,
+        anchor,
         last,
         lastRun === undefined
           ? null
@@ -369,7 +391,8 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
               ? 'skipped'
               : 'completed',
         created,
-        now,
+        // A paused routine was paused two days ago: its line says since when.
+        entry.paused ? now - 2 * DAY : now,
         entry.reason,
         entry.life === null ? null : JSON.stringify(entry.life),
         entry.ended ? now - 20 * HOUR : null,
@@ -379,20 +402,20 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
         entry.quiet?.runs ?? 0,
       );
       runs.forEach((kind, index) => {
-        const at = now - (runs.length - index) * DAY + ((index * 37) % 120) * MINUTE;
+        const due = at[index] as number;
         run.run(
           randomUUID(),
           id,
           agentId,
-          at,
-          kind === 'skipped' ? null : at,
-          kind === 'skipped' ? null : at + 90_000,
+          due,
+          kind === 'skipped' ? null : due + 20_000,
+          kind === 'skipped' ? null : due + 90_000,
           kind === 'ran' || kind === 'news' ? 'completed' : kind,
           kind === 'failed' ? (entry.failure ?? REASONS.failed) : REASONS[kind],
           kind === 'news' ? 1 : 0,
           // A skipped fire records what held it back: the run before, still going.
           kind === 'skipped' ? 'running' : null,
-          kind === 'skipped' ? at - 30 * MINUTE : null,
+          kind === 'skipped' ? (at[index - 1] ?? due - 30 * MINUTE) : null,
         );
       });
       written += 1;

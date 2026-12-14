@@ -8,8 +8,9 @@ import { type SeedRoutine, seedRoutines } from '../../scripts/lib/schedule-seed.
  * A routine's life in the real Agents room, with the demo tool and invented routines: a dated
  * routine ends by itself (no model turn) and its ended line is drawn once, with no bell and no
  * bubble saying it again; a temporary routine that kept finding nothing asks "Keep it?" once,
- * and Keep reads "Kept" while End ends it; a routine its agent ended comes back with Start
- * again, and one whose date passed says so and opens the schedule.
+ * and Keep reads "Kept" while End ends it, in the same shape as every end, with Start again; a
+ * routine its agent ended comes back with Start again, and one whose date passed asks for a new
+ * end right where Start again was pressed, then runs again.
  *
  * `SCHEDULE_ROOM_PAIRS` (`dark-en,light-es`) picks the looks; `SCHEDULE_ROOM_SHOTS` (a folder)
  * also takes pictures at 1280×800 and 720×600. Every wait is for something the room shows.
@@ -22,31 +23,33 @@ const WORDS = {
     name: 'Name',
     role: 'Role',
     instructions: 'Instructions',
-    ended: (name: string) => `${name} ended`,
+    ended: (name: string) => `Ended · ${name}`,
     kept: 'Kept',
-    endedByPerson: 'Ended',
+    endedByYou: 'You ended it',
+    always: 'Always',
     startAgain: 'Start again',
-    openSchedule: 'Open the schedule',
     tickets: 'Ticket sale',
     orders: 'Order check',
     prices: 'Price check',
     parcels: 'Parcel check',
     parcelsWords: 'every parcel has arrived',
+    parcelsEnd: 'Every parcel has arrived',
   },
   es: {
     name: 'Nombre',
     role: 'Rol',
     instructions: 'Instrucciones',
-    ended: (name: string) => `${name} terminó`,
+    ended: (name: string) => `Terminada · ${name}`,
     kept: 'Se mantiene',
-    endedByPerson: 'Terminada',
+    endedByYou: 'Se terminó a mano',
+    always: 'Siempre',
     startAgain: 'Volver a empezar',
-    openSchedule: 'Abrir la agenda',
     tickets: 'Venta de entradas',
     orders: 'Revisar pedidos',
     prices: 'Revisar precios',
     parcels: 'Revisar paquetes',
-    parcelsWords: 'llegaron todos los paquetes',
+    parcelsWords: 'lleguen todos los paquetes',
+    parcelsEnd: 'Llegaron todos los paquetes',
   },
 } as const;
 
@@ -96,7 +99,7 @@ function routines(language: Language): SeedRoutine[] {
       agent: 'Keeper',
       name: w.parcels,
       instruction: es
-        ? `Mira si ${w.parcelsWords} y termina cuando sea así.`
+        ? `Mira si ya ${w.parcelsEnd.toLowerCase()} y termina cuando sea así.`
         : `Look whether ${w.parcelsWords}, and end it when so.`,
       reason: es ? 'Hasta que lleguen los paquetes' : 'Until the parcels arrive',
       schedule: { kind: 'daily', time: '11:00' },
@@ -228,7 +231,8 @@ for (const [theme, language] of pairs) {
         env: {
           // The parcel check's run ends its own routine, as an agent would.
           COMPLOT_TEST_DEMO_CALLS: JSON.stringify({
-            [w.parcelsWords]: `call complot-routines.end_routine {"reason":"${w.parcelsWords}"}`,
+            [language === 'es' ? w.parcelsEnd.toLowerCase() : w.parcelsWords]:
+              `call complot-routines.end_routine {"reason":"${w.parcelsEnd}"}`,
           }),
         },
       });
@@ -294,13 +298,18 @@ for (const [theme, language] of pairs) {
         const card = page.locator(`${room} .ab-keep`);
         await expect(card).toHaveCount(1, { timeout: 30_000 });
         await card.locator('[data-choice="end"]').click();
-        const settled = page.locator(`${room} .th-row[data-settled]`, { hasText: w.prices });
-        await expect(settled.locator('.th-row-name')).toHaveText(w.endedByPerson);
+        // The person's own End is an end like any other: its glyph, why, and Start again.
+        const line = endedLine(w.prices);
+        await expect(line).toHaveCount(1);
+        await expect(line.locator('.ab-ended-reason')).toContainText(w.endedByYou);
+        await expect(line.locator('[data-action="start-again"]:visible')).toHaveCount(1);
+        await expect(card).toHaveCount(0);
         await shoot('end');
         await page.locator('[data-action="open-schedule"]').click();
+        // Under the Ended heading, its name alone.
         await expect(
           page.locator('.sc-part[data-part="ended"] .sc-row-name', { hasText: w.prices }),
-        ).toHaveText(w.ended(w.prices));
+        ).toHaveText(w.prices);
         await page.locator('.ag-row', { hasText: 'Keeper' }).locator('.ag-row-hit').click();
       });
 
@@ -309,6 +318,8 @@ for (const [theme, language] of pairs) {
         await runNow(page, w.parcels);
         const line = endedLine(w.parcels);
         await expect(line).toHaveCount(1, { timeout: 30_000 });
+        // Its reason once, from a capital, a fact.
+        await expect(line.locator('.ab-ended-reason')).toContainText(w.parcelsEnd);
         await shoot('agent-ended');
         await line.locator('[data-action="start-again"]:visible').click();
         await page.locator('[data-action="open-schedule"]').click();
@@ -318,25 +329,37 @@ for (const [theme, language] of pairs) {
         await expect(
           page.locator('.sc-part[data-part="ended"] .sc-row', { hasText: w.parcels }),
         ).toHaveCount(0);
+        // Started again, it is due again: the picture says so.
+        await shoot('started-again');
         await page.locator('.ag-row', { hasText: 'Keeper' }).locator('.ag-row-hit').click();
       });
 
-      await test.step('one whose date passed says so and opens the schedule', async () => {
-        note('one whose date passed says so and opens the schedule');
-        await endedLine(w.tickets).locator('[data-action="start-again"]:visible').click();
-        const toast = page.locator('.ui-toast', { hasText: w.openSchedule });
-        await expect(toast).toBeVisible();
-        await shoot('date-passed');
-        // Pictures take a while, and a toast leaves on its own: asked again, it comes back.
-        if (!(await toast.isVisible())) {
-          await endedLine(w.tickets).locator('[data-action="start-again"]:visible').click();
-        }
-        await toast.getByRole('button', { name: w.openSchedule }).click();
+      await test.step('one whose date passed asks for a new end where it was pressed', async () => {
+        note('one whose date passed asks for a new end where it was pressed');
+        await page.locator('[data-action="open-schedule"]').click();
         await expect(page.locator('.sc-screen')).toHaveAttribute('data-ready', '');
         await expect(
           page.locator('.sc-part[data-part="ended"] .sc-row-name', { hasText: w.tickets }),
-        ).toHaveText(w.ended(w.tickets));
+        ).toHaveText(w.tickets);
         await shoot('schedule-ended');
+        await page.locator('.ag-row', { hasText: 'Keeper' }).locator('.ag-row-hit').click();
+        await endedLine(w.tickets).locator('[data-action="start-again"]:visible').click();
+        // No toast, no other screen: the new end is asked right there.
+        const asked = page.locator('[data-form="new-end"]');
+        await expect(asked).toBeVisible();
+        await expect(page.locator('.ui-toast')).toHaveCount(0);
+        await shoot('date-passed');
+        if (!(await asked.isVisible())) {
+          await endedLine(w.tickets).locator('[data-action="start-again"]:visible').click();
+        }
+        await asked.getByRole('radio', { name: w.always }).click();
+        await asked.locator('[data-action="start-with-end"]').click();
+        await expect(asked).toHaveCount(0);
+        await page.locator('[data-action="open-schedule"]').click();
+        await expect(
+          page.locator('.sc-part[data-part="next"] .sc-row', { hasText: w.tickets }),
+        ).toHaveCount(1);
+        await shoot('date-restarted');
       });
 
       expect(errors).toEqual([]);

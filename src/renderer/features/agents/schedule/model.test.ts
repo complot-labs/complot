@@ -4,13 +4,16 @@ import { agentsStrings } from '../strings';
 import {
   addDays,
   atTime,
+  clusterMarks,
   dayStartOf,
   dragOf,
   hhmm,
+  hoursLabeled,
   leftOf,
   markOf,
   nextOfAgent,
   partsOf,
+  rulerItems,
 } from './model';
 import { scheduleStrings } from './strings';
 import { markWords } from './words';
@@ -152,10 +155,26 @@ describe('a run’s mark', () => {
     expect(markOf(run('a', 'x', { outcome: 'missed' }))).toBe('skipped');
     expect(markOf(run('a', 'x', { outcome: 'running' }))).toBeNull();
     const say = (part: Partial<RoutineRun>) =>
-      markWords(run('a', 'x', part), NOW, 'en', agentsStrings.en, scheduleStrings.en)?.line;
+      markWords(run('a', 'x', part), 'Headlines', NOW, 'en', agentsStrings.en, scheduleStrings.en)
+        ?.line;
     expect(say({ outcome: 'failed', error: 'No network' })).toMatch(/^Failed .*: No network$/);
+    // A skip names the run that was still going.
     expect(say({ outcome: 'skipped', heldBy: { reason: 'running', since: NOW - 2 * HOUR } })).toBe(
-      'Skipped the 9:00 am run: the one before was still running',
+      'Skipped the 9:00 am run: the 8:00 am run of Headlines was still going',
+    );
+    expect(say({ outcome: 'skipped', heldBy: { reason: 'waiting', since: NOW - 2 * HOUR } })).toBe(
+      'Skipped the 9:00 am run: the 8:00 am run of Headlines was waiting for you',
+    );
+    const es = markWords(
+      run('a', 'x', { outcome: 'skipped', heldBy: { reason: 'running', since: NOW - 2 * HOUR } }),
+      'Titulares',
+      NOW,
+      'es',
+      agentsStrings.es,
+      scheduleStrings.es,
+    )?.line;
+    expect(es).toBe(
+      'Se omitió la ejecución de las 9:00: la de las 8:00 de «Titulares» seguía en curso',
     );
     expect(say({ outcome: 'skipped' })).toMatch(/^Skipped /);
     expect(say({ news: true })).toMatch(/^Ran .* and had news$/);
@@ -215,5 +234,55 @@ describe('the countdown and the roster’s next', () => {
     expect(nextOfAgent(v, 'a1', NOW)).toBe(NOW + HOUR);
     expect(nextOfAgent(v, 'a2', NOW)).toBeNull();
     expect(nextOfAgent(null, 'a1', NOW)).toBeNull();
+  });
+});
+
+describe('the day ruler’s marks', () => {
+  it('keeps what already ran today, with its result, and what comes as it comes', () => {
+    const daily = routine('daily');
+    const nine = TODAY + 9 * HOUR;
+    const eleven = TODAY + 11 * HOUR;
+    const items = rulerItems(
+      daily,
+      [nine, eleven],
+      [run('r1', 'daily', { scheduledFor: nine, news: true })],
+      NOW,
+    );
+    expect(items).toEqual([
+      {
+        routine: daily,
+        at: nine,
+        minute: 540,
+        past: true,
+        run: expect.objectContaining({ id: 'r1' }),
+        mark: 'news',
+      },
+      { routine: daily, at: eleven, minute: 660, past: false, run: null, mark: null },
+    ]);
+  });
+
+  it('makes one mark of marks closer than a mark is wide, and says how many', () => {
+    const a = routine('a');
+    const b = routine('b');
+    const item = (r: Routine, minute: number) => ({
+      routine: r,
+      at: TODAY + minute * 60_000,
+      minute,
+      past: false,
+      run: null,
+      mark: null,
+    });
+    const marks = clusterMarks([item(a, 540), item(b, 545), item(a, 600)], 10);
+    expect(marks.map((mark) => mark.items.length)).toEqual([2, 1]);
+    // A cluster sits where its first and last meet.
+    expect(marks[0]?.minute).toBe(542.5);
+    expect(clusterMarks([item(a, 540), item(b, 545)], 4).map((m) => m.items.length)).toEqual([
+      1, 1,
+    ]);
+  });
+
+  it('labels fewer hours when the ruler is narrow, so they never touch', () => {
+    expect(hoursLabeled(800)).toEqual([0, 3, 6, 9, 12, 15, 18, 21]);
+    expect(hoursLabeled(420)).toEqual([0, 6, 12, 18]);
   });
 });

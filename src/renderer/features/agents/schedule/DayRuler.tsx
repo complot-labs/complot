@@ -8,11 +8,12 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import type { Agent, Routine, ScheduleView, Weekday } from '../../../../shared/agents';
+import type { Agent, Routine, RoutineRun, ScheduleView, Weekday } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
@@ -20,20 +21,32 @@ import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
-import { agentPaint } from '../colors';
 import { clockOf, scheduleWords, weekdayName } from '../format';
-import { useAgents } from '../store';
-import { agentsStrings } from '../strings';
-import { atTime, dayStartOf, dragOf, hhmm, minuteOfDay, weekOf } from './model';
+import { selectAgent, useAgents } from '../store';
+import { type AgentsStrings, agentsStrings } from '../strings';
+import { openAt } from '../team';
+import {
+  atTime,
+  clusterMarks,
+  dayStartOf,
+  dragOf,
+  hhmm,
+  hoursLabeled,
+  minuteOfDay,
+  type RulerItem,
+  type RulerMark,
+  rulerItems,
+  weekOf,
+} from './model';
+import { closeSchedule } from './store';
 import { type ScheduleStrings, scheduleStrings } from './strings';
-import { localZone } from './words';
+import { localZone, markWords } from './words';
 
 const DAY_MINUTES = 24 * 60;
 /** Where a drag lands: a quarter of an hour. */
 const SNAP = 15;
 /** More times than this in a day draw as one band from the first to the last. */
 const MARKS_MOST = 24;
-const HOURS_LABELED = [0, 3, 6, 9, 12, 15, 18, 21];
 
 const at = (minute: number): CSSProperties => ({ '--at': minute / DAY_MINUTES }) as CSSProperties;
 
@@ -49,11 +62,25 @@ function minuteAt(track: HTMLElement, clientX: number): number {
   return Math.min(DAY_MINUTES - SNAP, Math.round((share * DAY_MINUTES) / SNAP) * SNAP);
 }
 
-/** Moves a routine to another time of day; the toast offers it back. */
+/** Opens the conversation at a run that already happened. */
+function openRunOf(run: RoutineRun): void {
+  closeSchedule();
+  if (run.threadId === null) selectAgent(run.agentId);
+  else openAt(run.agentId, run.threadId, null, run.turnId);
+}
+
+/** A schedule after a name and a dot: "Budget check · every day at 4:30 pm". */
+const afterDot = (text: string): string => text.charAt(0).toLocaleLowerCase() + text.slice(1);
+
+/**
+ * Moves a routine to another time of day; the toast names it and says its new schedule in
+ * words (a mark dragged on one day moves every day it runs), with Undo beside it.
+ */
 export function moveRoutine(
   routine: Routine,
   minute: number,
   w: ScheduleStrings,
+  s: AgentsStrings,
   language: Language,
 ): void {
   const before = routine.schedule;
@@ -67,7 +94,7 @@ export function moveRoutine(
     () =>
       toast({
         id: `moved-${routine.id}`,
-        text: w.moved(routine.name, clockOf(hhmm(minute), language)),
+        text: w.moved(routine.name, afterDot(scheduleWords(after, language, s))),
         action: { label: w.undo, run: () => void patch(before).catch(fail) },
       }),
     fail,
@@ -80,17 +107,33 @@ interface WeekProps {
   readonly onDay: (day: number) => void;
 }
 
-/** Seven days from today, each with how many times something runs on it. */
+/**
+ * Seven days from today. A day with nothing is dimmed; a day that holds what other days do not
+ * (a one-time item, a routine's last day) carries one small mark, and its hover names it.
+ */
 export function WeekStrip({ view, day, onDay }: WeekProps) {
   const w = useStrings(scheduleStrings);
   const language = useLanguage();
   const days = weekOf(view.now);
-  const counts = new Map(
-    view.days.map((entry) => [
-      dayStartOf(entry.start),
-      entry.slots.reduce((sum, slot) => sum + slot.count, 0),
-    ]),
-  );
+  const byId = new Map(view.routines.map((routine) => [routine.id, routine]));
+  const busy = new Set<number>();
+  const special = new Map<number, string[]>();
+  for (const entry of view.days) {
+    const start = dayStartOf(entry.start);
+    if (entry.slots.length > 0) busy.add(start);
+    for (const slot of entry.slots) {
+      const routine = byId.get(slot.routineId);
+      if (routine === undefined) continue;
+      const life = routine.life ?? null;
+      const said =
+        routine.schedule.kind === 'once'
+          ? w.dayOnce(routine.name)
+          : life?.kind === 'until' && dayStartOf(endOfLife(life.at)) === start
+            ? w.dayLast(routine.name)
+            : null;
+      if (said !== null) special.set(start, [...(special.get(start) ?? []), said]);
+    }
+  }
   const onKeyDown = (event: KeyboardEvent<HTMLFieldSetElement>): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     const index = days.indexOf(day);
@@ -105,23 +148,32 @@ export function WeekStrip({ view, day, onDay }: WeekProps) {
     <fieldset className="sc-week" aria-label={w.week} onKeyDown={onKeyDown}>
       {days.map((start, index) => {
         const date = new Date(start);
-        const count = counts.get(start) ?? 0;
-        return (
+        const marked = special.get(start) ?? null;
+        const button = (
           <button
             key={start}
             type="button"
             className="sc-day"
             aria-pressed={start === day}
+            aria-description={marked === null ? undefined : marked.join(', ')}
             tabIndex={start === day ? 0 : -1}
             data-day={index}
+            data-empty={busy.has(start) ? undefined : ''}
             onClick={() => onDay(start)}
           >
             <span className="sc-day-name">
-              {index === 0 ? w.today : weekdayName(date.getDay() as Weekday, language, 'short')}
+              {index === 0 ? w.stripToday : weekdayName(date.getDay() as Weekday, language, 'long')}
             </span>
             <span className="sc-day-date">{date.getDate()}</span>
-            <span className="sc-day-count">{count > 0 ? count : ''}</span>
+            <span className="sc-day-mark" data-marked={marked === null ? undefined : ''} />
           </button>
+        );
+        return marked === null ? (
+          button
+        ) : (
+          <Tooltip key={start} label={marked.join(' · ')} side="bottom">
+            {button}
+          </Tooltip>
         );
       })}
     </fieldset>
@@ -145,12 +197,46 @@ interface RulerProps {
 
 interface Lane {
   readonly agent: Agent;
-  readonly marks: readonly {
+  /** Single times and clusters, from the day's first moment to its last. */
+  readonly marks: readonly RulerMark[];
+  /** A window or a dense cycle: one band from its true start to its true end. */
+  readonly bands: readonly {
     readonly routine: Routine;
-    readonly minutes: readonly number[];
+    readonly from: number;
+    readonly to: number;
     readonly count: number;
   }[];
 }
+
+/** Where a band starts and ends: a window's own hours, or a dense cycle's first and last time. */
+function bandOf(routine: Routine, minutes: readonly number[], count: number, zone: string) {
+  const schedule = routine.schedule;
+  if (
+    schedule.kind === 'interval' &&
+    schedule.from !== null &&
+    schedule.to !== null &&
+    routine.timeZone === zone
+  ) {
+    const [fh = 0, fm = 0] = schedule.from.split(':').map(Number);
+    const [th = 0, tm = 0] = schedule.to.split(':').map(Number);
+    return { from: fh * 60 + fm, to: th * 60 + tm };
+  }
+  const first = minutes[0] ?? 0;
+  // Capped: it runs on past the last time listed, to the day's end.
+  const last = count > minutes.length ? DAY_MINUTES : (minutes[minutes.length - 1] ?? first);
+  return { from: first, to: last };
+}
+
+/** The local instant an `until` life ends: its day's end, or its own time. */
+function endOfLife(at: string): number {
+  const [date = '', time] = at.split('T');
+  const [year = 1970, month = 1, dayOf = 1] = date.split('-').map(Number);
+  const [hours = 23, minutes = 59] = (time ?? '23:59').split(':').map(Number);
+  return new Date(year, month - 1, dayOf, hours, minutes).getTime();
+}
+
+/** A mark's own width on the ruler: closer than this, two marks become one. */
+const MARK_PX = 24;
 
 /** The picked day, one lane per agent with something scheduled. */
 export function DayRuler({ view, day, now, onNew }: RulerProps) {
@@ -160,8 +246,23 @@ export function DayRuler({ view, day, now, onNew }: RulerProps) {
   const state = useAgents();
   const [hover, setHover] = useState<{ lane: string; minute: number } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [width, setWidth] = useState(0);
   const zone = localZone();
   const tracks = useRef(new Map<string, HTMLElement>());
+  const hoursRow = useRef<HTMLDivElement>(null);
+
+  // The ruler's width decides how close two marks may sit and how many hours are labeled.
+  useEffect(() => {
+    const element = hoursRow.current;
+    if (element === null) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry?.contentRect.width ?? 0);
+      setWidth((current) => (current === next ? current : next));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const gap = width === 0 ? 0 : (MARK_PX / width) * DAY_MINUTES;
 
   const lanes = useMemo<Lane[]>(() => {
     const byId = new Map(view.routines.map((routine) => [routine.id, routine]));
@@ -171,18 +272,31 @@ export function DayRuler({ view, day, now, onNew }: RulerProps) {
     );
     return state.agents
       .filter((agent) => scheduled.has(agent.id))
-      .map((agent) => ({
-        agent,
-        marks: slots.flatMap((slot) => {
+      .map((agent) => {
+        const items: RulerItem[] = [];
+        const bands: Lane['bands'][number][] = [];
+        for (const slot of slots) {
           const routine = byId.get(slot.routineId);
-          if (routine === undefined || routine.agentId !== agent.id) return [];
-          return [{ routine, minutes: slot.times.map(minuteOfDay), count: slot.count }];
-        }),
-      }));
-  }, [view, day, state.agents]);
+          if (routine === undefined || routine.agentId !== agent.id) continue;
+          const windowed = routine.schedule.kind === 'interval' && routine.schedule.from !== null;
+          if (windowed || slot.count > MARKS_MOST) {
+            const minutes = slot.times.map(minuteOfDay);
+            bands.push({
+              routine,
+              ...bandOf(routine, minutes, slot.count, zone),
+              count: slot.count,
+            });
+            continue;
+          }
+          items.push(...rulerItems(routine, slot.times, view.runs[routine.id] ?? [], now));
+        }
+        return { agent, marks: clusterMarks(items, gap), bands };
+      });
+  }, [view, day, now, gap, zone, state.agents]);
 
   if (lanes.length === 0) return null;
   const today = day === dayStartOf(now);
+  const nowMinute = minuteOfDay(now);
   const label = new Intl.DateTimeFormat(language, {
     weekday: 'long',
     month: 'long',
@@ -212,23 +326,28 @@ export function DayRuler({ view, day, now, onNew }: RulerProps) {
     const to = minuteAt(track, event.clientX);
     if (to !== drag.to) setDrag({ ...drag, to });
   };
-  const endDrag = (event: PointerEvent<HTMLButtonElement>, routine: Routine) => {
+  const endDrag = (event: PointerEvent<HTMLButtonElement>, item: RulerItem) => {
     if (drag === null || drag.pointer !== event.pointerId) return;
     setDrag(null);
-    if (drag.to !== drag.from) moveRoutine(routine, drag.to, w, language);
+    if (drag.to !== drag.from) moveRoutine(item.routine, drag.to, w, s, language);
+    else if (item.run !== null) openRunOf(item.run);
   };
-  const markKeys = (event: KeyboardEvent<HTMLButtonElement>, routine: Routine, minute: number) => {
+  const markKeys = (event: KeyboardEvent<HTMLButtonElement>, item: RulerItem) => {
     if (event.key === 'Escape' && drag !== null) {
       setDrag(null);
+      return;
+    }
+    if (event.key === 'Enter' && item.run !== null) {
+      openRunOf(item.run);
       return;
     }
     if (!event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
     // Shift and an arrow move a mark by a quarter of an hour, as a drag would.
     event.preventDefault();
-    if (whyNot(routine) !== null) return;
-    const to = minute + (event.key === 'ArrowRight' ? SNAP : -SNAP);
+    if (item.past || whyNot(item.routine) !== null) return;
+    const to = item.minute + (event.key === 'ArrowRight' ? SNAP : -SNAP);
     if (to < 0 || to >= DAY_MINUTES) return;
-    moveRoutine(routine, to, w, language);
+    moveRoutine(item.routine, to, w, s, language);
   };
   const laneKeys = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
@@ -241,25 +360,38 @@ export function DayRuler({ view, day, now, onNew }: RulerProps) {
     next.focus();
   };
 
+  /** What one time says on hover: its routine, its time, and what it did or how it moves. */
+  const itemWords = (item: RulerItem, minute: number): string => {
+    const time = clockOf(hhmm(minute), language);
+    if (item.past) {
+      const said =
+        item.run === null ? null : markWords(item.run, item.routine.name, now, language, s, w);
+      return `${item.routine.name} · ${said?.line ?? time}`;
+    }
+    const why = whyNot(item.routine);
+    return `${item.routine.name} · ${time} · ${why ?? w.rulerHint}`;
+  };
+
   return (
     <section className="sc-ruler" aria-label={w.dayOf(label)} data-dragging={drag ? '' : undefined}>
-      <div className="sc-ruler-hours" aria-hidden="true">
-        {HOURS_LABELED.map((hour) => (
+      <div ref={hoursRow} className="sc-ruler-hours" aria-hidden="true">
+        {hoursLabeled(width).map((hour) => (
           <span key={hour} className="sc-ruler-hour" style={at(hour * 60)}>
             {hourWords(hour, language)}
           </span>
         ))}
+        {/* The time under the pointer, above every lane: it covers none of them. */}
+        {hover !== null && drag === null && (
+          <span className="sc-hover-time" style={at(hover.minute)}>
+            {w.rulerAt(clockOf(hhmm(hover.minute), language))}
+          </span>
+        )}
       </div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the marks, which are buttons */}
       <div className="sc-ruler-lanes" onKeyDown={laneKeys}>
-        {lanes.map(({ agent, marks }) => (
-          <div
-            key={agent.id}
-            className="sc-lane"
-            data-lane={agent.id}
-            style={agentPaint(agent.color)}
-          >
-            <AgentFace agent={agent} status={state.statuses[agent.id]} size={16} hint={false} />
+        {lanes.map(({ agent, marks, bands }) => (
+          <div key={agent.id} className="sc-lane" data-lane={agent.id}>
+            <AgentFace agent={agent} size={16} hint={false} />
             {/* biome-ignore lint/a11y/noStaticElementInteractions: a click on an empty time is a shortcut to the form, which "New routine" also opens */}
             {/* biome-ignore lint/a11y/useKeyWithClickEvents: the form opens from the keyboard through "New routine" */}
             <div
@@ -281,78 +413,95 @@ export function DayRuler({ view, day, now, onNew }: RulerProps) {
               }}
               data-track=""
             >
-              {today && <span className="sc-now" style={at(minuteOfDay(now))} aria-hidden="true" />}
+              {today && <span className="sc-now" style={at(nowMinute)} aria-hidden="true" />}
               {hover?.lane === agent.id && drag === null && (
-                <span className="sc-hover" style={at(hover.minute)} aria-hidden="true">
-                  <span className="sc-hover-time">
-                    {w.rulerAt(clockOf(hhmm(hover.minute), language))}
-                  </span>
-                </span>
+                <span className="sc-hover" style={at(hover.minute)} aria-hidden="true" />
               )}
-              {marks.map(({ routine, minutes, count }) => {
-                const why = whyNot(routine);
+              {bands.map(({ routine, from, to }) => {
                 const words = scheduleWords(routine.schedule, language, s);
-                const first = minutes[0] ?? 0;
-                const last = minutes[minutes.length - 1] ?? first;
-                // A window or a dense cycle: one band from its first time to its last.
-                const windowed =
-                  routine.schedule.kind === 'interval' && routine.schedule.from !== null;
-                if (windowed || count > MARKS_MOST) {
-                  return (
-                    <Tooltip
-                      key={routine.id}
-                      label={`${routine.name} · ${words} · ${w.times(count)}${why ? ` · ${why}` : ''}`}
-                      side="top"
-                    >
-                      <span
-                        className="sc-band"
-                        data-routine={routine.id}
-                        style={
-                          {
-                            '--at': first / DAY_MINUTES,
-                            '--to': (last - first) / DAY_MINUTES,
-                          } as CSSProperties
-                        }
-                        role="img"
-                        aria-label={`${routine.name}: ${words}`}
-                      />
-                    </Tooltip>
-                  );
-                }
-                return minutes.map((minute) => {
-                  const moving = drag?.routineId === routine.id && drag.from === minute;
-                  const shown = moving ? drag.to : minute;
-                  const time = clockOf(hhmm(shown), language);
-                  return (
-                    <Tooltip
-                      key={`${routine.id}-${minute}`}
-                      label={
-                        why === null
-                          ? `${routine.name} · ${time} · ${w.rulerHint}`
-                          : `${routine.name} · ${time} · ${why}`
+                const why = whyNot(routine);
+                const past = today
+                  ? Math.min(1, Math.max(0, (nowMinute - from) / Math.max(1, to - from)))
+                  : day < dayStartOf(now)
+                    ? 1
+                    : 0;
+                return (
+                  <Tooltip
+                    key={routine.id}
+                    label={`${routine.name} · ${words}${why ? ` · ${why}` : ''}`}
+                    side="top"
+                  >
+                    <span
+                      className="sc-band"
+                      data-routine={routine.id}
+                      style={
+                        {
+                          '--at': from / DAY_MINUTES,
+                          '--to': (to - from) / DAY_MINUTES,
+                          '--past': past,
+                        } as CSSProperties
                       }
-                      side="top"
-                      disabled={drag !== null}
-                    >
+                      role="img"
+                      aria-label={`${routine.name}: ${words}`}
+                    />
+                  </Tooltip>
+                );
+              })}
+              {marks.map((mark) => {
+                if (mark.items.length > 1) {
+                  const list = mark.items
+                    .map((item) => `${item.routine.name} ${clockOf(hhmm(item.minute), language)}`)
+                    .join(' · ');
+                  const past = mark.items.every((item) => item.past);
+                  return (
+                    <Tooltip key={mark.key} label={list} side="top">
                       <button
                         type="button"
                         className="sc-ruler-mark"
-                        data-routine={routine.id}
-                        data-drag={why === null ? 'yes' : 'no'}
-                        data-moving={moving ? '' : undefined}
-                        aria-label={`${routine.name}, ${time}${why === null ? '' : `, ${why}`}`}
-                        style={at(shown)}
-                        onPointerDown={(event) => startDrag(event, routine, minute)}
-                        onPointerMove={(event) => moveDrag(event, agent.id)}
-                        onPointerUp={(event) => endDrag(event, routine)}
-                        onPointerCancel={() => setDrag(null)}
-                        onKeyDown={(event) => markKeys(event, routine, minute)}
+                        data-cluster=""
+                        data-past={past ? '' : undefined}
+                        aria-label={w.clusterOf(mark.items.length, list)}
+                        style={at(mark.minute)}
                       >
-                        {moving && <span className="sc-mark-time">{time}</span>}
+                        <span className="sc-cluster-count">{mark.items.length}</span>
                       </button>
                     </Tooltip>
                   );
-                });
+                }
+                const item = mark.items[0] as RulerItem;
+                const moving = drag?.routineId === item.routine.id && drag.from === item.minute;
+                const shown = moving ? drag.to : item.minute;
+                const draggable = !item.past && whyNot(item.routine) === null;
+                const words = itemWords(item, shown);
+                return (
+                  <Tooltip key={mark.key} label={words} side="top" disabled={drag !== null}>
+                    <button
+                      type="button"
+                      className="sc-ruler-mark"
+                      data-routine={item.routine.id}
+                      data-drag={draggable ? 'yes' : 'no'}
+                      data-past={item.past ? '' : undefined}
+                      data-mark={item.mark ?? undefined}
+                      data-moving={moving ? '' : undefined}
+                      aria-label={words}
+                      style={at(shown)}
+                      onPointerDown={(event) => {
+                        if (draggable) startDrag(event, item.routine, item.minute);
+                      }}
+                      onPointerMove={(event) => moveDrag(event, agent.id)}
+                      onPointerUp={(event) => endDrag(event, item)}
+                      onPointerCancel={() => setDrag(null)}
+                      onClick={() => {
+                        if (!draggable && item.run !== null) openRunOf(item.run);
+                      }}
+                      onKeyDown={(event) => markKeys(event, item)}
+                    >
+                      {moving && (
+                        <span className="sc-mark-time">{clockOf(hhmm(shown), language)}</span>
+                      )}
+                    </button>
+                  </Tooltip>
+                );
               })}
             </div>
           </div>

@@ -1,20 +1,26 @@
 /** The agent's routines: what it does on a schedule, when it runs next, how the last run went. */
-import { type FormEvent, type ReactElement, useEffect, useId, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useId,
+  useState,
+} from 'react';
 import type {
   Agent,
   Routine,
   RoutineRun,
   RoutineSchedule,
-  RunOutcome,
   Weekday,
 } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { type Life, REASON_LIMIT, untilParts } from '../../../../shared/routine-life';
-import { RpcError } from '../../../../shared/rpc/errors';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { confirm } from '../../../ui/ConfirmDialog';
+import { DateField } from '../../../ui/DateField';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
@@ -27,16 +33,16 @@ import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
 import { TimeField } from '../../../ui/TimeField';
-import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
 import { fail, messageOf } from '../actions';
 import { chiefStrings } from '../chief/strings';
-import { clock, scheduleWords, weekdayName, whenWords } from '../format';
+import { scheduleWords, weekdayName, whenWords } from '../format';
 import { readingStrings } from '../reading/strings';
 import { useRoutines, useScheduler } from '../routines';
+import { StartAgain } from '../schedule/StartAgain';
 import { openSchedule } from '../schedule/store';
 import { type ScheduleStrings, scheduleStrings } from '../schedule/strings';
-import { lifeWords, zoneWords } from '../schedule/words';
+import { fromCapital, heldWords, routineLine } from '../schedule/words';
 import { chooseThread, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 
@@ -389,12 +395,13 @@ function RoutineForm({
           />
           {draft.preset === 'once' && (
             <>
-              <Input
-                size={28}
-                type="date"
+              <DateField
                 value={draft.date}
-                aria-label={s.routineDate}
-                onChange={(event) => change({ date: event.currentTarget.value })}
+                language={language}
+                label={s.routineDate}
+                min={localDate(new Date())}
+                field="date"
+                onValueChange={(date) => change({ date })}
               />
               <TimeField
                 value={draft.time}
@@ -480,13 +487,13 @@ function RoutineForm({
               ]}
             />
             {draft.lasts === 'until' && (
-              <Input
-                size={28}
-                type="date"
+              <DateField
                 value={draft.endDate}
-                aria-label={w.endDate}
-                data-field="end-date"
-                onChange={(event) => change({ endDate: event.currentTarget.value })}
+                language={language}
+                label={w.endDate}
+                min={localDate(new Date())}
+                field="end-date"
+                onValueChange={(endDate) => change({ endDate })}
               />
             )}
           </div>
@@ -528,7 +535,10 @@ function RoutineForm({
             : (preview.problem ??
               (preview.when === null
                 ? s.routinePreviewNone
-                : s.routinePreview(whenWords(preview.when, Date.now(), language, s)))))}
+                : // 'First run' only for a routine that never ran; one that ran says its next.
+                  (routine?.lastRunAt == null ? s.routinePreview : s.routinePreviewNext)(
+                    whenWords(preview.when, Date.now(), language, s),
+                  ))))}
       </p>
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
@@ -587,18 +597,10 @@ export function RoutineEditor({
   );
 }
 
-const OUTCOME_WORDS = {
-  completed: 'outcomeCompleted',
-  failed: 'outcomeFailed',
-  interrupted: 'outcomeInterrupted',
-  cancelled: 'outcomeRunCancelled',
-  missed: 'outcomeMissed',
-  skipped: 'outcomeSkipped',
-} as const satisfies Record<RunOutcome, keyof AgentsStrings>;
-
 /**
- * The second line of a routine: its schedule and state, then how long it runs ("until Dec 13")
- * and the zone it keeps when that is not this computer's. An ended routine says why it ended.
+ * The one grey line of a routine in the card: how often and how long ("Weekdays at 9:00 am ·
+ * until December 20"), and, for one that runs on a cycle, when next (the card has no time
+ * column). An ended routine says why it ended, and when.
  */
 export function secondLine(
   routine: Routine,
@@ -610,47 +612,30 @@ export function secondLine(
 ): string {
   const ended = routine.ended ?? null;
   if (ended !== null) {
-    // The name above says "… ended", in the room's words; this line says why, and when.
-    return [ended.reason, whenWords(ended.at, now, language, s)]
+    return [fromCapital(ended.reason), whenWords(ended.at, now, language, s)]
       .filter((part) => part !== '')
       .join(' · ');
   }
-  return [
-    stateWords(routine, agent, now, language, s),
-    lifeWords(routine.life, language, w),
-    zoneWords(routine, w),
-  ]
-    .filter((part) => part !== null)
-    .join(' · ');
+  const line = routineLine(routine, agent.paused, now, language, s, w, false);
+  if (routine.running) return `${line} · ${s.routineRunning}`;
+  const cycle = routine.schedule.kind === 'interval' || routine.schedule.kind === 'cron';
+  if (!cycle || !routine.active || agent.paused || routine.nextRunAt === null) return line;
+  return `${line} · ${s.routineNext(whenWords(routine.nextRunAt, now, language, s))}`;
 }
 
-/** What the second line of a routine says: its schedule, and when it runs next or why it does not. */
-export function stateWords(
-  routine: Routine,
-  agent: Agent,
-  now: number,
-  language: Language,
-  s: AgentsStrings,
-): string {
-  const schedule = scheduleWords(routine.schedule, language, s);
-  let state: string;
-  if (routine.running) state = s.routineRunning;
-  else if (!routine.active) {
-    state =
-      routine.pausedReason === 'failures'
-        ? s.routinePausedFailures
-        : routine.pausedReason === 'agent'
-          ? s.routinePausedAgent
-          : routine.pausedReason === 'finished'
-            ? s.routineFinished
-            : s.routinePausedPerson;
-  } else if (agent.paused) state = s.routineAgentPaused;
-  else if (routine.nextRunAt === null) state = s.routineFinished;
-  // A schedule that names its own hour already says when it runs next.
-  else if (routine.schedule.kind !== 'interval' && routine.schedule.kind !== 'cron')
-    return schedule;
-  else state = s.routineNext(whenWords(routine.nextRunAt, now, language, s));
-  return `${schedule} · ${state}`;
+/** A line and its action: the action keeps the line's last word with it, never alone. */
+function Tail({ text, children }: { readonly text: string; readonly children: ReactNode }) {
+  const cut = text.lastIndexOf(' ');
+  return (
+    <>
+      {cut < 0 ? '' : text.slice(0, cut + 1)}
+      <span className="ag-nowrap">
+        {cut < 0 ? text : text.slice(cut + 1)}
+        {' · '}
+        {children}
+      </span>
+    </>
+  );
 }
 
 function RoutineRow({
@@ -675,10 +660,13 @@ function RoutineRow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a changed routine is the moment to read the clock again
   useEffect(() => setNow(Date.now()), [routine]);
 
-  // A briefing's last run may have found nothing new: then it says so quietly, with nothing to open.
+  // The last run, when it has something to say: a briefing's may have found nothing new; a
+  // failed one says why; a skipped one says which run held it.
   const [lastRun, setLastRun] = useState<RoutineRun | null>(null);
+  const telling =
+    routine.briefing || routine.lastOutcome === 'failed' || routine.lastOutcome === 'skipped';
   useEffect(() => {
-    if (!routine.briefing || routine.lastRunAt === null) return;
+    if (!telling || routine.lastRunAt === null) return;
     let live = true;
     host
       .call('agents.runs', { routineId: routine.id, limit: 1 })
@@ -689,7 +677,7 @@ function RoutineRow({
     return () => {
       live = false;
     };
-  }, [routine.briefing, routine.id, routine.lastRunAt]);
+  }, [telling, routine.id, routine.lastRunAt]);
   const quiet = routine.briefing && lastRun?.nothingNew === true;
 
   const openRun = (): void => {
@@ -703,19 +691,6 @@ function RoutineRow({
         chooseThread(agent.id, entry?.main === true ? null : threadId);
       })
       .catch(fail);
-  };
-  // Its end date has passed: it needs a new end first, so the form opens with what was refused.
-  const startAgain = (): void => {
-    host
-      .call('agents.setRoutineActive', { id: routine.id, active: true })
-      .catch((error: unknown) => {
-        if (error instanceof RpcError && error.code === 'agents.life_passed') {
-          toast({ text: messageOf(error) });
-          setEditing(true);
-          return;
-        }
-        fail(error);
-      });
   };
   const remove = (): void => {
     void confirm({
@@ -774,28 +749,53 @@ function RoutineRow({
             {s.routineLast(s.outcomeNothingNew, whenWords(routine.lastRunAt, now, language, s))}
           </span>
         )}
-        {!quiet && routine.lastRunAt !== null && routine.lastOutcome !== null && (
-          <span className="ag-routine-last" data-outcome={routine.lastOutcome}>
-            {routine.lastOutcome === 'skipped' && routine.lastHold != null
-              ? // A skip says which fire it was and why, in one line and one ink.
-                (routine.lastHold.reason === 'waiting' ? s.heldWaiting : s.heldRunning)(
-                  clock(routine.lastRunAt, language),
-                )
-              : s.routineLast(
-                  s[OUTCOME_WORDS[routine.lastOutcome]],
-                  whenWords(routine.lastRunAt, now, language, s),
-                )}
-            {' · '}
-            <button type="button" className="ag-link" onClick={openRun}>
-              {s.routineOpenRun}
-            </button>
-          </span>
-        )}
+        {/* One grey line above; a second only when the last run needs the person: a failure
+            says why and runs again, a skip says which run held it. The action keeps the last
+            word with it, never alone on a line. */}
+        {!ended &&
+          !routine.running &&
+          routine.lastRunAt !== null &&
+          routine.lastOutcome === 'failed' && (
+            <span className="ag-routine-last" data-outcome="failed">
+              <Tail
+                text={(() => {
+                  const said = w.markFailed(whenWords(routine.lastRunAt, now, language, s));
+                  const why = lastRun?.outcome === 'failed' ? (lastRun.error ?? '') : '';
+                  return why === '' ? said : w.markWhy(said, why);
+                })()}
+              >
+                <button
+                  type="button"
+                  className="ag-link"
+                  data-action="run-again"
+                  disabled={agent.paused}
+                  onClick={() =>
+                    void host.call('agents.runRoutine', { id: routine.id }).catch(fail)
+                  }
+                >
+                  {w.runAgain}
+                </button>
+              </Tail>
+            </span>
+          )}
+        {!ended &&
+          !routine.running &&
+          routine.lastRunAt !== null &&
+          routine.lastOutcome === 'skipped' &&
+          routine.lastHold != null && (
+            <span className="ag-routine-last" data-outcome="skipped">
+              <Tail
+                text={heldWords(routine.lastRunAt, routine.lastHold, routine.name, language, w)}
+              >
+                <button type="button" className="ag-link" onClick={openRun}>
+                  {s.routineOpenRun}
+                </button>
+              </Tail>
+            </span>
+          )}
       </div>
       {ended ? (
-        <Button size={24} variant="outline" data-action="start-again" onClick={startAgain}>
-          {r.startAgain}
-        </Button>
+        <StartAgain kind="routine" id={routine.id} name={routine.name} variant="outline" />
       ) : (
         <Switch
           label={s.routineActive(routine.name)}
@@ -908,7 +908,7 @@ export function RoutinesSection({ agent }: { readonly agent: Agent }) {
             ))}
           </ul>
         )}
-        <div className="ag-detail-start">
+        <div className="ag-detail-start ag-routines-start">
           <RoutineEditor
             agent={agent}
             routine={null}

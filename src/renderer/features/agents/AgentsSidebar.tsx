@@ -121,10 +121,14 @@ function previewOf(
     }
     case 'failed':
       return { text: status.error ?? s.stateFailed, tone: 'bad' };
-    default:
-      // An unread answer is said before what comes next.
-      if (next !== null && status?.state !== 'doneUnread') return { text: next };
-      return { text: plainLine(thread?.preview ?? '') || s.noMessages };
+    default: {
+      // What the agent last said wins; "Next …" stands only where it has said nothing yet, so
+      // the line carries one time, beside the row's own.
+      const said = plainLine(thread?.preview ?? '');
+      if (said !== '') return { text: said };
+      if (next !== null) return { text: next };
+      return { text: s.noMessages };
+    }
   }
 }
 

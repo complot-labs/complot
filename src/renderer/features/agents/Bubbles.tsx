@@ -60,7 +60,7 @@ import { AgentSteps, showsWork } from './reading/Steps';
 import { readingStrings } from './reading/strings';
 import { askVerdict } from './reading/words';
 import { useRoom } from './room-context';
-import { startRoutineAgain } from './schedule/start-again';
+import { StartAgain } from './schedule/StartAgain';
 import { focusDetails, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 
@@ -667,9 +667,17 @@ function LifeNotice({
   const life = notice.life;
   const id = notice.subject?.id ?? null;
   if (life === undefined || life === null) return null;
+  // Its Start again: the same control wherever an end is shown, asking for a new end in place.
+  const start =
+    id === null
+      ? null
+      : (narrow: boolean) => (
+          <StartAgain kind={life.kind} id={id} name={life.name} narrow={narrow} />
+        );
   if (notice.code === 'stillWanted' && id !== null) {
     return (
       <KeepOrEndCard
+        start={start}
         item={item}
         kind={life.kind}
         id={id}
@@ -681,12 +689,6 @@ function LifeNotice({
       />
     );
   }
-  const start =
-    id === null
-      ? null
-      : life.kind === 'watch'
-        ? () => void host.call('agents.setWatchActive', { id, active: true }).catch(fail)
-        : () => startRoutineAgain(id);
   // The mark that started its turn says the minute already: the line does not say it again.
   const startedAt = turnStartOf(item);
   const timed =
@@ -699,7 +701,7 @@ function LifeNotice({
       reason={life.reason}
       at={item.at}
       place={place}
-      onStart={start}
+      start={start}
       timed={timed}
     />
   );
