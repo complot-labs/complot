@@ -445,7 +445,7 @@ try {
           await windowShot(
             'stage-hidden-working',
             wide
-              ? 'The page large while the agent works, its conversation hidden: the switch for the conversation at the start of the head (not pressed), who centred, Back to chat at the end; the tabs, each with its icon and title; the real page; the pill with what it does and Take over; the field floating under it'
+              ? 'The page large while the agent works, its conversation hidden: the switch for the conversation at the start of the head (not pressed), the face and the name centred (no state badge: the pill says it), Back to chat at the end; only whole tabs, each with its icon and name, the rest in "N more"; the real page; the pill with what it does and Take over; the field floating under it'
               : 'At 720 the large view shows one thing at a time and takes the whole width (the roster gives way until Back to chat): the page at its full layout, the conversation switch at the start of the head, the pill and the floating field under the page',
           );
           await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
@@ -469,10 +469,12 @@ try {
           }
           if (!wide) {
             await chat(p, true);
+            // The message just sent waits behind the running turn: its list opened, it is seen.
+            await p.locator(`${stage} .ag-cs-chat .th-status-word[aria-expanded]`).click();
             await p.mouse.move(4, 4);
             await windowShot(
               'stage-narrow-chat',
-              'At 720 the switch brings the conversation to the front, the whole width under the same head: the message just sent, the field at its foot; Escape or the switch goes back to the page',
+              'At 720 the switch brings the conversation to the front, the whole width under the same head: the message just sent, waiting behind the running turn, listed over the field; Escape or the switch goes back to the page',
             );
             await chat(p, false);
           } else {
@@ -501,8 +503,8 @@ try {
           await windowShot(
             'stage-column-held',
             wide
-              ? 'Taken over with the conversation beside the page: the page’s controls are buttons, the address a field, + right after the tabs and never scrolled away; the pill says You are in control with Hand back, said once (the column under the conversation does not say it again, and no step keeps counting there)'
-              : 'Taken over at 720: the page in front, its controls buttons, + after the tabs, the pill You are in control with Hand back',
+              ? 'Taken over with the conversation beside the page: the page’s controls are buttons, the address a field; only whole tabs, the pages with no room in "N more" after them, then +; a page with no title named by its site, and by its path’s last part beside another on the same site, cut in the middle; the pill says You are in control with Hand back, said once (the column under the conversation does not say it again, and no step keeps counting there)'
+              : 'Taken over at 720: the page in front, its controls buttons, only whole tabs with "N more" and + after them, the pill You are in control with Hand back',
           );
 
           // ---- the card while the person holds the page
@@ -554,7 +556,7 @@ try {
             'computer-asks',
             wide
               ? 'It asks the person to take the shop over: the card cut to the shop at once, at the agent’s size, its edge and dot in the warning color; the request itself in the conversation, above the field, without a second picture of the page'
-              : 'It asks the person to take the shop over; at 720 the panel is a sheet over the conversation, whose request card says what is asked once the sheet closes: here the card on the shop with the warning edge and dot',
+              : 'It asks the person to take the shop over; at 720 the panel is a sheet over the conversation, so the card says what is asked, in the agent’s words, under the shop’s name (one or two lines), with the warning edge and dot',
           );
           await openLarge(p);
           await chat(p, true);
@@ -588,7 +590,7 @@ try {
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-question-hidden',
-            'It waits for an answer while the conversation is hidden: the header’s badge says the state; the message just sent floats over the page’s foot, and the ask is on the pill under it (never only in the exchange): the question’s own first words, with Answer, seen without leaving the page',
+            'It waits for an answer while the conversation is hidden: the head shows the face and the name only; the message just sent floats over the page’s foot, and the ask is on the pill under it (never only in the exchange): the question’s own first words, with Answer, seen without leaving the page',
           );
           await p.locator(`${stage} [data-action="show-ask"]`).click();
           await p.locator(`${stage} .ag-cs-chat .th-request`).waitFor({ timeout: 10_000 });
@@ -596,7 +598,7 @@ try {
           await windowShot(
             'stage-question-column',
             wide
-              ? 'Answer opened the conversation beside the page: the question card at its end, answered there as in the room; the pill still says the question’s first words with Answer (which goes to the card), never Take over; the page 560 px or wider'
+              ? 'Answer opened the conversation beside the page: the question card at its end, answered there as in the room; the pill says only that it waits for an answer (the card beside it says the question), with Answer, which goes to the card, never Take over; the page 560 px or wider'
               : 'Answer brought the conversation to the front at 720: the question card at its end',
           );
           const question = p.locator(`${stage} .ag-cs-chat .th-request`);
@@ -617,49 +619,61 @@ try {
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-exchange-sent',
-            'Just sent from the floating field: over the page’s foot, a glass card the field’s width with the message in the quieter ink after an arrow; nothing back yet (the pill under it says what the agent does, so the card does not say it again); the page not moved or resized, only its foot not drawn under the card; no column',
+            'Just sent from the floating field: the page’s lower edge, a hairline, already where it stays for this exchange; under it the stage’s own surface and a glass card exactly the field’s width, at its full height from the send: the message in the quieter ink after an arrow and room for the answer; nothing back yet (the pill under it says what the agent does, and the head only shows the face and the name); the page not moved or resized; no column',
             50,
           );
           await p.locator(`${exchange} [data-who="agent"]`).waitFor({ timeout: 20_000 });
           await windowShot(
             'stage-exchange-streaming',
-            'The answer arriving: under the message, the agent’s face and the first words of its answer as they stream, the card growing upward from its foot (never past four lines of answer); the page and the field where they were',
+            'The answer arriving: under the message, the agent’s face and the first words of its answer as they stream inside the card, which keeps the height it took at the send; the page’s edge where it was; the page and the field where they were',
             50,
           );
           await idle(p);
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-exchange-done',
-            'The answer finished: four lines of plain words (the code left out, read in the conversation), and Read in chat at the end, one press to the whole of it; it stays whole for 8 s, longer while the pointer is on it',
+            'The answer finished: the lines the room gives (four in a tall window, two at 720 × 600, the page keeping about two thirds of its height), plain words, the code left out, cut at a line’s end with no mark, and Whole answer at the end of the last line, which opens the conversation beside the page at this answer; it stays whole for 8 s, longer while the pointer is on it',
           );
           await p.waitForSelector(`${exchange}[data-phase="quiet"]`, { timeout: 20_000 });
           await windowShot(
             'stage-exchange-quiet',
-            'Stepped back 8 s after the answer ended: one quiet line, the face and the answer’s first words, as wide as its words; the page’s foot drawn again but for that line; under the pointer or on a click the whole exchange comes back',
+            'Stepped back 8 s after the answer ended: one quiet line, the face, the answer’s first words and a small upward chevron that says it opens again, as wide as its words; the page’s edge moved down once, to just over that line; under the pointer or on a click the whole exchange comes back',
           );
           // A second send while the first is whole (brought back under the pointer, which stays
-          // on it): its words fade out where they are while the new ones fade in. The fade is
-          // stretched for the picture and held halfway.
+          // on it): its words leave first, then the new ones come. The fade is stretched for the
+          // picture (8 s, as long as the timer that ends it) and held where the words are at half
+          // their ink (early in it: the fade eases out).
           await p.hover(exchange);
           await p.waitForSelector(`${exchange}[data-phase="full"]`);
-          await p.evaluate(() =>
-            document.documentElement.style.setProperty('--dur-swap', '4000ms'),
-          );
+          await p.evaluate(() => {
+            document.documentElement.style.setProperty('--dur-swap', '8000ms');
+            document.documentElement.style.setProperty('--dur-exit', '8000ms');
+          });
           await p.locator(`${stage} .ag-cs-dock .composer-editor`).focus();
           await p.keyboard.insertText(WORDS[language].long);
           await p.keyboard.press('Enter');
+          await p.locator(`${exchange} .ag-cs-x[data-leaving]`).waitFor();
           await p.evaluate(() => {
-            for (const animation of document.getAnimations()) {
-              const name = (animation as CSSAnimation).animationName ?? '';
-              if (!name.startsWith('ag-cs-x')) continue;
-              animation.pause();
-              animation.currentTime = 2000;
+            const leaving = document.querySelector('.ag-cs-exchange .ag-cs-x[data-leaving]');
+            const fade = leaving
+              ?.getAnimations()
+              .find((one) => (one as CSSAnimation).animationName === 'ag-cs-x-out');
+            if (leaving == null || fade === undefined) return;
+            fade.pause();
+            let low = 0;
+            let high = 8000;
+            for (let step = 0; step < 24; step++) {
+              const middle = (low + high) / 2;
+              fade.currentTime = middle;
+              if (Number(getComputedStyle(leaving).opacity) > 0.5) low = middle;
+              else high = middle;
             }
+            fade.currentTime = (low + high) / 2;
           });
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-exchange-second-a',
-            'A second send, halfway (frame held for the picture): the first exchange’s words fading out in place while the new message fades in over them, in the same card; nothing slides, the card does not move',
+            'A second send, the fade held where the first exchange’s words are at half their ink (frame held for the picture): those words alone in the card; the new message is not drawn yet (it comes once the old words are gone, after a key as after a click); the card the same height, nothing slides',
             50,
           );
           await p.evaluate(() => {
@@ -667,20 +681,34 @@ try {
               const name = (animation as CSSAnimation).animationName ?? '';
               if (name.startsWith('ag-cs-x')) animation.finish();
             }
+            document.documentElement.style.removeProperty('--dur-swap');
+            document.documentElement.style.removeProperty('--dur-exit');
           });
           await p.locator(`${exchange} .ag-cs-x[data-leaving]`).waitFor({ state: 'detached' });
-          await p.evaluate(() => document.documentElement.style.removeProperty('--dur-swap'));
           await windowShot(
             'stage-exchange-second-b',
-            'The second send, done: only the new message (and its answer beginning), the first one gone; one exchange at a time',
+            'The second send, done: only the new message (and its answer beginning), the first one gone; one exchange at a time; the card and the page’s edge where they were',
             50,
           );
-          await p.locator(`${exchange} [data-action="read-in-chat"]`).waitFor({ timeout: 30_000 });
+          await p.locator(`${exchange} [data-action="whole-answer"]`).waitFor({ timeout: 30_000 });
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-exchange-long',
-            'A long answer: four lines of it and no more, cut at the fourth, with Read in chat at the end; the card never grows past that, the page above it whole',
+            'A long answer: the lines the room gives and no more, cut at a line’s end with no mark, Whole answer at the end of the last line; the card never grows past its height, the page above it whole',
           );
+          // The whole answer: the conversation beside the page (in front of it at 720), at that
+          // answer; the large view stays.
+          await p.locator(`${exchange} [data-action="whole-answer"]`).click();
+          await p.locator(`${stage} .ag-cs-chat`).waitFor();
+          await settle(p, 600);
+          await p.mouse.move(4, 4);
+          await windowShot(
+            'stage-exchange-whole',
+            wide
+              ? 'Whole answer opened the conversation beside the page, as the head’s switch does, at that answer: the message sent and the answer under it in view, the page still large beside it; the exchange gone, the column says the same'
+              : 'At 720 Whole answer brought the conversation to the front, as the head’s switch does there, at that answer: the message sent and the answer under it in view; the switch goes back to the page',
+          );
+          await chat(p, false);
           await stopIn(p, stage);
           await p.keyboard.press('Escape');
           if ((await p.locator(stage).count()) > 0) await p.keyboard.press('Escape');
@@ -713,6 +741,12 @@ try {
           const head = '.ag-head';
           await send(p, 'Look at the pictures and hold');
           await p.waitForSelector('.ag-head-state[data-state="working"]');
+          // A settled frame: the face at work (eyes along the lines), not the dots it thinks with
+          // at the start of a turn.
+          await p.waitForSelector(`${head} .chr[data-form="body"]:not([data-state="thinking"])`, {
+            timeout: 20_000,
+          });
+          await settle(p, 400);
           await shot(
             'header-working',
             'The header: name, Working in the working color at 4.5:1 or better on its chip, the role (review: light badges under 4.5:1)',
