@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RoutineRun, RoutineSchedule } from '../../shared/agents';
-import type { RoutineRecord } from './routines';
+import { noLife, type RoutineRecord } from './routines';
 import { type RunResult, Scheduler } from './scheduler';
 import { FakeClock, flush } from './testing';
 
@@ -88,6 +88,7 @@ function routine(schedule: RoutineSchedule, overrides: Partial<RoutineRecord> = 
     failures: 0,
     createdAt: 0,
     updatedAt: 0,
+    ...noLife(0),
     ...overrides,
   };
 }

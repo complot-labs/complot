@@ -44,7 +44,7 @@ import { ANSWER_AUDIT, type AnswerAudit, answeredByOf, answerShape } from './aud
 import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
 import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
-import { turnPreview } from './preview';
+import { type Ended, turnPreview } from './preview';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
 import type {
   AnswerParams,
@@ -112,6 +112,8 @@ interface ActiveTurn {
   stopTimer: unknown;
   ended: boolean;
   lastText: string;
+  /** The routines and watches this turn ended, as their lines say it (`Notice.life`). */
+  readonly ends: Ended[];
   readonly waiters: ((outcome: TurnOutcome) => void)[];
 }
 
@@ -924,6 +926,20 @@ export class SessionEngine {
         }
       }
       const turn = runtime?.turn !== null && runtime?.turn?.ended === false ? runtime.turn : null;
+      // The end of a routine is what the list shows for its turn (`turnPreview`), or alone.
+      if (notice.code === 'ended' && notice.life != null && replace === null) {
+        if (turn !== null) {
+          turn.ends.push({ name: notice.life.name, reason: notice.life.reason, text: notice.text });
+        } else {
+          // Ended with no turn (its end date came): the list shows the line the room draws last.
+          const record = this.#store.getThread(threadId);
+          if (record !== undefined) {
+            record.preview = clip(notice.text, PREVIEW_LENGTH);
+            this.#store.saveThread(record);
+            this.#emitThread(threadId, record);
+          }
+        }
+      }
       return log.add({ kind: 'notice', turnId: turn?.id ?? null, notice }).id;
     } finally {
       if (runtime === undefined) log.close();
@@ -1063,6 +1079,7 @@ export class SessionEngine {
       stopTimer: null,
       ended: false,
       lastText: '',
+      ends: [],
       waiters,
     };
     runtime.turn = turn;
@@ -1696,7 +1713,7 @@ export class SessionEngine {
       if (status === 'interrupted') record.preview = this.#o.strings().interrupted;
       else {
         // Never words the conversation folds: a notification said again shows as the notification.
-        const shown = turnPreview(turn.lastText, toolItems);
+        const shown = turnPreview(turn.lastText, toolItems, turn.ends);
         if (shown !== '') record.preview = clip(shown, PREVIEW_LENGTH);
       }
       record.updatedAt = now;

@@ -95,6 +95,8 @@ export class BrowserEngine {
       changed: (changed) => this.#changed(changed),
       woke: (woken, contents) => this.#remember(woken, contents),
       openFromPage: (opener, target) => {
+        // A watch's page reads one part of itself: what it would open is never a page of the agent.
+        if (opener.openedBy === 'watch') return;
         this.open(opener.profile, target, 'page', opener.id);
       },
       cdpEvent: (source, method, params, sessionId) => {
@@ -113,6 +115,8 @@ export class BrowserEngine {
     const byAgent =
       openedBy === 'agent' || (openerId !== null && this.#tabs.get(openerId)?.driven === true);
     if (byAgent) tab.setDriven(true);
+    // A watch's page is looked at on its own clock: it never sleeps and is never slowed.
+    if (openedBy === 'watch') tab.watch(1);
     if (url !== null && url !== 'about:blank') {
       const refused = this.profiles.refusal(url, true);
       if (refused !== null) throw new Error(refused);

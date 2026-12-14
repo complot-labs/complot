@@ -216,6 +216,7 @@ say('setting up: an agent, three services and a watch');
     const watch = page.locator('[data-form="watch"]');
     await watch.locator('textarea').fill('Tell me if a client writes about an invoice');
     await watch.locator('[data-action="save-watch"]').click();
+    await page.locator('[data-action="watch-log"]').first().click();
     await page.waitForSelector('.ag-watch-log li[data-outcome="first"]', { timeout: 20_000 });
     // Mail arrives: the next look wakes the agent with that one message.
     (standIns.fastmail as StandIn).drop({

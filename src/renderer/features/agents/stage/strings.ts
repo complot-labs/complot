@@ -5,6 +5,9 @@ export const computerStrings = defineStrings({
   en: {
     // The one card: how many pages are open besides the one it shows.
     morePages: (count: number) => (count === 1 ? '1 more page' : `${count} more pages`),
+    watchedPages: (count: number) => `${count} watched`,
+    watchedPagesLabel: (count: number) =>
+      count === 1 ? 'A watch keeps 1 page open' : `Watches keep ${count} pages open`,
     // The tab row: the pages it has no room for, in a menu at its end.
     moreTabs: (count: number) => `${count} more`,
     // The conversation beside the page, large.
@@ -24,6 +27,11 @@ export const computerStrings = defineStrings({
   },
   es: {
     morePages: (count: number) => (count === 1 ? '1 página más' : `${count} páginas más`),
+    watchedPages: (count: number) => (count === 1 ? '1 vigilada' : `${count} vigiladas`),
+    watchedPagesLabel: (count: number) =>
+      count === 1
+        ? 'Una vigilancia mantiene 1 página abierta'
+        : `Las vigilancias mantienen ${count} páginas abiertas`,
     moreTabs: (count: number) => `${count} más`,
     showChat: 'Mostrar conversación',
     hideChat: 'Ocultar conversación',

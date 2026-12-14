@@ -57,4 +57,24 @@ describe('what the list of conversations shows for a turn', () => {
       turnPreview(words, [notify('The chairs shipped!', 'done', 'complot-person.notify')]),
     ).toBe('The chairs shipped!');
   });
+
+  it('shows the end of a routine when the last words only said it again, the bell too', () => {
+    const end = {
+      name: 'Order check',
+      reason: 'every order has arrived',
+      text: 'Order check ended: every order has arrived',
+    };
+    expect(
+      turnPreview(
+        'All four orders are in. I stopped checking.',
+        [notify('All four orders arrived.')],
+        [end],
+      ),
+    ).toBe(end.text);
+    expect(turnPreview('', [], [end])).toBe(end.text);
+    // Words that add something stand, as the conversation draws them.
+    expect(
+      turnPreview('The rug came with a scratch, so I asked the shop for a refund.', [], [end]),
+    ).toBe('The rug came with a scratch, so I asked the shop for a refund.');
+  });
 });

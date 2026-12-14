@@ -83,13 +83,14 @@ import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import { makeHarness, silent } from '../sessions/engine/testing';
 import { testHub } from '../tools/testing';
 import type { SecretBox } from './apps';
-import { AgentsCore, type CoreSettings } from './core';
+import { AgentsCore, type CoreOptions, type CoreSettings } from './core';
 import { repliesToolset } from './drafts';
 import type { CodeReader } from './greetings';
 import { agentsMigrations } from './migrations';
 import type { NotifyService } from './services';
 import type { ListedSite } from './sites';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
+import { watchesToolset } from './watch-tools';
 
 type Events = AgentsDomain['events'];
 
@@ -141,6 +142,8 @@ export async function makeCore(
     site?: (service: string) => ListedSite | null;
     /** The person's projects and their changes (stand-ins). */
     code?: CodeReader | null;
+    /** How an address watch reads with no browser (a stand-in). */
+    watchFetch?: CoreOptions['watchFetch'];
   } = {},
 ) {
   const harness = await makeHarness({
@@ -205,6 +208,7 @@ export async function makeCore(
     ...(options.storeSleep === undefined ? {} : { storeSleep: options.storeSleep }),
     ...(options.site === undefined ? {} : { site: options.site }),
     ...(options.code === undefined ? {} : { code: () => options.code ?? null }),
+    ...(options.watchFetch === undefined ? {} : { watchFetch: options.watchFetch }),
   });
   const host = core.toolHost();
   const offs = [
@@ -218,6 +222,7 @@ export async function makeCore(
           core.drafts.prepare(agentId, threadId, input, signal),
       }),
     ),
+    tools.hub.register(watchesToolset(core.watchTools())),
     sessions.addContributor((thread) => core.contribute(thread)),
   ];
   const waitMs = options.waitMs ?? 2000;

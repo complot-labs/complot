@@ -157,7 +157,7 @@ export class BrowserCore {
   async open(
     profile: ProfileId,
     url: string | null,
-    openedBy: 'person' | 'agent',
+    openedBy: 'person' | 'agent' | 'watch',
     openerId: string | null = null,
   ): Promise<EngineTab> {
     const tab = await this.call('open', { profile, url, openedBy, openerId });

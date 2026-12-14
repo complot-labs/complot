@@ -1,0 +1,32 @@
+/*
+ * The Schedule's entry at the foot of the Agents sidebar (docs/design.md §5.10):
+ * a row like the roster's, kept above Settings so the roster never moves.
+ */
+
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+/*
+ * This sheet can be bundled into a chunk that the page links before the main
+ * stylesheet; the first layer named anywhere fixes the order of all of them.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .ag-schedule-entry {
+    flex: none;
+    margin-top: auto;
+    padding-inline: var(--space-8);
+  }
+  .ag-schedule-entry .ui-row-trail {
+    position: relative;
+  }
+  /* What is due gives its place to the shortcut while the pointer is on the row. */
+  @media (hover: hover) and (pointer: fine) {
+    .ag-schedule-entry .ui-row:is(:hover, :focus-within) .ag-schedule-entry-next {
+      display: none;
+    }
+    .ag-schedule-entry .ui-row:not(:hover, :focus-within) .ag-schedule-entry-key {
+      display: none;
+    }
+  }
+}

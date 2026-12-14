@@ -589,3 +589,171 @@ export function describeSchedule(schedule: RoutineSchedule, timeZone: string): s
     }
   }
 }
+
+// ------------------------------------------------------------------- lives
+
+/**
+ * The instant an `until` life ends: the end of the minute it names
+ * (`YYYY-MM-DDTHH:mm`, local in the zone), so a run due at that minute still runs.
+ */
+export function endInstant(at: string, timeZone: string): number {
+  return instantOf(wallOfDateTime(at), timeZone, 'later') + MINUTE - 1;
+}
+
+// ------------------------------------------------------------- occurrences
+
+/** Counting stops here: a schedule this dense in one range is "many". */
+const MAX_COUNT = 5000;
+
+/**
+ * The runs of a schedule in `[from, to)`: the first `cap` times and how many
+ * there are, the same instants `nextRun` gives one at a time. An interval is
+ * counted by arithmetic, one window a day, and a calendar schedule one local
+ * day at a time, so a routine every five minutes, or a cron line with dozens
+ * of times a day, costs about what a daily one does.
+ */
+export function occurrences(
+  schedule: RoutineSchedule,
+  timeZone: string,
+  from: number,
+  to: number,
+  anchor: number,
+  cap: number,
+): { times: number[]; count: number } {
+  if (schedule.kind === 'interval') {
+    return intervalOccurrences(schedule, timeZone, from, to, anchor, cap);
+  }
+  if (schedule.kind !== 'once') return calendarOccurrences(schedule, timeZone, from, to, cap);
+  const times: number[] = [];
+  let count = 0;
+  let cursor = from - 1;
+  while (count < MAX_COUNT) {
+    const next = nextRun(schedule, timeZone, cursor, anchor);
+    if (next === null || next >= to) break;
+    if (times.length < cap) times.push(next);
+    count++;
+    cursor = next;
+  }
+  return { times, count };
+}
+
+/** Whether local date `a` comes after `b`. */
+function laterDay(a: LocalDate, b: LocalDate): boolean {
+  if (a.year !== b.year) return a.year > b.year;
+  if (a.month !== b.month) return a.month > b.month;
+  return a.day > b.day;
+}
+
+/** The instants a calendar schedule runs at on one local day, ascending, without repeats. */
+function dayRuns(
+  schedule: Exclude<RoutineSchedule, { kind: 'once' | 'interval' }>,
+  timeZone: string,
+  date: LocalDate,
+): number[] {
+  const weekday = weekdayOf(date);
+  let minutes: readonly number[];
+  switch (schedule.kind) {
+    case 'daily':
+      minutes = [minutesOf(schedule.time)];
+      break;
+    case 'weekly':
+      if (!(schedule.days as readonly number[]).includes(weekday)) return [];
+      minutes = [minutesOf(schedule.time)];
+      break;
+    case 'monthly':
+      if (date.day !== Math.min(schedule.day, daysInMonth(date.year, date.month))) return [];
+      minutes = [minutesOf(schedule.time)];
+      break;
+    case 'cron': {
+      const spec = parseCron(schedule.expression);
+      if (!cronDayMatches(spec, date, weekday)) return [];
+      const list: number[] = [];
+      for (const hour of spec.hours)
+        for (const minute of spec.minutes) list.push(hour * 60 + minute);
+      minutes = list;
+      break;
+    }
+  }
+  const at = dayClock(date, timeZone);
+  return [...new Set(minutes.map(at))].sort((a, b) => a - b);
+}
+
+function calendarOccurrences(
+  schedule: Exclude<RoutineSchedule, { kind: 'once' | 'interval' }>,
+  timeZone: string,
+  from: number,
+  to: number,
+  cap: number,
+): { times: number[]; count: number } {
+  const found = new Set<number>();
+  const last = wallOf(to, timeZone);
+  // A day before, as `nextRun` does: a change can move part of yesterday's times into range.
+  let date = addDays(wallOf(from, timeZone), -1);
+  for (let index = 0; index < 400 && !laterDay(date, last); index++, date = addDays(date, 1)) {
+    for (const instant of dayRuns(schedule, timeZone, date)) {
+      if (instant >= from && instant < to) found.add(instant);
+    }
+  }
+  const sorted = [...found].sort((a, b) => a - b);
+  return { times: sorted.slice(0, cap), count: sorted.length };
+}
+
+function intervalOccurrences(
+  schedule: Extract<RoutineSchedule, { kind: 'interval' }>,
+  timeZone: string,
+  from: number,
+  to: number,
+  anchor: number,
+  cap: number,
+): { times: number[]; count: number } {
+  const step = schedule.every * (schedule.unit === 'minutes' ? MINUTE : HOUR);
+  const times: number[] = [];
+  let count = 0;
+  const take = (start: number, end: number): void => {
+    // The steps of [start, end] (inclusive) that fall in [from, to).
+    const low = Math.max(start, from);
+    const high = Math.min(end, to - 1);
+    if (high < low) return;
+    const first = start + Math.ceil((low - start) / step) * step;
+    if (first > high) return;
+    const n = Math.floor((high - first) / step) + 1;
+    for (let k = 0; k < n && times.length < cap; k++) times.push(first + k * step);
+    count += n;
+  };
+  if (schedule.from === null && schedule.days === null) {
+    // Counted from the anchor; the first run is one step after it.
+    take(anchor + step, Number.MAX_SAFE_INTEGER);
+    return { times, count };
+  }
+  const fromMinute = minutesOf(schedule.from ?? '00:00');
+  const toMinute = minutesOf(schedule.to ?? '23:59');
+  const days = schedule.days === null ? null : new Set<number>(schedule.days);
+  const last = wallOf(to, timeZone);
+  let date = addDays(wallOf(from, timeZone), -1);
+  for (let index = 0; index < 400 && !laterDay(date, last); index++, date = addDays(date, 1)) {
+    if (days !== null && !days.has(weekdayOf(date))) continue;
+    const start = instantOf(
+      { ...date, hour: Math.floor(fromMinute / 60), minute: fromMinute % 60 },
+      timeZone,
+    );
+    const endDate = toMinute <= fromMinute ? addDays(date, 1) : date;
+    const end = instantOf(
+      { ...endDate, hour: Math.floor(toMinute / 60), minute: toMinute % 60 },
+      timeZone,
+      'later',
+    );
+    take(start, end);
+  }
+  return { times, count };
+}
+
+/** Local midnight of the day an instant falls on, in a zone, and of the days after it. */
+export function dayStarts(from: number, days: number, timeZone: string): number[] {
+  const first = wallOf(from, timeZone);
+  const out: number[] = [];
+  for (let index = 0; index <= days; index++) {
+    const date = addDays(first, index);
+    out.push(instantOf({ ...date, hour: 0, minute: 0 }, timeZone));
+  }
+  return out;
+}

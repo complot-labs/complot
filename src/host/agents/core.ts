@@ -55,7 +55,9 @@ import { catalogApp } from '../../shared/app-catalog';
 import type { PolicyMode } from '../../shared/browser';
 import { clockTime, type Language } from '../../shared/i18n';
 import { levelOf, spendingAt } from '../../shared/levels';
+import type { NotifyAbout } from '../../shared/notify';
 import type { SpeaksFirst } from '../../shared/presence';
+import { cleanReason, type Life, LifeError, parseLife } from '../../shared/routine-life';
 import type {
   Item,
   ItemOp,
@@ -114,13 +116,13 @@ import {
   replyForModel,
   roomForModel,
   taskForModel,
-  watchForModel,
 } from './framing';
 import { type CodeReader, Greeter, presenceSources } from './greetings';
 import { heldBy } from './holds';
 import { composeInstructions, purposeOf, type TeamMember } from './instructions';
 import { TeamLead } from './lead';
 import { type LegacyLookups, legacyOrigin } from './legacy';
+import { LifeAnswerError, lifeLine, publicRoutine, RoutineLives, runText } from './lives';
 import { MEMORY_COUNT_LIMIT, MEMORY_TEXT_LIMIT, MemoryStore } from './memory';
 import { MessageStore } from './messages';
 import type { Fetch } from './oauth';
@@ -138,29 +140,28 @@ import {
 import { type RoutineRecord, RoutineStore } from './routines';
 import {
   describeSchedule,
+  endInstant,
   isTimeZone,
   nextRun,
   parseSchedule,
   ScheduleError,
   systemTimeZone,
 } from './schedule';
+import { scheduleView } from './schedule-view';
 import { type RunResult, realClock, Scheduler, type SchedulerClock } from './scheduler';
 import type { NotifyService } from './services';
 import { catalogSite, type ListedSite, SiteError, SiteSignIns } from './sites';
 import { abilitiesOf, StatusTracker } from './status';
 import { AgentStore } from './store';
-import { agentStrings } from './strings';
+import { agentStrings, lifeStrings } from './strings';
 import type { Waits } from './supervise';
 import { chiefWords } from './team-lead/strings';
 import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
-import {
-  type Found,
-  publicWatch,
-  WatchError,
-  type WatchRecord,
-  WatchRunner,
-  WatchStore,
-} from './watches';
+import { WatchDuties } from './watch-duties';
+import { WatchReaders, type WatchReadersOptions } from './watch-readers';
+import { WatchLookError } from './watch-sources';
+import type { WatchToolHost } from './watch-tools';
+import { publicWatch, WatchError, WatchRunner, WatchStore } from './watches';
 
 type Events = AgentsDomain['events'];
 
@@ -242,10 +243,14 @@ export interface CoreOptions {
   readonly storeSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
   readonly site?: (service: string) => ListedSite | null;
+  /** How an address watch reads where there is no browser (tests point it at a stand-in). */
+  readonly watchFetch?: WatchReadersOptions['fetch'];
   /** How long the chief's wakes wait (tests shorten them). */
   readonly chiefWaits?: Waits;
   /** The person's projects and their changes, for what the chief says first; `null` without them. */
   readonly code?: () => CodeReader | null;
+  /** Test hook: watches are checked this much faster than their pace (`WatchHost.pace`). */
+  readonly watchPace?: number;
 }
 
 const NAME_LIMIT = 40;
@@ -281,6 +286,11 @@ function clean(text: unknown, limit: number, what: string, required = true): str
     throw new AgentsError('agents.invalid', `${what} is longer than ${limit} characters`);
   }
   return value;
+}
+
+/** The sooner of two times the engine must look at; `null` when neither. */
+function earliest(a: number | null, b: number | null): number | null {
+  return a === null ? b : b === null ? a : Math.min(a, b);
 }
 
 function scheduleHelp(error: unknown): string {
@@ -329,9 +339,13 @@ export class AgentsCore {
   readonly sites: SiteSignIns;
   readonly watches: WatchStore;
   readonly watchRunner: WatchRunner;
+  readonly watchReaders: WatchReaders;
+  readonly watchDuties: WatchDuties;
   readonly questions: Questions;
   readonly status: StatusTracker;
   readonly scheduler: Scheduler;
+  /** Why each routine exists and when it ends (`lives.ts`). */
+  readonly lives: RoutineLives;
   /** The chief of staff's work: agents it creates, reads back, follows up, supervises. */
   readonly lead: TeamLead;
   /** The chief of staff speaks first: its greetings and the cards under them. */
@@ -404,6 +418,39 @@ export class AgentsCore {
       changed: (app, before) => this.#signInChanged(app, before),
     });
     this.watches = new WatchStore(options.db);
+    this.watchReaders = new WatchReaders({
+      browser: () => this.#browser(),
+      call: (app, tool, input, signal) => this.accounts.call(app, tool, input, signal),
+      ...(options.watchFetch === undefined ? {} : { fetch: options.watchFetch }),
+    });
+    this.watchDuties = new WatchDuties({
+      store: this.watches,
+      runner: () => this.watchRunner,
+      readers: this.watchReaders,
+      apps: this.apps,
+      accounts: this.accounts,
+      agent: (id) => this.store.get(id),
+      require: (id) => this.require(id),
+      browser: () => this.#browser(),
+      readsAddresses: () => this.#browser()?.available === true || options.watchFetch !== undefined,
+      site: (service) => (this.#o.site ?? catalogSite)(service),
+      now: () => this.#clock.now(),
+      language: () => this.#o.settings.language(),
+      refuse: (code, message) => new AgentsError(code, message),
+      emitChanged: (watch) => this.#o.emit('watchChanged', watch),
+      appsChanged: () => this.#o.emit('appsChanged', this.apps.list()),
+      note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
+      notify: (agentId, threadId, text, urgency, about) => {
+        void this.#notify(agentId, threadId, text, urgency ?? 'normal', about);
+      },
+      mainThread: async (agent) => (await this.#ensureMain(agent)).id,
+      send: (threadId, text, origin) => this.#o.sessions.sendAndWait({ threadId, text, origin }),
+      granted: (agentId, threadId) =>
+        this.apps.grantedTo([
+          `agent:${agentId}`,
+          ...(threadId === null ? [] : [`thread:${threadId}`]),
+        ]),
+    });
     const sessions = options.sessions;
     this.questions = new Questions(options.db, {
       ask: (threadId, request, signal) => sessions.ask(threadId, request, signal),
@@ -464,7 +511,8 @@ export class AgentsCore {
     );
     this.scheduler = new Scheduler(
       {
-        routines: () => this.routines.schedulable(),
+        // A routine whose end has passed does not run again.
+        routines: () => this.routines.schedulable(this.#clock.now()),
         get: (id) => this.routines.get(id),
         save: (record) => this.routines.save(record),
         addRun: (run) => this.routines.addRun(run),
@@ -473,7 +521,10 @@ export class AgentsCore {
         catchUp: () => options.settings.catchUp(),
         onAutoPaused: (routine) => this.#autoPaused(routine),
         onRoutine: (routine) => this.#o.emit('routineChanged', this.#routine(routine)),
-        onRun: (run) => this.#o.emit('runChanged', run),
+        onRun: (run) => {
+          this.lives.afterRun(run);
+          this.#o.emit('runChanged', this.routines.run(run.id) ?? run);
+        },
         onStatus: () => this.#o.emit('schedulerChanged', this.schedulerStatus()),
         held: (record) =>
           heldBy({
@@ -484,11 +535,28 @@ export class AgentsCore {
                 .find((run) => run.startedAt !== null && run.outcome !== 'running') ?? null,
             waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
           }),
-        deadline: () => this.#checkInDeadline(),
-        onDeadline: () => this.#flush(),
+        // The same timer ends a routine at its date.
+        deadline: () => earliest(this.#checkInDeadline(), this.lives.nextEnd()),
+        onDeadline: (now) => {
+          this.lives.endDue(now);
+          this.#flush();
+        },
       },
       this.#clock,
     );
+    this.lives = new RoutineLives({
+      store: this.routines,
+      now: () => this.#clock.now(),
+      language: () => this.#o.settings.language(),
+      running: () => this.scheduler.running(),
+      threadOf: (record) => record.threadId ?? this.store.get(record.agentId)?.mainThreadId ?? null,
+      note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
+      notify: (agentId, threadId, text) => void this.#notify(agentId, threadId, text, 'normal'),
+      changed: (record) => this.#o.emit('routineChanged', this.#routine(record)),
+      removed: (record) =>
+        this.#o.emit('routineRemoved', { id: record.id, agentId: record.agentId }),
+      refresh: () => this.scheduler.refresh(),
+    });
     this.lead = new TeamLead({
       clock: this.#clock,
       ...(options.chiefWaits === undefined ? {} : { waits: options.chiefWaits }),
@@ -528,10 +596,22 @@ export class AgentsCore {
         tools: (app, signal) => this.accounts.tools(app, signal),
         call: (app, tool, input, signal) => this.accounts.call(app, tool, input, signal),
         site: (app, signal) => this.sites.look(app, signal),
-        wake: (watch, app, found) => this.#wakeForWatch(watch, app, found),
+        read: (watch, app, signal) => this.watchReaders.read(watch, app, signal),
+        wake: (watch, news) => this.watchDuties.wake(watch, news),
+        waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
         failure: (error) => watchFailure(error),
-        onLook: (look) => this.#o.emit('watchLook', look),
+        onLook: (look) => {
+          this.#o.emit('watchLook', look);
+          this.watchDuties.looked(look.watchId);
+        },
         onWatch: (watch) => this.#o.emit('watchChanged', publicWatch(watch)),
+        onStopped: (watch) => void this.watchDuties.stopped(watch),
+        onEnded: (watch) => void this.watchDuties.ended(watch),
+        ...(options.watchPace === undefined ? {} : { pace: options.watchPace }),
+        onCeiling: (watch) => void this.watchDuties.ceiling(watch),
+        onRemoved: (watch) =>
+          this.#o.emit('watchRemoved', { id: watch.id, agentId: watch.agentId }),
+        keepPages: (ids) => this.watchReaders.keep(ids),
       },
       this.#clock,
     );
@@ -607,6 +687,8 @@ export class AgentsCore {
           if (event.profile.startsWith('agent:')) this.status.update(event.profile.slice(6));
         }),
       );
+      // A host that stopped without closing them left watch pages behind: they go.
+      this.watchReaders.sweep();
     }
     // Not awaited: the first look at the installed tools can take many seconds, and the
     // app must not wait for it to start. What it finds also arrives as `providersChanged`.
@@ -634,6 +716,7 @@ export class AgentsCore {
     for (const run of this.routines.unfinishedRuns()) {
       this.routines.saveRun({ ...run, outcome: 'interrupted', endedAt: now });
     }
+    this.lives.start();
     this.scheduler.start();
     this.accounts.recover();
     this.sites.start();
@@ -1229,6 +1312,7 @@ export class AgentsCore {
         routines: can('routines'),
         agents: can('agents'),
         person: can('person'),
+        watches: can('routines') && (can('browser') || can('apps')),
         apps,
         sites,
         ...(can('browser') ? { spending: spendingAt(level, agent.spending) } : {}),
@@ -1296,6 +1380,16 @@ export class AgentsCore {
     if (agent.tools.agents) toolsets.push('agents');
     const withBrowser = agent.tools.browser && browser?.available === true;
     if (withBrowser) toolsets.push('browser');
+    // Watches spend turns only when something changes: they follow the routines ability.
+    if (agent.tools.routines && (withBrowser || agent.tools.apps)) toolsets.push('watches');
+    const browserOptions = {
+      profile: `agent:${agent.id}`,
+      mode: level,
+      asksNothing: level === 'free',
+      spending: spendingAt(level, agent.spending),
+      evaluate: false,
+      uploadRoots: [agent.workspace, ...additionalDirectories],
+    };
     const granted = agent.tools.apps
       ? this.apps.grantedTo([`agent:${agent.id}`, `thread:${thread.id}`])
       : [];
@@ -1323,18 +1417,12 @@ export class AgentsCore {
           room: this.roomStore.roomOfThread(thread.id)?.roomId ?? null,
           creates,
         },
-        ...(withBrowser
-          ? {
-              browser: {
-                profile: `agent:${agent.id}`,
-                mode: level,
-                asksNothing: level === 'free',
-                spending: spendingAt(level, agent.spending),
-                evaluate: false,
-                uploadRoots: [agent.workspace, ...additionalDirectories],
-              },
-            }
-          : {}),
+        ...(withBrowser ? { browser: browserOptions } : {}),
+        watches: {
+          ...((this.#toolOptions.watches as Record<string, unknown> | undefined) ?? {}),
+          browser: withBrowser ? browserOptions : null,
+          apps: agent.tools.apps,
+        },
       },
       // Its asks wait for the person and join while open (`asks.ts`).
       requestApproval: this.#askAsAgent(agent.id, thread.id),
@@ -1518,41 +1606,16 @@ export class AgentsCore {
   }
 
   createWatch(draft: WatchDraft): Watch {
-    this.require(draft.agentId);
-    const app = this.apps.get(draft.appId);
-    const site = app?.transport.kind === 'site' ? app.transport : null;
-    if (site !== null) {
-      // A site is watched only by the agent whose browser is signed in to it, and only if it lists mail.
-      const listed = site.service === null ? null : (this.#o.site ?? catalogSite)(site.service);
-      if (site.agentId !== draft.agentId || (listed?.site.feed ?? null) === null) {
-        throw new AgentsError('agents.invalid', 'This site cannot be watched by this agent');
-      }
-    } else if (app === null || (app.transport.kind !== 'account' && app.transport.kind !== 'key')) {
-      throw new AgentsError(
-        'agents.invalid',
-        'A watch needs an app signed in with its own account or connected with a key',
-      );
-    }
-    // In an agent's computer, sending and deleting always ask: such a watch never acts alone.
-    const allowed = site === null ? draft : { ...draft, actsFreely: false };
-    const watch = this.#watchCall(() => this.watches.create(allowed, this.#clock.now()));
-    // A watch wakes its agent to act on what arrived: the app it watches is switched on for it.
-    const reaches = app?.grants.some(
-      (grant) => grant.kind === 'agent' && grant.agentId === draft.agentId,
-    );
-    if (site === null && app !== null && reaches !== true) {
-      this.apps.grant(app.id, { kind: 'agent', agentId: draft.agentId }, true, this.#clock.now());
-      this.#o.emit('appsChanged', this.apps.list());
-    }
-    this.#o.emit('watchChanged', publicWatch(watch));
-    this.watchRunner.changed();
-    return publicWatch(watch);
+    return this.watchDuties.create(draft);
   }
 
   updateWatch(id: string, patch: WatchPatch): Watch {
     const before = this.watches.get(id);
-    const onSite = before !== null && this.apps.get(before.appId)?.transport.kind === 'site';
-    const allowed = onSite && patch.actsFreely === true ? { ...patch, actsFreely: false } : patch;
+    const app = before?.appId == null ? null : this.apps.get(before.appId);
+    // Only a watch on an app's own account may act; a site or a page only reads.
+    const onlyReads = before !== null && (before.kind !== 'app' || app?.transport.kind === 'site');
+    const allowed =
+      onlyReads && patch.actsFreely === true ? { ...patch, actsFreely: false } : patch;
     const watch = this.#watchCall(() => this.watches.update(id, allowed, this.#clock.now()));
     this.#o.emit('watchChanged', publicWatch(watch));
     this.watchRunner.changed();
@@ -1560,10 +1623,12 @@ export class AgentsCore {
   }
 
   setWatchActive(id: string, active: boolean): Watch {
-    const watch = this.#watchCall(() => this.watches.setActive(id, active, this.#clock.now()));
-    this.#o.emit('watchChanged', publicWatch(watch));
-    this.watchRunner.changed();
-    return publicWatch(watch);
+    return this.watchDuties.setActive(id, active);
+  }
+
+  /** What the watch tools ask of this domain. */
+  watchTools(): WatchToolHost {
+    return this.watchDuties.toolHost();
   }
 
   removeWatch(id: string): void {
@@ -1585,35 +1650,6 @@ export class AgentsCore {
       if (error instanceof WatchError) throw new AgentsError('agents.invalid', error.message);
       throw error;
     }
-  }
-
-  /** A watch's wake, in the agent's main conversation, marked as the watch's. */
-  async #wakeForWatch(
-    watch: WatchRecord,
-    app: ConnectedApp,
-    found: readonly Found[],
-  ): Promise<{ readonly threadId: string | null; readonly done: Promise<unknown> }> {
-    const agent = this.store.get(watch.agentId);
-    if (agent === null || agent.paused)
-      throw new AgentsError('agents.paused', 'The agent is paused');
-    const thread = await this.#ensureMain(agent);
-    const done = this.#o.sessions.sendAndWait({
-      threadId: thread.id,
-      text: watchForModel(
-        app.name,
-        found.map((item) => item.data),
-        watch.instruction,
-        app.transport.kind === 'site' ? app.transport.url : null,
-      ),
-      origin: {
-        kind: 'watch',
-        watchId: watch.id,
-        app: app.name,
-        count: found.length,
-        said: watch.instruction,
-      },
-    });
-    return { threadId: thread.id, done };
   }
 
   // ------------------------------------------------------------------ memory
@@ -1683,16 +1719,18 @@ export class AgentsCore {
     briefing = false,
   ): Routine {
     const agent = this.require(draft.agentId);
-    if (this.routines.list(agent.id).length >= ROUTINES_PER_AGENT) {
+    // Ended routines are kept for a while; they do not count toward the limit.
+    if (this.routines.list(agent.id).filter((r) => r.ended === null).length >= ROUTINES_PER_AGENT) {
       throw new AgentsError('agents.limit', `At most ${ROUTINES_PER_AGENT} routines per agent`);
     }
     const now = this.#clock.now();
+    const schedule = this.#schedule(draft.schedule);
     const record: RoutineRecord = {
       id: crypto.randomUUID(),
       agentId: agent.id,
       name: clean(draft.name, ROUTINE_NAME_LIMIT, 'The name'),
       instruction: clean(draft.instruction, ROUTINE_TEXT_LIMIT, 'The instruction'),
-      schedule: this.#schedule(draft.schedule),
+      schedule,
       timeZone: this.#zone(draft.timeZone),
       target: draft.target === 'own' ? 'own' : 'main',
       threadId: null,
@@ -1707,8 +1745,23 @@ export class AgentsCore {
       briefing,
       createdAt: now,
       updatedAt: now,
+      reason:
+        draft.reason === undefined || draft.reason === null || draft.reason.trim() === ''
+          ? null
+          : cleanReason(draft.reason),
+      // Left out: its agent records it on the next run. The briefing is for always.
+      life: briefing
+        ? { kind: 'always' }
+        : this.#life(
+            draft.life === undefined ? null : (draft.life ?? { kind: 'always' }),
+            schedule,
+          ),
+      ended: null,
+      quiet: { since: now, runs: 0 },
+      asked: null,
     };
     this.#checkRuns(record);
+    this.#checkEnd(record);
     this.routines.insert(record);
     if (createdBy === 'person') this.store.setState(CONSENT_KEY, '1');
     const scheduled = agent.paused ? record : this.scheduler.schedule(record);
@@ -1732,8 +1785,31 @@ export class AgentsCore {
       target,
       threadId: target === 'main' ? null : current.threadId,
       updatedAt: this.#clock.now(),
+      reason:
+        patch.reason === undefined || patch.reason === null
+          ? current.reason
+          : patch.reason.trim() === ''
+            ? null
+            : cleanReason(patch.reason),
     };
+    const lifeChanged = patch.life !== undefined && patch.life !== null;
+    if (lifeChanged || patch.schedule !== null) {
+      const life = lifeChanged ? (patch.life as Life) : current.life;
+      Object.assign(record, {
+        life: life === null ? null : this.#life(life, record.schedule),
+        // A new life is a new start: "keep it?" may be asked again, from now.
+        ...(lifeChanged ? { asked: null, quiet: { since: record.updatedAt, runs: 0 } } : {}),
+      });
+    }
+    if (current.ended !== null) {
+      // An ended routine is edited, not started: "Start again" does that.
+      this.routines.save(record);
+      const routine = this.#routine(record);
+      this.#o.emit('routineChanged', routine);
+      return routine;
+    }
     this.#checkRuns(record);
+    if (lifeChanged) this.#checkEnd(record);
     const reanchor = patch.schedule !== null || patch.timeZone !== null;
     const agent = this.require(current.agentId);
     let saved = record;
@@ -1755,8 +1831,22 @@ export class AgentsCore {
   setRoutineActive(id: string, active: boolean, by: 'person' | 'agent' = 'person'): Routine {
     const current = this.#requireRoutine(id);
     let record: RoutineRecord;
+    if (!active && current.ended !== null) return this.#routine(current);
     if (active) {
-      record = { ...current, active: true, pausedReason: null, failures: 0, nextRunAt: null };
+      // Started again after it ended: its end must still be ahead, and "keep it?" starts over.
+      record = {
+        ...current,
+        active: true,
+        pausedReason: null,
+        failures: 0,
+        nextRunAt: null,
+        ...(current.ended === null
+          ? {}
+          : { ended: null, asked: null, quiet: { since: this.#clock.now(), runs: 0 } }),
+      };
+      if (current.ended !== null && current.life?.kind === 'until' && this.#passed(record)) {
+        throw new AgentsError('agents.life_passed', this.#lifeWords().lifePassed);
+      }
       this.#checkRuns(record);
       if (this.require(current.agentId).paused) this.routines.save(record);
       else record = this.scheduler.schedule(record, { reanchor: true });
@@ -1774,9 +1864,44 @@ export class AgentsCore {
     const record = this.#requireRoutine(id);
     const agent = this.require(record.agentId);
     if (agent.paused) throw new AgentsError('agents.paused', this.#words().paused(agent.name));
+    if (record.ended !== null || this.#passed(record)) {
+      throw new AgentsError('agents.ended', this.#lifeWords().endedRuns);
+    }
     const run = this.scheduler.runNow(record);
     if (run === null) throw new AgentsError('agents.routine_running', 'The routine is running');
     return run;
+  }
+
+  /** The person ends a routine: kept, marked ended, out of what is due. */
+  endRoutine(id: string, reason: string | null): Routine {
+    const record = this.#requireRoutine(id);
+    const why = reason === null || reason.trim() === '' ? this.#lifeWords().endedByYou : reason;
+    return this.#routine(this.lives.end(record, 'person', why, null));
+  }
+
+  /** The person answered "keep it?" about a temporary routine that outlived its sense. */
+  answerLife(id: string, noticeId: string, answer: 'keep' | 'end'): Routine {
+    const record = this.#requireRoutine(id);
+    try {
+      return this.#routine(this.lives.answer(record, noticeId, answer));
+    } catch (error) {
+      if (error instanceof LifeAnswerError) throw new AgentsError('agents.invalid', error.message);
+      throw error;
+    }
+  }
+
+  /** Everything set to happen across all agents, for the schedule. */
+  scheduleView(from: number, days: number) {
+    return scheduleView({
+      now: this.#clock.now(),
+      from,
+      days,
+      routines: this.routines.list(null),
+      paused: (agentId) => this.store.get(agentId)?.paused === true,
+      publish: (record) => this.#routine(record),
+      runs: (limit) => this.routines.lastRuns(limit),
+      running: this.scheduler.running(),
+    });
   }
 
   schedulerStatus(): SchedulerStatus {
@@ -1848,8 +1973,18 @@ export class AgentsCore {
         this.#o.emit('memoryChanged', { agentId, id, memory: null });
         return memory;
       },
-      ask: (input) => this.questions.ask(input),
-      notify: (agentId, threadId, text) => this.#notify(agentId, threadId, text, 'normal'),
+      ask: (input) => {
+        this.lives.news(input.threadId);
+        return this.questions.ask(input);
+      },
+      notify: (agentId, threadId, text) => {
+        this.lives.news(threadId);
+        return this.#notify(agentId, threadId, text, 'normal');
+      },
+      endRoutine: (agentId, threadId, id, reason) =>
+        this.#agentEndsRoutine(agentId, threadId, id, reason),
+      setRoutineLife: (agentId, threadId, id, reason, life) =>
+        this.#agentSetsLife(agentId, threadId, id, reason, life),
       routines: (agentId) => this.routineList(agentId),
       describe: (routine) => this.describe(routine),
       createRoutine: (agentId, threadId, input, signal) =>
@@ -4008,6 +4143,7 @@ export class AgentsCore {
     threadId: string | null,
     text: string,
     urgency: 'normal' | 'high',
+    about?: NotifyAbout,
   ): Promise<'sent' | 'off' | 'none'> {
     const agent = this.store.get(agentId);
     try {
@@ -4020,12 +4156,13 @@ export class AgentsCore {
       const chiefId = threadId === null ? null : this.chiefOfThread(threadId);
       const shown = await service.notify(
         chiefId === null
-          ? { title, body, agentId, threadId, urgency }
+          ? { title, body, agentId, threadId, urgency, ...(about === undefined ? {} : { about }) }
           : {
               kind: urgency === 'high' ? 'needsYou' : 'info',
               title,
               body,
               target: { kind: 'agent', agentId, threadId, chiefId },
+              ...(about === undefined ? {} : { about }),
             },
       );
       return shown ? 'sent' : 'off';
@@ -4121,7 +4258,6 @@ export class AgentsCore {
   }
 
   #routine(record: RoutineRecord): Routine {
-    const { anchor: _anchor, ...rest } = record;
     const agent = this.store.get(record.agentId);
     // A skipped fire says why (`holds.ts`): kept on its run, read back after a restart.
     const lastHold =
@@ -4129,11 +4265,87 @@ export class AgentsCore {
         ? (record.lastHold ?? this.routines.runs(record.id, 1)[0]?.heldBy ?? null)
         : null;
     return {
-      ...rest,
+      ...publicRoutine(record, this.scheduler.isRunning(record.id), agent?.paused === true),
       lastHold,
-      nextRunAt: agent?.paused === true ? null : record.nextRunAt,
-      running: this.scheduler.isRunning(record.id),
     };
+  }
+
+  #lifeWords() {
+    return lifeStrings[this.#o.settings.language()];
+  }
+
+  /** A life checked for a schedule: a one-time routine lives until its time. */
+  #life(raw: Life | null, schedule: RoutineSchedule): Life | null {
+    if (schedule.kind === 'once') return { kind: 'until', at: schedule.at };
+    if (raw === null) return null;
+    try {
+      return parseLife(raw);
+    } catch (error) {
+      if (error instanceof LifeError) throw new AgentsError('agents.life', error.message);
+      throw error;
+    }
+  }
+
+  /** Whether an `until` life's end is behind now. */
+  #passed(record: RoutineRecord): boolean {
+    if (record.life?.kind !== 'until' || record.schedule.kind === 'once') return false;
+    return endInstant(record.life.at, record.timeZone) < this.#clock.now();
+  }
+
+  /** A routine made or given an end that has already passed is refused. */
+  #checkEnd(record: RoutineRecord): void {
+    if (this.#passed(record)) throw new AgentsError('agents.life', this.#lifeWords().endPassed);
+  }
+
+  /** The routine an agent names, or the one running in its conversation now. */
+  #routineInCall(agentId: string, threadId: string | null, id: string | null): RoutineRecord {
+    if (id !== null && id !== '') {
+      const named =
+        this.routines.get(id) ??
+        this.routines.list(agentId).find((r) => r.name.toLowerCase() === id.trim().toLowerCase()) ??
+        null;
+      if (named !== null) return this.#ownRoutine(agentId, named.id);
+    }
+    const running = this.scheduler
+      .running()
+      .find((run) => run.agentId === agentId && threadId !== null && run.threadId === threadId);
+    if (running !== undefined) return this.#ownRoutine(agentId, running.routineId);
+    throw new AgentsError(
+      'agents.not_found',
+      'Name the routine (its id or name): none of yours is running in this conversation',
+    );
+  }
+
+  #agentEndsRoutine(
+    agentId: string,
+    threadId: string | null,
+    id: string | null,
+    reason: string,
+  ): Routine {
+    const record = this.#routineInCall(agentId, threadId, id);
+    if (reason.trim() === '') throw new AgentsError('agents.invalid', 'Say why it ends');
+    if (record.ended !== null) return this.#routine(record);
+    return this.#routine(this.lives.end(record, 'agent', reason, threadId));
+  }
+
+  #agentSetsLife(
+    agentId: string,
+    threadId: string | null,
+    id: string | null,
+    reason: string,
+    life: Life,
+  ): Routine {
+    const record = this.#routineInCall(agentId, threadId, id);
+    if (reason.trim() === '') throw new AgentsError('agents.invalid', 'Say why the routine exists');
+    return this.updateRoutine(record.id, {
+      name: null,
+      instruction: null,
+      schedule: null,
+      timeZone: null,
+      target: null,
+      reason,
+      life,
+    });
   }
 
   /** Whether an agent's routine change must be approved, and whether it is the first ever. */
@@ -4153,6 +4365,16 @@ export class AgentsCore {
     const agent = this.require(agentId);
     const schedule = this.#schedule(input.schedule);
     const timeZone = this.#zone(input.timeZone);
+    // Every routine an agent makes carries why it exists and how long it runs.
+    if (input.reason === undefined || input.reason === null || input.reason.trim() === '') {
+      throw new AgentsError(
+        'agents.invalid',
+        'Give the reason: why the person wants this, in one line',
+      );
+    }
+    if (input.life === undefined || input.life === null) {
+      throw new AgentsError('agents.invalid', 'Give lasts: always, until_date or until_condition');
+    }
     const draft: RoutineDraft = {
       agentId,
       name: clean(input.name, ROUTINE_NAME_LIMIT, 'The name'),
@@ -4160,18 +4382,26 @@ export class AgentsCore {
       schedule,
       timeZone,
       target: input.ownConversation === true ? 'own' : 'main',
+      reason: input.reason,
+      life: input.life,
     };
     // Checked in full before the person is asked.
     const probe: RoutineRecord = {
       ...(draft as Omit<RoutineDraft, 'timeZone'>),
       timeZone,
+      life: this.#life(input.life, schedule),
     } as unknown as RoutineRecord;
     this.#checkRuns(probe);
+    this.#checkEnd(probe);
     const { ask, first } = await this.#mustAsk(agent);
     if (ask) {
       const words = this.#words();
+      const life = probe.life;
       const detail = [
         `${describeSchedule(schedule, timeZone)}: ${draft.instruction}`,
+        ...(life === null || schedule.kind === 'once'
+          ? []
+          : [lifeLine(life, timeZone, this.#o.settings.language())]),
         ...(first ? [words.routineFirst] : []),
       ].join('\n\n');
       const title = words.routineCreate(agent.name, draft.name);
@@ -4206,8 +4436,17 @@ export class AgentsCore {
           : input.ownConversation
             ? 'own'
             : 'main',
+      ...(input.reason === undefined || input.reason === null ? {} : { reason: input.reason }),
+      ...(input.life === undefined || input.life === null ? {} : { life: input.life }),
     };
-    const { ask } = await this.#mustAsk(agent);
+    // Why it exists and when it ends widen nothing: they never wait for the person.
+    const onlyLife =
+      patch.name === null &&
+      patch.instruction === null &&
+      patch.schedule === null &&
+      patch.timeZone === null &&
+      patch.target === null;
+    const { ask } = onlyLife ? { ask: false } : await this.#mustAsk(agent);
     if (ask) {
       const words = this.#words();
       const schedule = patch.schedule ?? current.schedule;
@@ -4258,8 +4497,15 @@ export class AgentsCore {
     progress({ threadId });
     const outcome = await this.#o.sessions.sendAndWait({
       threadId,
-      text: routine.instruction,
-      origin: { kind: 'routine', routineId: routine.id, name: routine.name },
+      // Each run says why the routine exists, when it ends and today's date.
+      text: runText(this.routines.get(routine.id) ?? routine, this.#clock.now()),
+      // The person reads the instruction alone; the note is for the model.
+      origin: {
+        kind: 'routine',
+        routineId: routine.id,
+        name: routine.name,
+        said: (this.routines.get(routine.id) ?? routine).instruction,
+      },
     });
     return { outcome: outcome.status, threadId, turnId: outcome.turnId, error: outcome.error };
   }
@@ -4581,6 +4827,9 @@ export class AgentsCore {
 /** Why a watch's look failed, in the log's terms, with the app's or the system's words. */
 function watchFailure(error: unknown): { reason: WatchFailure; detail: string | null } {
   const message = error instanceof Error ? error.message.slice(0, 200) : null;
+  if (error instanceof WatchLookError) {
+    return { reason: error.reason, detail: error.detail ?? message };
+  }
   if (error instanceof SiteError) {
     if (error.reason === 'lapsed') return { reason: 'lapsed', detail: null };
     return { reason: error.reason === 'noFeed' ? 'noLister' : 'unreachable', detail: message };

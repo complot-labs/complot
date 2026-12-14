@@ -12,6 +12,7 @@
  */
 
 import { choice, flag, integer, type SettingSpec, text } from './setting';
+import type { WatchShape } from './watch-kinds';
 
 /** `claude`, `codex`, `grok`, `opencode`, `antigravity`, `cursor`, or another registered driver. */
 export type ProviderId = string;
@@ -154,7 +155,16 @@ export type MessageOrigin =
       /** The words a person reads for it (the text the tool got wraps them); `null` when there are none. */
       readonly said?: string | null;
     }
-  | { readonly kind: 'routine'; readonly routineId: string; readonly name: string }
+  | {
+      readonly kind: 'routine';
+      readonly routineId: string;
+      readonly name: string;
+      /**
+       * The routine's instruction, as the person reads it: the text the tool got adds a note
+       * for the model (why it exists, when it ends, today's date). Absent before that note.
+       */
+      readonly said?: string | null;
+    }
   | {
       readonly kind: 'answer';
       readonly questionId: string;
@@ -177,15 +187,24 @@ export type MessageOrigin =
   | { readonly kind: 'briefing'; readonly briefingId: string; readonly routineId: string | null }
   /** The app's first message to a new agent, sent for the person. */
   | { readonly kind: 'greeting' }
-  /** A watch found something new in a connected app (`count` items) and woke the agent with it. */
+  /**
+   * A watch saw something new and woke the agent with it: in a connected app (`count`
+   * items), or a change on a page or at an address (`change`).
+   */
   | {
       readonly kind: 'watch';
       readonly watchId: string;
-      /** The app's name when it woke the agent. */
+      /** The watch's name when it woke the agent (the app's name for a mail watch). */
       readonly app: string;
       readonly count: number;
       /** The watch's instruction, as the person wrote it. */
       readonly said: string;
+      /** What it follows; absent on wakes from before the other kinds (an app). */
+      readonly on?: 'app' | 'page' | 'address';
+      /** What it follows as its glyph tells (mail or an app's tool where `on` says app). */
+      readonly shape?: WatchShape;
+      /** What changed, in one line ("1 – 0 → 2 – 0"); absent when it is new items. */
+      readonly change?: string | null;
     }
   /**
    * The chief of staff speaks first: the request for its greeting, with the facts the app
@@ -487,6 +506,8 @@ export interface NoticeLife {
   readonly reason: string;
   /** `stillWanted` only: how the person answered (`null` while it stands). */
   readonly answer?: 'keep' | 'end' | null;
+  /** A watch's: what it follows, for its glyph. */
+  readonly shape?: WatchShape;
 }
 
 export interface TurnSummary {

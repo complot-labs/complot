@@ -65,6 +65,7 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
   { name: 'COMPLOT_TEST_ASK_WAIT_MS', packaged: 'inert', where: 'host/agents/test-hooks.ts' },
   { name: 'COMPLOT_TEST_CHIEF_WAITS', packaged: 'inert', where: 'host/agents' },
   { name: 'COMPLOT_TEST_PRESENCE', packaged: 'inert', where: 'host/agents (presenceTest)' },
+  { name: 'COMPLOT_TEST_WATCH_PACE', packaged: 'inert', where: 'host/agents' },
   { name: 'COMPLOT_TEST_TOOL_GRANTS', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
   { name: 'COMPLOT_TEST_TOOL_DIR', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
   { name: 'COMPLOT_TEST_LIVE_TURN', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
@@ -79,6 +80,7 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
   { name: 'COMPLOT_TEST_UPDATE_DRY', packaged: 'inert', where: 'main/updates' },
   { name: 'COMPLOT_TEST_FAKE_MIC', packaged: 'inert', where: 'main/voice' },
   { name: 'COMPLOT_TEST_SCALE', packaged: 'inert', where: 'main/main-window' },
+  { name: 'COMPLOT_TEST_POWER', packaged: 'inert', where: 'main/index (main/power.ts)' },
   { name: 'COMPLOT_TEST_VOICE_CLOUD_URL', packaged: 'inert', where: 'the speech process' },
 ];
 

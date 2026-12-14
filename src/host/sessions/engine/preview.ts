@@ -23,14 +23,32 @@ function toldIn(toolItems: readonly Item[]): string[] {
   });
 }
 
+/** A routine or a watch a turn ended, as its line in the conversation says it. */
+export interface Ended {
+  readonly name: string;
+  readonly reason: string;
+  /** The line in words: "Order check ended: every order arrived". */
+  readonly text: string;
+}
+
 /**
  * What the list of conversations shows for a turn that ended: its last words, unless they only
- * said again what its notification told the person. The conversation folds such words behind
- * the notification's line (the news, said once), so the list shows that line instead: never
- * words the conversation does not draw. `''` when the turn said nothing.
+ * said again what its notification told the person, or what the end of a routine it ended
+ * said. The conversation folds such words behind that line (the news, said once; the end beats
+ * the notification), so the list shows the line instead: never words the conversation does not
+ * draw. `''` when the turn said nothing.
  */
-export function turnPreview(lastText: string, toolItems: readonly Item[]): string {
+export function turnPreview(
+  lastText: string,
+  toolItems: readonly Item[],
+  ends: readonly Ended[] = [],
+): string {
   const told = toldIn(toolItems);
+  const end = ends.at(-1);
+  if (end !== undefined) {
+    const said = [...told, ...ends.map((entry) => `${entry.name}. ${entry.reason}`)];
+    return lastText !== '' && addsTo(lastText, said, true) ? lastText : end.text;
+  }
   if (told.length === 0 || addsTo(lastText, told)) return lastText;
   return told.at(-1) ?? lastText;
 }

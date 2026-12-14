@@ -95,6 +95,16 @@ function refusedLine(item: ToolItem): NoticeItem {
   };
 }
 
+/** A call that ended a routine or a watch and went through, in a turn whose ended line says so. */
+function endedHere(item: ToolItem, ends: ReadonlyMap<string, readonly string[]>): boolean {
+  if (item.turnId === null || !ends.has(item.turnId) || item.tool.status !== 'done') return false;
+  const own = ownCall(item.tool.name);
+  return (
+    (own?.toolset === 'routines' && own.tool === 'end_routine') ||
+    (own?.toolset === 'watches' && own.tool === 'end_watch')
+  );
+}
+
 /** The line a notification leaves: a notice the conversation draws as a bell and the words. */
 function notifiedLine(item: ToolItem, text: string, shown: Shown): NoticeItem {
   return {
@@ -162,9 +172,11 @@ function toldBefore(
     if (item.turnId === null) continue;
     if (item.kind === 'user') {
       const origin = item.origin ?? null;
-      if (origin?.kind === 'routine' || origin?.kind === 'watch') asked.set(item.turnId, item.text);
+      // What the person reads of it: a routine's instruction without the model's note.
+      const said = origin?.kind === 'routine' ? (origin.said ?? item.text) : item.text;
+      if (origin?.kind === 'routine' || origin?.kind === 'watch') asked.set(item.turnId, said);
       if (origin?.kind === 'routine' && isReminder(origin.routineId)) {
-        add(told, item.turnId, `${origin.name}. ${item.text}`);
+        add(told, item.turnId, `${origin.name}. ${said}`);
       }
       if (origin?.kind === 'watch') {
         add(told, item.turnId, `${origin.app ?? ''} ${origin.count ?? ''}`);
@@ -247,11 +259,14 @@ export function withOwnLines(
   let waiting: NoticeItem[] = [];
   const { told, ends } = toldBefore(items, options.isReminder ?? (() => false));
   const started = new Map<string, number>();
+  // Turns where a watch's end has its own line: the step that ended it is not drawn above it.
+  const watchEnds = new Set<string>();
   for (const item of items) {
     if (item.kind === 'user' && item.turnId !== null) started.set(item.turnId, item.at);
     if (isEnded(item) && item.turnId !== null) {
       const at = started.get(item.turnId);
       if (at !== undefined) turnStarts.set(item, at);
+      if (item.notice.life?.kind === 'watch') watchEnds.add(item.turnId);
     }
   }
   const place = (): void => {
@@ -264,11 +279,23 @@ export function withOwnLines(
       changed = true;
       continue;
     }
+    if (item.kind === 'tool' && item.turnId !== null && watchEnds.has(item.turnId)) {
+      const own = ownCall(item.tool.name);
+      if (own?.toolset === 'watches' && own.tool === 'stop_watch' && item.tool.status === 'done') {
+        changed = true;
+        continue;
+      }
+    }
     if (item.kind === 'tool' && refusedCredential(item.tool)) {
       // Said where the person sees it at once, never folded among the steps.
       changed = true;
       if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
       waiting.push(refusedLine(item));
+      continue;
+    }
+    if (item.kind === 'tool' && endedHere(item, ends)) {
+      // The ended line right after says it: "Bet check ended · …", never also "Ended a routine".
+      changed = true;
       continue;
     }
     if (item.kind === 'tool') {
@@ -1007,7 +1034,19 @@ export function actOf(node: WorkNode, label: (tool: ToolCall) => string): Act | 
         if (own.tool === 'end_routine') return null;
         return { kind: 'routines', thing: null };
       case 'watches':
-        if (own.tool === 'end_watch') return null;
+        // Its end, too, is a line of its own (`watch-duties.ts` ended).
+        if (own.tool === 'stop_watch') return null;
+        // A watch it started is named: the turn's line reads "Started watching Score".
+        if (tool.status === 'done' && own.tool.startsWith('watch_')) {
+          const name = inputField(tool, 'name');
+          const started =
+            typeof name === 'string' && name.trim() !== ''
+              ? name.trim()
+              : own.tool === 'watch_address'
+                ? siteOf(inputField(tool, 'url'))
+                : null;
+          if (started !== null) return { kind: 'watches', thing: started };
+        }
         return { kind: 'watches', thing: null };
       case 'agents':
         // A message or a task handed over is its own card, said once there.

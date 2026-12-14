@@ -17,6 +17,8 @@ export interface InstructionInput {
     readonly memory: boolean;
     readonly browser: boolean;
     readonly routines: boolean;
+    /** The watch tools (`watch-tools.ts`). */
+    readonly watches?: boolean;
     readonly agents: boolean;
     readonly person: boolean;
     /** Names of the connected apps granted to this session. */
@@ -211,6 +213,11 @@ export function composeInstructions(input: InstructionInput): string {
   if (tools.routines) {
     how.push(
       `- Routines (${appServerName('routines')}): you can schedule recurring work of your own. Each routine runs a turn in a conversation at its time, only while Complot is running.`,
+    );
+  }
+  if (tools.watches === true) {
+    how.push(
+      `- Watches (${appServerName('watches')}): for "tell me when", "let me know if" or "keep an eye on", start a watch, not a routine that checks often. The app looks for you and wakes you only when it changes.`,
     );
   }
   if (tools.agents) {

@@ -3,6 +3,8 @@ import { getSetting } from '../../lib/settings';
 import { commandPalette } from '../../ui/palette-store';
 import { isPanelOpen, shell } from '../shell';
 import { importAgent, setPaused } from './actions';
+import { openSchedule } from './schedule/store';
+import { scheduleStrings } from './schedule/strings';
 import { stepAgent } from './shortcuts';
 import { agentOf, agentsStore, openCreate, showPanelTab } from './store';
 import { agentsStrings } from './strings';
@@ -28,6 +30,18 @@ commandPalette.register(
     run: () => {
       shell.showSection('agents');
       openCreate();
+    },
+  },
+  {
+    id: 'agents.schedule',
+    title: (language) => scheduleStrings[language].openSchedule,
+    group: (language) => agentsStrings[language].agents,
+    icon: 'calendar-clock',
+    shortcut: 'agents.schedule',
+    keywords: ['schedule', 'routines', 'agenda', 'rutinas', 'calendar', 'calendario'],
+    run: () => {
+      shell.showSection('agents');
+      openSchedule();
     },
   },
   {

@@ -19,6 +19,16 @@ describe('test call lines picked by words', () => {
     expect(scriptedCalls(offer)).toBeNull();
   });
 
+  it('says a mapped answer word for word, so a picture shows no canned text', () => {
+    process.env.COMPLOT_TEST_DEMO_CALLS = JSON.stringify({
+      'stand-in tracking page': 'say Nothing moved: still at the depot.',
+    });
+    const prompt = 'Look at the stand-in tracking page and say if it moved.';
+    expect(scriptFor(scriptedCalls(prompt) ?? prompt)).toEqual([
+      { type: 'text', text: 'Nothing moved: still at the depot.' },
+    ]);
+  });
+
   it('plays the turn a script word names, so the person writes plain words only', () => {
     process.env.COMPLOT_TEST_DEMO_CALLS = JSON.stringify({
       'Check the repository first': 'approve',

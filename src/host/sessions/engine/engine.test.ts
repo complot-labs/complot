@@ -152,6 +152,37 @@ describe('session engine: turns and items', () => {
     expect(harness.busy.count).toBe(0);
   });
 
+  it('lists the end of a routine, never the words the conversation folds behind it', async () => {
+    const { driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    const ended = (name: string, reason: string) => ({
+      level: 'info' as const,
+      code: 'ended',
+      text: `${name} ended: ${reason}`,
+      resetsAt: null,
+      subject: { kind: 'routine', id: name },
+      life: { kind: 'routine' as const, name, reason },
+    });
+    await engine.send({ threadId: thread.id, text: 'Run', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const session = driver.last;
+    session.emit({ type: 'turnStarted', model: null });
+    engine.note(thread.id, ended('Order check', 'every order has arrived'));
+    session.emit({
+      type: 'textDone',
+      id: 't1',
+      text: 'All four orders are in. I stopped checking.',
+    });
+    session.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await settle();
+    expect(engine.thread({ id: thread.id })?.preview).toBe(
+      'Order check ended: every order has arrived',
+    );
+    // Ended with no turn (its date came): the list shows that line too.
+    engine.note(thread.id, ended('Bet check', 'its end date came'));
+    expect(engine.thread({ id: thread.id })?.preview).toBe('Bet check ended: its end date came');
+  });
+
   it('batches renderer updates and streams text as appends', async () => {
     const { harness, driver, engine } = await setup();
     const thread = await engine.createThread(threadParams());

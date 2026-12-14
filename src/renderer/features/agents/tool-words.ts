@@ -55,15 +55,8 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'suggest_routine',
     'end_routine',
   ],
-  // A watch on a connected app, kept by the agent as it keeps its routines.
-  watches: [
-    'list_watches',
-    'create_watch',
-    'update_watch',
-    'pause_watch',
-    'delete_watch',
-    'end_watch',
-  ],
+  // A watch on a page, an address or an app's tool, kept by the agent as it keeps its routines.
+  watches: ['list_watches', 'watch_page', 'watch_address', 'watch_app', 'stop_watch'],
   agents: [
     'list_agents',
     'send_message',
@@ -160,6 +153,9 @@ function inputOf(json: string | null | undefined): Input {
 }
 
 const SPACE = /\s+/g;
+
+/** A routine's or a watch's id, as the tools take it: never words for the person. */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/iu;
 
 function words(value: unknown, most = 120): string | null {
   if (typeof value !== 'string') return null;
@@ -261,7 +257,11 @@ function failedWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords |
 /** What a finished call did, in a few words and its target. Typed text is never shown. */
 function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
   const only = (name: string): CallWords => ({ name, target: null });
-  const on = (name: string, target: unknown): CallWords => ({ name, target: words(target) });
+  // Words that lead to their target ("Ended a routine ·") lose the dot when there is none.
+  const on = (name: string, target: unknown): CallWords => {
+    const said = words(target);
+    return { name: said === null ? unmarked(name) : name, target: said };
+  };
   switch (`${call.toolset}.${call.tool}`) {
     case 'browser.navigate':
       if (input.action === 'back') return only(s.didBack);
@@ -347,23 +347,21 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
     case 'routines.suggest_routine':
       return on(s.didSuggestRoutine, input.name);
     case 'routines.end_routine':
-      return on(s.didRoutineEnd, input.name);
+      // Its id or its name; an id is never shown.
+      return on(s.didRoutineEnd, ID.test(String(input.id ?? '')) ? null : (input.id ?? input.name));
     case 'agents.team_status':
       return only(s.didTeamStatus);
     case 'agents.team_digest':
       return only(s.didTeamDigest);
+    case 'watches.watch_page':
+    case 'watches.watch_app':
+      return on(s.didWatchStart, input.name ?? input.app);
+    case 'watches.watch_address':
+      return { name: s.didWatchStart, target: words(input.name) ?? siteOf(input.url) };
     case 'watches.list_watches':
       return only(s.didWatches);
-    case 'watches.create_watch':
-      return only(s.didWatchCreate);
-    case 'watches.update_watch':
-      return only(s.didWatchUpdate);
-    case 'watches.pause_watch':
-      return only(s.didWatchPause);
-    case 'watches.delete_watch':
-      return only(s.didWatchDelete);
-    case 'watches.end_watch':
-      return only(s.didWatchEnd);
+    case 'watches.stop_watch':
+      return on(s.didWatchEnd, input.id);
     default:
       return only(doingWords(call, s));
   }

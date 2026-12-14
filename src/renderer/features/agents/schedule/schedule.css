@@ -1,0 +1,626 @@
+/*
+ * The Schedule (docs/design.md §5.10): what runs now, what comes next and what
+ * ran, across every agent, in the main area. Calm like the rest of the chrome:
+ * the agents' faces say whose a lane or a row is; marks and results speak by
+ * form and state colour, never the agent's. Nothing moves by itself; the one
+ * countdown is words, read again once a minute.
+ */
+
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+/*
+ * This sheet can be bundled into a chunk that the page links before the main
+ * stylesheet; the first layer named anywhere fixes the order of all of them.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .sc-screen {
+    position: relative;
+    container-type: inline-size;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .sc-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+  .sc-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-24);
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+    padding: var(--space-24) var(--space-24) var(--space-48);
+  }
+  .sc-narrow {
+    display: none;
+  }
+  @container (width < 640px) {
+    .sc-page {
+      padding-inline: var(--space-16);
+    }
+    /* Where the words would be squeezed beside a whole button, Run again is its icon, named by its tooltip. */
+    .sc-wide {
+      display: none;
+    }
+    .sc-narrow {
+      display: contents;
+    }
+  }
+
+  .sc-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .sc-title {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-title);
+    line-height: var(--type-title-line);
+    letter-spacing: var(--type-title-track);
+    font-weight: 600;
+  }
+
+  /* ── The field ────────────────────────────────────────────────────────── */
+  .sc-add {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    margin-top: calc(-1 * var(--space-12));
+  }
+  .sc-add-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    & > .ui-input {
+      flex: 1;
+    }
+    & > .ui-select {
+      flex: none;
+      max-width: 30%;
+    }
+  }
+  .sc-add-reading {
+    min-height: var(--type-meta-line);
+    padding-inline: var(--space-8);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    &[data-reading="unread"] {
+      color: var(--bad);
+    }
+  }
+
+  /* Notes and empty states are read: the second ink. */
+  .sc-empty,
+  .sc-quiet {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .sc-empty {
+    padding-inline: var(--space-8);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .sc-quiet {
+    padding-inline: var(--space-8);
+  }
+
+  fieldset.sc-week,
+  fieldset.sc-marks {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  /* ── Week strip ───────────────────────────────────────────────────────── */
+  .sc-week {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .sc-day {
+    display: grid;
+    grid-template-rows: auto auto auto;
+    justify-items: center;
+    gap: var(--space-2);
+    padding-block: var(--space-6);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+    transition: background-color var(--dur-2) var(--ease-out);
+    &:hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+    &[aria-pressed="true"] {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .sc-day-date {
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: 600;
+  }
+  /* A day that holds what others do not: one small mark, named on hover. */
+  .sc-day-mark {
+    width: var(--space-4);
+    height: var(--space-4);
+    border-radius: var(--r-full);
+    &[data-marked] {
+      background: var(--text-2);
+    }
+  }
+  /* A day with nothing: dimmed, still a day to pick. */
+  .sc-day[data-empty] {
+    & .sc-day-name,
+    & .sc-day-date {
+      color: var(--text-3);
+    }
+  }
+
+  /* ── Day ruler: one lane per agent, the day from left to right ────────── */
+  .sc-ruler {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    margin-top: calc(-1 * var(--space-12));
+    --face: 16px;
+    --lane-gap: var(--space-8);
+  }
+  /* The ruler's room while its marks are laid out, the frame after the screen opens. */
+  .sc-ruler-wait {
+    height: calc(
+      var(--type-micro-line) +
+      var(--space-4) +
+      var(--lanes) *
+      var(--h-control-sm) +
+      (var(--lanes) - 1) *
+      var(--space-2)
+    );
+    margin-top: calc(-1 * var(--space-12));
+  }
+  .sc-ruler-hours {
+    position: relative;
+    height: var(--type-micro-line);
+    margin-inline-start: calc(var(--face) + var(--lane-gap));
+  }
+  .sc-ruler-hour {
+    position: absolute;
+    left: calc(var(--at) * 100%);
+    color: var(--text-3);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    translate: -50% 0;
+    &:first-child {
+      translate: 0 0;
+    }
+  }
+  .sc-ruler-lanes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .sc-lane {
+    display: flex;
+    align-items: center;
+    gap: var(--lane-gap);
+    height: var(--h-control-sm);
+  }
+  .sc-track {
+    position: relative;
+    flex: 1;
+    align-self: stretch;
+    border-radius: var(--r-sm);
+    background: var(--fill-1);
+    cursor: copy;
+    /* The hours, a hairline every three. */
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--line) 0 var(--hair),
+      transparent var(--hair) 12.5%
+    );
+  }
+  .sc-now {
+    position: absolute;
+    inset-block: 0;
+    left: calc(var(--at) * 100%);
+    width: var(--hair);
+    background: var(--text-3);
+    pointer-events: none;
+  }
+  .sc-hover {
+    position: absolute;
+    inset-block: 0;
+    left: calc(var(--at) * 100%);
+    width: var(--hair);
+    background: var(--line-strong);
+    pointer-events: none;
+  }
+  .sc-ruler-hours > .sc-hover-time {
+    bottom: 0;
+    left: calc(var(--at) * 100%);
+  }
+  .sc-hover-time,
+  .sc-mark-time {
+    position: absolute;
+    bottom: calc(100% + var(--space-4));
+    left: 0;
+    z-index: 1;
+    padding: var(--space-2) var(--space-6);
+    border-radius: var(--r-sm);
+    background: var(--bg-raised);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    color: var(--text);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    translate: -50% 0;
+    pointer-events: none;
+  }
+  /*
+   * A mark is 24 px to hit; what it draws says what it is, never in the agent's colour:
+   * to come and draggable, a solid bar; to come and fixed, an outlined one; past, its result
+   * by form (ran a dot, news a ring around a dot, failed a cross, skipped an empty ring).
+   * Every form holds 3:1 against the lane.
+   */
+  .sc-ruler-mark {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--at) * 100%);
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-sm);
+    translate: -50% -50%;
+    cursor: grab;
+    touch-action: none;
+    &::before {
+      content: "";
+      width: var(--space-6);
+      height: var(--space-16);
+      border-radius: var(--r-full);
+      background: var(--text);
+    }
+    &[data-drag="no"] {
+      cursor: default;
+      &::before {
+        background: transparent;
+        box-shadow: inset 0 0 0 var(--focus-w) var(--text);
+      }
+    }
+    &[data-past] {
+      cursor: pointer;
+      &::before {
+        width: var(--space-8);
+        height: var(--space-8);
+        background: var(--text-2);
+        box-shadow: none;
+      }
+      &[data-mark="news"]::before {
+        background: var(--text-2);
+        box-shadow:
+          0 0 0 var(--space-2) var(--bg-window-solid),
+          0 0 0 calc(var(--space-2) + var(--focus-w)) var(--text-2);
+      }
+      &[data-mark="skipped"]::before {
+        background: transparent;
+        box-shadow: inset 0 0 0 var(--focus-w) var(--text-2);
+      }
+      &[data-mark="failed"]::before {
+        width: var(--space-10, 10px);
+        height: var(--space-10, 10px);
+        border-radius: unset;
+        background:
+          linear-gradient(
+            45deg,
+            transparent calc(50% - 1px),
+            var(--bad) calc(50% - 1px) calc(50% + 1px),
+            transparent calc(50% + 1px)
+          ),
+          linear-gradient(
+            -45deg,
+            transparent calc(50% - 1px),
+            var(--bad) calc(50% - 1px) calc(50% + 1px),
+            transparent calc(50% + 1px)
+          );
+      }
+    }
+    /* Several times closer than a mark is wide: one mark that says how many. */
+    &[data-cluster] {
+      width: auto;
+      min-width: 24px;
+      cursor: default;
+      &::before {
+        display: none;
+      }
+    }
+    &:hover {
+      background: var(--fill-2);
+    }
+    &[data-moving] {
+      cursor: grabbing;
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: 0;
+    }
+    & > .sc-mark-time {
+      left: 50%;
+    }
+  }
+  .sc-cluster-count {
+    display: grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding-inline: var(--space-4);
+    border-radius: var(--r-full);
+    background: var(--text);
+    color: var(--bg-window-solid);
+    font-size: var(--type-micro);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--weight-medium);
+  }
+  .sc-ruler-mark[data-cluster][data-past] .sc-cluster-count {
+    background: var(--text-2);
+  }
+  .sc-ruler[data-dragging] .sc-track {
+    cursor: grabbing;
+  }
+  /* A window or a dense cycle: a band from its first time to its last. */
+  .sc-band {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--at) * 100%);
+    width: max(var(--space-8), calc(var(--to) * 100%));
+    height: var(--space-8);
+    border-radius: var(--r-full);
+    /* What already passed of it, in the second ink; what comes, in the first. */
+    background: linear-gradient(
+      to right,
+      var(--text-2) 0 calc(var(--past, 0) * 100%),
+      var(--text) calc(var(--past, 0) * 100%) 100%
+    );
+    translate: 0 -50%;
+    cursor: default;
+  }
+
+  /* ── Parts and rows ───────────────────────────────────────────────────── */
+  .sc-part {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .sc-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    & + .sc-group {
+      margin-top: var(--space-8);
+    }
+  }
+  .sc-group-label {
+    padding-inline: var(--space-8);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: 600;
+  }
+  .sc-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  /* An open row is drawn by a line around it, not a layer: the reason's field sits on the
+     surface as every field does. */
+  /* A watch in Now is something going on: "nothing is running" is not said beside it. */
+  .sc-list:has(> li) + .sc-now-quiet {
+    display: none;
+  }
+  .sc-row {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-md);
+    &[data-open] {
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    }
+  }
+  .sc-row-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: var(--h-item);
+    padding-inline-end: var(--space-8);
+    border-radius: var(--r-md);
+    /* Focus on the row rings the whole line, its switch included, clear of the text. */
+    &:has(> .sc-row-hit:focus-visible) {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: 0;
+    }
+  }
+  .sc-row-hit {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    align-self: stretch;
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text);
+    text-align: start;
+    cursor: default;
+    transition: background-color var(--dur-2) var(--ease-out);
+    &:is(button):hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+    &:focus-visible {
+      outline: none;
+    }
+  }
+  .sc-row[data-open] .sc-row-hit:hover {
+    background: transparent;
+  }
+  .sc-row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .sc-row-name {
+    overflow-x: clip;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A row's one grey line, in the second ink: it wraps whole rather than being cut. */
+  .sc-row-life {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+  }
+  .sc-row-when {
+    display: inline-flex;
+    flex: none;
+    align-items: baseline;
+    gap: var(--space-6);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .sc-row-time {
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  /* Beyond tomorrow a row leads with its day, in the time's own column. */
+  .sc-row-day {
+    margin-inline-end: var(--space-6);
+    color: var(--text-2);
+  }
+  .sc-countdown {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .sc-row-more {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: 0 var(--space-8) var(--space-8) calc(var(--space-8) * 2 + 20px);
+  }
+  .sc-row-words {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .sc-reason {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > span {
+      flex: none;
+    }
+  }
+  .sc-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  .sc-gap {
+    flex: 1;
+  }
+
+  /* ── The marks of the last runs ───────────────────────────────────────── */
+  .sc-marks {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .sc-mark {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-sm);
+    cursor: default;
+    &::before {
+      content: "";
+      width: var(--space-8);
+      height: var(--space-8);
+      border-radius: var(--r-full);
+      background: var(--text-2);
+    }
+    &:hover {
+      background: var(--fill-2);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+    /* Told apart by form, in grey as in colour: news a ring around the dot, failed a cross,
+       skipped an empty ring. */
+    &[data-mark="news"]::before {
+      box-shadow:
+        0 0 0 var(--space-2) var(--bg-window-solid),
+        0 0 0 calc(var(--space-2) + var(--focus-w)) var(--text-2);
+    }
+    &[data-mark="failed"]::before {
+      width: 10px;
+      height: 10px;
+      border-radius: unset;
+      background:
+        linear-gradient(
+          45deg,
+          transparent calc(50% - 1px),
+          var(--bad) calc(50% - 1px) calc(50% + 1px),
+          transparent calc(50% + 1px)
+        ),
+        linear-gradient(
+          -45deg,
+          transparent calc(50% - 1px),
+          var(--bad) calc(50% - 1px) calc(50% + 1px),
+          transparent calc(50% + 1px)
+        );
+    }
+    &[data-mark="skipped"]::before {
+      background: transparent;
+      box-shadow: inset 0 0 0 var(--focus-w) var(--text-2);
+    }
+  }
+}

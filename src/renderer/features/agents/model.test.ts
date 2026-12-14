@@ -574,8 +574,10 @@ describe("an agent's details", () => {
     ]);
   });
 
-  it('hold its watches only while it may use apps', () => {
-    expect(detailSections(tools(true, false))).not.toContain('watches');
+  it('hold its watches only while it may use apps or its browser', () => {
+    expect(detailSections(tools(false, false))).not.toContain('watches');
+    expect(detailSections(tools(true, false))).toContain('watches');
+    expect(detailSections(tools(false, true))).toContain('watches');
   });
 });
 

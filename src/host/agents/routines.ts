@@ -1,13 +1,35 @@
 import type { Routine, RoutineRun, RoutineSchedule, RunOutcome } from '../../shared/agents';
+import { type EndedBy, type Ending, type Life, parseLife } from '../../shared/routine-life';
 import type { Database } from '../kernel/database';
+import { endInstant } from './schedule';
 
 /** Runs kept per routine; older ones are dropped. */
 export const RUNS_KEPT = 200;
 
 /** A routine as stored: the contract's shape without `running`, plus its interval anchor. */
-export interface RoutineRecord extends Omit<Routine, 'running'> {
+export interface RoutineRecord extends Omit<Routine, 'running' | 'reason' | 'life' | 'ended'> {
   /** When an interval without allowed hours started counting. */
   readonly anchor: number;
+  readonly reason: string | null;
+  readonly life: Life | null;
+  readonly ended: Ending | null;
+  /** Runs and time with nothing to tell, for the one question "keep it?". */
+  readonly quiet: { readonly since: number; readonly runs: number };
+  /** When "keep it?" was asked, and the notice that asks it (`threadId:itemId`). */
+  readonly asked: { readonly at: number; readonly notice: string | null } | null;
+}
+
+/** The fields a record gets when nothing about its life is known (older code, tests). */
+export function noLife(
+  createdAt: number,
+): Pick<RoutineRecord, 'reason' | 'life' | 'ended' | 'quiet' | 'asked'> {
+  return {
+    reason: null,
+    life: null,
+    ended: null,
+    quiet: { since: createdAt, runs: 0 },
+    asked: null,
+  };
 }
 
 interface RoutineRow {
@@ -30,6 +52,16 @@ interface RoutineRow {
   briefing: number;
   created_at: number;
   updated_at: number;
+  reason?: string | null;
+  life?: string | null;
+  ends_at?: number | null;
+  ended_at?: number | null;
+  ended_by?: string | null;
+  ended_reason?: string | null;
+  quiet_since?: number | null;
+  quiet_runs?: number | null;
+  asked_at?: number | null;
+  asked_notice?: string | null;
 }
 
 interface RunRow {
@@ -46,11 +78,25 @@ interface RunRow {
   missed_count: number;
   error: string | null;
   nothing_new: number;
+  news?: number | null;
   held_reason?: string | null;
   held_since?: number | null;
 }
 
+const ENDED_BY: readonly EndedBy[] = ['date', 'agent', 'person', 'ran'];
+
+function lifeOf(text: string | null | undefined): Life | null {
+  if (text === null || text === undefined) return null;
+  try {
+    return parseLife(JSON.parse(text));
+  } catch {
+    // A life that does not read is no life: the agent records it again on its next run.
+    return null;
+  }
+}
+
 function toRecord(row: RoutineRow): RoutineRecord {
+  const endedBy = ENDED_BY.find((by) => by === row.ended_by) ?? null;
   return {
     id: row.id,
     agentId: row.agent_id,
@@ -71,6 +117,17 @@ function toRecord(row: RoutineRow): RoutineRecord {
     briefing: row.briefing === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    reason: row.reason ?? null,
+    life: lifeOf(row.life),
+    ended:
+      row.ended_at === null || row.ended_at === undefined || endedBy === null
+        ? null
+        : { at: row.ended_at, by: endedBy, reason: row.ended_reason ?? '' },
+    quiet: { since: row.quiet_since ?? row.created_at, runs: row.quiet_runs ?? 0 },
+    asked:
+      row.asked_at === null || row.asked_at === undefined
+        ? null
+        : { at: row.asked_at, notice: row.asked_notice ?? null },
   };
 }
 
@@ -89,6 +146,7 @@ function toRun(row: RunRow): RoutineRun {
     missedCount: row.missed_count,
     error: row.error,
     nothingNew: row.nothing_new === 1,
+    news: row.news === 1,
     heldBy:
       row.held_reason === 'running' || row.held_reason === 'waiting'
         ? { reason: row.held_reason, since: row.held_since ?? row.scheduled_for }
@@ -116,7 +174,26 @@ const ROUTINE_COLUMNS = [
   'briefing',
   'created_at',
   'updated_at',
+  'reason',
+  'life',
+  'ends_at',
+  'ended_at',
+  'ended_by',
+  'ended_reason',
+  'quiet_since',
+  'quiet_runs',
+  'asked_at',
+  'asked_notice',
 ] as const;
+
+/**
+ * The instant an `until` life ends, for the engine's one timer. A one-time routine has none:
+ * it ends when it ran (the scheduler marks it finished).
+ */
+function endsAtOf(r: RoutineRecord): number | null {
+  if (r.life?.kind !== 'until' || r.schedule.kind === 'once') return null;
+  return endInstant(r.life.at, r.timeZone);
+}
 
 function routineValues(r: RoutineRecord): (string | number | null)[] {
   return [
@@ -139,6 +216,16 @@ function routineValues(r: RoutineRecord): (string | number | null)[] {
     r.briefing ? 1 : 0,
     r.createdAt,
     r.updatedAt,
+    r.reason,
+    r.life === null ? null : JSON.stringify(r.life),
+    endsAtOf(r),
+    r.ended?.at ?? null,
+    r.ended?.by ?? null,
+    r.ended?.reason ?? null,
+    r.quiet.since,
+    r.quiet.runs,
+    r.asked?.at ?? null,
+    r.asked?.notice ?? null,
   ];
 }
 
@@ -158,15 +245,73 @@ export class RoutineStore {
     return rows.map(toRecord);
   }
 
-  /** Active routines of agents that are not paused: what the scheduler watches. */
-  schedulable(): RoutineRecord[] {
+  /**
+   * Active routines of agents that are not paused: what the scheduler watches. With `now`, one
+   * whose end has passed is left out: it does not run again (the engine ends it on the same timer).
+   */
+  schedulable(now: number | null = null): RoutineRecord[] {
+    const rows = (now === null
+      ? this.#db
+          .prepare(
+            `SELECT r.* FROM agents_routines r JOIN agents_agents a ON a.id = r.agent_id
+               WHERE r.active = 1 AND a.paused = 0`,
+          )
+          .all()
+      : this.#db
+          .prepare(
+            `SELECT r.* FROM agents_routines r JOIN agents_agents a ON a.id = r.agent_id
+               WHERE r.active = 1 AND a.paused = 0 AND r.ended_at IS NULL
+                 AND (r.ends_at IS NULL OR r.ends_at >= ?)`,
+          )
+          .all(now)) as unknown as RoutineRow[];
+    return rows.map(toRecord);
+  }
+
+  /** The earliest end of a routine that has not ended yet, paused or not. */
+  nextEnd(): number | null {
+    const row = this.#db
+      .prepare(
+        'SELECT MIN(ends_at) AS at FROM agents_routines WHERE ended_at IS NULL AND ends_at IS NOT NULL',
+      )
+      .get() as { at: number | null } | undefined;
+    return row?.at ?? null;
+  }
+
+  /** Routines whose end has come (or passed) and that have not ended yet. */
+  endsDue(now: number): RoutineRecord[] {
     const rows = this.#db
       .prepare(
-        `SELECT r.* FROM agents_routines r JOIN agents_agents a ON a.id = r.agent_id
-         WHERE r.active = 1 AND a.paused = 0`,
+        'SELECT * FROM agents_routines WHERE ended_at IS NULL AND ends_at IS NOT NULL AND ends_at <= ?',
+      )
+      .all(now) as unknown as RoutineRow[];
+    return rows.map(toRecord);
+  }
+
+  /** Ended routines (and one-time routines that ran) older than `before`: their keep is over. */
+  expired(before: number): RoutineRecord[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM agents_routines WHERE (ended_at IS NOT NULL AND ended_at < ?)
+           OR (ended_at IS NULL AND active = 0 AND paused_reason = 'finished' AND updated_at < ?)`,
+      )
+      .all(before, before) as unknown as RoutineRow[];
+    return rows.map(toRecord);
+  }
+
+  /** `until` lives stored before their end instant was: it is computed and kept. */
+  fillEnds(): void {
+    const rows = this.#db
+      .prepare(
+        "SELECT * FROM agents_routines WHERE ends_at IS NULL AND ended_at IS NULL AND life LIKE '%until%'",
       )
       .all() as unknown as RoutineRow[];
-    return rows.map(toRecord);
+    for (const row of rows) {
+      const record = toRecord(row);
+      const at = endsAtOf(record);
+      if (at !== null) {
+        this.#db.prepare('UPDATE agents_routines SET ends_at = ? WHERE id = ?').run(at, record.id);
+      }
+    }
   }
 
   get(id: string): RoutineRecord | null {
@@ -231,6 +376,39 @@ export class RoutineStore {
            SELECT id FROM agents_runs WHERE routine_id = ? ORDER BY scheduled_for DESC, rowid DESC LIMIT ?)`,
       )
       .run(run.routineId, run.routineId, RUNS_KEPT);
+  }
+
+  /** One run as stored (with what the run told the person). */
+  run(id: string): RoutineRun | null {
+    const row = this.#db.prepare('SELECT * FROM agents_runs WHERE id = ?').get(id) as
+      | RunRow
+      | undefined;
+    return row === undefined ? null : toRun(row);
+  }
+
+  /** The run told or asked the person something. */
+  markNews(runId: string): void {
+    this.#db.prepare('UPDATE agents_runs SET news = 1 WHERE id = ?').run(runId);
+  }
+
+  /** The last `limit` runs of every routine, newest first, in one read. */
+  lastRuns(limit: number): Map<string, RoutineRun[]> {
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM (
+           SELECT *, ROW_NUMBER() OVER (
+             PARTITION BY routine_id ORDER BY scheduled_for DESC, rowid DESC) AS place
+           FROM agents_runs)
+         WHERE place <= ? ORDER BY routine_id, place`,
+      )
+      .all(limit) as unknown as RunRow[];
+    const out = new Map<string, RoutineRun[]>();
+    for (const row of rows) {
+      const list = out.get(row.routine_id) ?? [];
+      list.push(toRun(row));
+      out.set(row.routine_id, list);
+    }
+    return out;
   }
 
   saveRun(run: RoutineRun): void {

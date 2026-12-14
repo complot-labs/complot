@@ -214,3 +214,90 @@ export const agentStrings = defineStrings({
     signInClose: 'Ya se puede cerrar esta pestaña y volver a Complot',
   },
 });
+
+/**
+ * What the engine says about a routine's life: the line an ended routine
+ * leaves in its conversation, the one question about a temporary routine that
+ * outlived its sense, and what the person reads in an approval.
+ */
+export const lifeStrings = defineStrings({
+  en: {
+    ended: (name: string, reason: string) =>
+      reason === '' ? `${name} ended` : `${name} ended: ${reason}`,
+    endedByDate: (date: string) => `It was set to run until ${date}`,
+    endedByTime: (time: string) => `It was set to run until ${time}`,
+    endedByYou: 'You ended it',
+    stillWanted: (name: string) => `Keep “${name}”?`,
+    staleReason: (condition: string, days: number) =>
+      `Waiting until ${condition}: nothing new for ${days} ${days === 1 ? 'day' : 'days'}`,
+    lifeAlways: 'No end set',
+    lifeUntil: (date: string) => `Until ${date}`,
+    lifeWhen: (condition: string) => `Until ${condition}`,
+    lifePassed: 'Its end date has passed',
+    endPassed: 'That end date has already passed',
+    endedRuns: 'It ended: start it again first',
+  },
+  es: {
+    ended: (name: string, reason: string) =>
+      reason === '' ? `Terminó «${name}»` : `Terminó «${name}»: ${reason}`,
+    endedByDate: (date: string) => `Estaba programada hasta el ${date}`,
+    endedByTime: (time: string) =>
+      `Estaba programada hasta ${time.startsWith('1:') ? 'la' : 'las'} ${time}`,
+    endedByYou: 'Se terminó a mano',
+    stillWanted: (name: string) => `¿Mantener «${name}»?`,
+    staleReason: (condition: string, days: number) =>
+      `Espera hasta que ${condition}: sin novedades hace ${days} ${days === 1 ? 'día' : 'días'}`,
+    lifeAlways: 'Sin fecha de fin',
+    lifeUntil: (date: string) => `Hasta el ${date}`,
+    lifeWhen: (condition: string) => `Hasta que ${condition}`,
+    lifePassed: 'Su fecha de fin ya pasó',
+    endPassed: 'Esa fecha de fin ya pasó',
+    endedRuns: 'Terminó: primero hay que volver a empezarla',
+  },
+});
+
+export type LifeWords = (typeof lifeStrings)['en'];
+
+/** What the agents domain says to the person about a watch: lines in the conversation and notifications. */
+export const watchStrings = defineStrings({
+  en: {
+    stoppedSignedOut: (name: string, agent: string) =>
+      `The watch “${name}” failed: the site signed out. Sign in on ${agent}’s computer and it starts again.`,
+    stoppedBlocked: (name: string, agent: string) =>
+      `The watch “${name}” failed: the site is blocked for ${agent}. Allow it, then turn the watch on.`,
+    stoppedGone: (name: string, agent: string) =>
+      `The watch “${name}” failed: what it checked is no longer there. Ask ${agent} to watch it again.`,
+    stoppedFailing: (name: string) =>
+      `The watch “${name}” failed 3 checks in a row. Turn it on to try again.`,
+    ceiling: (name: string, perHour: number) =>
+      `The watch “${name}” changed more than ${perHour === 1 ? 'once' : `${perHour} times`} this hour. The rest waits for the next hour.`,
+    endedByDate: 'Its end date came',
+    endedByAgent: 'Ended by the agent',
+    ended: (name: string) => `Stopped watching “${name}”`,
+    endedByYou: 'You ended it',
+    stillWanted: (name: string) => `Keep watching “${name}”?`,
+    staleReason: (days: number) =>
+      `Nothing it follows has changed in ${days === 1 ? 'a day' : `${days} days`}`,
+  },
+  es: {
+    stoppedSignedOut: (name: string, agent: string) =>
+      `La vigilancia «${name}» falló: el sitio cerró la sesión. Al iniciar sesión en la computadora de ${agent}, vuelve a empezar.`,
+    stoppedBlocked: (name: string, agent: string) =>
+      `La vigilancia «${name}» falló: el sitio está bloqueado para ${agent}. Hay que permitirlo y volver a activarla.`,
+    stoppedGone: (name: string, agent: string) =>
+      `La vigilancia «${name}» falló: lo que revisaba ya no está. Se le puede pedir a ${agent} que lo vigile de nuevo.`,
+    stoppedFailing: (name: string) =>
+      `La vigilancia «${name}» falló 3 revisiones seguidas. Se puede volver a activar para probar de nuevo.`,
+    ceiling: (name: string, perHour: number) =>
+      `La vigilancia «${name}» cambió más de ${perHour === 1 ? 'una vez' : `${perHour} veces`} en esta hora. El resto espera a la hora siguiente.`,
+    endedByDate: 'Llegó su fecha de fin',
+    endedByAgent: 'La terminó el agente',
+    ended: (name: string) => `Dejó de vigilar «${name}»`,
+    endedByYou: 'Se terminó a mano',
+    stillWanted: (name: string) => `¿Seguir vigilando «${name}»?`,
+    staleReason: (days: number) =>
+      `Lo que sigue no cambió en ${days === 1 ? 'un día' : `${days} días`}`,
+  },
+});
+
+export type WatchWords = (typeof watchStrings)['en'];
