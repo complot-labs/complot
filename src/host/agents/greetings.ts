@@ -520,7 +520,8 @@ export function greetingPrompt(input: {
   readonly more: number;
 }): string {
   // Words a free model got wrong in a live run, each said plainly: a first hello is not a
-  // return; a return says how long; the facts keep their order.
+  // return; a return says how long; the facts keep their order. No stock phrase a model would
+  // say back ("how things stand", "below"): it reads its request as a brief, not as words to use.
   const away = awayWords(input.awayMs ?? AWAY_MS);
   const moment =
     input.kind === 'first'
@@ -534,13 +535,13 @@ export function greetingPrompt(input: {
     `Greet the person. ${moment} You speak first, as their chief of staff.`,
     `Write in ${LANGUAGE_NAME[input.language]}, in your own voice, short and plain.`,
     `${hello}, with their name if you know it from your memory or this conversation (never guess a name).`,
-    `Then one line on how things stand${input.facts.length === 0 ? '' : ` (${input.facts.length} new ${input.facts.length === 1 ? 'thing' : 'things'} below)`}.`,
+    `Then one sentence on what is new${input.facts.length === 0 ? '' : ` (${input.facts.length} new ${input.facts.length === 1 ? 'thing' : 'things'})`}.`,
   ];
   if (input.facts.length > 0) {
     lines.push(
       `Then at most ${ITEMS_MAX} items from the facts below, in the order given (the most useful come first), one per line, as "- a few words [n]", where n is the number of the fact.`,
       'Every item comes from one fact below. Name nothing that is not in the facts: no other task, file, person, number or outcome.',
-      'You may end with one idea, as a last plain sentence (not a question), only if it follows from these facts. Otherwise end after the items: no closing line.',
+      'You may end with one idea, as a last plain sentence (not a question), only if it follows from these facts and decides nothing that is the person’s to decide (a payment, a time, a yes or no). Otherwise end after the items: no closing line.',
     );
   } else {
     lines.push('There is nothing new: write those two lines only, with no list and no offer.');

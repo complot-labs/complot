@@ -1528,6 +1528,8 @@ export interface AgentsDomain {
           readonly subject: string;
           readonly body: string;
           readonly about: string | null;
+          /** Where a fact it states comes from, as the agent would say it. */
+          readonly source?: string | null;
         };
       };
       /** What the chief decided (`greet:first`, `hold:typing`, `quiet:notAway` …) and how long gathering took. */

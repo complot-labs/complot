@@ -123,6 +123,8 @@ export interface ReplyDraft {
   readonly about: string | null;
   /** The message that brought that mail into the conversation, when there is one. */
   readonly sourceItemId: string | null;
+  /** Where a fact the reply states comes from; absent or null when it states none. */
+  readonly source?: ReplySource | null;
   readonly state: 'ready' | 'sending' | 'sent' | 'failed';
   /** Why it was not sent, in the app's or the app's own words. */
   readonly error: string | null;
@@ -130,6 +132,15 @@ export interface ReplyDraft {
   readonly updatedAt: number;
   readonly sentAt: number | null;
 }
+
+/**
+ * Where a fact a prepared reply states comes from: the person's answer (`by` names the agent
+ * that answered for them, null when they did), or something the agent read, in its words
+ * ("Ledger's report of Dec 12").
+ */
+export type ReplySource =
+  | { readonly kind: 'answer'; readonly by: string | null }
+  | { readonly kind: 'read'; readonly what: string };
 
 /** What the chief can do that the person has not used yet, shown one a day in the first days. */
 export const CAPABILITIES = ['briefing', 'team', 'apps', 'watch'] as const;

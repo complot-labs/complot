@@ -133,6 +133,14 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  .pr-from {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+  }
   .pr-body-edit {
     width: 100%;
     min-height: calc(var(--type-prose-line) * 4);

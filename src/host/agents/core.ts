@@ -18,6 +18,7 @@ import {
   type AppSignState,
   type AttentionItem,
   type AttentionList,
+  answeringAgent,
   type Briefing,
   type BriefingItem,
   type BriefingTime,
@@ -545,6 +546,12 @@ export class AgentsCore {
       tools: (app, signal) => this.accounts.tools(app, signal),
       call: (app, tool, input, signal) => this.accounts.call(app, tool, input, signal),
       items: (threadId) => this.#o.sessions.items({ threadId, beforeSeq: null, limit: 80 }).items,
+      answeredSince: (threadId, since) => {
+        const question = this.questions.answeredSince(threadId, since);
+        if (question === null) return null;
+        const agent = answeringAgent(question);
+        return { by: agent === null ? null : (this.store.get(agent)?.name ?? null) };
+      },
       note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
       emit: (draft) => this.#o.emit('draftChanged', draft),
     });

@@ -38,6 +38,10 @@ export const presenceStrings = defineStrings({
     lapsed: (app: string) => `The sign-in to ${app} lapsed`,
     reconnect: 'Reconnect',
     original: 'Read the mail it answers',
+    // Where a fact the reply states comes from
+    fromAnswer: 'From your answer',
+    fromAnswerOf: (agent: string) => `From ${agent}’s answer`,
+    fromRead: (what: string) => `From ${what}`,
 
     // Still going on with a project?
     stillGoing: (project: string) => `Still going on with ${project}?`,
@@ -112,6 +116,9 @@ export const presenceStrings = defineStrings({
     lapsed: (app: string) => `La sesión de ${app} caducó`,
     reconnect: 'Volver a conectar',
     original: 'Leer el correo que responde',
+    fromAnswer: 'Según la respuesta recibida',
+    fromAnswerOf: (agent: string) => `Según la respuesta de ${agent}`,
+    fromRead: (what: string) => `Según ${what}`,
 
     stillGoing: (project: string) => `¿Sigue en marcha «${project}»?`,
     untouched: (days: number) =>

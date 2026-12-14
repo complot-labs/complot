@@ -146,6 +146,16 @@ export function DraftCard({
             </div>
           )}
           <p className="pr-body">{draft.body}</p>
+          {/* Where a fact it states comes from, quietly; nothing when it states none. */}
+          {draft.source != null && (
+            <p className="pr-from" data-field="source">
+              {draft.source.kind === 'read'
+                ? s.fromRead(draft.source.what)
+                : draft.source.by === null
+                  ? s.fromAnswer
+                  : s.fromAnswerOf(draft.source.by)}
+            </p>
+          )}
         </div>
       ) : (
         <div className="pr-mail pr-editing" data-field="mail">

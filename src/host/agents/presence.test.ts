@@ -11,7 +11,14 @@ import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import { demoGreeting } from '../sessions/drivers/demo/greeting';
 import { silent } from '../sessions/engine/testing';
-import { type SendShape, sendInput, sendShapeOf, sourceItem } from './drafts';
+import {
+  DraftStore,
+  repliesToolset,
+  type SendShape,
+  sendInput,
+  sendShapeOf,
+  sourceItem,
+} from './drafts';
 import {
   AWAY_MS,
   CEILING,
@@ -889,6 +896,60 @@ describe('a reply prepared for a mail', () => {
     expect(server.sent).toEqual([]);
   });
 
+  it('says where a fact it states comes from, and never claims an answer nobody gave', async () => {
+    const { core, chief, say } = await mailroom();
+    await say(chief.id, 'call app-mail.read_mail {"id":"m1"}');
+    const thread = core.require(chief.id).mainThreadId as string;
+    const prepare = (body: string, source: string | null) =>
+      core.drafts.prepare(
+        chief.id,
+        thread,
+        {
+          app: 'Mail',
+          to: 'ana@example.com',
+          subject: 'Re: Invoice March',
+          body,
+          about: null,
+          replyTo: null,
+          source,
+        },
+        AbortSignal.timeout(5000),
+      );
+    // Nobody answered since the mail was read: a reply "from their answer" states what nobody said.
+    await expect(prepare('The total is right.', 'answer')).rejects.toThrow(
+      'The person has not answered anything here since you read that mail',
+    );
+    expect(core.drafts.list(5)).toEqual([]);
+    // From something it read, named; nothing when it states no fact.
+    expect((await prepare('Paid on Dec 12.', "Ledger's report of Dec 12")).source).toEqual({
+      kind: 'read',
+      what: "Ledger's report of Dec 12",
+    });
+    expect((await prepare('Thanks, received.', null)).source).toBeNull();
+    // The person answers what the chief asked: now the reply is theirs to state.
+    const asked = say(
+      chief.id,
+      'call complot-person.ask {"question":"Is the March total right?","options":["Yes","No"]}',
+    );
+    await until(() => core.questions.pending(chief.id).length === 1);
+    core.questions.answer(core.questions.pending(chief.id)[0]?.id as string, 'Yes', null, 'press');
+    await asked;
+    const answered = await prepare('The total is right.', 'answer');
+    expect(answered.source).toEqual({ kind: 'answer', by: null });
+    // Kept as it was said, across a read of the store.
+    expect(core.drafts.list(1)[0]?.source).toEqual({ kind: 'answer', by: null });
+  });
+
+  it('tells the agent not to guess what only the person knows', () => {
+    const [prepare] = repliesToolset({
+      prepareReply: async () => {
+        throw new Error('not prepared here');
+      },
+    }).tools;
+    expect(prepare?.description).toContain('do not guess and do not write it as if you knew');
+    expect(prepare?.description).toContain('ask the person one question first');
+  });
+
   it('is refused where no app is on', async () => {
     const test = await makeCore();
     cleanup.push(test.dispose);
@@ -898,7 +959,15 @@ describe('a reply prepared for a mail', () => {
       test.core.drafts.prepare(
         agent.id,
         thread,
-        { app: 'Mail', to: 'a@x.com', subject: 'Hi', body: 'Yes', about: null, replyTo: null },
+        {
+          app: 'Mail',
+          to: 'a@x.com',
+          subject: 'Hi',
+          body: 'Yes',
+          about: null,
+          replyTo: null,
+          source: null,
+        },
         AbortSignal.timeout(5000),
       ),
     ).rejects.toThrow('No connected app is on for you');
@@ -908,6 +977,31 @@ describe('a reply prepared for a mail', () => {
 // --------------------------------------------------------------- storage
 
 describe('the storage', () => {
+  it('keeps the replies prepared before they said their source', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'presence-db-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const db = openDatabase(join(dir, 'old.db'));
+    cleanup.push(() => db.close());
+    const at = agentsMigrations.findIndex((m) => m.name === 'drafts-say-their-source');
+    expect(at).toBeGreaterThan(0);
+    runMigrations(db, [{ domain: 'agents', migrations: agentsMigrations.slice(0, at) }], silent);
+    db.prepare(
+      `INSERT INTO agents_drafts (id, agent_id, thread_id, item_id, app_id, app, tool, to_addr,
+         subject, body, about, reply, source_item_id, state, error, created_at, updated_at, sent_at)
+       VALUES ('d1', 'a', 't', NULL, 'app', 'Mail', 'send_mail', 'ana@example.com', 'Re: Hi',
+         'Thanks.', NULL, NULL, NULL, 'ready', NULL, 1, 1, NULL)`,
+    ).run();
+    expect(runMigrations(db, [{ domain: 'agents', migrations: agentsMigrations }], silent)).toBe(
+      agentsMigrations.length - at,
+    );
+    expect(new DraftStore(db).get('d1')).toMatchObject({
+      to: 'ana@example.com',
+      body: 'Thanks.',
+      state: 'ready',
+      source: null,
+    });
+  });
+
   it('migrates forward from a database the old schema built', () => {
     const dir = mkdtempSync(join(tmpdir(), 'presence-db-'));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -919,7 +1013,9 @@ describe('the storage', () => {
     );
     runMigrations(db, [{ domain: 'agents', migrations: old }], silent);
     db.prepare("INSERT INTO agents_state (key, value) VALUES ('kept', 'yes')").run();
-    expect(runMigrations(db, [{ domain: 'agents', migrations: agentsMigrations }], silent)).toBe(1);
+    expect(runMigrations(db, [{ domain: 'agents', migrations: agentsMigrations }], silent)).toBe(
+      agentsMigrations.length - old.length,
+    );
     expect(db.prepare("SELECT value FROM agents_state WHERE key = 'kept'").get()).toEqual({
       value: 'yes',
     });

@@ -1047,6 +1047,10 @@ export default defineDomain('agents', {
               body: str(reply.body, 'body', 20_000),
               about: reply.about === null ? null : str(reply.about, 'about', 500),
               replyTo: null,
+              source:
+                reply.source === undefined || reply.source === null
+                  ? null
+                  : str(reply.source, 'source', 200),
             },
             AbortSignal.timeout(30_000),
           );

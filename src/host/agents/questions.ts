@@ -418,6 +418,22 @@ export class Questions {
     for (const row of rows) this.#open(row.id);
   }
 
+  /**
+   * The latest question of this conversation answered since `since` by the person or by an
+   * agent for them; never one a test hook or a tool answered.
+   */
+  answeredSince(threadId: string, since: number): AgentQuestion | null {
+    const row = this.#db
+      .prepare(
+        `SELECT * FROM agents_questions WHERE thread_id = ? AND kind = 'question'
+           AND state = 'answered' AND answered_at >= ?
+           AND (answered_by IS NULL OR answered_by NOT IN ('test', 'tool'))
+         ORDER BY answered_at DESC LIMIT 1`,
+      )
+      .get(threadId, since) as Row | undefined;
+    return row === undefined ? null : toQuestion(row);
+  }
+
   /** Whether an agent's ask raised in this conversation since `since` still waits for the person. */
   waitingIn(threadId: string, since: number): AgentQuestion | null {
     const row = this.#db
