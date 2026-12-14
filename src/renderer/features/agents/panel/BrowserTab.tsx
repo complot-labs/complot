@@ -171,10 +171,8 @@ function Computer({
             className="ag-card-more ag-card-watching"
             title={c.watchedPagesLabel(computer.watching)}
           >
-            <Icon name="eye" size={14} aria-hidden="true" />
-            <span aria-label={c.watchedPagesLabel(computer.watching)}>
-              {c.watchedPages(computer.watching)}
-            </span>
+            <Icon name="eye" size={14} />
+            {c.watchedPages(computer.watching)}
           </span>
         )}
       </span>

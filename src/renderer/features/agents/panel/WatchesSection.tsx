@@ -1058,7 +1058,7 @@ function WatchRow({
       data-active={watch.active ? '' : undefined}
     >
       <div className="ag-watch-head">
-        <Icon name={watchGlyph(watch)} size={14} className="ag-watch-glyph" aria-hidden="true" />
+        <Icon name={watchGlyph(watch)} size={14} className="ag-watch-glyph" />
         <div className="ag-routine-text">
           <span className="ag-routine-name ag-watch-said" title={watch.instruction}>
             {watch.name}
