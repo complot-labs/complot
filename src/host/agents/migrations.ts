@@ -396,4 +396,14 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_runs ADD COLUMN held_since INTEGER;
     `,
   },
+  {
+    // The chief of staff runs its team: a follow-up names the task it continues (`parent_id`),
+    // and a plain question the chief answered for the person keeps who answered it.
+    name: 'chief-follow-ups',
+    up: `
+      ALTER TABLE agents_delegations ADD COLUMN parent_id TEXT;
+      CREATE INDEX agents_delegations_parent ON agents_delegations(parent_id);
+      ALTER TABLE agents_questions ADD COLUMN answered_by TEXT;
+    `,
+  },
 ];

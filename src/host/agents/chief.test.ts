@@ -120,7 +120,7 @@ describe('one agent leads', () => {
   });
 
   it('tells the chief the live team and the rules of the job, and nobody else', async () => {
-    const { core, say, items } = await setup();
+    const { core, say, items, settings } = await setup();
     const writer = await core.create(
       draft('Writer', {
         role: 'drafts posts',
@@ -135,7 +135,12 @@ describe('one agent leads', () => {
     expect(told).toContain('- Writer (drafts posts) — Write in a plain voice. Now: paused.');
     expect(told).toContain('Route each task to the agent that owns that kind of work');
     expect(told).toContain('never hand the same task to two agents at once');
-    expect(told).toContain('propose a specialist for it; the person decides');
+    // It creates its agents itself (the default): never a second for a role one already has.
+    expect(told).toContain('create a specialist for it; never a second one');
+    expect(told).toContain('create_agent makes a new agent at once');
+    expect(told).toContain('call assign again with follow_up: true');
+    expect(told).toContain('Approvals are never yours to give');
+    expect(told).not.toContain('propose_agent');
     expect(told).toContain('Bring the person in only for decisions that need their judgment');
     expect(told).toContain('Never do in secret what another agent was asked to do');
     // A chief told only what assign does sent a task with send_message (real model, recorded).
@@ -149,6 +154,13 @@ describe('one agent leads', () => {
     expect(told).not.toContain('send_message (to, text) asks one of them for something');
     expect(core.instructionsOf(core.require(writer.id), null)).not.toContain('# Your team');
     expect(core.instructionsOf(core.require(writer.id), null)).not.toContain('with assign');
+    // Asking first, it proposes and the person decides.
+    settings.chiefCreates = 'ask';
+    const asking = core.instructionsOf(core.require(chief.id), null);
+    expect(asking).toContain('propose a specialist for it; the person decides');
+    expect(asking).toContain('propose_agent proposes one new agent');
+    expect(asking).not.toContain('create_agent');
+    settings.chiefCreates = 'itself';
 
     // The chief's session is running; a new agent joins and another resumes: its next
     // session knows them without being told (the whole instructions, streamed back).

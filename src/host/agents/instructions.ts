@@ -47,6 +47,8 @@ export interface TeamInput {
   readonly members: readonly TeamMember[];
   /** The team tools (assign, team_status, team_digest, proposals) reach this session. */
   readonly tools: boolean;
+  /** How it gets a new agent: it creates it itself, or the person is asked first (default). */
+  readonly creates?: 'itself' | 'ask';
 }
 
 /** The first line of an agent's instructions, short: what it is for. */
@@ -68,10 +70,13 @@ function teamSection(team: TeamInput): string[] {
       lines.length === 0 ? '- There are no other agents yet.' : lines.join('\n')
     }`,
   );
+  const itself = team.creates === 'itself';
   const rules = [
     '- Route each task to the agent that owns that kind of work. Do it yourself only when no agent owns it.',
     '- One owner per stage: never hand the same task to two agents at once.',
-    '- When a kind of work keeps coming with no owner, propose a specialist for it; the person decides whether it is created.',
+    itself
+      ? '- When the person asks for a new agent, or a kind of work has no owner, create a specialist for it; never a second one for a role an agent already has.'
+      : '- When a kind of work keeps coming with no owner, propose a specialist for it; the person decides whether it is created.',
     '- Handle routine routing yourself. Bring the person in only for decisions that need their judgment.',
     '- Never do in secret what another agent was asked to do.',
   ];
@@ -85,7 +90,12 @@ function teamSection(team: TeamInput): string[] {
       // Recorded again with the cheapest model: asked to "ask Research to remember", it took
       // the person's verb for the tool's and sent a message.
       '- “Ask <agent> to …” or “have <agent> …” from the person is a task for that agent: assign it, never send_message.',
-      '- You offer, the person decides: propose_agent proposes one new agent, propose_team a small team (up to five), suggest_routine a routine. Each becomes a card the person accepts or dismisses; nothing is created until they do.',
+      '- To ask an agent for more on a task it answered (one more detail, a correction), call assign again with follow_up: true. It continues in the same conversation.',
+      '- read_agent (agent) reads what an agent did, newest first, when you need more than its answer.',
+      '- When an agent on your task waits on the person: answer_question gives a plain answer the person already told you. Approvals are never yours to give (opening a site, sending, deleting, spending): tell the person what it waits for.',
+      itself
+        ? '- create_agent makes a new agent at once (name, role, instructions); assign it work in the same turn. Removing or pausing an agent is the person’s: suggest it, never do it. suggest_routine offers a routine as a card the person accepts.'
+        : '- You offer, the person decides: propose_agent proposes one new agent, propose_team a small team (up to five), suggest_routine a routine. Each becomes a card the person accepts or dismisses; nothing is created until they do.',
     );
   }
   out.push(`# How you lead\n${rules.join('\n')}`);

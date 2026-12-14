@@ -45,6 +45,66 @@ export function answerForModel(name: string, id: string, task: string, reply: st
   return `${name} answered the task you assigned (delegation ${id}):\n${quoted(firstLine(task))}\n\n${quoted(reply === '' ? '(no text)' : reply)}`;
 }
 
+/** The answer as the chief of staff reads it: with how to ask for more, said where it decides. */
+export function answerToChief(name: string, id: string, task: string, reply: string): string {
+  return `${answerForModel(name, id, task, reply)}\n\nTo ask ${name} for more on this task (one more detail, a correction), call assign again with follow_up: true; it continues in the same conversation, and the answer comes back the same way.`;
+}
+
+/** A task picked up again after Complot restarted while it was open. */
+export function resumeForModel(task: string, chief: string, id: string): string {
+  return [
+    `Complot restarted while you were on this task from ${chief}. Pick it up where you left off; do not start over what is done.`,
+    '',
+    task,
+    '',
+    `(${chief} leads the agents here and assigned you this task. Your final message in this turn goes back to ${chief} as your answer. Delegation ${id}.)`,
+  ].join('\n');
+}
+
+/** What `create_agent` returns to the chief once the agent exists. */
+export function madeForModel(name: string): string {
+  return `Created ${name}. It exists now and can take work: hand it the task with assign (agent: "${name}").`;
+}
+
+/** One event the chief is woken for, as a line of its wake. */
+export interface NewsForModel {
+  readonly kind: 'question' | 'request' | 'approval' | 'limit';
+  readonly agent: string;
+  readonly delegationId: string;
+  readonly subject: string | null;
+  readonly options: readonly string[];
+  /** ISO time, when known. */
+  readonly resetsAt: string | null;
+}
+
+/** What wakes the chief when agents working on its tasks need something. */
+export function newsForModel(news: readonly NewsForModel[]): string {
+  const lines = news.map((entry) => {
+    const task = `(delegation ${entry.delegationId})`;
+    switch (entry.kind) {
+      case 'question': {
+        const options = entry.options.length === 0 ? '' : ` (${entry.options.join(' / ')})`;
+        return `- ${entry.agent} is waiting for the person's answer ${task}:\n${quoted(`${entry.subject ?? ''}${options}`)}\n  If the person already told you the answer, give it with answer_question. If not, tell the person in one short sentence that ${entry.agent} needs their answer.`;
+      }
+      case 'request':
+        return `- ${entry.agent} is waiting for the person's answer in its own conversation ${task}:\n${quoted(entry.subject ?? '')}\n  Only the person can answer there. Tell them in one short sentence that ${entry.agent} needs their answer.`;
+      case 'approval':
+        return `- ${entry.agent} is waiting for the person to allow something ${task}:\n${quoted(entry.subject ?? '')}\n  Approvals are the person's alone: never allow anything for them. Tell the person in one short sentence what ${entry.agent} is waiting for.`;
+      default:
+        return `- ${entry.agent} cannot work on ${task}: its plan has run out${entry.resetsAt === null ? '' : ` until ${entry.resetsAt}`}. Tell the person in one short sentence, or hand the task to another agent with assign.`;
+    }
+  });
+  return [
+    'News from your team about tasks you assigned (the app tells you; nobody wrote this):',
+    ...lines,
+  ].join('\n');
+}
+
+/** A plain question answered by the chief, as the asking agent's next message. */
+export function chiefAnsweredForModel(chief: string, question: string, answer: string): string {
+  return `${chief} (who leads the agents here) answered what you asked the person earlier ("${question}"): ${answer}`;
+}
+
 /** A task that did not finish, as the chief's next message. */
 export function failureForModel(name: string, id: string, task: string, error: string): string {
   return `${name} could not finish the task you assigned (delegation ${id}):\n${quoted(firstLine(task))}\n\n${quoted(error)}`;
@@ -177,6 +237,11 @@ export const ENGINE_PHRASES: readonly string[] = [
   'could not reply (',
   'since its last look',
   'What the person asked this watch to do',
+  'call assign again with follow_up',
+  'Complot restarted while you were on this task',
+  'It exists now and can take work',
+  'News from your team about tasks you assigned',
+  'answered what you asked the person earlier',
 ];
 
 const ENGINE_SHAPES: readonly { readonly what: string; readonly shape: RegExp }[] = [
@@ -186,7 +251,7 @@ const ENGINE_SHAPES: readonly { readonly what: string; readonly shape: RegExp }[
   {
     what: 'a tool name',
     shape:
-      /\b(?:list_agents|send_message|create_agent|team_status|team_digest|propose_agent|propose_team|suggest_routine|list_routines|create_routine|update_routine|pause_routine|delete_routine|ask_person)\b/,
+      /\b(?:list_agents|send_message|create_agent|team_status|team_digest|propose_agent|propose_team|suggest_routine|list_routines|create_routine|update_routine|pause_routine|delete_routine|ask_person|read_agent|answer_question)\b/,
   },
   { what: 'a reply framing', shape: /^Reply from [^\n]+:$/m },
   { what: 'a delegation', shape: /\b[Dd]elegation [0-9a-f]{8}/ },

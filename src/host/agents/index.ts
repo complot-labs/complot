@@ -356,6 +356,9 @@ export default defineDomain('agents', {
         delegationsPerAgent: () => settings.get('agents.delegationsPerAgent'),
         checkIns: () => settings.get('agents.checkIns'),
         checkInMinutes: () => settings.get('agents.checkInMinutes'),
+        chiefCreates: () => settings.get('agents.chiefCreates'),
+        newAgentsPerDay: () => settings.get('agents.newAgentsPerDay'),
+        teamSize: () => settings.get('agents.teamSize'),
         language: () => settings.get('general.language'),
       },
       emit: (event, payload) => ctx.emit(event, payload),
@@ -395,6 +398,7 @@ export default defineDomain('agents', {
     // What the states say in words follows the person's language.
     const offLanguage = settings.subscribe((change) => {
       if (change.key === 'general.language') core.languageChanged();
+      if (change.key === 'agents.chiefCreates') core.chiefCreatesChanged();
     });
     ctx.onShutdown(() => {
       offLanguage();

@@ -56,8 +56,8 @@ async function team(options: Parameters<typeof makeCore>[0] = {}) {
 }
 
 describe('team tools', () => {
-  it('belong to the chief only; the chief proposes agents instead of creating them', async () => {
-    const { core, hub, say, writer, chief } = await team();
+  it('belong to the chief only; the chief creates agents itself, or proposes them when it asks first', async () => {
+    const { core, hub, say, writer, chief, settings } = await team();
     await say(chief.id, 'hello');
     await say(writer.id, 'hello');
     const toolsOf = (agentId: string) =>
@@ -70,17 +70,33 @@ describe('team tools', () => {
       'agents.assign',
       'agents.delegations',
       'agents.team_digest',
-      'agents.propose_agent',
-      'agents.propose_team',
+      'agents.create_agent',
+      'agents.read_agent',
+      'agents.answer_question',
       'routines.suggest_routine',
     ]) {
       expect(chiefTools).toContain(name);
     }
-    expect(chiefTools).not.toContain('agents.create_agent');
+    expect(chiefTools).not.toContain('agents.propose_agent');
+    expect(chiefTools).not.toContain('agents.propose_team');
     const writerTools = toolsOf(writer.id);
     expect(writerTools).toContain('agents.create_agent');
     expect(writerTools).toContain('routines.suggest_routine');
-    expect(writerTools.filter((t) => /team_|assign|delegations|propose_/.test(t))).toEqual([]);
+    expect(
+      writerTools.filter((t) => /team_|assign|delegations|propose_|read_agent|answer_q/.test(t)),
+    ).toEqual([]);
+
+    // Asking first, it proposes: one tool for one thing, the setting decides which.
+    settings.chiefCreates = 'ask';
+    core.chiefCreatesChanged();
+    await say(chief.id, 'hello');
+    const asking = toolsOf(chief.id);
+    expect(asking).toContain('agents.propose_agent');
+    expect(asking).toContain('agents.propose_team');
+    expect(asking).not.toContain('agents.create_agent');
+    settings.chiefCreates = 'itself';
+    core.chiefCreatesChanged();
+    await say(chief.id, 'hello');
 
     // The tools themselves steer work through assign (recorded with a real model: told what
     // send_message does as "ask another agent for something", a chief handed a task with it).
@@ -189,9 +205,13 @@ describe('team tools', () => {
       said: delegation?.reply,
     });
 
+    // The chief's turn that read the answer ended without asking for more: the task is done.
     await settled(chiefThread);
+    expect(core.delegations.get(delegation?.id as string)?.state).toBe('done');
     await say(chief.id, call('delegations', {}));
-    expect(results(items(chiefThread)).at(-1)).toContain(`[${delegation?.id}] Writer: replied`);
+    expect(results(items(chiefThread)).at(-1)).toContain(
+      `[${delegation?.id}] Writer: done — Draft the launch note.`,
+    );
   }, 30_000);
 
   // Each of these runs several turns of three agents: seconds on a loaded machine, hence the timeouts.
@@ -427,7 +447,7 @@ describe('proposals', () => {
   });
 
   it('proposes agents and a team for the person to pick from; nothing is created until then', async () => {
-    const { core, say, chief } = await team();
+    const { core, say, chief } = await team({ settings: { chiefCreates: 'ask' } });
     await say(
       chief.id,
       [

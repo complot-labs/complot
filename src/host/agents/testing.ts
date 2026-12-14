@@ -100,6 +100,9 @@ export interface TestSettings {
   delegationsPerAgent: number;
   checkIns: boolean;
   checkInMinutes: number;
+  chiefCreates: 'itself' | 'ask';
+  newAgentsPerDay: number;
+  teamSize: number;
 }
 
 /** A stand-in for the OS-protected store: reversible, and never the plain text. */
@@ -146,6 +149,9 @@ export async function makeCore(
     delegationsPerAgent: 3,
     checkIns: true,
     checkInMinutes: 20,
+    chiefCreates: 'itself',
+    newAgentsPerDay: 5,
+    teamSize: 12,
     ...options.settings,
   };
   const coreSettings: CoreSettings = {
@@ -158,6 +164,9 @@ export async function makeCore(
     delegationsPerAgent: () => settings.delegationsPerAgent,
     checkIns: () => settings.checkIns,
     checkInMinutes: () => settings.checkInMinutes,
+    chiefCreates: () => settings.chiefCreates,
+    newAgentsPerDay: () => settings.newAgentsPerDay,
+    teamSize: () => settings.teamSize,
   };
   const core = new AgentsCore({
     db: harness.db,

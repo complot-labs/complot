@@ -29,10 +29,12 @@ export function parseWaitOptions(raw: unknown): WaitOptions {
 
 /** The `agents` toolset's options: the waits, and what this session may do as a member of the team. */
 export interface AgentsToolOptions extends WaitOptions {
-  /** The session is the chief of staff's: the team tools are offered, `create_agent` is not. */
+  /** The session is the chief of staff's: the team tools are offered. */
   readonly chief: boolean;
   /** The session is a member's conversation for this room: `mention` is offered. */
   readonly room: string | null;
+  /** How the chief gets a new agent: it creates it itself, or the person is asked first. */
+  readonly creates: 'itself' | 'ask';
 }
 
 export function parseAgentsOptions(raw: unknown): AgentsToolOptions {
@@ -43,7 +45,17 @@ export function parseAgentsOptions(raw: unknown): AgentsToolOptions {
   if (room !== undefined && room !== null && typeof room !== 'string') {
     throw new Error('room must be a room id');
   }
-  return { ...wait, chief: chief === true, room: typeof room === 'string' ? room : null };
+  const creates =
+    raw === null || raw === undefined ? 'ask' : (raw as { creates?: unknown }).creates;
+  if (creates !== undefined && creates !== 'itself' && creates !== 'ask') {
+    throw new Error('creates must be itself or ask');
+  }
+  return {
+    ...wait,
+    chief: chief === true,
+    room: typeof room === 'string' ? room : null,
+    creates: creates === 'itself' ? 'itself' : 'ask',
+  };
 }
 
 /** A new agent as an agent proposes it. */
@@ -124,12 +136,29 @@ export interface AgentToolHost {
   ): Promise<{ readonly id: string; readonly name: string }>;
 
   // The chief of staff's team tools; each refuses a caller that does not lead.
+  /** The chief's new agent: made at once, or a card when it asks first. */
+  makeAgent(
+    agentId: string,
+    threadId: string | null,
+    input: {
+      readonly name: string;
+      readonly role: string;
+      readonly instructions: string;
+      readonly tool: string | null;
+      readonly model: string | null;
+    },
+  ): Promise<string>;
+  /** An agent's conversation read back, newest first, a page at a time. */
+  readAgent(agentId: string, agent: string, page: number): string;
+  /** A plain question of an agent on the chief's task, answered for the person. */
+  answerQuestion(agentId: string, agent: string, answer: string): string;
   teamStatus(agentId: string): string;
   assign(input: {
     readonly agentId: string;
     readonly threadId: string | null;
     readonly agent: string;
     readonly task: string;
+    readonly followUp?: boolean;
   }): Promise<string>;
   delegationLines(agentId: string): string;
   teamDigest(agentId: string, since: string | null): string;
@@ -652,33 +681,55 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
             ? 'Pass another agent news, or ask it a question it can answer from what it knows, and wait for its reply. A message hands over no work: anything you want an agent to do, however small (look something up, make something, remember something), is a task for assign.'
             : 'Ask another agent for something and wait for its reply. If the reply is not ready when this returns, it arrives as your next message.',
       },
-      tool<AgentsToolOptions>(
-        'create_agent',
-        'Create a new agent to hand work to. The person is asked first; it never gets more access than you.',
-        {
-          type: 'object',
-          properties: {
-            name: { type: 'string', maxLength: 40 },
-            role: { type: 'string', maxLength: 120 },
-            instructions: { type: 'string', maxLength: 8000 },
+      {
+        ...tool<AgentsToolOptions>(
+          'create_agent',
+          'Create a new agent to hand work to. The person is asked first; it never gets more access than you.',
+          {
+            type: 'object',
+            properties: {
+              name: { type: 'string', maxLength: 40 },
+              role: { type: 'string', maxLength: 120 },
+              instructions: { type: 'string', maxLength: 8000 },
+              tool: {
+                type: 'string',
+                description: 'Only to run it on another coding tool than yours. Default: yours.',
+                maxLength: 40,
+              },
+              model: {
+                type: 'string',
+                description: 'Only to give it another model than yours. Default: yours.',
+                maxLength: 80,
+              },
+            },
+            required: ['name', 'role', 'instructions'],
+            additionalProperties: false,
           },
-          required: ['name', 'role', 'instructions'],
-          additionalProperties: false,
-        },
-        async (input, context) => {
-          const { agentId, threadId } = caller(context);
-          const created = await host.createAgent(
-            agentId,
-            threadId,
-            { name: str(input.name), role: str(input.role), instructions: str(input.instructions) },
-            context.signal,
-          );
-          return `Created ${created.name}.`;
-        },
-        undefined,
-        // The chief of staff proposes instead: the person decides.
-        (options) => !options.chief,
-      ),
+          async (input, context) => {
+            const { agentId, threadId } = caller(context);
+            const ask = {
+              name: str(input.name),
+              role: str(input.role),
+              instructions: str(input.instructions),
+            };
+            if (context.options.chief) {
+              return host.makeAgent(agentId, threadId, {
+                ...ask,
+                tool: opt(input.tool),
+                model: opt(input.model),
+              });
+            }
+            const created = await host.createAgent(agentId, threadId, ask, context.signal);
+            return `Created ${created.name}.`;
+          },
+        ),
+        // The chief's agent exists at once; when it asks first, it proposes instead (below).
+        describeFor: (options: AgentsToolOptions) =>
+          options.chief
+            ? 'Create a new agent when the person asks for one or a kind of work has no owner: you give its name, role and instructions, and it exists at once, so you can assign it work in the same turn. It never gets more access than you and runs on your tool and model unless you name others. Never two agents for the same role: check list_agents first.'
+            : 'Create a new agent to hand work to. The person is asked first; it never gets more access than you.',
+        available: (options: AgentsToolOptions) => !options.chief || options.creates === 'itself',
+      },
       tool<AgentsToolOptions>(
         'mention',
         'Bring another member of this room in: it answers in the room after your message, with the room so far. Only when its part is needed; each mention spends that agent’s plan.',
@@ -716,14 +767,65 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
               description: 'Everything the agent needs to do it, in one message.',
               maxLength: 8000,
             },
+            follow_up: {
+              type: 'boolean',
+              description:
+                'true to ask for more on the task you last gave this agent (one more detail, a correction): it continues in the same conversation, with what it already found.',
+            },
           },
           required: ['agent', 'task'],
           additionalProperties: false,
         },
         (input, context) => {
           const { agentId, threadId } = caller(context);
-          return host.assign({ agentId, threadId, agent: str(input.agent), task: str(input.task) });
+          return host.assign({
+            agentId,
+            threadId,
+            agent: str(input.agent),
+            task: str(input.task),
+            followUp: input.follow_up === true,
+          });
         },
+      ),
+      teamTool(
+        'read_agent',
+        'Read what an agent you lead did: what it was asked, its steps one line each, what it answered, open questions and its last failure. Newest first, a few turns a page.',
+        {
+          type: 'object',
+          properties: {
+            agent: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
+            page: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 50,
+              description: 'Default 1, the newest.',
+            },
+          },
+          required: ['agent'],
+          additionalProperties: false,
+        },
+        (input, context) =>
+          host.readAgent(
+            caller(context).agentId,
+            str(input.agent),
+            typeof input.page === 'number' ? input.page : 1,
+          ),
+        { readOnlyHint: true },
+      ),
+      teamTool(
+        'answer_question',
+        'Answer for the person a plain question an agent on your task is waiting on, when the person already told you the answer. Never for an approval (opening a site, sending, deleting, spending): those are the person’s alone.',
+        {
+          type: 'object',
+          properties: {
+            agent: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
+            answer: { type: 'string', maxLength: 2000 },
+          },
+          required: ['agent', 'answer'],
+          additionalProperties: false,
+        },
+        (input, context) =>
+          host.answerQuestion(caller(context).agentId, str(input.agent), str(input.answer)),
       ),
       teamTool(
         'delegations',
@@ -749,7 +851,8 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
         (input, context) => host.teamDigest(caller(context).agentId, opt(input.since)),
         { readOnlyHint: true },
       ),
-      teamTool(
+      // When the chief asks first, it offers and the person decides; otherwise it creates each.
+      tool<AgentsToolOptions>(
         'propose_agent',
         'Propose one new specialist when a kind of work keeps coming with no owner. It shows as a card; the person decides, and nothing is created until they accept.',
         memberSchema,
@@ -757,8 +860,10 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
           const { agentId, threadId } = caller(context);
           return host.propose(agentId, threadId, 'agent', [memberOf(input)]);
         },
+        undefined,
+        (options) => options.chief && options.creates === 'ask',
       ),
-      teamTool(
+      tool<AgentsToolOptions>(
         'propose_team',
         'Propose a small team (two to five agents) when the person asks for one. It shows as a card; the person picks who to create.',
         {
@@ -774,6 +879,8 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
           const members = Array.isArray(input.members) ? input.members.map(memberOf) : [];
           return host.propose(agentId, threadId, 'team', members);
         },
+        undefined,
+        (options) => options.chief && options.creates === 'ask',
       ),
     ],
   };

@@ -419,7 +419,8 @@ export function scriptFor(prompt: string): Step[] {
     .split(/\r?\n/)
     .filter((line) => !line.trimStart().startsWith('>'))
     .join('\n');
-  const words = new Set(own.toLowerCase().split(/[^a-z]+/));
+  // A tool's name (`answer_question`) is one word: the app's own messages name tools.
+  const words = new Set(own.toLowerCase().split(/[^a-z_]+/));
   const has = (word: string): boolean => words.has(word);
   if (has('whoami')) return [{ type: 'whoami' }];
   if (has('fail')) {
