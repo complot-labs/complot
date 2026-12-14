@@ -20,6 +20,7 @@ import {
   serveLive,
 } from '../../scripts/lib/standin-live.ts';
 import { type StandIn, startStandIn } from '../../scripts/lib/standin-mail.ts';
+import { browserOpen, detailsOpen, section } from '../../scripts/lib/watch-run.ts';
 
 const room = '.ag-room';
 
@@ -131,6 +132,7 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await expect.poll(() => live?.hits.signIn ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
       await inPage(app as ElectronApplication, '/signin', PERSON_SIGNS_IN);
       await expect.poll(() => live?.seats() ?? 0, { timeout: 15_000 }).toBe(1);
+      await browserOpen(page);
       await expect(page.locator('.ag-card .ag-card-title')).toHaveText(
         'Harbor City v Rovers · Harbor League',
         { timeout: 15_000 },
@@ -151,17 +153,22 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
         }),
       );
       await idle(page);
-      await expect(pageRow).toHaveCount(1);
-      await expect(pageRow.locator('.ag-watch-said')).toHaveText('Harbor City v Rovers');
-      await expect(pageRow.locator('.ag-routine-when-words')).toContainText('Every 10 s');
-      await expect(pageRow.locator('.ag-routine-when-words')).toContainText('Until the match ends');
       // The watch keeps a page of its own: one more page on the computer, never the one its card
       // shows while the agent has a page of its own.
+      await browserOpen(page);
       await expect(page.locator('.ag-card')).toHaveCount(1);
       await expect(page.locator('.ag-card .ag-card-title')).toHaveText(
         'Harbor City v Rovers · Harbor League',
       );
-      await expect(page.locator('.ag-card .ag-card-more')).toHaveText('1 more page');
+      await expect(page.locator('.ag-card .ag-card-more')).toHaveText('1 more page', {
+        timeout: 15_000,
+      });
+      await detailsOpen(page);
+      await section(page, 'watches');
+      await expect(pageRow).toHaveCount(1);
+      await expect(pageRow.locator('.ag-watch-said')).toHaveText('Harbor City v Rovers');
+      await expect(pageRow.locator('.ag-routine-when-words')).toContainText('Every 10 s');
+      await expect(pageRow.locator('.ag-routine-when-words')).toContainText('Until the match ends');
       const boards = await app?.evaluate(
         ({ webContents }, host) =>
           webContents.getAllWebContents().filter((entry) => entry.getURL().startsWith(host)).length,

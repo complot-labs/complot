@@ -19,6 +19,7 @@ import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { leagueTools, scoreSwitch, serveLive } from './lib/standin-live.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 import {
+  browserOpen,
   choose,
   closeApp,
   closeDialogs,
@@ -213,6 +214,7 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     await page.waitForTimeout(1500);
     await send(page, w.watch);
     // The computer while the page watch looks: its own page is one more page, never the card's.
+    await browserOpen(page);
     await page.waitForSelector('.ag-card .ag-card-more', { timeout: 20_000 });
     await settle(page, 1200);
     await page.screenshot({ path: join(out, `watches-computer-dark-${language}-1280.png`) });

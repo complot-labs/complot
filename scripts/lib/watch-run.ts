@@ -140,6 +140,13 @@ export async function detailsClosed(page: Page): Promise<void> {
   }
 }
 
+/** The panel shows the agent's computer: its one card. */
+export async function browserOpen(page: Page): Promise<void> {
+  const button = page.locator('[data-control="browser"]');
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await page.locator('.ag-browser, .ag-panel .ui-empty').first().waitFor();
+}
+
 export async function section(page: Page, id: string): Promise<void> {
   await page
     .locator(`[data-section="${id}"]`)
