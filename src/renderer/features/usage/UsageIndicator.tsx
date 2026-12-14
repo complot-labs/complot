@@ -32,8 +32,6 @@ const OPEN_DELAY = 250;
 const CLOSE_DELAY = 150;
 /** Resting the pointer on a mark this long chooses it; crossing the row chooses nothing. */
 export const REST_MS = 200;
-/** Focus that comes back to the ring this soon after a close is the close's, not a person's. */
-const REFOCUS_MS = 400;
 
 export interface UsageIndicatorProps {
   /** The tool of the chat it sits in; the most constrained tool when left out. */
@@ -88,8 +86,6 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   const [now, setNow] = useState(() => Date.now());
   // The tool chosen in the row: it lasts while the popover is open and is stored nowhere.
   const [chosen, setChosen] = useState<string | null>(null);
-  // When it last closed: the focus that comes back to the ring on Escape must not open it again.
-  const closedAt = useRef(0);
 
   const home = openOn(providerId, providers, limits);
   const ring = ringOf(home, limits, warnAt);
@@ -125,10 +121,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
         // A click goes to Settings; hovering and the keyboard show the popover.
         if (next && details.reason === 'trigger-press') return;
         if (next) show();
-        else {
-          closedAt.current = performance.now();
-          setOpen(false);
-        }
+        else setOpen(false);
       }}
     >
       <Base.Trigger
@@ -146,10 +139,10 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
             data-tone={ring.kind === 'figure' ? ring.tone : undefined}
             data-figure={ring.kind === 'none' ? 'none' : undefined}
             data-provider={home}
-            onFocus={(event) => {
-              // Reached with the keyboard, it opens as hover does: Tab then walks into it.
-              const back = performance.now() - closedAt.current < REFOCUS_MS;
-              if (!open && !back && event.currentTarget.matches(':focus-visible')) show();
+            onKeyUp={(event) => {
+              // Reached with Tab (its key comes up here), it opens as hover does; focus that comes
+              // back to it on Escape or from Settings does not.
+              if (event.key === 'Tab' && !open) show();
             }}
             onClick={() => {
               setOpen(false);
@@ -176,6 +169,8 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
             className="ui-popover ui-glass usage-popover"
             data-weight="thick"
             aria-label={s.usage}
+            // The ring keeps the focus when it opens: Tab walks into the row, Tab again past it.
+            initialFocus={false}
           >
             <UsageSwitch
               providers={providers}
