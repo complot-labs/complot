@@ -80,3 +80,15 @@ export function ringOf(
     tone: toneOf(top.window.usedPercent, warnAt),
   };
 }
+
+/**
+ * A tool's line under its own name, the panel's title: the rest of it once, from a capital.
+ * A tool's words usually start with its name ("Cursor does not report its usage", "Grok is
+ * signed out"); under "Cursor" they read "Does not report its usage", "Signed out". A line
+ * that does not start with the name is kept as it is.
+ */
+export function underName(line: string, name: string): string {
+  if (!line.startsWith(`${name} `)) return line;
+  const rest = line.slice(name.length + 1).replace(/^is /, '');
+  return rest.charAt(0).toLocaleUpperCase() + rest.slice(1);
+}

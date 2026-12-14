@@ -8,9 +8,18 @@
  * Mail and addresses can be made here by hand; a page is chosen by the agent
  * (the empty state says to ask it).
  */
-import { cloneElement, type FormEvent, type ReactElement, useId, useRef, useState } from 'react';
+import {
+  cloneElement,
+  type FormEvent,
+  type ReactElement,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import type { Agent, ConnectedApp, Watch, WatchLook } from '../../../../shared/agents';
 import { catalogApp } from '../../../../shared/app-catalog';
+import type { SiteRule } from '../../../../shared/browser';
 import type { Language } from '../../../../shared/i18n';
 import { CONDITION_LIMIT, REASON_LIMIT } from '../../../../shared/routine-life';
 import {
@@ -43,6 +52,7 @@ import { clock, clockRange, whenWords } from '../format';
 import { useLevel } from '../level';
 import { listedSiteOf, showComputer, siteOf } from '../sites';
 import { type AgentsStrings, agentsStrings } from '../strings';
+import { profileOf } from '../tabs';
 import {
   useSecondsOnScreen,
   useWatches,
@@ -52,6 +62,7 @@ import {
   watchShape,
   watchState,
 } from '../watches';
+import { deniedOrigins, partOption, stopAction, watchUrl } from './watch-stops';
 
 /**
  * Apps a mail watch of this agent can look at: signed in with their own account or
@@ -383,17 +394,7 @@ function WatchForm({
   if (apps.length > 0) kinds.push({ value: 'mail', label: s.watchKindMail });
   if (canAddress) kinds.push({ value: 'address', label: s.watchKindAddress });
   const partOptions =
-    parts.phase === 'read'
-      ? parts.parts.map((offered) => ({
-          value: offered.part ?? '',
-          label:
-            offered.part === null
-              ? s.watchPartAll
-              : offered.now === ''
-                ? offered.label
-                : `${offered.label} · ${offered.now}`,
-        }))
-      : [];
+    parts.phase === 'read' ? parts.parts.map((offered) => partOption(offered, s.watchPartAll)) : [];
   return (
     <form className="ag-form" onSubmit={submit} data-form="watch" data-shape={shape} noValidate>
       {/* The fields scroll inside the dialog; its foot, with Save, stays in sight. */}
@@ -405,9 +406,9 @@ function WatchForm({
             <span className="ag-watch-follows">{followsWords(watch, apps, s)}</span>
           </div>
         ) : (
-          kinds.length > 1 && (
-            <div className="ag-field">
-              <span id={`${ids}kind`}>{s.watchKind}</span>
+          <div className="ag-field">
+            <span id={`${ids}kind`}>{s.watchKind}</span>
+            {kinds.length > 1 ? (
               <Select
                 size={28}
                 labelledBy={`${ids}kind`}
@@ -417,8 +418,14 @@ function WatchForm({
                 }
                 options={kinds}
               />
-            </div>
-          )
+            ) : (
+              <span className="ag-watch-follows">{kinds[0]?.label}</span>
+            )}
+            {/* A page and an app's tool are chosen by the agent, which reads them first. */}
+            <span className="ag-watch-kinds-more" data-note="kinds">
+              {s.watchKindsMore(agent.name)}
+            </span>
+          </div>
         )}
         {watch === null && mail && apps.length > 1 && (
           <div className="ag-field">
@@ -959,12 +966,12 @@ function WatchLog({
 }
 
 /** Why a watch failed and the app turned it off, in a few words. */
-function stoppedWords(watch: Watch, s: AppsStrings): string {
+function stoppedWords(watch: Watch, s: AppsStrings, action: StopAction): string {
   switch (watch.stopped?.reason) {
     case 'signedOut':
       return s.watchStoppedSignedOut;
     case 'blocked':
-      return s.watchStoppedBlocked;
+      return action === 'none' ? s.watchStoppedRefused : s.watchStoppedBlocked;
     case 'gone':
       return s.watchStoppedGone;
     default:
@@ -986,15 +993,50 @@ function endedWords(watch: Watch, s: AppsStrings): string[] {
   return reason === '' ? [by] : [by, reason];
 }
 
+type StopAction = ReturnType<typeof stopAction>;
+
+/**
+ * The agent's site rules, read only for a watch stopped as blocked (`on`): whether the person
+ * blocked the site for this agent, which can be undone here, or the site refuses by itself.
+ * `null` until read.
+ */
+function useSiteRules(agentId: string, on: boolean): readonly SiteRule[] | null {
+  const [rules, setRules] = useState<readonly SiteRule[] | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    const profile = profileOf(agentId);
+    const load = (): void => {
+      host.call('browser.siteRules', { profile }).then(
+        (list) => {
+          if (live) setRules(list);
+        },
+        // Unread, nothing is offered beside the reason.
+        () => undefined,
+      );
+    };
+    load();
+    const off = host.on('browser.siteRulesChanged', (changed) => {
+      if (changed.profile === profile) load();
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [agentId, on]);
+  return on ? rules : null;
+}
+
 /** Watches whose log is open: kept while the window lives, so a row keeps it open. */
 const logsOpen = new Set<string>();
 
 /**
  * One watch: its kind's glyph, its name, one grey line, and its switch, log, Edit and menu,
  * in the same places whatever its state. A watch the app turned off after failing adds why, in
- * the warning ink, and the one thing that fixes it where there is one (signed out: signing in
- * on the agent's computer, which starts it again). The switch turns it on, or starts an ended
- * one again.
+ * the warning ink, and the one thing that can be done (`stopAction`): signed out, signing in
+ * on the agent's computer, which starts it again; blocked for this agent, unblocking the site,
+ * which turns it on; gone, removing it; refused by the site itself, that nothing can be done
+ * from here. The switch turns it on, or starts an ended one again.
  */
 function WatchRow({
   agent,
@@ -1048,11 +1090,21 @@ function WatchRow({
     ...howWords(watch, now, language, s, a),
     ...(undocumentedFeed(app) ? s.watchSiteFeed(app?.name ?? '').split(' · ') : []),
   ];
-  const signedOut =
-    state === 'stopped' &&
-    watch.stopped?.reason === 'signedOut' &&
-    watch.target !== null &&
-    watch.target.kind !== 'app';
+  const rules = useSiteRules(agent.id, state === 'stopped' && watch.stopped?.reason === 'blocked');
+  const action = state === 'stopped' ? stopAction(watch, rules) : null;
+  // The person blocked the site for this agent: lifted for its whole site, and the watch on.
+  const unblock = (): void => {
+    const url = watchUrl(watch);
+    if (url === null || rules === null) return;
+    const profile = profileOf(agent.id);
+    void Promise.all(
+      deniedOrigins(rules, url).map((origin) =>
+        host.call('browser.setSiteRule', { profile, origin, rule: null }),
+      ),
+    )
+      .then(() => host.call('agents.setWatchActive', { id: watch.id, active: true }))
+      .catch(fail);
+  };
   return (
     <li
       ref={row}
@@ -1073,8 +1125,8 @@ function WatchRow({
           </span>
           {state === 'stopped' && (
             <span className="ag-watch-stopped" role="status">
-              <span>{stoppedWords(watch, s)}</span>
-              {signedOut && (
+              <span>{stoppedWords(watch, s, action)}</span>
+              {action === 'signIn' && (
                 <Button
                   size={24}
                   icon="log-in"
@@ -1084,6 +1136,31 @@ function WatchRow({
                 >
                   {s.watchSignIn}
                 </Button>
+              )}
+              {action === 'unblock' && (
+                <Button
+                  size={24}
+                  icon="lock-open"
+                  onClick={unblock}
+                  aria-label={s.watchUnblockLabel(agent.name)}
+                  data-action="unblock-watch"
+                >
+                  {s.watchUnblock}
+                </Button>
+              )}
+              {action === 'remove' && (
+                <Button
+                  size={24}
+                  icon="trash"
+                  onClick={remove}
+                  aria-label={s.watchRemoveLabel(watch.name)}
+                  data-action="remove-gone-watch"
+                >
+                  {s.watchRemove}
+                </Button>
+              )}
+              {action === 'none' && (
+                <span className="ag-watch-stopped-none">{s.watchNothingToDo}</span>
               )}
             </span>
           )}

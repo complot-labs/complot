@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { agentStrings } from '../../../agents/strings';
 import { driverContract, isRunning, recorder } from '../contract.test-suite';
 import { createDemoDriver, type DemoDriver } from '.';
 import { scriptFor } from './script';
@@ -173,4 +174,20 @@ it('demo: a second access control, how far it reaches, only when a test asks for
     await driver.dispose();
     rmSync(cacheDir, { recursive: true, force: true });
   }
+});
+
+it('demo: a new agent’s first answer is one neutral line in the language it was greeted in', () => {
+  // The app's first message to a new agent, as the agents engine writes it in each language.
+  const said = (prompt: string): string[] =>
+    scriptFor(prompt).flatMap((step) => (step.type === 'text' ? [step.text] : []));
+  const en = said(agentStrings.en.greeting);
+  const es = said(agentStrings.es.greeting);
+  expect(en).toEqual(['Hello. What should I start with?']);
+  expect(es).toEqual(['Hola. ¿Con qué empiezo?']);
+  // No thought, no sample code: nothing that reads as that agent's own considered words.
+  for (const prompt of [agentStrings.en.greeting, agentStrings.es.greeting]) {
+    expect(scriptFor(prompt).map((step) => step.type)).toEqual(['text']);
+  }
+  // Any other message plays as it always did.
+  expect(scriptFor('hello')).toEqual(scriptFor('Write a short answer'));
 });

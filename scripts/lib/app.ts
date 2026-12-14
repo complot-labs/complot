@@ -62,6 +62,19 @@ export interface RunningApp {
   readonly page: Page;
 }
 
+/**
+ * Two runs share one screen, so one run's window is often covered by the other's. Chromium
+ * stops drawing a covered window, and everything that follows a frame stands still with it:
+ * the thread does not keep its place, a card does not make room, a sampled animation has no
+ * frames. A step then fails for where its window happened to be. These keep a covered window
+ * drawing; hiding to the tray and minimizing are untouched.
+ */
+const STAY_DRAWN = [
+  '--disable-features=CalculateNativeWinOcclusion',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+] as const;
+
 /** Launches the built app against an isolated data folder and waits until it is shown and connected. */
 export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
   const env: Record<string, string> = {};
@@ -84,7 +97,7 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
   // out/): pictures of an earlier build can be taken while this one is being rebuilt.
   const dir = options.appDir ?? process.env.COMPLOT_APP_DIR ?? ROOT;
   const app = await _electron.launch({
-    args: [...(options.switches ?? []), dir],
+    args: [...STAY_DRAWN, ...(options.switches ?? []), dir],
     cwd: dir,
     env,
     timeout: 60_000,

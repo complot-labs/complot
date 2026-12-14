@@ -91,11 +91,11 @@ describe('routine lives', () => {
     expect(users(items(thread))).toHaveLength(1);
     const line = notices(items(thread)).find((n) => n.code === 'ended');
     expect(line).toMatchObject({
-      text: 'Bets ended: It was set to run until January 6',
+      text: 'Bets ended: It was set to run until January\u00a06',
       subject: { kind: 'routine', id: made.id },
-      life: { kind: 'routine', name: 'Bets', reason: 'It was set to run until January 6' },
+      life: { kind: 'routine', name: 'Bets', reason: 'It was set to run until January\u00a06' },
     });
-    expect(told).toEqual(['Bets ended: It was set to run until January 6']);
+    expect(told).toEqual(['Bets ended: It was set to run until January\u00a06']);
     // Days later: still one run, still one line.
     await clock.advance(3 * DAY);
     expect(core.routines.runs(made.id, 10)).toHaveLength(1);
@@ -393,14 +393,18 @@ describe('why a dated routine ended', () => {
     expect(endedByDateWords('2026-12-14T13:30', zone, 'es', onTime)).toBe(
       'Estaba programada hasta las 13:30',
     );
-    // The app was closed: it ends the next morning, and says the date.
+    // The app was closed: it ends the next morning, and says the date. The month and its day
+    // never part at a line's end: a no-break space holds them.
     const later = Date.parse('2026-12-15T12:00:00Z');
     expect(endedByDateWords('2026-12-14T14:56', zone, 'en', later)).toBe(
-      'It was set to run until December 14, 2:56 pm',
+      'It was set to run until December 14, 2:56 pm',
+    );
+    expect(endedByDateWords('2026-12-14T14:56', zone, 'es', later)).toBe(
+      'Estaba programada hasta el 14 de diciembre, 14:56',
     );
     // A whole day: the date.
     expect(endedByDateWords('2026-12-14T23:59', zone, 'en', onTime)).toBe(
-      'It was set to run until December 14',
+      'It was set to run until December 14',
     );
   });
 });

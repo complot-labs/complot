@@ -82,6 +82,10 @@ export interface StandIn {
   expireAccess(): void;
   /** Every token stops working: the sign-in lapsed. */
   revoke(): void;
+  /** The tool server takes requests and answers none of them, until `release`. */
+  stall(): void;
+  /** The tool server answers again; the requests it held are dropped unanswered. */
+  release(): void;
   /** The network is gone: connections are refused until `mend` (same address, same sign-ins). */
   cut(): Promise<void>;
   mend(): Promise<void>;
@@ -193,6 +197,8 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
   const codes = new Map<string, Pending>();
   const access = new Set<string>();
   const refreshes = new Map<string, { clientId: string; resource: string }>();
+  /** Requests to the tool server held unanswered while it stalls; `null` while it answers. */
+  let held: ServerResponse[] | null = null;
   let next = 1;
   let origin = '';
 
@@ -408,6 +414,11 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
         res.writeHead(405).end();
         return;
       }
+      if (held !== null) {
+        await readBody(req);
+        held.push(res);
+        return;
+      }
       const message = JSON.parse(await readBody(req)) as {
         id?: number | string;
         method?: string;
@@ -541,6 +552,13 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
     revoke() {
       access.clear();
       refreshes.clear();
+    },
+    stall() {
+      held ??= [];
+    },
+    release() {
+      for (const res of held ?? []) res.destroy();
+      held = null;
     },
     cut() {
       return new Promise<void>((resolve) => {

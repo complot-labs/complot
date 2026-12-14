@@ -105,11 +105,12 @@
     padding-block-end: var(--space-8);
     border-block-end: var(--hair) solid var(--line);
   }
-  /* The chosen mark is underlined as well as filled: told apart by more than its colour. */
+  /* The chosen mark is underlined as well as filled: told apart by more than its colour. The
+     underline sits on the row's line, clear of the focus ring round the mark. */
   .usage-tools > .tool-tab[aria-selected="true"]::before {
     position: absolute;
     inset-inline: var(--space-6);
-    bottom: calc(var(--space-4) * -1);
+    bottom: calc((var(--space-8) + var(--hair)) * -1);
     height: var(--space-2);
     border-radius: var(--r-full);
     background: var(--text);

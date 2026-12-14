@@ -5,7 +5,7 @@
  * window and a 320 px column, closed and opened. Throwaway data in `.tmp/`.
  *
  *   node scripts/agents-reading-shots.ts --out <folder> [--no-build] [--app <build folder>]
- *     [--theme dark|light] [--language en|es] [--case <id>]
+ *     [--theme dark|light] [--language en|es] [--case <id>] [--size 1280|720|320]
  *
  * Pictures are named `<case>[-open]-<theme>-<language>-<1280|720|320>.png`, listed in index.txt.
  */
@@ -24,6 +24,7 @@ const { values } = parseArgs({
     theme: { type: 'string' },
     language: { type: 'string' },
     case: { type: 'string' },
+    size: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -96,6 +97,12 @@ const CASES: readonly { readonly id: string; readonly about: string; readonly op
       "a routine that ended (name ended · reason, Start again, its time on the steps' time column, none when the mark above shows the same minute) closing the turn's work; last words that only said the end again (all four orders are in, I stopped checking) folded into that work; the bell that said the same is not drawn; later a watch that ended; at 720 and 320 in Spanish the action and time stay at the end of the first line, the reason wraps under the name",
   },
   {
+    id: 'thought',
+    about:
+      'two settled turns that thought: one whose only work is a thought reads “Thought for 4.2 s”, the model’s own words behind it and never on the row; one with a thought among its steps closes to what it did; opened, that thought reads “Thought for 2.6 s” among the steps',
+    open: '.th-work[data-reading] > .th-row[data-group]',
+  },
+  {
     id: 'keep',
     about:
       'is a temporary routine still wanted: the words above say why and the card joins their run (one face), it only asks (Keep “name”?, ES ¿Mantener «name»?); later, under its own time mark and face, one already answered (Kept · name)',
@@ -158,6 +165,7 @@ for (const theme of ['dark', 'light'] as const) {
     try {
       say(`${theme} ${language}`);
       for (const size of SIZES) {
+        if (values.size !== undefined && values.size !== size.name) continue;
         await resize(app, size.width, size.height);
         for (const entry of CASES) {
           if (values.case !== undefined && values.case !== entry.id) continue;

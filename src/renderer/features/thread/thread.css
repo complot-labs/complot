@@ -203,12 +203,7 @@
    * shown and hidden by opacity alone, under the smallest shadow there is.
    */
   .th-jump {
-    /*
-     * It lands in the middle of a line of the thread: besides its drop, a little of the dock's
-     * fade spreads around it, so the words it covers do not run into its own. A shadow, so it is
-     * part of its layer and comes and goes with it.
-     */
-    --glass-drop: var(--drop-chip), 0 0 var(--space-12) var(--space-8) var(--dock-veil);
+    --glass-drop: var(--drop-chip);
     position: absolute;
     bottom: calc(var(--th-dock-h, 0px) + var(--space-12));
     left: 50%;
@@ -242,6 +237,33 @@
     &:hover {
       color: var(--text);
       transition-duration: var(--dur-0);
+    }
+  }
+  /*
+   * The chip never stands on words: while it shows, the thread is gone before it reaches the
+   * chip, as it is before the dock's own chips. A band of the surface from the card's foot to
+   * just above the chip, the dock's fade over it, under the chip and the dock and over the
+   * thread; it comes and goes with the chip, by opacity alone.
+   */
+  .th-jump-band {
+    position: absolute;
+    inset: auto var(--scrollbar) 0;
+    z-index: 1;
+    height: calc(var(--th-dock-h, 0px) + var(--space-12) + var(--h-control-sm) + var(--space-8));
+    background: var(--bg-surface);
+    pointer-events: none;
+    will-change: opacity;
+    transition: opacity var(--dur-2) var(--ease-out);
+    &::before {
+      content: "";
+      position: absolute;
+      inset: auto 0 100%;
+      height: var(--space-32);
+      background: linear-gradient(to bottom, transparent, var(--bg-surface));
+    }
+    &[data-hidden] {
+      opacity: 0;
+      transition-duration: var(--dur-1);
     }
   }
 

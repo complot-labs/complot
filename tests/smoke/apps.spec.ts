@@ -227,6 +227,20 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   await held().locator('[data-action="test"]').click();
   await expect(held()).toContainText('Connected · 4 tools');
 
+  // A service that takes the request and never answers: Test ends at its own limit, says so in
+  // words, and gives its button back; answered again, it says what it found.
+  const testButton = held().locator('[data-action="test"]');
+  (mail as StandIn).stall();
+  await testButton.click();
+  await expect(testButton).toHaveAttribute('aria-busy', 'true');
+  await expect(held().getByRole('alert')).toHaveText('No answer in time', { timeout: 14_000 });
+  await expect(testButton).not.toHaveAttribute('aria-busy');
+  // The window never gave up on it first: no message of its own about a call with no answer.
+  await expect(page.getByText(/no response in/)).toHaveCount(0);
+  (mail as StandIn).release();
+  await testButton.click();
+  await expect(held()).toContainText('Connected · 4 tools');
+
   // The service stops taking the sign-in: the next test finds it lapsed, with Reconnect.
   (mail as StandIn).revoke();
   await held().locator('[data-action="test"]').click();
@@ -237,6 +251,10 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   await expect(held()).toHaveAttribute('data-state', 'signingIn');
   await signIn(again);
   await expect(held()).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+  // The new sign-in's tools are counted by the app itself, as after the first one. Revoked
+  // before that count ends, the count finds the sign-in lapsed on its own and Test leaves the
+  // page under the pointer (the step that failed under load): the count ends first.
+  await expect(held()).toContainText('Connected · 4 tools', { timeout: 15_000 });
 
   // A sign-in the person declines is said with its reason and one thing to do.
   const third = opened().length;

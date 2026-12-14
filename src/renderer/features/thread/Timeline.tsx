@@ -906,6 +906,8 @@ function TimelineView({
           </ThreadContext.Provider>
         </div>
       </div>
+      {/* While the chip shows, the thread is gone before it reaches it: it covers no words. */}
+      <div className="th-jump-band" data-hidden={away ? undefined : ''} aria-hidden="true" />
       <button
         type="button"
         className="th-jump ui-glass"

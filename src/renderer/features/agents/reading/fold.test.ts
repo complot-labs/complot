@@ -21,6 +21,7 @@ import {
   routineRetryOf,
   shapeSteps,
   sitesAlong,
+  thoughtLine,
   withAsides,
   withOwnLines,
   withoutActTwice,
@@ -1350,5 +1351,50 @@ describe('a watch in the conversation', () => {
     expect(lines.map((item) => item.id)).toEqual(['u', 'end']);
     // Without its line (an end that failed, or written elsewhere) the step stays.
     expect(withOwnLines(items.slice(0, 2)).map((item) => item.id)).toEqual(['u', 'stop']);
+  });
+});
+
+describe('a thought once its turn is settled', () => {
+  const thought = (id: string, text: string): Item => ({
+    ...base(id, 't', T0 + 100),
+    kind: 'reasoning',
+    text,
+    streaming: false,
+    durationMs: 4000,
+  });
+
+  it('never puts the model’s own words on its row: the app’s words, the thought behind them', () => {
+    // A greeter's instruction echoed back, and a model's note to itself (seen live, 2026-12-14).
+    const echoed = thought('e', 'Greet, one line on how things stand, up to 3 items. Facts: [1] …');
+    const note = thought('n', 'Done. Report briefly. Keep short.\nThen stop.');
+    expect(thoughtLine(echoed, true)).toBeUndefined();
+    expect(thoughtLine(note, true)).toBeUndefined();
+    // While the turn runs nothing changes: the thought is its first line.
+    expect(thoughtLine(note, false)).toBe('Done. Report briefly. Keep short.');
+    // Not a thought: the row's own words.
+    expect(
+      thoughtLine({ ...base('x', 't', T0), kind: 'text', text: 'Hi', streaming: false }, true),
+    ).toBeUndefined();
+  });
+
+  it('keeps the words the agent said between its steps: they are its own, to the person', () => {
+    const items: Item[] = [
+      { ...base('u', 't', T0), kind: 'user', text: 'Check the shop', attachments: [] },
+      {
+        ...base('s', 't', T0 + 200),
+        kind: 'text',
+        text: 'Opening the shop page now',
+        streaming: false,
+      },
+      {
+        ...base('a', 't', T0 + 400),
+        kind: 'text',
+        text: 'Nothing changed on the shop.',
+        streaming: false,
+      },
+    ];
+    const aside = withAsides(items, false).find((item) => item.id === 's');
+    expect(aside !== undefined && isAside(aside)).toBe(true);
+    expect(thoughtLine(aside as Item, true)).toBe('Opening the shop page now');
   });
 });

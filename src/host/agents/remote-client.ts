@@ -43,6 +43,28 @@ const BEARER: CredentialHeader = { name: 'authorization', prefix: 'Bearer ' };
 /** The server forgot the session: start a new one. */
 class SessionGone extends Error {}
 
+/**
+ * `work`, given up when `signal` aborts: a wait on something another call
+ * began (a start, a renewal) ends at this caller's own limit, never at theirs.
+ */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const stop = (): void => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', stop);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', stop);
+        reject(error);
+      },
+    );
+  });
+}
+
 const REQUEST_MS = 30_000;
 /** A server's tool list is asked for again after this long. */
 const TOOLS_MS = 10 * 60_000;
@@ -133,7 +155,8 @@ export class RemoteClient {
         if (this.#initialized === starting) this.#initialized = null;
       });
     }
-    await this.#initialized;
+    // A start another call began is waited for only as long as this call may wait.
+    await untilAborted(this.#initialized, signal);
     try {
       return await this.#send({ jsonrpc: '2.0', id: this.#nextId++, method, params }, signal);
     } catch (error) {
@@ -167,7 +190,8 @@ export class RemoteClient {
 
   /** One message; renews the token once on a 401. Returns the `result` of a request. */
   async #send(message: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
-    let token = await this.#auth.token(signal);
+    // The keeper shares one renewal per app: this call waits for it only as long as it may.
+    let token = await untilAborted(this.#auth.token(signal), signal);
     for (let attempt = 0; ; attempt++) {
       let response: Response;
       const timeout = AbortSignal.timeout(this.#timeoutMs);
@@ -193,7 +217,7 @@ export class RemoteClient {
       if (response.status === 401) {
         await response.body?.cancel();
         if (attempt > 0) throw new RemoteError('lapsed', 'The sign-in lapsed');
-        token = await this.#auth.renew(signal);
+        token = await untilAborted(this.#auth.renew(signal), signal);
         continue;
       }
       if (response.status === 404 && this.#session !== null) {

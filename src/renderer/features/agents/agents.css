@@ -2801,6 +2801,17 @@
       margin-block: calc(-1 * var(--space-2));
     }
   }
+  /* Beside a stop nothing here can fix: said in the second ink, not offered as an action. */
+  .ag-watch-stopped-none {
+    color: var(--text-2);
+  }
+  /* Under "What to watch": the kinds the agent makes when asked, one line in the second ink. */
+  .ag-watch-kinds-more {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+  }
   .ag-watch-actions {
     display: flex;
     flex-wrap: wrap;
@@ -2888,16 +2899,17 @@
     max-height: var(--available-height, 100vh);
   }
   /*
-   * The watch form: a dialog of the kit's, so it keeps to the window clear of the title bar; its
-   * fields scroll and its foot, with Save, stays in sight, as the new-agent dialog's does.
+   * The watch form and the panel's routine form: a dialog of the kit's, so it keeps to the window
+   * clear of the title bar; its fields scroll and its foot, with Save, stays in sight, as the
+   * new-agent dialog's does.
    */
-  .ag-watch-dialog > .ui-dialog-body {
+  :is(.ag-watch-dialog, .ag-routine-dialog) > .ui-dialog-body {
     display: flex;
     flex-direction: column;
     margin-bottom: 0;
     padding: var(--space-16) 0 0;
     overflow: hidden;
-    & > .ag-form {
+    & > :is(.ag-form, .ag-routine-form) {
       flex: 1 1 auto;
       gap: var(--space-12);
       min-height: 0;
@@ -2906,6 +2918,15 @@
       flex: none;
       padding-inline: var(--space-20);
     }
+  }
+  /* The routine's fields keep the dialog's side padding inside the part that scrolls. */
+  .ag-routine-dialog .ag-routine-fields {
+    margin: 0;
+    padding: var(--space-4) var(--space-20);
+  }
+  .ag-routine-dialog .ag-routine-preview {
+    flex: none;
+    padding-inline: var(--space-20);
   }
   /* An address and the button that reads it share a line. */
   .ag-watch-read {

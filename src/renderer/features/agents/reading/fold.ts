@@ -616,6 +616,19 @@ export function isAside(item: Item): boolean {
   return said.has(item);
 }
 
+/**
+ * What a thought's row says in place of its name, or `undefined` for the row's own words.
+ * While its turn runs a thought reads as its first line. Once the turn is settled (`settled`)
+ * the model's working notes never stand on a closed row: the row says "Thought for 4 s" in the
+ * app's words, and opening it is the only way to read them. Words the agent said between its
+ * steps are its own, to the person, and keep their line.
+ */
+export function thoughtLine(item: Item, settled: boolean): string | undefined {
+  if (item.kind !== 'reasoning') return undefined;
+  if (settled && !isAside(item)) return undefined;
+  return item.text.trim().split('\n')[0]?.trim() ?? '';
+}
+
 /** Words that say nothing a step does not ("Done.", "OK", "Next"): three words at most. */
 export function isTrivialAside(item: Item): boolean {
   return isAside(item) && plain((item as { text: string }).text).split(' ').length <= 3;

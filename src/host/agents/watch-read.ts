@@ -226,6 +226,87 @@ function clip(text: string, limit = SIDE_LIMIT): string {
   return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
 }
 
+/** A field and its value, read from an item's JSON line, whole or cut short. */
+const FIELD =
+  /"((?:[^"\\]|\\.)*)"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false)/g;
+/** Fields that only tell items apart: never words of their own. */
+const ID_FIELD = /^(?:_?id|uuid|guid|key)$|(?:Id|_id|_key)$/;
+/** An id that reads as a word ("rovers"), the name of an item with no words of its own. */
+const WORDY_ID = /^\p{L}[\p{L}\p{N} ._-]{0,23}$/u;
+
+interface Fields {
+  readonly id: string | null;
+  readonly pairs: readonly (readonly [string, string | number | boolean])[];
+}
+
+/** The fields of a list item's JSON line (an app tool's listing); `null` for any other line. */
+function fieldsOf(line: string): Fields | null {
+  if (!line.trimStart().startsWith('{')) return null;
+  let id: string | null = null;
+  const pairs: [string, string | number | boolean][] = [];
+  for (const match of line.matchAll(FIELD)) {
+    const key = match[1] ?? '';
+    const raw = match[2] ?? '';
+    let value: string | number | boolean;
+    try {
+      value = JSON.parse(raw) as string | number | boolean;
+    } catch {
+      continue;
+    }
+    if (ID_FIELD.test(key)) {
+      id ??= String(value);
+      continue;
+    }
+    if (value === '' || pairs.some(([seen]) => seen === key)) continue;
+    pairs.push([key, value]);
+  }
+  return pairs.length === 0 ? null : { id, pairs };
+}
+
+/** A field's name as words: `homeWins` and `home_wins` are "home wins". */
+function fieldWords(key: string): string {
+  return key
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .toLowerCase()
+    .trim();
+}
+
+/** An item in words: its texts as they are, its numbers and yes/no with their names. */
+function itemWords(fields: Fields): string {
+  return fields.pairs
+    .map(([key, value]) => (typeof value === 'string' ? value : `${fieldWords(key)} ${value}`))
+    .join(' · ');
+}
+
+/** A side of a change: an item's words, or the line as it is. */
+function sideWords(line: string): string {
+  const fields = fieldsOf(line);
+  return clip(fields === null ? line : itemWords(fields));
+}
+
+/**
+ * One item that changed what it says, in words: what it is (its first text the same on both
+ * sides, else an id that reads as a word), then each field that changed, before → after
+ * ("Rovers · points 29 → 32"). `null` when either side is not an item, or no field changed
+ * that both sides still show.
+ */
+function editWords(was: string, is: string): string | null {
+  const before = fieldsOf(was);
+  const after = fieldsOf(is);
+  if (before === null || after === null) return null;
+  const now = new Map(after.pairs);
+  const changed = before.pairs.flatMap(([key, value]) => {
+    const next = now.get(key);
+    return next === undefined || next === value ? [] : [`${fieldWords(key)} ${value} → ${next}`];
+  });
+  if (changed.length === 0) return null;
+  const name =
+    before.pairs.find(([key, value]) => typeof value === 'string' && now.get(key) === value)?.[1] ??
+    (before.id !== null && before.id === after.id && WORDY_ID.test(before.id) ? before.id : null);
+  return clip([...(name === null ? [] : [String(name)]), ...changed].join(' · '), SIDE_LIMIT * 2);
+}
+
 /**
  * What changed in one line, for the log and the line that starts the turn:
  * the first line that changed, before → after ("Hapoel 0 – 1 Juventus →
@@ -240,7 +321,8 @@ export function changeLine(before: Reading, after: Reading): string | null {
   const was = removed[0];
   const is = added[0];
   if (was === undefined && is === undefined) return null;
-  if (was === undefined) return `→ ${clip(is ?? '')}`;
-  if (is === undefined) return `${clip(was)} →`;
-  return `${clip(was)} → ${clip(is)}`;
+  // An app's listing reads as JSON items: the line says them in words.
+  if (was === undefined) return `→ ${sideWords(is ?? '')}`;
+  if (is === undefined) return `${sideWords(was)} →`;
+  return editWords(was, is) ?? `${sideWords(was)} → ${sideWords(is)}`;
 }

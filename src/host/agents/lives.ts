@@ -15,6 +15,7 @@
  */
 
 import type { Routine, RoutineRun } from '../../shared/agents';
+import { dayOfYear } from '../../shared/format';
 import { clockTime, type Language } from '../../shared/i18n';
 import {
   cleanReason,
@@ -51,14 +52,13 @@ export interface LivesHost {
   refresh(): void;
 }
 
-/** A date (and a time, when it is not the day's end) of an `until` life, as the person reads it. */
+/**
+ * A date (and a time, when it is not the day's end) of an `until` life, as the person reads it;
+ * the month and its day never part at a line's end.
+ */
 export function untilWords(at: string, timeZone: string, language: Language): string {
   const instant = endInstant(at, timeZone);
-  const date = new Intl.DateTimeFormat(language, {
-    month: 'long',
-    day: 'numeric',
-    timeZone,
-  }).format(instant);
+  const date = dayOfYear(instant, language, timeZone);
   const { time } = untilParts(at);
   return time === null ? date : `${date}, ${clockTime(instant, language, timeZone)}`;
 }
@@ -122,7 +122,8 @@ function lifeForModel(life: Life, timeZone: string): string {
     case 'always':
       return 'It has no end: it runs until the person stops it.';
     case 'until':
-      return `It ends after ${untilWords(life.at, timeZone, 'en')} (the app ends it then).`;
+      // The no-break spaces are for a line on screen; a model reads plain words.
+      return `It ends after ${untilWords(life.at, timeZone, 'en').replaceAll(' ', ' ')} (the app ends it then).`;
     case 'when':
       return `It runs until ${life.condition}.`;
   }
@@ -198,7 +199,9 @@ export class RoutineLives {
   end(record: RoutineRecord, by: EndedBy, reason: string, threadId: string | null): RoutineRecord {
     if (record.ended !== null) return record;
     const now = this.#host.now();
-    const why = cleanReason(reason);
+    // An end by its date says the app's own words, one line already: cleaning them would undo the
+    // no-break spaces that keep a month with its day at a line's end.
+    const why = by === 'date' ? reason : cleanReason(reason);
     const ended: RoutineRecord = {
       ...record,
       active: false,

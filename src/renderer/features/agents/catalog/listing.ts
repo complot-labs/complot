@@ -8,6 +8,7 @@ import type {
   AppKeyFailure,
   AppSignState,
   AppStoreFailure,
+  AppTest,
   ConnectedApp,
 } from '../../../../shared/agents';
 import {
@@ -364,6 +365,18 @@ export function connectedAs(entry: CatalogApp, apps: readonly ConnectedApp[]): C
       (t.kind === 'account' || t.kind === 'key' || t.kind === 'site') && t.service === entry.id
     );
   });
+}
+
+/**
+ * The last Test of a sign-in or a key that still holds, when it failed (no
+ * answer in time, the server did not answer): the page says why in place of
+ * "Connected". A Test from before this sign-in (the one that found the last
+ * one lapsed) is not said.
+ */
+export function failedTest(app: ConnectedApp): AppTest | null {
+  const last = app.lastTest;
+  if (last === null || last.ok) return null;
+  return app.signIn != null && last.at < app.signIn.at ? null : last;
 }
 
 /**

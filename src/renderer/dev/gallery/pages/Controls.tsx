@@ -41,6 +41,13 @@ const MODELS = [
   'qwen3-coder',
 ].map((name) => ({ value: name, label: name }));
 
+/** The parts of a feed a watch may read: the value first, where it is in the second ink. */
+const PARTS = [
+  { value: 'match.home', label: 'Harbor City', detail: 'match › home' },
+  { value: 'match.score', label: '2 – 1', detail: 'match › score' },
+  { value: 'match.minute', label: '67', detail: 'match › minute' },
+];
+
 const BRANCHES = [
   'main',
   'develop',
@@ -64,6 +71,7 @@ export function Controls() {
   const [count, setCount] = useState(3);
   const [time, setTime] = useState('09:00');
   const [effort, setEffort] = useState<string | null>('high');
+  const [part, setPart] = useState<string | null>('match.home');
   const [model, setModel] = useState<string | null>('claude-sonnet-4-5');
   const [branch, setBranch] = useState<string | null>('main');
   const [chips, setChips] = useState(['Shell.tsx', 'tokens.css', 'design.md']);
@@ -332,7 +340,10 @@ export function Controls() {
             <TimeField label="Briefing" value={time} onValueChange={setTime} language="en" />
             <TimeField label="Informe" value={time} onValueChange={setTime} language="es" />
           </Specimen>
-          <Specimen label="Select: well · twelve options get a filter row" column>
+          <Specimen
+            label="Select: well · twelve options get a filter row · a detail after the label"
+            column
+          >
             <Select
               label="Effort"
               value={effort}
@@ -347,6 +358,7 @@ export function Controls() {
               onValueChange={setModel}
               options={MODELS}
             />
+            <Select label="Which part" value={part} onValueChange={setPart} options={PARTS} />
             <Select
               label="Empty"
               value={null}
