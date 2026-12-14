@@ -284,6 +284,7 @@ function CreateForm({ preset }: FormProps) {
           <span>{s.permission}</span>
           <LevelChoice
             name={`${ids}level`}
+            tool={provider?.name ?? ''}
             controls={controls}
             values={values}
             level={level}

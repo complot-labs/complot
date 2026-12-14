@@ -416,11 +416,10 @@ export const agentsStrings = defineStrings({
     outcomeRunCancelled: 'was cancelled',
     outcomeMissed: 'was missed',
     outcomeSkipped: 'was skipped',
-    // Why a fire was skipped: one run at a time per routine. "Skipped just now: the 9:37 run
-    // was waiting for you", one line under the schedule.
-    skippedAt: (when: string) => `Skipped ${when}`,
-    heldWaiting: (time: string) => `the ${time} run was waiting for you`,
-    heldRunning: (time: string) => `the ${time} run was still running`,
+    // Why a fire was skipped (one run at a time per routine), on one line under the schedule:
+    // the skipped fire's time, then what held it.
+    heldWaiting: (time: string) => `Skipped the ${time} run: it was waiting for you`,
+    heldRunning: (time: string) => `Skipped the ${time} run: the one before was still running`,
     schedOnce: (when: string) => `Once, ${when}`,
     schedEveryHours: (count: number) => (count === 1 ? 'Every hour' : `Every ${count} hours`),
     schedEveryMinutes: (count: number) => (count === 1 ? 'Every minute' : `Every ${count} minutes`),
@@ -443,32 +442,34 @@ export const agentsStrings = defineStrings({
     browserMode: 'In its browser',
     // How much it may do without asking: the app's own level, one for every ask of the app.
     permission: 'Permission',
-    modeAsk: 'Ask first',
-    modeAskLine: 'Asks before a new site and before it types or sends',
+    // Never a tool's own word for its permission mode (words.md §2): two tools say "Ask first".
+    modeAsk: 'Careful',
+    modeAskLine: 'Asks before a new site and before it sends, deletes or submits a form',
     modeGuided: 'Guided',
     modeGuidedLine: 'Asks before a new site and before it sends or deletes',
-    modeFree: 'Free',
-    modeFreeLine: 'Asks nothing',
+    modeFree: 'Asks nothing',
     modeFreeTitle: (name: string) => `Let ${name} act without asking?`,
-    modeFreeBody: 'It opens sites, acts on pages and uses its apps without asking you',
+    modeFreeBody: 'It opens sites, acts on pages and uses its apps on its own',
     modeFreeConfirm: 'Allow',
     // The tool's own mode, or its two (when it asks, how far it reaches), in its words.
-    levelLifted: (mode: string, second: string) =>
-      second === '' ? `Set by “${mode}”` : `Set by “${mode}” and “${second}”`,
+    levelLifted: (tool: string, mode: string, second: string) =>
+      second === '' ? `Set by ${tool}'s “${mode}”` : `Set by ${tool}'s “${mode}” and “${second}”`,
+    // Takes the person to that mode, where it is changed.
+    levelChange: 'Change',
     levelKeeps:
       'At every level it never types passwords or card details: you take over and type them',
     siteRules: 'Sites',
     siteRulesEmpty: 'No site rules yet',
     siteAdd: 'Add',
-    sitePlaceholder: 'https://example.com',
+    sitePlaceholder: 'Add a site: example.com',
     siteAllow: 'Allowed',
     siteDeny: 'Blocked',
     siteRule: (origin: string) => `Rule for ${origin}`,
     siteRemove: 'Remove the rule',
-    siteInvalid: 'Write a web address like https://example.com',
-    // Money in its browser: its own choice, at every level. Without asking needs Free.
+    siteInvalid: 'Write a site like example.com',
+    // Money in its browser: its own choice, at every level. Without asking needs the level
+    // that asks nothing.
     spending: 'Spending',
-    spendingLine: 'Before an order or a payment, at every level',
     spendingAsk: 'Ask every time',
     spendingWithout: 'Without asking',
     spendingNever: 'Not allowed',
@@ -955,9 +956,10 @@ export const agentsStrings = defineStrings({
     outcomeRunCancelled: 'se canceló',
     outcomeMissed: 'se perdió',
     outcomeSkipped: 'se omitió',
-    skippedAt: (when: string) => `Se omitió ${when}`,
-    heldWaiting: (time: string) => `la de las ${time} esperaba respuesta`,
-    heldRunning: (time: string) => `la de las ${time} seguía en curso`,
+    heldWaiting: (time: string) =>
+      `Se omitió la ejecución de ${laHora(time)} ${time}: esperaba respuesta`,
+    heldRunning: (time: string) =>
+      `Se omitió la ejecución de ${laHora(time)} ${time}: la anterior seguía en curso`,
     schedOnce: (when: string) => `Una vez, ${when}`,
     schedEveryHours: (count: number) => (count === 1 ? 'Cada hora' : `Cada ${count} horas`),
     schedEveryMinutes: (count: number) => (count === 1 ? 'Cada minuto' : `Cada ${count} minutos`),
@@ -980,30 +982,32 @@ export const agentsStrings = defineStrings({
 
     browserMode: 'En su navegador',
     permission: 'Permiso',
-    modeAsk: 'Preguntar antes',
-    modeAskLine: 'Pregunta antes de un sitio nuevo y antes de escribir o enviar',
+    modeAsk: 'Cuidadoso',
+    modeAskLine:
+      'Pregunta antes de un sitio nuevo y antes de enviar, borrar o mandar un formulario',
     modeGuided: 'Guiado',
     modeGuidedLine: 'Pregunta antes de un sitio nuevo y antes de enviar o borrar',
-    modeFree: 'Libre',
-    modeFreeLine: 'No pregunta nada',
+    modeFree: 'No pregunta nada',
     modeFreeTitle: (name: string) => `¿Dejar que ${name} actúe sin preguntar?`,
-    modeFreeBody: 'Abre sitios, actúa en las páginas y usa sus apps sin preguntarle',
+    modeFreeBody: 'Abre sitios, actúa en las páginas y usa sus aplicaciones por su cuenta',
     modeFreeConfirm: 'Permitir',
-    levelLifted: (mode: string, second: string) =>
-      second === '' ? `Lo fija «${mode}»` : `Lo fijan «${mode}» y «${second}»`,
+    levelLifted: (tool: string, mode: string, second: string) =>
+      second === ''
+        ? `Lo fija «${mode}» de ${tool}`
+        : `Lo fijan «${mode}» y «${second}» de ${tool}`,
+    levelChange: 'Cambiar',
     levelKeeps:
-      'En cualquier nivel nunca escribe contraseñas ni datos de tarjeta: usted toma el control y los escribe',
+      'En cualquier nivel nunca escribe contraseñas ni datos de tarjeta: hay que tomar el control y escribirlos',
     siteRules: 'Sitios',
     siteRulesEmpty: 'Todavía no hay reglas de sitios',
     siteAdd: 'Agregar',
-    sitePlaceholder: 'https://example.com',
+    sitePlaceholder: 'Agregar un sitio: example.com',
     siteAllow: 'Permitido',
     siteDeny: 'Bloqueado',
     siteRule: (origin: string) => `Regla para ${origin}`,
     siteRemove: 'Quitar la regla',
-    siteInvalid: 'Escribir una dirección web como https://example.com',
+    siteInvalid: 'Escribir un sitio como example.com',
     spending: 'Gastos',
-    spendingLine: 'Antes de un pedido o un pago, en cualquier nivel',
     spendingAsk: 'Preguntar siempre',
     spendingWithout: 'Sin preguntar',
     spendingNever: 'No permitido',
