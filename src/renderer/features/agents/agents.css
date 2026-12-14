@@ -417,6 +417,36 @@
     align-items: center;
     gap: var(--space-8);
   }
+  /*
+   * The new-agent dialog: its fields scroll and its foot stays, as a dialog's actions do, so
+   * Create is in sight in a short window too. The fields keep the body's side padding and the
+   * room a focus ring needs, inside the part that scrolls.
+   */
+  .ag-create > .ui-dialog-body {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 0;
+    padding: var(--space-16) 0 0;
+    overflow: hidden;
+    & > .ag-form {
+      flex: 1 1 auto;
+      gap: var(--space-12);
+      min-height: 0;
+    }
+  }
+  .ag-form-fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    min-width: 0;
+    min-height: 0;
+    padding: 0 var(--space-20) var(--space-4);
+    overflow-y: auto;
+  }
+  .ag-create .ag-form-actions {
+    flex: none;
+    padding-inline: var(--space-20);
+  }
   .ag-form-gap {
     flex: 1;
   }
