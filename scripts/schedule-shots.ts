@@ -173,7 +173,7 @@ try {
     await shot('01-empty-narrow', 'The empty screen at 720×600');
   });
 
-  const seeded = seedRoutines(dataDir, dozen());
+  const seeded = seedRoutines(dataDir, dozen(language));
   say(`  ${seeded} routines written`);
 
   await session(
@@ -270,6 +270,8 @@ try {
       // A cycle does not drag and says why.
       await page.locator('.sc-ruler-mark[data-drag="no"]').first().hover();
       await page.waitForSelector('.ui-tip');
+      // The tip fades in.
+      await page.waitForTimeout(600);
       await shot('12-no-drag', 'A cycle does not drag: the hover says why');
       await page.mouse.move(5, 5);
 
@@ -289,7 +291,13 @@ try {
       await resize(app, 1280, 800);
 
       // A row opened: why it exists (editable), its runs, its actions.
-      const row = page.locator('.sc-row', { hasText: 'Package watch' }).first();
+      const row = page
+        .locator('.sc-row', {
+          has: page.locator('.sc-row-name', {
+            hasText: language === 'es' ? /^Paquete$/ : /^Package watch$/,
+          }),
+        })
+        .first();
       await row.locator('.sc-row-hit').focus();
       await page.keyboard.press('Enter');
       await row.locator('.sc-row-more').waitFor();
@@ -325,7 +333,7 @@ try {
         'The routines section: lives, an ended one with Start again, the way to the schedule',
       );
       await page
-        .locator('.ag-routine', { hasText: 'Match tracker' })
+        .locator('.ag-routine', { hasText: language === 'es' ? 'Partido' : 'Match tracker' })
         .getByRole('button', { name: WORDS.edit, exact: true })
         .click();
       await page.waitForSelector('.ag-routine-form');

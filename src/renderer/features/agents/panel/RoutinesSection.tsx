@@ -625,7 +625,7 @@ export function secondLine(
 }
 
 /** What the second line of a routine says: its schedule, and when it runs next or why it does not. */
-function stateWords(
+export function stateWords(
   routine: Routine,
   agent: Agent,
   now: number,

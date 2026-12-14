@@ -36,7 +36,7 @@ import { AgentFace } from '../AgentFace';
 import { fail, messageOf } from '../actions';
 import { agentPaint } from '../colors';
 import { clock, scheduleWords, whenWords } from '../format';
-import { RoutineEditor, type RoutineStart, secondLine } from '../panel/RoutinesSection';
+import { RoutineEditor, type RoutineStart, secondLine, stateWords } from '../panel/RoutinesSection';
 import { readingStrings } from '../reading/strings';
 import { agentOf, chooseThread, selectAgent, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
@@ -256,7 +256,8 @@ function ScheduleRow({ routine, agent, row, soonest, open, onOpen, now, runs }: 
       </div>
       {open && (
         <div className="sc-row-more">
-          <p className="sc-row-words">{secondLine(routine, agent, now, language, s, w)}</p>
+          {/* Its life and zone are on the line above: this says the schedule and what comes next. */}
+          <p className="sc-row-words">{stateWords(routine, agent, now, language, s)}</p>
           <div className="sc-reason">
             <span aria-hidden="true">{w.reason}</span>
             <Input
