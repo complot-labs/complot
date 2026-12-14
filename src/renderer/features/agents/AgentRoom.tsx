@@ -9,7 +9,7 @@ import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sess
 import { appStepSpanish } from '../../../shared/wording';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { useSetting } from '../../lib/settings';
+import { getSetting, useSetting } from '../../lib/settings';
 import { useWindowVisibility } from '../../lib/visibility';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -66,7 +66,14 @@ import {
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { siteName } from './sites';
 import { openStage } from './stage/stage';
-import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
+import {
+  chooseThread,
+  focusDetails,
+  type PanelTab,
+  shownConversation,
+  showPanelTab,
+  useAgents,
+} from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTabs, useHolding } from './tabs';
@@ -591,6 +598,8 @@ function AgentConversationView({
   // A question that outlived its request is drawn once, as its card.
   // And a call that left its own line or card under itself is drawn once too, as that; a
   // request to take over that stands is its card, not also the step still asking above it.
+  // What a stop holds is said once, by the line over the composer with the control that
+  // sends it: the notice the turn left is not said again in the conversation.
   const shownItems = useMemo(
     () =>
       withoutAskedStep(
@@ -598,7 +607,7 @@ function AgentConversationView({
           withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
           standing,
         ),
-      ),
+      ).filter((item) => item.kind !== 'notice' || item.notice.code !== 'queueHeld'),
     [items, questions, threadId, standing],
   );
   const toolWords = useCallback(
@@ -669,6 +678,11 @@ function AgentConversationView({
     },
     [threadId],
   );
+  // From an ask card, one step to where the person sets how much this agent may do unasked.
+  const onOpenLevel = useCallback(() => {
+    focusDetails('permission');
+    if (!getSetting('workspace.panelOpen')) shell.togglePanel();
+  }, []);
   const loadOutput = useCallback(
     (itemId: string) => {
       if (threadId === null) return Promise.resolve(null);
@@ -802,6 +816,8 @@ function AgentConversationView({
                 <StatusLine
                   state="idle"
                   queued={queued}
+                  waitsFor={agent.name}
+                  held={!working && threadState !== 'waiting' && !agent.paused}
                   onEditQueued={(id, text) =>
                     void host
                       .call('sessions.editQueued', { threadId, queuedId: id, text })
@@ -884,6 +900,7 @@ function AgentConversationView({
               onOpenLink={openExternal}
               onOpenFile={onOpenFile}
               onAnswer={onAnswer}
+              onOpenLevel={onOpenLevel}
               {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
               loadOutput={loadOutput}
             />

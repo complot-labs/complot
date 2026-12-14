@@ -135,12 +135,12 @@ for (const theme of ['dark', 'light'] as const) {
     const lamp = {
       item: 'Trail lamp, 1 unit',
       seller: 'Northwind Outfitters',
-      total: '$48.20 USD',
+      total: '$48.20',
     };
     const stove = {
       item: 'Camp stove, 1 unit',
       seller: 'Northwind Outfitters',
-      total: '$31.00 USD',
+      total: '$31.00',
     };
     const openTab = (path: string) =>
       [

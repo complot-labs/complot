@@ -11,8 +11,12 @@ import type {
   RequestChoice,
 } from '../../../shared/sessions';
 
-/** The choice Enter takes: the tool's plain "allow". Never the one that widens access for good. */
+/**
+ * The choice Enter takes: the tool's plain "allow". Never the one that widens access for good,
+ * and none on a card that moves money: paying needs a deliberate press.
+ */
 export function primaryChoice(request: PersonRequest): RequestChoice | null {
+  if (request.money === true) return null;
   return request.choices.find((choice) => choice.role === 'allow') ?? null;
 }
 

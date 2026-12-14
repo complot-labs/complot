@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../../node/log';
+import { PURCHASE_ALLOWED } from '../../shared/asks';
 import {
   type EngineTab,
   NO_CREDENTIALS,
@@ -721,7 +722,7 @@ export class BrowserTools {
       origin,
       until: Date.now() + SPEND_MS,
     });
-    return `The person allowed paying ${total} to ${seller}. Make the one final action that places it on ${page} now; it is allowed once, within two minutes.`;
+    return `${PURCHASE_ALLOWED} ${total} to ${seller}. Make the one final action that places it on ${page} now; it is allowed once, within two minutes.`;
   }
 
   // ---------------------------------------------------------- handlers

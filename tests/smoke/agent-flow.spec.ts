@@ -12,7 +12,11 @@ import { type StandInShop, serveShop, shopSwitch } from '../../scripts/lib/stand
  * again on the next run and is listed in Details; a purchase is asked with what,
  * from whom and the total, places one order after Allow and none after Deny;
  * a final button is refused without it, a card field always, and everything
- * with Spending off. And the queue, as the person sees it.
+ * with Spending off. A site is named by its host, the same everywhere; an ask
+ * card has one quiet way to where the level is set; and at the level that asks
+ * nothing a new site opens with no card, a purchase still asks unless Spending
+ * says Without asking, and then it is placed with no card. And the queue, as
+ * the person sees it.
  */
 
 const room = '.ag-room';
@@ -77,7 +81,7 @@ function script(shop: StandInShop): Record<string, string> {
   const purchase = {
     item: 'Trail lamp, 1 unit',
     seller: 'Northwind Outfitters',
-    total: '$48.20 USD',
+    total: '$48.20',
   };
   return {
     // Woken by a late answer: it goes on with what it was doing.
@@ -105,7 +109,7 @@ function script(shop: StandInShop): Record<string, string> {
       call('request_purchase', {
         item: 'Camp stove, 1 unit',
         seller: 'Northwind Outfitters',
-        total: '$31.00 USD',
+        total: '$31.00',
       }),
     ].join('\n'),
     'Pay in Spanish': [buy('/es/checkout'), call('click', { ref: 'e1' })].join('\n'),
@@ -117,6 +121,19 @@ function script(shop: StandInShop): Record<string, string> {
       call('click', { ref: 'e1' }),
       call('request_purchase', purchase),
     ].join('\n'),
+    // Another site of the stand-in (its www name): never allowed before.
+    'Open the other address': call('navigate', { url: `${shop.named.replace('//', '//www.')}/` }),
+    'Buy at the top level': [
+      buy('/checkout'),
+      call('click', { ref: 'e1' }),
+      call('request_purchase', purchase),
+    ].join('\n'),
+    'Buy without asking': [
+      buy('/checkout'),
+      call('request_purchase', purchase),
+      call('read', { filter: 'interactive' }),
+      call('click', { ref: 'e1' }),
+    ].join('\n'),
   };
 }
 
@@ -127,7 +144,8 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
   let app: ElectronApplication | undefined;
   try {
     shop = await serveShop();
-    const site = `shop.test:${shop.port}`;
+    // Named by its host on every card and line; the test server's port is in its address only.
+    const site = 'shop.test';
     const launched = await launchApp({
       dataDir: join(work, 'data'),
       settings: { 'workspace.section': 'agents' },
@@ -153,6 +171,15 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await setShown(app as ElectronApplication, true);
       const choices = page.locator(`${card} .th-request-actions button`);
       await expect(choices).toHaveText(['Allow', `Always allow ${site}`, 'Deny']);
+      // The full address is one hover away, on the title.
+      await expect(page.locator(`${card} .th-request-head > span`)).toHaveAttribute(
+        'title',
+        `${shop?.named}/`,
+      );
+      // One quiet way out: to where the level of asking is set, not a third choice.
+      await page.locator(`${card} [data-action="open-level"]`).click();
+      await expect(page.locator('[data-section="permission"]')).toBeVisible();
+      await page.locator('[data-control="details"]').click();
       await idle(page);
       // Its two tries joined the one ask: still one card, nothing opened, the turn ended waiting.
       await expect(page.locator(card)).toHaveCount(1);
@@ -172,9 +199,8 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await expect(page.locator(room)).toContainText(settled);
       // Its tries are not drawn as failures beside the card: the card says it.
       await expect(page.locator(room)).not.toContainText('Failed');
-      // What the person did reads as the choice they took, never its id.
-      await expect(page.locator(`${room} .ab-person`).last()).toContainText('Allow');
-      await expect(page.locator(`${room} .ab-person`).last()).not.toContainText('allow');
+      // The settled card is the whole record: no "Your answer" bubble says it again.
+      await expect(page.locator(`${room} .ab-person`)).toHaveCount(1);
       expect((await tray(app as ElectronApplication)).attention).toBe(false);
     });
 
@@ -196,8 +222,11 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await page.locator('[data-control="details"]').click();
       const computer = page.locator('[data-section="computer"]');
       await computer.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await expect(computer.locator(`[data-site="http://${site}"]`)).toHaveCount(1);
-      await expect(computer.getByText('Spending')).toBeVisible();
+      await expect(computer.locator(`[data-site="${shop?.named}"]`)).toHaveCount(1);
+      await expect(computer.locator('.ag-site')).toContainText(site);
+      await expect(computer.locator('.ag-site')).not.toContainText(String(shop?.port));
+      const permission = page.locator('[data-section="permission"]');
+      await expect(permission.getByText('Spending', { exact: true })).toBeVisible();
       await page.locator('[data-control="details"]').click();
     });
 
@@ -205,10 +234,10 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await send(page, 'Buy the trail lamp');
       await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
       await expect(page.locator(`${card} .th-request-head`)).toHaveText(
-        'Pay $48.20 USD to Northwind Outfitters?',
+        'Pay $48.20 to Northwind Outfitters?',
       );
       await expect(page.locator(card)).toContainText('Trail lamp, 1 unit');
-      await expect(page.locator(card)).toContainText('$48.20 USD');
+      await expect(page.locator(card)).toContainText('$48.20');
       await expect(page.locator(`${card} .th-request-actions button`)).toHaveText([
         'Allow',
         'Deny',
@@ -217,7 +246,7 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       expect(shop?.orders).toEqual([]);
       await page.locator(`${card} .th-request-actions button`, { hasText: /^Allow$/ }).click();
       await expect.poll(() => shop?.orders.length, { timeout: 30_000 }).toBe(1);
-      expect(shop?.orders[0]).toMatchObject({ page: '/checkout', total: '$48.20 USD' });
+      expect(shop?.orders[0]).toMatchObject({ page: '/checkout', total: '$48.20' });
       await idle(page);
     });
 
@@ -248,21 +277,58 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       expect(shop?.orders).toHaveLength(1);
     });
 
-    await test.step('Spending: Never refuses the purchase and the button', async () => {
+    const permission = page.locator('[data-section="permission"]');
+    const spending = (name: string) => permission.getByRole('radio', { name, exact: true });
+
+    await test.step('Spending: Not allowed refuses the purchase and the button', async () => {
       await page.locator('[data-control="details"]').click();
-      const computer = page.locator('[data-section="computer"]');
-      await computer.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await computer.getByRole('radio', { name: 'Never', exact: true }).click();
+      await permission.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      // Below the level that asks nothing there is no Without asking.
+      await expect(spending('Without asking')).toHaveCount(0);
+      await spending('Not allowed').click();
+      await expect(spending('Not allowed')).toHaveAttribute('aria-checked', 'true');
       await page.locator('[data-control="details"]').click();
-      await expect(computer.getByRole('radio', { name: 'Never', exact: true })).toHaveAttribute(
-        'aria-checked',
-        'true',
-      );
       await send(page, 'Buy without spending');
       await busy(page);
       await idle(page);
       await expect(page.locator(card)).toHaveCount(0);
       expect(shop?.orders).toHaveLength(1);
+    });
+
+    await test.step('Asks nothing: a new site opens with no card', async () => {
+      await page.locator('[data-control="details"]').click();
+      await permission.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await permission.locator('[data-mode="free"]').click();
+      await page.getByRole('alertdialog').getByRole('button').last().click();
+      await expect(permission.locator('[data-mode="free"]')).toBeChecked();
+      await page.locator('[data-control="details"]').click();
+      await send(page, 'Open the other address');
+      await busy(page);
+      await idle(page);
+      await expect(page.locator(card)).toHaveCount(0);
+    });
+
+    await test.step('at that level a purchase still asks, unless Spending says Without asking', async () => {
+      await page.locator('[data-control="details"]').click();
+      await spending('Ask every time').click();
+      await page.locator('[data-control="details"]').click();
+      await send(page, 'Buy at the top level');
+      await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
+      await idle(page);
+      await page.locator(`${card} .th-request-actions button`, { hasText: /^Deny$/ }).click();
+      await expect(page.locator(card)).toHaveCount(0, { timeout: 15_000 });
+      await idle(page);
+      expect(shop?.orders).toHaveLength(1);
+
+      await page.locator('[data-control="details"]').click();
+      await spending('Without asking').click();
+      await expect(spending('Without asking')).toHaveAttribute('aria-checked', 'true');
+      await page.locator('[data-control="details"]').click();
+      await send(page, 'Buy without asking');
+      await busy(page);
+      await idle(page);
+      await expect(page.locator(card)).toHaveCount(0);
+      await expect.poll(() => shop?.orders.length, { timeout: 30_000 }).toBe(2);
     });
 
     expect(errors).toEqual([]);
@@ -295,6 +361,10 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       await busy(page);
       for (const text of ['first after', 'second after', 'third after']) await send(page, text);
       await expect(word).toHaveText('3 queued');
+      // One quiet line says when they go.
+      await expect(page.locator(`${room} .th-status-when`)).toHaveText(
+        'Sends when Keeper finishes',
+      );
       await word.click();
       await expect(rows).toHaveText(['first after', 'second after', 'third after']);
     });
@@ -315,13 +385,13 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       await expect(page.locator(`${room}`)).toContainText('third, edited');
     });
 
-    await test.step('Stop with one waiting: it stays, and the conversation says so', async () => {
+    await test.step('Stop with one waiting: it is said once, beside the control that sends it', async () => {
       await page.locator(`${room} [data-control="stop"]`).click();
       await idle(page);
-      await expect(page.locator(`${room}`)).toContainText(
-        '1 message waits in the queue. Send it when you are ready.',
-      );
-      await expect(word).toHaveText('1 queued');
+      await expect(word).toHaveText('1 message held');
+      await expect(page.locator(`${room} .th-status-word[data-held]`)).toHaveText('Send');
+      // The conversation does not say it a second time.
+      await expect(page.locator(room)).not.toContainText('waits in the queue');
     });
 
     await test.step('remove the last one: the queue is gone', async () => {

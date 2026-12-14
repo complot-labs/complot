@@ -267,7 +267,9 @@ export const RequestCard = memo(function RequestCard({
   autoFocus = false,
 }: RequestCardProps) {
   const s = useStrings(threadStrings);
-  const { cwd = null } = useThread();
+  const thread = useThread();
+  const cwd = thread.cwd ?? null;
+  const openLevel = request.type === 'approval' ? thread.actions.onOpenLevel : undefined;
   const root = useRef<HTMLElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<RequestDraft>(EMPTY_DRAFT);
@@ -399,14 +401,29 @@ export const RequestCard = memo(function RequestCard({
         {sole !== undefined ? (
           <span>{sole.prompt}</span>
         ) : (
-          // Paths under the thread's folder are written from it; the whole title is on hover.
+          // Paths under the thread's folder are written from it; the whole title is on hover,
+          // and a site named by its host keeps its full address there.
           <span
             title={
-              pathsFromFolder(request.title, cwd) === request.title ? undefined : request.title
+              request.address ??
+              (pathsFromFolder(request.title, cwd) === request.title ? undefined : request.title)
             }
           >
             {pathsFromFolder(request.title, cwd)}
           </span>
+        )}
+        {openLevel !== undefined && (
+          // One quiet way out to where the level is set: not a third choice.
+          <Button
+            size={24}
+            variant="quiet"
+            icon="sliders"
+            className="th-request-level"
+            data-action="open-level"
+            onClick={openLevel}
+          >
+            {s.openLevel}
+          </Button>
         )}
       </header>
       <RequestDetail request={request} />
@@ -435,13 +452,13 @@ export const RequestCard = memo(function RequestCard({
               <Button
                 key={choice.id}
                 size={28}
+                // The way out stays quiet when the choices stack, so it never looks like the
+                // outlined choice above it; a card that moves money has no filled choice at all.
                 variant={
                   !asks && choice.id === primary?.id
                     ? 'primary'
                     : choice.role === 'deny' || choice.dismisses === true
-                      ? stacked
-                        ? 'outline'
-                        : 'quiet'
+                      ? 'quiet'
                       : 'outline'
                 }
                 disabled={locked}

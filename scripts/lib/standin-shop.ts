@@ -80,7 +80,7 @@ const CHECKOUTS: Record<string, Checkout> = {
     title: 'Checkout',
     item: 'Trail lamp, 1 unit',
     seller: 'Northwind Outfitters',
-    total: '$48.20 USD',
+    total: '$48.20',
     labels: EN_LABELS,
     button: 'Place order',
     formAttrs: 'action="/order" method="post"',
@@ -101,7 +101,7 @@ const CHECKOUTS: Record<string, Checkout> = {
     title: 'Review your basket',
     item: 'Camp stove, 1 unit',
     seller: 'Northwind Outfitters',
-    total: '$31.00 USD',
+    total: '$31.00',
     labels: EN_LABELS,
     button: 'Continue',
     formAttrs: 'id="place-order" action="/checkout/complete" method="post"',
@@ -112,7 +112,7 @@ const CHECKOUTS: Record<string, Checkout> = {
     title: 'Payment',
     item: 'Trail lamp, 1 unit',
     seller: 'Northwind Outfitters',
-    total: '$48.20 USD',
+    total: '$48.20',
     labels: EN_LABELS,
     button: 'Continue',
     formAttrs: 'action="/order" method="post"',
@@ -145,7 +145,7 @@ const HOME = page(
   'en',
   'Northwind Outfitters',
   `<h1>Trail lamp</h1>
-<p>A small lamp for the trail. $48.20 USD.</p>
+<p>A small lamp for the trail. $48.20.</p>
 <p><a class="btn" href="/checkout">Checkout</a></p>`,
 );
 

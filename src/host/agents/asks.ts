@@ -12,7 +12,7 @@
  * it too, so it can say what it will do instead.
  */
 import type { AgentQuestion } from '../../shared/agents';
-import { ASK_DENIED, ASK_WAITING } from '../../shared/asks';
+import { ASK_DENIED, ASK_WAITING, LATE_ALLOWED, LATE_ANSWERED } from '../../shared/asks';
 import { siteName } from '../../shared/browser';
 import type { PersonRequest, ToolDetail } from '../../shared/sessions';
 import { argumentLines } from '../../shared/wording';
@@ -134,12 +134,12 @@ export function lateAnswerText(
 ): string {
   const title = quoted(question.text);
   if (choiceId === 'deny')
-    return `Your earlier request ${title} was answered. ${deniedText(question.text, note)}`;
+    return `${LATE_ANSWERED} ${title} was answered. ${deniedText(question.text, note)}`;
   const always = choiceId === 'allowForSite' ? ' They allowed it always on that site.' : '';
   if (question.request?.money === true) {
-    return `The person allowed your earlier request ${title}. Make the one final action that places it on that page now, within two minutes; do not ask for it again.`;
+    return `${LATE_ALLOWED} ${title}. Make the one final action that places it on that page now, within two minutes; do not ask for it again.`;
   }
-  return `The person allowed your earlier request ${title}.${always} Go on with the work you were doing: do that now; it will not be asked again.`;
+  return `${LATE_ALLOWED} ${title}.${always} Go on with the work you were doing: do that now; it will not be asked again.`;
 }
 
 export interface AgentApprovals {
