@@ -26,7 +26,7 @@ function onColor(hex: string): string {
   return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? 'black' : 'white';
 }
 
-/** `#/dev/motif`: every piece of the dot-matrix family, with theme and accent switches. */
+/** `#/dev/motif`: the mark and every piece of the dot-matrix family, with theme and accent switches. */
 export function MotifPage() {
   const [tab, setTab] = useState<TabId>('mark');
   const [accent, setAccent] = useState<string | undefined>(undefined);
