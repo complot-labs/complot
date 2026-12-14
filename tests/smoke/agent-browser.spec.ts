@@ -199,6 +199,9 @@ test('the agent’s computer is one card; it opens large as the real page, with 
     const column = () => page.locator(`${stage} .ag-cs-chat`);
     const floating = () => page.locator(`${stage} .ag-cs-dock .composer-editor`);
     const exchange = () => page.locator(`${stage} .ag-cs-exchange`);
+    // The exchange now shown, not the one fading out where it stood.
+    const shown = (who: string) =>
+      exchange().locator(`.ag-cs-x:not([data-leaving]) [data-who="${who}"]`);
     let forms = '';
 
     await test.step('an agent with no page: its Browser tab says what to do next', async () => {
@@ -365,7 +368,7 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       // Sent from the field under the page: the layout stays, the message floats over the page.
       await expect(column()).toHaveCount(0);
       await expect(floating()).toHaveCount(1);
-      await expect(exchange().locator('[data-who="person"]')).toContainText('navigate');
+      await expect(shown('person')).toContainText('navigate');
       // The person looks at the table while the agent works on its own page.
       await tabs().nth(1).click();
       await expect(tabs().nth(1)).toHaveAttribute('aria-selected', 'true');
@@ -454,8 +457,8 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await page.keyboard.insertText('Which row is first?');
       await page.keyboard.press('Enter');
       // Both sides float over the page's foot; the layout is what it was: no column, the field.
-      await expect(exchange().locator('[data-who="person"]')).toHaveText(/Which row is first\?/);
-      await expect(exchange().locator('[data-who="agent"]')).toBeVisible({ timeout: 30_000 });
+      await expect(shown('person')).toHaveText(/Which row is first\?/);
+      await expect(shown('agent')).toBeVisible({ timeout: 30_000 });
       await expect(column()).toHaveCount(0);
       await expect(floating()).toHaveCount(1);
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -475,7 +478,7 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       expect(await inPage<number>(running, '/long.html', 'scrollY')).toBe(scrolled);
       await idle(page);
       // A long answer is a few lines, code left out: the whole of it is one press away.
-      await expect(exchange().locator('[data-who="agent"]')).toContainText('That is all.');
+      await expect(shown('agent')).toContainText('That is all.');
       await expect(exchange().locator('.ag-cs-x-words')).not.toContainText('export function');
       await expect(exchange().locator('[data-action="read-in-chat"]')).toBeVisible();
 
@@ -488,7 +491,7 @@ test('the agent’s computer is one card; it opens large as the real page, with 
         .toBeGreaterThan(after?.shown ?? 0);
       await exchange().hover();
       await expect(exchange()).toHaveAttribute('data-phase', 'full');
-      await expect(exchange().locator('[data-who="person"]')).toContainText('Which row is first?');
+      await expect(shown('person')).toContainText('Which row is first?');
       await page.locator(`${stage} .ag-cs-head`).hover();
       await expect(exchange()).toHaveAttribute('data-phase', 'quiet', { timeout: 10_000 });
 
@@ -498,12 +501,10 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       const review = pill().locator('[data-action="show-ask"]');
       await expect(review).toBeVisible({ timeout: 30_000 });
       await send(page, 'Then tell me what changed');
-      await expect(exchange().locator('[data-who="person"]')).toHaveText(
-        /Then tell me what changed/,
-      );
+      await expect(shown('person')).toHaveText(/Then tell me what changed/);
       await expect(exchange().locator('.ag-cs-x[data-leaving]')).toHaveCount(0);
       await expect(exchange()).not.toContainText('approve the status check');
-      await expect(exchange().locator('[data-who="queue"]')).toContainText('Queued');
+      await expect(shown('queue')).toContainText('Queued');
       await expect(exchange().locator('[data-action="send-now"]')).toBeVisible();
       await expect(review).toBeVisible();
       // Answered where the ask is: the conversation comes on screen beside the page, and the
