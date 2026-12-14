@@ -160,6 +160,8 @@ const env: Record<string, string> = {
 
 // ------------------------------------------------------------------ setup
 
+const described = new Map<string, string>();
+
 /**
  * One data folder per language: two agents (Scout with five watches, Ivy with none), the
  * league and the mailbox connected; a goal woke Scout; the site signed out and the page watch
@@ -210,6 +212,26 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     await until(() => live.seats() > 0, 15_000, 'the person’s seat');
     await page.waitForTimeout(1500);
     await send(page, w.watch);
+    // The computer while the page watch looks: its own page is one more page, never the card's.
+    await page.waitForSelector('.ag-card .ag-card-more', { timeout: 20_000 });
+    await settle(page, 1200);
+    await page.screenshot({ path: join(out, `watches-computer-dark-${language}-1280.png`) });
+    described.set(
+      'watches-computer',
+      'The agent’s computer while a page watch looks: the agent’s own page on the card, the watch’s page one more page',
+    );
+    await page.locator('.ag-card-hit').click();
+    await page.locator('.ag-cs-tab-wrap:has(.ag-cs-tab-held) .ag-cs-tab').click();
+    await page.waitForSelector('.ag-cs-pill');
+    await page.mouse.move(4, 4);
+    await settle(page, 1500);
+    await page.screenshot({ path: join(out, `watches-watched-page-dark-${language}-1280.png`) });
+    described.set(
+      'watches-watched-page',
+      'The watch’s own page opened large: an eye on its tab, no close, the pill says a watch keeps it open, no Take over',
+    );
+    await page.locator('[data-action="back-to-chat"]').click();
+    await page.waitForSelector('.ag-cs-pill', { state: 'detached' });
     await send(page, w.goals);
     await send(page, w.table);
     await send(page, w.scores);
@@ -269,8 +291,6 @@ for (const language of LANGUAGES) {
 }
 
 // ------------------------------------------------------------------ pictures
-
-const described = new Map<string, string>();
 
 for (const theme of THEMES) {
   for (const language of LANGUAGES) {
