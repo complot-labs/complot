@@ -19,7 +19,7 @@ import { useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { KeyField, UseWith } from './EntryCard';
 import { entryStrings } from './entries/strings';
-import { connectedAs, entryLine, wayLine } from './listing';
+import { connectedAs, entryLine, storeAddressOf, wayLine } from './listing';
 import { OwnAppSetup, ReturnAddress } from './OwnApp';
 import {
   AppState,
@@ -32,6 +32,7 @@ import {
   serviceOf,
   siteStateWords,
 } from './parts';
+import { StoreSetup } from './StoreSetup';
 import { appsStrings } from './strings';
 import { closePage } from './view';
 import { removeApp, signOutSite, testWords } from './YourApps';
@@ -75,6 +76,8 @@ export function EntryPage({
         <Held app={held} entry={entry} />
       ) : way === 'ownApp' ? (
         <OwnAppSetup entry={entry} />
+      ) : way === 'store' ? (
+        <StoreSetup entry={entry} />
       ) : way === 'browser' ? null : (
         <ServerConnect entry={entry} />
       )}
@@ -161,6 +164,8 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
   const state = signs ? (app.signIn?.state ?? 'failed') : null;
   const reason = app.signIn?.reason ?? null;
   const clientId = kind === 'account' ? (app.transport.clientId ?? null) : null;
+  // A store through the app's own connector: what it holds is given again in its own form.
+  const store = entry !== null && storeAddressOf(app) !== null ? entry : null;
   const test = (): void => {
     setTesting(true);
     host
@@ -224,10 +229,10 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
             <Button
               size={28}
               variant="quiet"
-              data-action="new-key"
+              data-action={store === null ? 'new-key' : 'paste-again'}
               onClick={() => setRenewing(true)}
             >
-              {w.keyNew}
+              {store === null ? w.keyNew : s.pasteAgain}
             </Button>
           )}
           {kind === 'account' && state === 'lapsed' && (
@@ -271,11 +276,15 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
         )}
         {kind === 'key' && (renewing || state === 'lapsed' || state === 'failed') && (
           <div className="ag-page-row" data-layout="stack">
-            <KeyField
-              target={{ id: app.id }}
-              entry={entry}
-              onConnected={() => setRenewing(false)}
-            />
+            {store === null ? (
+              <KeyField
+                target={{ id: app.id }}
+                entry={entry}
+                onConnected={() => setRenewing(false)}
+              />
+            ) : (
+              <StoreSetup entry={store} app={app} onConnected={() => setRenewing(false)} />
+            )}
           </div>
         )}
       </div>

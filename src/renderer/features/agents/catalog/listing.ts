@@ -4,12 +4,18 @@
  * groups, and where a service stands among the apps already connected.
  * Nothing here draws: the page and its tests read the same answers.
  */
-import type { AppKeyFailure, AppSignState, ConnectedApp } from '../../../../shared/agents';
+import type {
+  AppKeyFailure,
+  AppSignState,
+  AppStoreFailure,
+  ConnectedApp,
+} from '../../../../shared/agents';
 import {
   APP_CATALOG,
   APP_KINDS,
   type AppKind,
   type CatalogApp,
+  catalogApp,
   SET_ASIDE,
   type SetAside,
   wayOf,
@@ -74,10 +80,109 @@ export function keyFailureWords(
   }
 }
 
+/** What to do after a store did not take what was given: the one action beside the words. */
+export type StoreAction = 'address' | 'token' | 'clientId' | 'secret' | 'page' | 'again';
+
+/**
+ * Why a store did not take what was given, and its one action: nothing of
+ * the secret is in it. `domain` is the address the store was asked at.
+ */
+export function storeFailureWords(
+  failed: AppStoreFailure,
+  detail: string | null,
+  entry: CatalogApp,
+  domain: string,
+  w: EntryStrings,
+): { readonly words: string; readonly action: StoreAction } {
+  const store = entry.store;
+  const id = store?.idLabel ?? '';
+  const secret = store?.secretLabel ?? '';
+  const token = store?.tokenLabel ?? '';
+  switch (failed) {
+    case 'noStore':
+      return { words: w.storeNoStore(domain), action: 'address' };
+    case 'refused':
+      return { words: w.storeRefused(token), action: 'token' };
+    case 'unknownClient':
+      return { words: w.storeUnknownClient(entry.name, id), action: 'clientId' };
+    case 'wrongSecret':
+      return { words: w.storeWrongSecret(entry.name, secret), action: 'secret' };
+    case 'notInstalled':
+      return { words: w.storeNotInstalled, action: 'page' };
+    case 'otherOrg':
+      return { words: w.storeOtherOrg, action: 'page' };
+    case 'noScope':
+      return { words: w.storeNoScope, action: 'page' };
+    case 'busy':
+      return { words: w.storeBusy(entry.name), action: 'again' };
+    case 'storage':
+      return { words: w.storeStorage, action: 'again' };
+    case 'timeout':
+      return { words: w.keyFailedTimeout, action: 'again' };
+    case 'status':
+      return { words: w.keyFailedStatus(detail ?? ''), action: 'again' };
+    default:
+      return { words: w.keyFailedUnreachable, action: 'again' };
+  }
+}
+
+/** The store's own address of an app connected as a store (`CatalogApp.store`), else `null`. */
+export function storeAddressOf(app: ConnectedApp): string | null {
+  const transport = app.transport;
+  if (transport.kind !== 'key' || transport.service === null) return null;
+  if (catalogApp(transport.service)?.store === undefined) return null;
+  try {
+    return new URL(transport.url).host;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A store's steps, in the service's own words: where to make the app, which
+ * scopes to add, where to install it, where its ID and secret are; then its
+ * page's link and its fields' names.
+ */
+export function storeWords(entry: CatalogApp, w: EntryStrings) {
+  const store = entry.store;
+  const [
+    place = '',
+    create = '',
+    scopes = '',
+    release = '',
+    install = '',
+    settings = '',
+    requests = '',
+  ] = store?.terms ?? [];
+  const id = store?.idLabel ?? '';
+  const secret = store?.secretLabel ?? '';
+  let host = '';
+  try {
+    host = new URL(store?.page ?? '').host;
+  } catch {}
+  const fulfil = (store?.scopes ?? []).find((scope) => scope.includes('fulfillment')) ?? '';
+  return {
+    steps: [
+      w.storeStep1(entry.name, place, create),
+      w.storeStep2(entry.name, scopes, release),
+      w.storeStep3(entry.name, install),
+      w.storeStep4(entry.name, settings, id, secret),
+    ],
+    scopes: (store?.scopes ?? []).join(', '),
+    customers: w.storeCustomers(requests),
+    fulfil: fulfil === '' ? '' : w.storeFulfil(entry.name, fulfil),
+    link: w.ownOpen(host),
+    clientId: id,
+    secret,
+    token: store?.tokenLabel ?? '',
+  };
+}
+
 /** How a listed service connects, said once, under its name. */
 export function wayLine(entry: CatalogApp, w: EntryStrings): string {
   const way = wayOf(entry);
   if (way === 'browser') return w.wayBrowser;
+  if (way === 'store') return w.wayStore(entry.name);
   if (way === 'ownApp') return w.wayOwnApp(entry.name);
   if (way === 'key') return w.wayKey(entry.name);
   return entry.key === undefined ? w.waySignIn(entry.name) : w.waySignInOrKey(entry.name);

@@ -439,6 +439,29 @@ describe('own lines', () => {
     expect(appStep('mcp__complot-browser__navigate', 'en')).toBeNull();
   });
 
+  it('says every step of the store connector in plain words, with its count', () => {
+    const steps: [string, string, string][] = [
+      ['list_orders', 'Shopify: read 3 orders', 'Shopify: leyó 3 pedidos'],
+      ['get_order', 'Shopify: read an order', 'Shopify: leyó un pedido'],
+      ['list_products', 'Shopify: read 3 products', 'Shopify: leyó 3 productos'],
+      ['get_product', 'Shopify: read a product', 'Shopify: leyó un producto'],
+      ['list_customers', 'Shopify: read 3 customers', 'Shopify: leyó 3 clientes'],
+      ['list_locations', 'Shopify: read 3 locations', 'Shopify: leyó 3 ubicaciones'],
+      ['list_inventory', 'Shopify: read 3 stock levels', 'Shopify: leyó 3 niveles de inventario'],
+      ['update_product', 'Shopify: changed a product', 'Shopify: cambió un producto'],
+      ['set_price', 'Shopify: changed a price', 'Shopify: cambió un precio'],
+      ['set_stock', 'Shopify: changed stock', 'Shopify: cambió el inventario'],
+      ['fulfil_order', 'Shopify: fulfilled an order', 'Shopify: preparó un pedido'],
+    ];
+    for (const [tool, en, es] of steps) {
+      expect(appStep(`mcp__app-shopify__${tool}`, 'en', false, { count: 3 })).toBe(en);
+      expect(appStep(`mcp__app-shopify__${tool}`, 'es', false, { count: 3 })).toBe(es);
+    }
+    expect(appStep('mcp__app-shopify__fulfil_order', 'en', false, { failed: true })).toBe(
+      'Shopify: could not fulfil an order',
+    );
+  });
+
   it('says how many an app step brought back when it says: on its row and on its group’s line', () => {
     const listed = call(
       'mcp__app-gmail__list_messages',

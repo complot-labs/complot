@@ -23,6 +23,9 @@ import {
   ownAppWords,
   searchCatalog,
   setAsideFor,
+  storeAddressOf,
+  storeFailureWords,
+  storeWords,
   tileText,
   wayLine,
 } from './listing';
@@ -118,7 +121,9 @@ describe('the catalogue', () => {
   });
 
   it('answers a wanted service that is not offered with why and what works instead', () => {
-    expect(setAsideFor('shopify').map((a) => a.id)).toEqual(['shopify']);
+    expect(setAsideFor('salesforce').map((a) => a.id)).toEqual(['salesforce']);
+    // Shopify is offered now, through the app's own connector: no line sets it aside.
+    expect(setAsideFor('shopify')).toEqual([]);
     expect(setAsideFor('mail').map((a) => a.id)).toEqual(['mailchimp']);
     expect(setAsideFor('')).toEqual([]);
     for (const aside of SET_ASIDE) {
@@ -198,6 +203,66 @@ describe('the catalogue', () => {
     expect(line('github')).toBe('GitHub’s own server, with a key');
     expect(line('zendesk')).toBe('In an agent’s browser, signed in as you');
     expect(line('hubspot')).toBe('HubSpot’s own server, through an app you register with HubSpot');
+    expect(line('shopify')).toBe('Shopify’s own API, through an app you make for your store');
+  });
+
+  it('words a store’s steps in Shopify’s own words, and each refusal with one action', () => {
+    const shopify = catalogApp('shopify') as NonNullable<ReturnType<typeof catalogApp>>;
+    const words = storeWords(shopify, en);
+    expect(words.steps).toEqual([
+      'In Shopify’s Dev Dashboard, choose “Create app” and name the app',
+      'In its Scopes, add the ones below, then choose “Release”',
+      'Choose “Install app” and pick your store',
+      'Paste its Client ID and Client secret from its Settings below',
+    ]);
+    expect(words.link).toBe('Open dev.shopify.com');
+    expect(words.scopes.split(', ')).toContain('write_inventory');
+    expect(words.customers).toBe(
+      'For customers, also ask for customer data in its Access requests',
+    );
+    expect(storeWords(shopify, es).steps.every((step) => step !== '')).toBe(true);
+    const say = (failed: Parameters<typeof storeFailureWords>[0]) =>
+      storeFailureWords(failed, null, shopify, 'harbor-goods.myshopify.com', en);
+    expect(say('noStore')).toEqual({
+      words: 'No store answers at harbor-goods.myshopify.com',
+      action: 'address',
+    });
+    expect(say('refused')).toEqual({
+      words: 'The store refused this Admin API access token',
+      action: 'token',
+    });
+    expect(say('unknownClient').action).toBe('clientId');
+    expect(say('wrongSecret')).toEqual({
+      words: 'Shopify refused this Client secret',
+      action: 'secret',
+    });
+    expect(say('noScope').action).toBe('page');
+    expect(say('busy')).toEqual({
+      words: 'Shopify asked to slow down. Try again in a minute.',
+      action: 'again',
+    });
+    // A store connected before: its own address, never a key's server.
+    const held = app(
+      'shop',
+      {
+        kind: 'key',
+        url: 'https://harbor-goods.myshopify.com',
+        service: 'shopify',
+        header: 'x-shopify-access-token',
+        prefix: '',
+      },
+      'connected',
+    );
+    expect(storeAddressOf(held)).toBe('harbor-goods.myshopify.com');
+    expect(
+      storeAddressOf(
+        app(
+          'gh',
+          { kind: 'key', url: 'https://example.com', service: 'github', header: 'a', prefix: '' },
+          'connected',
+        ),
+      ),
+    ).toBeNull();
   });
 
   it('tells where a service stands from the apps connected', () => {

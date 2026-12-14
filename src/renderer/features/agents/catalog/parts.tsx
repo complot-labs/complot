@@ -8,7 +8,7 @@ import { type CatalogApp, OWN_APP_PORT } from '../../../../shared/app-catalog';
 import { Icon } from '../../../ui/Icon';
 import { Spinner } from '../../../ui/Spinner';
 import type { EntryStrings } from './entries/strings';
-import { entryLine, tileText } from './listing';
+import { entryLine, storeAddressOf, tileText } from './listing';
 import { logoOf } from './logos';
 import type { AppsStrings } from './strings';
 
@@ -136,6 +136,9 @@ export function AppState({
 export function accountStateWords(app: ConnectedApp, s: AppsStrings, w?: EntryStrings): string {
   const state = app.signIn?.state ?? 'failed';
   if (app.transport.kind === 'key' && w !== undefined) {
+    if (storeAddressOf(app) !== null) {
+      return state === 'signingIn' ? w.storeChecking : w.storeRefusedLine;
+    }
     return state === 'signingIn' ? w.keyChecking : w.keyRefusedLine;
   }
   return state === 'signingIn' ? s.signingIn : state === 'lapsed' ? s.lapsed : failedWords(app, s);

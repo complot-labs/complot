@@ -22,6 +22,7 @@ export const entryStrings = defineStrings({
     waySignInOrKey: (app: string) => `${app}’s own server, with your sign-in or a key`,
     wayOwnApp: (app: string) => `${app}’s own server, through an app you register with ${app}`,
     wayBrowser: 'In an agent’s browser, signed in as you',
+    wayStore: (app: string) => `${app}’s own API, through an app you make for your store`,
     browserWhat: (agent: string, app: string) =>
       `${agent} uses ${app} in its own browser, signed in as you`,
     browserWhatMany: (app: string) => `An agent uses ${app} in its own browser, signed in as you`,
@@ -79,8 +80,6 @@ export const entryStrings = defineStrings({
     asideZoom: (app: string) => `${app}’s pages do not say its server can return to this computer`,
     asideXero: (app: string) =>
       `An app of your own reaches only ${app}’s demo company unless its developer plan is paid`,
-    asideShopify: (app: string) =>
-      `${app} has no server for a store’s admin, and its terms forbid automated use`,
     asideMailchimp: (app: string) => `${app}’s pages give no address for its server`,
     asideInstagram: (app: string, maker: string) =>
       `${maker}’s terms forbid automated use of ${app}`,
@@ -97,6 +96,39 @@ export const entryStrings = defineStrings({
     asideInstead: (names: string) => `What works instead: ${names}`,
     asideNone: 'Nothing here replaces it yet',
     asideNot: (app: string) => `${app} is not offered`,
+
+    // A store, through the app's own connector: steps in the service's words, then its fields.
+    storeStep1: (app: string, place: string, create: string) =>
+      `In ${app}’s ${place}, choose “${create}” and name the app`,
+    storeStep2: (_app: string, scopes: string, release: string) =>
+      `In its ${scopes}, add the ones below, then choose “${release}”`,
+    storeStep3: (_app: string, install: string) => `Choose “${install}” and pick your store`,
+    storeStep4: (_app: string, settings: string, id: string, secret: string) =>
+      `Paste its ${id} and ${secret} from its ${settings} below`,
+    storeCopy: 'Copy the scopes',
+    storeCustomers: (requests: string) =>
+      `For customers, also ask for customer data in its ${requests}`,
+    storeFulfil: (app: string, scope: string) =>
+      `Fulfilling orders needs ${scope}, which ${app} may have to approve first`,
+    storeAddress: 'Store address',
+    storeAddressHint: 'Its myshopify.com address, or its admin page',
+    storeAddressWrong: 'Paste the store’s myshopify.com address',
+    storeUseToken: 'Use an older app’s token instead',
+    storeUseClient: 'Use a client ID and secret instead',
+    storeTokenHint: 'An app made in the store’s admin before 2026 shows it once',
+    storeChecking: 'Checking the store…',
+    storeRefusedLine: 'The store no longer lets the app in',
+    storeNoStore: (domain: string) => `No store answers at ${domain}`,
+    storeRefused: (token: string) => `The store refused this ${token}`,
+    storeUnknownClient: (app: string, id: string) => `${app} knows no app with this ${id}`,
+    storeWrongSecret: (app: string, secret: string) => `${app} refused this ${secret}`,
+    storeNotInstalled: 'The app is not installed on this store yet',
+    storeOtherOrg:
+      'The app and the store are in two organizations. Make the app where the store is.',
+    storeNoScope: 'The app may use none of what agents would. Add the scopes above.',
+    storeBusy: (app: string) => `${app} asked to slow down. Try again in a minute.`,
+    storeStorage: 'It could not be stored safely. Nothing was kept.',
+    storeChangeAddress: 'Change the address',
 
     // The key field.
     useKey: 'Use a key instead',
@@ -190,6 +222,8 @@ export const entryStrings = defineStrings({
     lineRazorpay: 'Payments, orders, refunds and settlements',
     lineMercadolibre: 'Listings, questions and sales',
     lineTiendanube: 'Products, orders and customers',
+    lineShopify:
+      'Read orders, products, customers and stock, change prices and stock, fulfil orders',
     lineQuickbooks: 'Invoices, expenses and reports',
     lineXero: 'Invoices, contacts, accounts and reports',
     lineGmail: 'Read, write and sort mail',
@@ -257,6 +291,7 @@ export const entryStrings = defineStrings({
     wayOwnApp: (app: string) =>
       `El servidor de ${app}, con una aplicación propia registrada en ${app}`,
     wayBrowser: 'En el navegador de un agente, con la sesión de la cuenta',
+    wayStore: (app: string) => `La API de ${app}, con una app que se crea para la tienda`,
     browserWhat: (agent: string, app: string) =>
       `${agent} usa ${app} en su propio navegador, con la sesión de la cuenta`,
     browserWhatMany: (app: string) =>
@@ -315,8 +350,6 @@ export const entryStrings = defineStrings({
       `Las páginas de ${app} no dicen que su servidor pueda volver a este equipo`,
     asideXero: (app: string) =>
       `Una app propia solo llega a la empresa de demostración de ${app} si su plan de desarrollo no es pago`,
-    asideShopify: (app: string) =>
-      `${app} no tiene un servidor para administrar una tienda, y sus términos prohíben el uso automatizado`,
     asideMailchimp: (app: string) => `Las páginas de ${app} no dan la dirección de su servidor`,
     asideInstagram: (app: string, maker: string) =>
       `Los términos de ${maker} prohíben el uso automatizado de ${app}`,
@@ -334,6 +367,40 @@ export const entryStrings = defineStrings({
     asideInstead: (names: string) => `Lo que sirve en su lugar: ${names}`,
     asideNone: 'Nada lo reemplaza aquí por ahora',
     asideNot: (app: string) => `${app} no está disponible`,
+
+    storeStep1: (app: string, place: string, create: string) =>
+      `En el ${place} de ${app}, elegir «${create}» y ponerle nombre a la app`,
+    storeStep2: (_app: string, scopes: string, release: string) =>
+      `En sus ${scopes}, agregar los de abajo y elegir «${release}»`,
+    storeStep3: (_app: string, install: string) => `Elegir «${install}» y la tienda`,
+    storeStep4: (_app: string, settings: string, id: string, secret: string) =>
+      `Pegar abajo su ${id} y su ${secret}, que están en ${settings}`,
+    storeCopy: 'Copiar los permisos',
+    storeCustomers: (requests: string) =>
+      `Para los clientes, pedir también los datos de clientes en sus ${requests}`,
+    storeFulfil: (app: string, scope: string) =>
+      `Preparar pedidos necesita ${scope}, que ${app} quizá deba aprobar antes`,
+    storeAddress: 'Dirección de la tienda',
+    storeAddressHint: 'Su dirección myshopify.com, o la página de su administración',
+    storeAddressWrong: 'Falta la dirección myshopify.com de la tienda',
+    storeUseToken: 'Usar el token de una app anterior',
+    storeUseClient: 'Usar un client ID y su secreto',
+    storeTokenHint:
+      'Una app creada en la administración de la tienda antes de 2026 lo muestra una vez',
+    storeChecking: 'Comprobando la tienda…',
+    storeRefusedLine: 'La tienda ya no deja entrar a la app',
+    storeNoStore: (domain: string) => `Ninguna tienda responde en ${domain}`,
+    storeRefused: (token: string) => `La tienda rechazó este ${token}`,
+    storeUnknownClient: (app: string, id: string) => `${app} no conoce ninguna app con este ${id}`,
+    storeWrongSecret: (app: string, secret: string) => `${app} rechazó este ${secret}`,
+    storeNotInstalled: 'La app todavía no está instalada en esta tienda',
+    storeOtherOrg:
+      'La app y la tienda están en dos organizaciones. La app se crea donde está la tienda.',
+    storeNoScope:
+      'La app no puede usar nada de lo que usarían los agentes. Faltan los permisos de arriba.',
+    storeBusy: (app: string) => `${app} pidió ir más despacio. Se puede reintentar en un minuto.`,
+    storeStorage: 'No se pudo guardar de forma segura. No se guardó nada.',
+    storeChangeAddress: 'Cambiar la dirección',
 
     useKey: 'Usar una clave',
     useSignIn: 'Iniciar sesión con la cuenta',
@@ -423,6 +490,8 @@ export const entryStrings = defineStrings({
     lineRazorpay: 'Pagos, pedidos, reembolsos y liquidaciones',
     lineMercadolibre: 'Publicaciones, preguntas y ventas',
     lineTiendanube: 'Productos, pedidos y clientes',
+    lineShopify:
+      'Leer pedidos, productos, clientes e inventario, cambiar precios e inventario, preparar pedidos',
     lineQuickbooks: 'Facturas, gastos e informes',
     lineXero: 'Facturas, contactos, cuentas e informes',
     lineGmail: 'Leer, escribir y ordenar correo',
