@@ -410,9 +410,13 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       // The agent waits on its own page while the person takes the one shown.
       await expect(tabs().nth(1)).toHaveAttribute('aria-selected', 'true');
       await send(page, call('wait', { ms: 30_000, tabId: forms }));
-      const badge = page.locator(`${stage} .ag-cs-head .ag-head-state`);
+      // The state is the pill's: the head shows the face and the name, no badge that says it again.
+      const badge = page.locator(
+        `${stage} .ag-cs-head .ag-head-state, ${stage} .ag-cs-head .ui-badge`,
+      );
       const stop = page.locator(`${stage} [data-control="stop"]`);
-      await expect(badge).toHaveText('Working');
+      await expect(pill()).toContainText(/On another page|Giving the page a moment/);
+      await expect(badge).toHaveCount(0);
       await expect(stop).toHaveCount(1);
       await pill().locator('[data-action="take-over"]').click();
       await expect(page.locator(`${stage} .ag-cs-pill[data-held]`)).toHaveCount(1);
@@ -424,7 +428,8 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await expect(page.locator(`${stage} .ag-cs-field`)).toHaveCount(1);
       await pill().locator('[data-action="hand-back"]').click();
       await expect(page.locator(`${stage} .ag-cs-pill[data-held]`)).toHaveCount(0);
-      await expect(badge).toHaveText('Working');
+      await expect(pill()).toContainText(/On another page|Giving the page a moment/);
+      await expect(badge).toHaveCount(0);
       await expect(page.locator(`${stage} .ag-cs-url`)).toHaveCount(1);
       await stop.click();
       await idle(page);
@@ -480,7 +485,9 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       // A long answer is a few lines, code left out: the whole of it is one press away.
       await expect(shown('agent')).toContainText('That is all.');
       await expect(exchange().locator('.ag-cs-x-words')).not.toContainText('export function');
-      await expect(exchange().locator('[data-action="read-in-chat"]')).toBeVisible();
+      await expect(exchange().locator('[data-action="whole-answer"]')).toBeVisible();
+      // The lines the room gives, cut with no mark: the action ends the last one.
+      await expect(exchange().locator('.ag-cs-x-words')).not.toContainText('…');
 
       // A while after the answer ended it steps back to one quiet line, and the page's foot is
       // drawn again; under the pointer it is whole again, and steps back once the pointer goes.
@@ -495,14 +502,53 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await page.locator(`${stage} .ag-cs-head`).hover();
       await expect(exchange()).toHaveAttribute('data-phase', 'quiet', { timeout: 10_000 });
 
+      // The whole answer: the conversation comes beside the page, at that answer, as the head's
+      // switch shows it; the large view stays, and the exchange goes (the column says the same).
+      await exchange().hover();
+      await expect(exchange()).toHaveAttribute('data-phase', 'full');
+      await exchange().locator('[data-action="whole-answer"]').click();
+      await expect(column()).toHaveCount(1);
+      await expect(page.locator(stage)).toHaveCount(1);
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect(exchange()).toHaveCount(0);
+      await expect(
+        column().locator('.th-item[data-kind="user"]', { hasText: 'Which row is first?' }),
+      ).toBeInViewport();
+      await toggle.click();
+      await expect(column()).toHaveCount(0);
+
       // An ask: the pill carries it, whatever the exchange shows. A second send takes the first
       // one's place, waiting behind the ask, and says so with Send now beside it.
       await send(page, 'Please approve the status check');
       const review = pill().locator('[data-action="show-ask"]');
       await expect(review).toBeVisible({ timeout: 30_000 });
-      await send(page, 'Then tell me what changed');
+      // Sent with the pointer: the first one's words leave, then the new ones come. The two are
+      // never drawn at once, and the card keeps its height through it.
+      const cardHeight = (await exchange().boundingBox())?.height ?? 0;
+      await page.evaluate(() => {
+        const box = document.querySelector('.ag-cs-exchange');
+        const seen = { leaving: 0, both: 0 };
+        Object.assign(window, { exchangeOrder: seen });
+        if (box === null) return;
+        new MutationObserver(() => {
+          const leaving = box.querySelectorAll('.ag-cs-x[data-leaving]').length;
+          const current = box.querySelectorAll('.ag-cs-x:not([data-leaving])').length;
+          if (leaving > 0) seen.leaving += 1;
+          if (leaving > 0 && current > 0) seen.both += 1;
+        }).observe(box, { childList: true, subtree: true, attributes: true });
+      });
+      await floating().click();
+      await page.keyboard.insertText('Then tell me what changed');
+      await page.locator(`${stage} .ag-cs-dock [data-control="send"]`).click();
       await expect(shown('person')).toHaveText(/Then tell me what changed/);
       await expect(exchange().locator('.ag-cs-x[data-leaving]')).toHaveCount(0);
+      const order = await page.evaluate(
+        () =>
+          (window as unknown as { exchangeOrder: { leaving: number; both: number } }).exchangeOrder,
+      );
+      expect(order.leaving, 'the first one’s words were seen leaving').toBeGreaterThan(0);
+      expect(order.both, 'never drawn together with the new ones').toBe(0);
+      expect((await exchange().boundingBox())?.height).toBe(cardHeight);
       await expect(exchange()).not.toContainText('approve the status check');
       await expect(shown('queue')).toContainText('Queued');
       await expect(exchange().locator('[data-action="send-now"]')).toBeVisible();
@@ -513,6 +559,13 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await expect(column()).toHaveCount(1);
       await expect(toggle).toHaveAttribute('aria-pressed', 'true');
       await expect(exchange()).toHaveCount(0);
+      // With the conversation beside it, Review goes to the ask's first answer, past its head's
+      // Permission control (which opens the level and answers nothing).
+      await expect(column().locator('.th-request [data-action="open-level"]')).toHaveCount(1);
+      await review.click();
+      const focused = page.locator(`${stage} .ag-cs-chat .th-request :focus`);
+      await expect(focused).toHaveCount(1);
+      await expect(focused).not.toHaveAttribute('data-action', 'open-level');
       await column().getByRole('button', { name: 'Allow', exact: true }).click();
       // The queued message goes out by itself once the ask is answered.
       await expect(column().locator('.th-scroll')).toContainText('Then tell me what changed', {
