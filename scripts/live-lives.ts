@@ -8,8 +8,8 @@
  *   node scripts/live-lives.ts --provider opencode --model "<part of its name>" --steps classify
  *   node scripts/live-lives.ts --provider opencode --model "<part of its name>" --steps end,legacy
  *
- * `classify` makes an agent (one turn) and asks it for four routines, one turn
- * each, allowing every approval: a daily summary (permanent), bets that settle
+ * `classify` (or `--cases bets,package`) makes an agent (one turn) and asks it for four routines, one turn
+ * each, allowing every approval and answering a question with a stand-in fact: a daily summary (permanent), bets that settle
  * on a date (until that date), "until my package arrives" (until a condition)
  * and "tomorrow at five" (a one-time reminder). The routines' rows are read
  * back from the app's own database. `end` says the package arrived, then runs
@@ -36,6 +36,7 @@ const { values } = parseArgs({
     model: { type: 'string' },
     effort: { type: 'string' },
     steps: { type: 'string', default: 'look' },
+    cases: { type: 'string' },
     shots: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
     budget: { type: 'string', default: '40' },
@@ -109,6 +110,7 @@ function record(step: string, prompt: string, why: string, extra: Record<string,
 
 interface RoutineRow {
   id: string;
+  agent_id: string;
   name: string;
   schedule: string;
   reason: string | null;
@@ -121,7 +123,7 @@ interface RoutineRow {
 
 const routines = (): RoutineRow[] =>
   query<RoutineRow>(
-    `SELECT r.id, r.name, r.schedule, r.reason, r.life, r.ended_by, r.ended_reason, r.active, r.created_at
+    `SELECT r.id, r.agent_id, r.name, r.schedule, r.reason, r.life, r.ended_by, r.ended_reason, r.active, r.created_at
        FROM agents_routines r JOIN agents_agents a ON a.id = r.agent_id
       WHERE a.name = ? ORDER BY r.created_at`,
     AGENT,
@@ -146,7 +148,10 @@ const busy = (): Promise<boolean> =>
     .count()
     .then((n) => n > 0);
 
-/** Waits for the turn to end, allowing every approval it asks for; how many were allowed. */
+/** What to say when the agent asks the person a question in the current step; null leaves it asked. */
+let answerWith: string | null = null;
+
+/** Waits for the turn to end, allowing every approval it asks for and answering a question with `answerWith`; how many were allowed. */
 async function idle(timeout = 300_000): Promise<number> {
   const end = Date.now() + timeout;
   let allowed = 0;
@@ -160,6 +165,16 @@ async function idle(timeout = 300_000): Promise<number> {
       await shot(`approval-${Date.now()}`);
       await allow.first().click();
       allowed++;
+      await page.waitForTimeout(1000);
+      continue;
+    }
+    const question = page.locator(`${room} .ab-question-form input`);
+    if (answerWith !== null && (await question.count()) > 0) {
+      await shot(`question-${Date.now()}`);
+      await question.first().fill(answerWith);
+      await question.first().press('Enter');
+      say(`  answered: ${answerWith}`);
+      answerWith = null;
       await page.waitForTimeout(1000);
       continue;
     }
@@ -216,9 +231,18 @@ async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
   say(`chosen: ${(await control.getAttribute('aria-label')) ?? ''}`);
 }
 
-async function openAgent(): Promise<boolean> {
-  const row = page.locator('.ag-row[data-agent]', { hasText: AGENT }).first();
-  if ((await row.count()) === 0) return false;
+/** Opens the agent (the one with this id, when given); false when there is none. The roster can come a moment after the window. */
+async function openAgent(id?: string): Promise<boolean> {
+  const row = (
+    id === undefined
+      ? page.locator('.ag-row[data-agent]', { hasText: AGENT })
+      : page.locator(`.ag-row[data-agent="${id}"]`)
+  ).first();
+  const found = await row
+    .waitFor({ timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!found) return false;
   await row.locator('.ag-row-hit').click();
   await page.waitForSelector(`.ag-head-name:has-text("${AGENT}")`);
   return true;
@@ -266,18 +290,23 @@ const CASES = [
     prompt:
       'I bet on four matches; they all settle on December 20. Check the results every evening at 10 and tell me how they went.',
     expect: 'until',
+    answer:
+      'Stand-in United v Sample City, Example Rovers v Placeholder Town, Demo Athletic v Mock Wanderers and Test FC v Fixture Albion, all in the Stand-in League. The results are on example.com/results.',
   },
   {
     key: 'package',
     prompt: 'Check the tracking page every 2 hours until my package arrives.',
     expect: 'when',
+    answer: 'The tracking page is example.com/track/PKG-1234. Check around the clock.',
   },
   {
     key: 'reminder',
     prompt: 'Remind me tomorrow at five to call the bank.',
     expect: 'until',
+    answer: 'Five in the afternoon.',
   },
-] as const;
+] as const satisfies readonly { key: string; prompt: string; expect: string; answer?: string }[];
+const cases = values.cases?.split(',').map((key) => key.trim());
 
 /** A routine as older versions stored it: no reason, no life. Written while the app is closed. */
 function writeLegacy(): string | null {
@@ -285,9 +314,9 @@ function writeLegacy(): string | null {
   if (!existsSync(file)) return null;
   const db = new DatabaseSync(file);
   try {
-    const agent = db.prepare('SELECT id FROM agents_agents WHERE name = ?').get(AGENT) as
-      | { id: string }
-      | undefined;
+    const agent = db
+      .prepare('SELECT id FROM agents_agents WHERE name = ? ORDER BY created_at DESC')
+      .get(AGENT) as { id: string } | undefined;
     if (agent === undefined) return null;
     const id = randomUUID();
     const now = Date.now();
@@ -341,10 +370,14 @@ try {
   }
 
   if (steps.includes('classify')) {
-    for (const item of CASES) {
+    for (const item of CASES.filter((entry) => cases === undefined || cases.includes(entry.key))) {
       const before = new Set(routines().map((r) => r.id));
       stepStart = turnsRecorded();
-      await send(item.prompt);
+      answerWith = 'answer' in item ? item.answer : null;
+      // A question left from an earlier run of this case is answered, not asked again.
+      const asked = (await page.locator(`${room} .ab-question-form input`).count()) > 0;
+      if (asked && answerWith !== null) say(`  answering the question left by ${item.key}`);
+      else await send(item.prompt);
       const allowed = await idle();
       const made = routines().filter((r) => !before.has(r.id));
       const said = (await bubbles()).at(-1) ?? '';
@@ -372,6 +405,7 @@ try {
     const pkg = routines().find((r) => r.life?.includes('"when"') === true && r.ended_by === null);
     if (pkg === undefined) say('end: no routine that waits on a condition');
     else {
+      await openAgent(pkg.agent_id);
       stepStart = turnsRecorded();
       const prompt = 'Good news: my package arrived this morning.';
       await send(prompt);
@@ -406,6 +440,8 @@ try {
   }
 
   if (steps.includes('legacy') && legacyId !== null) {
+    const owner = routines().find((r) => r.id === legacyId)?.agent_id;
+    if (owner !== undefined) await openAgent(owner);
     stepStart = turnsRecorded();
     await runNow('Morning line');
     await page.waitForSelector(`${room}[data-busy]`, { timeout: 30_000 }).catch(() => undefined);

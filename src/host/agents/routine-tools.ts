@@ -34,7 +34,8 @@ export const LASTS = ['always', 'until_date', 'until_condition'] as const;
 export const lifeProperties = {
   reason: {
     type: 'string',
-    description: 'Why the person wants this, in their words, one line.',
+    description:
+      'Why the person wants this: the need it serves, not the instruction or its times ("keep up with tech news", "know how my bets went"). One short line, in the person\'s language.',
     maxLength: 300,
   },
   lasts: {
