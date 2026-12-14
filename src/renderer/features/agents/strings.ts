@@ -299,6 +299,8 @@ export const agentsStrings = defineStrings({
     emptyPage: 'Empty page',
     // The page the agent is acting on: a mark on its card, said in words to a screen reader.
     pageInUse: 'In use',
+    // A watch's own page: on the agent's computer, never one the agent left open.
+    watchedPage: 'A watch keeps this page open',
     allPages: 'All pages',
     pageAddress: 'Address',
 
@@ -844,6 +846,7 @@ export const agentsStrings = defineStrings({
     pageTabs: 'Páginas',
     emptyPage: 'Página vacía',
     pageInUse: 'En uso',
+    watchedPage: 'Una vigilancia mantiene abierta esta página',
     allPages: 'Todas las páginas',
     pageAddress: 'Dirección',
 

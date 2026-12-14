@@ -90,6 +90,8 @@ export interface PageCard {
   readonly state: PageState;
   /** Why it could not be opened, when it failed. */
   readonly error: LoadError | null;
+  /** A watch keeps it open to look at it: the agent did not leave it there. */
+  readonly watched: boolean;
 }
 
 function stateOf(tab: BrowserTab): PageState {
@@ -117,6 +119,7 @@ export function pageCards(tabs: readonly BrowserTab[], acting: string | null): r
       driven: tab.id === acting && !tab.held,
       state: stateOf(tab),
       error: tab.error,
+      watched: tab.openedBy === 'watch',
     };
   });
 }
@@ -165,7 +168,8 @@ export function usedIn(tabs: readonly BrowserTab[], kept: string | null): string
  * The page the agent's computer shows on its one card: the page that asks the
  * person for something; else the one the agent acts on in its turn; else the
  * one the person holds; else the one the agent used last (`lastUsed`); else
- * the newest. `null` with no page open.
+ * the newest. A watch's own page is counted, not shown, while any other page
+ * is open. `null` with no page open.
  */
 export function computerPage(
   tabs: readonly BrowserTab[],
@@ -177,6 +181,7 @@ export function computerPage(
     (acting === null ? undefined : tabs.find((tab) => tab.id === acting)) ??
     tabs.find((tab) => tab.held) ??
     (lastUsed === null ? undefined : tabs.find((tab) => tab.id === lastUsed)) ??
+    tabs.findLast((tab) => tab.openedBy !== 'watch') ??
     tabs.at(-1) ??
     null
   );

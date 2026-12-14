@@ -34,12 +34,20 @@ export default defineDomain('browser', {
   setup(ctx) {
     const sites = new SiteRules(ctx.db);
     const tabListeners = new Set<(event: BrowserTabEvent) => void>();
+    // A watch's own page is one of the computer's pages on screen, never one of the agent's
+    // pages here: the app's own listeners and the agent's tools do not see it.
+    const watchTabs = new Set<string>();
     const core = new BrowserCore({
       engine: connectEngine(),
       sites,
       log: ctx.log,
       emit: (event, payload) => {
         ctx.emit(event, payload);
+        if (event === 'tabChanged' && (payload as BrowserTab).openedBy === 'watch') {
+          watchTabs.add((payload as BrowserTab).id);
+          return;
+        }
+        if (event === 'tabClosed' && watchTabs.delete((payload as { tabId: string }).tabId)) return;
         if (tabListeners.size === 0) return;
         const change: BrowserTabEvent | null =
           event === 'tabChanged'

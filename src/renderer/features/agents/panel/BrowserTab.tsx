@@ -148,6 +148,11 @@ function Computer({
             <Icon name="hand" size={14} />
           </span>
         )}
+        {page.watched && (
+          <span className="ag-card-held" role="img" aria-label={s.watchedPage}>
+            <Icon name="eye" size={14} />
+          </span>
+        )}
         {mark !== null && (
           <span
             className="ag-card-dot"

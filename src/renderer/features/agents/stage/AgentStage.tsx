@@ -245,6 +245,11 @@ function StageTabs({
                   {title}
                 </span>
                 {tab.held && <Icon name="hand" size={14} className="ag-cs-tab-held" />}
+                {tab.openedBy === 'watch' && (
+                  <span className="ag-cs-tab-held" role="img" aria-label={s.watchedPage}>
+                    <Icon name="eye" size={14} />
+                  </span>
+                )}
                 {mark !== null && (
                   <span
                     className="ag-card-dot"
@@ -254,14 +259,17 @@ function StageTabs({
                   />
                 )}
               </button>
-              <IconButton
-                label={s.closePage}
-                icon="x"
-                size={24}
-                className="ag-cs-tab-close"
-                data-action="close-page"
-                onClick={() => void close()}
-              />
+              {/* A watch's own page is the watch's: it goes when the watch ends. */}
+              {tab.openedBy !== 'watch' && (
+                <IconButton
+                  label={s.closePage}
+                  icon="x"
+                  size={24}
+                  className="ag-cs-tab-close"
+                  data-action="close-page"
+                  onClick={() => void close()}
+                />
+              )}
             </div>
           );
         })}
@@ -532,7 +540,7 @@ function StagePill({
         <Button size={28} variant="primary" data-action="show-ask" onClick={answer}>
           {waits === 'review' ? s.verbReview : s.verbAnswer}
         </Button>
-      ) : (
+      ) : page.openedBy === 'watch' ? null : (
         <>
           {asked && (
             <Button

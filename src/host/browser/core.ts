@@ -129,7 +129,6 @@ export class BrowserCore {
   async list(profile: ProfileId | null): Promise<BrowserTab[]> {
     await this.#ready;
     return [...this.#tabs.values()]
-      .filter((tab) => tab.openedBy !== 'watch')
       .filter((tab) => profile === null || tab.profile === profile)
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((tab) => this.#view(tab));
@@ -356,12 +355,10 @@ export class BrowserCore {
       );
     }
     for (const listener of [...this.#tabListeners]) listener(tab, tab.id);
-    // A watch's own page is never one of the pages the interface shows.
-    if (tab.openedBy !== 'watch') this.#o.emit('tabChanged', this.#view(tab));
+    this.#o.emit('tabChanged', this.#view(tab));
   }
 
   #closed(tabId: string, profile: ProfileId): void {
-    const watch = this.#tabs.get(tabId)?.openedBy === 'watch';
     if (!this.#tabs.delete(tabId)) return;
     const hold = this.#holds.get(tabId);
     this.#holds.delete(tabId);
@@ -373,7 +370,7 @@ export class BrowserCore {
     this.#driveTimers.delete(tabId);
     this.#driving.delete(tabId);
     for (const listener of [...this.#tabListeners]) listener(null, tabId);
-    if (!watch) this.#o.emit('tabClosed', { tabId, profile });
+    this.#o.emit('tabClosed', { tabId, profile });
   }
 
   #hold(tabId: string): Hold {
