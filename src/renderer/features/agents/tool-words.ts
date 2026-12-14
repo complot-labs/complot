@@ -459,6 +459,20 @@ export function withoutAskedStep(items: readonly Item[]): readonly Item[] {
 }
 
 /**
+ * A step of the app's own browser is not drawn while it runs where the page itself is in
+ * sight (the conversation beside the agent's page, large: the pill under the page says what it
+ * does there) or in the person's hands (its turn waits on them: nothing should count). It is
+ * drawn as soon as it is done.
+ */
+export function withoutRunningPageSteps(items: readonly Item[]): readonly Item[] {
+  const running = (item: Item): boolean =>
+    item.kind === 'tool' &&
+    item.tool.status === 'running' &&
+    ownCall(item.tool.name)?.toolset === 'browser';
+  return items.some(running) ? items.filter((item) => !running(item)) : items;
+}
+
+/**
  * A browser call refused because it would have typed a password or a sign-in code: nothing
  * was typed, and it is not the agent's failure. Matched on the toolset's own answer, which
  * the app writes, never on a model's words.

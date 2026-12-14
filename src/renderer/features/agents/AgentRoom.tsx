@@ -54,7 +54,7 @@ import {
   suggestionsFor,
   withoutMovedQuestions,
 } from './model';
-import { titleOf } from './panel/pages';
+import { nameOf as pageName } from './panel/pages';
 import {
   answeredMessages,
   ReportedContext,
@@ -76,6 +76,7 @@ import {
   outcomeIsDrawn,
   refusedCredential,
   withoutAskedStep,
+  withoutRunningPageSteps,
   withoutSaidTwice,
   withoutStandingRequest,
 } from './tool-words';
@@ -288,15 +289,18 @@ function RoomHeader({
         hint={stateShown && status?.state === 'paused' ? false : 'state'}
       />
       <div className="ag-head-who">
-        <span className="ag-head-name">
-          {agent.name}
-          {agent.primary && <LeadMark label={c.chiefOfStaff} />}
-        </span>
-        {stateShown && (
-          <span className="ag-head-state" role="status" data-state={status?.state}>
-            <Badge tone={state.tone}>{state.words}</Badge>
+        {/* The name and its state stay on the one line shown; the role gives way first. */}
+        <span className="ag-head-title">
+          <span className="ag-head-name">
+            {agent.name}
+            {agent.primary && <LeadMark label={c.chiefOfStaff} />}
           </span>
-        )}
+          {stateShown && (
+            <span className="ag-head-state" role="status" data-state={status?.state}>
+              <Badge tone={state.tone}>{state.words}</Badge>
+            </span>
+          )}
+        </span>
         {agent.role !== '' && <span className="ag-head-role">{agent.role}</span>}
       </div>
 
@@ -430,7 +434,7 @@ function TakeOverCard({
   const title = signIn
     ? s.signInTitle(agent.name, siteName(tab.url, apps.apps))
     : s.takeOverTitle(agent.name);
-  const name = titleOf(tab) ?? s.untitled;
+  const name = pageName(tab) ?? s.emptyPage;
   const [busy, setBusy] = useState(false);
   // Taken, the page fills the room: the real page, in the person's hands.
   const take = (): void => {
@@ -600,19 +604,21 @@ export function AgentConversationView({
       ? (tabs.tabs.find((tab) => tab.id === status.tabId && !tab.held) ?? null)
       : null;
   const standing = asked !== null;
+  // A running step on a page is said by the pill under the page beside it, and it does not
+  // count while the person holds a page (the turn waits on them).
+  const pageInSight = beside != null || tabs.tabs.some((tab) => tab.held);
   // A question that outlived its request is drawn once, as its card.
   // And a call that left its own line or card under itself is drawn once too, as that; a
   // request to take over that stands is its card, not also the step still asking above it.
-  const shownItems = useMemo(
-    () =>
-      withoutAskedStep(
-        withoutStandingRequest(
-          withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
-          standing,
-        ),
+  const shownItems = useMemo(() => {
+    const drawn = withoutAskedStep(
+      withoutStandingRequest(
+        withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+        standing,
       ),
-    [items, questions, threadId, standing],
-  );
+    );
+    return pageInSight ? withoutRunningPageSteps(drawn) : drawn;
+  }, [items, questions, threadId, standing, pageInSight]);
   const toolWords = useCallback(
     (tool: ToolCall) => {
       const named = callWords(tool, s);
@@ -810,7 +816,8 @@ export function AgentConversationView({
                 agent={agent}
                 status={status}
                 working={working && asked === null && !stepRunning}
-                held={held}
+                // Beside the page, its pill says the person holds it: the column does not.
+                held={held && beside == null}
               />
               {threadId !== null && <ContinuingLine threadId={threadId} />}
               {queued.length > 0 && threadId !== null && (

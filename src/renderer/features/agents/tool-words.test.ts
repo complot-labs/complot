@@ -13,6 +13,7 @@ import {
   refusedCredential,
   siteOf,
   withoutAskedStep,
+  withoutRunningPageSteps,
   withoutSaidTwice,
   withoutStandingRequest,
 } from './tool-words';
@@ -502,6 +503,24 @@ describe('a request to take over a page, standing', () => {
     // Another tool of the browser, or a question to the person, is not that request.
     const other = [step('complot-browser.navigate'), step('complot-person.ask')];
     expect(withoutStandingRequest(other, true)).toBe(other);
+  });
+});
+
+describe('a step on a page, while the page itself is in sight or in the person’s hands', () => {
+  const step = (name: string, state: 'running' | 'done' = 'running') =>
+    ({ id: `t-${name}-${state}`, kind: 'tool', tool: { name, status: state } }) as never;
+  const text = { id: 'x', kind: 'text' } as never;
+
+  it('is not drawn while it runs: the pill under the page says it, and nothing counts', () => {
+    const running = [text, step('complot-browser.wait'), step('mcp__complot-browser__ask_person')];
+    expect(withoutRunningPageSteps(running)).toEqual([text]);
+  });
+
+  it('is drawn once it is done, and steps of other tools are left alone', () => {
+    const done = [step('complot-browser.wait', 'done'), text];
+    expect(withoutRunningPageSteps(done)).toBe(done);
+    const other = [step('complot-person.ask'), step('app-fastmail.send_mail'), text];
+    expect(withoutRunningPageSteps(other)).toBe(other);
   });
 });
 
