@@ -96,6 +96,10 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'settingsMinutes',
     'settingsTasksUnit',
   ].map((key) => `renderer/features/agents/strings.ts:${key}`),
+  // A routine's life and zone after its schedule: "Every day at 9:00 am · until Dec 13 · New York time".
+  ...['untilDate', 'untilWhen', 'otherZone'].map(
+    (key) => `renderer/features/agents/schedule/strings.ts:${key}`,
+  ),
   // After the version: "0.4.1 · development build".
   'renderer/features/settings/pages/strings.ts:development',
   // After a name: "Connected as ada through the gh command line", "Ada approved".

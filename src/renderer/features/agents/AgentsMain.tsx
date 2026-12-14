@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import type { Agent } from '../../../shared/agents';
 import { useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
@@ -20,6 +20,8 @@ import { DetailsTab } from './panel/DetailsTab';
 import { RoomDialog } from './rooms/RoomDialog';
 import { MemberStack, membersOf } from './rooms/RoomRows';
 import { RoomView } from './rooms/RoomView';
+import { useScheduleOpen } from './schedule/store';
+import { scheduleStrings } from './schedule/strings';
 import { useAgentOpener } from './services';
 import { AgentStage } from './stage/AgentStage';
 import { useStagePage } from './stage/stage';
@@ -35,6 +37,9 @@ import {
 } from './store';
 import { agentsStrings } from './strings';
 import { chiefOf, shownRoom, useTeam, wireTeam } from './team';
+
+/** The Schedule, read from its own chunk the first time it opens. */
+const ScheduleScreen = lazy(() => import('./schedule/ScheduleScreen'));
 
 /** The agent on screen: the selected one, else the chief of staff, else the first of the roster. */
 function shownAgent(state: AgentsState): Agent | null {
@@ -58,7 +63,9 @@ function AgentsBreadcrumb() {
   const agent = shownAgent(state);
   const room = shownRoom(state, team);
   const headed = useNamedByHeader('agents');
-  const name = room?.name ?? agent?.name ?? null;
+  const scheduleOpen = useScheduleOpen();
+  const w = useStrings(scheduleStrings);
+  const name = scheduleOpen ? w.schedule : (room?.name ?? agent?.name ?? null);
 
   useEffect(() => {
     if (section !== 'agents') return;
@@ -68,6 +75,7 @@ function AgentsBreadcrumb() {
     };
   }, [section, name]);
 
+  if (scheduleOpen) return <Breadcrumb items={[<span key="schedule">{w.schedule}</span>]} headed />;
   if (room !== null) {
     return (
       <Breadcrumb
@@ -150,6 +158,7 @@ export function AgentsMain() {
   const agent = shownAgent(state);
   const selectedId = state.selectedId;
   const room = shownRoom(state, team);
+  const scheduleOpen = useScheduleOpen();
   // A room that was deleted while it was remembered gives the screen back to the agent.
   const lostRoom = team.roomsRead && state.roomId !== null && room === null;
   useEffect(() => {
@@ -176,10 +185,18 @@ export function AgentsMain() {
         />
       )}
       {state.phase === 'ready' && agent === null && <FirstRun />}
-      {state.phase === 'ready' && agent !== null && room === null && <Room agent={agent} />}
-      {state.phase === 'ready' && agent !== null && room !== null && (
-        <RoomView key={room.id} room={room} />
+      {/* The Schedule stands in place of the room; the room stays as it was underneath. */}
+      {scheduleOpen && (
+        <Suspense fallback={null}>
+          <ScheduleScreen />
+        </Suspense>
       )}
+      <div className={scheduleOpen ? 'hidden' : 'contents'}>
+        {state.phase === 'ready' && agent !== null && room === null && <Room agent={agent} />}
+        {state.phase === 'ready' && agent !== null && room !== null && (
+          <RoomView key={room.id} room={room} />
+        )}
+      </div>
       <CreateAgentDialog />
       <RoomDialog />
       <AgentDialogs />

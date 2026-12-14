@@ -31,6 +31,10 @@ import {
   waitsByAgent,
 } from './model';
 import { RoomRows } from './rooms/RoomRows';
+import { nextOfAgent } from './schedule/model';
+import { dueWords, ScheduleEntry } from './schedule/ScheduleEntry';
+import { closeSchedule, useSchedule, useScheduleOpen } from './schedule/store';
+import { scheduleStrings } from './schedule/strings';
 import {
   type AgentsState,
   mainConversation,
@@ -73,7 +77,8 @@ interface Preview {
 
 /**
  * The second line of a row: what the agent is doing or asking, else what else of it waits for
- * the person (why the row stands under "Needs you"), else its last message.
+ * the person (why the row stands under "Needs you"), else what it has due next (`next`, within a
+ * day), else its last message. One fact at a time, in that order.
  */
 function previewOf(
   status: AgentStatus | undefined,
@@ -82,6 +87,7 @@ function previewOf(
   wait: AttentionItem | undefined,
   language: Language,
   s: AgentsStrings,
+  next: string | null = null,
 ): Preview {
   // A pause, a plan limit and a failure keep their own words; anything calmer gives way.
   const calm = status === undefined || ['idle', 'doneUnread', 'working'].includes(status.state);
@@ -110,6 +116,8 @@ function previewOf(
     case 'failed':
       return { text: status.error ?? s.stateFailed, tone: 'bad' };
     default:
+      // An unread answer is said before what comes next.
+      if (next !== null && status?.state !== 'doneUnread') return { text: next };
       return { text: plainLine(thread?.preview ?? '') || s.noMessages };
   }
 }
@@ -153,11 +161,17 @@ function RosterRow({
   const thread = threadOf(state, agent, status);
   const verb = verbOf(status);
   const holding = useHolding(agent.id);
+  const w = useStrings(scheduleStrings);
+  const { view } = useSchedule();
+  const now = Date.now();
+  const due = agent.paused ? null : nextOfAgent(view, agent.id, now);
+  const next = due === null ? null : w.entryNext(dueWords(due, now, language));
   const preview: Preview = holding
     ? { text: s.youAreInControl, tone: 'busy' }
-    : previewOf(status, thread, state.questions, wait, language, s);
+    : previewOf(status, thread, state.questions, wait, language, s, next);
   const unread = status?.state === 'doneUnread' || thread?.unread === true;
-  const selected = state.roomId === null && state.selectedId === agent.id;
+  const scheduleOpen = useScheduleOpen();
+  const selected = !scheduleOpen && state.roomId === null && state.selectedId === agent.id;
   const at = lastActivity(agent, state.conversations[agent.id]);
   const hasMessages = thread !== null && thread.preview !== null;
   const dropSide =
@@ -259,6 +273,7 @@ function RosterRow({
           className="ag-row-hit"
           aria-current={selected ? 'true' : undefined}
           onClick={() => {
+            closeSchedule();
             selectAgent(agent.id);
             shell.closeSidebarSheet();
           }}
@@ -511,6 +526,7 @@ export function AgentsSidebar() {
           </div>
         </ScrollArea>
       )}
+      {state.phase === 'ready' && <ScheduleEntry />}
     </nav>
   );
 }

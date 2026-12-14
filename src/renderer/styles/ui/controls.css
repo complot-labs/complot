@@ -590,6 +590,14 @@
     }
   }
 
+  /* A time of day (`TimeField`): as wide as "12:45 pm", its digits in columns. */
+  .ui-input:has(> .ui-time-field) {
+    width: 7.5em;
+    & > input {
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
   .ui-textarea {
     display: block;
     width: 100%;

@@ -96,6 +96,7 @@ export {
   type TabsProps,
 } from './Tabs';
 export { Textarea, type TextareaProps } from './Textarea';
+export { readTime, TimeField, type TimeFieldProps, timeWords } from './TimeField';
 export { dismissToast, renameToast, toast } from './Toast';
 export { type Align, type Side, Tooltip, type TooltipProps } from './Tooltip';
 export type { ToastAction, ToastInput, ToastTone } from './toast-store';

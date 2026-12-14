@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest';
+import type { Routine, RoutineRun, ScheduleView } from '../../../../shared/agents';
+import {
+  addDays,
+  atTime,
+  dayStartOf,
+  dragOf,
+  hhmm,
+  leftWords,
+  markOf,
+  nextOfAgent,
+  partsOf,
+  whyOf,
+} from './model';
+
+const HOUR = 60 * 60_000;
+const NOW = new Date(2026, 11, 14, 10, 0).getTime();
+const TODAY = dayStartOf(NOW);
+
+function routine(id: string, part: Partial<Routine> = {}): Routine {
+  return {
+    id,
+    agentId: 'a1',
+    name: id,
+    instruction: 'Do it.',
+    schedule: { kind: 'daily', time: '09:00' },
+    timeZone: 'Europe/Madrid',
+    target: 'main',
+    threadId: null,
+    active: true,
+    pausedReason: null,
+    createdBy: 'person',
+    nextRunAt: null,
+    lastRunAt: null,
+    lastOutcome: null,
+    failures: 0,
+    running: false,
+    briefing: false,
+    createdAt: 0,
+    updatedAt: 0,
+    reason: 'Because.',
+    life: { kind: 'always' },
+    ended: null,
+    ...part,
+  };
+}
+
+function run(id: string, routineId: string, part: Partial<RoutineRun> = {}): RoutineRun {
+  return {
+    id,
+    routineId,
+    agentId: 'a1',
+    threadId: 't1',
+    turnId: null,
+    scheduledFor: NOW - HOUR,
+    startedAt: NOW - HOUR,
+    endedAt: NOW - HOUR + 60_000,
+    outcome: 'completed',
+    catchUp: false,
+    missedCount: 0,
+    error: null,
+    nothingNew: false,
+    ...part,
+  };
+}
+
+function view(part: Partial<ScheduleView>): ScheduleView {
+  return {
+    now: NOW,
+    timeZone: 'Europe/Madrid',
+    days: [],
+    routines: [],
+    runs: {},
+    running: [],
+    ...part,
+  };
+}
+
+describe('the schedule’s parts', () => {
+  it('groups each routine once, at its next time: today, tomorrow, this week, later', () => {
+    const at = (days: number, hour: number) => addDays(TODAY, days) + hour * HOUR;
+    const parts = partsOf(
+      view({
+        routines: [
+          routine('soon'),
+          routine('tomorrow'),
+          routine('friday'),
+          routine('far', { nextRunAt: at(10, 9) }),
+        ],
+        days: [
+          {
+            start: TODAY,
+            slots: [{ routineId: 'soon', times: [at(0, 9), at(0, 15), at(0, 18)], count: 3 }],
+          },
+          {
+            start: addDays(TODAY, 1),
+            slots: [{ routineId: 'tomorrow', times: [at(1, 8)], count: 1 }],
+          },
+          {
+            start: addDays(TODAY, 4),
+            slots: [{ routineId: 'friday', times: [at(4, 8)], count: 1 }],
+          },
+        ],
+      }),
+      NOW,
+    );
+    expect(parts.next.today.map((row) => [row.routine.id, row.at, row.count])).toEqual([
+      ['soon', at(0, 15), 2],
+    ]);
+    expect(parts.next.tomorrow.map((row) => row.routine.id)).toEqual(['tomorrow']);
+    expect(parts.next.thisWeek.map((row) => row.routine.id)).toEqual(['friday']);
+    // Past the week that was read, it still says when it runs.
+    expect(parts.next.later.map((row) => row.routine.id)).toEqual(['far']);
+    expect(parts.paused).toEqual([]);
+    expect(parts.soonest?.routine.id).toBe('soon');
+  });
+
+  it('puts what runs now in Now only, what ran in Before, what ended apart', () => {
+    const parts = partsOf(
+      view({
+        routines: [
+          routine('running'),
+          routine('ran', { lastRunAt: NOW - HOUR }),
+          routine('done', {
+            active: false,
+            ended: { at: NOW - HOUR, by: 'date', reason: 'It was set to run until Dec 13' },
+          }),
+          routine('paused', { active: false, pausedReason: 'person' }),
+        ],
+        runs: { ran: [run('r1', 'ran')], running: [run('r0', 'running')] },
+        running: [run('r2', 'running', { outcome: 'running' })],
+      }),
+      NOW,
+    );
+    expect(parts.before.map((entry) => entry.id)).toEqual(['ran']);
+    expect(parts.ended.map((entry) => entry.id)).toEqual(['done']);
+    expect(parts.paused.map((entry) => entry.id).sort()).toEqual(['paused', 'ran']);
+    expect(parts.next.today).toEqual([]);
+    expect(parts.paused.some((entry) => entry.id === 'running')).toBe(false);
+  });
+});
+
+describe('a run’s mark', () => {
+  it('says ran, had news, failed or skipped, with the reason it records', () => {
+    expect(markOf(run('a', 'x'))).toBe('ran');
+    expect(markOf(run('a', 'x', { news: true }))).toBe('news');
+    expect(markOf(run('a', 'x', { outcome: 'failed', error: 'No network' }))).toBe('failed');
+    expect(markOf(run('a', 'x', { outcome: 'interrupted' }))).toBe('failed');
+    expect(markOf(run('a', 'x', { outcome: 'skipped' }))).toBe('skipped');
+    expect(markOf(run('a', 'x', { outcome: 'missed' }))).toBe('skipped');
+    expect(markOf(run('a', 'x', { outcome: 'running' }))).toBeNull();
+    expect(whyOf(run('a', 'x', { outcome: 'skipped', error: 'Still running from 9:00' }))).toBe(
+      'Still running from 9:00',
+    );
+    const held = {
+      ...run('a', 'x', { outcome: 'skipped' }),
+      heldBy: { reason: 'Over the spending limit' },
+    };
+    expect(whyOf(held)).toBe('Over the spending limit');
+  });
+});
+
+describe('moving a mark', () => {
+  it('drags a time of day; a cycle, a custom schedule and another zone say why not', () => {
+    expect(dragOf({ kind: 'daily', time: '09:00' }, 'Europe/Madrid', 'Europe/Madrid')).toBeNull();
+    expect(
+      dragOf(
+        { kind: 'interval', every: 2, unit: 'hours', from: null, to: null, days: null },
+        'UTC',
+        'UTC',
+      ),
+    ).toBe('interval');
+    expect(dragOf({ kind: 'cron', expression: '0 9 * * 1-5' }, 'UTC', 'UTC')).toBe('cron');
+    expect(dragOf({ kind: 'daily', time: '09:00' }, 'America/New_York', 'Europe/Madrid')).toBe(
+      'zone',
+    );
+  });
+
+  it('keeps the days and moves the time', () => {
+    expect(atTime({ kind: 'weekly', days: [1, 3], time: '09:00' }, '14:15')).toEqual({
+      kind: 'weekly',
+      days: [1, 3],
+      time: '14:15',
+    });
+    expect(atTime({ kind: 'once', at: '2026-12-20T09:00' }, '07:45')).toEqual({
+      kind: 'once',
+      at: '2026-12-20T07:45',
+    });
+    expect(hhmm(14 * 60 + 15)).toBe('14:15');
+    expect(hhmm(-15)).toBe('23:45');
+  });
+});
+
+describe('the countdown and the roster’s next', () => {
+  it('ticks in seconds, hours when there are any', () => {
+    expect(leftWords(65_000)).toBe('1:05');
+    expect(leftWords(2 * HOUR + 4 * 60_000 + 5_000)).toBe('2:04:05');
+    expect(leftWords(-1)).toBe('0:00');
+  });
+
+  it('gives an agent’s next run within a day, nothing for one paused or far', () => {
+    const v = view({
+      routines: [
+        routine('a', { nextRunAt: NOW + 3 * HOUR }),
+        routine('b', { nextRunAt: NOW + HOUR }),
+        routine('c', { nextRunAt: NOW + 30 * HOUR }),
+        routine('d', { agentId: 'a2', nextRunAt: NOW + 30 * HOUR }),
+        routine('e', { nextRunAt: NOW + 10, active: false }),
+      ],
+    });
+    expect(nextOfAgent(v, 'a1', NOW)).toBe(NOW + HOUR);
+    expect(nextOfAgent(v, 'a2', NOW)).toBeNull();
+    expect(nextOfAgent(null, 'a1', NOW)).toBeNull();
+  });
+});

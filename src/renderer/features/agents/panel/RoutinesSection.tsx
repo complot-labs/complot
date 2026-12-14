@@ -9,6 +9,8 @@ import type {
   Weekday,
 } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
+import { type Life, REASON_LIMIT, untilParts } from '../../../../shared/routine-life';
+import { RpcError } from '../../../../shared/rpc/errors';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
@@ -24,15 +26,22 @@ import { SettingsCard } from '../../../ui/Settings';
 import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
+import { TimeField } from '../../../ui/TimeField';
+import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
 import { fail, messageOf } from '../actions';
 import { chiefStrings } from '../chief/strings';
 import { scheduleWords, weekdayName, whenWords } from '../format';
 import { useRoutines, useScheduler } from '../routines';
+import { openSchedule } from '../schedule/store';
+import { type ScheduleStrings, scheduleStrings } from '../schedule/strings';
+import { lifeWords, zoneWords } from '../schedule/words';
 import { chooseThread, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 
 type Preset = 'once' | 'hourly' | 'daily' | 'weekly' | 'custom' | 'keep';
+/** How long it runs; `undecided`: a routine from before lives, which its agent sets on its next run. */
+type Lasts = 'always' | 'until' | 'when' | 'undecided';
 
 interface Draft {
   readonly name: string;
@@ -45,6 +54,14 @@ interface Draft {
   readonly days: readonly Weekday[];
   readonly cron: string;
   readonly target: 'main' | 'own';
+  /** Why it exists, in the person's words. */
+  readonly reason: string;
+  readonly lasts: Lasts;
+  /** `YYYY-MM-DD` and `HH:mm` of its end (`lasts: 'until'`). */
+  readonly endDate: string;
+  readonly endTime: string;
+  /** What ends it (`lasts: 'when'`). */
+  readonly condition: string;
 }
 
 const pad = (value: number): string => String(value).padStart(2, '0');
@@ -66,7 +83,36 @@ function blankDraft(): Draft {
     days: [1, 2, 3, 4, 5],
     cron: '0 9 * * 1-5',
     target: 'main',
+    reason: '',
+    lasts: 'always',
+    endDate: localDate(new Date(Date.now() + 7 * 24 * 60 * 60_000)),
+    endTime: '23:59',
+    condition: '',
   };
+}
+
+/** The form's life fields of a routine's life. */
+function lastsOf(life: Life | null | undefined): Partial<Draft> {
+  if (life == null) return { lasts: 'undecided' };
+  if (life.kind === 'always') return { lasts: 'always' };
+  if (life.kind === 'when') return { lasts: 'when', condition: life.condition };
+  const { date } = untilParts(life.at);
+  return { lasts: 'until', endDate: date, endTime: life.at.split('T')[1] ?? '23:59' };
+}
+
+/** The life a form says; `undefined` leaves it as it is (not decided, or a one-time routine). */
+function lifeOf(draft: Draft): Life | undefined {
+  if (draft.preset === 'once') return undefined;
+  switch (draft.lasts) {
+    case 'always':
+      return { kind: 'always' };
+    case 'until':
+      return { kind: 'until', at: `${draft.endDate}T${draft.endTime}` };
+    case 'when':
+      return { kind: 'when', condition: draft.condition.trim() };
+    case 'undecided':
+      return undefined;
+  }
 }
 
 /** The form of an existing routine; a schedule the presets cannot say is kept as it is. */
@@ -76,6 +122,8 @@ function draftOf(routine: Routine): Draft {
     name: routine.name,
     instruction: routine.instruction,
     target: routine.target,
+    reason: routine.reason ?? '',
+    ...lastsOf(routine.life),
   };
   const { schedule } = routine;
   switch (schedule.kind) {
@@ -167,21 +215,37 @@ function usePreview(
   return preview;
 }
 
+/** Where a new routine starts: a day and a time picked on the schedule's ruler. */
+export interface RoutineStart {
+  readonly date: string;
+  readonly time: string;
+}
+
 function RoutineForm({
-  agent,
+  agent: given,
   routine,
   onDone,
+  start,
+  agents,
 }: {
   readonly agent: Agent;
   readonly routine: Routine | null;
   readonly onDone: () => void;
+  readonly start?: RoutineStart;
+  /** The agents a new routine can be for (the schedule's form); left out, it is `agent`'s. */
+  readonly agents?: readonly Agent[];
 }) {
   const s = useStrings(agentsStrings);
+  const w = useStrings(scheduleStrings);
   const language = useLanguage();
   const ids = useId();
   const [draft, setDraft] = useState<Draft>(() =>
-    routine === null ? blankDraft() : draftOf(routine),
+    routine === null
+      ? { ...blankDraft(), ...(start === undefined ? {} : { preset: 'daily', ...start }) }
+      : draftOf(routine),
   );
+  const [agentId, setAgentId] = useState(given.id);
+  const agent = agents?.find((entry) => entry.id === agentId) ?? given;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const schedule = scheduleOf(draft);
@@ -203,6 +267,17 @@ function RoutineForm({
       document.getElementById(name === '' ? `${ids}name` : `${ids}do`)?.focus();
       return;
     }
+    const life = lifeOf(draft);
+    if (life?.kind === 'until' && draft.endDate === '') {
+      setProblem(w.missingEnd);
+      return;
+    }
+    if (life?.kind === 'when' && life.condition === '') {
+      setProblem(w.missingCondition);
+      document.getElementById(`${ids}until`)?.focus();
+      return;
+    }
+    const reason = draft.reason.trim();
     setBusy(true);
     const call =
       routine === null
@@ -213,10 +288,21 @@ function RoutineForm({
             schedule: schedule ?? { kind: 'daily', time: draft.time },
             timeZone: null,
             target: draft.target,
+            // Made by hand: its reason is what the person says, else what it does.
+            reason: reason === '' ? instruction.slice(0, REASON_LIMIT) : reason,
+            ...(life === undefined ? {} : { life }),
           })
         : host.call('agents.updateRoutine', {
             id: routine.id,
-            patch: { name, instruction, schedule, timeZone: null, target: draft.target },
+            patch: {
+              name,
+              instruction,
+              schedule,
+              timeZone: null,
+              target: draft.target,
+              reason: reason === '' ? null : reason,
+              ...(life === undefined ? {} : { life }),
+            },
           });
     call.then(onDone, (error: unknown) => {
       setBusy(false);
@@ -240,6 +326,18 @@ function RoutineForm({
 
   return (
     <form className="ag-routine-form" onSubmit={submit} data-form="routine">
+      {agents !== undefined && routine === null && (
+        <div className="ag-field">
+          <span id={`${ids}for`}>{w.addFor}</span>
+          <Select
+            size={28}
+            labelledBy={`${ids}for`}
+            value={agentId}
+            onValueChange={setAgentId}
+            options={agents.map((entry) => ({ value: entry.id, label: entry.name }))}
+          />
+        </div>
+      )}
       <label className="ag-field" htmlFor={`${ids}name`}>
         <span>{s.routineName}</span>
         <Input
@@ -263,6 +361,18 @@ function RoutineForm({
           onChange={(event) => change({ instruction: event.currentTarget.value })}
         />
       </label>
+      <label className="ag-field" htmlFor={`${ids}why`}>
+        <span>{w.reason}</span>
+        <Input
+          id={`${ids}why`}
+          size={28}
+          value={draft.reason}
+          maxLength={REASON_LIMIT}
+          placeholder={w.reasonPlaceholder}
+          data-field="reason"
+          onChange={(event) => change({ reason: event.currentTarget.value })}
+        />
+      </label>
       <div className="ag-field">
         <span id={`${ids}when`}>{s.routineWhen}</span>
         <div className="ag-routine-when">
@@ -282,12 +392,11 @@ function RoutineForm({
                 aria-label={s.routineDate}
                 onChange={(event) => change({ date: event.currentTarget.value })}
               />
-              <Input
-                size={28}
-                type="time"
+              <TimeField
                 value={draft.time}
-                aria-label={s.routineTime}
-                onChange={(event) => change({ time: event.currentTarget.value })}
+                language={language}
+                label={s.routineTime}
+                onValueChange={(time) => change({ time })}
               />
             </>
           )}
@@ -305,12 +414,11 @@ function RoutineForm({
             </span>
           )}
           {(draft.preset === 'daily' || draft.preset === 'weekly') && (
-            <Input
-              size={28}
-              type="time"
+            <TimeField
               value={draft.time}
-              aria-label={s.routineTime}
-              onChange={(event) => change({ time: event.currentTarget.value })}
+              language={language}
+              label={s.routineTime}
+              onValueChange={(time) => change({ time })}
             />
           )}
           {draft.preset === 'custom' && (
@@ -351,6 +459,47 @@ function RoutineForm({
         )}
         {draft.preset === 'custom' && <span className="ag-routine-hint">{s.routineCron}</span>}
       </div>
+      {draft.preset !== 'once' && (
+        <div className="ag-field">
+          <span id={`${ids}lasts`}>{w.lasts}</span>
+          <div className="ag-routine-when">
+            <Select
+              size={28}
+              labelledBy={`${ids}lasts`}
+              value={draft.lasts === 'undecided' ? null : draft.lasts}
+              placeholder={w.undecidedShort}
+              onValueChange={(lasts) => change({ lasts })}
+              options={[
+                { value: 'always', label: w.lastsAlways },
+                { value: 'until', label: w.lastsUntil },
+                { value: 'when', label: w.lastsWhen },
+              ]}
+            />
+            {draft.lasts === 'until' && (
+              <Input
+                size={28}
+                type="date"
+                value={draft.endDate}
+                aria-label={w.endDate}
+                data-field="end-date"
+                onChange={(event) => change({ endDate: event.currentTarget.value })}
+              />
+            )}
+          </div>
+          {draft.lasts === 'when' && (
+            <Input
+              id={`${ids}until`}
+              size={28}
+              value={draft.condition}
+              maxLength={200}
+              aria-label={w.lastsCondition}
+              placeholder={w.lastsConditionPlaceholder}
+              data-field="condition"
+              onChange={(event) => change({ condition: event.currentTarget.value })}
+            />
+          )}
+        </div>
+      )}
       <div className="ag-field">
         <span>{s.routineWhere}</span>
         <Segmented
@@ -391,31 +540,45 @@ function RoutineForm({
 }
 
 /** The compact form in a popover that opens from `trigger`. */
-function RoutineEditor({
+export function RoutineEditor({
   agent,
   routine,
   trigger,
   open,
   onOpenChange,
+  start,
+  agents,
+  side = 'left',
 }: {
   readonly agent: Agent;
   readonly routine: Routine | null;
   readonly trigger: ReactElement<Record<string, unknown>>;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly start?: RoutineStart;
+  readonly agents?: readonly Agent[];
+  readonly side?: 'left' | 'right' | 'top' | 'bottom';
 }) {
   const s = useStrings(agentsStrings);
   return (
     <Popover
       trigger={trigger}
       title={routine === null ? s.routineNew : s.routineEdit}
-      side="left"
+      side={side}
       align="start"
       open={open}
       onOpenChange={onOpenChange}
       className="ag-routine-pop"
     >
-      {open && <RoutineForm agent={agent} routine={routine} onDone={() => onOpenChange(false)} />}
+      {open && (
+        <RoutineForm
+          agent={agent}
+          routine={routine}
+          onDone={() => onOpenChange(false)}
+          {...(start === undefined ? {} : { start })}
+          {...(agents === undefined ? {} : { agents })}
+        />
+      )}
     </Popover>
   );
 }
@@ -428,6 +591,33 @@ const OUTCOME_WORDS = {
   missed: 'outcomeMissed',
   skipped: 'outcomeSkipped',
 } as const satisfies Record<RunOutcome, keyof AgentsStrings>;
+
+/**
+ * The second line of a routine: its schedule and state, then how long it runs ("until Dec 13")
+ * and the zone it keeps when that is not this computer's. An ended routine says why it ended.
+ */
+export function secondLine(
+  routine: Routine,
+  agent: Agent,
+  now: number,
+  language: Language,
+  s: AgentsStrings,
+  w: ScheduleStrings,
+): string {
+  const ended = routine.ended ?? null;
+  if (ended !== null) {
+    return ended.reason === ''
+      ? w.endedAt(whenWords(ended.at, now, language, s))
+      : w.endedWhy(ended.reason);
+  }
+  return [
+    stateWords(routine, agent, now, language, s),
+    lifeWords(routine.life, language, w),
+    zoneWords(routine, w),
+  ]
+    .filter((part) => part !== null)
+    .join(' · ');
+}
 
 /** What the second line of a routine says: its schedule, and when it runs next or why it does not. */
 function stateWords(
@@ -468,10 +658,12 @@ function RoutineRow({
   readonly focused: boolean;
 }) {
   const s = useStrings(agentsStrings);
+  const w = useStrings(scheduleStrings);
   const c = useStrings(chiefStrings);
   const language = useLanguage();
   const { conversations } = useAgents();
   const [editing, setEditing] = useState(false);
+  const ended = routine.ended != null;
   const [now, setNow] = useState(() => Date.now());
   // "next in 12 min" is read again when the routine changes; nothing ticks.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a changed routine is the moment to read the clock again
@@ -505,6 +697,19 @@ function RoutineRow({
       })
       .catch(fail);
   };
+  // Its end date has passed: it needs a new end first, so the form opens with what was refused.
+  const startAgain = (): void => {
+    host
+      .call('agents.setRoutineActive', { id: routine.id, active: true })
+      .catch((error: unknown) => {
+        if (error instanceof RpcError && error.code === 'agents.life_passed') {
+          toast({ text: messageOf(error) });
+          setEditing(true);
+          return;
+        }
+        fail(error);
+      });
+  };
   const remove = (): void => {
     void confirm({
       title: s.routineDeleteTitle(routine.name),
@@ -523,10 +728,20 @@ function RoutineRow({
       data-focused={focused ? '' : undefined}
       data-running={routine.running ? '' : undefined}
       data-briefing={routine.briefing ? '' : undefined}
+      data-ended={ended ? '' : undefined}
     >
       <div className="ag-routine-text">
         <span className="ag-routine-name">
-          {routine.name}
+          {/* Why it exists shows on hover; the form shows it to edit. */}
+          {routine.reason != null && routine.reason !== '' ? (
+            <Tooltip label={routine.reason} side="top">
+              <span className="ag-routine-title" data-reason="">
+                {routine.name}
+              </span>
+            </Tooltip>
+          ) : (
+            routine.name
+          )}
           {/* Its name says what it does; the mark after it says it is the chief's briefing,
               and every name keeps the same left edge. */}
           {routine.briefing && (
@@ -543,7 +758,7 @@ function RoutineRow({
           )}
         </span>
         <span className="ag-routine-when-words">
-          {stateWords(routine, agent, now, language, s)}
+          {secondLine(routine, agent, now, language, s, w)}
         </span>
         {quiet && routine.lastRunAt !== null && (
           <span className="ag-routine-last" data-outcome="nothingNew">
@@ -563,13 +778,19 @@ function RoutineRow({
           </span>
         )}
       </div>
-      <Switch
-        label={s.routineActive(routine.name)}
-        checked={routine.active}
-        onCheckedChange={(active) =>
-          void host.call('agents.setRoutineActive', { id: routine.id, active }).catch(fail)
-        }
-      />
+      {ended ? (
+        <Button size={24} variant="outline" data-action="start-again" onClick={startAgain}>
+          {w.startAgain}
+        </Button>
+      ) : (
+        <Switch
+          label={s.routineActive(routine.name)}
+          checked={routine.active}
+          onCheckedChange={(active) =>
+            void host.call('agents.setRoutineActive', { id: routine.id, active }).catch(fail)
+          }
+        />
+      )}
       <RoutineEditor
         agent={agent}
         routine={routine}
@@ -582,7 +803,7 @@ function RoutineRow({
         align="end"
         trigger={<IconButton label={s.routineMore(routine.name)} icon="ellipsis" size={24} />}
       >
-        {!routine.running && !agent.paused && (
+        {!routine.running && !agent.paused && !ended && (
           <MenuItem
             icon="play"
             onSelect={() => void host.call('agents.runRoutine', { id: routine.id }).catch(fail)}
@@ -590,7 +811,7 @@ function RoutineRow({
             {s.routineRunNow}
           </MenuItem>
         )}
-        {!routine.running && !agent.paused && <MenuSeparator />}
+        {!routine.running && !agent.paused && !ended && <MenuSeparator />}
         <MenuItem icon="trash" tone="danger" onSelect={remove}>
           {s.routineDelete}
         </MenuItem>
@@ -606,6 +827,7 @@ function RoutineRow({
  */
 function BriefingOffer() {
   const c = useStrings(chiefStrings);
+  const language = useLanguage();
   const [at, setAt] = useState('09:00');
   const [busy, setBusy] = useState(false);
   const turnOn = (): void => {
@@ -619,13 +841,7 @@ function BriefingOffer() {
     <div className="ag-briefing-offer" data-offer="briefing">
       <div className="ch-brief-pick">
         <span className="ag-briefing-label">{c.briefDaily}</span>
-        <Input
-          size={28}
-          type="time"
-          value={at}
-          aria-label={c.briefDaily}
-          onChange={(event) => setAt(event.currentTarget.value || '09:00')}
-        />
+        <TimeField value={at} language={language} label={c.briefDaily} onValueChange={setAt} />
         <Button
           size={28}
           variant="outline"
@@ -642,8 +858,13 @@ function BriefingOffer() {
 
 export function RoutinesSection({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
+  const w = useStrings(scheduleStrings);
   const routines = useRoutines(agent.id);
   const scheduler = useScheduler();
+  // Ended routines are kept a while, after the ones that run.
+  const listed = [...routines.list].sort(
+    (a, b) => Number(a.ended != null) - Number(b.ended != null),
+  );
   const { detailsFocus } = useAgents();
   const [creating, setCreating] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
@@ -663,7 +884,7 @@ export function RoutinesSection({ agent }: { readonly agent: Agent }) {
         )}
         {routines.list.length > 0 && (
           <ul className="ag-routines">
-            {routines.list.map((routine) => (
+            {listed.map((routine) => (
               <RoutineRow
                 key={routine.id}
                 agent={agent}
@@ -685,6 +906,14 @@ export function RoutinesSection({ agent }: { readonly agent: Agent }) {
               </Button>
             }
           />
+          <button
+            type="button"
+            className="ag-link"
+            data-action="to-schedule"
+            onClick={() => openSchedule()}
+          >
+            {w.onSchedule}
+          </button>
         </div>
         <p className="ag-detail-quiet">
           {scheduler?.catchUp === true ? s.routineNoteCatchUp : s.routineNote}
