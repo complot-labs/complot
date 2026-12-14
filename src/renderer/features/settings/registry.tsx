@@ -1,5 +1,6 @@
 import { CARDS, PAGES, ROWS } from '../../../shared/settings-schema';
 import { settingsSections } from '../../registries/settings-sections';
+import { AboutIdentity } from '../about/identity';
 import { LicensesControl } from '../about/licenses';
 import { type BlockComponent, buildModel, type CustomComponent, type ModelInput } from './model';
 import { pageTools } from './page-tools';
@@ -75,6 +76,7 @@ export const BLOCKS: Readonly<Record<string, BlockComponent>> = {
   'git.project': ProjectWorktreesBlock,
   'privacy.statement': PrivacyStatement,
   'privacy.sites': SiteRules,
+  'about.identity': AboutIdentity,
 };
 
 // What each page puts at the end of its title line.
