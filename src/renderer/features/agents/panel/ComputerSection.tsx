@@ -190,7 +190,7 @@ export function ComputerSection({ agent }: { readonly agent: Agent }) {
             </label>
           ))}
         </fieldset>
-        <SettingsRow className="ag-row-inline" label={s.spending} helper={s.spendingLine}>
+        <SettingsRow label={s.spending} helper={s.spendingLine}>
           <Segmented
             label={s.spending}
             value={agent.spending ?? 'ask'}
