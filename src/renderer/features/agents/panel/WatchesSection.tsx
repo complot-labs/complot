@@ -26,6 +26,7 @@ import { useApps } from '../apps';
 import { AppTile, serviceOf } from '../catalog/AppsPage';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
 import { clock, clockOf, clockRange } from '../format';
+import { useLevel } from '../level';
 import { listedSiteOf, siteOf } from '../sites';
 import { agentsStrings } from '../strings';
 import { useWatches, useWatchLooks } from '../watches';
@@ -143,6 +144,7 @@ function WatchForm({
   const chosen = apps.find((app) => app.id === draft.appId);
   // In an agent's browser, sending and deleting always ask: there is no switch to say otherwise.
   const onSite = chosen !== undefined && siteOf(chosen) !== null;
+  const free = useLevel(agent) === 'free';
   return (
     <form className="ag-routine-form" onSubmit={submit} data-form="watch">
       {watch === null && apps.length > 1 && (
@@ -221,7 +223,14 @@ function WatchForm({
           </div>
         )}
       </div>
-      {onSite ? (
+      {free ? (
+        // Its permission asks nothing: the switch does not apply, and the line says why.
+        <div className="ag-field">
+          <span className="ag-watch-hint" data-warn="">
+            {s.watchFree}
+          </span>
+        </div>
+      ) : onSite ? (
         <div className="ag-field">
           <span className="ag-watch-hint">{s.watchSiteAsks}</span>
           {undocumentedFeed(chosen) && (

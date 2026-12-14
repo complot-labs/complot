@@ -423,6 +423,7 @@ export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[
 const SECTIONS: readonly DetailsSection[] = [
   'about',
   'model',
+  'permission',
   'memory',
   'routines',
   'watches',
@@ -432,9 +433,9 @@ const SECTIONS: readonly DetailsSection[] = [
 ];
 
 /**
- * The sections of an agent's details, in order. How it browses (its mode, its
- * site rules, clearing what it stored) is there only while it may use its
- * browser: with the switch off none of it applies.
+ * The sections of an agent's details, in order. Its permission (the level that
+ * rules every ask) always; how it browses (its site rules, clearing what it
+ * stored) only while it may use its browser: with the switch off none of it applies.
  */
 export function detailSections(agent: Pick<Agent, 'tools'>): readonly DetailsSection[] {
   return SECTIONS.filter(

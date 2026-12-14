@@ -520,6 +520,7 @@ describe("an agent's details", () => {
     expect(detailSections(tools(true))).toEqual([
       'about',
       'model',
+      'permission',
       'memory',
       'routines',
       'watches',
@@ -530,6 +531,7 @@ describe("an agent's details", () => {
     expect(detailSections(tools(false))).toEqual([
       'about',
       'model',
+      'permission',
       'memory',
       'routines',
       'watches',

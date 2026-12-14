@@ -136,7 +136,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
     });
 
     await test.step('letting it browse without asking is confirmed first', async () => {
-      await section(page, 'computer');
+      await section(page, 'permission');
       await page.locator('[data-mode="free"]').click();
       const confirm = page.getByRole('alertdialog');
       await expect(confirm).toContainText('Keeper');

@@ -1,0 +1,66 @@
+/**
+ * How much an agent may do without asking: one control, in its details and when
+ * it is made. The app's own level in the app's words, one line each saying what
+ * it means for asks. When the tool runs in its own mode that asks nothing, that
+ * mode is the level: the choice is not offered and the line says which mode set
+ * it, in the tool's words.
+ */
+import type { PolicyMode } from '../../../shared/browser';
+import { liftedBy } from '../../../shared/levels';
+import type { SessionControl } from '../../../shared/sessions';
+import { useStrings } from '../../lib/i18n';
+import { type AgentsStrings, agentsStrings } from './strings';
+
+const MODES = [
+  ['ask', 'modeAsk', 'modeAskLine'],
+  ['guided', 'modeGuided', 'modeGuidedLine'],
+  ['free', 'modeFree', 'modeFreeLine'],
+] as const satisfies readonly (readonly [PolicyMode, keyof AgentsStrings, keyof AgentsStrings])[];
+
+export interface LevelChoiceProps {
+  /** Names the radio group: one per agent (or per form). */
+  readonly name: string;
+  /** The tool's controls, read with the agent's values. */
+  readonly controls: readonly SessionControl[];
+  readonly values: Readonly<Record<string, string>>;
+  /** The app's own level, as the person chose it. */
+  readonly level: PolicyMode;
+  readonly onPick: (level: PolicyMode) => void;
+}
+
+export function LevelChoice({ name, controls, values, level, onPick }: LevelChoiceProps) {
+  const s = useStrings(agentsStrings);
+  const lifted = liftedBy(controls, values);
+  if (lifted !== null) {
+    return (
+      <fieldset className="ag-modes" data-lifted="" aria-label={s.permission}>
+        <div className="ag-mode" data-mode="free" data-checked="" data-tone="bad">
+          <span className="ag-mode-text">
+            <span className="ag-mode-name">{s.modeFreeLine}</span>
+            <span className="ag-mode-line">{s.levelLifted(lifted.label)}</span>
+          </span>
+        </div>
+      </fieldset>
+    );
+  }
+  return (
+    <fieldset className="ag-modes" aria-label={s.permission}>
+      {MODES.map(([mode, label, line]) => (
+        <label
+          key={mode}
+          className="ag-mode"
+          data-mode={mode}
+          data-tone={mode === 'free' ? 'bad' : undefined}
+          data-checked={level === mode ? '' : undefined}
+        >
+          <input type="radio" name={name} checked={level === mode} onChange={() => onPick(mode)} />
+          <span className="ag-mode-dot" aria-hidden="true" />
+          <span className="ag-mode-text">
+            <span className="ag-mode-name">{s[label]}</span>
+            <span className="ag-mode-line">{s[line]}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
