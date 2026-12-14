@@ -22,4 +22,8 @@ describe('what the demo agent says after a call that asked the person', () => {
     expect(saidAfterCall('team_status', {}, true)).toBe('');
     expect(saidAfterCall('delegations', {}, true)).toBe('');
   });
+
+  it('says nothing after answering for the person: its step says what it answered', () => {
+    expect(saidAfterCall('answer_question', { agent: 'Scout', answer: 'Warm' }, true)).toBe('');
+  });
 });

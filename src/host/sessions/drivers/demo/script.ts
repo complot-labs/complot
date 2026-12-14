@@ -109,6 +109,9 @@ export function saidAfterCall(
     case 'team_status':
     case 'delegations':
       return '';
+    // Answered (or passed on to the person) for an agent: its step says which.
+    case 'answer_question':
+      return '';
     case 'send_message': {
       const to = named('to');
       return to === null ? 'I sent the message.' : `I wrote to ${to}.`;
