@@ -553,17 +553,22 @@ function RoutineRow({
         )}
         {!quiet && routine.lastRunAt !== null && routine.lastOutcome !== null && (
           <span className="ag-routine-last" data-outcome={routine.lastOutcome}>
-            {s.routineLast(
-              s[OUTCOME_WORDS[routine.lastOutcome]],
-              whenWords(routine.lastRunAt, now, language, s),
-            )}
-            {routine.lastOutcome === 'skipped' && routine.lastHold != null && (
+            {routine.lastOutcome === 'skipped' && routine.lastHold != null ? (
+              // A skip says why on its own line, the reason in the ink an explanation reads in.
               <>
-                {' · '}
-                {(routine.lastHold.reason === 'waiting' ? s.heldWaiting : s.heldRunning)(
-                  clock(routine.lastHold.since, language),
-                )}
+                {s.skippedAt(whenWords(routine.lastRunAt, now, language, s))}
+                {': '}
+                <span className="ag-routine-why">
+                  {(routine.lastHold.reason === 'waiting' ? s.heldWaiting : s.heldRunning)(
+                    clock(routine.lastHold.since, language),
+                  )}
+                </span>
               </>
+            ) : (
+              s.routineLast(
+                s[OUTCOME_WORDS[routine.lastOutcome]],
+                whenWords(routine.lastRunAt, now, language, s),
+              )
             )}
             {' · '}
             <button type="button" className="ag-link" onClick={openRun}>
