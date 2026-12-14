@@ -62,6 +62,7 @@ export const chiefStrings = defineStrings({
     messageFailed: (name: string) => `${name} could not reply`,
     messageRefused: 'Not sent',
     taskFrom: (name: string) => `Task from ${name}`,
+    followUpFrom: (name: string) => `Follow-up from ${name}`,
     answerFrom: (name: string) => `Answer from ${name}`,
     problemFrom: (name: string) => `${name} could not finish`,
     refusedPaused: (name: string) => `${name} is paused`,
@@ -166,7 +167,7 @@ export const chiefStrings = defineStrings({
     madeRemove: 'Remove',
     madeRemoved: 'Removed',
     // What woke the chief, and a question it answered for the person
-    newsFrom: 'Your team',
+    newsMore: (count: number) => `${count} more`,
     answeredFor: (name: string) => `Answered by ${name}`,
     // The roster's second line
     workingFor: (name: string) => `Working for ${name}`,
@@ -236,6 +237,7 @@ export const chiefStrings = defineStrings({
     messageFailed: (name: string) => `${name} no pudo responder`,
     messageRefused: 'No se envió',
     taskFrom: (name: string) => `Encargo de ${name}`,
+    followUpFrom: (name: string) => `Seguimiento de ${name}`,
     answerFrom: (name: string) => `Respuesta de ${name}`,
     problemFrom: (name: string) => `${name} no pudo terminar`,
     refusedPaused: (name: string) => `${name} está en pausa`,
@@ -336,7 +338,7 @@ export const chiefStrings = defineStrings({
     madeOpen: 'Abrir',
     madeRemove: 'Quitar',
     madeRemoved: 'Quitado',
-    newsFrom: 'El equipo',
+    newsMore: (count: number) => `${count} más`,
     answeredFor: (name: string) => `Respondido por ${name}`,
     workingFor: (name: string) => `Trabajando para ${name}`,
     teamSection: 'Equipo',

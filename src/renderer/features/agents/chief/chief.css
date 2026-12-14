@@ -909,59 +909,6 @@
     box-shadow: inset 0 0 0 var(--hair) var(--line);
   }
 
-  /* What woke the chief: who it is from and when, then one line a thing. */
-  .ch-news {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .ch-news-head {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-6);
-    height: var(--h-control-xs);
-    padding-inline: var(--space-8);
-    border-radius: var(--r-full);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    cursor: default;
-    &:hover {
-      background: var(--fill-1);
-      color: var(--text);
-    }
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
-    }
-  }
-  .ch-news-from {
-    color: var(--text);
-    font-weight: var(--weight-medium);
-  }
-  .ch-news-time {
-    font-variant-numeric: tabular-nums;
-    &::before {
-      content: "· ";
-    }
-  }
-  .ch-news-lines {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    max-width: var(--ab-max);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    text-align: center;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
-  }
-
   /* Under a question the chief answered for the person: who did. */
   .ch-answered-for {
     margin: var(--space-4) 0 0;

@@ -73,6 +73,8 @@ export function answerShown(chain: readonly Delegation[], life: TaskLife): strin
 /**
  * How the chief's part draws another agent's message in this conversation: `news`, a line of
  * what woke it; `card`, nothing (the task's card says it); `null`, the conversation's own way.
+ * What woke the chief about its own task is said by that task's card, with the action on it:
+ * the line is drawn only for a task the team no longer holds.
  */
 export function chiefDraws(
   origin: MessageOrigin | null,
@@ -82,7 +84,9 @@ export function chiefDraws(
   if (origin?.kind !== 'agent') return null;
   const about = origin.about ?? null;
   if (about?.kind !== 'delegation') return null;
-  if (about.direction === 'news') return 'news';
+  if (about.direction === 'news') {
+    return room.primary && delegation?.fromAgentId === room.id ? 'card' : 'news';
+  }
   // The cards are the chief's: another agent's tasks keep their line and bubbles.
   const ended = about.direction === 'answer' || about.direction === 'failure';
   if (!ended || !room.primary || delegation?.fromAgentId !== room.id) return null;

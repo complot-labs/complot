@@ -120,9 +120,11 @@ describe('a task the chief handed out', () => {
     expect(
       chiefDraws({ ...answer, about: { ...answer.about, direction: 'task' } }, task('d1'), chief),
     ).toBeNull();
-    expect(
-      chiefDraws({ ...answer, about: { ...answer.about, direction: 'news' } }, null, chief),
-    ).toBe('news');
+    // What woke the chief about a task whose card is right here is said by the card.
+    const news = { ...answer, about: { ...answer.about, direction: 'news' } } as const;
+    expect(chiefDraws(news, task('d1'), chief)).toBe('card');
+    // A task gone from the team leaves no card: the line says who needs the person.
+    expect(chiefDraws(news, null, chief)).toBe('news');
   });
 
   it('hides the answer message the chief gave for the person: the question’s card says it', () => {

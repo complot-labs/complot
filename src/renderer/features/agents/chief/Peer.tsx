@@ -7,9 +7,9 @@
  */
 import type { AgentQuestion } from '../../../../shared/agents';
 import type { Item } from '../../../../shared/sessions';
-import { useLanguage, useStrings } from '../../../lib/i18n';
+import { useStrings } from '../../../lib/i18n';
 import { AgentFace } from '../AgentFace';
-import { clock } from '../format';
+import { TriggerLine } from '../reading/Lines';
 import { agentOf, useAgents } from '../store';
 import { openAt } from '../team';
 import { chiefStrings } from './strings';
@@ -18,10 +18,13 @@ export { answeredByChief, chiefDraws } from './team-model';
 
 type UserItem = Extract<Item, { kind: 'user' }>;
 
-/** What woke the chief: one line a thing, under the face of the agent it names first. */
+/**
+ * What woke the chief, in the room's marker form: the face of the agent it names, who needs
+ * the person, the time. What it asks is on the task's card right there, never said again here.
+ * News gathered into one wake: the first line, how many more, and all of them behind it.
+ */
 export function NewsLine({ row }: { readonly row: { readonly item: UserItem } }) {
   const s = useStrings(chiefStrings);
-  const language = useLanguage();
   const state = useAgents();
   const origin = row.item.origin;
   if (origin?.kind !== 'agent') return null;
@@ -29,25 +32,25 @@ export function NewsLine({ row }: { readonly row: { readonly item: UserItem } })
   const lines = (origin.said ?? '').split('\n').filter((line) => line.trim() !== '');
   const about = origin.about ?? null;
   const delegationId = about?.kind === 'delegation' ? about.id : null;
+  const first = lines[0] ?? '';
+  const more = lines.length - 1;
   return (
-    <div className="ab-row ch-news" data-news={delegationId ?? ''}>
-      <button
-        type="button"
-        className="ch-news-head"
-        onClick={() => openAt(origin.agentId, null, null)}
-      >
-        {agent !== null && <AgentFace agent={agent} size={16} still hint={false} />}
-        <span className="ch-news-from">{s.newsFrom}</span>
-        <time className="ch-news-time" dateTime={new Date(row.item.at).toISOString()}>
-          {clock(row.item.at, language)}
-        </time>
-      </button>
-      <ul className="ch-news-lines">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-    </div>
+    <TriggerLine
+      glyph={
+        agent === null ? 'circle-user' : <AgentFace agent={agent} size={16} still hint={false} />
+      }
+      name={first}
+      what={more > 0 ? s.newsMore(more) : null}
+      at={row.item.at}
+      said={more > 0 ? lines.join('\n') : null}
+      open={{
+        label: s.openConversationOf(agent?.name ?? origin.name),
+        run: () => openAt(origin.agentId, null, null),
+      }}
+      openKey={`news:${row.item.id}`}
+      marker="news"
+      data={{ 'data-news': delegationId ?? '' }}
+    />
   );
 }
 

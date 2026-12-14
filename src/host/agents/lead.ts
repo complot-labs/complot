@@ -67,7 +67,6 @@ export interface LeadHost {
   note(threadId: string, notice: Notice, replace?: string | null): string | null;
   threads(agentId: string): readonly Thread[];
   lastFailure(agentId: string): string | null;
-  timeWords(at: number | null): string | null;
   /** Hands a task's message to the specialist and follows its turn to the end. */
   sendTask(delegation: Delegation, text: string, said: string | null): void;
   /** A task ended without its turn: written, both notices rewritten, the assigner told. */
@@ -564,10 +563,10 @@ export class TeamLead {
     const said = news
       .map((entry) =>
         entry.kind === 'limit'
-          ? words.newsLimit(entry.agentName, h.timeWords(entry.resetsAt))
+          ? words.newsLimit(entry.agentName)
           : entry.kind === 'approval'
-            ? words.newsApproval(entry.agentName, entry.subject ?? '')
-            : words.newsQuestion(entry.agentName, entry.subject ?? ''),
+            ? words.newsApproval(entry.agentName)
+            : words.newsQuestion(entry.agentName),
       )
       .join('\n');
     const text = newsForModel(
