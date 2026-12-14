@@ -5,6 +5,8 @@ export const computerStrings = defineStrings({
   en: {
     // The one card: how many pages are open besides the one it shows.
     morePages: (count: number) => (count === 1 ? '1 more page' : `${count} more pages`),
+    // The tab row: the pages it has no room for, in a menu at its end.
+    moreTabs: (count: number) => `${count} more`,
     // The conversation beside the page, large.
     showChat: 'Show conversation',
     hideChat: 'Hide conversation',
@@ -21,6 +23,7 @@ export const computerStrings = defineStrings({
   },
   es: {
     morePages: (count: number) => (count === 1 ? '1 página más' : `${count} páginas más`),
+    moreTabs: (count: number) => `${count} más`,
     showChat: 'Mostrar conversación',
     hideChat: 'Ocultar conversación',
     resizeChat: 'Cambiar el ancho de la conversación',

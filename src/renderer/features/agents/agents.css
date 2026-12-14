@@ -1279,6 +1279,25 @@
     flex: none;
     color: var(--text-2);
   }
+  /*
+   * What the page asks, in the agent's words, under its name: only where the panel is a sheet
+   * over the conversation, which says it above the field everywhere else.
+   */
+  .ag-card-reason {
+    display: none;
+    margin-top: calc(-1 * var(--space-4));
+    padding-inline-start: calc(var(--space-16) + var(--space-8));
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .shell-split[data-sheet] .ag-card-reason {
+    display: -webkit-box;
+  }
   .ag-card-more {
     flex: none;
     margin-inline-start: auto;
@@ -1369,44 +1388,29 @@
     min-width: 0;
     padding: var(--space-6) var(--space-12) 0;
   }
+  /*
+   * Only whole tabs: the pages the row has no room for are in the menu at its end
+   * (`tabsInRow`), never a tab cut at the edge.
+   */
   .ag-cs-tabs {
     display: flex;
     flex: 0 1 auto;
     align-items: center;
     gap: var(--space-4);
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    /* The page brought into view stops clear of a faded end. */
-    scroll-padding-inline: var(--space-32);
-
-    /* An end with pages behind it fades: no tab is cut mid-word at the row's edge. */
-    &[data-more] {
-      mask-image: linear-gradient(
-        to right,
-        transparent,
-        black var(--fade-start, 0%),
-        black calc(100% - var(--fade-end, 0%)),
-        transparent
-      );
-    }
-    &[data-more~="start"] {
-      --fade-start: var(--space-32);
-    }
-    &[data-more~="end"] {
-      --fade-end: var(--space-32);
-    }
+    overflow: hidden;
   }
   /*
    * A page's tab and its close glyph, which sits over the tab's end. As wide as what it says,
    * up to a limit, so the gaps between tabs are even; short of room the other pages give way
-   * first, and the page in front keeps what it says.
+   * first, and the page in front keeps what it says. `TAB_ROW` in `stage/stage.ts` counts on
+   * these widths.
    */
   .ag-cs-tab-wrap {
     position: relative;
     display: flex;
     flex: 0 1 auto;
-    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
+    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before it goes in the menu */
     max-width: 220px; /* design-guard: allow the widest a page's tab grows */
     &[data-selected] {
       flex-shrink: 0;

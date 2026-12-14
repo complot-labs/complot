@@ -33,6 +33,7 @@ import { useLanguage, useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
 import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
+import { ChevronControl } from '../../../ui/ChevronControl';
 import { confirm } from '../../../ui/ConfirmDialog';
 import { copyText } from '../../../ui/CopyButton';
 import { Icon } from '../../../ui/Icon';
@@ -56,7 +57,7 @@ import { useControls } from '../controls';
 import { useConversation } from '../conversation';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
-import { computerPage, nameOf, titleOf } from '../panel/pages';
+import { computerPage, nameOf, nameTail, titleOf } from '../panel/pages';
 import { pendingSignIn, siteName } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
@@ -70,6 +71,8 @@ import {
   pickedByHand,
   shownPage,
   stageWords,
+  TAB_ROW,
+  tabsInRow,
   useStageOpen,
 } from './stage';
 import { computerStrings } from './strings';
@@ -152,34 +155,41 @@ function StageTabs({
   readonly canOpen: boolean;
 }) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(computerStrings);
   const row = useRef<HTMLDivElement>(null);
-  /** The ends of the row with pages scrolled out behind them: those ends fade, no word is cut. */
-  const [more, setMore] = useState('');
-  // The row scrolls when the pages do not fit: the page shown is always in view.
-  useEffect(() => {
-    row.current
-      ?.querySelector<HTMLElement>(`[data-tab="${shown.id}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [shown.id]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the tabs' boxes are watched again when a page comes or goes
-  useEffect(() => {
-    const strip = row.current;
-    if (strip === null) return;
+  // The room the row has for tabs, and the width the page shown takes in it: what does not fit
+  // goes in a menu at the row's end, whole, rather than a tab cut there.
+  const [fit, setFit] = useState<{ room: number; shown: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page shown is watched again when it changes
+  useLayoutEffect(() => {
+    const box = row.current;
+    if (box === null) return;
     const read = (): void => {
-      const start = strip.scrollLeft > 1;
-      const end = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
-      setMore(start && end ? 'start end' : start ? 'start' : end ? 'end' : '');
+      const style = getComputedStyle(box);
+      const inner =
+        box.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      const plus = box.querySelector<HTMLElement>(':scope > [data-action="new-page"]');
+      const room = inner - (plus === null ? 0 : plus.offsetWidth + TAB_ROW.gap);
+      const selected = box.querySelector<HTMLElement>('.ag-cs-tab-wrap[data-selected]');
+      const next = { room, shown: selected?.offsetWidth ?? TAB_ROW.least };
+      setFit((before) =>
+        before !== null && before.room === next.room && before.shown === next.shown ? before : next,
+      );
     };
     const watch = new ResizeObserver(read);
-    watch.observe(strip);
-    for (const tab of strip.children) watch.observe(tab);
-    strip.addEventListener('scroll', read, { passive: true });
+    watch.observe(box);
+    const selected = box.querySelector('.ag-cs-tab-wrap[data-selected]');
+    if (selected !== null) watch.observe(selected);
     read();
-    return () => {
-      watch.disconnect();
-      strip.removeEventListener('scroll', read);
-    };
-  }, [tabs.length, canOpen]);
+    return () => watch.disconnect();
+  }, [shown.id, canOpen]);
+  const ids = tabs.map((tab) => tab.id);
+  const inRow = new Set(fit === null ? ids : tabsInRow(ids, shown.id, fit.shown, fit.room));
+  const hidden = tabs.filter((tab) => !inRow.has(tab.id));
+  const pick = (tab: BrowserTab): void =>
+    openStage(agent.id, tab.id, pickedByHand(tab.id, agentPage));
   const open = (): void => {
     host
       .call('browser.open', { profile: profileOf(agent.id), url: null })
@@ -188,19 +198,16 @@ function StageTabs({
       .catch(fail);
   };
   return (
-    <div className="ag-cs-tabrow">
-      <div
-        ref={row}
-        className="ag-cs-tabs"
-        role="tablist"
-        aria-label={s.pagesOf(agent.name)}
-        data-more={more === '' ? undefined : more}
-      >
+    <div ref={row} className="ag-cs-tabrow">
+      <div className="ag-cs-tabs" role="tablist" aria-label={s.pagesOf(agent.name)}>
         {tabs.map((tab) => {
+          if (!inRow.has(tab.id)) return null;
           // The name its card gives it: a page has one name wherever it is shown. Without a
-          // title of its own it is called by its site, in the quieter ink.
+          // title of its own it is called by its site (and its path's last part beside another
+          // page on that site), in the quieter ink, cut in the middle so what differs stays.
           const named = titleOf(tab);
-          const title = nameOf(tab) ?? s.emptyPage;
+          const name = nameOf(tab, tabs);
+          const title = name ?? s.emptyPage;
           const driven = tab.id === acting && !tab.held;
           const mark = tab.request !== null ? 'warn' : driven ? 'busy' : null;
           // Closing a page the agent is acting on stops what it does there: that is asked first.
@@ -229,8 +236,8 @@ function StageTabs({
                 className="ag-cs-tab"
                 data-tab={tab.id}
                 data-driven={driven ? '' : undefined}
-                title={title}
-                onClick={() => openStage(agent.id, tab.id, pickedByHand(tab.id, agentPage))}
+                title={named === null ? undefined : title}
+                onClick={() => pick(tab)}
               >
                 <span className="ag-cs-tab-icon">
                   {tab.loading ? (
@@ -242,7 +249,11 @@ function StageTabs({
                   )}
                 </span>
                 <span className="ag-cs-tab-title" data-quiet={named === null ? '' : undefined}>
-                  {title}
+                  {named === null && name !== null ? (
+                    <MiddleTruncate text={title} keep={nameTail(title)} />
+                  ) : (
+                    title
+                  )}
                 </span>
                 {tab.held && <Icon name="hand" size={14} className="ag-cs-tab-held" />}
                 {mark !== null && (
@@ -266,7 +277,32 @@ function StageTabs({
           );
         })}
       </div>
-      {/* Past the row's end, never scrolled away with the pages. */}
+      {hidden.length > 0 && (
+        <Menu
+          side="bottom"
+          align="end"
+          trigger={
+            <ChevronControl size={28} label={c.moreTabs(hidden.length)} data-action="more-pages" />
+          }
+        >
+          {hidden.map((tab) => (
+            <MenuItem
+              key={tab.id}
+              {...(tab.favicon === null
+                ? { icon: 'globe' as const }
+                : {
+                    leading: (
+                      <img src={tab.favicon} alt="" width={14} height={14} draggable={false} />
+                    ),
+                  })}
+              onSelect={() => pick(tab)}
+            >
+              {nameOf(tab, tabs) ?? s.emptyPage}
+            </MenuItem>
+          ))}
+        </Menu>
+      )}
+      {/* Past the row's end, after the pages. */}
       {canOpen && (
         <IconButton label={s.newPage} icon="plus" size={24} data-action="new-page" onClick={open} />
       )}

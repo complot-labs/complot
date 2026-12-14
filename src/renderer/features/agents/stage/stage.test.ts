@@ -9,6 +9,8 @@ import {
   pickedByHand,
   shownPage,
   stageWords,
+  TAB_ROW,
+  tabsInRow,
 } from './stage';
 
 const s = agentsStrings.en;
@@ -139,5 +141,26 @@ describe('the browser tool a status names', () => {
     expect(browserToolOf(working('read', 'read'))).toBeNull();
     expect(browserToolOf(working('read'))).toBe('read');
     expect(browserToolOf(undefined)).toBeNull();
+  });
+});
+
+describe('the large view’s row of pages', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const step = TAB_ROW.least + TAB_ROW.gap;
+
+  it('has a tab for every page when they fit, the page shown at its own width', () => {
+    expect(tabsInRow(ids, 'c', 200, 200 + 4 * step)).toEqual(ids);
+  });
+
+  it('keeps only whole tabs: the rest go in the menu at its end, the page shown among the tabs', () => {
+    const room = 200 + 4 * step - 1;
+    // Room for two more beside the menu.
+    const two = 200 + TAB_ROW.more + 2 * step;
+    expect(tabsInRow(ids, 'a', 200, two)).toEqual(['a', 'b', 'c']);
+    // The page shown is late in the list: it keeps its tab, the first others fill the rest.
+    expect(tabsInRow(ids, 'e', 200, two)).toEqual(['a', 'b', 'e']);
+    expect(tabsInRow(ids, 'e', 200, room).length).toBeLessThan(ids.length);
+    // No room at all beside it: the page shown alone.
+    expect(tabsInRow(ids, 'd', 200, 120)).toEqual(['d']);
   });
 });
