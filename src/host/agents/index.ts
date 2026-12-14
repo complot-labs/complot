@@ -882,6 +882,17 @@ export default defineDomain('agents', {
         return guard(() => core.setWatchActive(id(p.id), bool(p.active, 'active')));
       },
       openWatchPage: (params) => guard(() => core.watchDuties.openPage(id(obj(params).id))),
+      power: (params, peer) => {
+        if (peer.kind !== 'main' && peer.kind !== 'test') {
+          throw new RpcError('invalid_params', 'Only the app says the system sleeps or wakes');
+        }
+        const state = obj(params).state;
+        if (state !== 'suspend' && state !== 'resume') {
+          throw new RpcError('invalid_params', 'state must be suspend or resume');
+        }
+        if (state === 'suspend') core.watchRunner.suspend();
+        else core.watchRunner.resume();
+      },
       watchLooks: (params) => {
         const p = obj(params);
         return core.watchLooks(id(p.watchId, 'watchId'), int(p.limit ?? 20, 'limit', 1, 100));

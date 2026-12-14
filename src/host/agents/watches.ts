@@ -874,6 +874,8 @@ export class WatchRunner {
   readonly #clock: SchedulerClock;
   #timer: unknown = null;
   #stopped = true;
+  /** The system went to sleep (its own power event): nothing is looked at until it wakes. */
+  #asleep = false;
   readonly #looking = new Set<string>();
   /** A wake whose turn still works, per watch. */
   readonly #running = new Map<string, { readonly at: number; readonly threadId: string | null }>();
@@ -892,8 +894,28 @@ export class WatchRunner {
 
   stop(): void {
     this.#stopped = true;
+    this.#asleep = false;
     if (this.#timer !== null) this.#clock.clearTimeout(this.#timer);
     this.#timer = null;
+  }
+
+  /** The system is going to sleep: no timer runs and nothing is read until it wakes. */
+  suspend(): void {
+    if (this.#stopped) return;
+    this.stop();
+    this.#asleep = true;
+  }
+
+  /**
+   * The system woke: every watch looks once now and counts its pace from then. The looks it
+   * slept through are not made up, and a network that was gone is tried again at once.
+   */
+  resume(): void {
+    if (!this.#asleep) return;
+    this.#asleep = false;
+    this.#stopped = false;
+    this.#backoff.clear();
+    this.#tick(true);
   }
 
   /** A watch changed: the next check is armed again. */
@@ -946,7 +968,8 @@ export class WatchRunner {
     }, wait);
   }
 
-  #tick(): void {
+  /** Looks at what is due (`all`: every watch, on waking). */
+  #tick(all = false): void {
     if (this.#stopped) return;
     const now = this.#clock.now();
     const store = this.#host.store;
@@ -966,7 +989,7 @@ export class WatchRunner {
           w.active &&
           w.ended === null &&
           !this.#looking.has(w.id) &&
-          this.#dueAt(w, now) <= now + SLACK,
+          (all || this.#dueAt(w, now) <= now + SLACK),
       );
     // A look that wakes the agent does not hold the others back.
     for (const watch of due) void this.#look(watch);

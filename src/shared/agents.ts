@@ -1461,6 +1461,11 @@ export interface AgentsDomain {
      * hands (to sign in again after the watch stopped because the site signed out).
      */
     openWatchPage: { params: { readonly id: string }; result: void };
+    /**
+     * The system is going to sleep or woke (main's power events): watches look at nothing while
+     * asleep and once each on waking. Main only.
+     */
+    power: { params: { readonly state: 'suspend' | 'resume' }; result: void };
 
     // ------------------------------------------------------ chief of staff
     /**

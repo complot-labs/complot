@@ -111,3 +111,52 @@ describe('one wake at a time', () => {
     expect(woke[1]).toMatchObject({ kind: 'changed', line: '1 – 0 → 2 – 0' });
   });
 });
+
+describe('the computer sleeps and wakes', () => {
+  it('looks at nothing while asleep, then once per watch on waking, paced from then', async () => {
+    const { runner, store, clock, state, watch } = rig();
+    const other = store.create(
+      {
+        agentId: 'a1',
+        kind: 'address',
+        name: 'Table',
+        target: { kind: 'address', url: 'https://score.test/t.json', part: null },
+        instruction: 'Tell me.',
+        everySeconds: 3600,
+      },
+      clock.now(),
+    );
+    runner.start();
+    await clock.advance(1_000);
+    expect(state.reads).toBe(2);
+    // The system says it is going to sleep: no timer runs, nothing is read.
+    runner.suspend();
+    expect(clock.armed()).toBeNull();
+    await clock.advance(30_000);
+    expect(state.reads).toBe(2);
+    // Three minutes asleep: the wall clock jumps, as the engine sees it on waking.
+    clock.sleep(3 * 60_000);
+    runner.resume();
+    await clock.advance(0);
+    // Each watch looks once, the hourly one too; the eighteen looks slept through are not made.
+    expect(state.reads).toBe(4);
+    expect(store.get(watch.id)?.lastLookAt).toBe(clock.now());
+    expect(store.get(other.id)?.lastLookAt).toBe(clock.now());
+    // And the pace runs from the wake: the next look of the 10 s watch is 10 s later.
+    await clock.advance(9_000);
+    expect(state.reads).toBe(4);
+    await clock.advance(1_000);
+    expect(state.reads).toBe(5);
+    runner.stop();
+  });
+
+  it('a wake without a sleep before it changes nothing', async () => {
+    const { runner, clock, state } = rig();
+    runner.start();
+    await clock.advance(1_000);
+    runner.resume();
+    await clock.advance(0);
+    expect(state.reads).toBe(1);
+    runner.stop();
+  });
+});
