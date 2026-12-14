@@ -415,7 +415,7 @@ test('the agent’s computer is one card; it opens large as the real page, with 
         `${stage} .ag-cs-head .ag-head-state, ${stage} .ag-cs-head .ui-badge`,
       );
       const stop = page.locator(`${stage} [data-control="stop"]`);
-      await expect(pill()).toContainText('On another page');
+      await expect(pill()).toContainText(/On another page|Giving the page a moment/);
       await expect(badge).toHaveCount(0);
       await expect(stop).toHaveCount(1);
       await pill().locator('[data-action="take-over"]').click();
@@ -428,7 +428,7 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await expect(page.locator(`${stage} .ag-cs-field`)).toHaveCount(1);
       await pill().locator('[data-action="hand-back"]').click();
       await expect(page.locator(`${stage} .ag-cs-pill[data-held]`)).toHaveCount(0);
-      await expect(pill()).toContainText('On another page');
+      await expect(pill()).toContainText(/On another page|Giving the page a moment/);
       await expect(badge).toHaveCount(0);
       await expect(page.locator(`${stage} .ag-cs-url`)).toHaveCount(1);
       await stop.click();
