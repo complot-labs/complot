@@ -250,7 +250,8 @@ try {
 
       // A drag in progress, then its Undo.
       await page.locator('.sc-day[data-day="1"]').click();
-      const mark = page.locator('.sc-ruler-mark[aria-label^="Budget check"]').first();
+      const budget = language === 'es' ? 'Presupuesto' : 'Budget check';
+      const mark = page.locator(`.sc-ruler-mark[aria-label^="${budget}"]`).first();
       const box = await mark.boundingBox();
       if (box !== null) {
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

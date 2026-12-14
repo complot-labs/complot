@@ -212,7 +212,11 @@ function RoutineMarker({ row, place }: { readonly row: Row<'user'>; readonly pla
   // A reminder that came due is news for the person: a bell line with its words, not a marker.
   if (reminder) {
     return (
-      <ReminderLine item={row.item} text={row.item.text} place={{ ...place, startsRun: true }} />
+      <ReminderLine
+        item={row.item}
+        text={origin.said ?? row.item.text}
+        place={{ ...place, startsRun: true }}
+      />
     );
   }
   return (
@@ -222,7 +226,7 @@ function RoutineMarker({ row, place }: { readonly row: Row<'user'>; readonly pla
       name={origin.name}
       at={row.item.at}
       fold={foldOf(row.item)}
-      said={row.item.text}
+      said={origin.said ?? row.item.text}
       open={{ label: r.openRoutine, run: () => focusDetails('routines', origin.routineId) }}
       openKey={`trigger:${row.item.id}`}
       marker={reminder ? 'reminder' : 'routine'}

@@ -4132,7 +4132,13 @@ export class AgentsCore {
       threadId,
       // Each run says why the routine exists, when it ends and today's date.
       text: runText(this.routines.get(routine.id) ?? routine, this.#clock.now()),
-      origin: { kind: 'routine', routineId: routine.id, name: routine.name },
+      // The person reads the instruction alone; the note is for the model.
+      origin: {
+        kind: 'routine',
+        routineId: routine.id,
+        name: routine.name,
+        said: (this.routines.get(routine.id) ?? routine).instruction,
+      },
     });
     return { outcome: outcome.status, threadId, turnId: outcome.turnId, error: outcome.error };
   }

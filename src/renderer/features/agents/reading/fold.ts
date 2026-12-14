@@ -172,9 +172,11 @@ function toldBefore(
     if (item.turnId === null) continue;
     if (item.kind === 'user') {
       const origin = item.origin ?? null;
-      if (origin?.kind === 'routine' || origin?.kind === 'watch') asked.set(item.turnId, item.text);
+      // What the person reads of it: a routine's instruction without the model's note.
+      const said = origin?.kind === 'routine' ? (origin.said ?? item.text) : item.text;
+      if (origin?.kind === 'routine' || origin?.kind === 'watch') asked.set(item.turnId, said);
       if (origin?.kind === 'routine' && isReminder(origin.routineId)) {
-        add(told, item.turnId, `${origin.name}. ${item.text}`);
+        add(told, item.turnId, `${origin.name}. ${said}`);
       }
       if (origin?.kind === 'watch') {
         add(told, item.turnId, `${origin.app ?? ''} ${origin.count ?? ''}`);
