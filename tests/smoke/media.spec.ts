@@ -223,7 +223,7 @@ test('in Agents, the picture the agent’s browser takes shows under its steps a
     // Browsing without asking, so the page opens without a question in between.
     await page.locator('[data-control="details"]').click();
     await page
-      .locator('[data-section="computer"]')
+      .locator('[data-section="permission"]')
       .evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await page.locator('[data-mode="free"]').click();
     await page.getByRole('alertdialog').getByRole('button').last().click();

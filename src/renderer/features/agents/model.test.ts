@@ -11,6 +11,7 @@ import {
   forAgents,
   isSilent,
   lastActivity,
+  latestConversation,
   placeRow,
   RUN_GAP_MS,
   reorderPinned,
@@ -164,6 +165,25 @@ describe('the roster', () => {
     expect(lastActivity(a, conversations as never)).toBe(42);
   });
 
+  it('takes the conversation that moved last for the roster, archived ones left out', () => {
+    const entry = (
+      id: string,
+      updatedAt: number,
+      main = false,
+      archivedAt: number | null = null,
+    ) => ({
+      main,
+      roomId: null,
+      routineId: null,
+      thread: { id, updatedAt, archivedAt },
+    });
+    // A side conversation stopped after the main one finished: the roster speaks of the stop.
+    const list = [entry('main', 5, true), entry('side', 9), entry('gone', 20, false, 21)];
+    expect(latestConversation(list as never)?.thread.id).toBe('side');
+    expect(latestConversation([entry('main', 5, true)] as never)?.thread.id).toBe('main');
+    expect(latestConversation([] as never)).toBeNull();
+  });
+
   it('moves an agent among the pinned ones and keeps the others behind', () => {
     expect(reorderPinned(agents, 'di', 'ada')).toEqual(['di', 'ada', 'bo', 'cy', 'ed']);
     expect(reorderPinned(agents, 'ada', null)).toEqual(['di', 'ada', 'bo', 'cy', 'ed']);
@@ -195,6 +215,20 @@ describe('bubbles', () => {
     // What the agent did belongs to its run; a warning belongs to nobody.
     expect(authorOf(notice({ kind: 'memory', id: 'm' }))).toBe('agent');
     expect(authorOf(notice(null))).toBe('none');
+    // Lines that came together (a notification, then a routine's end) stay in the agent's run.
+    const notices = (...subjects: unknown[]): TimelineRow =>
+      ({
+        kind: 'notices',
+        items: subjects.map((subject, index) => ({
+          id: `n${index}`,
+          at: NOON,
+          notice: { subject },
+        })),
+      }) as unknown as TimelineRow;
+    expect(authorOf(notices({ kind: 'notified', id: 'c' }, { kind: 'routine', id: 'r' }))).toBe(
+      'agent',
+    );
+    expect(authorOf(notices({ kind: 'memory', id: 'm' }, null))).toBe('none');
     expect(
       authorOf({ kind: 'request', item: { id: 'r', at: NOON } } as unknown as TimelineRow),
     ).toBe('agent');
@@ -520,6 +554,7 @@ describe("an agent's details", () => {
     expect(detailSections(tools(true))).toEqual([
       'about',
       'model',
+      'permission',
       'memory',
       'routines',
       'watches',
@@ -530,6 +565,7 @@ describe("an agent's details", () => {
     expect(detailSections(tools(false))).toEqual([
       'about',
       'model',
+      'permission',
       'memory',
       'routines',
       'watches',

@@ -25,6 +25,24 @@ export interface BrowserViewProps {
    * (an agent drives it). The page is the same real page, as sharp.
    */
   readonly readOnly?: boolean;
+  /**
+   * The box is being resized by hand (a divider dragged beside it): the page
+   * keeps the size it had and is drawn as its still image, cut to the box,
+   * until the drag ends. It is resized once, at the end, never on every move.
+   */
+  readonly frozen?: boolean;
+  /**
+   * An agent's page: taken off screen it goes back to the size the agent
+   * works at, not the size this box gave it. A person's own page keeps its
+   * size, so it is as they left it when they come back.
+   */
+  readonly agentSize?: boolean;
+  /**
+   * The height at the box's foot that something of the app floats over (the
+   * large view's exchange): the page is not drawn there, and keeps the box's
+   * whole size, so nothing in it moves or reflows.
+   */
+  readonly foot?: number;
   readonly className?: string;
 }
 
@@ -39,6 +57,9 @@ export function BrowserView({
   covered = false,
   addressShown = false,
   readOnly = false,
+  frozen = false,
+  agentSize = false,
+  foot = 0,
   className = '',
 }: BrowserViewProps) {
   const s = useStrings(browserViewStrings);
@@ -51,7 +72,7 @@ export function BrowserView({
   const failed =
     tab === null || tab?.crashed === true || (tab?.error != null && tab.loading === false);
   const live = tab != null && !failed && windowShown;
-  const isCovered = covered || appCovered;
+  const isCovered = covered || appCovered || frozen;
 
   useEffect(() => {
     return views.onStill(tabId, (message) => {
@@ -62,8 +83,9 @@ export function BrowserView({
 
   useEffect(() => {
     const element = box.current;
+    const rest = agentSize ? { rest: true } : {};
     if (element === null || !live) {
-      views.send({ type: 'place', tabId, rect: null, covered: false });
+      views.send({ type: 'place', tabId, rect: null, covered: false, ...rest });
       setStill(null);
       return;
     }
@@ -82,8 +104,11 @@ export function BrowserView({
               height: Math.round(r.height),
             }
           : null;
-      const key = rect === null ? 'none' : `${rect.x},${rect.y},${rect.width},${rect.height}`;
+      const key =
+        rect === null ? 'none' : `${rect.x},${rect.y},${rect.width},${rect.height},${foot}`;
       if (key === last) return;
+      // Frozen, the page stays where it was placed when the drag began: no reflow per move.
+      if (frozen && last !== '') return;
       last = key;
       views.send({
         type: 'place',
@@ -91,6 +116,7 @@ export function BrowserView({
         rect,
         covered: isCovered,
         ...(readOnly ? { readOnly: true } : {}),
+        ...(rect === null ? rest : foot > 0 ? { foot } : {}),
       });
     };
     const tick = (): void => {
@@ -102,6 +128,13 @@ export function BrowserView({
       until = performance.now() + FOLLOW_MS;
       if (frame === 0) frame = requestAnimationFrame(tick);
     };
+    // A scroll moves the box only when it scrolls what holds it: a conversation beside it that
+    // follows its own end kept the page measured on every frame while an agent worked.
+    const moved = (event: Event): void => {
+      const target = event.target;
+      if (event.type === 'scroll' && target instanceof Node && !target.contains(element)) return;
+      follow();
+    };
     const resize = new ResizeObserver(follow);
     resize.observe(element);
     const intersection = new IntersectionObserver((entries) => {
@@ -110,7 +143,7 @@ export function BrowserView({
     });
     intersection.observe(element);
     const events = ['transitionrun', 'transitionend', 'animationstart', 'animationend', 'scroll'];
-    for (const name of events) document.addEventListener(name, follow, true);
+    for (const name of events) document.addEventListener(name, moved, true);
     window.addEventListener('resize', follow);
     // The first placement (and every change of cover) goes out at once.
     send();
@@ -118,13 +151,23 @@ export function BrowserView({
       cancelAnimationFrame(frame);
       resize.disconnect();
       intersection.disconnect();
-      for (const name of events) document.removeEventListener(name, follow, true);
+      for (const name of events) document.removeEventListener(name, moved, true);
       window.removeEventListener('resize', follow);
     };
-  }, [tabId, live, isCovered, readOnly]);
+  }, [tabId, live, isCovered, readOnly, frozen, agentSize, foot]);
 
   // Off screen when this box goes away.
-  useEffect(() => () => views.send({ type: 'place', tabId, rect: null, covered: false }), [tabId]);
+  useEffect(
+    () => () =>
+      views.send({
+        type: 'place',
+        tabId,
+        rect: null,
+        covered: false,
+        ...(agentSize ? { rest: true } : {}),
+      }),
+    [tabId, agentSize],
+  );
 
   const reload = (): void => {
     void host.call('browser.go', { tabId, action: 'reload' }).catch(() => undefined);
@@ -156,7 +199,13 @@ export function BrowserView({
         <img
           alt=""
           src={still.dataUrl}
-          className="pointer-events-none absolute inset-0 size-full select-none object-fill"
+          className={`pointer-events-none absolute inset-0 size-full select-none ${
+            // Frozen, the box changes under the still: cut from the top left, never stretched.
+            frozen ? 'object-cover object-left-top' : 'object-fill'
+          }`}
+          // What floats at the foot is over the page's picture as it is over the page: the foot is
+          // not drawn under it either.
+          style={foot > 0 ? { clipPath: `inset(0 0 ${foot}px 0)` } : undefined}
           onLoad={() => views.send({ type: 'stillShown', tabId, token: still.token })}
         />
       ) : null}

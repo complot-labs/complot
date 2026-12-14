@@ -87,6 +87,11 @@ export interface ThreadActions {
   readonly onRevealMedia?: (path: string) => void;
   /** Saves a copy of a file of the thread where the person chooses; `name` is offered first. */
   readonly onSaveMedia?: (path: string, name?: string) => void;
+  /**
+   * Opens where the person sets how much is asked. With it, an approval card carries one
+   * quiet way out to that setting; without it, none.
+   */
+  readonly onOpenLevel?: () => void;
 }
 
 export interface ThreadContextValue {
@@ -126,6 +131,7 @@ const ACTION_NAMES: readonly ActionName[] = [
   'onOpenMedia',
   'onRevealMedia',
   'onSaveMedia',
+  'onOpenLevel',
 ];
 
 /**

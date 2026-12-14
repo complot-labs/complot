@@ -364,6 +364,10 @@ export interface PersonRequest {
   readonly answeredWith: string | null;
   /** With a decline: what the person said to do instead, as they wrote it. */
   readonly note?: string | null;
+  /** What the title names in short (a site): the whole of it (its full address), on hover. */
+  readonly address?: string | null;
+  /** It moves money: no choice is the one Enter takes; each needs a deliberate press. */
+  readonly money?: boolean;
 }
 
 export interface Question {
@@ -438,11 +442,29 @@ export interface Notice {
    * wrote the notice owns the id.
    */
   readonly subject?: NoticeSubject | null;
+  /**
+   * A routine or a watch whose life the notice is about, with `code` `ended` (it ended:
+   * by its date, by its condition, or the agent ended it) or `stillWanted` (the agent asks
+   * whether a temporary one that outlived its sense is still wanted). `subject` names it:
+   * `{ kind: 'routine' | 'watch', id }`. Absent on every other notice.
+   */
+  readonly life?: NoticeLife | null;
 }
 
 export interface NoticeSubject {
   readonly kind: string;
   readonly id: string;
+}
+
+/** What a notice about a routine's or a watch's life says (see `Notice.life`). */
+export interface NoticeLife {
+  readonly kind: 'routine' | 'watch';
+  /** Its name when the notice was written. */
+  readonly name: string;
+  /** `ended`: why it ended, in the person's terms. `stillWanted`: why the agent asks. */
+  readonly reason: string;
+  /** `stillWanted` only: how the person answered (`null` while it stands). */
+  readonly answer?: 'keep' | 'end' | null;
 }
 
 export interface TurnSummary {

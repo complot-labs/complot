@@ -124,6 +124,7 @@ export async function makeCore(
     /** Where a sign-in page goes (a test plays the person there). */
     openUrl?: ((url: string) => Promise<void>) | null;
     signInMs?: number;
+    keyCheckMs?: number;
     /** A listed service signed in to on an agent's computer (a stand-in). */
     site?: (service: string) => ListedSite | null;
   } = {},
@@ -174,6 +175,7 @@ export async function makeCore(
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.openUrl === undefined ? {} : { openUrl: options.openUrl }),
     ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
+    ...(options.keyCheckMs === undefined ? {} : { keyCheckMs: options.keyCheckMs }),
     ...(options.site === undefined ? {} : { site: options.site }),
   });
   const host = core.toolHost();

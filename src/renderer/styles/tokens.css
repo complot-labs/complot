@@ -352,6 +352,10 @@
   --drop-pop: 0 14px 36px -12px rgb(0 0 0 / 0.6);
   --drop-dialog: 0 28px 72px -20px rgb(0 0 0 / 0.65);
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.4);
+  /* A segmented control: on dark a lighter thumb reads by itself in a bare capsule. */
+  --seg-track: transparent;
+  --seg-thumb: var(--fill-2);
+  --seg-thumb-shadow: none;
   /* Glass: how much of the raised color is in the body, and the light on its rim. */
   --glass-tint: 58%;
   --glass-clamp: brightness(0.45);
@@ -421,6 +425,10 @@
   --drop-pop: 0 14px 36px -12px rgb(0 0 0 / 0.2);
   --drop-dialog: 0 28px 72px -20px rgb(0 0 0 / 0.24);
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.14);
+  /* On light a faint thumb on white is lost: the capsule is filled, the thumb raised on it. */
+  --seg-track: var(--fill-2);
+  --seg-thumb: var(--bg-raised);
+  --seg-thumb-shadow: var(--shadow-thumb), 0 0 0 var(--hair) var(--line-strong);
   --glass-tint: 62%;
   --glass-clamp: contrast(0.5) brightness(1.6);
   --glass-tint-thick: 82%;

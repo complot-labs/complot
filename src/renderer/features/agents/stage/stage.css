@@ -1,0 +1,65 @@
+/*
+ * The agent's computer, large, with its conversation beside the page
+ * (docs/design.md §5.10). The page side keeps the rules it has in
+ * agents.css; this sheet lays the two side by side.
+ */
+
+/*
+ * This sheet can be bundled into a chunk that the page links before the main
+ * stylesheet; the first layer named anywhere fixes the order of all of them.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* The column's switch sits at the start of the head, on the side the column opens. */
+  .ag-cs-head:has(> .ag-cs-chat-toggle) {
+    padding-inline-start: var(--space-8);
+  }
+  .ag-cs-chat-toggle {
+    grid-row: 1;
+    grid-column: 1;
+    justify-self: start;
+  }
+  .ag-cs-who,
+  .ag-cs-back {
+    grid-row: 1;
+  }
+  .ag-cs-body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  /*
+   * The conversation, as the room draws it, in a column: it paints nothing of its own, the
+   * hairline of the divider is what separates it from the page.
+   */
+  .ag-cs-chat {
+    position: relative;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    isolation: isolate;
+    /* No bar floats over its top here: the head is above it, not over it. */
+    & > .ag-stage {
+      --th-head-h: 0px;
+    }
+  }
+  /* Switched to the front where the two do not fit side by side: the whole width. */
+  .ag-cs-body[data-chat="front"] > .ag-cs-chat {
+    flex: 1;
+  }
+  .ag-cs-grip {
+    display: contents;
+  }
+  .ag-cs-side {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+}
