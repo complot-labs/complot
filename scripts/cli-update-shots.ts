@@ -156,6 +156,11 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
     await card(id).evaluate((element) => element.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(250);
   };
+  // Settings closes with a short fade; a click on its leaving copy lands on nothing.
+  const leave = async (): Promise<void> => {
+    await page.keyboard.press('Escape');
+    await dialog().waitFor({ state: 'detached' });
+  };
   const accounts = async (): Promise<void> => {
     if ((await dialog().count()) === 0) await page.keyboard.press('Control+,');
     await dialog().waitFor();
@@ -213,7 +218,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
       `updated: the head carries the new version, the line under it is a quiet "Updated" with the check and nothing to press; it goes when Accounts is left (${tag})`,
     );
     // Leaving Accounts puts the updated lines away.
-    await page.keyboard.press('Escape');
+    await leave();
     await accounts();
 
     const failures: [StandInKind, string][] = [
@@ -268,7 +273,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
     }
 
     // The owner's case: an agent of the demo tool at work.
-    await page.keyboard.press('Escape');
+    await leave();
     await page.getByRole('tab', { name: w.agentsTab }).click();
     await page.locator('[data-action="new-agent"]').first().click();
     const form = page.locator('[data-form="create-agent"]');
@@ -294,7 +299,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
       `Demo waits for the agent at work, by its name: "updates when Atlas finishes" with Cancel; nothing ran yet (${tag})`,
     );
     await card('demo').getByRole('button', { name: w.cancel }).click();
-    await page.keyboard.press('Escape');
+    await leave();
     await room.getByRole('button', { name: w.stop }).first().click();
     await page.locator('.ag-room[data-busy]').waitFor({ state: 'detached', timeout: 30_000 });
 
@@ -319,7 +324,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
     );
     // A thread still working, or an update running, would hold the app's quit on its question:
     // the thread is stopped and the update it held is let run to its end.
-    await page.keyboard.press('Escape');
+    await leave();
     await stop.click();
     await accounts();
     await card('demo').locator('.tu-glyph[data-tone="ok"]').waitFor({ timeout: 30_000 });
