@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { occurrences } from '../../src/host/agents/schedule';
+import { occurrences } from '../../src/host/agents/schedule.ts';
 import type { RoutineSchedule } from '../../src/shared/agents';
 
 const MINUTE = 60_000;
