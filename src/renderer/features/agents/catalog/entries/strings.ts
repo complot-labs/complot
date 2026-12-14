@@ -68,7 +68,8 @@ export const entryStrings = defineStrings({
     usedBy: (count: number) =>
       count === 0 ? 'No agent uses it' : count === 1 ? '1 agent' : `${count} agents`,
     useNeedsAgent: 'Create an agent first',
-    onlySwitchedOn: 'Only the apps switched on here reach this agent',
+    onlySwitchedOn:
+      'Only the apps switched on here reach this agent. Each adds its tools to every turn, and free models do best with few.',
     signInSite: 'Sign in to a site',
     signedInShort: 'Signed in',
 
@@ -223,7 +224,8 @@ export const entryStrings = defineStrings({
     usedBy: (count: number) =>
       count === 0 ? 'Ningún agente la usa' : count === 1 ? '1 agente' : `${count} agentes`,
     useNeedsAgent: 'Hace falta crear un agente',
-    onlySwitchedOn: 'Solo las aplicaciones activadas aquí llegan a este agente',
+    onlySwitchedOn:
+      'Solo las aplicaciones activadas aquí llegan a este agente. Cada una suma sus herramientas a cada turno, y los modelos gratuitos rinden mejor con pocas.',
     signInSite: 'Iniciar sesión en un sitio',
     signedInShort: 'Sesión iniciada',
 
