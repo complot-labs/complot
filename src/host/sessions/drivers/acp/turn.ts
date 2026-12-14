@@ -101,6 +101,14 @@ export class TurnStream {
     return next;
   }
 
+  /** Whether a call it reported still runs (a long command or a build is not silence). */
+  inFlight(): boolean {
+    for (const state of this.tools.values()) {
+      if (state.call.status === 'running') return true;
+    }
+    return false;
+  }
+
   /** The person refused this call. */
   deny(toolCallId: string): void {
     const state = this.tools.get(toolCallId);

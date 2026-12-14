@@ -41,6 +41,7 @@ import {
   type SessionSetup,
   type SessionUpdate,
 } from './protocol.ts';
+import { type SilenceTimes, silenceTimes } from './silence.ts';
 import type { ToolHooks } from './tools.ts';
 import { TurnStream } from './turn.ts';
 
@@ -57,6 +58,10 @@ export interface AcpWords extends ContentWords {
   readonly refused: string;
   readonly maxTokens: string;
   readonly maxTurnRequests: string;
+  /** One quiet line: the agent has sent nothing for `ms`. */
+  readonly silent: (ms: number) => string;
+  /** Why a turn nobody watched was ended after `ms` of silence. */
+  readonly silentEnded: (ms: number) => string;
 }
 
 /** What one agent adds to the protocol. */
@@ -91,6 +96,16 @@ export interface AcpHooks extends ToolHooks {
   update?(update: Record<string, unknown>, session: AcpSessionHandle): void;
   /** The person's words for an error at start, when the agent's own message needs help. */
   describeStartError?(error: unknown): string | null;
+  /**
+   * One line the agent wrote to its error stream, while the session lives (a
+   * tool that says a refusal only there, in its own log).
+   */
+  stderr?(line: string, session: AcpSessionHandle): void;
+  /**
+   * What an error-stream line says to the person when the agent stops: `null`
+   * skips the line (its own log chatter). Without this hook a line is shown as is.
+   */
+  describeStderr?(line: string): string | null;
 }
 
 /** What hooks may do with a live session. */
@@ -109,6 +124,23 @@ export interface AcpSessionHandle {
   mcpServers(): HttpMcpServer[];
   /** Whether the agent asked the person about this tool call in the running turn. */
   asked(toolCallId: string): boolean;
+  /** When the running turn began (the session's clock); `null` between turns. */
+  readonly turnStartedAt: number | null;
+  /**
+   * The agent said, outside the protocol, that it refused the running turn
+   * (`error`, its reason in its own words). It may yet get past it by itself (a
+   * brief limit it retries), so the turn ends only if nothing arrives for the
+   * session within the grace (`silence.ts`), counted from the first such word:
+   * as failed with `error`, after `notice` when given, and with the prompt
+   * cancelled on the agent so the next turn starts clean. A sign of life drops
+   * it; a later silence still names it. Nothing happens between turns.
+   */
+  refuse(error: string, notice?: Refusal['notice']): void;
+}
+
+interface Refusal {
+  readonly error: string;
+  readonly notice: { readonly code: string; readonly text: string } | null;
 }
 
 export interface AcpOpenOptions {
@@ -125,6 +157,8 @@ export interface AcpOpenOptions {
     warn(message: string, fields?: Record<string, unknown>): void;
   };
   readonly now?: () => number;
+  /** How long a turn may go without a sign of life (`silence.ts`); its defaults otherwise. */
+  readonly silence?: SilenceTimes;
 }
 
 /** Order in which requested controls are applied: the model first, its options depend on it. */
@@ -217,12 +251,24 @@ function stopStatus(reason: string, cancelled: boolean): 'completed' | 'interrup
 
 interface Turn {
   readonly id: number;
+  readonly startedAt: number;
   readonly stream: TurnStream;
   readonly abort: AbortController;
   cancelRequested: boolean;
   ended: boolean;
   readonly done: Promise<void>;
   readonly settle: () => void;
+  /** Nobody watches it: a long silence ends it. */
+  readonly unattended: boolean;
+  /** When the agent last sent anything for the session (the session's clock). */
+  lastSign: number;
+  /** The quiet line was said: once a turn. */
+  saidSilent: boolean;
+  silenceTimer: ReturnType<typeof setTimeout> | null;
+  /** A refusal waiting out its grace. */
+  held: (Refusal & { readonly timer: ReturnType<typeof setTimeout> }) | null;
+  /** The last refusal the agent said in this turn, kept once it went on: a later silence names it. */
+  heard: string | null;
 }
 
 function isAbort(error: unknown): boolean {
@@ -242,6 +288,9 @@ export class AcpSession implements DriverSession {
   private turn: Turn | null = null;
   private turns = 0;
   private requests = 0;
+  /** Requests to the person not answered yet: waiting on them is not silence. */
+  private asking = 0;
+  private readonly silence: SilenceTimes;
   private closing: Promise<void> | null = null;
   private closedEmitted = false;
   private readonly now: () => number;
@@ -270,6 +319,7 @@ export class AcpSession implements DriverSession {
     this.configOptions = [...(setup.configOptions ?? [])];
     this.modes = setup.modes ?? null;
     this.now = options.now ?? Date.now;
+    this.silence = options.silence ?? silenceTimes();
   }
 
   /** Starts the agent and opens (or resumes, or forks) its session. */
@@ -278,6 +328,8 @@ export class AcpSession implements DriverSession {
     const process = options.start(options.launch);
     let session: AcpSession | null = null;
     const early: { method: string; params: unknown }[] = [];
+    // The agent's error stream, once the session exists: lines before it belong to the start.
+    process.onStderr?.((line) => session?.stderrLine(line));
     const peer = new RpcPeer(
       process.transport,
       {
@@ -299,7 +351,7 @@ export class AcpSession implements DriverSession {
       if (described) throw new Error(described);
       const detail =
         error instanceof RpcClosed
-          ? process.stderrTail().split('\n').at(-1) || error.message
+          ? lastSaid(process, options.hooks) || error.message
           : error instanceof Error
             ? error.message
             : String(error);
@@ -415,6 +467,11 @@ export class AcpSession implements DriverSession {
         this.options.hooks.sessionMeta?.(values, this.options.session.instructions) ?? null,
       cwd: () => this.options.session.cwd,
       asked: (toolCallId) => this.askedAbout.has(toolCallId),
+      turnStartedAt: this.turn === null || this.turn.ended ? null : this.turn.startedAt,
+      refuse: (error, notice) => {
+        const turn = this.turn;
+        if (turn !== null) this.refuse(turn, { error, notice: notice ?? null });
+      },
       mcpServers: () =>
         this.agent.agentCapabilities?.mcpCapabilities?.http
           ? toolServers(this.options.session.toolServers)
@@ -584,6 +641,7 @@ export class AcpSession implements DriverSession {
     });
     const turn: Turn = {
       id,
+      startedAt: this.now(),
       stream: new TurnStream(
         `${this.nonce}:${id}`,
         (event) => this.emit(event),
@@ -595,8 +653,15 @@ export class AcpSession implements DriverSession {
       ended: false,
       done,
       settle,
+      unattended: input.unattended === true,
+      lastSign: this.now(),
+      saidSilent: false,
+      silenceTimer: null,
+      held: null,
+      heard: null,
     };
     this.turn = turn;
+    this.watchSilence(turn);
     this.emit({ type: 'turnStarted', model: this.values.model ?? null });
     this.peer
       .request<PromptResult>(
@@ -606,6 +671,8 @@ export class AcpSession implements DriverSession {
       )
       .then(
         (result) => {
+          // A turn already ended (refused, say): the agent's late reply changes nothing.
+          if (turn.ended) return;
           if (result) this.options.hooks.promptResult?.(result, this.handle);
           const reason = typeof result?.stopReason === 'string' ? result.stopReason : 'end_turn';
           const status = stopStatus(reason, turn.cancelRequested);
@@ -643,6 +710,63 @@ export class AcpSession implements DriverSession {
     if (!turn.ended) this.endTurn(turn, 'interrupted', null);
   }
 
+  /**
+   * Ends a turn the agent will not finish by itself: says `notice` first, then
+   * cancels the prompt on the agent (it still holds it, and would hold the next
+   * one behind it) and ends the turn as failed with `error`.
+   */
+  private failTurn(
+    turn: Turn,
+    error: string,
+    notice: { readonly code: string; readonly text: string } | null,
+  ): void {
+    if (turn.ended) return;
+    if (notice !== null) {
+      this.emit({
+        type: 'notice',
+        level: 'error',
+        code: notice.code,
+        text: notice.text,
+        resetsAt: null,
+      });
+    }
+    this.peer.notify(METHODS.sessionCancel, { sessionId: this.sessionId });
+    this.endTurn(turn, 'failed', error);
+  }
+
+  private refuse(turn: Turn, refusal: Refusal): void {
+    if (turn.ended) return;
+    turn.heard = refusal.error;
+    // The grace runs from the first word: a second one does not restart it.
+    if (turn.held !== null) return;
+    const timer = setTimeout(() => {
+      const held = turn.held;
+      turn.held = null;
+      if (held !== null) this.failTurn(turn, held.error, held.notice);
+    }, this.silence.graceMs);
+    timer.unref?.();
+    turn.held = { ...refusal, timer };
+  }
+
+  /** The agent went on: a refusal it said is not the end of the turn. */
+  private drop(turn: Turn): void {
+    if (turn.held === null) return;
+    clearTimeout(turn.held.timer);
+    turn.held = null;
+  }
+
+  /** One line of the agent's error stream, for its hooks. */
+  private stderrLine(line: string): void {
+    if (this.closing !== null || this.options.hooks.stderr === undefined) return;
+    try {
+      this.options.hooks.stderr(line, this.handle);
+    } catch (error) {
+      this.options.log.warn('acp: an error-stream line was not read', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   private endTurn(
     turn: Turn,
     status: 'completed' | 'interrupted' | 'failed',
@@ -650,11 +774,72 @@ export class AcpSession implements DriverSession {
   ): void {
     if (turn.ended) return;
     turn.ended = true;
+    if (turn.silenceTimer !== null) clearTimeout(turn.silenceTimer);
+    turn.silenceTimer = null;
+    this.drop(turn);
     turn.abort.abort();
     turn.stream.finish(status);
     if (this.turn === turn) this.turn = null;
     this.emit({ type: 'turnEnded', status, model: this.values.model ?? null, error });
     turn.settle();
+  }
+
+  // ---------------------------------------------------------------- silence
+
+  /** The agent sent something for the session: the running turn is alive. */
+  private sign(): void {
+    const turn = this.turn;
+    if (turn === null || turn.ended) return;
+    turn.lastSign = this.now();
+    this.drop(turn);
+  }
+
+  /**
+   * Arms the turn's one timer for its next deadline: the quiet line, then (for
+   * a turn nobody watches) its end. A sign of life moves the deadline without
+   * touching the timer; the timer finds that out when it fires.
+   */
+  private watchSilence(turn: Turn): void {
+    if (turn.silenceTimer !== null) clearTimeout(turn.silenceTimer);
+    turn.silenceTimer = null;
+    if (turn.ended) return;
+    const { noticeMs, endMs } = this.silence;
+    const after = !turn.saidSilent ? noticeMs : turn.unattended ? endMs : null;
+    if (after === null) return;
+    const wait = Math.max(0, turn.lastSign + after - this.now());
+    turn.silenceTimer = setTimeout(() => this.checkSilence(turn), wait);
+    turn.silenceTimer.unref?.();
+  }
+
+  private checkSilence(turn: Turn): void {
+    turn.silenceTimer = null;
+    if (turn.ended || this.turn !== turn || this.closing !== null) return;
+    const now = this.now();
+    // A call in flight or a question to the person is never silence: count from now.
+    if (this.asking > 0 || turn.stream.inFlight()) {
+      turn.lastSign = now;
+      this.watchSilence(turn);
+      return;
+    }
+    const quiet = now - turn.lastSign;
+    const words = this.options.words();
+    // How long, in the app's words; then the refusal it said, in its own.
+    const why = (text: string) => (turn.heard === null ? text : `${text}: ${turn.heard}`);
+    if (!turn.saidSilent && quiet >= this.silence.noticeMs) {
+      turn.saidSilent = true;
+      this.emit({
+        type: 'notice',
+        level: 'info',
+        code: 'silent',
+        text: why(words.silent(quiet)),
+        resetsAt: null,
+      });
+    }
+    if (turn.unattended && quiet >= this.silence.endMs) {
+      this.failTurn(turn, why(words.silentEnded(quiet)), null);
+      return;
+    }
+    this.watchSilence(turn);
   }
 
   // --------------------------------------------------------- from the agent
@@ -663,10 +848,14 @@ export class AcpSession implements DriverSession {
     if (method === METHODS.sessionUpdate) {
       const note = params as SessionNotification | undefined;
       if (!note || note.sessionId !== this.sessionId || !isRecord(note.update)) return;
+      this.sign();
       this.sessionUpdate(note.update);
       return;
     }
-    if (method.startsWith('_')) this.options.hooks.extension?.(method, params, this.handle);
+    if (method.startsWith('_')) {
+      this.sign();
+      this.options.hooks.extension?.(method, params, this.handle);
+    }
   }
 
   private sessionUpdate(update: SessionUpdate): void {
@@ -733,6 +922,8 @@ export class AcpSession implements DriverSession {
       state?.call.title ?? '',
     );
     let answer: Awaited<ReturnType<SessionOptions['onRequest']>>;
+    this.sign();
+    this.asking += 1;
     try {
       answer = await this.options.session.onRequest(
         toolCallId ? { ...person, toolId: toolCallId } : person,
@@ -745,6 +936,9 @@ export class AcpSession implements DriverSession {
         });
       }
       return cancelled;
+    } finally {
+      this.asking -= 1;
+      this.sign();
     }
     if (turn.ended || turn.abort.signal.aborted) return cancelled;
     const chosen = (Array.isArray(request.options) ? request.options : []).find(
@@ -759,7 +953,7 @@ export class AcpSession implements DriverSession {
 
   private processClosed(error: string | null): void {
     const words = this.options.words();
-    const detail = error === null ? null : this.process.stderrTail().split('\n').at(-1) || error;
+    const detail = error === null ? null : lastSaid(this.process, this.options.hooks) || error;
     const turn = this.turn;
     if (turn && !turn.ended) {
       this.endTurn(
@@ -790,6 +984,18 @@ export class AcpSession implements DriverSession {
     })();
     return this.closing;
   }
+}
+
+/** The last line of the agent's error stream worth showing the person, or ''. */
+function lastSaid(process: ToolProcess, hooks: AcpHooks): string {
+  const lines = process.stderrTail().split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index] ?? '';
+    if (line === '') continue;
+    const shown = hooks.describeStderr === undefined ? line : hooks.describeStderr(line);
+    if (shown !== null && shown !== '') return shown;
+  }
+  return '';
 }
 
 /** Updates that belong to a conversation's content (replayed on load) rather than its state. */

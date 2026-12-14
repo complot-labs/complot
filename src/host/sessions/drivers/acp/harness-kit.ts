@@ -8,13 +8,17 @@
  *   controls [--model m] [--effort e]
  *   turn --cwd <dir> --prompt "Reply with: ok" [--model m] [--effort e] [--mode m] [--agent a]
  *        [--answer <role or choice id>,…] [--interrupt-on-text] [--interrupt-after <ms>]
- *        [--next <prompt>] [--resume <id>] [--fork] [--image <path>] [--instructions <text>]
- *        [--record <file.jsonl>]
+ *        [--next <prompt>] [--again <prompt>] [--resume <id>] [--fork] [--image <path>]
+ *        [--instructions <text>] [--record <file.jsonl>] [--tool-arg <arg>]…
  *   session --cwd <dir> [--hold <ms>]
  *
  * `--next` closes the session after the first turn and resumes it in a new
- * process for a second one. `--record` writes the wire, sanitized, for replay
- * tests. Every process started is listed on stderr with its PID.
+ * process for a second one; `--again` sends a second prompt on the same
+ * process. `--tool-arg` adds one argument to every process started (a logging
+ * switch the installed version lists in its help, say). `--record` writes the
+ * wire, sanitized, for replay tests, and the tool's error stream as `err`
+ * lines. Every process started is listed on stderr with its PID, and each
+ * line the tool writes to its error stream is shown there, cleaned.
  */
 
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -24,7 +28,7 @@ import { parseArgs } from 'node:util';
 import type { Attachment, PersonRequest, RequestAnswer } from '../../../../shared/sessions.ts';
 import type { DriverContext, DriverEvent, ProviderDriver, SessionOptions } from '../../driver.ts';
 import { type ProcessStarter, startProcess } from './process.ts';
-import { maskSecrets, type SanitizeRules, sanitizeMessage } from './sanitize.ts';
+import { maskSecrets, replacePaths, type SanitizeRules, sanitizeMessage } from './sanitize.ts';
 
 export interface HarnessTarget {
   readonly name: string;
@@ -44,6 +48,8 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
       cwd: { type: 'string' },
       prompt: { type: 'string' },
       next: { type: 'string' },
+      again: { type: 'string' },
+      'tool-arg': { type: 'string', multiple: true, default: [] },
       model: { type: 'string' },
       effort: { type: 'string' },
       mode: { type: 'string' },
@@ -90,10 +96,18 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
 
   let conn = 0;
   const pids: number[] = [];
-  const start: ProcessStarter = (spec) => {
+  const extraArgs = values['tool-arg'];
+  const start: ProcessStarter = (given) => {
     const id = ++conn;
+    const spec = { ...given, args: [...given.args, ...extraArgs] };
     const child = startProcess(spec, {
       log: { warn: log('warn') },
+      onStderr: (line) => {
+        process.stderr.write(`[stderr conn ${id}] ${line}\n`);
+        if (!record) return;
+        const kept = maskSecrets(replacePaths(line, rules.paths));
+        appendFileSync(record, `${JSON.stringify({ conn: id, dir: 'err', line: kept })}\n`);
+      },
       onWire: (direction, line) => {
         if (!record) return;
         let parsed: unknown;
@@ -207,9 +221,6 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
   ): Promise<string | null> {
     let id: string | null = null;
     let ended: () => void = () => undefined;
-    const done = new Promise<void>((resolve) => {
-      ended = resolve;
-    });
     let interrupted = false;
     let session: Awaited<ReturnType<ProviderDriver['open']>> | null = null;
     const interrupt = () => {
@@ -225,11 +236,22 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
         if (event.type === 'text' && values['interrupt-on-text']) interrupt();
       }),
     );
-    await session.send({ text: prompt, attachments });
-    if (values['interrupt-after']) setTimeout(interrupt, Number(values['interrupt-after']));
-    const guard = setTimeout(ended, 180_000);
-    await done;
-    clearTimeout(guard);
+    // `--again` sends a second prompt on the same process once the first turn ended.
+    for (const text of values.again ? [prompt, values.again] : [prompt]) {
+      const done = new Promise<void>((resolve) => {
+        ended = resolve;
+      });
+      interrupted = false;
+      if (text !== prompt) print({ action: 'again' });
+      await session.send({ text, attachments });
+      const timer = values['interrupt-after']
+        ? setTimeout(interrupt, Number(values['interrupt-after']))
+        : null;
+      const guard = setTimeout(() => ended(), 180_000);
+      await done;
+      clearTimeout(guard);
+      if (timer !== null) clearTimeout(timer);
+    }
     await session.close();
     return id;
   }

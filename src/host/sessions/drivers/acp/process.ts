@@ -23,6 +23,11 @@ export interface ToolProcess {
   readonly transport: LineTransport;
   /** The last lines the tool wrote to stderr, cleaned and bounded, for an error message. */
   stderrTail(): string;
+  /**
+   * Hears each cleaned stderr line from now on (a tool's own log lines, read
+   * by its driver). Optional: a stand-in process may have no error stream.
+   */
+  onStderr?(listener: (line: string) => void): void;
   /** Ends the input, waits a little for a clean exit, then stops the tree. Idempotent. */
   stop(graceMs?: number): Promise<void>;
   /** Stops the tree now. Idempotent. */
@@ -90,6 +95,7 @@ export function startProcess(spec: ProcessSpec, options: StartOptions): ToolProc
   };
   const lineListeners: ((line: string) => void)[] = [];
   const closeListeners: ((error: string | null) => void)[] = [];
+  const stderrListeners: ((line: string) => void)[] = [];
   const stderr: string[] = [];
   let stopping = false;
   let exited = false;
@@ -129,10 +135,12 @@ export function startProcess(spec: ProcessSpec, options: StartOptions): ToolProc
       if (line === '') continue;
       stderr.push(line);
       if (stderr.length > STDERR_LINES) stderr.shift();
-      try {
-        options.onStderr?.(line);
-      } catch {
-        // A listener must never break the session.
+      for (const listener of [options.onStderr, ...stderrListeners]) {
+        try {
+          listener?.(line);
+        } catch {
+          // A listener must never break the session.
+        }
       }
     }
   });
@@ -201,6 +209,9 @@ export function startProcess(spec: ProcessSpec, options: StartOptions): ToolProc
     pid: child.pid ?? null,
     transport,
     stderrTail: () => stderr.join('\n'),
+    onStderr: (listener) => {
+      stderrListeners.push(listener);
+    },
     kill,
     stop(graceMs = GRACE_MS) {
       if (stopped) return stopped;

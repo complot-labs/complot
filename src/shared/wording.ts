@@ -16,7 +16,7 @@
  */
 
 import type { ControlOption, SessionControl } from './sessions';
-import { CONNECTED_APP_PREFIX } from './tools';
+import { CONNECTED_APP_PREFIX } from './tools.ts';
 
 // ------------------------------------------------------------------ letters
 

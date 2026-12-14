@@ -27,6 +27,12 @@ export const acpStrings = defineStrings({
     imageTooLarge: (name: string, megabytes: number) =>
       `${name} is larger than ${megabytes} MB. Attach a smaller picture.`,
     unreadable: (name: string) => `${name} could not be read. Check that the file still exists.`,
+    /** One quiet line: the tool has sent nothing for a while; the turn goes on waiting. */
+    silent: (tool: string, span: string) => `${tool} has said nothing for ${span}`,
+    /** Why a turn nobody watched was ended. */
+    silentEnded: (tool: string, span: string) => `${tool} said nothing for ${span}`,
+    seconds: (count: number) => (count === 1 ? '1 second' : `${count} seconds`),
+    minutes: (count: number) => (count === 1 ? '1 minute' : `${count} minutes`),
   },
   es: {
     turnRunning: 'Ya hay un turno en curso. Esperar a que termine o detenerlo.',
@@ -48,13 +54,25 @@ export const acpStrings = defineStrings({
       `${name} pesa más de ${megabytes} MB. Adjunta una imagen más pequeña.`,
     unreadable: (name: string) =>
       `No se pudo leer ${name}. Verificar que el archivo siga existiendo.`,
+    silent: (tool: string, span: string) => `${tool} no dice nada desde hace ${span}`,
+    silentEnded: (tool: string, span: string) => `${tool} no dijo nada en ${span}`,
+    seconds: (count: number) => (count === 1 ? '1 segundo' : `${count} segundos`),
+    minutes: (count: number) => (count === 1 ? '1 minuto' : `${count} minutos`),
   },
 });
+
+/** A stretch of time in words: seconds under two minutes, whole minutes after. */
+function span(s: (typeof acpStrings)['en'], ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds < 120 ? s.seconds(seconds) : s.minutes(Math.floor(seconds / 60));
+}
 
 /** The protocol layer's words for one agent, in one language. */
 export function acpWords(tool: string, language: Language | undefined): AcpWords {
   const s = acpStrings[language ?? 'en'];
   return {
+    silent: (ms) => s.silent(tool, span(s, ms)),
+    silentEnded: (ms) => s.silentEnded(tool, span(s, ms)),
     turnRunning: s.turnRunning,
     notRunning: s.notRunning(tool),
     exited: (detail) => s.exited(tool, detail),

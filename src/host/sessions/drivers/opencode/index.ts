@@ -17,6 +17,13 @@
  * (merged last over the person's settings; instruction lists are joined, so
  * their own rule files stay). OpenCode 1.19.0 reads an absolute path there and
  * adds the file to the system prompt.
+ *
+ * When its gateway refuses a request (a free allowance spent), OpenCode 1.19.6
+ * says so only in its own log and never answers the prompt: a session starts
+ * with `--print-logs` (and `--log-level ERROR`: the refusal is an error line,
+ * the rest is noise) where `opencode acp --help` lists them, and the refusal's
+ * line ends the turn with its reason (see `refusal.ts`) unless OpenCode goes on
+ * within the grace: it retries some errors by itself.
  */
 
 import { createHash } from 'node:crypto';
@@ -56,10 +63,15 @@ import {
   type OpenCodeCatalog,
   resolveValues,
 } from './controls.ts';
+import { describeLogLine, streamRefusal } from './refusal.ts';
 import { openCodeWords } from './strings.ts';
 import { openCodeToolHooks } from './tools.ts';
 
 export const OPENCODE_ARGS = ['acp'] as const;
+/** Writes OpenCode's own log to its error stream, where a refusal is said. */
+export const LOG_SWITCH = '--print-logs';
+/** Keeps that log to its error lines, where it lists the level among its choices. */
+export const LOG_LEVEL = ['--log-level', 'ERROR'] as const;
 
 /**
  * OpenCode's own switch for its updater (`OPENCODE_DISABLE_AUTOUPDATE`, read as "true" or
@@ -187,6 +199,8 @@ export class OpenCodeDriver implements ProviderDriver {
   #warm: ReturnType<typeof setTimeout> | null = null;
   /** The version the last probe saw: instructions go through only where it was checked. */
   #version: string | null = null;
+  /** The log switches `acp --help` of the executable lists, asked once per path. */
+  readonly #logSwitch = new Map<string, Promise<readonly string[]>>();
   /** Every process and command this driver started, until it ends; refuses work after dispose. */
   readonly #life = new DriverLife('OpenCode');
 
@@ -253,6 +267,35 @@ export class OpenCodeDriver implements ProviderDriver {
       this.#loading = null;
     });
     return this.#loading;
+  }
+
+  /** The log switches this executable's `acp --help` lists (it writes its help to stderr). */
+  #logs(path: string): Promise<readonly string[]> {
+    let asked = this.#logSwitch.get(path);
+    if (asked === undefined) {
+      const run = heldRunner(this.#life, this.#deps.run ?? runCommand);
+      mkdirSync(this.#context.cacheDir, { recursive: true });
+      asked = run(
+        {
+          path,
+          args: [...OPENCODE_ARGS, '--help'],
+          cwd: this.#context.cacheDir,
+          env: OPENCODE_ENV,
+        },
+        30_000,
+      ).then(
+        (result) => {
+          const help = `${result.stdout}\n${result.stderr}`;
+          if (result.code !== 0 || !help.includes(LOG_SWITCH)) return [];
+          const [flag, level] = LOG_LEVEL;
+          const levels = help.split(/\r?\n/).find((line) => line.includes(flag));
+          return levels?.includes(`"${level}"`) ? [LOG_SWITCH, ...LOG_LEVEL] : [LOG_SWITCH];
+        },
+        () => [],
+      );
+      this.#logSwitch.set(path, asked);
+    }
+    return asked;
   }
 
   /** Provider names an earlier session showed, kept so a heading never waits for a session. */
@@ -386,6 +429,17 @@ export class OpenCodeDriver implements ProviderDriver {
         id === CONTROL.agent &&
         JSON.stringify(permissionEnv(this.#catalog, mode, value, own)) !== JSON.stringify(env),
       describeStartError: (error) => (isAuthError(error) ? this.#words().signedOut : null),
+      // A refusal is said only in OpenCode's log: unless OpenCode goes on, it ends the
+      // turn, in OpenCode's words.
+      stderr: (line, session) => {
+        const refused = streamRefusal(line, session.sessionId, session.turnStartedAt);
+        if (refused === null) return;
+        session.refuse(
+          refused.reason,
+          refused.limit ? { code: 'limitReached', text: refused.reason } : null,
+        );
+      },
+      describeStderr: describeLogLine,
     };
   }
 
@@ -395,7 +449,10 @@ export class OpenCodeDriver implements ProviderDriver {
     const located = this.#locate();
     if (located.kind === 'overrideMissing') throw new Error(words.overrideMissing(located.path));
     if (located.kind === 'notFound') throw new Error(words.notInstalled);
-    const catalog = await this.#load(located.path).catch(() => this.#catalog);
+    const [catalog, logs] = await Promise.all([
+      this.#load(located.path).catch(() => this.#catalog),
+      this.#logs(located.path),
+    ]);
     const controls = resolveValues(catalog, options.controls);
     const mode = controls[CONTROL.permissionMode] ?? 'ask';
     const own = ownServerNames(options);
@@ -410,7 +467,7 @@ export class OpenCodeDriver implements ProviderDriver {
     const session = await AcpSession.open({
       launch: {
         path: located.path,
-        args: OPENCODE_ARGS,
+        args: [...OPENCODE_ARGS, ...logs],
         cwd: options.cwd,
         env: { ...options.env, ...env, ...told, ...OPENCODE_ENV },
       },
@@ -436,6 +493,7 @@ export class OpenCodeDriver implements ProviderDriver {
   /** Before and after an update: the next use reads the tool again (see `ProviderDriver.release`). */
   release(): Promise<void> {
     this.#catalogAt = Number.NEGATIVE_INFINITY;
+    this.#logSwitch.clear();
     return Promise.resolve();
   }
 

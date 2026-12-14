@@ -8,7 +8,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pathsFromFolder } from '../../../../shared/paths.ts';
 import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import type { CommandRunner } from '../acp/process.ts';
@@ -16,6 +16,7 @@ import { countProcesses, loadRecording, type Replay, replay } from '../acp/repla
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { carefulRules, parseAgents, parseModels } from './catalog.ts';
 import { instructionsEnv, OpenCodeDriver, versionAtLeast } from './index.ts';
+import { describeLogLine, isUsageLimit, reasonSentence, streamRefusal } from './refusal.ts';
 import { openCodeStrings } from './strings.ts';
 
 const here = (name: string) => join(import.meta.dirname, 'fixtures', name);
@@ -74,7 +75,12 @@ afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
 
-function setup(played: Replay, kept?: string, runner: CommandRunner = run): OpenCodeDriver {
+function setup(
+  played: Replay,
+  kept?: string,
+  runner: CommandRunner = run,
+  now?: () => number,
+): OpenCodeDriver {
   const cacheDir = kept ?? mkdtempSync(join(tmpdir(), 'complot-opencode-test-'));
   const context: DriverContext = {
     cacheDir,
@@ -89,7 +95,11 @@ function setup(played: Replay, kept?: string, runner: CommandRunner = run): Open
       error: () => undefined,
     },
   };
-  const driver = new OpenCodeDriver(context, { ...deps(played), run: runner });
+  const driver = new OpenCodeDriver(context, {
+    ...deps(played),
+    run: runner,
+    ...(now === undefined ? {} : { now }),
+  });
   cleanup.push(async () => {
     await driver.dispose();
     rmSync(cacheDir, { recursive: true, force: true });
@@ -421,4 +431,168 @@ it('names its controls in the interface language; the values keep the words of t
   } finally {
     language = 'en';
   }
+});
+
+/**
+ * OpenCode 1.19.6 with its free allowance spent (`refused.jsonl`, recorded with the
+ * harness and `--print-logs`): the gateway refuses the request, the tool writes the
+ * refusal to its error stream as one log line, and never answers the prompt until it
+ * is cancelled. `acp-help.txt` is that version's `opencode acp --help`.
+ * `recovers.hand-written.jsonl` is that start, then a hand-written tail (each line
+ * marked `handWritten`): a stream error, then the answer within the grace.
+ */
+describe('opencode, when its gateway refuses', () => {
+  const HELP = readFileSync(here('acp-help.txt'), 'utf8');
+  /** OpenCode's list commands, and this help on the error stream, where it writes it. */
+  const helped =
+    (help: string): CommandRunner =>
+    async (spec, timeoutMs) =>
+      spec.args[0] === 'acp' && spec.args.includes('--help')
+        ? { code: 0, stdout: '', stderr: help, timedOut: false }
+        : run(spec, timeoutMs);
+  const withHelp = helped(HELP);
+  // The test switch scales the grace with the quiet line: 1.8 s gives a grace of 0.4 s.
+  const GRACE_MS = 400;
+  const shortGrace = () => {
+    vi.stubEnv('COMPLOT_TEST_SILENCE_MS', '1800,4000');
+    cleanup.push(() => {
+      vi.unstubAllEnvs();
+    });
+  };
+  /** Just before the recorded turns: their log lines are stamped after it. */
+  const recordedBefore = () => Date.parse('2026-12-14T20:02:50.000Z');
+  const FREE = { model: 'opencode/deepseek-v4.1-flash-free' };
+
+  it('ends the turn after the grace as failed, with the reason in its own words, and the next turn starts clean', async () => {
+    shortGrace();
+    const played = replay(fixture('refused'));
+    const driver = setup(played, undefined, withHelp, recordedBefore);
+    await driver.probe();
+    const rec = recorder(CWD, FREE);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    // The session reads OpenCode's error lines only: its help lists both switches.
+    expect(played.processes[1]?.spec.args).toEqual(['acp', '--print-logs', '--log-level', 'ERROR']);
+
+    const sent = Date.now();
+    await session.send({ text: 'Reply with the single word: ok', attachments: [] });
+    // The refusal's line arrives at once; the turn waits out the grace for a sign of life.
+    await new Promise((resolve) => setTimeout(resolve, GRACE_MS / 2));
+    expect(rec.events.some((event) => event.type === 'turnEnded')).toBe(false);
+    const first = await rec.next('turnEnded');
+    expect(Date.now() - sent).toBeGreaterThanOrEqual(GRACE_MS - 20);
+    expect(first).toMatchObject({ status: 'failed', error: 'Free usage limit reached.' });
+    const notices = rec.events.filter((event) => event.type === 'notice');
+    expect(notices).toEqual([
+      {
+        type: 'notice',
+        level: 'error',
+        code: 'limitReached',
+        text: 'Free usage limit reached.',
+        resetsAt: null,
+      },
+    ]);
+    // The tool still held the prompt: it was cancelled, so the next one is heard.
+    const written = played.processes[1]?.written ?? [];
+    expect(written.filter((message) => message.method === 'session/cancel')).toHaveLength(1);
+
+    const from = rec.events.length;
+    await session.send({ text: 'Reply with the single word: yes', attachments: [] });
+    const second = await rec.next('turnEnded', from);
+    expect(second).toMatchObject({ status: 'failed', error: 'Free usage limit reached.' });
+    // Never the gateway's offer or its link, anywhere.
+    const said = JSON.stringify(rec.events);
+    expect(said).not.toMatch(/subscribe|https?:|AI_APICallError/);
+    expect(played.processes[1]?.unexpected).toEqual([]);
+  });
+
+  it('goes on when the tool answers within the grace after a stream error (hand-written tail)', async () => {
+    shortGrace();
+    const played = replay(fixture('recovers.hand-written'));
+    const driver = setup(played, undefined, withHelp, recordedBefore);
+    await driver.probe();
+    const rec = recorder(CWD, FREE);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    await session.send({ text: 'Reply with the single word: ok', attachments: [] });
+    expect(await rec.next('turnEnded')).toMatchObject({ status: 'completed', error: null });
+    expect(rec.events).toContainEqual(expect.objectContaining({ type: 'textDone', text: 'ok' }));
+    // A brief limit the tool got past is not the person's limit, and nothing was cancelled.
+    expect(rec.events.some((event) => event.type === 'notice')).toBe(false);
+    const written = played.processes[1]?.written ?? [];
+    expect(written.some((message) => message.method === 'session/cancel')).toBe(false);
+    expect(played.processes[1]?.unexpected).toEqual([]);
+  });
+
+  it('starts with only the switches the help lists', async () => {
+    const without = HELP.split('\n')
+      .filter((line) => !line.includes('--log-level'))
+      .join('\n');
+    const played = replay(fixture('refused'));
+    const driver = setup(played, undefined, helped(without), recordedBefore);
+    await driver.probe();
+    const session = await driver.open(recorder(CWD, FREE).options());
+    cleanup.push(() => session.close());
+    expect(played.processes[1]?.spec.args).toEqual(['acp', '--print-logs']);
+  });
+
+  it('starts without the log switch where the help does not list it', async () => {
+    const played = replay(fixture('tiny-resume'), { only: [1, 2] });
+    const driver = setup(played);
+    await driver.probe();
+    const session = await driver.open(recorder(CWD, CONTROLS).options());
+    cleanup.push(() => session.close());
+    expect(played.processes[1]?.spec.args).toEqual(['acp']);
+  });
+
+  const lines = fixture('refused').flatMap((entry) => (entry.dir === 'err' ? [entry.line] : []));
+  const [refused, titled] = lines;
+  const SESSION = 'ses_d89d958d2ffe3lIEyiohv79i9L';
+
+  it('reads the reason from the refusal’s log line, never the offer or its link', () => {
+    expect(lines).toHaveLength(3);
+    expect(streamRefusal(refused ?? '', SESSION, recordedBefore())).toEqual({
+      reason: 'Free usage limit reached.',
+      limit: true,
+    });
+    // Its own naming of the conversation failing is not the turn.
+    expect(streamRefusal(titled ?? '', SESSION, recordedBefore())).toBeNull();
+    // Another session's line, a line from before the turn, and no turn at all.
+    expect(streamRefusal(refused ?? '', 'ses_other', recordedBefore())).toBeNull();
+    expect(streamRefusal(refused ?? '', SESSION, Date.parse('2026-12-14T21:00:00Z'))).toBeNull();
+    expect(streamRefusal(refused ?? '', SESSION, null)).toBeNull();
+    // A line cut at the stream's bound still has its reason.
+    expect(streamRefusal((refused ?? '').slice(0, 420), SESSION, recordedBefore())?.reason).toBe(
+      'Free usage limit reached.',
+    );
+  });
+
+  it('keeps the first sentence of any reason, and calls only a usage limit a limit', () => {
+    expect(
+      reasonSentence(
+        'AI_RetryError: Failed after 3 attempts. Last error: Rate limit exceeded. Retry later',
+      ),
+    ).toBe('Rate limit exceeded.');
+    expect(
+      reasonSentence('AI_APICallError: Model gpt-5.1 is not available (https://x.test/a)'),
+    ).toBe('Model gpt-5.1 is not available');
+    expect(isUsageLimit('Free usage limit reached.')).toBe(true);
+    expect(isUsageLimit('Rate limit exceeded.')).toBe(true);
+    expect(isUsageLimit('Model gpt-5.1 is not available')).toBe(false);
+    expect(
+      streamRefusal(
+        'timestamp=2026-12-14T20:03:00.484Z level=ERROR message="stream error" session.id=s small=false error.error="AI_APICallError: Invalid API key."',
+        's',
+        recordedBefore(),
+      ),
+    ).toEqual({ reason: 'Invalid API key.', limit: false });
+  });
+
+  it('says only an error line of its log when it stops, in the error’s own sentence', () => {
+    expect(describeLogLine(refused ?? '')).toBe('Free usage limit reached.');
+    expect(
+      describeLogLine('timestamp=x level=INFO run=1 message="all LSPs are disabled"'),
+    ).toBeNull();
+    expect(describeLogLine('Segmentation fault')).toBe('Segmentation fault');
+  });
 });
