@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../../shared/agents';
 import type { BrowserTab } from '../../../../shared/browser';
 import { agentsStrings } from '../strings';
-import { actingPage, browserToolOf, shownPage, stageWords } from './stage';
+import {
+  actingPage,
+  browserToolOf,
+  followedPage,
+  pickedByHand,
+  shownPage,
+  stageWords,
+} from './stage';
 
 const s = agentsStrings.en;
 
@@ -53,6 +60,25 @@ describe('the page the large view shows', () => {
     // An agent that has just finished does not hold the view.
     expect(shownPage([tab('a'), tab('b', { agent: lingering }), tab('c')], 'gone')?.id).toBe('c');
     expect(shownPage([], 'a')).toBeNull();
+  });
+});
+
+describe('the large view follows the agent', () => {
+  it('goes to the page the agent uses now, a page it just opened included', () => {
+    expect(followedPage({ tabId: 'a', byHand: false }, 'b')).toBe('b');
+    expect(followedPage({ tabId: 'a', byHand: false }, 'a')).toBe('a');
+    expect(followedPage({ tabId: 'a', byHand: false }, null)).toBe('a');
+  });
+
+  it('stays on a page the person picked by hand', () => {
+    expect(followedPage({ tabId: 'a', byHand: true }, 'b')).toBe('a');
+  });
+
+  it('follows again once the person goes back to the agent’s page', () => {
+    expect(pickedByHand('a', 'b')).toBe(true);
+    expect(pickedByHand('b', 'b')).toBe(false);
+    // With no page of its own in use, any pick is the person's.
+    expect(pickedByHand('a', null)).toBe(true);
   });
 });
 

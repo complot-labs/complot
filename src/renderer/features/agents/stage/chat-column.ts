@@ -18,16 +18,34 @@ export const CHAT = {
  */
 export const PAGE_MIN = 560;
 
+/**
+ * What the page's side takes around the page itself: its box sits inset by
+ * 12 px on each side, inside a hairline. Counted as page, the page came out
+ * 26 px under its least width.
+ */
+export const PAGE_EDGES = 2 * 12 + 2;
+
+/** The room's own edges around the page's side: the card's gap to the window and the sidebar. */
+const ROOM_EDGES = 16;
+
+/**
+ * The window is too narrow for the page beside the docked sidebar (`sidebar`
+ * px wide): while the page is large, the sidebar gives way.
+ */
+export function sidebarYields(windowWidth: number, sidebar: number): boolean {
+  return windowWidth < sidebar + ROOM_EDGES + PAGE_EDGES + PAGE_MIN;
+}
+
 /** Side by side when both fit; otherwise one at a time, with a switch in the head. */
 export type ChatFit = 'beside' | 'switch';
 
 export function chatFit(space: number): ChatFit {
-  return space >= CHAT.min + PAGE_MIN ? 'beside' : 'switch';
+  return space >= CHAT.min + PAGE_MIN + PAGE_EDGES ? 'beside' : 'switch';
 }
 
 /** The widest the column may be in `space`: the page keeps its least width. */
 export function chatMax(space: number): number {
-  return Math.max(CHAT.min, space - PAGE_MIN);
+  return Math.max(CHAT.min, space - PAGE_MIN - PAGE_EDGES);
 }
 
 /** The column's width in `space`, from what was stored (0: never dragged). */
