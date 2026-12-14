@@ -137,11 +137,14 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
 
     await test.step('Connect opens the agent’s computer at the sign-in page, in the person’s hands', async () => {
       await openApps();
-      const row = dialog().locator('.ag-catalog-row[data-service="gmail"]');
-      // What it is for, once: what Google may refuse is said where a sign-in did not take.
-      await expect(row).not.toContainText('Google may refuse');
-      await row.locator('[data-action="sign-in-site"]').click();
-      await page.getByRole('menuitem', { name: 'Research’s computer' }).click();
+      const row = dialog().locator('.ag-cell[data-service="gmail"]');
+      // Its card says plainly that this is the browser way; what Google may refuse is said where
+      // a sign-in did not take.
+      await row.click();
+      const card = page.locator('.ui-popover.ag-entry');
+      await expect(card).toContainText('In an agent’s browser');
+      await expect(card).not.toContainText('Google may refuse');
+      await card.getByRole('button', { name: 'Research’s computer' }).click();
       await expect(dialog()).toHaveCount(0);
       await expect(page.locator(pill)).toHaveAttribute('data-held', '');
       await expect(page.locator(pill)).toContainText('Sign in to Gmail, then hand it back');
@@ -169,9 +172,8 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await expect(account).toHaveAttribute('data-state', 'connected');
       await expect(account).toContainText('Signed in on Research’s computer');
       await expect(account).toContainText('Research can do anything in Gmail that you can');
-      // Its state is written once, in Your apps; the only agent has its row there.
-      await expect(row.locator('.ag-catalog-state')).toHaveText('In your apps');
-      await expect(row.locator('[data-action="sign-in-site"]')).toHaveCount(0);
+      // Its row in Your apps says where; the catalogue only says it is signed in.
+      await expect(row.locator('.ag-cell-state')).toHaveText('Signed in');
       await closeApps();
       await page.locator('[data-action="back-to-chat"]').click();
     });

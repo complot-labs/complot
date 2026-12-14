@@ -351,10 +351,11 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
 
     // Gmail on Research's computer: the person signs in on the page put in their hands.
     await openApps(page);
-    await settings(page)
-      .locator('.ag-catalog-row[data-service="gmail"] [data-action="sign-in-site"]')
+    await settings(page).locator('.ag-cell[data-service="gmail"]').click();
+    await page
+      .locator('.ui-popover.ag-entry')
+      .getByRole('button', { name: w.computer('Research') })
       .click();
-    await page.getByRole('menuitem', { name: w.computer('Research') }).click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
     await pageAt(app, '/signin');
     await inPage(app, '/signin', PERSON_SIGNS_IN);
@@ -395,7 +396,9 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     await openApps(page);
     const connect = async (service: string, decision: 'allow' | 'deny' = 'allow') => {
       const seen = opened().length;
-      await settings(page).locator(`.ag-catalog-row[data-service="${service}"] button`).click();
+      await settings(page).locator(`.ag-cell[data-service="${service}"]`).click();
+      await page.locator('.ui-popover.ag-entry [data-action="connect"]').click();
+      await page.keyboard.press('Escape');
       await until(() => opened().length > seen, 15_000, `the ${service} sign-in page`);
       await fetch(
         await (standIns[service] as StandIn).approve(opened().at(-1) as string, decision),
@@ -527,8 +530,10 @@ for (const theme of THEMES) {
 
         // Todoist left waiting for the browser, in this run (its sign-in page "opened").
         await openApps(page);
-        await settings(page).locator('.ag-catalog-row[data-service="todoist"] button').click();
+        await settings(page).locator('.ag-cell[data-service="todoist"]').click();
+        await page.locator('.ui-popover.ag-entry [data-action="connect"]').click();
         await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="signingIn"]');
+        await page.keyboard.press('Escape');
         await closeDialogs(page);
 
         // First, within the watch's first minute: its log as the setup left it.
@@ -564,14 +569,14 @@ for (const theme of THEMES) {
           'Settings › Apps, Your apps: Gmail "Signed in on Research’s computer" with "Research can do anything in Gmail that you can" and Sign out; one state per app; under them Gmail’s catalogue row starts (REAL "Gmail has two states and two actions on one screen")',
         );
         await settings(page)
-          .locator('.ag-catalog-row[data-service="gmail"]')
+          .locator('.ag-cell[data-service="gmail"]')
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await shot(
           'gmail-row',
           'Gmail in Mail and calendar: what it is for in one line, then In your apps like Fastmail beside it, no Sign in under its Signed in (REAL "Gmail has two states…"; REAL "Gmail’s catalogue text runs 4 lines"); the two names level across the row',
         );
         await settings(page)
-          .locator('section[data-kind="developer"]')
+          .locator('section[data-kind="software"]')
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await shot(
           'apps-catalogue',
