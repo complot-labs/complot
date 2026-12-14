@@ -638,6 +638,10 @@ try {
             'Stepped back 8 s after the answer ended: one quiet line, the face and the answer’s first words, as wide as its words; the page’s foot drawn again but for that line; under the pointer or on a click the whole exchange comes back',
           );
           // A second send: the first exchange fades out where it is while the new one fades in.
+          // The fade is stretched for the picture and held halfway.
+          await p.evaluate(() =>
+            document.documentElement.style.setProperty('--dur-swap', '4000ms'),
+          );
           await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
           await p.keyboard.insertText(WORDS[language].long);
           await p.keyboard.press('Enter');
@@ -646,7 +650,7 @@ try {
               const name = (animation as CSSAnimation).animationName ?? '';
               if (!name.startsWith('ag-cs-x')) continue;
               animation.pause();
-              animation.currentTime = 90;
+              animation.currentTime = 2000;
             }
           });
           await p.mouse.move(4, 4);
@@ -662,6 +666,7 @@ try {
             }
           });
           await p.locator(`${exchange} .ag-cs-x[data-leaving]`).waitFor({ state: 'detached' });
+          await p.evaluate(() => document.documentElement.style.removeProperty('--dur-swap'));
           await windowShot(
             'stage-exchange-second-b',
             'The second send, done: only the new message (and its answer beginning), the first one gone; one exchange at a time',

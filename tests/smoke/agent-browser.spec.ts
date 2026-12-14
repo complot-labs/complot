@@ -23,10 +23,18 @@ const stage = '.ag-cs';
 /** Says something to the agent from the field on screen: the conversation's, or the one under its page. */
 async function send(page: Page, text: string): Promise<void> {
   const large = (await page.locator(`${stage} .composer-editor`).count()) > 0;
+  // A short turn can start and end between two looks: the message shown counts as sent too.
+  const said = () => page.getByText(text.split('\n')[0] ?? text).count();
+  const before = await said();
   await page.locator(`${large ? stage : room} .composer-editor`).click();
   await page.keyboard.insertText(text);
   await page.keyboard.press('Enter');
-  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 15_000 });
+  await expect
+    .poll(
+      async () => (await page.locator(`${room}[data-busy]`).count()) > 0 || (await said()) > before,
+      { timeout: 15_000 },
+    )
+    .toBe(true);
 }
 
 async function idle(page: Page): Promise<void> {

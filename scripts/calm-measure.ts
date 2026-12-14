@@ -641,9 +641,11 @@ async function agentsBrowser(): Promise<void> {
           'agents: acting in its browser, the page large beside its conversation',
         );
         say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
-        await column.click();
+        if (await column.isVisible()) await column.click();
+        else say('    (the large view was not on screen any more to hide its conversation)');
       }
-      await page.locator('[data-action="back-to-chat"]').click();
+      const back = page.locator('[data-action="back-to-chat"]');
+      if (await back.isVisible()) await back.click();
       await page.waitForTimeout(1500);
     }
 
