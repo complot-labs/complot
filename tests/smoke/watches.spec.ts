@@ -239,6 +239,9 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await page.locator('[data-action="new-watch"]').click();
       const form = page.locator('[data-form="watch"]');
       await expect(form).toHaveAttribute('data-shape', 'address');
+      await expect(form.locator('[data-note="kinds"]')).toHaveText(
+        'For a page in its browser or an app’s tool, ask Scout',
+      );
       // The form keeps to the window: Save is in sight without scrolling.
       await expect(form.locator('[data-action="save-watch"]')).toBeInViewport();
       // No path is typed: the address is read once and its parts are offered, all of it first.
@@ -247,7 +250,9 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       const which = form.getByRole('button', { name: /^Which part/ });
       await expect(which).toContainText('Everything', { timeout: 20_000 });
       await which.click();
-      await page.getByRole('menuitemradio', { name: /^match › score · \d+ – \d+$/ }).click();
+      // Each part leads with what it holds; where it is in the data comes second.
+      await page.getByRole('menuitemradio', { name: /^\d+ – \d+ match › score$/ }).click();
+      await expect(which).toContainText(/\d+ – \d+/);
       await form.getByRole('button', { name: /^Check every/ }).click();
       await page.getByRole('menuitemradio', { name: 'Every 10 s' }).click();
       await form.locator('textarea[id$="do"]').fill('Tell me the new score');

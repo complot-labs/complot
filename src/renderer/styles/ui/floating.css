@@ -86,6 +86,11 @@
       overflow-x: clip;
       text-overflow: ellipsis;
     }
+    /* A row's second words: after its label, in the second ink, the first to give way. */
+    .ui-menu-detail {
+      margin-inline-start: var(--space-4);
+      color: var(--text-2);
+    }
     /* A row with no glyph among rows that have one: its place stays empty, the words keep one edge. */
     & > .ui-menu-no-glyph {
       flex: none;

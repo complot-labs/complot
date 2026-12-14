@@ -2801,6 +2801,17 @@
       margin-block: calc(-1 * var(--space-2));
     }
   }
+  /* Beside a stop nothing here can fix: said in the second ink, not offered as an action. */
+  .ag-watch-stopped-none {
+    color: var(--text-2);
+  }
+  /* Under "What to watch": the kinds the agent makes when asked, one line in the second ink. */
+  .ag-watch-kinds-more {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+  }
   .ag-watch-actions {
     display: flex;
     flex-wrap: wrap;
