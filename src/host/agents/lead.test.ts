@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentDraft, AgentPatch, Delegation } from '../../shared/agents';
+import type { AgentDraft, AgentPatch, AgentStatus, Delegation } from '../../shared/agents';
 import type { ProfileId } from '../../shared/browser';
 import type { Item } from '../../shared/sessions';
 import type { BrowserService } from '../browser/service';
@@ -392,6 +392,27 @@ describe('the chief follows up', () => {
   }, 45_000);
 });
 
+describe('the chief announces its team’s work', () => {
+  it('reads a task’s answer through the chief: the agent is not left unread', async () => {
+    const { core, say, chief, writer, thread, events, sessions } = await team();
+    await say(chief.id, call('assign', { agent: 'Writer', task: 'Draft the launch note.' }));
+    const task = core.delegations.list(writer.id)[0] as Delegation;
+    await until(() => core.delegations.get(task.id)?.state === 'done', 15_000);
+    // No "done" for the person from the agent itself: the chief's card holds the answer.
+    const said = events
+      .filter((e) => e.event === 'statusChanged')
+      .map((e) => e.payload as AgentStatus)
+      .filter((s) => s.agentId === writer.id);
+    expect(said.map((s) => s.state)).not.toContain('doneUnread');
+    expect(sessions.thread({ id: thread(writer.id) })?.unread).toBe(false);
+
+    // The person's own message to the agent is the person's: its answer is unread as ever.
+    await say(writer.id, 'Thanks, one more thing.');
+    expect(sessions.thread({ id: thread(writer.id) })?.unread).toBe(true);
+    expect(core.status.get(writer.id)?.state).toBe('doneUnread');
+  }, 45_000);
+});
+
 describe('the chief supervises', () => {
   it('is woken once per thing an agent needs; a finished, failed or limited task once', async () => {
     const { core, say, items, chief, writer, thread, settled } = await team();
@@ -436,7 +457,8 @@ describe('the chief supervises', () => {
     expect(direction(wake as Item)).toBe('news');
     expect(wake?.text).toContain('News from your team');
     expect(wake?.text).toContain('give it with answer_question');
-    expect(wake?.origin).toMatchObject({ said: 'Writer waits for your answer · Which tone?' });
+    // The person reads who needs them; the question itself is on the task's card right there.
+    expect(wake?.origin).toMatchObject({ said: 'Writer waits for your answer' });
     // Its state changing again wakes nothing more.
     core.status.update(writer.id);
     await clock.advance(10 * MINUTE);
@@ -529,7 +551,7 @@ describe('the chief supervises', () => {
     const wake = users(items(thread(chief.id))).find((u) => direction(u) === 'news');
     expect(wake?.text).toContain('never allow anything for them');
     expect(wake?.origin).toMatchObject({
-      said: 'Writer waits for you to allow it · Open shop.example?',
+      said: 'Writer waits for you to allow it',
     });
     await settled(thread(chief.id));
   }, 30_000);

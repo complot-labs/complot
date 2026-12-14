@@ -489,7 +489,6 @@ export class AgentsCore {
       note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
       threads: (agentId) => this.#threads(agentId, false),
       lastFailure: (agentId) => this.#lastFailure(agentId, this.#threads(agentId, false)),
-      timeWords: (at) => this.#timeWords(at),
       sendTask: (delegation, text, said) => this.#sendTask(delegation, text, said),
       endTask: (id, outcome) => this.#delegationEnded(id, outcome),
       delegationChanged: (id) => this.#delegationChanged(id),
@@ -2245,6 +2244,35 @@ export class AgentsCore {
   }
 
   /** A queued task's message started its turn: the specialist is working on it. */
+  /**
+   * A turn that worked on a task the chief handed out is read through the chief: its answer is
+   * on the chief's card and the chief tells the person, so the agent's conversation is not left
+   * unread and the agent raises no "done" of its own. Marked read before the agent's state is
+   * worked out, so nothing says it first. The person's own turns there stay theirs.
+   */
+  #readThroughChief(thread: Thread): boolean {
+    if (!thread.unread || thread.state === 'running' || thread.state === 'waiting') return false;
+    const chiefs = this.delegations
+      .openInto(thread.id)
+      .filter((task) => task.state === 'working' && this.store.get(task.fromAgentId)?.primary);
+    if (chiefs.length === 0) return false;
+    void this.#o.sessions
+      .updateThread({
+        id: thread.id,
+        title: null,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread: false,
+      })
+      .catch((error: unknown) => {
+        this.#o.log.warn('task turn not marked read', { error });
+        const scope = thread.scope;
+        if (scope.kind === 'agent') this.status.update(scope.agentId);
+      });
+    return true;
+  }
+
   #delegationsStarted(threadId: string, ops: readonly ItemOp[]): void {
     const waiting = this.#starting.get(threadId);
     if (waiting === undefined) return;
@@ -4258,6 +4286,7 @@ export class AgentsCore {
         const scope = event.thread.scope;
         if (scope.kind !== 'agent') return;
         this.#threadAgent.set(event.thread.id, scope.agentId);
+        if (this.#readThroughChief(event.thread)) return;
         this.status.update(scope.agentId);
         return;
       }
