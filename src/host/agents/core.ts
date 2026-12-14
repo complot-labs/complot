@@ -89,7 +89,7 @@ import { agentApprovals, appDetail, lateAnswerText, waitOf } from './asks';
 import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
 import { BriefingStore } from './briefings';
 import { attentionCauses, type Cause, CheckInStore, nextWait, statusCause } from './checkins';
-import { type ChiefCreates, stateWords } from './chief';
+import { type ChiefCreates, liftsEverything, stateWords } from './chief';
 import {
   type DelegationRecord,
   DelegationStore,
@@ -3508,7 +3508,7 @@ export class AgentsCore {
    */
   async #asksNothing(agent: Agent): Promise<boolean> {
     const controls = await this.#controlsOf(agent.providerId, agent.controls).catch(() => []);
-    return agent.browserMode === 'free' || asksNothing(controls, agent.controls);
+    return agent.browserMode === 'free' || liftsEverything(controls, agent.controls);
   }
 
   async #controlsOf(
