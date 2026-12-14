@@ -74,6 +74,12 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await expect(shown(page)).toHaveAttribute('data-provider', 'demo');
     // The row: the tools in the selector's order, the room's tool chosen.
     await expect(popover(page).getByRole('tab')).toHaveCount(4);
+    // A mark is named on hover, as the selector's rail names it.
+    await tab(page, 'codex').hover();
+    await expect(page.locator('.ui-tip')).toHaveText('Codex');
+    // Rested on, it chose Codex; the choice lasts only while the popover is open.
+    await leave(page);
+    await openOn(page, ring);
     expect(
       await popover(page)
         .getByRole('tab')
@@ -86,7 +92,8 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     // A click chooses; the box stays the same.
     await tab(page, 'codex').click();
     await expect(shown(page)).toHaveAttribute('data-provider', 'codex');
-    await expect(shown(page).locator('.usage-tool-name')).toHaveText('Codex usage');
+    // The popover is about usage: its title is the tool's name alone.
+    await expect(shown(page).locator('.usage-tool-name')).toHaveText('Codex');
     await expect(shown(page)).toContainText('70 %');
     await expect(tab(page, 'codex')).toHaveAttribute('aria-selected', 'true');
     expect(await box(page)).toEqual(first);
@@ -100,8 +107,10 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await expect(shown(page)).toHaveAttribute('data-provider', 'codex');
     await tab(page, 'cursor').hover();
     await expect(shown(page)).toHaveAttribute('data-provider', 'cursor');
-    // A tool that reports nothing says its one line, and no bar.
-    await expect(shown(page).locator('.usage-note')).toHaveText('Cursor does not report its usage');
+    // A tool that reports nothing says its one line under its name, the name not said again,
+    // and no bar.
+    await expect(shown(page).locator('.usage-tool-name')).toHaveText('Cursor');
+    await expect(shown(page).locator('.usage-note')).toHaveText('Does not report its usage');
     await expect(shown(page).locator('[role="meter"]')).toHaveCount(0);
     expect(await box(page)).toEqual(first);
 
@@ -112,7 +121,8 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await expect(tab(page, 'grok')).toBeFocused();
     await expect(tab(page, 'grok')).toHaveAttribute('aria-selected', 'true');
     // A tool that is not ready reads as the selector reads it, with the one action that mends it.
-    await expect(shown(page).locator('.usage-note')).toHaveText('Grok is signed out');
+    await expect(shown(page).locator('.usage-tool-name')).toHaveText('Grok');
+    await expect(shown(page).locator('.usage-note')).toHaveText('Signed out');
     await expect(shown(page).getByRole('button', { name: 'Sign in' })).toBeVisible();
     await page.keyboard.press('End');
     await expect(shown(page)).toHaveAttribute('data-provider', 'cursor');
@@ -158,6 +168,16 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await page.keyboard.press('ArrowRight');
     await expect(shown(page)).toHaveAttribute('data-provider', 'codex');
     await expect(tab(page, 'codex')).toBeFocused();
+    // The focus goes back to the ring, the pointer chooses another mark meanwhile, and Tab comes
+    // back into the row: one stop in it, the chosen mark's.
+    await page.keyboard.press('Shift+Tab');
+    await expect(ring).toBeFocused();
+    await expect(popover(page)).toBeVisible();
+    await tab(page, 'cursor').hover();
+    await expect(shown(page)).toHaveAttribute('data-provider', 'cursor');
+    await page.keyboard.press('Tab');
+    await expect(tab(page, 'cursor')).toBeFocused();
+    await expect(popover(page).locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(popover(page)).toHaveCount(0);
     await expect(ring).toBeFocused();
@@ -185,10 +205,8 @@ test('in Code: it opens on the tool on screen, and a tool with no figure draws a
     // The thread not yet started will use Cursor: no figure, and another tool has one.
     await expect(ring).toHaveAttribute('data-provider', 'cursor', { timeout: 30_000 });
     await expect(ring).toHaveAttribute('data-figure', 'none');
-    await expect(ring).toHaveAttribute(
-      'aria-label',
-      'Cursor usage: Cursor does not report its usage',
-    );
+    // Its name once, then the rest of its line.
+    await expect(ring).toHaveAttribute('aria-label', 'Cursor: Does not report its usage');
     await expect(ring.locator('.usage-ring-none')).toHaveCount(1);
     await openOn(page, ring);
     await expect(shown(page)).toHaveAttribute('data-provider', 'cursor');

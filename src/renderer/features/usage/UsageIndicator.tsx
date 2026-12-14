@@ -9,7 +9,7 @@
  */
 import './usage.css';
 import { Popover as Base } from '@base-ui/react/popover';
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
@@ -23,7 +23,7 @@ import { openSettings } from '../settings/dialog-store';
 import { clampPercent, type Staleness, staleness, toneOf, windowName } from './model';
 import { refreshUsage, USAGE_PERIOD_MS, useUsage } from './store';
 import { usageStrings } from './strings';
-import { openOn, ringOf, type ToolUsage, toolRow, toolUsage } from './switch';
+import { openOn, ringOf, type ToolUsage, toolRow, toolUsage, underName } from './switch';
 
 const R = 5.25;
 const LENGTH = 2 * Math.PI * R;
@@ -96,7 +96,11 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   const said =
     ring.kind === 'figure'
       ? `${label} ${percentText(ring.percent)}`
-      : `${label}: ${usageLine(toolUsage(home, providers, limits), home, providers, s, words)}`;
+      : // No figure: its name once, then the rest of its line ("Cursor: Does not report its usage").
+        `${nameOf(home)}: ${underName(
+          usageLine(toolUsage(home, providers, limits), home, providers, s, words),
+          nameOf(home),
+        )}`;
 
   const show = (): void => {
     setNow(Date.now());
@@ -287,6 +291,18 @@ function ToolRow({
     },
     [],
   );
+  // While the focus is outside the popover, its portal holds every stop inside it at -1 and
+  // keeps each one's own value (`data-tabindex`) to put back when the focus comes in. A mark
+  // chosen by the pointer meanwhile would get its stop at once and the old mark its kept one
+  // back: two stops in the row. What is kept, and held, follows the chosen mark instead.
+  useLayoutEffect(() => {
+    const nodes = [...tabs.current];
+    if (!nodes.some(([, node]) => node.dataset.tabindex !== undefined)) return;
+    for (const [id, node] of nodes) {
+      node.dataset.tabindex = id === shown ? '0' : '-1';
+      node.setAttribute('tabindex', '-1');
+    }
+  }, [shown]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const at = Math.max(
@@ -327,6 +343,8 @@ function ToolRow({
           }}
           tool={tool}
           selected={tool.id === shown}
+          // Its name on hover, as the composer's rail says it: the mark alone does not name it.
+          tipSide="top"
           id={`${base}-tab-${tool.id}`}
           aria-controls={`${base}-panel-${tool.id}`}
           tabIndex={tool.id === shown ? 0 : -1}
@@ -370,22 +388,27 @@ function ToolPanel({
   const stale = read.kind === 'figure' ? staleness(read.limits, now) : null;
   const blocked =
     read.kind === 'notReady' && provider !== undefined ? notReadyWords(provider, words) : null;
+  // The popover is about usage: the title is the tool's name, and each line under it says the
+  // rest once, never the name again.
+  const name = provider?.name ?? providerId;
   return (
     <section className="usage-tool">
       {/* An old figure says its age once, beside its tool: one grey line under each bar. */}
       <div className="usage-tool-head">
-        <h3 className="usage-tool-name">{s.usageOf(provider?.name ?? providerId)}</h3>
+        <h3 className="usage-tool-name">{name}</h3>
         {stale !== null && <UsageAge stale={stale} className="usage-age" />}
       </div>
       {read.kind === 'figure' &&
         read.limits.windows.map((window) => (
           <WindowRow key={window.id} window={window} stale={stale !== null} now={now} />
         ))}
-      {read.kind === 'none' && <p className="usage-note">{read.line}</p>}
-      {read.kind === 'reading' && <p className="usage-note">{read.failed ?? s.reading}</p>}
+      {read.kind === 'none' && <p className="usage-note">{underName(read.line, name)}</p>}
+      {read.kind === 'reading' && (
+        <p className="usage-note">{underName(read.failed ?? s.reading, name)}</p>
+      )}
       {blocked !== null && (
         <div className="usage-blocked">
-          <p className="usage-note">{blocked.reason}</p>
+          <p className="usage-note">{underName(blocked.reason, name)}</p>
           <Button
             size={24}
             variant="outline"

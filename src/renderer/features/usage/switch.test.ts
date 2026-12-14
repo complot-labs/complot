@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
-import { openOn, ringOf, toolRow, toolUsage } from './switch';
+import { openOn, ringOf, toolRow, toolUsage, underName } from './switch';
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -158,5 +158,28 @@ describe('the ring', () => {
     expect(ringOf('cursor', [nothing('cursor', 'x'), unread('claude')], 90)).toBeNull();
     expect(ringOf(null, LIMITS, 90)).toBeNull();
     expect(ringOf('claude', undefined, 90)).toBeNull();
+  });
+});
+
+describe('a tool with no figure, under its name', () => {
+  it('says the rest of its line once, not its name again', () => {
+    expect(underName('Cursor does not report its usage. See it in Cursor.', 'Cursor')).toBe(
+      'Does not report its usage. See it in Cursor.',
+    );
+    expect(underName('Cursor no informa de su uso. Se puede ver en Cursor.', 'Cursor')).toBe(
+      'No informa de su uso. Se puede ver en Cursor.',
+    );
+    // "Grok is signed out" under Grok: Signed out.
+    expect(underName('Grok is signed out', 'Grok')).toBe('Signed out');
+    expect(underName('Grok is not signed in. Run grok login.', 'Grok')).toBe(
+      'Not signed in. Run grok login.',
+    );
+  });
+
+  it('keeps a line that does not start with the name as it is', () => {
+    expect(underName('Not installed', 'Grok')).toBe('Not installed');
+    // A name that only begins another word is not the name.
+    expect(underName('Grokker is a word', 'Grok')).toBe('Grokker is a word');
+    expect(underName('Grok', 'Grok')).toBe('Grok');
   });
 });
