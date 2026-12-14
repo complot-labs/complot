@@ -92,6 +92,39 @@ export function mostConstrained(list: readonly ProviderLimits[]): Constrained | 
   return best;
 }
 
+/** A figure this fresh is what the meters already say: its age is not written. */
+export const STALE_MS = 5 * 60_000;
+
+export interface Staleness {
+  /** How long ago the tool gave the figure. */
+  readonly ageMs: number;
+  /** Why the last ask did not bring a new one; `null` when it was simply not asked yet. */
+  readonly error: string | null;
+}
+
+/**
+ * How old a tool's figure is, when that is worth saying: old enough to doubt,
+ * or not read again because the last ask failed. `null` for a fresh figure.
+ */
+export function staleness(entry: ProviderLimits, now: number): Staleness | null {
+  if (entry.updatedAt === null || entry.windows.length === 0) return null;
+  const ageMs = Math.max(0, now - entry.updatedAt);
+  const error = entry.error ?? null;
+  if (error === null && ageMs < STALE_MS) return null;
+  return { ageMs, error };
+}
+
+/**
+ * A tool that reports usage but has no figure to show now: not read yet, its
+ * reset passed, or another account signed in. `failed` when the last ask failed.
+ */
+export function awaiting(
+  entry: ProviderLimits | undefined,
+): { readonly failed: string | null } | null {
+  if (entry === undefined || entry.unavailable !== null || entry.windows.length > 0) return null;
+  return { failed: entry.error ?? null };
+}
+
 /** Neutral below the warning share, the warning color from it, failure at the limit. */
 export function toneOf(percent: number, warnAt: number): UsageTone {
   if (percent >= 100) return 'bad';

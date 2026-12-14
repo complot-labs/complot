@@ -197,6 +197,8 @@ export interface ReplayLog {
   /** What the driver answered each recorded permission question with. */
   readonly permissions: unknown[];
   interrupts: number;
+  /** Usage reports asked of the tool. */
+  usageAsks?: number;
 }
 
 export function replayLog(): ReplayLog {
@@ -212,6 +214,8 @@ export function replayFactory(
   sessions: readonly FixtureSession[],
   log?: ReplayLog,
   models: readonly unknown[] = [],
+  /** The answer to the usage report request; absent, the query has no such request (an older tool). */
+  usage?: () => unknown,
 ): QueryFactory {
   const unused = [...sessions];
   return ({ prompt, options }) => {
@@ -293,6 +297,15 @@ export function replayFactory(
         log?.controls.push(['settings', settings]);
       },
       initializationResult: async () => ({ models }),
+      ...(usage === undefined
+        ? {}
+        : {
+            usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => {
+              if (closed) throw new Error('Query closed before response received');
+              if (log !== undefined) log.usageAsks = (log.usageAsks ?? 0) + 1;
+              return usage();
+            },
+          }),
       close: () => {
         closed = true;
         wake?.();

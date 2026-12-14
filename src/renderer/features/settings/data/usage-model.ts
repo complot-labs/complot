@@ -91,16 +91,6 @@ export function forecast(
   return reachedAt;
 }
 
-/** `meter` tone for a window: full, close to full, or far ahead of the clock. */
-export function usageTone(window: LimitWindow, now: number): 'neutral' | 'warn' | 'bad' {
-  if (window.usedPercent >= 100) return 'bad';
-  if (window.usedPercent >= 85) return 'warn';
-  const pace = paceOf(window, now);
-  return pace !== null && window.usedPercent >= 50 && window.usedPercent - pace >= 25
-    ? 'warn'
-    : 'neutral';
-}
-
 // --------------------------------------------------------------------- words
 
 export function percentText(value: number): string {
@@ -113,21 +103,31 @@ export function percentText(value: number): string {
  * "Thu 3:45 pm" within a week; "Mar 12, 3:45 pm" beyond (English parts a date from its hour;
  * Spanish joins them where the line is written: "el 12 mar a las 15:45").
  */
-export function clockText(at: number, now: number, language: Language): string {
+export function clockText(
+  at: number,
+  now: number,
+  language: Language,
+  /** The person's own zone when left out (the machine's); tests name one. */
+  timeZone?: string,
+): string {
   const locale = language === 'es' ? 'es' : 'en';
   const date = new Date(at);
-  const today = new Date(now);
-  const sameDay =
-    date.getFullYear() === today.getFullYear() &&
-    date.getMonth() === today.getMonth() &&
-    date.getDate() === today.getDate();
-  const time = clockTime(date, locale);
+  const zone = timeZone === undefined ? {} : { timeZone };
+  // The calendar day in that zone, across its changes of offset (daylight saving).
+  const dayOf = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    ...zone,
+  });
+  const sameDay = dayOf.format(date) === dayOf.format(new Date(now));
+  const time = clockTime(date, locale, timeZone);
   if (sameDay || Math.abs(at - now) < 20 * HOUR) return time;
   const near = Math.abs(at - now) < 6 * DAY;
-  const day = new Intl.DateTimeFormat(
-    locale,
-    near ? { weekday: 'short' } : { day: 'numeric', month: 'short' },
-  ).format(date);
+  const day = new Intl.DateTimeFormat(locale, {
+    ...(near ? { weekday: 'short' } : { day: 'numeric', month: 'short' }),
+    ...zone,
+  }).format(date);
   return near || locale === 'es' ? `${day} ${time}` : `${day}, ${time}`;
 }
 

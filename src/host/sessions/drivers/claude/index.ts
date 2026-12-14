@@ -27,7 +27,7 @@ import {
   toolSettingsFrom,
 } from './catalog';
 import { replayedClaudeDriver } from './dev-replay';
-import { ClaudeLimits } from './limits';
+import { ClaudeLimits, readUsage } from './limits';
 import { type Located, locateClaude } from './locate';
 import { killTree, maskEmails, type RunResult, runOnce, toolEnvironment } from './process';
 import { ClaudeSession, hiddenSpawner, type QueryFactory } from './session';
@@ -72,6 +72,8 @@ export const defaultDeps: ClaudeDeps = {
 
 const RUN_TIMEOUT_MS = 15_000;
 const CATALOG_TIMEOUT_MS = 20_000;
+/** The tool answers its usage report in well under a second once it runs. */
+const USAGE_TIMEOUT_MS = 15_000;
 const SETTINGS_TTL_MS = 60_000;
 
 const CAPABILITIES: readonly Capability[] = [
@@ -150,6 +152,8 @@ export class ClaudeDriver implements ProviderDriver {
   readonly #context: DriverContext;
   readonly #deps: ClaudeDeps;
   readonly #limits = new ClaudeLimits();
+  /** Sessions still running: a usage report is asked on one of them before a process is started for it. */
+  readonly #sessions = new Set<ClaudeSession>();
   /** Every process and session this driver started, until it is gone; refuses work after dispose. */
   readonly #life = new DriverLife('Claude Code');
   #executable: string | null = null;
@@ -391,9 +395,13 @@ export class ClaudeDriver implements ProviderDriver {
       limits: this.#limits,
       strings: () => this.#strings(),
       log: this.#context.log,
-      onGone: () => release(),
+      onGone: () => {
+        this.#sessions.delete(session);
+        release();
+      },
     });
     release = this.#life.hold({ stop: () => session.close(), kill: () => session.kill() });
+    this.#sessions.add(session);
     return session;
   }
 
@@ -404,10 +412,79 @@ export class ClaudeDriver implements ProviderDriver {
     return located.path;
   }
 
+  /**
+   * The report behind the tool's own `/usage`, asked through the tool (never a
+   * turn): on a session that is running, else on the tool started for that
+   * alone and stopped right after, the way the model list is read.
+   */
   async limits(): Promise<ProviderLimits | null> {
     this.#life.check();
-    const snapshot = this.#limits.snapshot();
-    return snapshot.updatedAt === null ? null : snapshot;
+    const reading = readUsage(await this.#usageReport());
+    if (reading === null) throw new Error(this.#strings().usageUnread);
+    const snapshot = this.#limits.fromReport(reading);
+    // A report that names no window says, as much as one that says so, that there is no limit to show.
+    return reading.kind === 'none' || reading.windows.length === 0
+      ? { ...snapshot, unavailable: this.#strings().limitsNone }
+      : snapshot;
+  }
+
+  async #usageReport(): Promise<unknown> {
+    for (const session of this.#sessions) {
+      const asked = session.usage();
+      if (asked === null) continue;
+      try {
+        return await withTimeout(asked, USAGE_TIMEOUT_MS, 'Claude Code');
+      } catch (error) {
+        this.#context.log.debug('usage on a running session failed', {
+          error: errorMessage(error),
+        });
+      }
+    }
+    return this.#usageAlone();
+  }
+
+  /** Starts the tool without a prompt, asks its usage report and stops it; no turn is made. */
+  async #usageAlone(): Promise<unknown> {
+    const executable = this.#executable ?? this.#relocate();
+    const sdk = await this.#loadSdk();
+    await mkdir(this.#context.cacheDir, { recursive: true });
+    this.#life.check();
+    let child: ChildProcess | null = null;
+    const never: AsyncIterable<never> = {
+      [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => undefined) }),
+    };
+    const query = sdk.query({
+      prompt: never,
+      options: {
+        pathToClaudeCodeExecutable: executable,
+        cwd: this.#context.cacheDir,
+        env: toolEnvironment(),
+        persistSession: false,
+        settingSources: [],
+        permissionMode: 'default',
+        spawnClaudeCodeProcess: hiddenSpawner((spawned) => {
+          child = spawned;
+          this.#adopt(spawned);
+        }),
+      },
+    });
+    try {
+      const ask = query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+      if (typeof ask !== 'function') throw new Error(this.#strings().usageUnread);
+      return await withTimeout(
+        untilAborted(
+          query.initializationResult().then(() => ask.call(query, { skipBehaviors: true })),
+          this.#life.signal,
+          'The usage report',
+        ),
+        USAGE_TIMEOUT_MS,
+        'Claude Code',
+      );
+    } finally {
+      query.close();
+      const spawned = child as ChildProcess | null;
+      if (spawned !== null) await killTree(spawned);
+    }
   }
 
   async generate(request: GenerateRequest): Promise<GenerateResult> {
