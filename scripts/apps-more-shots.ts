@@ -174,8 +174,8 @@ async function openCard(page: Page, id: string): Promise<void> {
   await card(page).waitFor();
 }
 
-async function switchOn(scope: ReturnType<typeof card>): Promise<void> {
-  const first = scope.getByRole('switch').first();
+async function switchOn(scope: ReturnType<typeof card>, agent = 'Scout'): Promise<void> {
+  const first = scope.getByRole('switch', { name: agent });
   if ((await first.getAttribute('aria-checked')) !== 'true') await first.click();
   await until(async () => (await first.getAttribute('aria-checked')) === 'true', 5000, 'switch');
 }
@@ -307,7 +307,7 @@ say(
 
     // Gmail, in the agent's browser: signed in by the person on Scout's computer.
     await openCard(page, 'gmail');
-    await card(page).locator('[data-action="sign-in-site"]').first().click();
+    await card(page).locator('[data-action="sign-in-site"]', { hasText: 'Scout' }).click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
     await pageAt(app, '/signin');
     await inPage(app, '/signin', PERSON_SIGNS_IN);
@@ -317,7 +317,8 @@ say(
       'the signed-in inbox',
     );
     await page.locator(`${pill} [data-action="hand-back"]`).click();
-    await page.waitForTimeout(500);
+    await page.locator(`${pill}[data-held]`).waitFor({ state: 'detached' });
+    await page.locator('.ag-cs [data-action="back-to-chat"]').click();
     await openApps(page);
     await settings(page)
       .locator('.ag-app[data-app="Gmail"][data-state="connected"]')
