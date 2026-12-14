@@ -351,7 +351,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
     await shot(
       page,
       `waiting-${tag}`,
-      `Demo waits for its running thread: "Updates when “pictures hold” finishes", cut if long, with Cancel (${tag})`,
+      `Demo waits for its running thread: "Waits for “pictures hold”", cut if long, with Cancel (${tag})`,
     );
     await row('Demo').locator('.tu-row-text').hover();
     await page.waitForTimeout(900);

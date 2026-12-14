@@ -454,7 +454,7 @@ test('an update waits for a running thread of its tool, can be cancelled, and ru
     const demo = row('Demo');
     // Asked for while the tool is working: it waits, and says for what, by the thread's title.
     await demo.getByRole('button', { name: 'Update', exact: true }).click();
-    await expect(rowLine('Demo')).toHaveText('Updates when “pictures hold” finishes');
+    await expect(rowLine('Demo')).toHaveText('Waits for “pictures hold”');
     // Cancelled, it offers Update again; nothing ran.
     await demo.getByRole('button', { name: 'Cancel' }).click();
     await expect(rowLine('Demo')).toHaveText(`${INSTALLED} → ${LATEST}`);
