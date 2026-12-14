@@ -211,7 +211,8 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
   };
   const shotOf = async (target: Locator, name: string, about: string): Promise<void> => {
     if (MAIN !== 1280) await resize(app, MAIN);
-    await target.scrollIntoViewIfNeeded();
+    // In the middle of the thread: the way back to the latest floats at its foot, clear of the card.
+    await target.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     await settle(page);
     const file = `${name}-${tag}.png`;
     await target.screenshot({ path: join(OUT, file) });

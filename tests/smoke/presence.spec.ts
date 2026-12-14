@@ -172,8 +172,10 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
           options: ['Yes', 'No'],
         }),
       );
-      const ask = page.locator(`${room} .th-request[data-type="question"]`);
+      const ask = page.locator(`${room} .th-request[data-type="question"]:not(.pr-card)`);
       await expect(ask).toBeVisible({ timeout: 60_000 });
+      // It came while the person was in the message field: the focus stayed there.
+      await expect(page.locator(`${room} .composer-editor`)).toBeFocused();
       const yes = ask.getByRole('radio', { name: 'Yes', exact: true });
       const no = ask.getByRole('radio', { name: 'No', exact: true });
       // Keys pressed off the card answer nothing: here the conversation has the focus.

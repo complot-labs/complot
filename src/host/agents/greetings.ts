@@ -521,7 +521,7 @@ export function greetingPrompt(input: {
 }): string {
   // Words a free model got wrong in a live run, each said plainly: a first hello is not a
   // return; a return says how long; the facts keep their order. No stock phrase a model would
-  // say back ("how things stand", "below"): it reads its request as a brief, not as words to use.
+  // say back ("one line on how things stand"): its thinking quotes its request, and shows.
   const away = awayWords(input.awayMs ?? AWAY_MS);
   const moment =
     input.kind === 'first'
