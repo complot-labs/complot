@@ -42,8 +42,10 @@ let frozen = false;
 let offs: (() => void)[] = [];
 /** Each thread's last state, to see a turn end. */
 const threadStates = new Map<string, Thread['state']>();
-/** When each tool was last asked because a reset passed. */
+/** When each tool was last asked because a reset passed or it had no figure. */
 const resetAsked = new Map<string, number>();
+/** Each tool's next reset, as its last figure said: the host leaves a passed window out. */
+const dueAt = new Map<string, number>();
 
 /** The window shows: not hidden to the tray, not minimized, not covered. */
 function windowShows(): boolean {
@@ -54,28 +56,59 @@ function windowShows(): boolean {
 }
 
 /** Asks the host to read the tools' usage again, through each tool's own way, while the window shows. */
-function ask(providerId: string | null, maxAgeMs?: number): void {
-  if (frozen || !windowShows()) return;
+function ask(providerId: string | null, maxAgeMs?: number): boolean {
+  if (frozen || !windowShows()) return false;
   host
     .call('sessions.refreshLimits', {
       ...(providerId === null ? {} : { providerId }),
       ...(maxAgeMs === undefined ? {} : { maxAgeMs }),
     })
     .catch(() => undefined);
+  return true;
 }
 
-/** A tool that reports usage but shows no window now (its reset passed, or another account): asked again. */
+/** The soonest reset still ahead among these windows. */
+function soonest(entry: ProviderLimits, now: number): number | null {
+  let next: number | null = null;
+  for (const window of entry.windows) {
+    if (
+      window.resetsAt !== null &&
+      window.resetsAt > now &&
+      (next === null || window.resetsAt < next)
+    ) {
+      next = window.resetsAt;
+    }
+  }
+  return next;
+}
+
+/**
+ * A window whose reset passed is a new window: the tool is asked for it at
+ * once. A tool that reports usage but has no figure (not read yet, another
+ * account) is asked again, at most once a minute.
+ */
 function askPassed(limits: readonly ProviderLimits[]): void {
   const now = Date.now();
   for (const entry of limits) {
+    const id = entry.providerId;
+    const due = dueAt.get(id);
+    const passed =
+      (due !== undefined && due <= now) ||
+      entry.windows.some((window) => window.resetsAt !== null && window.resetsAt <= now);
     const empty = entry.windows.length === 0 && entry.unavailable === null;
-    const passed = entry.windows.some(
-      (window) => window.resetsAt !== null && window.resetsAt <= now,
-    );
-    if (!empty && !passed) continue;
-    if (now - (resetAsked.get(entry.providerId) ?? 0) < RESET_ASK_MS) continue;
-    resetAsked.set(entry.providerId, now);
-    ask(entry.providerId, 0);
+    const remember = () => {
+      const next = soonest(entry, now);
+      if (next === null) dueAt.delete(id);
+      else dueAt.set(id, next);
+    };
+    if (!passed && !empty) {
+      remember();
+      continue;
+    }
+    if (now - (resetAsked.get(id) ?? 0) < RESET_ASK_MS) continue;
+    if (!ask(id, passed ? 0 : RESET_ASK_MS)) continue;
+    resetAsked.set(id, now);
+    remember();
   }
 }
 
@@ -140,6 +173,7 @@ function retain(): () => void {
     for (const off of offs) off();
     offs = [];
     threadStates.clear();
+    dueAt.clear();
   };
 }
 

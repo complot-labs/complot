@@ -8,6 +8,7 @@ import { SettingsDev } from '../features/settings/dev/SettingsDev';
 import { ShipDevPage } from '../features/ship/dev/ShipDevPage';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
 import { UsageDev } from '../features/usage/dev/UsageDev';
+import { UsageLiveDev } from '../features/usage/dev/UsageLiveDev';
 import { ComposerPage } from './composer/ComposerPage';
 import { Gallery } from './Gallery';
 import {
@@ -77,4 +78,5 @@ export const devPages = {
   'thread/media/viewer': { title: 'Thread · Viewer', Component: ThreadMediaViewer },
   states: { title: 'States for review', Component: StatesPage },
   usage: { title: 'Plan usage', Component: UsageDev },
+  'usage/live': { title: 'Plan usage · Live', Component: UsageLiveDev },
 } satisfies Record<string, DevPage>;
