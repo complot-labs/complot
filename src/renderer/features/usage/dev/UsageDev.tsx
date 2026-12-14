@@ -168,6 +168,10 @@ export function UsageDev() {
         <UsageIndicator providerId="codex" />
         <UsageIndicator providerId="grok" />
       </section>
+      <section data-shot="warning" className="flex flex-col gap-8">
+        <UsageWarning providerId="claude" />
+        <UsageWarning providerId="grok" />
+      </section>
       <section data-shot="popover" className="flex">
         <div
           className="ui-popover ui-glass usage-popover"
@@ -181,10 +185,6 @@ export function UsageDev() {
             single={false}
           />
         </div>
-      </section>
-      <section data-shot="warning" className="flex flex-col gap-8">
-        <UsageWarning providerId="claude" />
-        <UsageWarning providerId="grok" />
       </section>
     </div>
   );

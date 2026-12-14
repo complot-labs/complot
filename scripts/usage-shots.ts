@@ -110,19 +110,19 @@ async function openAccounts(page: Page): Promise<void> {
   await page.waitForTimeout(500);
 }
 
-async function scrollAccounts(page: Page, to: 'top' | 'stale' | 'grok' | 'bottom'): Promise<void> {
+async function scrollAccounts(page: Page, to: 'top' | 'stale' | 'grok' | 'nothing'): Promise<void> {
   await page.evaluate((where) => {
-    const body = document.querySelector('.settings-page-scroll');
+    // The scroll area's own view is what scrolls; its root only frames it.
+    const body = document.querySelector('.settings-page-scroll .ui-scroll-view');
     if (!(body instanceof HTMLElement)) return;
     if (where === 'top') body.scrollTop = 0;
-    else if (where === 'bottom') body.scrollTop = body.scrollHeight;
     else {
       const age = document.querySelector('.settings-page-scroll [data-usage-age]');
       const target =
         where === 'stale'
           ? age?.closest('.ui-settings-card')
           : [...document.querySelectorAll('.settings-page-scroll .ui-settings-card')].find((card) =>
-              /Grok/.test(card.textContent ?? ''),
+              (where === 'grok' ? /Grok/ : /Antigravity/).test(card.textContent ?? ''),
             );
       if (target instanceof HTMLElement) {
         body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
@@ -151,6 +151,8 @@ for (const theme of ['dark', 'light']) {
         await page.waitForTimeout(400);
 
         await openAccounts(page);
+        // The pointer stays where the button was, which in a narrow window is over the rail.
+        await page.mouse.move(2, 2);
         await scrollAccounts(page, 'top');
         await shot(
           page,
@@ -177,7 +179,7 @@ for (const theme of ['dark', 'light']) {
           `accounts-limit-${tag}`,
           'Grok at its limit (Weekly credits, 100 %), then the tools that report nothing, each with its reason',
         );
-        await scrollAccounts(page, 'bottom');
+        await scrollAccounts(page, 'nothing');
         await shot(
           page,
           `accounts-nothing-${tag}`,
@@ -191,6 +193,11 @@ for (const theme of ['dark', 'light']) {
           `indicator-${tag}`,
           'The rings (all tools, Claude Code, Codex, Grok), the popover drawn open, the composer’s warnings',
         );
+        // The page's drawn copy steps aside, so the ring's own popover is seen alone.
+        const staticCopy = page.locator('[data-shot="popover"]');
+        await staticCopy.evaluate((node) => {
+          (node as HTMLElement).style.visibility = 'hidden';
+        });
         await page.locator('[data-usage-rings] button').first().hover();
         await page.locator('.usage-popover:not([data-static-popover])').waitFor();
         await page.waitForTimeout(500);
@@ -200,6 +207,9 @@ for (const theme of ['dark', 'light']) {
           'The ring’s own popover on hover: every window of every tool, ages under the old ones',
         );
         await page.mouse.move(2, 2);
+        await staticCopy.evaluate((node) => {
+          (node as HTMLElement).style.visibility = '';
+        });
         await page.waitForTimeout(300);
       }
     } finally {
