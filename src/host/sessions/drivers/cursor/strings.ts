@@ -16,7 +16,7 @@ export const cursorStrings = defineStrings({
     questions: 'Cursor asks for approvals over its agent protocol, but not open questions',
     steer: 'Cursor takes a new message only between turns over its agent protocol',
     fork: 'Cursor cannot branch a conversation over its agent protocol',
-    limits: 'Cursor shows plan usage only inside its own screen, not to the app',
+    limits: 'Cursor does not report its usage. See it in Cursor.',
     instructions: 'Cursor reads instructions only from its own rule files, not per session',
     // The controls' names; their values are the tool's own words.
     model: 'Model',
@@ -38,7 +38,7 @@ export const cursorStrings = defineStrings({
       'Cursor pide aprobaciones por su protocolo de agentes, pero no hace preguntas abiertas',
     steer: 'Cursor acepta un mensaje nuevo solo entre turnos por su protocolo de agentes',
     fork: 'Cursor no puede ramificar una conversación por su protocolo de agentes',
-    limits: 'Cursor muestra el uso del plan solo en su propia pantalla, no a la app',
+    limits: 'Cursor no informa de su uso. Se puede ver en Cursor.',
     instructions: 'Cursor lee instrucciones solo de sus propios archivos de reglas, no por sesión',
     model: 'Modelo',
     mode: 'Modo',

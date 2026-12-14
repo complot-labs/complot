@@ -36,8 +36,9 @@ export function enabled(): boolean {
 
 /**
  * `COMPLOT_TEST_DEMO_CALLS` (JSON: words → call lines): a prompt that holds those words plays
- * those calls, as if the lines had been written. A picture's person then writes plain words
- * and the conversation never shows a call. Never read in a packaged build (the demo tool is
+ * those calls, as if the lines had been written (or, given one of the script's own words such
+ * as `approve`, that turn). A picture's person then writes plain words and the conversation
+ * never shows a call or a script word. Never read in a packaged build (the demo tool is
  * not in one). A prompt that writes its own call lines plays those: its arguments may quote
  * the very words (a routine's prompt, offered in a call).
  */
@@ -83,6 +84,20 @@ const ACCESS = [
   { id: 'never-ask', name: 'neverAsk', risk: 'unrestricted' },
 ] as const;
 
+/**
+ * How far its commands reach: a second access control, as a tool that asks when and how far
+ * (two of them) has. Only with `COMPLOT_TEST_DEMO_REACH=1`, for the longest forms and for a
+ * level set by a pair of modes.
+ */
+const REACH = [
+  { id: 'folder', name: 'reachFolder', risk: 'none' },
+  { id: 'everywhere', name: 'reachEverywhere', risk: 'unrestricted' },
+] as const;
+
+function reaches(): boolean {
+  return process.env.COMPLOT_TEST_DEMO_REACH === '1';
+}
+
 function demoControls(
   values: Readonly<Record<string, string>>,
   words: DemoStrings,
@@ -92,6 +107,7 @@ function demoControls(
   const effort =
     values.effort !== undefined && efforts.includes(values.effort) ? values.effort : 'low';
   const access = ACCESS.find((a) => a.id === values.access) ?? ACCESS[0];
+  const reach = REACH.find((r) => r.id === values.reach) ?? REACH[0];
   return [
     {
       id: 'model',
@@ -141,6 +157,26 @@ function demoControls(
       defaultValue: 'ask',
       applies: 'now',
     },
+    ...(reaches()
+      ? [
+          {
+            id: 'reach',
+            role: 'access',
+            label: words.reach,
+            options: REACH.map((r) => ({
+              id: r.id,
+              label: words[r.name],
+              hint: null,
+              risk: r.risk,
+              group: null,
+              unavailable: null,
+            })),
+            value: reach.id,
+            defaultValue: 'folder',
+            applies: 'now',
+          } satisfies SessionControl,
+        ]
+      : []),
   ];
 }
 
@@ -523,9 +559,7 @@ class DemoSession implements DriverSession {
           type: 'notice',
           level: 'warn',
           code: reached ? 'limitReached' : 'limitWarning',
-          text: reached
-            ? 'You have reached the 5-hour limit.'
-            : 'You have used 85% of the 5-hour limit.',
+          text: reached ? this.#driver.words().limitReached : this.#driver.words().limitWarning,
           resetsAt: limits.windows[0]?.resetsAt ?? null,
         });
         return;

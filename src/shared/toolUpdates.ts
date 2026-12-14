@@ -56,8 +56,8 @@ export type UpdatePhase = 'waiting' | 'queued' | 'running' | 'done' | 'failed';
 
 /** What an update waits for: the tool's threads and agents that are working now. */
 export interface UpdateHold {
-  /** Threads that are not an agent's (the Code section's). */
-  readonly threads: number;
+  /** The titles of the threads that are not an agent's (the Code section's), one each. */
+  readonly threads: readonly string[];
   /** The names of the agents, one each. */
   readonly agents: readonly string[];
 }

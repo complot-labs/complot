@@ -408,7 +408,7 @@ export function Controls() {
               </Button>
             )}
           </Specimen>
-          <Specimen label="Spinner: twelve steps, ten a second · ring 14 · meter with a pace tick">
+          <Specimen label="Spinner: twelve steps, ten a second · ring 14 · meter: 46, 92, 5, 0 and an old 64">
             <Spinner label="Loading" />
             <Spinner size={14} />
             <ProgressRing label="Context" value={12} />
@@ -422,10 +422,19 @@ export function Controls() {
               tooltipSide="top"
             />
             <span className="inline-block w-[120px]">
-              <Meter label="Weekly limit" value={46} pace={62} />
+              <Meter label="Weekly limit" value={46} />
             </span>
             <span className="inline-block w-[120px]">
-              <Meter label="Session limit" value={84} pace={50} tone="warn" />
+              <Meter label="Session limit" value={92} tone="warn" />
+            </span>
+            <span className="inline-block w-[120px]">
+              <Meter label="Monthly limit" value={5} />
+            </span>
+            <span className="inline-block w-[120px]">
+              <Meter label="Weekly limit" value={0} />
+            </span>
+            <span className="inline-block w-[120px]">
+              <Meter label="Weekly limit" value={64} stale />
             </span>
           </Specimen>
           <Specimen label="Avatar slot">

@@ -5,7 +5,11 @@
  *
  *   - an authorization server: metadata, dynamic client registration, a
  *     sign-in page with Allow and Deny (the test plays the person there),
- *     PKCE S256, `resource` checked, rotated refresh tokens;
+ *     PKCE S256, `resource` checked, rotated refresh tokens; or, for a
+ *     service that lets in only apps registered with it, the apps a person
+ *     registered beforehand (`ownApps`): an unknown client ID or a return
+ *     address the app does not list is refused on the sign-in page, a wrong
+ *     secret at the token endpoint;
  *   - a tool server over streamable HTTP with a bearer token: a mailbox the
  *     test drops messages into, tools to list, read, send and move mail.
  *
@@ -32,6 +36,14 @@ export interface StandInOptions {
   /** Messages already in the mailbox. */
   readonly seed?: readonly Pick<StandInMessage, 'from' | 'subject' | 'body'>[];
   readonly name?: string;
+  /** Apps a person registered with the service beforehand (with `registration: false`). */
+  readonly ownApps?: readonly {
+    readonly clientId: string;
+    readonly secret: string | null;
+    readonly redirectUri: string;
+  }[];
+  /** How its token endpoint takes a secret (default `['none']`). */
+  readonly authMethods?: readonly string[];
 }
 
 export interface StandIn {
@@ -159,6 +171,11 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
   const calls: string[] = [];
   const ever: string[] = [];
   const clients = new Map<string, readonly string[]>();
+  const secrets = new Map<string, string | null>();
+  for (const app of options.ownApps ?? []) {
+    clients.set(app.clientId, [app.redirectUri]);
+    secrets.set(app.clientId, app.secret);
+  }
   const pending = new Map<string, Pending>();
   const codes = new Map<string, Pending>();
   const access = new Set<string>();
@@ -212,7 +229,7 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
         response_types_supported: ['code'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
-        token_endpoint_auth_methods_supported: ['none'],
+        token_endpoint_auth_methods_supported: options.authMethods ?? ['none'],
         authorization_response_iss_parameter_supported: true,
         scopes_supported: ['mail', 'offline_access'],
       });
@@ -242,8 +259,20 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
       const q = url.searchParams;
       const clientId = q.get('client_id') ?? '';
       const redirectUri = q.get('redirect_uri') ?? '';
+      // As a real service does, an unknown client or an unlisted return address is said on the
+      // page itself, never by sending the browser to an address the app did not list.
+      if (!clients.has(clientId)) {
+        json(res, 400, { error: 'invalid_client', error_description: 'Unknown client' });
+        return;
+      }
+      if (clients.get(clientId)?.includes(redirectUri) !== true) {
+        json(res, 400, {
+          error: 'invalid_request',
+          error_description: 'redirect_uri does not match the app',
+        });
+        return;
+      }
       const problems = [
-        clients.get(clientId)?.includes(redirectUri) === true ? null : 'unknown client or redirect',
         q.get('response_type') === 'code' ? null : 'response_type',
         q.get('code_challenge_method') === 'S256' ? null : 'S256 only',
         (q.get('code_challenge') ?? '').length >= 43 ? null : 'code_challenge',
@@ -292,9 +321,27 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
     }
     if (req.method === 'POST' && path === '/token') {
       const form = new URLSearchParams(await readBody(req));
-      const clientId = form.get('client_id') ?? '';
+      // A secret comes in the Basic header or in the form; the client ID with it.
+      const basic = /^Basic (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+      const [basicId, basicSecret] =
+        basic === undefined
+          ? [null, null]
+          : Buffer.from(basic, 'base64')
+              .toString('utf8')
+              .split(':')
+              .map((part) => decodeURIComponent(part));
+      const clientId = basicId ?? form.get('client_id') ?? '';
+      const given = basicSecret ?? form.get('client_secret');
       if (!clients.has(clientId)) {
         json(res, 401, { error: 'invalid_client' });
+        return;
+      }
+      const secret = secrets.get(clientId) ?? null;
+      if (secret !== null && given !== secret) {
+        json(res, 401, {
+          error: 'invalid_client',
+          error_description: 'Client authentication failed',
+        });
         return;
       }
       if (form.get('resource') !== resource()) {

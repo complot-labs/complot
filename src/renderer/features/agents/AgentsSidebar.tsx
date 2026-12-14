@@ -104,6 +104,9 @@ function previewOf(
       if (status.waitingFor === 'takeOver') return { text: s.asksTakeOver };
       const question = status.questionId === null ? undefined : questions[status.questionId];
       if (question !== undefined) return { text: question.text };
+      // Something to allow names itself ("Run git status?"), as a site's ask does: the chip
+      // beside the line already says it waits for a review.
+      if (status.waitingFor === 'review' && wait?.kind === 'approval') return { text: wait.text };
       return { text: status.waitingFor === 'review' ? s.asksReview : s.asksAnswer };
     }
     case 'working':

@@ -451,7 +451,9 @@ export function KeepOrEndCard({
     <AgentAside place={place} enter={enter}>
       <section className="th-request ab-keep" aria-label={r.stillWanted(name)} data-life="">
         <header className="th-request-head">
-          <Icon name={glyph} size={16} />
+          <span className="th-request-mark">
+            <Icon name={glyph} size={14} />
+          </span>
           <span>{r.stillWanted(name)}</span>
         </header>
         {!explained && reason.trim() !== '' && <p className="ab-keep-why">{reason}</p>}

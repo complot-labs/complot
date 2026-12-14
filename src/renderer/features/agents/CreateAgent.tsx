@@ -186,134 +186,138 @@ function CreateForm({ preset }: FormProps) {
 
   return (
     <form className="ag-form" data-form="create-agent" onSubmit={submit} noValidate>
-      <FaceChooser value={face} onChange={setFace} />
-      <div className="ag-form-pair">
-        <div className="ag-field">
-          <label htmlFor={`${ids}name`}>{s.fieldName}</label>
-          <Input
-            id={`${ids}name`}
-            size={32}
-            value={name}
-            maxLength={60}
-            autoFocus
-            invalid={problem === s.nameMissing}
-            {...(problem === s.nameMissing ? { 'aria-describedby': `${ids}name-problem` } : {})}
-            onChange={(event) => setName(event.currentTarget.value)}
-          />
-          {/* What is wrong with a field is said at the field: beside its label, not inside
+      {/* The fields scroll inside the dialog; its foot, with Create, stays in sight. */}
+      <div className="ag-form-fields">
+        <FaceChooser value={face} onChange={setFace} />
+        <div className="ag-form-pair">
+          <div className="ag-field">
+            <label htmlFor={`${ids}name`}>{s.fieldName}</label>
+            <Input
+              id={`${ids}name`}
+              size={32}
+              value={name}
+              maxLength={60}
+              autoFocus
+              invalid={problem === s.nameMissing}
+              {...(problem === s.nameMissing ? { 'aria-describedby': `${ids}name-problem` } : {})}
+              onChange={(event) => setName(event.currentTarget.value)}
+            />
+            {/* What is wrong with a field is said at the field: beside its label, not inside
               it (the field keeps its name), and the field is described by it. */}
-          {problem === s.nameMissing && (
-            <span className="ag-form-problem" role="alert" id={`${ids}name-problem`}>
-              {problem}
-            </span>
+            {problem === s.nameMissing && (
+              <span className="ag-form-problem" role="alert" id={`${ids}name-problem`}>
+                {problem}
+              </span>
+            )}
+          </div>
+          {!chief && (
+            <label className="ag-field" htmlFor={`${ids}role`}>
+              <span>{s.fieldRole}</span>
+              <Input
+                id={`${ids}role`}
+                size={32}
+                value={role}
+                maxLength={120}
+                placeholder={s.rolePlaceholder}
+                onChange={(event) => setRole(event.currentTarget.value)}
+              />
+            </label>
           )}
         </div>
         {!chief && (
-          <label className="ag-field" htmlFor={`${ids}role`}>
-            <span>{s.fieldRole}</span>
-            <Input
-              id={`${ids}role`}
-              size={32}
-              value={role}
-              maxLength={120}
-              placeholder={s.rolePlaceholder}
-              onChange={(event) => setRole(event.currentTarget.value)}
+          <label className="ag-field" htmlFor={`${ids}do`}>
+            <span>{s.fieldInstructions}</span>
+            <Textarea
+              id={`${ids}do`}
+              rows={4}
+              maxHeight="12rem"
+              value={instructions}
+              placeholder={s.instructionsPlaceholder}
+              onChange={(event) => setInstructions(event.currentTarget.value)}
             />
           </label>
         )}
-      </div>
-      {!chief && (
-        <label className="ag-field" htmlFor={`${ids}do`}>
-          <span>{s.fieldInstructions}</span>
-          <Textarea
-            id={`${ids}do`}
-            rows={4}
-            maxHeight="12rem"
-            value={instructions}
-            placeholder={s.instructionsPlaceholder}
-            onChange={(event) => setInstructions(event.currentTarget.value)}
-          />
-        </label>
-      )}
-      <div className="ag-field">
-        <span>{s.fieldModel}</span>
-        {provider === null ? (
-          <p className="ag-form-reason" role="status">
-            {phase === 'loading' ? s.toolsLoading : s.noTool}
-          </p>
-        ) : (
-          // Its menus open downward: up, the picker covered the field's own label.
-          <div className="ag-form-controls" ref={controlsField}>
-            <OpenSideProvider value="bottom">
-              <ToolControls
-                scopeKey="agent:new"
-                providers={providers}
-                provider={provider}
-                controls={controls}
-                onControlChange={change}
-                onProviderChange={pickProvider}
-                field={controlsField}
-              />
-              {!chief && (
+        <div className="ag-field">
+          <span>{s.fieldModel}</span>
+          {provider === null ? (
+            <p className="ag-form-reason" role="status">
+              {phase === 'loading' ? s.toolsLoading : s.noTool}
+            </p>
+          ) : (
+            // Its menus open downward: up, the picker covered the field's own label.
+            <div className="ag-form-controls" ref={controlsField}>
+              <OpenSideProvider value="bottom">
                 <ToolControls
                   scopeKey="agent:new"
                   providers={providers}
                   provider={provider}
                   controls={controls}
-                  show="access"
                   onControlChange={change}
+                  onProviderChange={pickProvider}
+                  field={controlsField}
                 />
-              )}
-            </OpenSideProvider>
-          </div>
-        )}
-        {provider !== null && !usable && (
-          <p className="ag-form-reason" role="status">
-            {reasonOf(provider) ?? reading.error ?? s.toolNotReady(provider.name)}
-          </p>
-        )}
-        {usable && reading.error !== null && (
-          <p className="ag-form-reason" role="status">
-            {reading.error}
-          </p>
-        )}
-        {!chief && <RiskNotes controls={controls} />}
-      </div>
-      {!chief && usable && (
-        <div className="ag-field" data-field="permission">
-          <span>{s.permission}</span>
-          <LevelChoice
-            name={`${ids}level`}
-            controls={controls}
-            values={values}
-            level={level}
-            onPick={setLevel}
-          />
+                {!chief && (
+                  <ToolControls
+                    scopeKey="agent:new"
+                    providers={providers}
+                    provider={provider}
+                    controls={controls}
+                    show="access"
+                    onControlChange={change}
+                  />
+                )}
+              </OpenSideProvider>
+            </div>
+          )}
+          {provider !== null && !usable && (
+            <p className="ag-form-reason" role="status">
+              {reasonOf(provider) ?? reading.error ?? s.toolNotReady(provider.name)}
+            </p>
+          )}
+          {usable && reading.error !== null && (
+            <p className="ag-form-reason" role="status">
+              {reading.error}
+            </p>
+          )}
+          {!chief && <RiskNotes controls={controls} />}
         </div>
-      )}
-      {chief && (
-        <div className="ag-field ch-brief-field">
-          <div className="ch-brief-pick">
-            <Checkbox checked={brief} onCheckedChange={setBrief}>
-              {c.briefDaily}
-            </Checkbox>
-            <Input
-              size={28}
-              type="time"
-              value={briefAt}
-              disabled={!brief}
-              aria-label={c.briefDaily}
-              onChange={(event) => setBriefAt(event.currentTarget.value || '09:00')}
+        {!chief && usable && (
+          <div className="ag-field" data-field="permission">
+            <span>{s.permission}</span>
+            <LevelChoice
+              name={`${ids}level`}
+              tool={provider?.name ?? ''}
+              controls={controls}
+              values={values}
+              level={level}
+              onPick={setLevel}
             />
           </div>
-          <p className="ag-form-reason">{c.briefDailyNote}</p>
-        </div>
-      )}
-      {problem !== null && problem !== s.nameMissing && (
-        <p className="ag-form-problem" role="alert">
-          {problem}
-        </p>
-      )}
+        )}
+        {chief && (
+          <div className="ag-field ch-brief-field">
+            <div className="ch-brief-pick">
+              <Checkbox checked={brief} onCheckedChange={setBrief}>
+                {c.briefDaily}
+              </Checkbox>
+              <Input
+                size={28}
+                type="time"
+                value={briefAt}
+                disabled={!brief}
+                aria-label={c.briefDaily}
+                onChange={(event) => setBriefAt(event.currentTarget.value || '09:00')}
+              />
+            </div>
+            <p className="ag-form-reason">{c.briefDailyNote}</p>
+          </div>
+        )}
+        {problem !== null && problem !== s.nameMissing && (
+          <p className="ag-form-problem" role="alert">
+            {problem}
+          </p>
+        )}
+      </div>
       <div className="ag-form-actions">
         {/* The quiet label stands on the left edge of the fields above it, as in the welcome. */}
         {!chief && (
@@ -354,6 +358,7 @@ export function CreateAgentDialog() {
       title={last?.preset.chief === true ? c.createChiefTitle : s.createTitle}
       description={last?.preset.chief === true ? c.createChiefLine : s.createLine}
       size="md"
+      className="ag-create"
     >
       {last !== null && <CreateForm key={last.round} preset={last.preset} />}
     </Dialog>

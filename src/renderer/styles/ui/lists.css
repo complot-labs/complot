@@ -605,7 +605,7 @@
     }
   }
 
-  /* ── Meter: a thin bar with a pace tick ───────────────────────────────── */
+  /* ── Meter: a thin bar on a hairline ─────────────────────────────────── */
   .ui-meter {
     position: relative;
     display: block;
@@ -613,16 +613,27 @@
     min-width: var(--space-40);
     height: var(--space-4);
   }
+  /* The whole way: a hairline at the floor of a mark (3:1 on every layer, as --text-4 is held).
+     A band under the bar would have to stay faint for the amber and red bars to keep 3:1 on it. */
   .ui-meter-track {
+    position: relative;
     display: block;
     width: 100%;
     height: 100%;
-    overflow: hidden;
-    border-radius: var(--r-full);
-    background: var(--fill-3);
+    &::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: calc(50% - var(--hair) / 2);
+      height: var(--hair);
+      background: var(--text-4);
+    }
   }
   .ui-meter-fill {
+    position: relative;
     display: block;
+    /* Any share above nothing shows at least a dot. */
+    min-width: var(--space-4);
     height: 100%;
     border-radius: var(--r-full);
     background: var(--text);
@@ -638,17 +649,10 @@
     [data-tone="accent"] > .ui-meter-track > & {
       background: var(--accent);
     }
-  }
-  .ui-meter-tick {
-    position: absolute;
-    top: calc(-1 * var(--space-2));
-    bottom: calc(-1 * var(--space-2));
-    left: var(--pace);
-    width: var(--space-2);
-    margin-left: calc(-0.5 * var(--space-2));
-    border-radius: var(--r-full);
-    background: var(--text-2);
-    box-shadow: 0 0 0 var(--hair) var(--bg-surface);
+    /* A figure that is not current claims no state: the quiet ink, still a mark. */
+    [data-stale] > .ui-meter-track > & {
+      background: var(--text-3);
+    }
   }
 
   /* ── Progress ring: 14 px ─────────────────────────────────────────────── */

@@ -65,9 +65,7 @@ const standIns: Record<string, StandIn> = {
 };
 const WORDS = {
   en: {
-    computer: (name: string) => `${name}’s computer`,
     signedInTo: 'Signed in to Gmail',
-    test: 'Test',
     closePanel: 'Close the side panel',
     watch: 'Tell me if someone writes about lunch',
     twoLooks: '2 looks',
@@ -84,9 +82,7 @@ const WORDS = {
     lunch: { subject: 'Re: Lunch on Friday', body: 'Noon works.' },
   },
   es: {
-    computer: (name: string) => `La computadora de ${name}`,
     signedInTo: 'Sesión iniciada en Gmail',
-    test: 'Probar',
     closePanel: 'Cerrar el panel lateral',
     watch: 'Avisar si alguien escribe sobre el almuerzo',
     twoLooks: '2 miradas',
@@ -352,9 +348,8 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     // Gmail on Research's computer: the person signs in on the page put in their hands.
     await openApps(page);
     await settings(page).locator('.ag-cell[data-service="gmail"]').click();
-    await page
-      .locator('.ui-popover.ag-entry')
-      .getByRole('button', { name: w.computer('Research') })
+    await settings(page)
+      .locator('.ag-page [data-action="sign-in-site"]', { hasText: 'Research' })
       .click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
     await pageAt(app, '/signin');
@@ -397,22 +392,29 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     const connect = async (service: string, decision: 'allow' | 'deny' = 'allow') => {
       const seen = opened().length;
       await settings(page).locator(`.ag-cell[data-service="${service}"]`).click();
-      await page.locator('.ui-popover.ag-entry [data-action="connect"]').click();
-      await page.keyboard.press('Escape');
+      await settings(page).locator('.ag-page [data-action="connect"]').click();
+      await settings(page).locator('.ag-apps-back').click();
       await until(() => opened().length > seen, 15_000, `the ${service} sign-in page`);
       await fetch(
         await (standIns[service] as StandIn).approve(opened().at(-1) as string, decision),
       );
     };
     const mine = (name: string) => `[data-block="mine"] .ag-app[data-app="${name}"]`;
+    // Test is on the app's page: its row opens it, Back returns to the list.
+    const testFrom = async (name: string) => {
+      await settings(page).locator(mine(name)).click();
+      await settings(page).locator('.ag-page [data-action="test"]').click();
+      await page.waitForTimeout(400);
+      await settings(page).locator('.ag-apps-back').click();
+    };
     await connect('fastmail');
     await page.waitForSelector(`${mine('Fastmail')}[data-state="connected"]`, { timeout: 15_000 });
-    await settings(page).locator(mine('Fastmail')).getByRole('button', { name: w.test }).click();
+    await testFrom('Fastmail');
     await page.waitForTimeout(800);
     await connect('linear');
     await page.waitForSelector(`${mine('Linear')}[data-state="connected"]`, { timeout: 15_000 });
     (standIns.linear as StandIn).revoke();
-    await settings(page).locator(mine('Linear')).getByRole('button', { name: w.test }).click();
+    await testFrom('Linear');
     await page.waitForSelector(`${mine('Linear')}[data-state="lapsed"]`, { timeout: 15_000 });
     await connect('notion', 'deny');
     await page.waitForSelector(`${mine('Notion')}[data-state="failed"]`, { timeout: 15_000 });
@@ -531,9 +533,9 @@ for (const theme of THEMES) {
         // Todoist left waiting for the browser, in this run (its sign-in page "opened").
         await openApps(page);
         await settings(page).locator('.ag-cell[data-service="todoist"]').click();
-        await page.locator('.ui-popover.ag-entry [data-action="connect"]').click();
+        await settings(page).locator('.ag-page [data-action="connect"]').click();
+        await settings(page).locator('.ag-apps-back').click();
         await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="signingIn"]');
-        await page.keyboard.press('Escape');
         await closeDialogs(page);
 
         // First, within the watch's first minute: its log as the setup left it.
@@ -637,14 +639,19 @@ for (const theme of THEMES) {
           'Handed back without a sign-in (what a refusal leaves): Scout’s Gmail "Not signed in on Scout’s computer" and, once, what Google says of a browser inside an app, with Sign in again (MINOR "Set — no picture of a refused sign-in")',
         );
 
-        // Sign out: Research's Gmail is erased from its browser; the row asks to sign in again.
-        await gmailOf('Research').locator('[data-action="sign-out"]').click();
-        await page.waitForSelector(`${mine('Gmail')}[data-state="lapsed"]`);
+        // Sign out, on Gmail's page beside Research: asked first, then erased from its browser.
+        await gmailOf('Research').click();
+        const gmailPage = settings(page).locator('.ag-page[data-service="gmail"]');
+        await gmailPage.locator('[data-site="Research"] [data-action="sign-out"]').click();
+        await page.getByRole('alertdialog').locator('.ui-dialog-actions button').last().click();
+        await gmailPage.locator('[data-site="Research"] [data-action="sign-out"]').waitFor({
+          state: 'detached',
+        });
         await shot(
           'apps-signed-out',
-          'Your apps after Sign out: Research’s Gmail "Signed out on Research’s computer" (amber, once) with Sign in again and Remove; Scout’s not signed in',
+          'Gmail’s page after Sign out on Research’s computer: Research offered a sign-in again, with its verb',
         );
-        await gmailOf('Research').locator('[data-action="sign-in-again"]').click();
+        await gmailPage.locator('[data-action="sign-in-site"]', { hasText: 'Research' }).click();
         await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
         await pageAt(app, '/signin');
         await windowShot(

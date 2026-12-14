@@ -58,8 +58,8 @@ const SCENARIOS = {
 const CWD = 'C:\\work\\project';
 const CONTROLS = { model: 'gemini-4-neon-low' };
 
-function deps(start: ProcessStarter) {
-  return { start, run, candidates: () => [process.execPath], initTimeoutMs: 5_000 };
+function deps(start: ProcessStarter, runner: CommandRunner = run) {
+  return { start, run: runner, candidates: () => [process.execPath], initTimeoutMs: 5_000 };
 }
 
 const played = new WeakMap<ProviderDriver, Replay>();
@@ -92,7 +92,11 @@ afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
 
-function setup(played: Replay, start: ProcessStarter = played.start): AgyDriver {
+function setup(
+  played: Replay,
+  start: ProcessStarter = played.start,
+  runner: CommandRunner = run,
+): AgyDriver {
   const cacheDir = mkdtempSync(join(tmpdir(), 'complot-antigravity-test-'));
   const context: DriverContext = {
     cacheDir,
@@ -107,7 +111,7 @@ function setup(played: Replay, start: ProcessStarter = played.start): AgyDriver 
       error: () => undefined,
     },
   };
-  const driver = new AgyDriver(context, deps(start));
+  const driver = new AgyDriver(context, deps(start, runner));
   cleanup.push(async () => {
     await driver.dispose();
     rmSync(cacheDir, { recursive: true, force: true });
@@ -233,6 +237,22 @@ describe('antigravity driver, replayed', () => {
       '-p=',
     ]);
     expect(spec?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
+  });
+
+  it('starts every Antigravity with its own updater off', async () => {
+    const commands: Parameters<CommandRunner>[0][] = [];
+    const played = SCENARIOS.tiny();
+    const driver = setup(played, played.start, async (spec, timeoutMs) => {
+      commands.push(spec);
+      return run(spec, timeoutMs);
+    });
+    await driver.probe();
+    const session = await driver.open(recorder(CWD, CONTROLS).options());
+    cleanup.push(() => session.close());
+    // Its version, its help and its models, then the session itself.
+    const starts = [...commands, ...played.processes.map((process) => process.spec)];
+    expect(starts.length).toBeGreaterThanOrEqual(3);
+    for (const spec of starts) expect(spec.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
   });
 
   it('shows a refused command as refused, with a notice', async () => {

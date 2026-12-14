@@ -124,6 +124,7 @@
 
   /* ── Shape: the accentuated round (docs/design.md §2.3) ────────────── */
   --r-xs: 5px; /* keycaps, inline code, checkboxes */
+  --r-badge: 7px; /* the badge of a mark: what an ask card asks */
   --r-sm: 8px; /* thumbnails, the small parts inside a control */
   --r-md: 10px; /* rows, inputs, menu items */
   --r-lg: 12px; /* cards, code blocks */
@@ -155,6 +156,7 @@
   --h-roster-row: 52px;
   --h-keycap: 18px;
   --h-chip: 20px;
+  --h-badge: 22px; /* the badge of a mark, beside a line of text */
   --h-header: 44px; /* thread header */
   --icon: 16px;
   --icon-sm: 14px;

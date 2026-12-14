@@ -136,8 +136,9 @@ test('Update all runs them one after another, each with its own line, no termina
   for (const id of TOOLS) expect(calls(id)).toEqual(['--version', 'update', '--version']);
   await ended.getByRole('button', { name: 'Show' }).click();
   await expect(dialog()).toBeVisible();
+  // The head carries the new version; the line under it only says it went well.
   for (const id of TOOLS) {
-    await expect(line(id)).toHaveText(`Updated to ${LATEST}`);
+    await expect(line(id)).toHaveText('Updated');
     await expect(card(id).locator('.ui-settings-detail').first()).toHaveText(LATEST);
   }
 });
@@ -156,21 +157,58 @@ test('Update shows the percent the tool reports, then the new version', async ()
   await expect(line('demo')).toHaveText(/^Updating…/);
   await expect(line('demo')).toHaveText(/^Updating… \d+ %$/, { timeout: 20_000 });
   await noTerminal();
-  await expect(line('demo')).toHaveText(`Updated to ${LATEST}`, { timeout: 30_000 });
-  await card('demo').getByRole('button', { name: 'Close' }).click();
-  await expect(card('demo').locator('.tu-block')).toHaveCount(0);
+  await expect(line('demo')).toHaveText('Updated', { timeout: 30_000 });
+  await expect(card('demo').locator('.ui-settings-detail').first()).toHaveText(LATEST);
+  // A quiet line: nothing to press, it goes when Accounts is left.
+  await expect(card('demo').locator('.tu-block').getByRole('button')).toHaveCount(0);
 });
 
-const failures: [StandInKind, string, 'retry' | 'hand' | 'admin'][] = [
-  ['elevation', 'Needs administrator rights', 'admin'],
-  ['locked', 'In use by another program', 'retry'],
-  ['network', 'No network connection', 'retry'],
-  ['missing', 'Could not find npm', 'hand'],
-  ['question', 'It stopped to ask a question', 'hand'],
-  ['hang', 'Stopped after 10 s', 'retry'],
+/** Each failure: what failed, the one thing to do, Try again or not, the command or not. */
+const failures: [
+  StandInKind,
+  string,
+  string,
+  { retry: boolean; command: boolean; code: boolean },
+][] = [
+  [
+    'elevation',
+    'Needs administrator rights',
+    'Copy the command and run it in PowerShell as administrator',
+    { retry: false, command: true, code: true },
+  ],
+  [
+    'locked',
+    'In use by another program',
+    'Close Claude Code where it is open, then try again',
+    { retry: true, command: true, code: true },
+  ],
+  [
+    'network',
+    'No network connection',
+    'Check the connection, then try again',
+    { retry: true, command: true, code: true },
+  ],
+  [
+    'missing',
+    'Could not find npm',
+    'Install Node.js, which includes npm, then restart Complot',
+    { retry: false, command: false, code: false },
+  ],
+  [
+    'question',
+    'It asked a question',
+    'Run it in PowerShell to answer it',
+    { retry: false, command: true, code: false },
+  ],
+  [
+    'hang',
+    'Took more than 10 s',
+    'Try again, or run it in PowerShell',
+    { retry: true, command: true, code: false },
+  ],
 ];
 
-for (const [kind, words, action] of failures) {
+for (const [kind, words, fix, offers] of failures) {
   test(`a failure is words and one action: ${kind}`, async () => {
     const tool = await again('claude', kind);
     const release = kind === 'locked' ? await holdFile(tool.target) : () => undefined;
@@ -178,21 +216,35 @@ for (const [kind, words, action] of failures) {
       await card('claude').getByRole('button', { name: 'Update', exact: true }).click();
       await expect(line('claude')).toHaveText(words, { timeout: 30_000 });
       const block = card('claude').locator('.tu-block');
+      // What to do, with its verb.
+      await expect(block.locator('.tu-fix')).toHaveText(fix);
       await expect(block.getByRole('button', { name: 'Try again' })).toHaveCount(
-        action === 'retry' ? 1 : 0,
+        offers.retry ? 1 : 0,
       );
-      // The tool's own line, to copy and run by hand.
-      await expect(block.locator('.tu-hand-label')).toHaveText(
-        action === 'admin' ? 'As administrator' : 'By hand',
+      // The tool's own command on one line, to copy for PowerShell; none when it would fail
+      // the same way.
+      const command = block.locator('.tu-command');
+      await expect(command).toHaveCount(offers.command ? 1 : 0);
+      await expect(block.getByRole('button', { name: 'Copy the PowerShell command' })).toHaveCount(
+        offers.command ? 1 : 0,
       );
-      await expect(block.locator('.tu-command')).toHaveText(/^& '.+claude\.cmd' update$/);
-      await expect(block.getByRole('button', { name: 'Copy the command' })).toBeVisible();
-      // What it printed, behind Details, closed until asked for.
+      if (offers.command) {
+        await expect(command).toHaveText(/^& '.+claude\.cmd' update$/);
+        const height = await command.evaluate((element) => element.getBoundingClientRect().height);
+        const line = await command.evaluate((element) =>
+          parseFloat(getComputedStyle(element).lineHeight),
+        );
+        expect(height).toBeLessThanOrEqual(line + 1);
+      }
+      // No exit code on the card: it is in Details, with the whole command and the output.
+      await expect(block.getByText(/Exit code/)).toHaveCount(0);
       const details = block.locator('.tu-details');
       await expect(details.locator('.tu-output')).toBeHidden();
-      await details.getByRole('button', { name: /Details/ }).click();
+      await details.getByRole('button', { name: 'Details' }).click();
+      await expect(details.locator('.tu-full-command')).toHaveText(/^& '.+claude\.cmd' update$/);
       await expect(details.locator('.tu-output')).toBeVisible();
       await expect(details.locator('.tu-output')).not.toHaveText('');
+      await expect(details.locator('.tu-exit')).toHaveCount(offers.code ? 1 : 0);
       await noTerminal();
       await block.getByRole('button', { name: 'Close' }).click();
       await expect(block).toHaveCount(0);
@@ -237,13 +289,14 @@ test('an update waits for a running thread of its tool, says so, and runs once i
   const stop = page.locator('.code-main').getByRole('button', { name: 'Stop' }).first();
   await expect(stop).toBeVisible({ timeout: 20_000 });
   try {
-    // Asked for while the tool is working: it waits.
+    // Accounts on screen says what the notice counted, each card with its Update: the notice
+    // is put away, not left repeating them.
     await page.keyboard.press('Control+,');
     await dialog().locator('.settings-nav-item[data-page="accounts"]').click();
-    await card('demo').getByRole('button', { name: 'Update', exact: true }).click();
-    await expect(line('demo')).toHaveText('Updates when a thread finishes');
-    // Asked for from the card: the notice that offered it is gone, not left saying it again.
     await expect(toasts().filter({ hasText: '1 tool has an update' })).toHaveCount(0);
+    // Asked for while the tool is working: it waits, and says for what, by the thread's title.
+    await card('demo').getByRole('button', { name: 'Update', exact: true }).click();
+    await expect(line('demo')).toHaveText('Updates when “pictures hold” finishes');
     await expect(card('demo').getByRole('button', { name: 'Cancel' })).toBeVisible();
     await page.waitForTimeout(1000);
     expect(calls('demo')).toEqual(['--version']);
@@ -252,7 +305,7 @@ test('an update waits for a running thread of its tool, says so, and runs once i
     await page.keyboard.press('Escape');
     await stop.click();
     await page.keyboard.press('Control+,');
-    await expect(line('demo')).toHaveText(`Updated to ${LATEST}`, { timeout: 30_000 });
+    await expect(line('demo')).toHaveText('Updated', { timeout: 30_000 });
     expect(calls('demo')).toEqual(['--version', 'update', '--version']);
   } finally {
     // A thread still working would hold the app's quit on its question.

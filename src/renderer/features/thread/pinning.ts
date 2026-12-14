@@ -18,10 +18,16 @@ export interface ScrollMove {
   readonly distance: number;
   /** The app set this position itself (following the stream, keeping the view still). */
   readonly programmatic: boolean;
+  /**
+   * The view's width just changed: the browser is laying the rows out again (a side panel
+   * opened, the window narrowed) and moved the view itself, by a clamp or its scroll anchoring.
+   * Not the person's move. Absent: `false`.
+   */
+  readonly reflowed?: boolean;
 }
 
 export function nextPinned(pinned: boolean, move: ScrollMove): boolean {
-  if (move.programmatic) return pinned;
+  if (move.programmatic || move.reflowed === true) return pinned;
   if (move.top < move.previousTop - 0.5) {
     // Moving up leaves the bottom, unless the content shrank and the view is still at its end.
     return move.distance <= 1;

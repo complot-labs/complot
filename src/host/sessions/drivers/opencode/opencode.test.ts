@@ -74,7 +74,7 @@ afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
 
-function setup(played: Replay, kept?: string): OpenCodeDriver {
+function setup(played: Replay, kept?: string, runner: CommandRunner = run): OpenCodeDriver {
   const cacheDir = kept ?? mkdtempSync(join(tmpdir(), 'complot-opencode-test-'));
   const context: DriverContext = {
     cacheDir,
@@ -89,7 +89,7 @@ function setup(played: Replay, kept?: string): OpenCodeDriver {
       error: () => undefined,
     },
   };
-  const driver = new OpenCodeDriver(context, deps(played));
+  const driver = new OpenCodeDriver(context, { ...deps(played), run: runner });
   cleanup.push(async () => {
     await driver.dispose();
     rmSync(cacheDir, { recursive: true, force: true });
@@ -186,6 +186,22 @@ describe('opencode driver, replayed', () => {
     );
     expect(probe.missing).toMatchObject({ limits: openCodeStrings.en.limits });
     expect(probe.missing).not.toHaveProperty('instructions');
+  });
+
+  it('starts every OpenCode with its own updater off', async () => {
+    const commands: Parameters<CommandRunner>[0][] = [];
+    const played = replay(fixture('approval'));
+    const driver = setup(played, undefined, async (spec, timeoutMs) => {
+      commands.push(spec);
+      return run(spec, timeoutMs);
+    });
+    await driver.probe();
+    const session = await driver.open(recorder(CWD, CONTROLS).options());
+    cleanup.push(() => session.close());
+    // The two lists, the probe's agent and the session's agent.
+    const starts = [...commands, ...played.processes.map((process) => process.spec)];
+    expect(starts.length).toBeGreaterThanOrEqual(4);
+    for (const spec of starts) expect(spec.env.OPENCODE_DISABLE_AUTOUPDATE).toBe('true');
   });
 
   it('hands an agent its instructions as an instruction file of its configuration', async () => {

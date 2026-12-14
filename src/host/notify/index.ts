@@ -8,7 +8,7 @@
  * `notify.attentionChanged` (tray, badge); the window listens to `shown`
  * (the in-app line, the sound) and `open` (a clicked notification).
  */
-import type { DeliveryChoice, Notification, NotifyKind } from '../../shared/notify';
+import type { DeliveryChoice, Notification, NotifyKind, NotifyTarget } from '../../shared/notify';
 import {
   type Decision,
   type NotifyRequest,
@@ -26,6 +26,7 @@ import { AttentionBook } from './attention';
 import { decide, onScreen, Pace } from './rules';
 import { notifyStrings } from './strings';
 import { namedNow, Watcher } from './watch';
+import { Withheld } from './withheld';
 
 /** Decisions kept for the test hook. */
 const KEPT = 200;
@@ -56,6 +57,7 @@ export default defineDomain('notify', {
     const muted = process.env.COMPLOT_TEST_NOTIFY === 'record';
     const decisions: Decision[] = [];
     const pace = new Pace();
+    const withheld = new Withheld();
     let presence: Presence = {
       focused: false,
       visible: false,
@@ -118,6 +120,9 @@ export default defineDomain('notify', {
         },
         pace,
       );
+      if (outcome.reason === 'onScreen' || outcome.reason === 'typing') {
+        withheld.hold(request, now);
+      }
       keep({
         kind: request.kind,
         title: request.title,
@@ -154,6 +159,18 @@ export default defineDomain('notify', {
       onScreen: (target) => onScreen(target, presence),
     };
     ctx.provide('notify', service);
+
+    /** Whether what a notification is about still waits for the person. */
+    const waits = (target: NotifyTarget): boolean => {
+      try {
+        if (target.kind === 'agent') {
+          return ctx.service('agents').status(target.agentId)?.state === 'waiting';
+        }
+        return ctx.service('sessions').thread({ id: target.threadId })?.state === 'waiting';
+      } catch {
+        return false;
+      }
+    };
 
     const attention = new AttentionBook((snapshot) => {
       if (!stopped) ctx.emit('attentionChanged', snapshot);
@@ -197,6 +214,10 @@ export default defineDomain('notify', {
         const next = parsePresence(params);
         if (next === undefined) throw new RpcError('invalid_params', 'Not a presence report');
         presence = next;
+        // An ask held back a moment ago, whose target this report says left the screen.
+        for (const request of withheld.release(presence, Date.now(), waits)) {
+          void service.notify(request);
+        }
       },
       attention: () => attention.snapshot(),
       opened: (params) => {

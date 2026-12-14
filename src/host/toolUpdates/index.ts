@@ -71,14 +71,15 @@ export default defineDomain('toolUpdates', {
       ].filter(busy);
       if (threads.length === 0) return null;
       const names = new Set<string>();
-      let others = 0;
+      const titles: string[] = [];
       for (const thread of threads) {
         const name =
           thread.scope.kind === 'agent' ? (agents.get(thread.scope.agentId)?.name ?? null) : null;
-        if (name === null) others++;
+        if (name === null) titles.push(thread.title);
         else names.add(name);
       }
-      return { threads: others, agents: [...names].sort((a, b) => a.localeCompare(b)) };
+      const byName = (a: string, b: string) => a.localeCompare(b);
+      return { threads: titles.sort(byName), agents: [...names].sort(byName) };
     };
 
     const checker = new ToolUpdatesChecker({

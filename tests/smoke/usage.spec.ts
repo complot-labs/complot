@@ -86,12 +86,13 @@ test('a limit reached is said everywhere, and lifts by itself at its reset', asy
   await expect(ring()).toHaveAttribute('aria-label', /100 %/);
   await expect(ring()).toHaveAttribute('data-tone', 'bad');
   await expect(warning()).toHaveAttribute('data-tone', 'bad');
-  await expect(warning()).toContainText('5-hour limit: 100 % used');
-  expect(await popoverRow()).toBe('100 %');
+  // A full window is said in the same words in all three places, in place of its percent.
+  await expect(warning()).toContainText('5-hour limit reached');
+  expect(await popoverRow()).toBe('Limit reached');
   const reached = await card();
-  expect(reached.line).toMatch(/^100 % · resets /);
+  expect(reached.line).toMatch(/^Limit reached · resets /);
   expect(reached.tone).toBe('bad');
-  expect(reached.note).toBe('Limit reached');
+  expect(reached.note).toBeNull();
 
   // The reset passes: no turn and no click, the limit is gone from every place.
   await expect(ring()).not.toHaveAttribute('aria-label', /100 %/, { timeout: 30_000 });

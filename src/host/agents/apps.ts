@@ -208,11 +208,25 @@ export class AppStore {
     return this.get(id) as ConnectedApp;
   }
 
-  /** A service the person signs in to, waiting for the sign-in. */
-  addAccount(name: string, url: string, service: string | null, now: number): ConnectedApp {
+  /**
+   * A service the person signs in to, waiting for the sign-in; `clientId`:
+   * through the person's own app registered with it.
+   */
+  addAccount(
+    name: string,
+    url: string,
+    service: string | null,
+    now: number,
+    clientId?: string,
+  ): ConnectedApp {
     const clean = this.#name(name);
     const id = crypto.randomUUID();
-    const transport: AppTransport = { kind: 'account', url, service };
+    const transport: AppTransport = {
+      kind: 'account',
+      url,
+      service,
+      ...(clientId === undefined ? {} : { clientId }),
+    };
     const signIn: AppSignIn = {
       state: 'signingIn',
       reason: null,
@@ -226,6 +240,22 @@ export class AppStore {
          VALUES (?, ?, ?, NULL, NULL, ?, 1, ?, ?)`,
       )
       .run(id, clean, JSON.stringify(transport), JSON.stringify(signIn), now, now);
+    return this.get(id) as ConnectedApp;
+  }
+
+  /**
+   * A service signed in to through the person's own app takes another client:
+   * the sign-in kept for the old one goes, since it belonged to that client.
+   */
+  setClient(id: string, url: string, clientId: string, now: number): ConnectedApp {
+    const row = this.#row(id);
+    if (row === null) throw new AppError('No such app');
+    const before = JSON.parse(row.transport) as AppTransport;
+    if (before.kind !== 'account') throw new AppError('This app does not sign in');
+    const transport: AppTransport = { ...before, url, clientId };
+    this.#db
+      .prepare('UPDATE agents_apps SET transport = ?, secret = NULL, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(transport), now, id);
     return this.get(id) as ConnectedApp;
   }
 
@@ -253,6 +283,24 @@ export class AppStore {
          VALUES (?, ?, ?, NULL, NULL, ?, 1, ?, ?)`,
       )
       .run(id, clean, JSON.stringify(transport), JSON.stringify(signIn), now, now);
+    return this.get(id) as ConnectedApp;
+  }
+
+  /**
+   * A store's address and the client ID of the person's app for it, once the
+   * store took them (`null`: an access token instead). What was sealed for
+   * it before is replaced by the caller.
+   */
+  setStore(id: string, url: string, clientId: string | null, now: number): ConnectedApp {
+    const row = this.#row(id);
+    if (row === null) throw new AppError('No such app');
+    const before = JSON.parse(row.transport) as AppTransport;
+    if (before.kind !== 'key') throw new AppError('This app is not a store');
+    const { clientId: _old, ...rest } = before;
+    const transport: AppTransport = { ...rest, url, ...(clientId === null ? {} : { clientId }) };
+    this.#db
+      .prepare('UPDATE agents_apps SET transport = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(transport), now, id);
     return this.get(id) as ConnectedApp;
   }
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { scriptedCalls } from './index';
+import { scriptFor } from './script';
 
 describe('test call lines picked by words', () => {
   afterEach(() => {
@@ -16,5 +17,15 @@ describe('test call lines picked by words', () => {
     const offer =
       'call complot-routines.suggest_routine {"name":"Lamp","prompt":"Check the lamp price now"}';
     expect(scriptedCalls(offer)).toBeNull();
+  });
+
+  it('plays the turn a script word names, so the person writes plain words only', () => {
+    process.env.COMPLOT_TEST_DEMO_CALLS = JSON.stringify({
+      'Check the repository first': 'approve',
+    });
+    const prompt = 'Check the repository first';
+    expect(scriptFor(scriptedCalls(prompt) ?? prompt)).toEqual([
+      { type: 'approval', id: 'approval-1', command: 'git status' },
+    ]);
   });
 });

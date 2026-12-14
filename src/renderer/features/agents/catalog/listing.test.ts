@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { AppSignState, AppTransport, ConnectedApp } from '../../../../shared/agents';
-import { APP_CATALOG, APP_KINDS, catalogApp, wayOf } from '../../../../shared/app-catalog';
+import {
+  APP_CATALOG,
+  APP_KINDS,
+  catalogApp,
+  OWN_APP_PORT,
+  ownAppRedirect,
+  SET_ASIDE,
+  wayOf,
+} from '../../../../shared/app-catalog';
+import { KEYWORDS } from './entries/keywords';
 import { entryStrings } from './entries/strings';
 import {
+  asideLine,
   connectedAs,
   entryLine,
   entryState,
@@ -10,7 +20,13 @@ import {
   groupLabel,
   keyFailureWords,
   keyHint,
+  ownAppWords,
   searchCatalog,
+  setAsideFor,
+  storeAddressOf,
+  storeFailureWords,
+  storeWords,
+  tileText,
   wayLine,
 } from './listing';
 
@@ -41,8 +57,25 @@ describe('the catalogue', () => {
         expect(keyHint(entry.id, es), entry.id).not.toBe('');
         expect(entry.key.page.startsWith('https://'), entry.id).toBe(true);
       }
-      // One way is true for each: a site to sign in to, or its own server.
-      expect(wayOf(entry) === 'browser').toBe(entry.site !== undefined);
+      // One way is first for each: the person's own app, else a site to sign in to, else its server.
+      expect(wayOf(entry) === 'browser').toBe(
+        entry.site !== undefined && entry.ownApp === undefined,
+      );
+      // Plain words to find it by what it does, in both languages.
+      expect(KEYWORDS.en[entry.id], entry.id).toBeTruthy();
+      expect(KEYWORDS.es[entry.id], entry.id).toBeTruthy();
+      // The person's own app: three steps, its page, its fields, in both languages.
+      if (entry.ownApp !== undefined) {
+        expect(entry.ownApp.page.startsWith('https://'), entry.id).toBe(true);
+        for (const w of [en, es]) {
+          const own = ownAppWords(entry, w);
+          expect(
+            own.steps.every((step) => step !== ''),
+            entry.id,
+          ).toBe(true);
+          expect(own.link, entry.id).not.toBe(entry.name);
+        }
+      }
     }
     const ids = APP_CATALOG.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -50,38 +83,186 @@ describe('the catalogue', () => {
   });
 
   it('groups by kind in its order, in the person’s language, leaving out none', () => {
-    const groups = searchCatalog('', en);
+    const groups = searchCatalog('', en, 'en');
+    // No group is too small to be one: each holds three or more.
+    for (const group of groups) expect(group.entries.length, group.kind).toBeGreaterThanOrEqual(3);
     expect(groups.map((g) => g.kind)).toEqual(APP_KINDS);
     expect(groups.reduce((n, g) => n + g.entries.length, 0)).toBe(APP_CATALOG.length);
     expect(groups[0]?.label).toBe('Marketing and sales');
-    expect(searchCatalog('', es)[0]?.label).toBe('Marketing y ventas');
+    expect(searchCatalog('', es, 'es')[0]?.label).toBe('Marketing y ventas');
     expect(groupLabel('money', es)).toBe('Pagos y tiendas');
   });
 
   it('finds by name, by what a service does and by group, without case or accents', () => {
     const names = (query: string, w = en) =>
-      searchCatalog(query, w).flatMap((g) => g.entries.map((e) => e.name));
+      searchCatalog(query, w, w === en ? 'en' : 'es').flatMap((g) => g.entries.map((e) => e.name));
     expect(names('stripe')).toEqual(['Stripe']);
     expect(names('SUPA')).toEqual(['Supabase']);
-    // What it does: every entry whose line speaks of invoices.
-    expect(names('invoices')).toEqual(expect.arrayContaining(['PayPal', 'QuickBooks', 'Xero']));
+    // What it does, in its line or its plain words: invoices are Stripe's too.
+    expect(names('invoices')).toEqual(
+      expect.arrayContaining(['Stripe', 'PayPal', 'QuickBooks', 'Xero']),
+    );
+    expect(names('facturas', es)).toEqual(
+      expect.arrayContaining(['Stripe', 'PayPal', 'QuickBooks', 'Xero']),
+    );
+    expect(names('crm')).toEqual(expect.arrayContaining(['HubSpot', 'Pipedrive', 'Close']));
     // A group's name finds the whole group, and a line that says the same word.
-    expect(names('automation')).toEqual(['Apify', 'Zapier', 'Make', 'Composio']);
+    expect(names('automation')).toEqual(
+      expect.arrayContaining(['Apify', 'Zapier', 'Make', 'Composio']),
+    );
     // Accents do not matter, either way.
-    expect(names('automatizacion', es)).toEqual(['Apify', 'Zapier', 'Make', 'Composio']);
+    expect(names('automatizacion', es)).toEqual(
+      expect.arrayContaining(['Apify', 'Zapier', 'Make', 'Composio']),
+    );
     expect(fold('Búsqueda')).toBe('busqueda');
     // Every word must be found; a search that finds nothing finds no group.
     expect(names('google ads')).toEqual(['Google Ads']);
-    expect(searchCatalog('zzzz', en)).toEqual([]);
+    expect(searchCatalog('zzzz', en, 'en')).toEqual([]);
+  });
+
+  it('answers a wanted service that is not offered with why and what works instead', () => {
+    expect(setAsideFor('salesforce').map((a) => a.id)).toEqual(['salesforce']);
+    // Shopify is offered now, through the app's own connector: no line sets it aside.
+    expect(setAsideFor('shopify')).toEqual([]);
+    expect(setAsideFor('mail').map((a) => a.id)).toEqual(['mailchimp']);
+    expect(setAsideFor('')).toEqual([]);
+    for (const aside of SET_ASIDE) {
+      for (const w of [en, es]) {
+        const line = asideLine(aside, w, w === en ? 'en' : 'es');
+        // Its own reason, then what works instead or that nothing does: two sentences.
+        expect(line, aside.id).not.toContain(w.asideNot(aside.name));
+        expect(line.split('. ').length, aside.id).toBe(2);
+        expect(line.endsWith('.'), aside.id).toBe(true);
+      }
+      for (const id of aside.instead) expect(catalogApp(id), id).not.toBeNull();
+      // Not offered means not listed under the same name.
+      expect(
+        APP_CATALOG.some((entry) => entry.name === aside.name && entry.ownApp !== undefined),
+      ).toBe(false);
+    }
+  });
+
+  it('gives every neutral tile a text no other listed service has', () => {
+    const texts = APP_CATALOG.map((entry) => tileText(entry.name, entry.id).toLowerCase());
+    expect(new Set(texts).size).toBe(texts.length);
+    for (const text of texts) expect(text.length).toBeLessThanOrEqual(2);
+    // Two words: their initials, skipping a first word other names share.
+    expect(tileText('Search Console', 'search-console')).toBe('SC');
+    expect(tileText('Google Ads', 'google-ads')).toBe('Ad');
+    expect(tileText('Google Analytics', 'google-analytics')).toBe('An');
+    // A word with two capitals keeps them; else its first two letters.
+    expect(tileText('HubSpot', 'hubspot')).toBe('HS');
+    expect(tileText('Semrush', 'semrush')).toBe('Se');
+    expect(tileText('Similarweb', 'similarweb')).toBe('Si');
+    // An app that is not listed still gets a tile.
+    expect(tileText('Price list', null)).toBe('PL');
+  });
+
+  it('words the steps of the person’s own app with the service’s own words', () => {
+    const meta = catalogApp('meta-ads');
+    if (meta === null) throw new Error('not listed');
+    expect(ownAppWords(meta, en).steps).toEqual([
+      'At Meta for Developers, create an app with the use case “Create & manage ads with ads MCP server”',
+      'Add this address to its Valid OAuth Redirect URIs, and keep the app in development mode',
+      'Paste its App ID below',
+    ]);
+    expect(ownAppWords(meta, en).link).toBe('Open developers.facebook.com');
+    expect(
+      asideLine(
+        SET_ASIDE.find((a) => a.id === 'mailchimp') as (typeof SET_ASIDE)[number],
+        es,
+        'es',
+      ),
+    ).toBe(
+      'Las páginas de Mailchimp no dan la dirección de su servidor. Lo que sirve en su lugar: Brevo, Klaviyo o Kit.',
+    );
+  });
+
+  it('returns the person’s own app to one fixed address on this computer', () => {
+    expect(ownAppRedirect()).toBe(`http://localhost:${OWN_APP_PORT}/callback`);
+    const google = catalogApp('gmail');
+    if (google === null) throw new Error('not listed');
+    // Google's Desktop clients take this computer's address without the person adding it.
+    expect(ownAppWords(google, en).addsAddress).toBe(false);
+    expect(ownAppWords(catalogApp('hubspot') as NonNullable<typeof google>, en).addsAddress).toBe(
+      true,
+    );
+    expect(ownAppWords(catalogApp('dropbox') as NonNullable<typeof google>, en).clientId).toBe(
+      'App key',
+    );
+    expect(ownAppWords(catalogApp('meta-ads') as NonNullable<typeof google>, en).clientId).toBe(
+      'App ID',
+    );
   });
 
   it('says how each one connects, in one line', () => {
     const line = (id: string) =>
       wayLine(catalogApp(id) as NonNullable<ReturnType<typeof catalogApp>>, en);
-    expect(line('notion')).toBe('Its own server · your sign-in');
-    expect(line('semrush')).toBe('Its own server · your sign-in or a key');
-    expect(line('github')).toBe('Its own server · a key');
-    expect(line('hubspot')).toBe('In an agent’s browser');
+    expect(line('notion')).toBe('Notion’s own server, with your sign-in');
+    expect(line('semrush')).toBe('Semrush’s own server, with your sign-in or a key');
+    expect(line('github')).toBe('GitHub’s own server, with a key');
+    expect(line('zendesk')).toBe('In an agent’s browser, signed in as you');
+    expect(line('hubspot')).toBe('HubSpot’s own server, through an app you register with HubSpot');
+    expect(line('shopify')).toBe('Shopify’s own API, through an app you make for your store');
+  });
+
+  it('words a store’s steps in Shopify’s own words, and each refusal with one action', () => {
+    const shopify = catalogApp('shopify') as NonNullable<ReturnType<typeof catalogApp>>;
+    const words = storeWords(shopify, en);
+    expect(words.steps).toEqual([
+      'In Shopify’s Dev Dashboard, choose “Create app” and name the app',
+      'In its Scopes, add the ones below, then choose “Release”',
+      'Choose “Install app” and pick your store',
+      'Paste its Client ID and Client secret from its Settings below',
+    ]);
+    expect(words.link).toBe('Open dev.shopify.com');
+    expect(words.scopes.split(', ')).toContain('write_inventory');
+    expect(words.customers).toBe(
+      'For customers, also ask for customer data in its Access requests',
+    );
+    expect(storeWords(shopify, es).steps.every((step) => step !== '')).toBe(true);
+    const say = (failed: Parameters<typeof storeFailureWords>[0]) =>
+      storeFailureWords(failed, null, shopify, 'harbor-goods.myshopify.com', en);
+    expect(say('noStore')).toEqual({
+      words: 'No store answers at harbor-goods.myshopify.com',
+      action: 'address',
+    });
+    expect(say('refused')).toEqual({
+      words: 'The store refused this Admin API access token',
+      action: 'token',
+    });
+    expect(say('unknownClient').action).toBe('clientId');
+    expect(say('wrongSecret')).toEqual({
+      words: 'Shopify refused this Client secret',
+      action: 'secret',
+    });
+    expect(say('noScope').action).toBe('page');
+    expect(say('busy')).toEqual({
+      words: 'Shopify asked to slow down. Try again in a minute.',
+      action: 'again',
+    });
+    // A store connected before: its own address, never a key's server.
+    const held = app(
+      'shop',
+      {
+        kind: 'key',
+        url: 'https://harbor-goods.myshopify.com',
+        service: 'shopify',
+        header: 'x-shopify-access-token',
+        prefix: '',
+      },
+      'connected',
+    );
+    expect(storeAddressOf(held)).toBe('harbor-goods.myshopify.com');
+    expect(
+      storeAddressOf(
+        app(
+          'gh',
+          { kind: 'key', url: 'https://example.com', service: 'github', header: 'a', prefix: '' },
+          'connected',
+        ),
+      ),
+    ).toBeNull();
   });
 
   it('tells where a service stands from the apps connected', () => {
