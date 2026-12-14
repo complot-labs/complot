@@ -234,7 +234,9 @@ const RowView = memo(function RowView({
         <RequestCard
           request={request}
           keyboard={keyboard}
-          {...(answer === undefined ? {} : { onAnswer: (value) => answer(request.id, value) })}
+          {...(answer === undefined
+            ? {}
+            : { onAnswer: (value, via) => answer(request.id, value, via) })}
         />
       );
     }

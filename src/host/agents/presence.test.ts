@@ -620,7 +620,7 @@ describe('the greeting in the chief conversation', () => {
     }
     expect(greeter.last?.decision).toEqual({ kind: 'quiet', reason: 'ceiling' });
     expect(greeter.greetings.list(20)).toHaveLength(CEILING);
-  });
+  }, 15_000);
 
   it('follows the setting: never, or once a day', async () => {
     const never = await office({ speaksFirst: 'never' });

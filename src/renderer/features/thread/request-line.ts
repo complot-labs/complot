@@ -13,6 +13,7 @@ export interface SettledWords {
   readonly requestDenied: string;
   readonly requestAnswered: string;
   readonly requestCancelled: string;
+  readonly requestUnanswered: string;
 }
 
 export interface SettledLine {
@@ -47,7 +48,9 @@ function outcomeOf(choice: RequestChoice): SettledLine['outcome'] {
 
 export function settledLine(request: PersonRequest, words: SettledWords): SettledLine {
   if (request.state === 'cancelled') {
-    return { verdict: words.requestCancelled, outcome: 'cancelled', answer: null, whole: false };
+    // Closed by the tool that asked: the person never answered it, and the line says so.
+    const verdict = request.leftBy === 'tool' ? words.requestUnanswered : words.requestCancelled;
+    return { verdict, outcome: 'cancelled', answer: null, whole: false };
   }
   const choice = request.choices.find((entry) => entry.id === request.answeredWith);
   if (choice !== undefined) {

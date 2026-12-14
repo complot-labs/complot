@@ -377,6 +377,11 @@ export interface PersonRequest {
   readonly address?: string | null;
   /** It moves money: no choice is the one Enter takes; each needs a deliberate press. */
   readonly money?: boolean;
+  /**
+   * Cancelled by the tool that asked, while its turn went on: the person never answered it.
+   * The settled line says so, and the tool hears it with the next message.
+   */
+  readonly leftBy?: 'tool';
 }
 
 export interface Question {
@@ -426,6 +431,14 @@ export interface RequestAnswer {
   /** With a `deny` choice: the person's reason, passed back to the tool. */
   readonly note?: string | null;
 }
+
+/**
+ * How an answer reached a request, for the audit line every answer leaves in the host log:
+ * a press or a key in the interface (`interface` when the caller did not say which), the
+ * person's message sent while it waited (Send now), the chief of staff's tool, the tool that
+ * asked, or a test hook.
+ */
+export type AnswerVia = 'press' | 'key' | 'interface' | 'sendNow' | 'chief' | 'tool' | 'test';
 
 /** Something the interface can offer next to a notice: the tool's own label and command. */
 export interface NoticeAction {
@@ -653,6 +666,8 @@ export interface SessionsDomain {
         readonly threadId: string;
         readonly requestId: string;
         readonly answer: RequestAnswer;
+        /** How the person gave it: a press, or a key on the card. */
+        readonly via?: 'press' | 'key';
       };
       result: void;
     };

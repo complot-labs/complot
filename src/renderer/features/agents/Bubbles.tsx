@@ -3,7 +3,7 @@
  * each row when the thread belongs to an agent. The rows, their order, the
  * scrolling and the work rows are the timeline's; only the dress is ours.
  */
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Delegation } from '../../../shared/agents';
 import type { FileEntry } from '../../../shared/files';
 import { mediaKindOf } from '../../../shared/media';
@@ -431,6 +431,8 @@ function QuestionNotice({
   const answeredBy = useAnsweredBy(question);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  // How the words were sent, for the host's audit line: Enter in the field, or a press.
+  const way = useRef<'press' | 'key'>('press');
   if (question?.kind === 'approval' && question.request != null) {
     // An approval that outlived its call: the same card, answered here; then one settled line.
     const request = { ...question.request, id };
@@ -459,12 +461,13 @@ function QuestionNotice({
         <RequestCard
           request={request}
           keyboard={false}
-          onAnswer={(answer) =>
+          onAnswer={(answer, via) =>
             void host
               .call('agents.answerAsk', {
                 id,
                 choiceId: answer.choiceId ?? 'deny',
                 note: answer.note ?? null,
+                via,
               })
               .catch(fail)
           }
@@ -500,12 +503,12 @@ function QuestionNotice({
   if (question === undefined || question.state !== 'open') {
     return <AgentAside place={place}>{content}</AgentAside>;
   }
-  const answer = (value: string): void => {
+  const answer = (value: string, via: 'press' | 'key'): void => {
     const given = value.trim();
     if (given === '' || busy) return;
     setBusy(true);
     host
-      .call('agents.answerQuestion', { id, answer: given })
+      .call('agents.answerQuestion', { id, answer: given, via })
       .catch(fail)
       .finally(() => setBusy(false));
   };
@@ -528,7 +531,12 @@ function QuestionNotice({
         {question.options.length > 0 && (
           <div className="ab-question-options">
             {question.options.map((option) => (
-              <Button key={option} size={28} variant="outline" onClick={() => answer(option)}>
+              <Button
+                key={option}
+                size={28}
+                variant="outline"
+                onClick={() => answer(option, 'press')}
+              >
                 {option}
               </Button>
             ))}
@@ -541,7 +549,8 @@ function QuestionNotice({
             className="ab-question-form"
             onSubmit={(event) => {
               event.preventDefault();
-              answer(text);
+              answer(text, way.current);
+              way.current = 'press';
             }}
           >
             <Input
@@ -550,6 +559,9 @@ function QuestionNotice({
               placeholder={s.questionPlaceholder}
               aria-label={s.questionPlaceholder}
               onChange={(event) => setText(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') way.current = 'key';
+              }}
             />
             <Button type="submit" size={28} variant="primary" loading={busy}>
               {s.questionSend}

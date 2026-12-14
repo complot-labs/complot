@@ -101,6 +101,11 @@ function int(value: unknown, what: string, min: number, max: number): number {
   return value;
 }
 
+/** How the person gave an answer in the interface: a press, a key, or not said. */
+function viaOf(value: unknown): 'press' | 'key' | 'interface' {
+  return value === undefined ? 'interface' : oneOf(value, ['press', 'key'] as const, 'via');
+}
+
 function oneOf<T extends string>(value: unknown, options: readonly T[], what: string): T {
   if (typeof value !== 'string' || !(options as readonly string[]).includes(value)) {
     throw new RpcError('invalid_params', `${what} must be one of ${options.join(', ')}`);
@@ -645,14 +650,21 @@ export default defineDomain('agents', {
       question: (params) => core.questions.get(id(obj(params).id)),
       answerQuestion: (params) => {
         const p = obj(params);
-        return guard(() => core.questions.answer(id(p.id), str(p.answer, 'answer', 20_000)));
+        return guard(() =>
+          core.questions.answer(id(p.id), str(p.answer, 'answer', 20_000), null, viaOf(p.via)),
+        );
       },
       dismissQuestion: (params) => guard(() => core.questions.dismiss(id(obj(params).id))),
       answerAsk: (params) => {
         const p = obj(params);
         const note = p.note === null || p.note === undefined ? null : str(p.note, 'note', 2000);
         return guard(() =>
-          core.questions.answerApproval(id(p.id), str(p.choiceId, 'choiceId', 64), note),
+          core.questions.answerApproval(
+            id(p.id),
+            str(p.choiceId, 'choiceId', 64),
+            note,
+            viaOf(p.via),
+          ),
         );
       },
       messages: (params) => {

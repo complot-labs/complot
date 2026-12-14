@@ -103,6 +103,7 @@ export async function agentsTestHooks(
                   threadId,
                   requestId: item.request.id,
                   answer: { choiceId: choice?.id ?? null, text: null, picks: {} },
+                  via: 'test',
                 });
               } catch (error) {
                 log.warn('agents live: answer failed', { error });
@@ -318,6 +319,7 @@ export async function chiefLiveCheck(
                 threadId: event.threadId,
                 requestId: request.id,
                 answer: { choiceId: deny?.id ?? null, text: null, picks: {} },
+                via: 'test',
               });
             } catch (error) {
               log.warn('chief live: answer failed', { error });

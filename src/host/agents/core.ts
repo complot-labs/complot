@@ -443,6 +443,7 @@ export class AgentsCore {
       },
       allowSpend: (agentId, threadId, origin) =>
         this.#browser()?.allowSpend?.(`agent:${agentId}`, threadId, origin),
+      log: (message, fields) => this.#o.log.info(message, fields),
     });
     this.status = new StatusTracker(
       {
