@@ -273,6 +273,16 @@ function chiefWaits(): { readonly chiefWaits?: Waits } {
 }
 
 /**
+ * How much faster than their pace watches are checked. Test hook (never passed to a packaged
+ * build): `COMPLOT_TEST_WATCH_PACE`, a factor from 1 to 20, so a scripted run holds the
+ * checks of half an hour in ten minutes.
+ */
+function watchPace(): { readonly watchPace?: number } {
+  const pace = Number(process.env.COMPLOT_TEST_WATCH_PACE ?? '');
+  return Number.isFinite(pace) && pace > 1 && pace <= 20 ? { watchPace: pace } : {};
+}
+
+/**
  * A listed service's address. Test hook: `COMPLOT_TEST_APP_ADDRESSES`, a JSON
  * object of service id → address, points a listed service at a stand-in.
  */
@@ -458,6 +468,7 @@ export default defineDomain('agents', {
       trash: os === null ? null : (path) => os.trash(path),
       openUrl: signInOpener(os),
       ...chiefWaits(),
+      ...watchPace(),
       site: listedSite,
       ...(storeOrigin() === undefined ? {} : { storeOrigin: storeOrigin() }),
     });

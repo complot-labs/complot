@@ -235,6 +235,8 @@ export interface CoreOptions {
   readonly watchFetch?: WatchReadersOptions['fetch'];
   /** How long the chief's wakes wait (tests shorten them). */
   readonly chiefWaits?: Waits;
+  /** Test hook: watches are checked this much faster than their pace (`WatchHost.pace`). */
+  readonly watchPace?: number;
 }
 
 const NAME_LIMIT = 40;
@@ -558,6 +560,7 @@ export class AgentsCore {
         onWatch: (watch) => this.#o.emit('watchChanged', publicWatch(watch)),
         onStopped: (watch) => void this.watchDuties.stopped(watch),
         onEnded: (watch) => void this.watchDuties.ended(watch),
+        ...(options.watchPace === undefined ? {} : { pace: options.watchPace }),
         onCeiling: (watch) => void this.watchDuties.ceiling(watch),
         onRemoved: (watch) =>
           this.#o.emit('watchRemoved', { id: watch.id, agentId: watch.agentId }),

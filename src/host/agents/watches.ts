@@ -828,6 +828,12 @@ export interface WatchHost {
   onStopped?(watch: WatchRecord): void;
   /** It ended (its date came, or it told once). */
   onEnded?(watch: WatchRecord): void;
+  /**
+   * How much faster than its pace each watch is checked: 1 in the app. A scripted run that
+   * cannot wait half an hour (`COMPLOT_TEST_WATCH_PACE`, never in a packaged build) passes
+   * more, so ten minutes hold the checks of thirty.
+   */
+  readonly pace?: number;
   /** It reached its ceiling for the hour: tell the person once. */
   onCeiling?(watch: WatchRecord): void;
   /** An ended watch was kept its days and is gone. */
@@ -939,7 +945,7 @@ export class WatchRunner {
     if (watch.lastLookAt === null) return now;
     // The clock went back: look rather than wait for a time that passed.
     if (watch.lastLookAt > now) return now;
-    const due = watch.lastLookAt + watch.everySeconds * 1000;
+    const due = watch.lastLookAt + (watch.everySeconds * 1000) / (this.#host.pace ?? 1);
     const backoff = this.#backoff.get(watch.id);
     return backoff === undefined ? due : Math.max(due, backoff.until);
   }

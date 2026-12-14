@@ -12,7 +12,7 @@ import { type WatchNews, WatchRunner, WatchStore } from './watches';
  * works the watch does not look again, and while the conversation it woke
  * waits for the person, a change is held and told after.
  */
-function rig() {
+function rig(pace?: number) {
   const db = openDatabase(':memory:');
   runMigrations(db, [{ domain: 'agents', migrations: agentsMigrations }], silent);
   const store = new WatchStore(db);
@@ -46,6 +46,7 @@ function rig() {
       failure: () => ({ reason: 'other', detail: null }),
       onLook: () => undefined,
       onWatch: () => undefined,
+      ...(pace === undefined ? {} : { pace }),
     },
     clock,
   );
@@ -109,6 +110,21 @@ describe('one wake at a time', () => {
     await second;
     expect(woke).toHaveLength(2);
     expect(woke[1]).toMatchObject({ kind: 'changed', line: '1 – 0 → 2 – 0' });
+  });
+});
+
+describe('a scripted run that cannot wait half an hour', () => {
+  it('keeps every pace, faster by the factor it is given', async () => {
+    const { runner, clock, state } = rig(5);
+    runner.start();
+    await clock.advance(0);
+    expect(state.reads).toBe(1);
+    // Every 10 s, five times faster: every 2 s.
+    await clock.advance(1_999);
+    expect(state.reads).toBe(1);
+    await clock.advance(1);
+    expect(state.reads).toBe(2);
+    runner.stop();
   });
 });
 
