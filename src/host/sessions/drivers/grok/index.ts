@@ -48,6 +48,14 @@ import { grokToolHooks } from './tools.ts';
 export const GROK_ARGS = ['agent', '--no-leader', 'stdio'] as const;
 
 /**
+ * Grok's own per-process switch for its updater. Its docs (1.0.106): the stdio agent
+ * updates itself in the background when it runs from its managed install
+ * (`~/.grok/bin`), which is where the app finds it; agent hosts set this. An update
+ * is the person's to start, from Tools.
+ */
+export const GROK_ENV: Readonly<Record<string, string>> = { GROK_DISABLE_AUTOUPDATER: '1' };
+
+/**
  * The arguments for a session: an allow rule per app's own tool server, then
  * the agent. `--allow RULE` is Grok's own per-process permission rule (from
  * `grok --help`; `grok agent` refuses it, so it goes before the subcommand),
@@ -167,7 +175,7 @@ export class GrokDriver implements ProviderDriver {
     let looked: Awaited<ReturnType<typeof handshake>>;
     try {
       looked = await handshake({
-        spec: { path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: {} },
+        spec: { path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: GROK_ENV },
         start: this.#start(),
         clientVersion: this.#deps.clientVersion ?? '0.0.0',
         timeoutMs: 30_000,
@@ -365,7 +373,7 @@ export class GrokDriver implements ProviderDriver {
         path: located.path,
         args: sessionArgs(options.toolServers),
         cwd: options.cwd,
-        env: { ...options.env },
+        env: { ...options.env, ...GROK_ENV },
       },
       start: this.#start(),
       hooks: this.#hooks(options),
@@ -421,7 +429,7 @@ export class GrokDriver implements ProviderDriver {
     if (located.kind !== 'found') throw new Error(this.#words().notInstalled);
     mkdirSync(this.#context.cacheDir, { recursive: true });
     const looked = await handshake({
-      spec: { path: located.path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: {} },
+      spec: { path: located.path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: GROK_ENV },
       start: this.#start(),
       clientVersion: this.#deps.clientVersion ?? '0.0.0',
       timeoutMs: 30_000,

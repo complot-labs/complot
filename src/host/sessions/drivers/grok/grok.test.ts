@@ -270,6 +270,21 @@ it('names its controls in the interface language; the values keep the words of t
   }
 });
 
+it('starts every Grok with its own updater off, as its docs tell an agent host to', async () => {
+  // Grok 1.0.106's docs: the stdio agent updates itself in the background when it runs
+  // from its managed install, and `GROK_DISABLE_AUTOUPDATER=1` is the per-process switch.
+  const played = SCENARIOS.tiny();
+  const driver = setup(played);
+  await driver.probe();
+  const session = await driver.open(recorder('C:workproject', CONTROLS).options());
+  cleanup.push(() => session.close());
+  const usage = replay(fixture('billing'), { only: [1] });
+  await setup(usage).limits();
+  const starts = [...played.processes, ...usage.processes];
+  expect(starts.length).toBeGreaterThanOrEqual(3);
+  for (const start of starts) expect(start.spec.env.GROK_DISABLE_AUTOUPDATER).toBe('1');
+});
+
 describe('grok usage, as its own billing request reports it', () => {
   // The answer's shape as Grok 1.0.106 sent it to `_x.ai/billing`; its values are invented.
   it('reads the share of the period’s credits, under the period’s own reset', async () => {
