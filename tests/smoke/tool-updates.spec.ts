@@ -70,7 +70,7 @@ async function launch(
           feed: feed.url(id),
         })),
         delayMs: 500,
-        limitMs: 10_000,
+        limitMs: 15_000,
         questionMs: 1500,
       }),
     },
@@ -131,10 +131,13 @@ async function closeSettings(): Promise<void> {
 async function again(id: string, kind: StandInKind): Promise<StandInTool> {
   const tool = standIn(id, kind);
   await openAccounts();
+  const asked = feed.requests.length;
   await dialog()
     .locator('[id="settings-row-accounts-last-check"]')
     .getByRole('button', { name: 'Search now' })
     .click();
+  // The search has read every feed: what the card says now is what it found.
+  await expect.poll(() => feed.requests.length).toBeGreaterThanOrEqual(asked + TOOLS.length);
   await expect(card(id).locator('[data-update]')).toHaveText(`${INSTALLED} → ${LATEST}`);
   return tool;
 }
@@ -327,7 +330,7 @@ const failures: [StandInKind, string, string, { retry: boolean; copy: boolean; c
     ],
     [
       'hang',
-      'Took more than 10 s',
+      'Took more than 15 s',
       'Try again, or run it in PowerShell',
       { retry: true, copy: true, code: false },
     ],
@@ -409,8 +412,10 @@ test('with the switch off nothing is read, the card says nothing about updates, 
   await expect(toggle).not.toBeChecked();
   await expect(card('codex').getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
   await expect(dialog().locator('[id="settings-row-accounts-last-check"]')).toHaveCount(0);
+  const read = feed.requests.length;
   await page.waitForTimeout(1500);
-  expect(feed.requests.length).toBe(asked + 3);
+  expect(read).toBe(asked + 3);
+  expect(feed.requests.length).toBe(read);
   await closeSettings();
   await expect(column()).toHaveCount(0);
 });

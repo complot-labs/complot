@@ -154,7 +154,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
           ...(NAMED[id] === undefined ? {} : { name: NAMED[id] }),
         })),
         delayMs: 1500,
-        limitMs: 12_000,
+        limitMs: 15_000,
         questionMs: 1500,
       }),
     },
