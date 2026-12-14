@@ -23,6 +23,7 @@ import { SplitButton } from '../../../ui/SplitButton';
 import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
+import { TimeField } from '../../../ui/TimeField';
 import { Grid, Page, Section, Specimen } from '../parts';
 
 const MODELS = [
@@ -61,6 +62,7 @@ export function Controls() {
   const [note, setNote] = useState('');
   const [volume, setVolume] = useState(62);
   const [count, setCount] = useState(3);
+  const [time, setTime] = useState('09:00');
   const [effort, setEffort] = useState<string | null>('high');
   const [model, setModel] = useState<string | null>('claude-sonnet-4-5');
   const [branch, setBranch] = useState<string | null>('main');
@@ -325,6 +327,10 @@ export function Controls() {
               min={1}
               max={8}
             />
+          </Specimen>
+          <Specimen label="Time field: written as the app writes times · arrows move 15 min" column>
+            <TimeField label="Briefing" value={time} onValueChange={setTime} language="en" />
+            <TimeField label="Informe" value={time} onValueChange={setTime} language="es" />
           </Specimen>
           <Specimen label="Select: well · twelve options get a filter row" column>
             <Select

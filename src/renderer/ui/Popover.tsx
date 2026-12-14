@@ -13,6 +13,8 @@ export interface PopoverProps {
   readonly align?: Align;
   /** What the popover is placed against, when its trigger sits inside a surface it must clear. */
   readonly anchor?: RefObject<Element | null>;
+  /** The surface it stays inside (a side panel), instead of the window. */
+  readonly boundary?: Element | null;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   /** What takes the focus when it opens (a search field); the first control otherwise. */
@@ -29,6 +31,7 @@ export function Popover({
   side = 'bottom',
   align = 'start',
   anchor,
+  boundary,
   open,
   onOpenChange,
   initialFocus,
@@ -50,6 +53,7 @@ export function Popover({
           sideOffset={6}
           collisionPadding={8}
           {...(anchor === undefined ? {} : { anchor })}
+          {...(boundary == null ? {} : { collisionBoundary: boundary })}
         >
           <Base.Popup
             className={cx('ui-popover ui-glass', className)}

@@ -18,6 +18,7 @@ import {
 } from '../../shared/agents';
 import { catalogApp } from '../../shared/app-catalog';
 import { POLICY_MODES, type PolicyMode } from '../../shared/browser';
+import { type Life, LifeError, parseLife } from '../../shared/routine-life';
 import { RpcError } from '../../shared/rpc/errors';
 import {
   parseWatchTarget,
@@ -33,7 +34,7 @@ import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
 import { DraftError, repliesToolset } from './drafts';
 import { agentsMigrations } from './migrations';
-import { upcoming } from './schedule';
+import { systemTimeZone, upcoming } from './schedule';
 import { catalogSite, type ListedSite } from './sites';
 import type { Waits } from './supervise';
 import {
@@ -44,6 +45,7 @@ import {
 } from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
+import { readSchedule } from './understand';
 import { parseWatchLife } from './watch-life';
 import { watchesToolset } from './watch-tools';
 
@@ -190,8 +192,20 @@ function patchOf(value: unknown): AgentPatch {
   };
 }
 
+/** A routine's life from the interface: left out stays left out; `null` is "no end". */
+function lifeParam(value: unknown): Life | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  try {
+    return parseLife(value);
+  } catch (error) {
+    throw new RpcError('invalid_params', error instanceof LifeError ? error.message : 'life');
+  }
+}
+
 function routineDraftOf(value: unknown): RoutineDraft {
   const p = obj(value);
+  const life = lifeParam(p.life);
   return {
     agentId: id(p.agentId, 'agentId'),
     name: str(p.name, 'name', 200),
@@ -199,6 +213,8 @@ function routineDraftOf(value: unknown): RoutineDraft {
     schedule: obj(p.schedule, 'schedule') as unknown as RoutineDraft['schedule'],
     timeZone: strOrNull(p.timeZone, 'timeZone', 64),
     target: oneOf(p.target ?? 'main', ['main', 'own'] as const, 'target'),
+    ...(p.reason === undefined ? {} : { reason: strOrNull(p.reason, 'reason', 1000) }),
+    ...(life === undefined ? {} : { life }),
   };
 }
 
@@ -213,6 +229,8 @@ function routinePatchOf(value: unknown): RoutinePatch {
         : (obj(p.schedule, 'schedule') as unknown as RoutinePatch['schedule']),
     timeZone: strOrNull(p.timeZone, 'timeZone', 64),
     target: oneOfOrNull(p.target, ['main', 'own'] as const, 'target'),
+    reason: strOrNull(p.reason, 'reason', 1000),
+    life: lifeParam(p.life) ?? null,
   };
 }
 
@@ -738,6 +756,39 @@ export default defineDomain('agents', {
         });
       },
       scheduler: () => core.schedulerStatus(),
+      endRoutine: (params) => {
+        const p = obj(params);
+        return guard(() => core.endRoutine(id(p.id), strOrNull(p.reason, 'reason', 1000)));
+      },
+      answerLife: (params) => {
+        const p = obj(params);
+        const kind = oneOf(p.kind, ['routine', 'watch'] as const, 'kind');
+        const which = id(p.id);
+        const noticeId = str(p.noticeId, 'noticeId', 128);
+        const answer = oneOf(p.answer, ['keep', 'end'] as const, 'answer');
+        return guard(() =>
+          kind === 'watch'
+            ? core.watchDuties.answerLife(which, noticeId, answer)
+            : core.answerLife(which, noticeId, answer),
+        );
+      },
+      schedule: (params) => {
+        const p = obj(params);
+        const from = p.from;
+        if (typeof from !== 'number' || !Number.isFinite(from)) {
+          throw new RpcError('invalid_params', 'from must be a time');
+        }
+        return core.scheduleView(from, int(p.days ?? 7, 'days', 1, 42));
+      },
+      readSchedule: (params) => {
+        const p = obj(params);
+        return readSchedule(
+          str(p.text, 'text', 2000),
+          oneOfOrNull(p.language, ['en', 'es'] as const, 'language'),
+          Date.now(),
+          systemTimeZone(),
+        );
+      },
 
       apps: () => core.apps.list(),
       addApp: (params) => {

@@ -1424,7 +1424,9 @@
   .ab-ended-narrow {
     display: none;
   }
-  @container thread (width < 420px) {
+  /* Where the words would be squeezed beside a whole button (a window of 720), Start again is
+     its icon, named by its tooltip. */
+  @container thread (width < 600px) {
     .ab-ended-wide {
       display: none;
     }
@@ -2607,9 +2609,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A routine's one grey line is read: the second ink. */
   .ag-routine-when-words,
   .ag-routine-last {
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     font-variant-numeric: tabular-nums;
@@ -2621,6 +2624,50 @@
   /* A skip says why: one sentence, read in the second ink, the time and the reason alike. */
   .ag-routine-last[data-outcome="skipped"] {
     color: var(--text-2);
+  }
+  /* A line's action keeps its last word with it: never alone on a line. */
+  .ag-nowrap {
+    white-space: nowrap;
+  }
+  /* New routine, and the way to the schedule: one quiet action on the button's baseline. */
+  .ag-routines-start {
+    align-items: center;
+    gap: var(--space-12);
+    & > [data-action="to-schedule"] {
+      color: var(--text-2);
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+      font-weight: var(--weight-regular, 400);
+      &:hover {
+        color: var(--text);
+      }
+    }
+  }
+  /* Start again on a passed date: the new end, asked in place. */
+  .sc-new-end-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    width: min(280px, 100%);
+  }
+  .sc-new-end-why {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .sc-new-end-actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  /* The form opened by a click on the ruler hangs from where the click was. */
+  .sc-new-anchor {
+    position: fixed;
+    top: var(--y);
+    left: var(--x);
+    width: 0;
+    height: 0;
+    pointer-events: none;
   }
   /* The routine that is the chief's daily briefing: its mark before the name. */
   .ag-routine-mark {
@@ -2832,8 +2879,13 @@
       color: var(--warn);
     }
   }
+  /* Inside the panel (its boundary) and the window: as wide as there is room for, up to
+     360 px; when it is taller than the room, its fields scroll and the actions stay in sight. */
   .ag-routine-pop {
-    width: min(360px, calc(100vw - var(--space-32)));
+    display: flex;
+    flex-direction: column;
+    width: min(360px, var(--available-width, 100vw) - var(--space-16));
+    max-height: var(--available-height, 100vh);
   }
   /*
    * The watch form: a dialog of the kit's, so it keeps to the window clear of the title bar; its
@@ -2875,9 +2927,21 @@
   }
   .ag-routine-form {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: var(--space-12);
     min-width: 0;
+    min-height: 0;
+  }
+  .ag-routine-fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-height: 0;
+    overflow-y: auto;
+    /* Room for a field's focus ring inside the scroll. */
+    margin: calc(-1 * var(--space-4));
+    padding: var(--space-4);
   }
   .ag-routine-when {
     display: flex;

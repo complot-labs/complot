@@ -155,7 +155,16 @@ export type MessageOrigin =
       /** The words a person reads for it (the text the tool got wraps them); `null` when there are none. */
       readonly said?: string | null;
     }
-  | { readonly kind: 'routine'; readonly routineId: string; readonly name: string }
+  | {
+      readonly kind: 'routine';
+      readonly routineId: string;
+      readonly name: string;
+      /**
+       * The routine's instruction, as the person reads it: the text the tool got adds a note
+       * for the model (why it exists, when it ends, today's date). Absent before that note.
+       */
+      readonly said?: string | null;
+    }
   | {
       readonly kind: 'answer';
       readonly questionId: string;

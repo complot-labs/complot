@@ -23,6 +23,7 @@ export {
 export { ContextMenu, type ContextMenuProps } from './ContextMenu';
 export { CopyButton, type CopyButtonProps, copyText } from './CopyButton';
 export { cx } from './cx';
+export { DateField, type DateFieldProps } from './DateField';
 export { Dialog, type DialogProps } from './Dialog';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { GroupLabel, type GroupLabelProps } from './GroupLabel';
@@ -96,6 +97,7 @@ export {
   type TabsProps,
 } from './Tabs';
 export { Textarea, type TextareaProps } from './Textarea';
+export { readTime, TimeField, type TimeFieldProps, timeWords } from './TimeField';
 export { dismissToast, renameToast, toast } from './Toast';
 export { type Align, type Side, Tooltip, type TooltipProps } from './Tooltip';
 export type { ToastAction, ToastInput, ToastTone } from './toast-store';

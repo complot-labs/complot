@@ -31,6 +31,8 @@ export const uiStrings = defineStrings({
     timeWeeks: (n: number) => `${n} wk`,
     timeMonths: (n: number) => `${n} mo`,
     timeYears: (n: number) => `${n} yr`,
+    previousMonth: 'Previous month',
+    nextMonth: 'Next month',
   },
   es: {
     cancel: 'Cancelar',
@@ -61,5 +63,7 @@ export const uiStrings = defineStrings({
     timeWeeks: (n: number) => `${n} sem`,
     timeMonths: (n: number) => (n === 1 ? '1 mes' : `${n} meses`),
     timeYears: (n: number) => (n === 1 ? '1 año' : `${n} años`),
+    previousMonth: 'Mes anterior',
+    nextMonth: 'Mes siguiente',
   },
 });

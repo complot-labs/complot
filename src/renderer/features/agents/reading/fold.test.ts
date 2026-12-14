@@ -541,6 +541,39 @@ describe('own lines', () => {
     expect(notifyOf(call('complot-person.notify', { text: 'Hi' }, 'failed', T0, 10))).toBeNull();
   });
 
+  it('draws no step for ending a routine when its ended line says it', () => {
+    const ended: Item = {
+      ...base('end', 'a', T0 + 3000),
+      kind: 'notice',
+      notice: {
+        level: 'info',
+        code: 'ended',
+        text: 'Parcel check ended: every parcel has arrived',
+        resetsAt: null,
+        subject: { kind: 'routine', id: 'r1' },
+        life: { kind: 'routine', name: 'Parcel check', reason: 'every parcel has arrived' },
+      },
+    };
+    const endCall = (status: ToolCall['status']): Item => ({
+      ...base('call', 'a', T0 + 1000),
+      kind: 'tool',
+      tool: call(
+        'mcp__complot-routines__end_routine',
+        { reason: 'every parcel has arrived' },
+        status,
+        T0 + 1000,
+        200,
+      ),
+    });
+    expect(withOwnLines([endCall('done'), ended]).map((item) => item.id)).toEqual(['end']);
+    // A call that failed says what it could not do; without the line, the step stays.
+    expect(withOwnLines([endCall('failed'), ended]).map((item) => item.id)).toEqual([
+      'call',
+      'end',
+    ]);
+    expect(withOwnLines([endCall('done')]).map((item) => item.id)).toEqual(['call']);
+  });
+
   it('puts the end of a routine right above the agent’s last words of that run', () => {
     const run = routineRun(0, 'a');
     const ended: Item = {

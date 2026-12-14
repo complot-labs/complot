@@ -63,6 +63,7 @@ import { AgentSteps, showsWork } from './reading/Steps';
 import { readingStrings } from './reading/strings';
 import { askVerdict } from './reading/words';
 import { useRoom } from './room-context';
+import { StartAgain } from './schedule/StartAgain';
 import { focusDetails, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { shapeGlyph, type WatchShape } from './watches';
@@ -254,7 +255,11 @@ function RoutineMarker({ row, place }: { readonly row: Row<'user'>; readonly pla
   // A reminder that came due is news for the person: a bell line with its words, not a marker.
   if (reminder) {
     return (
-      <ReminderLine item={row.item} text={row.item.text} place={{ ...place, startsRun: true }} />
+      <ReminderLine
+        item={row.item}
+        text={origin.said ?? row.item.text}
+        place={{ ...place, startsRun: true }}
+      />
     );
   }
   return (
@@ -264,7 +269,7 @@ function RoutineMarker({ row, place }: { readonly row: Row<'user'>; readonly pla
       name={origin.name}
       at={row.item.at}
       fold={foldOf(row.item)}
-      said={row.item.text}
+      said={origin.said ?? row.item.text}
       open={{ label: r.openRoutine, run: () => focusDetails('routines', origin.routineId) }}
       openKey={`trigger:${row.item.id}`}
       marker={reminder ? 'reminder' : 'routine'}
@@ -721,11 +726,21 @@ function LifeNotice({
   const life = notice.life;
   const id = notice.subject?.id ?? null;
   if (life === undefined || life === null) return null;
+  // Its Start again: the same control wherever an end is shown, asking for a new end in place.
+  const start =
+    id === null
+      ? null
+      : (narrow: boolean) => (
+          <StartAgain kind={life.kind} id={id} name={life.name} narrow={narrow} />
+        );
+  const glyph = life.kind === 'watch' ? shapeGlyph(life.shape ?? null) : 'alarm-clock';
   if (notice.code === 'stillWanted' && id !== null) {
     return (
       <KeepOrEndCard
+        start={start}
         item={item}
         kind={life.kind}
+        glyph={glyph}
         id={id}
         name={life.name}
         reason={life.reason}
@@ -735,12 +750,6 @@ function LifeNotice({
       />
     );
   }
-  const start =
-    id === null
-      ? null
-      : life.kind === 'watch'
-        ? () => void host.call('agents.setWatchActive', { id, active: true }).catch(fail)
-        : () => void host.call('agents.setRoutineActive', { id, active: true }).catch(fail);
   // The mark that started its turn says the minute already: the line does not say it again.
   const startedAt = turnStartOf(item);
   const timed =
@@ -751,10 +760,10 @@ function LifeNotice({
       kind={life.kind}
       name={life.name}
       reason={life.reason}
-      glyph={life.kind === 'watch' ? shapeGlyph(life.shape ?? null) : 'alarm-clock'}
+      glyph={glyph}
       at={item.at}
       place={place}
-      onStart={start}
+      start={start}
       timed={timed}
     />
   );

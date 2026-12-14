@@ -1,5 +1,6 @@
 import type { Memory, MemoryKind, Routine, RoutineSchedule } from '../../shared/agents';
 import { MEMORY_KINDS } from '../../shared/agents';
+import type { Life } from '../../shared/routine-life';
 import type {
   ObjectSchema,
   ToolCallContext,
@@ -11,6 +12,17 @@ import { ToolError } from '../tools/types';
 import { shortRole } from './chief';
 import { chiefAnsweredInCall } from './framing';
 import type { AskResult } from './questions';
+import {
+  END_ROUTINE_DESCRIPTION,
+  endInput,
+  endRoutineSchema,
+  lifeInput,
+  lifeOfInput,
+  lifeProperties,
+  type RoutineLifeHost,
+  SET_LIFE_DESCRIPTION,
+  setLifeSchema,
+} from './routine-tools';
 
 /** Options every agent toolset takes: how long a waiting call holds before it returns. */
 export interface WaitOptions {
@@ -73,10 +85,13 @@ export interface RoutineInput {
   readonly schedule: RoutineSchedule | null;
   readonly timeZone: string | null;
   readonly ownConversation: boolean | null;
+  /** Why it exists and how long it runs (`create_routine` requires both). */
+  readonly reason?: string | null;
+  readonly life?: Life | null;
 }
 
 /** What the agent toolsets ask of the agents domain. Every call names the calling agent. */
-export interface AgentToolHost {
+export interface AgentToolHost extends RoutineLifeHost {
   remember(
     agentId: string,
     threadId: string | null,
@@ -293,10 +308,23 @@ function scheduleOf(raw: unknown): RoutineSchedule | null {
 }
 
 function routineLine(host: AgentToolHost, routine: Routine): string {
-  const state = routine.active ? 'active' : `paused (${routine.pausedReason ?? 'person'})`;
+  const state =
+    routine.ended != null
+      ? `ended (${routine.ended.reason || routine.ended.by})`
+      : routine.active
+        ? 'active'
+        : `paused (${routine.pausedReason ?? 'person'})`;
   const next =
     routine.nextRunAt === null ? '' : `, next ${new Date(routine.nextRunAt).toISOString()}`;
-  return `- [${routine.id}] ${routine.name}: ${host.describe(routine)}; ${state}${next}`;
+  const life =
+    routine.life == null
+      ? ', no reason or end recorded yet'
+      : routine.life.kind === 'always'
+        ? ', no end'
+        : routine.life.kind === 'until'
+          ? `, until ${routine.life.at.replace('T', ' ')}`
+          : `, until ${routine.life.condition}`;
+  return `- [${routine.id}] ${routine.name}: ${host.describe(routine)}; ${state}${next}${life}`;
 }
 
 export function memoryToolset(host: AgentToolHost): ToolsetDefinition<WaitOptions> {
@@ -461,6 +489,7 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
       type: 'boolean',
       description: 'Run in a conversation of its own instead of your main one.',
     },
+    ...lifeProperties,
   } as const;
   const inputOf = (input: Input): Partial<RoutineInput> => ({
     ...(input.name === undefined ? {} : { name: str(input.name) }),
@@ -470,10 +499,13 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
     ...(input.own_conversation === undefined
       ? {}
       : { ownConversation: input.own_conversation === true }),
+    ...(input.reason === undefined ? {} : { reason: str(input.reason) }),
+    ...(input.lasts === undefined ? {} : { life: lifeOfInput(input) }),
   });
   return {
     id: 'routines',
-    instructions: 'Your scheduled work. Runs only while the app runs.',
+    instructions:
+      'Your scheduled work. Runs only while the app runs. Every routine has a reason and a life: temporary (it ends on a date, or when something is true) or permanent. Each run reminds you of both; end a routine with end_routine when its need is gone.',
     parseOptions: parseWaitOptions,
     tools: [
       tool(
@@ -491,11 +523,11 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
       ),
       tool(
         'create_routine',
-        'Schedule recurring work for yourself. The person may be asked to approve it. To be told when something changes ("tell me when…"), start a watch instead: it costs no turn until it changes.',
+        'Schedule work for yourself. Decide whether it is temporary (about something that ends) or permanent (no end in sight) and give its reason. The person may be asked to approve it. To be told when something changes ("tell me when…"), start a watch instead: it costs no turn until it changes.',
         {
           type: 'object',
           properties: fields,
-          required: ['name', 'instruction', 'schedule'],
+          required: ['name', 'instruction', 'schedule', 'reason', 'lasts'],
           additionalProperties: false,
         },
         async (input, context) => {
@@ -509,6 +541,8 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
               schedule: scheduleOf(input.schedule),
               timeZone: opt(input.time_zone),
               ownConversation: input.own_conversation === true,
+              reason: str(input.reason),
+              life: lifeOfInput(input),
             },
             context.signal,
           );
@@ -567,6 +601,18 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
         },
         { destructiveHint: true },
       ),
+      tool('end_routine', END_ROUTINE_DESCRIPTION, endRoutineSchema, (input, context) => {
+        const { agentId, threadId } = caller(context);
+        const { id, reason } = endInput(input);
+        const routine = host.endRoutine(agentId, threadId, id, reason);
+        return `Ended: ${routine.name}.`;
+      }),
+      tool('set_routine_life', SET_LIFE_DESCRIPTION, setLifeSchema, (input, context) => {
+        const { agentId, threadId } = caller(context);
+        const { id, reason, life } = lifeInput(input);
+        const routine = host.setRoutineLife(agentId, threadId, id, reason, life);
+        return `Recorded for ${routine.name}.`;
+      }),
       tool(
         'suggest_routine',
         'Offer the person a routine for yourself when recurring work would help them. It shows as a card they accept or dismiss; nothing is created until they accept.',

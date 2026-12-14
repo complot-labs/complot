@@ -72,14 +72,15 @@ export const readingStrings = defineStrings({
     notShown: 'Not shown',
 
     // A routine's or a watch's life
-    ended: (name: string) => `${name} ended`,
+    ended: (name: string) => `Ended · ${name}`,
     stoppedWatching: (name: string) => `Stopped watching ${name}`,
     startAgain: 'Start again',
     stillWanted: (name: string) => `Keep “${name}”?`,
+    stillWatching: (name: string) => `Keep watching “${name}”?`,
     keep: 'Keep',
     end: 'End',
     kept: 'Kept',
-    endedByPerson: 'Ended',
+    endedByYou: 'You ended it',
 
     // A briefing that failed
     briefingStopped: 'Complot closed before it was written',
@@ -149,14 +150,15 @@ export const readingStrings = defineStrings({
     notShownOff: 'No se mostró: los avisos están desactivados',
     notShown: 'No se mostró',
 
-    ended: (name: string) => `${name} terminó`,
+    ended: (name: string) => `Terminada · ${name}`,
     stoppedWatching: (name: string) => `Dejó de vigilar ${name}`,
     startAgain: 'Volver a empezar',
     stillWanted: (name: string) => `¿Mantener «${name}»?`,
+    stillWatching: (name: string) => `¿Seguir vigilando «${name}»?`,
     keep: 'Mantener',
     end: 'Terminar',
     kept: 'Se mantiene',
-    endedByPerson: 'Terminada',
+    endedByYou: 'Se terminó a mano',
 
     briefingStopped: 'Complot se cerró antes de escribirlo',
     briefingInterrupted: 'Se detuvo',

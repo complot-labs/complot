@@ -276,7 +276,7 @@ describe('an app that acts', () => {
 
 describe('the team asks', () => {
   const ROUTINE =
-    'call complot-routines.create_routine {"name":"Inbox","instruction":"Check it.","schedule":{"kind":"daily","time":"09:00"}}';
+    'call complot-routines.create_routine {"name":"Inbox","instruction":"Check it.","schedule":{"kind":"daily","time":"09:00"},"reason":"Keep the inbox in view","lasts":"always"}';
   const AGENT =
     'call complot-agents.create_agent {"name":"Helper","role":"reads","instructions":"Be brief."}';
 

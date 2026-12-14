@@ -405,9 +405,11 @@ describe('a watch’s life', () => {
     expect(() => core.setWatchActive(watch.id, true)).toThrow('Its end date passed');
   });
 
-  it('does not ask whether to keep a watch while that ask has no answer to give', async () => {
+  it('does not ask whether to keep a watch when the ask is off', async () => {
     const { core, look, address, wakes, notices, notes, clock } = await setup();
-    expect(core.watchDuties.asksStillWanted).toBe(false);
+    // On in the app (its answer is wired through agents.answerLife); off here to prove the switch.
+    expect(core.watchDuties.asksStillWanted).toBe(true);
+    core.watchDuties.asksStillWanted = false;
     const watch = address({
       everySeconds: 86_400,
       life: { kind: 'when', condition: 'the final is played' },
@@ -459,7 +461,7 @@ describe('a watch’s life', () => {
     expect(core.watches.get(kept.id)).toMatchObject({ active: true, ended: null });
     expect(core.watches.get(ends.id)).toMatchObject({
       active: false,
-      ended: { by: 'person', reason: 'Ended by you' },
+      ended: { by: 'person', reason: 'You ended it' },
     });
     expect(() => core.watchDuties.answerLife(ends.id, itemOf(ends.id), 'keep')).toThrow(
       'This question is not open',

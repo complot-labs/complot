@@ -51,7 +51,7 @@ describe('times in words', () => {
     expect(plain(whenWords(at(14, 18), now, 'en', en))).toBe('today at 6:00 pm');
     expect(plain(whenWords(at(15, 9), now, 'en', en))).toBe('tomorrow at 9:00 am');
     expect(plain(whenWords(at(17, 9), now, 'en', en))).toBe('Saturday at 9:00 am');
-    expect(plain(whenWords(at(28, 9), now, 'en', en))).toBe('Jan 28 at 9:00 am');
+    expect(plain(whenWords(at(28, 9), now, 'en', en))).toBe('January 28 at 9:00 am');
   });
 
   it('names weekdays from Sunday', () => {
@@ -67,7 +67,7 @@ describe('a schedule as a sentence', () => {
   it('reads daily and weekly schedules', () => {
     expect(words({ kind: 'daily', time: '09:00' } as RoutineSchedule)).toBe('Every day at 9:00 am');
     expect(words({ kind: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' } as RoutineSchedule)).toBe(
-      'Every weekday at 9:00 am',
+      'Weekdays at 9:00 am',
     );
     expect(words({ kind: 'weekly', days: [6, 0], time: '10:00' } as RoutineSchedule)).toBe(
       'Weekends at 10:00 am',
@@ -77,7 +77,10 @@ describe('a schedule as a sentence', () => {
     ).toBe('Every day at 7:15 am');
     // Monday comes first, whatever order the days were given in.
     expect(words({ kind: 'weekly', days: [3, 1], time: '09:00' } as RoutineSchedule)).toBe(
-      'Every Mon & Wed at 9:00 am',
+      'Every Monday and Wednesday at 9:00 am',
+    );
+    expect(words({ kind: 'weekly', days: [5, 1, 3], time: '09:00' } as RoutineSchedule)).toBe(
+      'Every Monday, Wednesday, and Friday at 9:00 am',
     );
   });
 
@@ -96,7 +99,35 @@ describe('a schedule as a sentence', () => {
         to: '18:00',
         days: [1, 2],
       } as RoutineSchedule),
-    ).toBe('Every 2 hours from 9:00 am to 6:00 pm on Mon & Tue');
+    ).toBe('Every 2 hours from 9:00 am to 6:00 pm on Monday and Tuesday');
+    expect(
+      scheduleWords(
+        {
+          kind: 'interval',
+          every: 30,
+          unit: 'minutes',
+          from: '09:00',
+          to: '17:00',
+          days: [1, 2, 3, 4, 5],
+        },
+        'en',
+        agentsStrings.en,
+      ),
+    ).toBe('Every 30 minutes from 9:00 am to 5:00 pm on weekdays');
+    expect(
+      scheduleWords(
+        {
+          kind: 'interval',
+          every: 30,
+          unit: 'minutes',
+          from: '09:00',
+          to: '17:00',
+          days: [1, 2, 3, 4, 5],
+        },
+        'es',
+        agentsStrings.es,
+      ),
+    ).toBe('Cada 30 minutos de 9:00 a 17:00 de lunes a viernes');
   });
 
   it('reads the rest', () => {
@@ -111,7 +142,13 @@ describe('a schedule as a sentence', () => {
       kind: 'once',
       at: new Date(2026, 0, 14, 9).toISOString(),
     } as RoutineSchedule);
-    expect(once).toBe('Once, Jan 14 at 9:00 am');
+    expect(once).toBe('Once, January 14 at 9:00 am');
+    // Where the time is said beside it, a one-time schedule is only "Once".
+    expect(
+      plain(
+        scheduleWords({ kind: 'once', at: '2026-01-14T09:00' } as RoutineSchedule, 'en', en, true),
+      ),
+    ).toBe('Once');
   });
 
   it('speaks Spanish too', () => {
@@ -119,6 +156,43 @@ describe('a schedule as a sentence', () => {
       scheduleWords({ kind: 'daily', time: '09:00' } as RoutineSchedule, 'es', es),
     );
     expect(daily).toBe('Cada día a las 9:00');
+    const es_ = (schedule: RoutineSchedule): string => plain(scheduleWords(schedule, 'es', es));
+    // Whole day names, an article before the list.
+    expect(es_({ kind: 'weekly', days: [5, 1, 3], time: '09:00' } as RoutineSchedule)).toBe(
+      'Los lunes, miércoles y viernes a las 9:00',
+    );
+    expect(es_({ kind: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' } as RoutineSchedule)).toBe(
+      'De lunes a viernes a las 9:00',
+    );
+    expect(
+      es_({
+        kind: 'interval',
+        every: 2,
+        unit: 'hours',
+        from: '09:00',
+        to: '18:00',
+        days: [1, 2],
+      } as RoutineSchedule),
+    ).toBe('Cada 2 horas de 9:00 a 18:00 los lunes y martes');
+    // A day in a sentence takes its article and is written whole ("el mar" reads as the sea).
+    const once = es_({
+      kind: 'once',
+      at: new Date(2026, 11, 14, 9, 45).toISOString(),
+    } as RoutineSchedule);
+    expect(once).toBe('Una vez, el 14 de diciembre a las 9:45');
+  });
+
+  it('writes a moment in a sentence with its article in Spanish', () => {
+    const now = new Date(2026, 11, 14, 12).getTime();
+    expect(plain(whenWords(new Date(2026, 11, 17, 13, 6).getTime(), now, 'es', es))).toBe(
+      'el jueves a las 13:06',
+    );
+    expect(plain(whenWords(new Date(2026, 11, 28, 9, 45).getTime(), now, 'es', es))).toBe(
+      'el 28 de diciembre a las 9:45',
+    );
+    expect(plain(whenWords(new Date(2026, 11, 28, 9, 45).getTime(), now, 'en', en))).toBe(
+      'December 28 at 9:45 am',
+    );
   });
 
   it('says one o’clock in the singular in Spanish', () => {

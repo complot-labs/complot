@@ -1,4 +1,6 @@
 import type { ShortcutDefinition } from '../../lib/shortcuts';
+import { toggleSchedule } from './schedule/store';
+import { scheduleStrings } from './schedule/strings';
 import { agentsStore, openCreate, selectAgent } from './store';
 import { agentsStrings } from './strings';
 
@@ -17,6 +19,12 @@ export const agentsShortcuts = {
     scope: 'agents',
     label: (language) => agentsStrings[language].newAgent,
     run: () => openCreate(),
+  },
+  'agents.schedule': {
+    binding: 'Ctrl+Shift+S',
+    scope: 'agents',
+    label: (language) => scheduleStrings[language].schedule,
+    run: () => toggleSchedule(),
   },
   'agents.next': {
     binding: 'Alt+ArrowDown',

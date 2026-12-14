@@ -42,11 +42,10 @@ const FIRST_LOOK_MS = 40_000;
 
 /**
  * Whether a watch until something happens that saw no change for days asks the person whether to
- * keep it. Off until the answer has a way back (`agents.answerLife` for kind 'watch', calling
- * `answerLife` below): a question with no choice to make is a dead end. Whoever wires that
- * answer turns this on.
+ * keep it. On: the answer comes back through `agents.answerLife` for kind 'watch', which calls
+ * `answerLife` below.
  */
-export const STILL_WANTED_ASK = false;
+export const STILL_WANTED_ASK = true;
 
 /** A refusal the interface and the tools word (the core's `AgentsError`). */
 type Refuse = (code: string, message: string) => Error;

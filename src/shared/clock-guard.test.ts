@@ -20,6 +20,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'shared/i18n.ts': 'the one writer',
   'host/agents/schedule.ts': "reads a zone's wall clock as numbers to compute the next run",
   'host/agents/instructions.ts': 'written for the model, in English, on a 24 hour clock',
+  'host/agents/model-date.ts': "a routine's run tells the model today's date, in English",
 };
 
 function sourceFiles(dir: string): string[] {

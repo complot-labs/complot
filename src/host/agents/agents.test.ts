@@ -282,7 +282,11 @@ describe('agents', () => {
     expect(runs.every((r) => r.threadId === thread && r.turnId !== null)).toBe(true);
     const sent = items(thread).filter((i) => i.kind === 'user');
     expect(sent).toHaveLength(2);
-    expect(sent[0]).toMatchObject({ origin: { kind: 'routine', routineId: routine.id } });
+    // The person reads the instruction; the model also gets a note about the routine's life.
+    expect(sent[0]).toMatchObject({
+      origin: { kind: 'routine', routineId: routine.id, said: 'Say hello.' },
+    });
+    expect(sent[0]?.kind === 'user' && sent[0].text.startsWith('Say hello.\n')).toBe(true);
   });
 
   it('pauses a routine that fails three times in a row and says so in the conversation', async () => {
