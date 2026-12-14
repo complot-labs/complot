@@ -62,7 +62,13 @@ const WORDS = {
   },
 }[language];
 
-async function resize(app: ElectronApplication, width: number, height: number): Promise<void> {
+/** Resizes the window and waits until the page is drawn at the new size: a picture taken sooner keeps the old one. */
+async function resize(
+  app: ElectronApplication,
+  page: Page,
+  width: number,
+  height: number,
+): Promise<void> {
   await app.evaluate(
     ({ BrowserWindow }, size) => {
       const win = BrowserWindow.getAllWindows()[0];
@@ -73,6 +79,8 @@ async function resize(app: ElectronApplication, width: number, height: number): 
     },
     { width, height },
   );
+  await page.waitForFunction((wanted) => window.innerWidth === wanted, width, { timeout: 10_000 });
+  await settle(page);
 }
 
 async function settle(page: Page, ms = 400): Promise<void> {
@@ -146,7 +154,7 @@ try {
   say(`${theme} ${language}`);
   // Three agents, nothing scheduled: the empty screen.
   await session(async (app, page) => {
-    await resize(app, 1280, 800);
+    await resize(app, page, 1280, 800);
     await page.waitForSelector('.ag-starts[data-ready]');
     await create(
       page,
@@ -169,7 +177,7 @@ try {
     const shot = shooter(page);
     await openSchedule(page);
     await shot('01-empty', 'Nothing scheduled: one line and the field');
-    await resize(app, 720, 600);
+    await resize(app, page, 720, 600);
     await shot('01-empty-narrow', 'The empty screen at 720×600');
   });
 
@@ -179,7 +187,7 @@ try {
   await session(
     async (app, page) => {
       const shot = shooter(page);
-      await resize(app, 1280, 800);
+      await resize(app, page, 1280, 800);
       await page.locator('.ag-row', { hasText: 'Ledger' }).first().click();
       await page.waitForSelector('.ag-schedule-entry');
       await shot(
@@ -284,12 +292,12 @@ try {
       await field.fill(WORDS.unread);
       await page.waitForSelector('.sc-add-reading[data-reading="unread"]');
       await shot('14-field-unread', 'The field not read: the words it could not place');
-      await resize(app, 720, 600);
+      await resize(app, page, 720, 600);
       await shot('15-field-narrow', 'The field at 720×600');
       await field.fill('');
       await page.locator('.sc-view').evaluate((element) => element.scrollTo({ top: 0 }));
       await shot('16-dozen-narrow', 'The schedule at 720×600');
-      await resize(app, 1280, 800);
+      await resize(app, page, 1280, 800);
 
       // A row opened: why it exists (editable), its runs, its actions.
       const row = page

@@ -51,6 +51,8 @@ export interface SeedRoutine {
   readonly runs?: readonly SeedRun[];
   /** Nothing to tell for this many days and runs (the question "keep it?" counts them). */
   readonly quiet?: { readonly days: number; readonly runs: number };
+  /** What a failed run says, in the language of the pictures. */
+  readonly failure?: string;
 }
 
 const pad = (value: number): string => String(value).padStart(2, '0');
@@ -143,6 +145,7 @@ export function dozen(language: 'en' | 'es' = 'en'): SeedRoutine[] {
       schedule: { kind: 'weekly', days: [1, 3, 5], time: '18:00' },
       life: { kind: 'always' },
       runs: ['ran', 'ran', 'failed', 'ran', 'news', 'failed'],
+      failure: w('The stand-in page did not load', 'La página de prueba no cargó'),
     },
     {
       agent: 'Ledger',
@@ -385,7 +388,7 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
           kind === 'skipped' ? null : at,
           kind === 'skipped' ? null : at + 90_000,
           kind === 'ran' || kind === 'news' ? 'completed' : kind,
-          REASONS[kind],
+          kind === 'failed' ? (entry.failure ?? REASONS.failed) : REASONS[kind],
           kind === 'news' ? 1 : 0,
           // A skipped fire records what held it back: the run before, still going.
           kind === 'skipped' ? 'running' : null,
