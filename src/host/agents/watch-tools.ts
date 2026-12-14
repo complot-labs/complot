@@ -69,12 +69,13 @@ export const WATCH_LASTS = ['once', 'always', 'until_date', 'until_condition'] a
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-const DEFAULT_INSTRUCTION = 'Tell the person what changed, in one short sentence.';
+const DEFAULT_INSTRUCTION = 'Tell me what changed, in one short sentence.';
 
 const lifeFields = {
   reason: {
     type: 'string',
-    description: 'Why the person wants this, in their words, one line.',
+    description:
+      'Why it is wanted: one line the person reads on the watch, written to them as “you” (“you want the final score”).',
     maxLength: 300,
   },
   lasts: {
@@ -98,7 +99,8 @@ const lifeFields = {
 const wakeFields = {
   instruction: {
     type: 'string',
-    description: 'What to do when it wakes you. Default: tell the person what changed.',
+    description:
+      'What to do when it wakes you, as the person would ask it (“Tell me the new score”). Default: tell them what changed.',
     maxLength: 2000,
   },
   wake_when: {
@@ -445,7 +447,8 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
             id: { type: 'string', description: 'Its name or id.', maxLength: 80 },
             reason: {
               type: 'string',
-              description: 'Why it ends, in the person’s words, one line (“the match ended”).',
+              description:
+                'Why it ends: one line the person reads, written to them as “you” (“the match ended”, “you said to stop”).',
               maxLength: 300,
             },
           },

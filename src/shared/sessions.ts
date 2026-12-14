@@ -12,6 +12,7 @@
  */
 
 import { choice, flag, integer, type SettingSpec, text } from './setting';
+import type { WatchShape } from './watch-kinds';
 
 /** `claude`, `codex`, `grok`, `opencode`, `antigravity`, `cursor`, or another registered driver. */
 export type ProviderId = string;
@@ -191,6 +192,8 @@ export type MessageOrigin =
       readonly said: string;
       /** What it follows; absent on wakes from before the other kinds (an app). */
       readonly on?: 'app' | 'page' | 'address';
+      /** What it follows as its glyph tells (mail or an app's tool where `on` says app). */
+      readonly shape?: WatchShape;
       /** What changed, in one line ("1 – 0 → 2 – 0"); absent when it is new items. */
       readonly change?: string | null;
     };
@@ -476,6 +479,8 @@ export interface NoticeLife {
   readonly reason: string;
   /** `stillWanted` only: how the person answered (`null` while it stands). */
   readonly answer?: 'keep' | 'end' | null;
+  /** A watch's: what it follows, for its glyph. */
+  readonly shape?: WatchShape;
 }
 
 export interface TurnSummary {

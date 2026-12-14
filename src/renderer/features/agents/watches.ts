@@ -12,6 +12,7 @@
  */
 import { type RefObject, useEffect, useState } from 'react';
 import type { Watch, WatchLook } from '../../../shared/agents';
+import { type WatchShape, watchShapeOf } from '../../../shared/watch-kinds';
 import { host } from '../../lib/host';
 import { watchOnScreen } from '../../lib/on-screen';
 import { createStore, type Store, useStore } from '../../lib/store';
@@ -200,12 +201,10 @@ export function useAllWatches(): WatchesState {
 // ------------------------------------------------------------ how one reads
 
 /** What a watch follows, for its glyph: mail, an app's tool, a page, an address. */
-export type WatchShape = 'mail' | 'tool' | 'page' | 'address';
+export type { WatchShape };
 
 export function watchShape(watch: Pick<Watch, 'kind' | 'target'>): WatchShape {
-  if (watch.kind === 'page') return 'page';
-  if (watch.kind === 'address') return 'address';
-  return watch.target?.kind === 'app' && watch.target.tool !== null ? 'tool' : 'mail';
+  return watchShapeOf(watch);
 }
 
 const GLYPHS: Readonly<Record<WatchShape, IconName>> = {
@@ -218,6 +217,14 @@ const GLYPHS: Readonly<Record<WatchShape, IconName>> = {
 /** The glyph of a watch's kind. */
 export function watchGlyph(watch: Pick<Watch, 'kind' | 'target'>): IconName {
   return GLYPHS[watchShape(watch)];
+}
+
+/**
+ * The glyph of what a watch follows, by its shape; the eye where no kind is known (a wake or an
+ * end written before shapes were kept, a list of watches).
+ */
+export function shapeGlyph(shape: WatchShape | null | undefined): IconName {
+  return shape == null ? 'eye' : GLYPHS[shape];
 }
 
 /** Where a watch stands: looking, switched off, stopped on its own after failed looks, or ended. */

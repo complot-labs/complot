@@ -11,6 +11,7 @@ import type { Language } from '../../shared/i18n';
 import type { NotifyAbout } from '../../shared/notify';
 import { cleanReason, type EndedBy, STALE_DAYS } from '../../shared/routine-life';
 import type { MessageOrigin, Notice } from '../../shared/sessions';
+import { watchShapeOf } from '../../shared/watch-kinds';
 import type { BrowserService } from '../browser/service';
 import { ToolError } from '../tools/types';
 import type { Accounts } from './accounts';
@@ -291,6 +292,7 @@ export class WatchDuties {
       count,
       said: watch.instruction,
       on: watch.kind,
+      shape: watchShapeOf(watch),
       change,
     });
     return { threadId, done };
@@ -435,8 +437,10 @@ export class WatchDuties {
     if (where === null) return;
     const { agent, threadId } = where;
     const w = this.#words();
-    const reason =
-      ending.by === 'date' ? w.endedByDate : ending.reason === '' ? w.endedByAgent : ending.reason;
+    // A line after a middle dot ends with no period of its own (the agent's words may carry one).
+    const reason = noFinalPeriod(
+      ending.by === 'date' ? w.endedByDate : ending.reason === '' ? w.endedByAgent : ending.reason,
+    );
     const text = `${w.ended(watch.name)} · ${reason}`;
     if (threadId !== null) {
       d.note(threadId, {
@@ -445,7 +449,7 @@ export class WatchDuties {
         text,
         resetsAt: null,
         subject: { kind: 'watch', id: watch.id },
-        life: { kind: 'watch', name: watch.name, reason },
+        life: { kind: 'watch', name: watch.name, reason, shape: watchShapeOf(watch) },
       });
     }
     if (ending.by === 'date') d.notify(agent.id, threadId, text);
@@ -463,7 +467,16 @@ export class WatchDuties {
     if (browser === null || !browser.available) {
       throw d.refuse('agents.invalid', 'The agent’s computer runs only inside the app');
     }
-    await browser.openHeld(`agent:${watch.agentId}`, target.url);
+    const tab = await browser.openHeld(`agent:${watch.agentId}`, target.url);
+    // Signed out: the person signs in there, and the watch starts again when they hand the page
+    // back (or close it). Not before: a check while they sign in would only fail again.
+    if (watch.stopped?.reason !== 'signedOut') return;
+    const off = browser.subscribe((event) => {
+      if (event.tabId !== tab.id || event.tab?.held === true) return;
+      off();
+      const now = d.store.get(id);
+      if (now?.stopped?.reason === 'signedOut' && now.ended === null) this.setActive(id, true);
+    });
   }
 
   /** What the watch tools ask of the domain. */
@@ -501,6 +514,14 @@ const quietSince = (watch: WatchRecord): number => watch.changedAt ?? watch.crea
 
 const quietDays = (watch: WatchRecord, now: number): number =>
   Math.max(1, Math.floor((now - quietSince(watch)) / DAY));
+
+/** One line said after a middle dot: no final period (an ellipsis stays). */
+export function noFinalPeriod(text: string): string {
+  return text
+    .trim()
+    .replace(/(?<!\.)\.$/u, '')
+    .trimEnd();
+}
 
 /** A watch until something happens, looking, never asked, with no change for `STALE_DAYS` days. */
 export function staleWatch(watch: WatchRecord, now: number): boolean {

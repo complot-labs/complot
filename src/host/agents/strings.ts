@@ -219,18 +219,18 @@ export const agentStrings = defineStrings({
 export const watchStrings = defineStrings({
   en: {
     stoppedSignedOut: (name: string, agent: string) =>
-      `The watch “${name}” stopped: the site signed out. Sign in on ${agent}’s computer, then turn the watch back on.`,
+      `The watch “${name}” failed: the site signed out. Sign in on ${agent}’s computer and it starts again.`,
     stoppedBlocked: (name: string, agent: string) =>
-      `The watch “${name}” stopped: the site is blocked for ${agent}. Allow it, then turn the watch back on.`,
+      `The watch “${name}” failed: the site is blocked for ${agent}. Allow it, then turn the watch on.`,
     stoppedGone: (name: string, agent: string) =>
-      `The watch “${name}” stopped: what it read is no longer there. Ask ${agent} to watch it again.`,
+      `The watch “${name}” failed: what it checked is no longer there. Ask ${agent} to watch it again.`,
     stoppedFailing: (name: string) =>
-      `The watch “${name}” stopped after three failed looks. Turn it back on to try again.`,
+      `The watch “${name}” failed 3 checks in a row. Turn it on to try again.`,
     ceiling: (name: string, perHour: number) =>
       `The watch “${name}” changed more than ${perHour === 1 ? 'once' : `${perHour} times`} this hour. The rest waits for the next hour.`,
     endedByDate: 'Its end date came',
     endedByAgent: 'Ended by the agent',
-    ended: (name: string) => `The watch “${name}” ended`,
+    ended: (name: string) => `Stopped watching “${name}”`,
     endedByYou: 'Ended by you',
     stillWanted: (name: string) => `Keep watching “${name}”?`,
     staleReason: (days: number) =>
@@ -238,19 +238,19 @@ export const watchStrings = defineStrings({
   },
   es: {
     stoppedSignedOut: (name: string, agent: string) =>
-      `La vigilancia «${name}» se detuvo: el sitio cerró la sesión. Hay que iniciar sesión en la computadora de ${agent} y volver a encenderla.`,
+      `La vigilancia «${name}» falló: el sitio cerró la sesión. Al iniciar sesión en la computadora de ${agent}, vuelve a empezar.`,
     stoppedBlocked: (name: string, agent: string) =>
-      `La vigilancia «${name}» se detuvo: el sitio está bloqueado para ${agent}. Hay que permitirlo y volver a encenderla.`,
+      `La vigilancia «${name}» falló: el sitio está bloqueado para ${agent}. Hay que permitirlo y volver a activarla.`,
     stoppedGone: (name: string, agent: string) =>
-      `La vigilancia «${name}» se detuvo: lo que leía ya no está. Se le puede pedir a ${agent} que lo vigile de nuevo.`,
+      `La vigilancia «${name}» falló: lo que revisaba ya no está. Se le puede pedir a ${agent} que lo vigile de nuevo.`,
     stoppedFailing: (name: string) =>
-      `La vigilancia «${name}» se detuvo tras tres intentos fallidos. Se puede volver a encender para probar de nuevo.`,
+      `La vigilancia «${name}» falló 3 revisiones seguidas. Se puede volver a activar para probar de nuevo.`,
     ceiling: (name: string, perHour: number) =>
       `La vigilancia «${name}» cambió más de ${perHour === 1 ? 'una vez' : `${perHour} veces`} en esta hora. El resto espera a la hora siguiente.`,
     endedByDate: 'Llegó su fecha de fin',
     endedByAgent: 'La terminó el agente',
-    ended: (name: string) => `La vigilancia «${name}» terminó`,
-    endedByYou: 'La terminaste vos',
+    ended: (name: string) => `Dejó de vigilar «${name}»`,
+    endedByYou: 'Se terminó a mano',
     stillWanted: (name: string) => `¿Seguir vigilando «${name}»?`,
     staleReason: (days: number) =>
       `Lo que sigue no cambió en ${days === 1 ? 'un día' : `${days} días`}`,

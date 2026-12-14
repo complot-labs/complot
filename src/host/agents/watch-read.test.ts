@@ -209,3 +209,13 @@ describe('what a watch takes', () => {
     expect(readsOnly({ name: 'get_x', annotations: { readOnlyHint: false } })).toBe(false);
   });
 });
+
+describe('a reason said after a middle dot', () => {
+  it('loses one final period and keeps an ellipsis', async () => {
+    const { noFinalPeriod } = await import('./watch-duties');
+    expect(noFinalPeriod('The match ended.')).toBe('The match ended');
+    expect(noFinalPeriod(' You said to stop. ')).toBe('You said to stop');
+    expect(noFinalPeriod('Still going...')).toBe('Still going...');
+    expect(noFinalPeriod('Two. Sentences.')).toBe('Two. Sentences');
+  });
+});

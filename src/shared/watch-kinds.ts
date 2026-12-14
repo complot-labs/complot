@@ -103,6 +103,21 @@ export const WATCH_LONGEST = 24 * 60 * 60;
 
 export type WatchPace = keyof typeof WATCH_FLOOR;
 
+/**
+ * What a watch follows as the person tells kinds apart (one glyph each, everywhere it is drawn):
+ * mail arriving in an app, an app's read tool, a page in the agent's browser, a web address.
+ */
+export type WatchShape = 'mail' | 'tool' | 'page' | 'address';
+
+export function watchShapeOf(watch: {
+  readonly kind: WatchKind;
+  readonly target: WatchTarget | null;
+}): WatchShape {
+  if (watch.kind === 'page') return 'page';
+  if (watch.kind === 'address') return 'address';
+  return watch.target?.kind === 'app' && watch.target.tool !== null ? 'tool' : 'mail';
+}
+
 export function paceOf(target: WatchTarget | null): WatchPace {
   if (target === null || target.kind === 'app') return 'app';
   if (target.kind === 'address') return 'address';

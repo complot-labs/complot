@@ -3,7 +3,12 @@ import type { AgentDraft, Watch, WatchDraft, WatchLook } from '../../shared/agen
 import type { Notification, NotifyRequest } from '../../shared/notify';
 import type { Item, Notice } from '../../shared/sessions';
 import type { PagePart } from '../../shared/watch-kinds';
-import type { BrowserService, PartFound, WatchPagesService } from '../browser/service';
+import type {
+  BrowserService,
+  BrowserTabEvent,
+  PartFound,
+  WatchPagesService,
+} from '../browser/service';
 import type { PartRead } from '../browser/watch-pages';
 import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
@@ -61,6 +66,8 @@ interface Page {
   reads: number;
   /** Pages opened in the person's hands: profile and address. */
   held: string[];
+  /** Who listens to the tabs (a held page handed back is said here). */
+  tabs?: ((event: BrowserTabEvent) => void) | null;
 }
 
 const PART: PagePart = { css: '#score', anchor: 'Live', tag: 'div', label: 'Score' };
@@ -87,13 +94,18 @@ function standInBrowser(site: Site, page: Page): BrowserService {
   return {
     available: true,
     tabs: () => [],
-    subscribe: () => () => undefined,
+    subscribe: (listener) => {
+      page.tabs = listener;
+      return () => {
+        if (page.tabs === listener) page.tabs = null;
+      };
+    },
     close: async () => undefined,
     closeProfile: async () => undefined,
     tab: () => null,
     openHeld: async (profile, url) => {
       page.held.push(`${profile} ${url}`);
-      return {} as Awaited<ReturnType<BrowserService['openHeld']>>;
+      return { id: `held-${page.held.length}` } as Awaited<ReturnType<BrowserService['openHeld']>>;
     },
     handBack: () => undefined,
     fetchIn: async (_profile, url) => {
@@ -295,7 +307,7 @@ describe('a watch on an address', () => {
   });
 
   it('stops after three failed looks and tells the person once what to do', async () => {
-    const { core, site, look, address, log, notices, notes, clock } = await setup();
+    const { core, agent, site, page, look, address, log, notices, notes, clock } = await setup();
     const watch = address();
     await look(0);
     site.status = 401;
@@ -305,7 +317,7 @@ describe('a watch on an address', () => {
     await look(10 * SECOND);
     expect(log(watch)[0]).toMatchObject({ outcome: 'stopped', reason: 'signedOut' });
     const text =
-      'The watch “score.test” stopped: the site signed out. Sign in on Scout’s computer, then turn the watch back on.';
+      'The watch “score.test” failed: the site signed out. Sign in on Scout’s computer and it starts again.';
     await until(() => notes.length === 1);
     expect(
       notices()
@@ -323,6 +335,18 @@ describe('a watch on an address', () => {
     const reads = site.reads;
     await clock.advance(5 * MINUTE);
     expect(site.reads).toBe(reads);
+
+    // The row's one action: sign in on the agent's computer. The watch starts again when the
+    // person hands the page back, not before (a check while they sign in would only fail).
+    await core.watchDuties.openPage(watch.id);
+    expect(page.held).toEqual([`agent:${agent.id} https://score.test/live.json`]);
+    expect(core.watches.get(watch.id)).toMatchObject({ active: false });
+    site.status = 200;
+    page.tabs?.({ tabId: 'held-1', profile: `agent:${agent.id}`, tab: { held: false } as never });
+    expect(core.watches.get(watch.id)).toMatchObject({ active: true, stopped: null });
+    await clock.advance(SECOND);
+    expect(site.reads).toBeGreaterThan(reads);
+    expect(page.tabs ?? null).toBeNull();
   });
 
   it('only waits longer while the network is gone, and picks up after without a burst', async () => {
@@ -372,9 +396,9 @@ describe('a watch’s life', () => {
     const ended = notices().filter((n) => n.code === 'ended');
     expect(ended).toHaveLength(1);
     expect(ended[0]).toMatchObject({
-      text: 'The watch “score.test” ended · Its end date came',
+      text: 'Stopped watching “score.test” · Its end date came',
       subject: { kind: 'watch', id: watch.id },
-      life: { kind: 'watch', name: 'score.test', reason: 'Its end date came' },
+      life: { kind: 'watch', name: 'score.test', reason: 'Its end date came', shape: 'address' },
     });
     expect(notes).toHaveLength(1);
     // Start again needs an end still ahead.

@@ -242,7 +242,7 @@ try {
     await page.locator('[data-action="new-agent"]').first().click();
     const form = page.locator('[data-form="create-agent"]');
     await form.getByLabel('Name', { exact: true }).fill('Scout');
-    await form.getByLabel('Role', { exact: true }).fill('Follows the scores for the person');
+    await form.getByLabel('Role', { exact: true }).fill('Follows the scores');
     await form.getByLabel('Instructions').fill('Be brief.');
     await pickModel(form);
     if (values.model === undefined) throw new Error('Listed the models; nothing was sent.');
