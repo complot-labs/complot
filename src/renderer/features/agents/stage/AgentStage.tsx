@@ -528,7 +528,8 @@ function StagePill({
     waits !== null && question === null && !chat && status?.threadId != null
       ? status.threadId
       : null;
-  // With the conversation open, Answer goes to the ask itself, in the column.
+  // With the conversation open, Answer goes to the ask itself, in the column: to its first
+  // answer, past the card's head (where Permission opens the level, which answers nothing).
   const answer = (): void => {
     if (!chat) {
       onShowChat();
@@ -536,7 +537,11 @@ function StagePill({
     }
     const card = document.querySelector<HTMLElement>('.ag-cs-chat .th-request');
     card?.scrollIntoView({ block: 'nearest' });
-    (card?.querySelector<HTMLElement>('input, textarea, button') ?? card)?.focus();
+    (
+      card?.querySelector<HTMLElement>(
+        ':is(input, textarea, button):not(.th-request-head *, :disabled)',
+      ) ?? card
+    )?.focus();
   };
   const finish = (signedIn: boolean): void =>
     call(host.call('agents.finishSiteSignIn', { tabId: page.id, signedIn }));

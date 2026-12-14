@@ -559,6 +559,13 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await expect(column()).toHaveCount(1);
       await expect(toggle).toHaveAttribute('aria-pressed', 'true');
       await expect(exchange()).toHaveCount(0);
+      // With the conversation beside it, Review goes to the ask's first answer, past its head's
+      // Permission control (which opens the level and answers nothing).
+      await expect(column().locator('.th-request [data-action="open-level"]')).toHaveCount(1);
+      await review.click();
+      const focused = page.locator(`${stage} .ag-cs-chat .th-request :focus`);
+      await expect(focused).toHaveCount(1);
+      await expect(focused).not.toHaveAttribute('data-action', 'open-level');
       await column().getByRole('button', { name: 'Allow', exact: true }).click();
       // The queued message goes out by itself once the ask is answered.
       await expect(column().locator('.th-scroll')).toContainText('Then tell me what changed', {
