@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Agent } from '../../../shared/agents';
 import type { Item } from '../../../shared/sessions';
+import type { FaceState } from '../motif/face/looks';
 
 /** What the rows of a conversation know about the room they are in. */
 export interface Room {
@@ -21,6 +22,38 @@ export interface Room {
 }
 
 export const RoomContext = createContext<Room | null>(null);
+
+/**
+ * The state the face of a run shows. The face beside the turn under way follows the agent's
+ * state (working, thinking, waiting); a turn that failed keeps the worried face with its mark;
+ * every other run's face is at rest. Its own context: a change of state draws the faces again,
+ * not every row.
+ */
+export interface FacesNow {
+  /** The turn under way, if any. */
+  readonly liveTurn: string | null;
+  /** What the agent shows while that turn runs. */
+  readonly live: FaceState;
+  /** Turns that ended failed. */
+  readonly failed: ReadonlySet<string>;
+}
+
+export const FacesContext = createContext<FacesNow>({
+  liveTurn: null,
+  live: 'idle',
+  failed: new Set(),
+});
+
+/** The turns that ended failed, as one key that changes only when one more does. */
+export function failedTurns(items: readonly Item[]): string {
+  const ids: string[] = [];
+  for (const item of items) {
+    if (item.kind === 'turnEnd' && item.summary.status === 'failed' && item.turnId !== null) {
+      ids.push(item.turnId);
+    }
+  }
+  return ids.join(' ');
+}
 
 /**
  * The tasks whose failure came back to this conversation as a message from the agent that

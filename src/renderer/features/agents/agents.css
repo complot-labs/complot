@@ -915,6 +915,72 @@
       content: "\200b";
     }
   }
+  /* What a row names gives way in its middle, both ends kept, inline after its site icon. */
+  .ab-work .th-row-target > .ui-mid.th-row-mid,
+  .ab-aside-body .th-row-target > .ui-mid.th-row-mid {
+    display: inline-flex;
+    max-width: 100%;
+    vertical-align: top;
+  }
+  /* Under 420 px a row takes a second line rather than cut what tells rows apart: what the
+     step names moves whole under its name (cut in its middle only past that line, its whole
+     words on hover); its name, its count and its time keep the first. A name alone (a turn's
+     one line, a thought) may take two lines. Never more than two. */
+  @container thread (width < 420px) {
+    .ab-work .th-row:has(> .th-row-target),
+    .ab-aside-body .th-row:has(> .th-row-target) {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .ab-work .th-row-name,
+    .ab-aside-body .th-row-name {
+      &:has(+ :is(.th-row-target, .th-row-said, .th-row-note)) {
+        flex-shrink: 1;
+        max-width: none;
+      }
+    }
+    .ab-work .th-row > .th-row-target,
+    .ab-aside-body .th-row > .th-row-target {
+      order: 1;
+      flex: 1 0 100%;
+      margin-inline-start: 0;
+      padding-inline-start: calc(var(--icon) + var(--space-6));
+      white-space: nowrap;
+      & > i {
+        display: none;
+      }
+    }
+    .ab-work .th-row-note {
+      flex-shrink: 0;
+    }
+    /* A note that does not fit beside the name ends the second line, after the target, which
+       gives way in its middle (useNoteUnder): two lines at most, the count kept. */
+    .ab-work .th-row[data-note-under] {
+      &::after {
+        content: "";
+        order: 1;
+        flex: 1 0 100%;
+        height: 0;
+      }
+      & > .th-row-target {
+        order: 2;
+        flex: 1 1 0%;
+        min-width: 0;
+      }
+      & > .th-row-note {
+        order: 3;
+      }
+    }
+    .ab-work .th-row:not(:has(> .th-row-target)) > .th-row-name {
+      display: -webkit-box;
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      white-space: normal;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+  }
   /* What the agent did that is no bubble (it remembered, it asks): under its face, in its run. */
   .ab-aside {
     grid-template-columns: var(--ab-gutter) minmax(0, 1fr);
@@ -1067,10 +1133,33 @@
     font-weight: var(--weight-regular);
     font-variant-numeric: tabular-nums;
   }
-  /* A block in a narrow column: its name and since when; how many gives way. */
+  .ab-marker-since {
+    display: contents;
+    & > i {
+      color: var(--text-3);
+      font-style: normal;
+    }
+  }
+  /* A block in a narrow column keeps its name and how many on its first line, and says since
+     when on a second: a count names what it counts, and none of it is cut. */
   @container thread (width < 420px) {
-    .ab-marker[data-fold] .ab-marker-what {
-      display: none;
+    .ab-marker[data-fold] .ab-marker-chip {
+      flex-wrap: wrap;
+      justify-content: center;
+      row-gap: 0;
+      height: auto;
+      min-height: var(--h-control-xs);
+      padding-block: var(--space-2);
+      border-radius: var(--r-lg);
+    }
+    .ab-marker[data-fold] .ab-marker-since {
+      display: block;
+      flex-basis: 100%;
+      order: 1;
+      text-align: center;
+      & > i {
+        display: none;
+      }
     }
   }
   .ab-marker-when {
@@ -1222,30 +1311,68 @@
   .ab-told[data-unseen] > .ab-told-text {
     color: var(--text-2);
   }
-  /* The end of a routine spans the steps' width: its time sits in their time column. */
-  .ab-ended {
+  /* The end of a routine and a reminder span the steps' width; every line beside the face has
+     its glyph and its time in the steps' columns (their body is inset by a space-4 each side). */
+  .ab-ended,
+  .ab-reminder {
     max-width: none;
   }
-  /* What ended and why, then Start again and when; in a narrow column those two go under it. */
+  .ab-told,
+  .ab-ended {
+    padding-inline: var(--space-4);
+  }
+  /* A turn that failed: why, in the explaining ink (it is read to act on: Retry). */
+  .ab-failure .th-footer-part {
+    color: var(--text-2);
+  }
+  /* What ended and why, then Start again and when, which keep the first line's end. */
   .ab-ended-main {
-    display: flex;
+    display: grid;
     flex: 1 1 0;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-8);
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: first baseline;
+    column-gap: var(--space-8);
     min-width: 0;
   }
+  /* The reason follows the name with a dot, or wraps whole under it: it starts with its dot
+     and the line is pulled left by the dot's room and cut there, so whichever line it starts,
+     its dot is the one that does not show (the footer's way). */
   .ab-ended-text {
-    flex: 1 1 12rem;
+    --dot-room: calc(var(--space-4) + var(--space-6));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-6);
     min-width: 0;
+    margin-inline-start: calc(-1 * var(--dot-room));
+    overflow-wrap: anywhere;
+    clip-path: inset(
+      calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--dot-room)
+    );
+  }
+  .ab-ended-name {
+    min-width: 0;
+    margin-inline-start: var(--dot-room);
+    font-weight: var(--weight-medium);
+  }
+  .ab-ended-reason {
+    display: inline-flex;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-2);
     & > i {
-      color: var(--text-3);
+      flex: none;
+      width: var(--space-4);
+      color: var(--text-4);
       font-style: normal;
+      text-align: center;
+    }
+    & > span {
+      min-width: 0;
     }
   }
   .ab-ended-side {
     display: flex;
-    flex: 1 0 auto;
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-8);
@@ -1254,11 +1381,30 @@
       line-height: var(--type-meta-line);
     }
   }
-  .ab-ended-name {
-    font-weight: var(--weight-medium);
+  .ab-ended-narrow {
+    display: none;
   }
-  .ab-ended-reason {
-    color: var(--text-2);
+  @container thread (width < 420px) {
+    .ab-ended-wide {
+      display: none;
+    }
+    .ab-ended-narrow {
+      display: contents;
+    }
+  }
+  /* A reminder that came due: its words in the first ink, its time in the time column. */
+  .ab-reminder {
+    flex-wrap: nowrap;
+    align-items: baseline;
+    max-width: none;
+    & > .ab-told-glyph {
+      align-self: flex-start;
+    }
+    & > .ab-time {
+      flex: none;
+      font-size: var(--type-meta);
+      line-height: var(--type-meta-line);
+    }
   }
   /* The end of a routine right above the agent's last word of that run: one thing, read
      together, a bubble's distance apart. */

@@ -19,7 +19,7 @@ const instruction = (): string =>
       'Look at the open orders on the shop page in your browser (Orders, then Open).',
       'There are four: a desk lamp, two chairs, a bookshelf and a rug.',
       'For each one read the delivery date and the state shown on its page.',
-      'Tell me with notify only when something changed: a date moved, an order shipped,',
+      'Tell me only when something changed: a date moved, an order shipped,',
       'one was cancelled or a refund appeared. Keep the message short, four lines at most,',
       'in plain words. When every order has arrived, tell me once and end this routine.',
     ].join(' '),
@@ -108,9 +108,9 @@ export class Recorder {
     return this.server(`complot-${toolset}`, tool, input, options);
   }
 
-  /** A connected app's tool (`app-mail`). */
-  app(app: string, tool: string, input: Record<string, unknown>, ms = 700): this {
-    return this.server(`app-${app}`, tool, input, { ms });
+  /** A connected app's tool (`app-gmail`), and what it answered. */
+  app(app: string, tool: string, input: Record<string, unknown>, ms = 700, output = 'ok'): this {
+    return this.server(`app-${app}`, tool, input, { ms, output });
   }
 
   private server(
@@ -153,7 +153,12 @@ export class Recorder {
     return this.call('person', 'notify', { text }, { ms: 120, output });
   }
 
-  ask(title: string, state: PersonRequest['state'], answeredWith: string | null = null): this {
+  ask(
+    title: string,
+    state: PersonRequest['state'],
+    answeredWith: string | null = null,
+    address: string | null = null,
+  ): this {
     this.items.push({
       ...this.next(),
       kind: 'request',
@@ -161,6 +166,7 @@ export class Recorder {
         id: `${this.prefix}-ask-${this.seq}`,
         type: 'approval',
         title,
+        ...(address === null ? {} : { address }),
         detail: null,
         questions: [],
         choices: [
@@ -248,30 +254,31 @@ export function thirteenSteps(r: Recorder): Recorder {
 /** The fifth picture's shape: an open asked five times (four not answered, one allowed), tries that failed. */
 export function askedFiveTimes(r: Recorder): Recorder {
   const title = w(`Open ${TICKETS}?`, `¿Abrir ${TICKETS}?`);
+  const address = `https://${TICKETS}/live`;
   const open = (status?: ToolStatus, ms = 300) =>
     r.browse('navigate', { url: `https://${TICKETS}/live` }, ms, status);
   r.thought('');
   r.browse('screenshot', {}, 100, 'failed');
   r.thought('');
   open('failed');
-  r.ask(title, 'cancelled');
+  r.ask(title, 'cancelled', null, address);
   r.thought('');
   r.browse('tabs', { action: 'list' }, 100);
   r.thought('');
   open('failed');
-  r.ask(title, 'cancelled');
+  r.ask(title, 'cancelled', null, address);
   r.thought(
     w('The page asks first. I will try again.', 'La página pregunta antes. Lo intento otra vez.'),
   );
   r.browse('wait', {}, 100, 'failed');
   open('failed');
-  r.ask(title, 'cancelled');
+  r.ask(title, 'cancelled', null, address);
   r.thought('');
   r.browse('tabs', { action: 'new' }, 100, 'failed');
-  r.ask(title, 'cancelled');
+  r.ask(title, 'cancelled', null, address);
   r.thought('');
   open('done', 11_000);
-  r.ask(title, 'answered', 'allow');
+  r.ask(title, 'answered', 'allow', address);
   r.thought('');
   open('done', 900);
   r.browse('wait', {}, 5000);
@@ -450,7 +457,7 @@ function watchCase(): ReadingCase {
     {
       kind: 'watch',
       watchId: 'watch-mail',
-      app: 'Mail',
+      app: 'Gmail',
       count: 3,
       said: w(
         'Tell me about anything from the shop: shipping, delays, refunds.',
@@ -458,8 +465,14 @@ function watchCase(): ReadingCase {
       ),
     },
   )
-    .app('mail', 'list_messages', { folder: 'Inbox' }, 900)
-    .app('mail', 'read_message', { id: 'm1' }, 700)
+    .app(
+      'gmail',
+      'list_messages',
+      { folder: 'Inbox' },
+      900,
+      JSON.stringify({ messages: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }] }),
+    )
+    .app('gmail', 'read_message', { id: 'm1' }, 700)
     .notify(
       w(
         'The shop moved the rug to next Thursday.',

@@ -4,14 +4,34 @@
  * commands they touched), in the screen's language.
  */
 
+import { APP_CATALOG } from '../../../../shared/app-catalog';
 import type { Language } from '../../../../shared/i18n';
-import type { ToolCall } from '../../../../shared/sessions';
+import type { PersonRequest, ToolCall } from '../../../../shared/sessions';
 import { CONNECTED_APP_PREFIX } from '../../../../shared/tools';
 import { actionName, humanize, splitIdentifier } from '../../../../shared/wording';
 import type { WorkNode } from '../../thread';
 import { ownCall, siteOf } from '../tool-words';
 import type { Phrase } from './fold';
 import type { ReadingStrings } from './strings';
+
+/**
+ * How a settled ask reads in an agent's conversation, wherever it is drawn (in a turn's steps
+ * or on a line of its own): a plain allow is "Allowed once" (this once, never read as allowed
+ * for good), an ask nobody answered is "No answer"; any other keeps the verdict its choice
+ * gives ("Always allowed shop.test", "Denied"). What was asked follows it, as the request's
+ * own title names it ("Open shop.test?"), and "· Asked 5 times" when it was put more than once.
+ */
+export function askVerdict(request: PersonRequest, r: ReadingStrings): string | undefined {
+  if (request.state === 'cancelled') return r.noAnswer;
+  if (request.state !== 'answered') return undefined;
+  const role = request.choices.find((choice) => choice.id === request.answeredWith)?.role;
+  return role === 'allow' ? r.allowedOnce : undefined;
+}
+
+/** "· Asked 5 times": how often an ask was put, after what it asked; nothing when once. */
+export function askedNote(count: number, r: ReadingStrings): string | null {
+  return count > 1 ? `·\u00a0${r.askedTimes(count)}` : null;
+}
 
 type AppVerb = 'read' | 'searched' | 'sent' | 'made' | 'changed' | 'removed';
 
@@ -62,6 +82,28 @@ const APP_VERBS: Readonly<Record<string, AppVerb>> = {
   remove: 'removed',
   trash: 'removed',
   cancel: 'removed',
+};
+
+/** The same verbs where the step failed: "could not read", "no pudo leer". */
+const FAILED_VERB_WORDS: Readonly<Record<Language, Readonly<Record<AppVerb | 'used', string>>>> = {
+  en: {
+    read: 'could not read',
+    searched: 'could not search',
+    sent: 'could not send',
+    made: 'could not create',
+    changed: 'could not change',
+    removed: 'could not delete',
+    used: 'could not use it',
+  },
+  es: {
+    read: 'no pudo leer',
+    searched: 'no pudo buscar',
+    sent: 'no pudo enviar',
+    made: 'no pudo crear',
+    changed: 'no pudo cambiar',
+    removed: 'no pudo borrar',
+    used: 'no pudo usarlo',
+  },
 };
 
 const VERB_WORDS: Readonly<Record<Language, Readonly<Record<AppVerb | 'used', string>>>> = {
@@ -121,18 +163,55 @@ function appAction(name: string): { readonly app: string; readonly action: strin
   if (pair === null) return null;
   const [server = '', action = ''] = pair;
   if (!server.startsWith(CONNECTED_APP_PREFIX)) return null;
-  const app = humanize(server.slice(CONNECTED_APP_PREFIX.length));
+  const slug = server.slice(CONNECTED_APP_PREFIX.length);
+  const app = catalogName(slug) ?? humanize(slug);
   return app === '' ? null : { app, action };
+}
+
+/** The server's name as a slug, the way a connected app's server is named from the app's name. */
+const slugOf = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+/** An app of the catalogue, by the slug its server is named with: its own name ("ClickUp"). */
+function catalogName(slug: string): string | null {
+  return APP_CATALOG.find((app) => slugOf(app.name) === slug || app.id === slug)?.name ?? null;
+}
+
+/**
+ * How many things a connected app's step returned, when its answer says it plainly: a list,
+ * or an object holding one list. `null` when it does not.
+ */
+export function appCount(output: string | null | undefined): number | null {
+  if (output === null || output === undefined || output.trim() === '') return null;
+  try {
+    const value: unknown = JSON.parse(output);
+    if (Array.isArray(value)) return value.length;
+    if (typeof value !== 'object' || value === null) return null;
+    const lists = Object.values(value).filter(Array.isArray);
+    return lists.length === 1 ? (lists[0] as unknown[]).length : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * A connected app's step in plain words, in the screen's language: the app's name, a verb in
  * the past and what it was about ("Mail: read messages", "Mail: leyó un mensaje"). Where its
  * action has no words yet, the app's name and a neutral verb ("Mail: used"), never its id.
- * `many` says the thing in the plural (a group's line counts no single calls). `null` for a
- * tool that is not a connected app's.
+ * `many` says the thing in the plural (a group's line counts no single calls). A step's own row
+ * says how many when its answer said it (`count`: "Mail: read 3 messages"), and what it could
+ * not do when it failed ("Mail: could not read messages"). `null` for a tool that is not a
+ * connected app's.
  */
-export function appStep(name: string, language: Language, many = false): string | null {
+export function appStep(
+  name: string,
+  language: Language,
+  many = false,
+  of: { readonly count?: number | null; readonly failed?: boolean } = {},
+): string | null {
   const pair = appAction(name);
   if (pair === null) return null;
   const words = splitIdentifier(pair.action).map((word) => word.toLowerCase());
@@ -140,13 +219,52 @@ export function appStep(name: string, language: Language, many = false): string 
   const said = words[1] ?? '';
   const singular = said.endsWith('s') && APP_NOUNS[said] === undefined ? said.slice(0, -1) : said;
   const noun = APP_NOUNS[singular];
-  const verbs = VERB_WORDS[language];
+  const verbs = (of.failed === true ? FAILED_VERB_WORDS : VERB_WORDS)[language];
   if (verb === undefined || noun === undefined || words.length > 2) {
     return `${pair.app}: ${verbs.used}`;
   }
   const plural = many || singular !== said || words[0] === 'list' || words[0] === 'search';
   const at = (language === 'es' ? 2 : 0) + (plural ? 1 : 0);
+  const count = of.failed === true ? null : (of.count ?? null);
+  if (count !== null && count > 1 && plural) {
+    return `${pair.app}: ${verbs[verb]} ${count} ${noun[at] ?? ''}`;
+  }
   return `${pair.app}: ${verbs[verb]} ${noun[at] ?? ''}`;
+}
+
+/** How many things a connected app's step that went through brought back, when it says. */
+const countOf = (tool: ToolCall): number | null =>
+  tool.status === 'done' && tool.detail?.type === 'generic' ? appCount(tool.detail.output) : null;
+
+/** A connected app's step as its own row says it: with its count, or what it could not do. */
+export function appStepOf(tool: ToolCall, language: Language): string | null {
+  return appStep(tool.name, language, false, {
+    count: countOf(tool),
+    failed: tool.status === 'failed',
+  });
+}
+
+/**
+ * How a group's line names its app steps: once per app and thing ("Gmail: read messages"),
+ * with the most any of those steps brought back when one says ("Gmail: read 3 messages").
+ */
+export function appGroupLabels(
+  tools: readonly ToolCall[],
+  language: Language,
+): (tool: ToolCall) => string | null {
+  const counts = new Map<string, number>();
+  for (const tool of tools) {
+    const plain = appStep(tool.name, language, true);
+    const count = countOf(tool);
+    if (plain !== null && count !== null)
+      counts.set(plain, Math.max(counts.get(plain) ?? 0, count));
+  }
+  return (tool) => {
+    const plain = appStep(tool.name, language, true);
+    if (plain === null) return null;
+    const count = counts.get(plain) ?? null;
+    return count === null ? plain : appStep(tool.name, language, true, { count });
+  };
 }
 
 /** Whether a tool is a connected app's. */

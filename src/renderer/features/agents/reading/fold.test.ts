@@ -23,9 +23,10 @@ import {
   sitesAlong,
   withAsides,
   withOwnLines,
+  withoutActTwice,
 } from './fold';
 import { readingStrings } from './strings';
-import { appStep, liveWords, summaryWords } from './words';
+import { appGroupLabels, appStep, appStepOf, liveWords, summaryWords } from './words';
 
 const SITE = 'bets.example.test';
 const T0 = Date.UTC(2026, 11, 10, 13, 0);
@@ -398,7 +399,8 @@ describe('own lines', () => {
         'footer',
       ]);
       // A routine that ended: the end says the reason; the bell that says the same is not drawn;
-      // the last words stand, as they say more (what arrived last).
+      // the last words name one of the orders it watched and that it stopped: said once, by
+      // the end, and folded into the work.
       const ended = read('ended');
       expect(
         ended.filter((item) => item.kind === 'notice' && item.notice.subject?.kind === NOTIFIED),
@@ -407,7 +409,11 @@ describe('own lines', () => {
       expect(
         ended.filter((item) => item.kind === 'text'),
         language,
-      ).toHaveLength(1);
+      ).toEqual([]);
+      expect(
+        ended.some((item) => isAside(item)),
+        language,
+      ).toBe(true);
       // The run that notified among quiet ones: the bell, no bubble.
       const quiet = read('quiet');
       const news = quiet.filter((item) => item.turnId === quiet.at(-1)?.turnId);
@@ -431,6 +437,29 @@ describe('own lines', () => {
     expect(appStep('mcp__app-mail__sync_mailbox_now', 'en')).toBe('Mail: used');
     expect(appStep('mcp__app-mail__sync_mailbox_now', 'es')).toBe('Mail: usó');
     expect(appStep('mcp__complot-browser__navigate', 'en')).toBeNull();
+  });
+
+  it('says how many an app step brought back when it says: on its row and on its group’s line', () => {
+    const listed = call(
+      'mcp__app-gmail__list_messages',
+      { folder: 'Inbox' },
+      'done',
+      T0,
+      900,
+      JSON.stringify({ messages: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }] }),
+    );
+    const read = call('mcp__app-gmail__read_message', { id: 'm1' }, 'done', T0, 700);
+    // The catalogue's name for the app, in the screen's language.
+    expect(appStepOf(listed, 'en')).toBe('Gmail: read 3 messages');
+    expect(appStepOf(listed, 'es')).toBe('Gmail: leyó 3 mensajes');
+    expect(appStepOf(read, 'en')).toBe('Gmail: read a message');
+    const group = appGroupLabels([listed, read], 'en');
+    expect(group(read)).toBe('Gmail: read 3 messages');
+    expect(group(listed)).toBe('Gmail: read 3 messages');
+    // A step that failed says what it could not do, with no count.
+    const failed = call('mcp__app-gmail__list_messages', {}, 'failed', T0, 900);
+    expect(appStepOf(failed, 'en')).toBe('Gmail: could not read messages');
+    expect(appGroupLabels([read], 'en')(read)).toBe('Gmail: read messages');
   });
 
   it('says when a notification was not shown, from the toolset’s own answer', () => {
@@ -473,6 +502,40 @@ describe('own lines', () => {
     const again = said('All four bets are settled now. I stopped checking.');
     expect(again.some((item) => item.kind === 'text')).toBe(false);
     expect(again.some((item) => isAside(item))).toBe(true);
+    // …and the end closes that work: it comes after them, never between the steps and them.
+    expect(again.findIndex((item) => item.id === 'end')).toBeGreaterThan(
+      again.findIndex((item) => isAside(item)),
+    );
+    // The words of ending and a number, written either way, are said by the end too.
+    for (const text of [
+      'Every bet is settled: all 4. No longer checking.',
+      'Están las cuatro apuestas. Dejé de revisar.',
+    ]) {
+      expect(
+        said(text).some((item) => item.kind === 'text'),
+        text,
+      ).toBe(false);
+    }
+    // Naming one of what the routine was asked to watch is no news either.
+    const asked = (text: string) =>
+      withOwnLines([
+        ...run.map((item) =>
+          item.kind === 'user'
+            ? { ...item, text: 'Check my four bets: the derby, the final, the cup and the open.' }
+            : item.kind === 'text'
+              ? { ...item, text }
+              : item,
+        ),
+        ended,
+      ]);
+    expect(
+      asked(
+        'The derby settled this morning, so all four bets are settled. I stopped checking.',
+      ).some((item) => item.kind === 'text'),
+    ).toBe(false);
+    expect(asked('The derby paid out forty euros.').some((item) => item.kind === 'text')).toBe(
+      true,
+    );
   });
 });
 
@@ -923,3 +986,130 @@ function ownOf(entry: { readonly node: WorkNode }): string {
     ? (ownCall(entry.node.item.tool.name)?.tool ?? entry.node.item.tool.name)
     : entry.node.item.kind;
 }
+
+describe('one act once', () => {
+  const t = 'once';
+  const ask = (answeredWith: string | null, state: 'answered' | 'pending' = 'answered'): Item => ({
+    ...base('ask', t, T0),
+    kind: 'request',
+    request: {
+      id: 'ask',
+      type: 'approval',
+      title: `Open ${SITE}?`,
+      address: `https://www.${SITE}/live?x=1`,
+      detail: null,
+      questions: [],
+      choices: [
+        { id: 'allow', label: 'Allow', role: 'allow' },
+        { id: 'always', label: `Always allow ${SITE}`, role: 'allowAlways' },
+        { id: 'deny', label: 'Deny', role: 'deny' },
+      ],
+      state,
+      answeredWith,
+    },
+  });
+  const end: Item = {
+    ...base('end', t, T0 + 10),
+    kind: 'turnEnd',
+    summary: {
+      status: 'completed',
+      durationMs: 100,
+      model: null,
+      filesChanged: 0,
+      added: 0,
+      removed: 0,
+      error: null,
+    },
+  };
+  const wake: Item = {
+    ...base('wake', 'next', T0 + 20),
+    kind: 'user',
+    text: 'The person allowed your earlier request "Open bets.example.test?". Go on.',
+    attachments: [],
+    origin: { kind: 'answer' } as Extract<Item, { kind: 'user' }>['origin'],
+  };
+  const opened = (status: 'done' | 'failed', url = `https://${SITE}/live`) =>
+    tool('open', 'next', 'navigate', { url }, status, T0 + 30, 400);
+  const ids = (items: readonly Item[]) => items.map((item) => item.id);
+
+  it('the page an allowed ask opened, right under it, is the ask’s act', () => {
+    for (const answer of ['allow', 'always']) {
+      const items = [ask(answer), end, wake, opened('done')];
+      expect(ids(withoutActTwice(items)), answer).toEqual(['ask', 'end', 'wake']);
+    }
+    // A new tab on the address is the same act.
+    const tab = tool(
+      'tab',
+      'next',
+      'tabs',
+      { action: 'new', url: `https://${SITE}/` },
+      'done',
+      T0,
+      9,
+    );
+    expect(ids(withoutActTwice([ask('allow'), tab]))).toEqual(['ask']);
+  });
+
+  it('the call that waited on the ask and went through once allowed is the ask’s act too', () => {
+    // Put while the call ran (the ask's time falls inside it): one act, said by the ask.
+    const waited = tool(
+      'wait',
+      t,
+      'navigate',
+      { url: `https://${SITE}/live` },
+      'done',
+      T0 - 300,
+      11_000,
+    );
+    expect(ids(withoutActTwice([waited, ask('allow')]))).toEqual(['ask']);
+    // An open that ended before the ask was put is an act of its own; so is one that failed.
+    const before = tool(
+      'before',
+      t,
+      'navigate',
+      { url: `https://${SITE}/` },
+      'done',
+      T0 - 900,
+      300,
+    );
+    expect(ids(withoutActTwice([before, ask('allow')]))).toEqual(['before', 'ask']);
+    const failed = tool(
+      'failed',
+      t,
+      'navigate',
+      { url: `https://${SITE}/` },
+      'failed',
+      T0 - 300,
+      11_000,
+    );
+    expect(ids(withoutActTwice([failed, ask('allow')]))).toEqual(['failed', 'ask']);
+    expect(ids(withoutActTwice([waited, ask('deny')]))).toEqual(['wait', 'ask']);
+  });
+
+  it('keeps what failed, another site, a denial, an open ask, and anything in between', () => {
+    const keeps = (items: Item[]) => expect(withoutActTwice(items)).toBe(items);
+    keeps([ask('allow'), end, wake, opened('failed')]);
+    keeps([ask('allow'), opened('done', 'https://other.example.test/')]);
+    keeps([ask('deny'), opened('done')]);
+    keeps([ask(null, 'pending'), opened('done')]);
+    keeps([ask('allow'), tool('read', 'next', 'read', {}, 'done', T0, 9), opened('done')]);
+  });
+
+  it('reads the request a row stands for through the room (a late answer’s notice)', () => {
+    const request = ask('allow');
+    const notice: Item = {
+      ...base('late', t, T0),
+      kind: 'notice',
+      notice: {
+        level: 'info',
+        code: 'question',
+        text: '',
+        resetsAt: null,
+        subject: { kind: 'question', id: 'q1' },
+      },
+    };
+    const askOf = (item: Item) =>
+      item.id === 'late' && request.kind === 'request' ? request.request : null;
+    expect(ids(withoutActTwice([notice, wake, opened('done')], askOf))).toEqual(['late', 'wake']);
+  });
+});

@@ -248,6 +248,22 @@ export interface RowPlace {
   /** A separator comes before the row: the day changed (`day`), or enough time passed (`time`). */
   readonly separator: 'day' | 'time' | null;
   readonly at: number | null;
+  /** The turn the row belongs to: the face of its run follows that turn's state. */
+  readonly turnId: string | null;
+}
+
+/** The turn a row belongs to. */
+function rowTurn(row: TimelineRow): string | null {
+  switch (row.kind) {
+    case 'work':
+      return row.nodes[0]?.item.turnId ?? null;
+    case 'notices':
+      return row.items[0]?.turnId ?? null;
+    case 'working':
+      return null;
+    default:
+      return row.item.turnId;
+  }
 }
 
 export function placeRow(
@@ -283,7 +299,14 @@ export function placeRow(
     after - at <= RUN_GAP_MS &&
     dayOf(after) === dayOf(at);
 
-  return { author, startsRun: !joinsBefore, endsRun: !joinsAfter, separator, at };
+  return {
+    author,
+    startsRun: !joinsBefore,
+    endsRun: !joinsAfter,
+    separator,
+    at,
+    turnId: rowTurn(row),
+  };
 }
 
 // -------------------------------------------------------------------- items

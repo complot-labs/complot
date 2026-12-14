@@ -189,12 +189,13 @@ test('twelve quiet runs are one block, and five asks are one row', async () => {
       await expect(turn.locator('.th-row[data-tone="bad"]').filter({ visible: true })).toHaveCount(
         0,
       );
+      // One act once: the page it was allowed to open, opened right under the ask, is the ask.
       await expect(
         turn
           .locator('.th-row')
           .filter({ hasText: TICKETS, visible: true })
           .filter({ hasText: /^Opened/ }),
-      ).toHaveCount(1);
+      ).toHaveCount(0);
     });
     expect(errors).toEqual([]);
   } finally {

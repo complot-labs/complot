@@ -36,7 +36,7 @@ import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
 import { AgentFace } from './AgentFace';
 import { fail, markRead, sendToAgent, setPaused, updateAgent } from './actions';
-import { activityWords } from './activity';
+import { useStepNow, workingWords } from './activity';
 import { useApps } from './apps';
 import { renderBubbleRow } from './Bubbles';
 import { useJump } from './chief/jump';
@@ -54,10 +54,20 @@ import {
   withoutMovedQuestions,
 } from './model';
 import { nameOf as pageName } from './panel/pages';
-import { foldQuietRuns, routineRetryOf, withAsides, withOwnLines } from './reading/fold';
-import { appStep } from './reading/words';
+import {
+  askOfQuestions,
+  foldQuietRuns,
+  routineRetryOf,
+  withAsides,
+  withOwnLines,
+  withoutActTwice,
+} from './reading/fold';
+import { appStepOf } from './reading/words';
 import {
   answeredMessages,
+  FacesContext,
+  type FacesNow,
+  failedTurns,
   ReportedContext,
   type Room,
   RoomContext,
@@ -403,6 +413,7 @@ export function ActivityLine({
   readonly waiting?: boolean;
 }) {
   const s = useStrings(agentsStrings);
+  const step = useStepNow(agent.id);
   const shown = useLingering(working || held || waiting);
   const words = held
     ? s.actHeld
@@ -412,7 +423,7 @@ export function ActivityLine({
         : s.faceWaitsAnswer
       : status === undefined || status.state !== 'working'
         ? s.actWorking
-        : activityWords(status, s);
+        : workingWords(status, s, step);
   // The words of the last moment stay while the line leaves.
   const last = useRef(words);
   if (working || held || waiting) last.current = words;
@@ -663,7 +674,9 @@ export function AgentConversationView({
         standing,
       ),
     ).filter((item) => item.kind !== 'notice' || item.notice.code !== 'queueHeld');
-    const elsewhere = pageInSight ? withoutRunningPageSteps(drawn) : drawn;
+    // The page an allowed ask opened, right under it, is said by the ask.
+    const once = withoutActTwice(drawn, askOfQuestions(questions));
+    const elsewhere = pageInSight ? withoutRunningPageSteps(once) : once;
     return foldQuietRuns(
       withAsides(withOwnLines(elsewhere, { isReminder: (id) => reminders.has(id) }), turnLive),
     ).items;
@@ -673,8 +686,12 @@ export function AgentConversationView({
       const named = callWords(tool, s);
       if (named === null) {
         // A connected app's action reads as the app's name and a plain verb, in the screen's language.
-        const step = appStep(tool.name, language);
-        return step === null ? null : { name: step, target: null };
+        // Failed, its words say so ("Mail: could not read messages"): no Failed beside them.
+        const step = appStepOf(tool, language);
+        if (step === null) return null;
+        return tool.status === 'failed'
+          ? { name: step, target: null, result: null }
+          : { name: step, target: null };
       }
       // Stopped from typing a password: said as that, never as the agent's failure.
       if (refusedCredential(tool)) {
@@ -707,6 +724,21 @@ export function AgentConversationView({
   useEffect(() => {
     if (loaded && liveFrom === null) setLiveFrom(itemsRef.current.at(-1)?.seq ?? 0);
   }, [loaded, liveFrom]);
+  // The face of the run under way follows the agent; a failed turn's face is worried.
+  const liveTurn = turnLive
+    ? (items.findLast((item) => item.turnId !== null)?.turnId ?? null)
+    : null;
+  const liveFace =
+    status?.state === 'working' || status?.state === 'waiting' ? faceStateOf(status) : 'working';
+  const failedKey = failedTurns(items);
+  const faces = useMemo<FacesNow>(
+    () => ({
+      liveTurn,
+      live: liveFace,
+      failed: new Set(failedKey === '' ? [] : failedKey.split(' ')),
+    }),
+    [liveTurn, liveFace, failedKey],
+  );
   const room = useMemo<Room>(
     () => ({
       agent,
@@ -868,150 +900,152 @@ export function AgentConversationView({
 
   return (
     <RoomContext.Provider value={room}>
-      <ReportedContext.Provider value={reported}>
-        <ThreadStage
-          className="ag-stage"
-          empty={empty}
-          greeting={
-            // Its name and role are in the header right above: here the character alone greets.
-            <span className="ag-hello">
-              <AgentFace agent={agent} status={status} size={96} />
-              <span className="sr-only">{agent.name}</span>
-            </span>
-          }
-          suggestions={agent.paused ? [] : suggestions}
-          onSuggestion={(suggestion) => {
-            const found = suggestions.find((entry) => entry.id === suggestion.id);
-            if (found !== undefined) say(found.send);
-          }}
-          status={
-            <>
-              {/* The request is said here; the page's card in the Browser tab only marks it. */}
-              {asked !== null && !askedHere && (
-                <TakeOverCard agent={agent} tab={asked} pictured={cardsShown} />
-              )}
-              {/* One line above the field at a time. While it asks the person to take over, the
+      <FacesContext.Provider value={faces}>
+        <ReportedContext.Provider value={reported}>
+          <ThreadStage
+            className="ag-stage"
+            empty={empty}
+            greeting={
+              // Its name and role are in the header right above: here the character alone greets.
+              <span className="ag-hello">
+                <AgentFace agent={agent} status={status} size={96} />
+                <span className="sr-only">{agent.name}</span>
+              </span>
+            }
+            suggestions={agent.paused ? [] : suggestions}
+            onSuggestion={(suggestion) => {
+              const found = suggestions.find((entry) => entry.id === suggestion.id);
+              if (found !== undefined) say(found.send);
+            }}
+            status={
+              <>
+                {/* The request is said here; the page's card in the Browser tab only marks it. */}
+                {asked !== null && !askedHere && (
+                  <TakeOverCard agent={agent} tab={asked} pictured={cardsShown} />
+                )}
+                {/* One line above the field at a time. While it asks the person to take over, the
                   card above says what it waits for; while messages wait, their line says it
                   ("Sends when … finishes", "3 messages held · Send"); otherwise this one says
                   what it does, that the person holds its page, or what it waits for. */}
-              <ActivityLine
-                agent={agent}
-                status={status}
-                working={working && asked === null && !queueLine && !stepRunning}
-                // Beside the page, its pill says the person holds it: the column does not.
-                held={held && beside == null && !queueLine}
-                waiting={
-                  !working &&
-                  asked === null &&
-                  !queueLine &&
-                  status?.state === 'waiting' &&
-                  status.waitingFor !== 'takeOver' &&
-                  (status.threadId === null || status.threadId === threadId)
-                }
-              />
-              {threadId !== null && <ContinuingLine threadId={threadId} />}
-              {queueLine && threadId !== null && (
-                <StatusLine
-                  state="idle"
-                  queued={queued}
-                  waitsFor={agent.name}
-                  held={!working && threadState !== 'waiting' && !agent.paused}
-                  onEditQueued={(id, text) =>
-                    void host
-                      .call('sessions.editQueued', { threadId, queuedId: id, text })
-                      .catch(fail)
+                <ActivityLine
+                  agent={agent}
+                  status={status}
+                  working={working && asked === null && !queueLine && !stepRunning}
+                  // Beside the page, its pill says the person holds it: the column does not.
+                  held={held && beside == null && !queueLine}
+                  waiting={
+                    !working &&
+                    asked === null &&
+                    !queueLine &&
+                    status?.state === 'waiting' &&
+                    status.waitingFor !== 'takeOver' &&
+                    (status.threadId === null || status.threadId === threadId)
                   }
-                  onRemoveQueued={(id) =>
-                    void host
-                      .call('sessions.editQueued', { threadId, queuedId: id, text: null })
-                      .catch(fail)
+                />
+                {threadId !== null && <ContinuingLine threadId={threadId} />}
+                {queueLine && threadId !== null && (
+                  <StatusLine
+                    state="idle"
+                    queued={queued}
+                    waitsFor={agent.name}
+                    held={!working && threadState !== 'waiting' && !agent.paused}
+                    onEditQueued={(id, text) =>
+                      void host
+                        .call('sessions.editQueued', { threadId, queuedId: id, text })
+                        .catch(fail)
+                    }
+                    onRemoveQueued={(id) =>
+                      void host
+                        .call('sessions.editQueued', { threadId, queuedId: id, text: null })
+                        .catch(fail)
+                    }
+                    {...(agent.paused
+                      ? {}
+                      : {
+                          onSendQueuedNow: (id: string) =>
+                            void host
+                              .call('sessions.sendQueued', { threadId, queuedId: id })
+                              .catch(fail),
+                        })}
+                  />
+                )}
+              </>
+            }
+            composer={
+              agent.paused ? (
+                <div className="ag-paused ui-glass" role="status">
+                  {/* Paused, it sleeps: its face says so here as everywhere else. */}
+                  <Face
+                    seed={agent.faceSeed}
+                    color={agentColor(agent.color)}
+                    size={20}
+                    state="asleep"
+                  />
+                  <span>{s.pausedLine(agent.name)}</span>
+                  <Button
+                    size={28}
+                    variant="outline"
+                    icon="play"
+                    data-action="resume"
+                    onClick={() => void setPaused(agent, false)}
+                  >
+                    {s.resume}
+                  </Button>
+                </div>
+              ) : (
+                <Composer
+                  ref={composer}
+                  presentation="pill"
+                  threadId={key}
+                  providers={state.providers}
+                  providerId={thread?.providerId ?? agent.providerId}
+                  controls={reading.controls ?? []}
+                  onControlChange={(id, value) =>
+                    void updateAgent(agent.id, { controls: { [id]: value } })
                   }
-                  {...(agent.paused
-                    ? {}
-                    : {
-                        onSendQueuedNow: (id: string) =>
-                          void host
-                            .call('sessions.sendQueued', { threadId, queuedId: id })
-                            .catch(fail),
-                      })}
+                  state={threadState}
+                  started={threadId !== null}
+                  files={searchFiles}
+                  initialDraft={conversationDrafts.get(key)}
+                  onDraftChange={(draft, id) => {
+                    if (draft === null) conversationDrafts.delete(id);
+                    else conversationDrafts.set(id, draft);
+                  }}
+                  onSend={send}
+                  // Its turn waits while the person holds a page: there is nothing to stop.
+                  {...(held ? {} : { onStop: stop })}
+                  microphone={<MicButton dictation={dictation} />}
+                  recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
+                  placeholder={agent.primary ? c.handTo(agent.name) : s.messageTo(agent.name)}
+                  autoFocus
                 />
-              )}
-            </>
-          }
-          composer={
-            agent.paused ? (
-              <div className="ag-paused ui-glass" role="status">
-                {/* Paused, it sleeps: its face says so here as everywhere else. */}
-                <Face
-                  seed={agent.faceSeed}
-                  color={agentColor(agent.color)}
-                  size={20}
-                  state="asleep"
-                />
-                <span>{s.pausedLine(agent.name)}</span>
-                <Button
-                  size={28}
-                  variant="outline"
-                  icon="play"
-                  data-action="resume"
-                  onClick={() => void setPaused(agent, false)}
-                >
-                  {s.resume}
-                </Button>
-              </div>
-            ) : (
-              <Composer
-                ref={composer}
-                presentation="pill"
-                threadId={key}
-                providers={state.providers}
-                providerId={thread?.providerId ?? agent.providerId}
-                controls={reading.controls ?? []}
-                onControlChange={(id, value) =>
-                  void updateAgent(agent.id, { controls: { [id]: value } })
-                }
-                state={threadState}
-                started={threadId !== null}
-                files={searchFiles}
-                initialDraft={conversationDrafts.get(key)}
-                onDraftChange={(draft, id) => {
-                  if (draft === null) conversationDrafts.delete(id);
-                  else conversationDrafts.set(id, draft);
-                }}
-                onSend={send}
-                // Its turn waits while the person holds a page: there is nothing to stop.
-                {...(held ? {} : { onStop: stop })}
-                microphone={<MicButton dictation={dictation} />}
-                recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
-                placeholder={agent.primary ? c.handTo(agent.name) : s.messageTo(agent.name)}
-                autoFocus
+              )
+            }
+          >
+            {conversation.phase === 'ready' && threadId !== null && (
+              <AgentTimeline
+                className="ag-thread"
+                threadId={threadId}
+                items={shownItems}
+                cwd={agent.workspace}
+                running={running}
+                activity={null}
+                hasOlder={conversation.hasOlder}
+                loadingOlder={conversation.loadingOlder}
+                onLoadOlder={conversation.loadOlder}
+                renderRow={renderBubbleRow}
+                toolWords={toolWords}
+                onOpenLink={openExternal}
+                onOpenFile={onOpenFile}
+                onAnswer={onAnswer}
+                onOpenLevel={onOpenLevel}
+                {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
+                loadOutput={loadOutput}
               />
-            )
-          }
-        >
-          {conversation.phase === 'ready' && threadId !== null && (
-            <AgentTimeline
-              className="ag-thread"
-              threadId={threadId}
-              items={shownItems}
-              cwd={agent.workspace}
-              running={running}
-              activity={null}
-              hasOlder={conversation.hasOlder}
-              loadingOlder={conversation.loadingOlder}
-              onLoadOlder={conversation.loadOlder}
-              renderRow={renderBubbleRow}
-              toolWords={toolWords}
-              onOpenLink={openExternal}
-              onOpenFile={onOpenFile}
-              onAnswer={onAnswer}
-              onOpenLevel={onOpenLevel}
-              {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
-              loadOutput={loadOutput}
-            />
-          )}
-        </ThreadStage>
-      </ReportedContext.Provider>
+            )}
+          </ThreadStage>
+        </ReportedContext.Provider>
+      </FacesContext.Provider>
     </RoomContext.Provider>
   );
 }

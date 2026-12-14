@@ -9,7 +9,7 @@
  * time, and they stay open until closed.
  */
 import { Collapsible } from '@base-ui/react/collapsible';
-import { memo, type ReactNode, useCallback, useMemo } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ToolCall } from '../../../../shared/sessions';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Icon, type IconName } from '../../../ui/Icon';
@@ -19,6 +19,7 @@ import { formatDuration } from '../../thread/format';
 import { WorkingIndicator } from '../../thread/motif';
 import { useToggle } from '../../thread/open-state';
 import { Elapsed } from '../../thread/Work';
+import { setStepNow } from '../activity';
 import { useRoom } from '../room-context';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { ownCall } from '../tool-words';
@@ -34,8 +35,17 @@ import {
   shapeSteps,
   sitesAlong,
 } from './fold';
+import { useNoteUnder } from './narrow';
 import { readingStrings } from './strings';
-import { appStep, isAppStep, liveWords, summaryWords, toolLabel } from './words';
+import {
+  appGroupLabels,
+  askedNote,
+  askVerdict,
+  isAppStep,
+  liveWords,
+  summaryWords,
+  toolLabel,
+} from './words';
 
 type WorkRowData = Extract<TimelineRow, { kind: 'work' }>;
 
@@ -111,13 +121,18 @@ function useShape(nodes: readonly WorkNode[]) {
     },
     [actions, sites],
   );
+  const apps = useMemo(
+    () =>
+      appGroupLabels(
+        nodes.flatMap((node) => (node.item.kind === 'tool' ? [node.item.tool] : [])),
+        language,
+      ),
+    [nodes, language],
+  );
   const label = useCallback(
-    // A group's line names an app's steps by what they were about, once: "Mail: read messages".
-    (tool: ToolCall) =>
-      appStep(tool.name, language, true) ??
-      actions.toolWords?.(tool)?.name ??
-      toolLabel(tool, language),
-    [actions, language],
+    // A group's line names an app's steps by what they were about, once: "Mail: read 3 messages".
+    (tool: ToolCall) => apps(tool) ?? actions.toolWords?.(tool)?.name ?? toolLabel(tool, language),
+    [actions, apps, language],
   );
   return { sites, keyOf, label };
 }
@@ -184,9 +199,7 @@ function EntryRow({
   const count = entry.kind === 'ask' ? entry.tries + 1 : entry.times;
   const note =
     entry.kind === 'ask'
-      ? count > 1
-        ? r.askedTimes(count)
-        : null
+      ? askedNote(count, r)
       : entry.tries > 0
         ? r.tries(entry.tries + entry.times)
         : entry.times > 1
@@ -197,15 +210,9 @@ function EntryRow({
   if ((entry.times > 1 || entry.tries > 0) && bareTime(node)) {
     extra.result = ms >= 1000 ? formatDuration(ms) : null;
   }
-  if (node.item.kind === 'request' && node.item.request.state === 'cancelled') {
-    extra.verdict = r.noAnswer;
-  }
-  if (node.item.kind === 'request' && count > 1 && node.item.request.state === 'answered') {
-    // Asked several times, settled once: "Allowed once", never read as allowed each time.
-    const { request } = node.item;
-    const role = request.choices.find((choice) => choice.id === request.answeredWith)?.role;
-    if (role === 'allow') extra.verdict = r.allowedOnce;
-    if (role === 'deny') extra.verdict = r.deniedOnce;
+  if (node.item.kind === 'request') {
+    const verdict = askVerdict(node.item.request, r);
+    if (verdict !== undefined) extra.verdict = verdict;
   }
   if (node.item.kind === 'reasoning') {
     // A thought is its first line, in the explaining ink; its time is not a row of its own.
@@ -220,6 +227,7 @@ function EntryRow({
       {...(lead === undefined ? {} : { lead })}
       {...(mark === undefined ? {} : { mark })}
       note={note}
+      titled
       {...(entry.earlier.length > 0 ? { earlier: entry.earlier } : {})}
       {...extra}
     />
@@ -260,12 +268,14 @@ function SettledSteps({ row }: { readonly row: WorkRowData }) {
     () => phrasesOf(row.nodes.map((node) => actOf(node, label))),
     [row.nodes, label],
   );
+  const rows = useRef<HTMLDivElement | null>(null);
+  useNoteUnder(rows);
   if (entries.length === 0) return null;
   // One row is already one line: it is drawn as itself.
   const [only] = entries;
   if (entries.length === 1 && only !== undefined) {
     return (
-      <div className="th-work">
+      <div ref={rows} className="th-work">
         <EntryRow entry={only} site={sites.get(only.node) ?? null} live={false} activeId={null} />
         <GroupMedia nodes={row.nodes} />
       </div>
@@ -278,7 +288,13 @@ function SettledSteps({ row }: { readonly row: WorkRowData }) {
   const groupGlyph = first === undefined ? undefined : GROUP_GLYPHS[first.kind];
   const open = chosen ?? false;
   return (
-    <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work" data-reading="">
+    <Collapsible.Root
+      ref={rows}
+      open={open}
+      onOpenChange={setChosen}
+      className="th-work"
+      data-reading=""
+    >
       <Collapsible.Trigger className="th-row" data-group="">
         <span className="th-row-lead">
           {icon !== null ? (
@@ -351,12 +367,27 @@ function LiveSteps({ row }: { readonly row: WorkRowData }) {
   })();
   const since =
     active !== null && active.node.item.kind === 'tool' ? active.node.item.tool.startedAt : null;
+  const rows = useRef<HTMLDivElement | null>(null);
+  useNoteUnder(rows);
+  // The step under way is said in these words above the field and on the character's hover too.
+  const { agent } = useRoom();
+  const stepNow = since === null ? null : doing;
+  useEffect(() => {
+    setStepNow(agent.id, stepNow);
+    return () => setStepNow(agent.id, null);
+  }, [agent.id, stepNow]);
   if (doing === null && finished.length === 0) {
     // Only a question that waits for the person: its card says it.
     return active === null ? null : <EntryRows nodes={row.nodes} live activeId={row.activeId} />;
   }
   return (
-    <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work" data-live="">
+    <Collapsible.Root
+      ref={rows}
+      open={open}
+      onOpenChange={setChosen}
+      className="th-work"
+      data-live=""
+    >
       <Collapsible.Panel className="th-panel">
         <EntryRows nodes={finished} />
       </Collapsible.Panel>

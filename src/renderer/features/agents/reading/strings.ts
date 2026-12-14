@@ -29,9 +29,8 @@ export const readingStrings = defineStrings({
     times: (count: number) => `${count} times`,
     tries: (count: number) => `${count} tries`,
     noAnswer: 'No answer',
-    /** The last of several asks, allowed: once, the person did not allow it again and again. */
+    /** An ask allowed with a plain Allow: this once, never read as allowed for good. */
     allowedOnce: 'Allowed once',
-    deniedOnce: 'Denied once',
     askedTimes: (count: number) => `Asked ${count} times`,
 
     // The step under way, in one line
@@ -106,8 +105,7 @@ export const readingStrings = defineStrings({
     tries: (count: number) => `${count} intentos`,
     noAnswer: 'Sin respuesta',
     allowedOnce: 'Permitido una vez',
-    deniedOnce: 'Denegado una vez',
-    askedTimes: (count: number) => `Preguntado ${count} veces`,
+    askedTimes: (count: number) => `Preguntó ${count} veces`,
 
     opening: (site: string) => `Abriendo ${site}`,
     reading: (site: string) => `Leyendo ${site}`,
@@ -141,7 +139,7 @@ export const readingStrings = defineStrings({
 
     ended: (name: string) => `${name} terminó`,
     startAgain: 'Volver a empezar',
-    stillWanted: (name: string) => `¿Mantener “${name}”?`,
+    stillWanted: (name: string) => `¿Mantener «${name}»?`,
     keep: 'Mantener',
     end: 'Terminar',
     kept: 'Se mantiene',

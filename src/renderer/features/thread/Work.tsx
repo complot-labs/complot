@@ -9,6 +9,7 @@ import type { ToolCall, ToolCategory } from '../../../shared/sessions';
 import { actionName, repeatsAction } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
+import { MiddleTruncate } from '../../ui/Row';
 import { useSeconds } from './clock';
 import { type ToolWords, useThread } from './context';
 import { PathText, ToolDetailView } from './Detail';
@@ -209,7 +210,15 @@ export interface WorkRowProps {
   readonly verdict?: string;
   /** A thought: its first line, in place of its name, in the second ink. */
   readonly line?: string;
+  /**
+   * What the row names gives way before its last character, never right after a stop
+   * ("¿Abrir tickets…?"), and is said whole on hover when cut: a narrow column may cut it.
+   */
+  readonly titled?: boolean;
 }
+
+/** How much of a titled target's end always stays: its closing mark ("¿Abrir tickets…?"). */
+const TARGET_KEEP = 1;
 
 /** One action: glyph, the tool's own name, the target, a compact result. Opens to its detail. */
 export const WorkRow = memo(function WorkRow({
@@ -224,6 +233,7 @@ export const WorkRow = memo(function WorkRow({
   earlier,
   verdict,
   line: thought,
+  titled = false,
 }: WorkRowProps) {
   const s = useStrings(threadStrings);
   const { showReasoning, actions, cwd = null } = useThread();
@@ -369,7 +379,11 @@ export const WorkRow = memo(function WorkRow({
         <span className="th-row-target" data-mono={view.mono ? '' : undefined}>
           {view.apart === true && <i aria-hidden="true">·</i>}
           {mark !== undefined && <span className="th-mark">{mark}</span>}
-          {view.target}
+          {titled && typeof view.target === 'string' ? (
+            <MiddleTruncate text={view.target} keep={TARGET_KEEP} words className="th-row-mid" />
+          ) : (
+            view.target
+          )}
         </span>
       )}
       {view.said !== undefined && view.said !== null && view.said !== '' && (

@@ -49,56 +49,56 @@ const CASES: readonly { readonly id: string; readonly about: string; readonly op
   {
     id: 'quiet',
     about:
-      'twelve quiet runs as one line (name · 12 checks · since …; the count gives way at 320) with the latest answer, then a run with news: its bell line, no bubble saying it again; opened, the earlier answers oldest first',
+      'twelve quiet runs as one line (name · 12 checks · since …; at 320 since when goes to a second line, the count stays) with the latest answer, then a run with news: its bell line, no bubble saying it again; opened, the earlier answers oldest first, and Jump to latest in the place and look it has in Code, clear of the text',
     open: '.ab-marker[data-fold] .ab-marker-chip',
   },
   {
     id: 'steps',
     about:
-      'a turn of thirteen steps as one line (the site icon, Browsed <site>, the time); opened, one glyph per kind of act, the site icon before the site name, no empty thoughts, times in one column',
+      'a turn of thirteen steps as one line (the site icon, Browsed <site>, the time); opened, one glyph per kind of act, the site icon before the site name, no empty thoughts, times in one column; at 320 a row with a target puts it whole on a second line (Searched the page for / First order), a name alone takes two lines at most, nothing is cut to a letter',
     open: '.th-work[data-reading] > .th-row[data-group]',
   },
   {
     id: 'asks',
     about:
-      'an ask put five times and tries that waited on it: one line; opened, one ask row (Allowed once · … Asked 5 times) with the tries behind it, no red, the site opened once after the ask',
+      'an ask put five times and tries that waited on it: one line; opened, one ask row (Allowed once · Asked 5 times, then Open <site>?) with the tries behind it, no red; the page it allowed, opened right under it, is not drawn again (one act once); at 320 the question goes to a second line',
     open: '.th-work[data-reading] > .th-row[data-group]',
   },
   {
     id: 'chatter',
     about:
-      'a message after every step (eleven step-and-Done pairs, scroll and wait in turn): one line of work and one answer; opened, Scrolled the page 6 times and Waited for the page 5 times, no Done bubbles',
+      'a message after every step (eleven step-and-Done pairs, scroll and wait in turn): one line of work and one answer; opened, Scrolled the page 6 times and Waited for the page 5 times (their counts kept at 320), no Done bubbles',
     open: '.th-work[data-reading] > .th-row[data-group]',
   },
   {
     id: 'live',
     about:
-      'a run under way: the step under way in one line (Reading <site>), the steps done behind a count',
+      'a run under way: the step under way in one line (Reading <site>), the steps done behind a count; the face beside it works, the earlier turns rest',
   },
   {
     id: 'states',
     about:
-      'the character in each state with what its hover says (at rest, thinking, in its browser, working, waiting, finished, failed, asleep); the line above the field while it works and while it waits',
+      'the character in each state with what its hover says (at rest, thinking, Reading <site> when a step is under way, waiting, finished, failed, asleep), the same inset on every side; the line above the field reads from the same words (Reading <site>, Waiting for your answer), over the real field',
   },
   {
     id: 'failed',
     about:
-      'a routine run that failed: the step that failed says Failed once; under it why and Retry, no time, no model',
+      'a routine run that failed: the step says what it could not do (Could not open <site>), no Failed beside it; the worried face; under it why, in the second ink, and Retry, no time, no model',
   },
   {
     id: 'watch',
     about:
-      'a watch woke it (Mail · 3 new · time): Mail: read messages, the bell line, no bubble saying it again; then a reminder that came due: its line alone, the bubble that repeated it not drawn',
+      'a watch woke it (Gmail · 3 new · time): Gmail: read 3 messages, the bell line, no bubble saying it again; then a reminder that came due: a bell line in the first ink with its words and its time, the bubble that repeated it not drawn',
   },
   {
     id: 'ended',
     about:
-      'a routine that ended (name ended · reason, Start again, its time in the time column) right above the final word that says more; the bell that said the same is not drawn; later a watch that ended',
+      "a routine that ended (name ended · reason, Start again, its time on the steps' time column, none when the mark above shows the same minute) closing the turn's work; last words that only said the end again (all four orders are in, I stopped checking) folded into that work; the bell that said the same is not drawn; later a watch that ended; at 720 and 320 in Spanish the action and time stay at the end of the first line, the reason wraps under the name",
   },
   {
     id: 'keep',
     about:
-      'is a temporary routine still wanted: the words above say why, the card only asks (Keep “name”?); below it one already answered (Kept)',
+      'is a temporary routine still wanted: the words above say why and the card joins their run (one face), it only asks (Keep “name”?, ES ¿Mantener «name»?); later, under its own time mark and face, one already answered (Kept · name)',
   },
 ];
 
@@ -136,7 +136,8 @@ const index = join(out, 'index.txt');
 writeFileSync(
   index,
   'How an agent’s work reads (#/dev/agents/reading): <case>[-open]-<theme>-<language>-<size>.png\n' +
-    'Sizes: 1280 = 1280×800 window, 720 = 720×600 window, 320 = the 320 px column.\n\n',
+    'Sizes: 1280 = 1280×800 window, 720 = 720×600 window, 320 = the 320 px column.\n' +
+    'At 320 a step row with a target wraps: the target moves whole to a second line, the count stays on the first; two lines at most, then the target is cut at its end with the full title on hover. A step name alone takes two lines at most. A folded run of quiet checks keeps its count and says since when on a second line. The ended line keeps Start again as an icon with its label on hover.\n\n',
 );
 const shot = async (page: Page, name: string, about: string): Promise<void> => {
   await page.screenshot({ path: join(out, `${name}.png`) });

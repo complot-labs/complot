@@ -38,6 +38,10 @@ const end = (at: number, patch: Partial<TurnSummary> = {}): Item => ({
   },
 });
 
+/** An answer long enough to tell something on its own, not an aside. */
+const FERRIES =
+  'The first ferry leaves at 7 from the north pier, then one every forty minutes until the last one at 22, which only runs on weekdays while the winter timetable is on.';
+
 describe('what the floating exchange reads of the conversation', () => {
   const sent = { text: 'Find the ferry times', at: 1000 };
 
@@ -53,23 +57,57 @@ describe('what the floating exchange reads of the conversation', () => {
       // The earlier turn was still writing when the message was sent: not this answer.
       text('The earlier answer goes on.', 1500),
       user('Find the ferry times', 1600),
-      text('The first ferry leaves at 7.', 1700, true),
+      text(FERRIES, 1700, true),
     ];
     const answer = answerOf(items, sent);
     expect(answer.started).toBe(true);
-    expect(answer.words).toBe('The first ferry leaves at 7.');
+    expect(answer.words).toBe(FERRIES);
     expect(answer.ended).toBeNull();
+  });
+
+  it('reads the answer as the conversation does: the last words, never an aside between steps', () => {
+    const tool = (at: number): Item =>
+      ({
+        ...base(at),
+        kind: 'tool',
+        tool: { id: `c${at}`, name: 'read', status: 'done' },
+      }) as unknown as Item;
+    const items = [
+      user('Find the ferry times', 1100),
+      tool(1150),
+      text('Done.', 1200),
+      tool(1250),
+      text('Done.', 1300),
+      tool(1350),
+      text('The first ferry leaves at 7.', 1400),
+    ];
+    // While it runs, a short word is no answer yet: the next step may follow it.
+    expect(answerOf(items, sent).words).toBe('');
+    const ended = answerOf([...items, end(1500)], sent);
+    expect(ended.words).toBe('The first ferry leaves at 7.');
+    // Words that tell something stand beside the last ones, as in the conversation.
+    const told = answerOf(
+      [
+        user('Find the ferry times', 1100),
+        text(FERRIES, 1200),
+        tool(1250),
+        text('Done.', 1300),
+        end(1400),
+      ],
+      sent,
+    );
+    expect(told.words).toBe(`${FERRIES}\n\nDone.`);
   });
 
   it('joins the words of the answer and knows when the turn ended, and how', () => {
     const items = [
       user('Find the ferry times', 1100),
-      text('The first ferry leaves at 7.', 1200),
-      text('The last one at 22.', 1300),
+      text(FERRIES, 1200),
+      text('The last one is full on Fridays.', 1300),
       end(1400),
     ];
     const answer = answerOf(items, sent);
-    expect(answer.words).toBe('The first ferry leaves at 7.\n\nThe last one at 22.');
+    expect(answer.words).toBe(`${FERRIES}\n\nThe last one is full on Fridays.`);
     expect(answer.ended).toBe('completed');
     expect(answer.endedAt).toBe(1400);
     expect(

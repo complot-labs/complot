@@ -11,6 +11,7 @@ import { withoutFinalPeriod } from '../../../../shared/wording';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { Icon, type IconName } from '../../../ui/Icon';
+import { IconButton } from '../../../ui/IconButton';
 import { useThread } from '../../thread/context';
 import { threadStrings } from '../../thread/strings';
 import { AgentAside } from '../aside';
@@ -160,10 +161,10 @@ export function TriggerLine({
         </span>
       )}
       {counted && fold !== null ? (
-        <>
+        <span className="ab-marker-since">
           <i aria-hidden="true">·</i>
           <span className="ab-marker-when">{r.since(clock(fold.since, language))}</span>
-        </>
+        </span>
       ) : (
         at !== undefined && (
           <>
@@ -240,6 +241,35 @@ export function NotifyLine({
   );
 }
 
+/**
+ * A reminder that came due: news for the person, so a bell and its words in the first ink,
+ * beside the agent that keeps it, with its time in the time column.
+ */
+export function ReminderLine({
+  item,
+  text,
+  place,
+}: {
+  readonly item: Extract<Item, { kind: 'user' }>;
+  readonly text: string;
+  readonly place: RowPlace;
+}) {
+  const r = useStrings(readingStrings);
+  const enter = useArrival(item);
+  return (
+    <AgentAside place={place} enter={enter}>
+      <div className="ab-told ab-reminder" data-reminder="">
+        <Icon name="bell" size={14} className="ab-told-glyph" />
+        <span className="ab-told-text">
+          <span className="sr-only">{r.reminder}: </span>
+          {text.trim()}
+        </span>
+        <Clock at={item.at} />
+      </div>
+    </AgentAside>
+  );
+}
+
 /** A password the agent was stopped from typing: said at once, in the app's words. */
 export function RefusedLine({
   item,
@@ -272,10 +302,25 @@ export interface EndedLineProps {
   readonly place: RowPlace;
   /** Starts it again; left out where it cannot be (it was deleted, or it runs again). */
   readonly onStart?: (() => void) | null;
+  /** Its time is said: not when the mark that started its turn says the same minute. */
+  readonly timed?: boolean;
 }
 
-/** A routine or a watch that ended: its glyph, "Bet check ended", why, and Start again. */
-export function EndedLine({ item, kind, name, reason, at, place, onStart = null }: EndedLineProps) {
+/**
+ * A routine or a watch that ended: its glyph, "Bet check ended", why, and Start again. Start
+ * again and the time keep the first line's end; the reason follows the name on that line, or
+ * wraps whole under it (no dot left at a line's end). Under 420 px Start again is its glyph.
+ */
+export function EndedLine({
+  item,
+  kind,
+  name,
+  reason,
+  at,
+  place,
+  onStart = null,
+  timed = true,
+}: EndedLineProps) {
   const r = useStrings(readingStrings);
   const enter = useArrival(item);
   return (
@@ -290,20 +335,35 @@ export function EndedLine({ item, kind, name, reason, at, place, onStart = null 
           <span className="ab-ended-text">
             <span className="ab-ended-name">{r.ended(name)}</span>
             {reason.trim() !== '' && (
-              <>
-                <i aria-hidden="true"> · </i>
-                <span className="ab-ended-reason">{reason}</span>
-              </>
+              <span className="ab-ended-reason">
+                <i aria-hidden="true">·</i>
+                <span>{reason}</span>
+              </span>
             )}
           </span>
-          <span className="ab-ended-side">
-            {onStart !== null && (
-              <Button size={24} icon="rotate-ccw" data-action="start-again" onClick={onStart}>
-                {r.startAgain}
-              </Button>
-            )}
-            <Clock at={at} />
-          </span>
+          {(onStart !== null || timed) && (
+            <span className="ab-ended-side">
+              {onStart !== null && (
+                <>
+                  <span className="ab-ended-wide">
+                    <Button size={24} icon="rotate-ccw" data-action="start-again" onClick={onStart}>
+                      {r.startAgain}
+                    </Button>
+                  </span>
+                  <span className="ab-ended-narrow">
+                    <IconButton
+                      size={24}
+                      icon="rotate-ccw"
+                      label={r.startAgain}
+                      data-action="start-again"
+                      onClick={onStart}
+                    />
+                  </span>
+                </>
+              )}
+              {timed && <Clock at={at} />}
+            </span>
+          )}
         </span>
       </div>
     </AgentAside>

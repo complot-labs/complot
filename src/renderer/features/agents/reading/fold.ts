@@ -17,13 +17,18 @@
  * - short words the agent says between its steps ("Done.") are part of its work, not an
  *   answer: only what it says last in a turn stands as its answer; the same few steps
  *   repeated in turn (scroll, wait, scroll, wait) read once, each with its count;
- * - a password it was stopped from typing is a line of its own, never hidden in the steps.
+ * - a password it was stopped from typing is a line of its own, never hidden in the steps;
+ * - the page an allowed ask let it open, opened right under the ask, is that ask's act: the
+ *   settled ask says it once.
  *
  * Everything here is matched on what the items carry (an origin, a tool the app
  * owns, a status), never on a sentence a model wrote.
  */
 
-import type { Item, ToolCall } from '../../../../shared/sessions';
+import type { AgentQuestion } from '../../../../shared/agents';
+import { approvalAnswered } from '../../../../shared/asks';
+import { addsTo } from '../../../../shared/said';
+import type { Item, PersonRequest, ToolCall } from '../../../../shared/sessions';
 import { CONNECTED_APP_PREFIX } from '../../../../shared/tools';
 import type { WorkNode } from '../../thread';
 import { ownCall, refusedCredential, siteOf } from '../tool-words';
@@ -119,82 +124,29 @@ const plain = (text: string): string =>
     .trim();
 
 /**
- * Small words, in English and Spanish, and the words that only say the rest stayed the same:
- * none of them tells the person anything a notification did not.
- */
-const SMALL_WORDS = new Set(
-  (
-    'a an the and or but so to of in on at for from by with as is are was were be been being ' +
-    'it its this that these those they them their there here i we you he she his her our your ' +
-    'my me us also just still now then than too very all any some no not will would has have ' +
-    'had do does did can could should one ones what which who ' +
-    'nothing else rest same before again unchanged changed change everything other others ' +
-    'stopped stop ended end finished done over new ' +
-    'el la los las un uno una unos unas y e o u pero que de del en al con por para es son era fue ' +
-    'ser está están estaba se su sus lo le les este esta estos estas eso esto ese esa ya ' +
-    'también aún todavía muy hay ha han sin mi tu nos ' +
-    'nada más resto demás igual mismo misma mismos antes otra otro otros otras cambió cambio ' +
-    'sigue siguen todo todos toda todas ' +
-    'dejé paré terminé terminó detuve acabó listo nuevo nuevos nueva nuevas'
-  ).split(' '),
-);
-
-/** Counts said in words read as the digits a line shows ("three" and "3" say the same). */
-const NUMBERS = new Map(
-  [
-    'two three four five six seven eight nine ten',
-    'dos tres cuatro cinco seis siete ocho nueve diez',
-  ].flatMap((line) => line.split(' ').map((word, at) => [word, String(at + 2)] as const)),
-);
-
-/** The words of a text that carry something: lower case, without the small ones. */
-function contentWords(text: string): string[] {
-  return (text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
-    .map((word) => NUMBERS.get(word) ?? word)
-    .filter((word) => !SMALL_WORDS.has(word));
-}
-
-/** A text's clauses: what is said between stops. */
-const clausesOf = (text: string): string[] => text.split(/[.;:!?¡¿\n]+/u);
-
-/**
- * Whether words bring something the texts already said did not: one clause of them with at
- * least `ADDS_MIN` words none of those texts had (small words, and words that only say the
- * rest is the same or that it stopped, do not count).
- */
-export function addsTo(text: string, said: readonly string[]): boolean {
-  const known = said.flatMap(contentWords);
-  return clausesOf(text).some(
-    (clause) =>
-      new Set(contentWords(clause).filter((word) => !known.some((other) => sameWord(word, other))))
-        .size >= ADDS_MIN,
-  );
-}
-
-/** One word said again: the same word, or the same stem ("ships", "shipped"). */
-const sameWord = (a: string, b: string): boolean =>
-  a === b || (a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4));
-
-/** At least this many words the notification did not have make the last words news of their own. */
-export const ADDS_MIN = 2;
-
-/**
  * Words that only say again what the turn already said to the person (its notification, the
  * reminder that started it, the end of its routine or watch): that line is the news and says
  * it once. Words stand when they add to it (`addsTo`). While they are still being written, a
  * beginning that adds nothing yet is the same.
  */
-function repeatsTold(item: Item, told: ReadonlyMap<string, readonly string[]>): boolean {
+function repeatsTold(
+  item: Item,
+  told: ReadonlyMap<string, readonly string[]>,
+  ends: ReadonlyMap<string, readonly string[]>,
+): boolean {
   if (item.kind !== 'text' || item.turnId === null || !hasWords(item)) return false;
   const said = told.get(item.turnId);
-  return said !== undefined && !addsTo(item.text, said);
+  return said !== undefined && !addsTo(item.text, said, ends.has(item.turnId));
 }
 
 /**
  * What each turn said to the person before its words, by turn: the reminder that started it
  * (its name and what it asked), what a watch's mark says (the app, how many are new), and the
  * end of a routine or a watch in it (its name and reason). A routine's own instruction is not
- * among them: the answer to a routine is about what it asked.
+ * among them: the answer to a routine is about what it asked. Where the routine ended, though,
+ * the last words are measured against the end and what the routine was asked to watch (the
+ * person wrote it): "the rug arrived, so all four orders are in" after "every order has
+ * arrived" names one of the orders it watched, nothing new.
  */
 function toldBefore(
   items: readonly Item[],
@@ -205,10 +157,12 @@ function toldBefore(
   const add = (into: Map<string, string[]>, turnId: string, text: string): void => {
     into.set(turnId, [...(into.get(turnId) ?? []), text]);
   };
+  const asked = new Map<string, string>();
   for (const item of items) {
     if (item.turnId === null) continue;
     if (item.kind === 'user') {
       const origin = item.origin ?? null;
+      if (origin?.kind === 'routine' || origin?.kind === 'watch') asked.set(item.turnId, item.text);
       if (origin?.kind === 'routine' && isReminder(origin.routineId)) {
         add(told, item.turnId, `${origin.name}. ${item.text}`);
       }
@@ -222,6 +176,8 @@ function toldBefore(
       const said = `${life.name}. ${life.reason}`;
       add(told, item.turnId, said);
       add(ends, item.turnId, said);
+      const instruction = asked.get(item.turnId);
+      if (instruction !== undefined) add(told, item.turnId, instruction);
     }
   }
   return { told, ends };
@@ -237,6 +193,17 @@ function toldAsideOf(item: Extract<Item, { kind: 'text' }>): Item {
   const aside = asideOf(item);
   toldAgain.add(aside);
   return aside;
+}
+
+/** When the turn of an ended routine or watch started, by its notice (set by `withOwnLines`). */
+const turnStarts = new WeakMap<object, number>();
+
+/**
+ * When the turn a routine or a watch ended in started: its line says no time of its own when
+ * the mark that started the turn says the same minute.
+ */
+export function turnStartOf(item: Item): number | null {
+  return turnStarts.get(item) ?? null;
 }
 
 /** A notice about a routine's or a watch's end (`Notice.life`). */
@@ -261,6 +228,14 @@ export function withOwnLines(
   const out: Item[] = [];
   let waiting: NoticeItem[] = [];
   const { told, ends } = toldBefore(items, options.isReminder ?? (() => false));
+  const started = new Map<string, number>();
+  for (const item of items) {
+    if (item.kind === 'user' && item.turnId !== null) started.set(item.turnId, item.at);
+    if (isEnded(item) && item.turnId !== null) {
+      const at = started.get(item.turnId);
+      if (at !== undefined) turnStarts.set(item, at);
+    }
+  }
   const place = (): void => {
     if (waiting.length === 0) return;
     out.push(...waiting);
@@ -285,7 +260,7 @@ export function withOwnLines(
         // A routine or watch that ended in the same turn says the news: its line wins, and a
         // notification that adds nothing to its reason is not drawn a second time.
         const end = item.turnId === null ? undefined : ends.get(item.turnId);
-        if (end === undefined || addsTo(said.text, end)) {
+        if (end === undefined || addsTo(said.text, end, true)) {
           if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
           waiting.push(notifiedLine(item, said.text, said.shown));
         }
@@ -295,7 +270,7 @@ export function withOwnLines(
         continue;
       }
     }
-    if (item.kind === 'text' && told.size > 0 && repeatsTold(item, told)) {
+    if (item.kind === 'text' && told.size > 0 && repeatsTold(item, told, ends)) {
       // Part of the work the bell line closes: it goes in before the line, not after it.
       changed = true;
       out.push(toldAsideOf(item));
@@ -328,6 +303,35 @@ export function withOwnLines(
     const kept = out.filter((item) => !toldAgain.has(item) || worked.has(item.turnId ?? ''));
     out.length = 0;
     out.push(...kept);
+  }
+
+  // Last words that only said the end again are part of the work the end closes: the end
+  // goes after them, so they fold behind the turn's one line with its other steps.
+  const lastTold = new Map<string, Item>();
+  for (const item of out)
+    if (item.turnId !== null && toldAgain.has(item)) lastTold.set(item.turnId, item);
+  if (lastTold.size > 0) {
+    const ending = out.filter(
+      (item, at) =>
+        isEnded(item) &&
+        item.turnId !== null &&
+        lastTold.has(item.turnId) &&
+        out.indexOf(lastTold.get(item.turnId) as Item) > at,
+    );
+    if (ending.length > 0) {
+      const moved = new Set<Item>(ending);
+      const kept: Item[] = [];
+      for (const item of out) {
+        if (moved.has(item)) continue;
+        kept.push(item);
+        if (item.turnId !== null && lastTold.get(item.turnId) === item) {
+          for (const end of ending) if (end.turnId === item.turnId) kept.push(end);
+        }
+      }
+      out.length = 0;
+      out.push(...kept);
+      changed = true;
+    }
   }
 
   // An end said right above the last words of its turn.
@@ -576,7 +580,7 @@ export function isTrivialAside(item: Item): boolean {
  * Whether words said in the middle of a turn are an aside: short and not a question. A
  * longer message tells the person something and stands; so does a question.
  */
-function speaksAside(text: string): boolean {
+export function speaksAside(text: string): boolean {
   const words = text.trim();
   return words.length <= ASIDE_MAX && !words.includes('?') && !words.includes('¿');
 }
@@ -1086,4 +1090,94 @@ export function routineRetryOf(
     return origin?.kind === 'routine' ? { turnId, routineId: origin.routineId } : null;
   }
   return null;
+}
+
+// ------------------------------------------------------------------ one act once
+
+/** The request a row of the conversation stands for, settled or not: its own, or a notice's. */
+export type AskOf = (item: Item) => PersonRequest | null;
+
+const ownRequest: AskOf = (item) => (item.kind === 'request' ? item.request : null);
+
+/**
+ * The request a row stands for in an agent's room: its own, or, for a notice that carries an
+ * approval answered after its call returned, that approval as it was settled.
+ */
+export function askOfQuestions(questions: Readonly<Record<string, AgentQuestion>>): AskOf {
+  return (item) => {
+    if (item.kind === 'request') return item.request;
+    if (item.kind !== 'notice' || item.notice.subject?.kind !== 'question') return null;
+    const question = questions[item.notice.subject.id];
+    if (question?.kind !== 'approval' || question.request == null) return null;
+    return {
+      ...question.request,
+      state: question.state === 'answered' ? 'answered' : 'pending',
+      answeredWith: question.answer,
+    };
+  };
+}
+
+/** The site an ask the person allowed (once or always) asked to open; `null` for any other. */
+function allowedSite(request: PersonRequest): string | null {
+  if (request.state !== 'answered' || request.type !== 'approval') return null;
+  const role = request.choices.find((choice) => choice.id === request.answeredWith)?.role;
+  if (role !== 'allow' && role !== 'allowAlways') return null;
+  return siteOf(request.address ?? null);
+}
+
+/** The site a browser step opened: a page it went to, or a tab it opened on an address. */
+function openedSite(item: Item): string | null {
+  if (item.kind !== 'tool' || item.tool.status !== 'done') return null;
+  const own = ownCall(item.tool.name);
+  if (own?.toolset !== 'browser' || item.tool.detail?.type !== 'generic') return null;
+  let input: { url?: unknown; action?: unknown };
+  try {
+    input = JSON.parse(item.tool.detail.input || '{}') as { url?: unknown; action?: unknown };
+  } catch {
+    return null;
+  }
+  if (own.tool === 'navigate' || (own.tool === 'tabs' && input.action === 'new')) {
+    return siteOf(input.url ?? null);
+  }
+  return null;
+}
+
+/** What draws nothing between an ask and the act it allowed. */
+const drawsNothing = (item: Item): boolean =>
+  (item.kind === 'turnEnd' && item.summary.status === 'completed') ||
+  (item.kind === 'reasoning' && !item.streaming && item.text.trim() === '') ||
+  (item.kind === 'user' && item.origin?.kind === 'answer' && approvalAnswered(item.text));
+
+/**
+ * One act once: an ask the person allowed already says the page was opened ("Allowed once ·
+ * Open shop.test?"), so the very act it allowed, on the same site, is not drawn again: opened
+ * right under it (after a late answer), or the call right above it that waited on it and went
+ * through once allowed (it was still running when the ask was put). A step that failed still
+ * shows, and so does any other step. `askOf` reads the request a row stands for (a notice
+ * that carries a late answer has one too). Returns the same list when nothing was dropped.
+ */
+export function withoutActTwice(
+  items: readonly Item[],
+  askOf: AskOf = ownRequest,
+): readonly Item[] {
+  const dropped = new Set<number>();
+  items.forEach((item, at) => {
+    const request = askOf(item);
+    const site = request === null ? null : allowedSite(request);
+    if (site === null) return;
+    for (let before = at - 1; before >= 0; before--) {
+      const call = items[before];
+      if (call === undefined || drawsNothing(call)) continue;
+      const waited = call.kind === 'tool' && (call.tool.endedAt ?? 0) >= item.at;
+      if (waited && openedSite(call) === site) dropped.add(before);
+      break;
+    }
+    for (let next = at + 1; next < items.length; next++) {
+      const after = items[next];
+      if (after === undefined || drawsNothing(after)) continue;
+      if (openedSite(after) === site) dropped.add(next);
+      return;
+    }
+  });
+  return dropped.size === 0 ? items : items.filter((_, at) => !dropped.has(at));
 }

@@ -21,13 +21,12 @@ import {
   Prose,
   RequestCard,
   type RequestItem,
-  SettledRequest,
   type TimelineRow,
   type TimelineRowInfo,
+  WorkRow,
 } from '../thread';
-import { AgentFace } from './AgentFace';
 import { fail, messageOf } from './actions';
-import { AgentAside, runMarks } from './aside';
+import { AgentAside, RunFace, runMarks } from './aside';
 import {
   BriefingJumps,
   BriefingMark,
@@ -44,19 +43,21 @@ import { agentColor } from './colors';
 import { clock, dayLabel } from './format';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
-import { isSilent, placeRow, type RowPlace } from './model';
+import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';
 import { useArrival } from './reading/arrival';
-import { foldOf, NOTIFIED, REFUSED } from './reading/fold';
+import { foldOf, NOTIFIED, REFUSED, turnStartOf } from './reading/fold';
 import {
   EndedLine,
   FailureLine,
   KeepOrEndCard,
   NotifyLine,
   RefusedLine,
+  ReminderLine,
   TriggerLine,
 } from './reading/Lines';
 import { AgentSteps, showsWork } from './reading/Steps';
 import { readingStrings } from './reading/strings';
+import { askVerdict } from './reading/words';
 import { useRoom } from './room-context';
 import { focusDetails, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
@@ -111,14 +112,11 @@ function AgentText({
   readonly place: RowPlace;
   readonly content: ReactNode;
 }) {
-  const { agent } = useRoom();
   // A message that is being written when it appears rises into place; one read from history is just there.
   const [arriving] = useState(row.item.streaming);
   return (
     <div className="ab-row ab-agent" {...runMarks(place)} data-enter={arriving ? '' : undefined}>
-      <span className="ab-gutter">
-        {place.startsRun && <AgentFace agent={agent} size={24} still />}
-      </span>
+      <span className="ab-gutter">{place.startsRun && <RunFace turnId={place.turnId} />}</span>
       <div className="ab-bubble">{content}</div>
       <span className="ab-meta">
         <Stamp at={row.item.at} />
@@ -140,7 +138,6 @@ function AgentWork({
   /** The group's first step: when it arrived while the room was open, the work rises into place. */
   readonly first: { readonly id: string; readonly seq: number } | null;
 }) {
-  const { agent } = useRoom();
   const enter = useArrival(first);
   return (
     <div
@@ -148,9 +145,7 @@ function AgentWork({
       {...runMarks(place)}
       data-enter={enter ? '' : undefined}
     >
-      <span className="ab-gutter">
-        {place.startsRun && <AgentFace agent={agent} size={24} still />}
-      </span>
+      <span className="ab-gutter">{place.startsRun && <RunFace turnId={place.turnId} />}</span>
       <div className="ab-work-body">{content}</div>
     </div>
   );
@@ -206,13 +201,19 @@ function PersonMessage({
  * A turn a routine started: one line with its glyph, its name and the time (a reminder has a
  * glyph of its own). What the agent was told is behind it; quiet runs before it fold into it.
  */
-function RoutineMarker({ row }: { readonly row: Row<'user'> }) {
+function RoutineMarker({ row, place }: { readonly row: Row<'user'>; readonly place: RowPlace }) {
   const r = useStrings(readingStrings);
   const { isReminder } = useRoom();
   const enter = useArrival(row.item);
   const origin = row.item.origin;
   if (origin?.kind !== 'routine') return null;
   const reminder = isReminder?.(origin.routineId) === true;
+  // A reminder that came due is news for the person: a bell line with its words, not a marker.
+  if (reminder) {
+    return (
+      <ReminderLine item={row.item} text={row.item.text} place={{ ...place, startsRun: true }} />
+    );
+  }
   return (
     <TriggerLine
       enter={enter}
@@ -408,7 +409,7 @@ function QuestionNotice({
       };
       return (
         <AgentAside place={place}>
-          <SettledRequest item={settled} />
+          <SettledAsk item={settled} />
         </AgentAside>
       );
     }
@@ -451,7 +452,7 @@ function QuestionNotice({
     };
     return (
       <AgentAside place={place}>
-        <SettledRequest item={settled} />
+        <SettledAsk item={settled} />
       </AgentAside>
     );
   }
@@ -677,6 +678,10 @@ function LifeNotice({
       : life.kind === 'watch'
         ? () => void host.call('agents.setWatchActive', { id, active: true }).catch(fail)
         : () => void host.call('agents.setRoutineActive', { id, active: true }).catch(fail);
+  // The mark that started its turn says the minute already: the line does not say it again.
+  const startedAt = turnStartOf(item);
+  const timed =
+    startedAt === null || Math.floor(startedAt / 60_000) !== Math.floor(item.at / 60_000);
   return (
     <EndedLine
       item={item}
@@ -686,6 +691,7 @@ function LifeNotice({
       at={item.at}
       place={place}
       onStart={start}
+      timed={timed}
     />
   );
 }
@@ -706,7 +712,9 @@ function noticeBody(
         (previous?.kind === 'footer' &&
           previous.item.turnId === item.turnId &&
           previous.texts.length > 0));
-    return <LifeNotice item={item} place={place} explained={explained} />;
+    // Right under the words that explain it, it is one more piece of their run: one face.
+    const joined = explained ? { ...place, startsRun: false, separator: null } : place;
+    return <LifeNotice item={item} place={joined} explained={explained} />;
   }
   switch (item.notice.subject?.kind) {
     case NOTIFIED:
@@ -754,7 +762,7 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
         case 'greeting':
           return <HelloMarker />;
         case 'routine':
-          return <RoutineMarker row={row} />;
+          return <RoutineMarker row={row} place={place} />;
         case 'watch':
           return <WatchMarker row={row} />;
         default:
@@ -780,17 +788,40 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
       if (!row.items.some((item) => isTeamNotice(item) || isOwnLine(item))) {
         return <div className="ab-row ab-inset">{content}</div>;
       }
-      return row.items.map((item, index) => (
-        <Fragment key={item.id}>
-          {noticeBody(
-            item,
-            index === 0 ? place : { ...place, startsRun: false, separator: null },
-            <NoticeLine item={item} />,
-            index === 0 ? info.previous : null,
-          )}
-        </Fragment>
-      ));
+      return row.items.map((item, index) => {
+        // One that came long after the one before it is a moment of its own: under its own
+        // time, in a run of its own (an answered "Kept" never reads as the answer of a card
+        // about another routine right above it).
+        const before = row.items[index - 1];
+        const apart = before !== undefined && item.at - before.at > TIME_GAP_MS;
+        const at =
+          index === 0
+            ? place
+            : apart
+              ? {
+                  ...place,
+                  startsRun: true,
+                  separator: 'time' as const,
+                  at: item.at,
+                  turnId: item.turnId,
+                }
+              : { ...place, startsRun: false, separator: null };
+        return (
+          <Fragment key={item.id}>
+            {apart && <Separator at={item.at} kind="time" />}
+            {noticeBody(item, at, <NoticeLine item={item} />, index === 0 ? info.previous : null)}
+          </Fragment>
+        );
+      });
     case 'request':
+      // Settled, it is one line in the words it has among the steps: "Allowed once · Open …?".
+      if (row.item.request.state !== 'pending') {
+        return (
+          <AgentAside place={place}>
+            <SettledAsk item={row.item} />
+          </AgentAside>
+        );
+      }
       return <AgentAside place={place}>{content}</AgentAside>;
     case 'footer':
       if (isSilent(row)) {
@@ -819,6 +850,15 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
     default:
       return <div className="ab-row ab-inset">{content}</div>;
   }
+}
+
+/** A settled ask on a line of its own, in the words it has among the steps. */
+function SettledAsk({ item }: { readonly item: RequestItem }) {
+  const r = useStrings(readingStrings);
+  const verdict = askVerdict(item.request, r);
+  return (
+    <WorkRow node={{ item, children: [] }} titled {...(verdict === undefined ? {} : { verdict })} />
+  );
 }
 
 /** Whether the row before a turn's end is its work, ending in a step that failed (and says so). */
