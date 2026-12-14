@@ -260,6 +260,15 @@ try {
   stepStart = turnsRecorded();
   const open = `Open ${live.board}/ in your browser. I will sign in there.`;
   await send(open);
+  // Its browser asks before a site it was never allowed: the person allows it always.
+  const always = page.locator(`${room} .th-request-actions button`, { hasText: 'score.test' });
+  await until(
+    async () => live.hits.signIn > 0 || (await always.count()) > 0,
+    120_000,
+    'the page or the ask to open it',
+  ).catch(() => undefined);
+  const askedSite = live.hits.signIn === 0 && (await always.count()) > 0;
+  if (askedSite) await always.first().click();
   await idle();
   const signInShown = await until(() => live.hits.signIn > 0, 30_000, 'the sign-in page').then(
     () => true,
@@ -271,6 +280,7 @@ try {
   }
   say(`after open: ${((await bubbles()).at(-1) ?? '').slice(0, 300)}`);
   record('open', open, 'the agent opens the stand-in board; the person signs in', {
+    askedSite,
     signInShown,
     seats: live.seats(),
   });

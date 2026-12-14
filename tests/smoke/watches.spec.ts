@@ -20,7 +20,13 @@ import {
   serveLive,
 } from '../../scripts/lib/standin-live.ts';
 import { type StandIn, startStandIn } from '../../scripts/lib/standin-mail.ts';
-import { browserOpen, detailsOpen, section } from '../../scripts/lib/watch-run.ts';
+import {
+  browserOpen,
+  connectApp,
+  detailsOpen,
+  openAllowed,
+  section,
+} from '../../scripts/lib/watch-run.ts';
 
 const room = '.ag-room';
 
@@ -60,6 +66,14 @@ const PERSON_SIGNS_IN = `(() => {
   document.querySelector('form').submit();
   return true;
 })()`;
+
+async function setShown(app: ElectronApplication, shown: boolean): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, visible) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (visible) win?.show();
+    else win?.hide();
+  }, shown);
+}
 
 async function notified(app: ElectronApplication): Promise<{ title: string; body: string }[]> {
   return app.evaluate(
@@ -127,8 +141,13 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
     });
 
     await test.step('the agent opens the board; the person signs in on its computer', async () => {
-      await send(page, call('complot-browser.tabs', { action: 'new', url: `${board}/` }));
-      await idle(page);
+      // Its browser asks before a site it was never allowed; the person allows it always.
+      await openAllowed(
+        page,
+        call('complot-browser.tabs', { action: 'new', url: `${board}/` }),
+        'score.test',
+        () => (live?.hits.signIn ?? 0) > 0,
+      );
       await expect.poll(() => live?.hits.signIn ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
       await inPage(app as ElectronApplication, '/signin', PERSON_SIGNS_IN);
       await expect.poll(() => live?.seats() ?? 0, { timeout: 15_000 }).toBe(1);
@@ -210,6 +229,7 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await form.locator('[data-field="part"]').fill('match.score');
       await form.getByRole('button', { name: /^Look every/ }).click();
       await page.getByRole('menuitemradio', { name: 'Every 10 s' }).click();
+      await form.locator('textarea[id$="do"]').fill('Tell me the new score');
       await form.locator('[data-field="reason"]').fill('A second eye on the score');
       await form.locator('[data-action="save-watch"]').click();
       const row = page.locator('.ag-watch[data-kind="address"]');
@@ -220,16 +240,17 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
 
     await test.step('an app’s read tool is watched; a tool that acts is refused', async () => {
       await page.evaluate(`window.location.hash = '#/settings/apps'`);
-      const row = page.locator('.settings .ag-catalog-row[data-service="airtable"]');
       const seen = opened().length;
-      await row.getByRole('button', { name: 'Connect' }).click();
-      await expect.poll(() => opened().length, { timeout: 15_000 }).toBeGreaterThan(seen);
-      const back = await (league as StandIn).approve(opened().at(-1) as string);
-      await fetch(back);
-      await expect(page.locator('.settings .ag-app[data-app="Airtable"]')).toHaveAttribute(
-        'data-state',
-        'connected',
-        { timeout: 15_000 },
+      // Connected, then switched on for Scout: a new app reaches no agent until then.
+      await connectApp(
+        page,
+        'airtable',
+        'Airtable',
+        async () => {
+          await expect.poll(() => opened().length, { timeout: 15_000 }).toBeGreaterThan(seen);
+          await fetch(await (league as StandIn).approve(opened().at(-1) as string));
+        },
+        ['Scout'],
       );
       for (let i = 0; i < 4 && (await page.getByRole('dialog').count()) > 0; i++) {
         await page.keyboard.press('Escape');
@@ -266,15 +287,20 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
 
     await test.step('the site signs out: the watch stops after three looks and says so once', async () => {
       live?.signOut();
-      await expect(pageRow).toHaveAttribute('data-state', 'stopped', { timeout: 90_000 });
+      // The person is away, the window in the tray: told once, on the desktop. (With the
+      // conversation in front, the line written there is all that is said.)
+      await setShown(app as ElectronApplication, false);
+      const told = async () =>
+        (await notified(app as ElectronApplication)).filter((n) =>
+          n.body.includes('Sign in on Scout’s computer'),
+        ).length;
+      await expect.poll(told, { timeout: 90_000 }).toBe(1);
+      await setShown(app as ElectronApplication, true);
+      await expect(pageRow).toHaveAttribute('data-state', 'stopped', { timeout: 15_000 });
       await expect(pageRow.locator('.ag-watch-stopped')).toHaveText(
         'Signed out · Sign in on Scout’s computer',
       );
       await expect(pageRow.locator('[data-action="open-watch-page"]')).toBeVisible();
-      const told = (await notified(app as ElectronApplication)).filter((n) =>
-        n.body.includes('Sign in on Scout’s computer'),
-      );
-      expect(told).toHaveLength(1);
       // Stopped is stopped: no more looks, no second word, no turn.
       const reads = live?.hits.signIn ?? 0;
       await page.waitForTimeout(25_000);
@@ -302,7 +328,8 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
       await pageRow.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       await pageRow.locator('[data-action="turn-watch-on"]').click();
-      await expect(pageRow).toHaveAttribute('data-state', 'on');
+      // On once its page is open again, a few seconds on a loaded machine.
+      await expect(pageRow).toHaveAttribute('data-state', 'on', { timeout: 15_000 });
       await expect(pageRow.locator('.ag-watch-log li').first()).toHaveAttribute(
         'data-outcome',
         /first|nothingNew/,

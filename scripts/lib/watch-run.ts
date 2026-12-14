@@ -122,6 +122,71 @@ export async function send(page: Page, text: string): Promise<void> {
   await idle(page);
 }
 
+/**
+ * The agent opens a site it was never allowed: its browser asks the person first ("Open
+ * <site>?"), and the person answers Always allow while the call waits, so it goes on. Should
+ * the call have returned before the answer, the line is sent once more.
+ */
+export async function openAllowed(
+  page: Page,
+  line: string,
+  site: string,
+  opened: () => boolean,
+): Promise<void> {
+  // Of Allow, Always allow <site> and Deny, the one that names the site, in either language.
+  const always = page.locator(`${room} .th-request-actions button`, { hasText: site });
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(line);
+  await page.keyboard.press('Enter');
+  await until(
+    async () => opened() || (await always.count()) > 0,
+    30_000,
+    `the page or the ask to open ${site}`,
+  );
+  if (!opened()) {
+    await always.first().click();
+    await page.locator(`${room} .th-request-actions`).first().waitFor({ state: 'detached' });
+    await idle(page);
+    if (!opened()) await send(page, line);
+  }
+  await idle(page);
+}
+
+/**
+ * Connects an app that signs in with its own account, from Settings → Apps (open there): its
+ * card's Connect, the person's sign-in at the stand-in (`signIn`), then switched on for the
+ * agents named, from the same card (a new app reaches no agent until it is switched on).
+ */
+export async function connectApp(
+  page: Page,
+  service: string,
+  name: string,
+  signIn: () => Promise<void>,
+  agents: readonly string[],
+): Promise<void> {
+  const cell = settings(page).locator(`.ag-cell[data-service="${service}"]`);
+  const card = page.locator(`.ui-popover.ag-entry:has([data-service="${service}"])`);
+  await cell.click();
+  await card.locator('[data-action="connect"]').click();
+  await signIn();
+  await page.waitForSelector(
+    `[data-block="mine"] .ag-app[data-app="${name}"][data-state="connected"]`,
+    { timeout: 15_000 },
+  );
+  if ((await card.count()) === 0) await cell.click();
+  for (const agent of agents) {
+    const on = card.getByRole('switch', { name: agent, exact: true });
+    if ((await on.getAttribute('aria-checked')) !== 'true') await on.click();
+    await until(
+      async () => (await on.getAttribute('aria-checked')) === 'true',
+      10_000,
+      `${name} switched on for ${agent}`,
+    );
+  }
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'detached' });
+}
+
 export async function choose(page: Page, name: string): Promise<void> {
   await page.locator('.ag-row', { hasText: name }).first().click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);

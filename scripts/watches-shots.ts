@@ -24,18 +24,19 @@ import {
   choose,
   closeApp,
   closeDialogs,
+  connectApp,
   createAgent,
   detailsClosed,
   detailsOpen,
   idle,
   inPage,
+  openAllowed,
   opened as openedIn,
   PERSON_SIGNS_IN,
   resize,
   room,
   section,
   send,
-  settings,
   settle,
   until,
 } from './lib/watch-run.ts';
@@ -237,18 +238,21 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     await page.locator('.ag-apps').first().waitFor();
     for (const service of ['airtable', 'fastmail']) {
       const seen = opened().length;
-      await settings(page).locator(`.ag-catalog-row[data-service="${service}"] button`).click();
-      await until(() => opened().length > seen, 15_000, `the ${service} sign-in page`);
-      await fetch(await (standIns[service] as StandIn).approve(opened().at(-1) as string));
       const name = service === 'airtable' ? 'Airtable' : 'Fastmail';
-      await page.waitForSelector(
-        `[data-block="mine"] .ag-app[data-app="${name}"][data-state="connected"]`,
-        { timeout: 15_000 },
+      await connectApp(
+        page,
+        service,
+        name,
+        async () => {
+          await until(() => opened().length > seen, 15_000, `the ${service} sign-in page`);
+          await fetch(await (standIns[service] as StandIn).approve(opened().at(-1) as string));
+        },
+        ['Ivy', 'Scout'],
       );
     }
     await closeDialogs(page);
 
-    await send(page, w.open);
+    await openAllowed(page, w.open, 'score.test', () => live.hits.signIn > 0);
     await until(() => live.hits.signIn > 0, 15_000, 'the board’s sign-in page');
     await inPage(app, '/signin', PERSON_SIGNS_IN);
     await until(() => live.seats() > 0, 15_000, 'the person’s seat');

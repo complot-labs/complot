@@ -28,13 +28,14 @@ import { leagueTools, scoreSwitch, serveLive } from './lib/standin-live.ts';
 import { startStandIn } from './lib/standin-mail.ts';
 import {
   closeApp,
+  connectApp,
   createAgent,
   idle,
   inPage,
+  openAllowed,
   opened as openedIn,
   PERSON_SIGNS_IN,
   send,
-  settings,
   until,
 } from './lib/watch-run.ts';
 
@@ -215,20 +216,26 @@ try {
   await page.evaluate(`window.location.hash = '#/settings/apps'`);
   await page.locator('.ag-apps').first().waitFor();
   const seen = openedIn(signIns).length;
-  await settings(page).locator('.ag-catalog-row[data-service="airtable"] button').click();
-  await until(() => openedIn(signIns).length > seen, 15_000, 'the league sign-in page');
-  await fetch(await league.approve(openedIn(signIns).at(-1) as string));
-  await page.waitForSelector(
-    '[data-block="mine"] .ag-app[data-app="Airtable"][data-state="connected"]',
-    {
-      timeout: 15_000,
+  await connectApp(
+    page,
+    'airtable',
+    'Airtable',
+    async () => {
+      await until(() => openedIn(signIns).length > seen, 15_000, 'the league sign-in page');
+      await fetch(await league.approve(openedIn(signIns).at(-1) as string));
     },
+    ['Scout'],
   );
   for (let i = 0; i < 4 && (await page.getByRole('dialog').count()) > 0; i++) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
   }
-  await send(page, call('complot-browser.tabs', { action: 'new', url: `${live.board}/` }));
+  await openAllowed(
+    page,
+    call('complot-browser.tabs', { action: 'new', url: `${live.board}/` }),
+    'score.test',
+    () => live.hits.signIn > 0,
+  );
   await until(() => live.hits.signIn > 0, 15_000, 'the board’s sign-in page');
   await inPage(app, '/signin', PERSON_SIGNS_IN);
   await until(() => live.seats() > 0, 15_000, 'the seat');
