@@ -34,6 +34,7 @@ function memoryStore() {
       providerId: 'demo',
       controls: {},
       browserMode: 'guided',
+      spending: 'ask',
       tools: { browser: true, memory: true, routines: true, agents: true, apps: true },
       workspace: `C:\\data\\agents\\${id}\\workspace`,
       folders: [],

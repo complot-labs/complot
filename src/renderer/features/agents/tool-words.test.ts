@@ -160,6 +160,18 @@ describe('a step in plain words', () => {
     expect(actionWords('mcp__files__read_text', s)).toBe('Files: read text');
   });
 
+  it('names a purchase the person allowed, with its total', () => {
+    const words = callWords(
+      call('complot-browser.request_purchase', {
+        item: 'Lamp',
+        seller: 'Shop',
+        total: '$48.20 USD',
+      }),
+      s,
+    );
+    expect(words).toEqual({ name: 'Allowed to pay', target: '$48.20 USD' });
+  });
+
   it('never shows what was typed into a page', () => {
     const words = callWords(call('complot-browser.type', { ref: 'e4', text: 'hunter2' }), s);
     expect(words).toEqual({ name: 'Typed on the page', target: null });
@@ -528,6 +540,39 @@ describe('a call that waits for the person’s yes', () => {
     expect(withoutAskedStep(answered)).toBe(answered);
     const done = [step('done'), approval('pending')];
     expect(withoutAskedStep(done)).toBe(done);
+  });
+});
+
+describe('a try that asked the person', () => {
+  const tried = (
+    output: string,
+    status: 'failed' | 'done' = 'failed',
+    name = 'mcp__complot-browser__navigate',
+  ) =>
+    ({
+      id: `t-${output.length}-${status}-${name}`,
+      kind: 'tool',
+      tool: { name, status, detail: { type: 'generic', input: '{}', output } },
+    }) as never;
+  const text = { id: 'x', kind: 'text' } as never;
+  const waiting = 'Waiting for the person: they have not answered "Open shop.test?" yet.';
+  const denied = 'The person said no to "Open shop.test?". It was not done.';
+
+  it('is not drawn as a failure: the ask’s card says it, however often the agent tried', () => {
+    expect(withoutAskedStep([tried(waiting), tried(waiting), text, tried(denied)])).toEqual([text]);
+    // A connected app’s action that was told no, too.
+    expect(
+      withoutAskedStep([tried(denied, 'failed', 'mcp__complot-mail__send_mail'), text]),
+    ).toEqual([text]);
+  });
+
+  it('keeps a real failure, a finished step, and another tool’s words', () => {
+    const kept = [
+      tried('The page did not load'),
+      tried(waiting, 'done'),
+      tried(waiting, 'failed', 'Bash'),
+    ];
+    expect(withoutAskedStep(kept)).toBe(kept);
   });
 });
 

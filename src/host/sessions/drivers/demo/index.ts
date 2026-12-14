@@ -21,7 +21,7 @@ import type {
 } from '../../driver';
 import { contentMedia } from '../../media/wire';
 import { DriverLife, killProcessTree } from '../lifecycle';
-import { chunks, type Step, saidAfterCall, scriptFor } from './script';
+import { callSteps, chunks, type Step, saidAfterCall, scriptFor } from './script';
 import { type DemoStrings, demoWords } from './strings';
 
 /**
@@ -38,11 +38,13 @@ export function enabled(): boolean {
  * `COMPLOT_TEST_DEMO_CALLS` (JSON: words → call lines): a prompt that holds those words plays
  * those calls, as if the lines had been written. A picture's person then writes plain words
  * and the conversation never shows a call. Never read in a packaged build (the demo tool is
- * not in one).
+ * not in one). A prompt that writes its own call lines plays those: its arguments may quote
+ * the very words (a routine's prompt, offered in a call).
  */
-function scriptedCalls(text: string): string | null {
+export function scriptedCalls(text: string): string | null {
   const raw = process.env.COMPLOT_TEST_DEMO_CALLS;
   if (raw === undefined || raw === '') return null;
+  if (callSteps(text).length > 0) return null;
   try {
     const table: unknown = JSON.parse(raw);
     if (typeof table !== 'object' || table === null) return null;
@@ -571,7 +573,7 @@ class DemoSession implements DriverSession {
           ...(result.media === undefined ? {} : { media: result.media }),
         });
         await this.#step(
-          { type: 'text', text: saidAfterCall(step.tool, step.args, result.ok) },
+          { type: 'text', text: saidAfterCall(step.tool, step.args, result.ok, result.text) },
           `${block}-after`,
           signal,
         );

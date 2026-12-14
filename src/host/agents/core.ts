@@ -84,6 +84,7 @@ import {
 } from './access';
 import { Accounts } from './accounts';
 import { AppError, AppStore, connectedServerName, type SecretBox } from './apps';
+import { agentApprovals, appDetail, lateAnswerText, waitOf } from './asks';
 import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
 import { BriefingStore } from './briefings';
 import { attentionCauses, type Cause, CheckInStore, nextWait, statusCause } from './checkins';
@@ -110,6 +111,7 @@ import {
   taskForModel,
   watchForModel,
 } from './framing';
+import { heldBy } from './holds';
 import { composeInstructions, purposeOf, type TeamMember } from './instructions';
 import { type LegacyLookups, legacyOrigin } from './legacy';
 import { MEMORY_COUNT_LIMIT, MEMORY_TEXT_LIMIT, MemoryStore } from './memory';
@@ -374,6 +376,10 @@ export class AgentsCore {
       },
       note: (threadId, notice, replace) => sessions.note(threadId, notice, replace),
       lastTurn: (threadId) => this.#lastTurn.get(threadId) ?? null,
+      turnRunning: (threadId) => {
+        const state = this.#o.sessions.thread({ id: threadId })?.state;
+        return state === 'running' || state === 'waiting';
+      },
       emit: (question) => {
         this.#o.emit('questionChanged', question);
         this.status.update(question.agentId);
@@ -383,6 +389,15 @@ export class AgentsCore {
         open: (text) => this.#words().questionOpen(text),
         answered: (text, answer) => this.#words().questionAnswered(text, answer),
         dismissed: (text) => this.#words().questionDismissed(text),
+      },
+      // One notification per ask, wherever the person is (the notify rules decide if it shows).
+      asked: (question) =>
+        void this.#notify(question.agentId, question.threadId, question.text, 'high'),
+      approvalMessage: lateAnswerText,
+      allowSite: (agentId, origin) => {
+        void this.#browser()
+          ?.allowSite?.(`agent:${agentId}`, origin)
+          .catch((error: unknown) => this.#o.log.warn('a site was not allowed', { error }));
       },
     });
     this.status = new StatusTracker(
@@ -412,6 +427,15 @@ export class AgentsCore {
         onRoutine: (routine) => this.#o.emit('routineChanged', this.#routine(routine)),
         onRun: (run) => this.#o.emit('runChanged', run),
         onStatus: () => this.#o.emit('schedulerChanged', this.schedulerStatus()),
+        held: (record) =>
+          heldBy({
+            running: null,
+            last:
+              this.routines
+                .runs(record.id, 10)
+                .find((run) => run.startedAt !== null && run.outcome !== 'running') ?? null,
+            waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
+          }),
         deadline: () => this.#checkInDeadline(),
         onDeadline: () => this.#flush(),
       },
@@ -564,6 +588,7 @@ export class AgentsCore {
     this.watchRunner.stop();
     this.accounts.stop();
     this.sites.stop();
+    this.questions.stop();
     for (const off of this.#offs.splice(0)) off();
   }
 
@@ -626,6 +651,8 @@ export class AgentsCore {
       providerId: draft.providerId,
       controls: values,
       browserMode,
+      // One made by another agent never spends more freely than its creator.
+      spending: creator?.spending === 'never' ? 'never' : 'ask',
       tools,
       workspace,
       folders,
@@ -773,6 +800,7 @@ export class AgentsCore {
       providerId,
       controls,
       browserMode: patch.browserMode ?? agent.browserMode,
+      spending: patch.spending ?? agent.spending,
       tools,
       folders: patch.folders === null ? agent.folders : this.#folders(patch.folders),
       pinned: patch.pinned ?? agent.pinned,
@@ -805,6 +833,7 @@ export class AgentsCore {
       patch.instructions !== null ||
       patch.tools !== null ||
       patch.browserMode !== null ||
+      (patch.spending ?? null) !== null ||
       patch.folders !== null;
     if (reshaped) {
       // The next message starts a session with the new identity and tools.
@@ -1048,6 +1077,7 @@ export class AgentsCore {
         person: can('person'),
         apps,
         sites,
+        ...(can('browser') ? { spending: agent.spending } : {}),
       },
       toolsMissing,
       memories,
@@ -1132,13 +1162,15 @@ export class AgentsCore {
               browser: {
                 profile: `agent:${agent.id}`,
                 mode: agent.browserMode,
+                spending: agent.spending,
                 evaluate: false,
                 uploadRoots: [agent.workspace, ...additionalDirectories],
               },
             }
           : {}),
       },
-      requestApproval: this.#askInThread(thread.id),
+      // Its asks wait for the person and join while open (`asks.ts`).
+      requestApproval: this.#askAsAgent(agent.id, thread.id),
       relays: apps.relays,
       remotes,
     });
@@ -2648,6 +2680,12 @@ export class AgentsCore {
       if (status?.state === 'limited') {
         const text = words.atLimit(agent.name, this.#timeWords(status.resetsAt));
         this.#roomNotice(current, agent, 'limited', text, pointer, trigger.depth, status.resetsAt);
+      } else if (outcome.status === 'interrupted') {
+        // The person stopped it: said once, not as a failure.
+        const text = words.roomStopped(agent.name);
+        this.#roomNotice(current, agent, 'stopped', text, pointer, trigger.depth);
+      } else if (outcome.status === 'cancelled' && outcome.turnId === null) {
+        // A later message for it left with the stop: the stop already said so.
       } else {
         const error = outcome.error ?? `The turn ended ${outcome.status}`;
         const text = words.roomFailed(agent.name, error);
@@ -3487,6 +3525,8 @@ export class AgentsCore {
       this.#restart(thread.id);
     }
     this.questions.cancelAll(agent.id);
+    // What the person allowed for this work ends with it ("Always" stays).
+    this.#browser()?.forgetAllowed?.(`agent:${agent.id}`);
   }
 
   #note(threadId: string, notice: Notice, replace: string | null = null): string | null {
@@ -3529,6 +3569,20 @@ export class AgentsCore {
       );
       return answer.choiceId === 'allow' ? 'allow' : 'deny';
     };
+  }
+
+  /** An agent conversation's approvals: one ask per thing, waiting for the person (`asks.ts`). */
+  #askAsAgent(agentId: string, threadId: string): ApprovalHandler {
+    return agentApprovals(
+      {
+        questions: this.questions,
+        words: () => this.#words(),
+        waitMs: () => waitOf(this.#toolOptions),
+        detail: (request) => appDetail(request, this.#words()),
+      },
+      agentId,
+      threadId,
+    );
   }
 
   async #approve(
@@ -3659,8 +3713,14 @@ export class AgentsCore {
   #routine(record: RoutineRecord): Routine {
     const { anchor: _anchor, ...rest } = record;
     const agent = this.store.get(record.agentId);
+    // A skipped fire says why (`holds.ts`): kept on its run, read back after a restart.
+    const lastHold =
+      record.lastOutcome === 'skipped'
+        ? (record.lastHold ?? this.routines.runs(record.id, 1)[0]?.heldBy ?? null)
+        : null;
     return {
       ...rest,
+      lastHold,
       nextRunAt: agent?.paused === true ? null : record.nextRunAt,
       running: this.scheduler.isRunning(record.id),
     };
@@ -4068,6 +4128,7 @@ export class AgentsCore {
       }
       case 'turnEnded': {
         this.#lastTurn.set(event.outcome.threadId, event.outcome.status);
+        this.questions.turnEnded(event.outcome.threadId);
         this.#turnFailed(event.outcome);
         const agentId = this.#agentOfThread(event.outcome.threadId);
         if (agentId !== null) this.status.update(agentId);

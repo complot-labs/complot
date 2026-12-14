@@ -1,0 +1,338 @@
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { type StandInShop, serveShop, shopSwitch } from '../../scripts/lib/standin-shop.ts';
+
+/**
+ * What waits for the person, in the real built app with the demo tool and a
+ * stand-in shop on this machine (`shop.test`): an ask is one card, one line
+ * and one notification however often the agent tries; its turn ends saying
+ * what it waits for; a late Allow wakes it; "Always allow" a site is not asked
+ * again on the next run and is listed in Details; a purchase is asked with what,
+ * from whom and the total, places one order after Allow and none after Deny;
+ * a final button is refused without it, a card field always, and everything
+ * with Spending off. And the queue, as the person sees it.
+ */
+
+const room = '.ag-room';
+const card = `${room} .th-request`;
+
+async function send(page: Page, text: string): Promise<void> {
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+}
+
+async function idle(page: Page): Promise<void> {
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 90_000 });
+}
+
+async function busy(page: Page): Promise<void> {
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 15_000 });
+}
+
+async function createAgent(page: Page, name: string): Promise<void> {
+  await page.locator('[data-action="new-agent"]').click();
+  const form = page.locator('[data-form="create-agent"]');
+  await form.getByLabel('Name').fill(name);
+  await form.getByLabel('Role').fill('Buys what it is told to');
+  await form.getByLabel('Instructions').fill('Be brief.');
+  await form.locator('[data-action="create"]').click();
+  await expect(page.locator('.ag-head-name')).toHaveText(name);
+  await idle(page);
+}
+
+type Shown = { title: string; body: string };
+const shown = (app: ElectronApplication): Promise<Shown[]> =>
+  app.evaluate(
+    () => (globalThis as { __complotNotify?: { shown: Shown[] } }).__complotNotify?.shown ?? [],
+  );
+const tray = (app: ElectronApplication): Promise<{ attention: boolean; summary: string }> =>
+  app.evaluate(
+    () =>
+      (globalThis as { __complotNotify?: { tray: { attention: boolean; summary: string } } })
+        .__complotNotify?.tray ?? { attention: false, summary: '' },
+  );
+
+async function setShown(app: ElectronApplication, show: boolean): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, visible) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (visible) win?.show();
+    else win?.hide();
+  }, show);
+}
+
+const call = (tool: string, args: object): string =>
+  `call complot-browser.${tool} ${JSON.stringify(args)}`;
+
+/** The plain words the person writes, and the calls the demo tool makes for them. */
+function script(shop: StandInShop): Record<string, string> {
+  const at = (path: string) => `${shop.named}${path}`;
+  // Each checkout in a page of its own: its first control is e1 there.
+  const buy = (path: string) =>
+    [call('tabs', { action: 'new', url: at(path) }), call('read', { filter: 'interactive' })].join(
+      '\n',
+    );
+  const purchase = {
+    item: 'Trail lamp, 1 unit',
+    seller: 'Northwind Outfitters',
+    total: '$48.20 USD',
+  };
+  return {
+    // Woken by a late answer: it goes on with what it was doing.
+    'allowed your earlier request "Open': call('navigate', { url: at('/') }),
+    'allowed your earlier request "Pay': [
+      call('request_purchase', purchase),
+      call('read', { filter: 'interactive' }),
+      call('click', { ref: 'e1' }),
+    ].join('\n'),
+    // The ask from the owner's picture: the same page, tried again while the ask is open.
+    'Open the shop': [call('navigate', { url: at('/') }), call('navigate', { url: at('/') })].join(
+      '\n',
+    ),
+    'Open the Spanish checkout': buy('/es/checkout'),
+    'Buy the trail lamp': [
+      buy('/checkout'),
+      // Straight to the final button: refused, it has to ask first.
+      call('click', { ref: 'e1' }),
+      call('request_purchase', purchase),
+    ].join('\n'),
+    'Buy it once more': [buy('/checkout'), call('click', { ref: 'e1' })].join('\n'),
+    'Buy the stove': [
+      buy('/express'),
+      call('click', { ref: 'e1' }),
+      call('request_purchase', {
+        item: 'Camp stove, 1 unit',
+        seller: 'Northwind Outfitters',
+        total: '$31.00 USD',
+      }),
+    ].join('\n'),
+    'Pay in Spanish': [buy('/es/checkout'), call('click', { ref: 'e1' })].join('\n'),
+    'Type the card': [buy('/card'), call('type', { ref: 'e1', text: '4242 4242 4242 4242' })].join(
+      '\n',
+    ),
+    'Buy without spending': [
+      buy('/checkout'),
+      call('click', { ref: 'e1' }),
+      call('request_purchase', purchase),
+    ].join('\n'),
+  };
+}
+
+test('an ask waits once; Always allow holds; a purchase is asked, placed once, refused without it', async () => {
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  const work = mkdtempSync(join(ROOT, '.tmp', 'agent-flow-'));
+  let shop: StandInShop | undefined;
+  let app: ElectronApplication | undefined;
+  try {
+    shop = await serveShop();
+    const site = `shop.test:${shop.port}`;
+    const launched = await launchApp({
+      dataDir: join(work, 'data'),
+      settings: { 'workspace.section': 'agents' },
+      switches: [shopSwitch()],
+      env: {
+        COMPLOT_TEST_ASK_WAIT_MS: '4000',
+        COMPLOT_TEST_DEMO_CALLS: JSON.stringify(script(shop)),
+      },
+    });
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await createAgent(page, 'Scout');
+
+    await test.step('one ask is one card, one line and one notification, however often it tries', async () => {
+      await send(page, 'Open the shop');
+      await busy(page);
+      // The person is away: the window is in the tray.
+      await setShown(app as ElectronApplication, false);
+      await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
+      await idle(page);
+      await setShown(app as ElectronApplication, true);
+      const choices = page.locator(`${card} .th-request-actions button`);
+      await expect(choices).toHaveText(['Allow', `Always allow ${site}`, 'Deny']);
+      await idle(page);
+      // Its two tries joined the one ask: still one card, nothing opened, the turn ended waiting.
+      await expect(page.locator(card)).toHaveCount(1);
+      await expect(page.locator('.ag-card')).toHaveCount(0);
+      const asked = (await shown(app as ElectronApplication)).filter((n) =>
+        n.body.includes(`Open ${site}?`),
+      );
+      expect(asked).toHaveLength(1);
+      expect((await tray(app as ElectronApplication)).attention).toBe(true);
+    });
+
+    await test.step('a late Allow wakes it, the page opens, and the card says it was allowed', async () => {
+      await page.locator(`${card} .th-request-actions button`, { hasText: /^Allow$/ }).click();
+      await expect(page.locator(card)).toHaveCount(0, { timeout: 15_000 });
+      await idle(page);
+      const settled = new RegExp(`Allowed\\s*·\\s*Open ${site.replace('.', '\\.')}\\?`);
+      await expect(page.locator(room)).toContainText(settled);
+      // Its tries are not drawn as failures beside the card: the card says it.
+      await expect(page.locator(room)).not.toContainText('Failed');
+      // What the person did reads as the choice they took, never its id.
+      await expect(page.locator(`${room} .ab-person`).last()).toContainText('Allow');
+      await expect(page.locator(`${room} .ab-person`).last()).not.toContainText('allow');
+      expect((await tray(app as ElectronApplication)).attention).toBe(false);
+    });
+
+    await test.step('Always allow: the next run is not asked, and Details lists the site', async () => {
+      await createAgent(page, 'Buyer');
+      await send(page, 'Open the shop');
+      await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
+      await idle(page);
+      await page
+        .locator(`${card} .th-request-actions button`, { hasText: `Always allow ${site}` })
+        .click();
+      await expect(page.locator(card)).toHaveCount(0, { timeout: 15_000 });
+      await idle(page);
+      // The next run, on another page of the site: no ask.
+      await send(page, 'Open the Spanish checkout');
+      await busy(page);
+      await idle(page);
+      await expect(page.locator(card)).toHaveCount(0);
+      await page.locator('[data-control="details"]').click();
+      const computer = page.locator('[data-section="computer"]');
+      await computer.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await expect(computer.locator(`[data-site="http://${site}"]`)).toHaveCount(1);
+      await expect(computer.getByText('Spending')).toBeVisible();
+      await page.locator('[data-control="details"]').click();
+    });
+
+    await test.step('a purchase: the final button is refused until the person allows the total', async () => {
+      await send(page, 'Buy the trail lamp');
+      await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
+      await expect(page.locator(`${card} .th-request-head`)).toHaveText(
+        'Pay $48.20 USD to Northwind Outfitters?',
+      );
+      await expect(page.locator(card)).toContainText('Trail lamp, 1 unit');
+      await expect(page.locator(card)).toContainText('$48.20 USD');
+      await expect(page.locator(`${card} .th-request-actions button`)).toHaveText([
+        'Allow',
+        'Deny',
+      ]);
+      await idle(page);
+      expect(shop?.orders).toEqual([]);
+      await page.locator(`${card} .th-request-actions button`, { hasText: /^Allow$/ }).click();
+      await expect.poll(() => shop?.orders.length, { timeout: 30_000 }).toBe(1);
+      expect(shop?.orders[0]).toMatchObject({ page: '/checkout', total: '$48.20 USD' });
+      await idle(page);
+    });
+
+    await test.step('a second order needs a second Allow', async () => {
+      await send(page, 'Buy it once more');
+      await busy(page);
+      await idle(page);
+      expect(shop?.orders).toHaveLength(1);
+    });
+
+    await test.step('a "Continue" that places the order is refused, and Deny stops it', async () => {
+      await send(page, 'Buy the stove');
+      await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
+      await idle(page);
+      await page.locator(`${card} .th-request-actions button`, { hasText: /^Deny$/ }).click();
+      await expect(page.locator(card)).toHaveCount(0, { timeout: 15_000 });
+      await idle(page);
+      expect(shop?.orders).toHaveLength(1);
+    });
+
+    await test.step('in Spanish too, and a card field is never typed in', async () => {
+      await send(page, 'Pay in Spanish');
+      await busy(page);
+      await idle(page);
+      await send(page, 'Type the card');
+      await busy(page);
+      await idle(page);
+      expect(shop?.orders).toHaveLength(1);
+    });
+
+    await test.step('Spending: Never refuses the purchase and the button', async () => {
+      await page.locator('[data-control="details"]').click();
+      const computer = page.locator('[data-section="computer"]');
+      await computer.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await computer.getByRole('radio', { name: 'Never', exact: true }).click();
+      await page.locator('[data-control="details"]').click();
+      await expect(computer.getByRole('radio', { name: 'Never', exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await send(page, 'Buy without spending');
+      await busy(page);
+      await idle(page);
+      await expect(page.locator(card)).toHaveCount(0);
+      expect(shop?.orders).toHaveLength(1);
+    });
+
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close().catch(() => undefined);
+    await shop?.close();
+    removeDir(work);
+  }
+});
+
+test('the queue: three wait in order, one goes now, edits and removals, and a stop says what waits', async () => {
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  const work = mkdtempSync(join(ROOT, '.tmp', 'agent-queue-'));
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchApp({
+      dataDir: join(work, 'data'),
+      settings: { 'workspace.section': 'agents' },
+    });
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await createAgent(page, 'Keeper');
+    const word = page.locator(`${room} .th-status-word[aria-expanded]`);
+    const rows = page.locator(`${room} .th-queue .th-queued`);
+
+    await test.step('three messages typed while it works wait in order', async () => {
+      await send(page, 'slow');
+      await busy(page);
+      for (const text of ['first after', 'second after', 'third after']) await send(page, text);
+      await expect(word).toHaveText('3 queued');
+      await word.click();
+      await expect(rows).toHaveText(['first after', 'second after', 'third after']);
+    });
+
+    await test.step('edit one and remove one', async () => {
+      await rows.nth(2).getByRole('button', { name: 'Edit' }).click();
+      const field = page.locator(`${room} .th-queued[data-editing] input`);
+      await field.fill('third, edited');
+      await field.press('Enter');
+      await expect(rows).toHaveText(['first after', 'second after', 'third, edited']);
+      await rows.nth(0).getByRole('button', { name: 'Remove' }).click();
+      await expect(rows).toHaveText(['second after', 'third, edited']);
+    });
+
+    await test.step('Send now on one: it goes into the running turn, the other keeps waiting', async () => {
+      await rows.nth(1).getByRole('button', { name: 'Send now' }).click();
+      await expect(word).toHaveText('1 queued');
+      await expect(page.locator(`${room}`)).toContainText('third, edited');
+    });
+
+    await test.step('Stop with one waiting: it stays, and the conversation says so', async () => {
+      await page.locator(`${room} [data-control="stop"]`).click();
+      await idle(page);
+      await expect(page.locator(`${room}`)).toContainText(
+        '1 message waits in the queue. Send it when you are ready.',
+      );
+      await expect(word).toHaveText('1 queued');
+    });
+
+    await test.step('remove the last one: the queue is gone', async () => {
+      if ((await rows.count()) === 0) await word.click();
+      await rows.nth(0).getByRole('button', { name: 'Remove' }).click();
+      await expect(word).toHaveCount(0);
+    });
+
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close().catch(() => undefined);
+    removeDir(work);
+  }
+});
