@@ -125,6 +125,8 @@ export async function makeCore(
     openUrl?: ((url: string) => Promise<void>) | null;
     signInMs?: number;
     keyCheckMs?: number;
+    /** The port the person's own app returns to (a free one per test). */
+    ownAppPort?: number;
     /** A listed service signed in to on an agent's computer (a stand-in). */
     site?: (service: string) => ListedSite | null;
   } = {},
@@ -176,6 +178,7 @@ export async function makeCore(
     ...(options.openUrl === undefined ? {} : { openUrl: options.openUrl }),
     ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
     ...(options.keyCheckMs === undefined ? {} : { keyCheckMs: options.keyCheckMs }),
+    ...(options.ownAppPort === undefined ? {} : { ownAppPort: options.ownAppPort }),
     ...(options.site === undefined ? {} : { site: options.site }),
   });
   const host = core.toolHost();

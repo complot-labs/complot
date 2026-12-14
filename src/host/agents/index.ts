@@ -642,6 +642,25 @@ export default defineDomain('agents', {
           const service = id(obj(params).service, 'service');
           return core.connectService(service, serviceAddress(service));
         }),
+      connectOwnApp: (params) => {
+        const p = obj(params);
+        return guard(() => {
+          const service = id(p.service, 'service');
+          const listed = catalogApp(service);
+          const address =
+            serviceAddress(service) === listed?.url
+              ? (listed.ownApp?.url ?? listed.url)
+              : serviceAddress(service);
+          return core.connectOwnApp(
+            service,
+            address,
+            str(p.clientId, 'clientId', 500).trim(),
+            p.secret === null || p.secret === undefined
+              ? null
+              : str(p.secret, 'secret', 4000).trim(),
+          );
+        });
+      },
       reconnectApp: (params) => guard(() => core.reconnectApp(id(obj(params).id))),
       connectAppKey: (params) => {
         const p = obj(params);

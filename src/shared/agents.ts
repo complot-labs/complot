@@ -473,6 +473,13 @@ export type AppTransport =
       readonly url: string;
       /** The listed service it came from (`APP_CATALOG`), `null` for an address the person typed. */
       readonly service: string | null;
+      /**
+       * The client ID of the person's own app, registered with a service that
+       * lets in only apps registered with it (`CatalogApp.ownApp`). Absent:
+       * the app registers itself. The app's secret, when it has one, is kept
+       * only in the OS-protected store, with the sign-in.
+       */
+      readonly clientId?: string;
     }
   | {
       /**
@@ -562,7 +569,15 @@ export type AppSignReason =
   | 'refused'
   | 'storage'
   | 'expired'
-  | 'signedOut';
+  | 'signedOut'
+  /** The person's own app: the service does not know its client ID. */
+  | 'unknownClient'
+  /** The person's own app: the service refused its secret. */
+  | 'wrongSecret'
+  /** The person's own app: its return address is not the one this app uses. */
+  | 'redirectMismatch'
+  /** The person's own app: the fixed port its return address names is taken on this computer. */
+  | 'portBusy';
 
 export interface AppSignIn {
   readonly state: AppSignState;
@@ -1226,6 +1241,22 @@ export interface AgentsDomain {
      * as `appsChanged`.
      */
     connectApp: { params: { readonly service: string }; result: ConnectedApp };
+    /**
+     * Adds a listed service through the person's own app, registered with the
+     * service (`CatalogApp.ownApp`): its client ID and, where the service
+     * gives one, its secret. Opens the service's sign-in as `connectApp`
+     * does; the secret is sealed with the sign-in once it worked, and is
+     * never sent back. A service already connected this way takes the new
+     * client in place of the old one.
+     */
+    connectOwnApp: {
+      params: {
+        readonly service: string;
+        readonly clientId: string;
+        readonly secret: string | null;
+      };
+      result: ConnectedApp;
+    };
     /** Signs an app in again (lapsed or failed), the same way. */
     reconnectApp: { params: { readonly id: string }; result: ConnectedApp };
     /** Stops a sign-in that waits for the browser. */

@@ -6,9 +6,14 @@
  * claim comes from). Nothing here is guessed: a service whose server could
  * not be checked that way is not listed that way.
  *
- * Three ways in:
+ * Four ways in:
  * - its own tool server with its own sign-in, where any app may register
  *   itself;
+ * - its own tool server with its own sign-in, through an app the person
+ *   registers once in their own account with the service (`ownApp`), for a
+ *   service that lets in only apps registered with it. Offered only where the
+ *   service's own pages say such an app works for its owner without the
+ *   service's review, and that it may return to this computer's own address;
  * - its own tool server with a key the person makes on the service's own page
  *   and pastes (`key`); a service that has both offers the key as a second way;
  * - in the agent's browser (`site`), for a service whose own server lets no
@@ -18,15 +23,7 @@
  */
 
 /** The groups the catalogue is shown in. */
-export type AppKind =
-  | 'marketing'
-  | 'data'
-  | 'money'
-  | 'messages'
-  | 'work'
-  | 'software'
-  | 'social'
-  | 'hubs';
+export type AppKind = 'marketing' | 'data' | 'money' | 'messages' | 'work' | 'software' | 'hubs';
 
 export const APP_KINDS: readonly AppKind[] = [
   'marketing',
@@ -35,12 +32,23 @@ export const APP_KINDS: readonly AppKind[] = [
   'messages',
   'work',
   'software',
-  'social',
   'hubs',
 ];
 
-/** How a listed service connects: its own sign-in, a pasted key, or the agent's browser. */
-export type AppWay = 'signIn' | 'key' | 'browser';
+/** How a listed service connects: its own sign-in, the person's own app, a pasted key, or the agent's browser. */
+export type AppWay = 'signIn' | 'ownApp' | 'key' | 'browser';
+
+/**
+ * The port of the address a service sends the person back to after signing
+ * in through their own app. It is fixed, because the person types the whole
+ * address into their app's settings once, before the first sign-in.
+ */
+export const OWN_APP_PORT = 38917;
+
+/** The address the person's own app returns to: this computer, on `port`. */
+export function ownAppRedirect(port: number = OWN_APP_PORT): string {
+  return `http://localhost:${port}/callback`;
+}
 
 export interface CatalogApp {
   /** Stable id: the transport's `service`, the interface's words and logo key. */
@@ -64,7 +72,61 @@ export interface CatalogApp {
    * registered clients), so the key is the only way. Absent: it is open.
    */
   readonly signIn?: false;
+  /** Set for a service whose own server lets in only an app the person registers with it. */
+  readonly ownApp?: OwnAppWay;
 }
+
+/**
+ * A service's own server, reached through an app the person registers once in
+ * their own account with the service. The steps are the interface's words; the
+ * page each claim comes from is in apps-truth.md.
+ */
+export interface OwnAppWay {
+  /** The service's own page where the app is registered (opened in the system browser). */
+  readonly page: string;
+  /** The server's address, when it is not the entry's `url` (an entry also used in a browser). */
+  readonly url?: string;
+  /** The service gives the app a secret that its sign-in needs. */
+  readonly secret: boolean;
+  /** The scopes to ask for, where the service's own page names fewer than its server lists. */
+  readonly scope?: string;
+  /** The service's own name for the app's ID, and for its secret: as its page writes them. */
+  readonly idLabel: string;
+  readonly secretLabel?: string;
+  /**
+   * The service's own words the steps quote (its menus, its fields, its use
+   * case), in its own language: the steps' words put them in place.
+   */
+  readonly terms: readonly string[];
+}
+
+/**
+ * A wanted service that is not offered, for a search that names it: the
+ * catalogue answers in one line why, and what works instead (`instead`:
+ * listed entries' ids, maybe none). The reasons are in apps-truth.md.
+ */
+export interface SetAside {
+  readonly id: string;
+  readonly name: string;
+  /** Whose terms or platform the reason names, when not the service itself. */
+  readonly maker?: string;
+  readonly instead: readonly string[];
+}
+
+export const SET_ASIDE: readonly SetAside[] = [
+  { id: 'salesforce', name: 'Salesforce', instead: [] },
+  { id: 'zoom', name: 'Zoom', instead: ['zoom'] },
+  { id: 'xero', name: 'Xero', instead: ['xero'] },
+  { id: 'shopify', name: 'Shopify', instead: [] },
+  { id: 'mailchimp', name: 'Mailchimp', instead: ['brevo', 'klaviyo', 'kit'] },
+  { id: 'instagram', name: 'Instagram', maker: 'Meta', instead: ['buffer', 'meta-ads'] },
+  { id: 'facebook-pages', name: 'Facebook Pages', maker: 'Meta', instead: ['buffer', 'meta-ads'] },
+  { id: 'tiktok-ads', name: 'TikTok Ads', maker: 'TikTok', instead: [] },
+  { id: 'linkedin-ads', name: 'LinkedIn Ads', maker: 'LinkedIn', instead: [] },
+  { id: 'youtube', name: 'YouTube', instead: [] },
+  { id: 'whatsapp-business', name: 'WhatsApp Business', maker: 'Meta', instead: [] },
+  { id: 'square', name: 'Square', instead: [] },
+];
 
 /**
  * A key a service's own tool server takes, as its documentation says it is
@@ -142,11 +204,44 @@ const browser = (
 });
 
 const GOOGLE_SIGN_IN = 'https://accounts.google.com';
+
+/**
+ * A Google Workspace server through the person's own Google Cloud client:
+ * developers.google.com/workspace/guides/configure-mcp-servers (its personal
+ * mode "works only for your Google Account and doesn't require app
+ * verification"), as a Desktop app client, which returns to a loopback address
+ * (developers.google.com/identity/protocols/oauth2/native-app).
+ */
+const googleApp = (url: string): OwnAppWay => ({
+  page: 'https://developers.google.com/workspace/guides/configure-mcp-servers',
+  url,
+  secret: true,
+  idLabel: 'Client ID',
+  secretLabel: 'Client secret',
+  terms: ['Desktop app', 'Use this client for an AI-powered agent'],
+});
 const MICROSOFT = ['microsoft.com', 'microsoftonline.com', 'live.com', 'office.com'] as const;
 const MICROSOFT_SIGN_IN = ['https://login.microsoftonline.com', 'https://login.live.com'] as const;
 
 export const APP_CATALOG: readonly CatalogApp[] = [
   // ------------------------------------------------- ads and marketing
+  {
+    // developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started:
+    // your own Meta app with the ads MCP use case, its app ID as the client ID, no secret.
+    // Its scopes: ads_mcp_management plus ads_read or ads_management.
+    ...server('meta-ads', 'Meta Ads', 'marketing', 'https://mcp.facebook.com/ads'),
+    ownApp: {
+      page: 'https://developers.facebook.com/apps',
+      secret: false,
+      scope: 'ads_mcp_management ads_read ads_management',
+      idLabel: 'App ID',
+      terms: [
+        'Meta for Developers',
+        'Create & manage ads with ads MCP server',
+        'Valid OAuth Redirect URIs',
+      ],
+    },
+  },
   browser(
     'google-ads',
     'Google Ads',
@@ -198,15 +293,27 @@ export const APP_CATALOG: readonly CatalogApp[] = [
   server('close', 'Close', 'marketing', 'https://mcp.close.com/mcp'),
   server('attio', 'Attio', 'marketing', 'https://mcp.attio.com/mcp'),
   server('pipedrive', 'Pipedrive', 'marketing', 'https://mcp.pipedrive.ai/mcp'),
-  browser(
-    'hubspot',
-    'HubSpot',
-    'marketing',
-    'https://app.hubspot.com/',
-    'https://app.hubspot.com/login',
-    ['https://app.hubspot.com'],
-    ['hubspot.com'],
-  ),
+  {
+    ...browser(
+      'hubspot',
+      'HubSpot',
+      'marketing',
+      'https://app.hubspot.com/',
+      'https://app.hubspot.com/login',
+      ['https://app.hubspot.com'],
+      ['hubspot.com'],
+    ),
+    // developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector:
+    // an MCP connector made in the person's own account gives a client ID and secret.
+    ownApp: {
+      page: 'https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector',
+      url: 'https://mcp.hubspot.com/',
+      secret: true,
+      idLabel: 'Client ID',
+      secretLabel: 'Client secret',
+      terms: ['Development', 'MCP Connectors', 'Redirect URL'],
+    },
+  },
 
   // ------------------------------------------------- data and backends
   server('supabase', 'Supabase', 'data', 'https://mcp.supabase.com/mcp'),
@@ -226,15 +333,42 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     ...server('apify', 'Apify', 'data', 'https://mcp.apify.com'),
     key: bearer('https://docs.apify.com/mcp'),
   },
-  browser(
-    'google-drive',
-    'Google Drive',
-    'data',
-    'https://drive.google.com/',
-    'https://drive.google.com/',
-    ['https://drive.google.com', GOOGLE_SIGN_IN],
-    ['google.com'],
-  ),
+  {
+    ...browser(
+      'google-drive',
+      'Google Drive',
+      'data',
+      'https://drive.google.com/',
+      'https://drive.google.com/',
+      ['https://drive.google.com', GOOGLE_SIGN_IN],
+      ['google.com'],
+    ),
+    ownApp: googleApp('https://drivemcp.googleapis.com/mcp/v1'),
+  },
+  {
+    // help.dropbox.com/integrations/connect-dropbox-mcp-server: any other client uses its own
+    // Dropbox app (app key and secret); a new app "will only be authorized for you".
+    ...server('dropbox', 'Dropbox', 'data', 'https://mcp.dropbox.com/mcp'),
+    ownApp: {
+      page: 'https://www.dropbox.com/developers/apps',
+      secret: true,
+      idLabel: 'App key',
+      secretLabel: 'App secret',
+      terms: ['App Console', 'Scoped access', 'Full Dropbox', 'Redirect URIs'],
+    },
+  },
+  {
+    // developer.box.com/guides/box-mcp/remote/: credentials from the Admin Console's
+    // Custom Box MCP Server; docs.box.com's Claude Code page returns to http://localhost:PORT/callback.
+    ...server('box', 'Box', 'data', 'https://mcp.box.com'),
+    ownApp: {
+      page: 'https://developer.box.com/guides/box-mcp/remote/',
+      secret: true,
+      idLabel: 'Client ID',
+      secretLabel: 'Client secret',
+      terms: ['Admin Console', 'Integrations', 'Custom Box MCP Server', 'Box Enterprise'],
+    },
+  },
   browser(
     'google-sheets',
     'Google Sheets',
@@ -301,7 +435,8 @@ export const APP_CATALOG: readonly CatalogApp[] = [
   // ------------------------------------------------------------ messages
   {
     // Gmail's own tool server takes only clients registered beforehand: no app can
-    // register itself there. Its own page, signed in to in an agent's browser, is the way in.
+    // register itself there. The person's own Google client is one; its own page,
+    // signed in to in an agent's browser, is the other way in.
     id: 'gmail',
     name: 'Gmail',
     kind: 'messages',
@@ -319,6 +454,7 @@ export const APP_CATALOG: readonly CatalogApp[] = [
       feed: 'https://mail.google.com/mail/feed/atom',
       feedDocumented: false,
     },
+    ownApp: googleApp('https://gmailmcp.googleapis.com/mcp/v1'),
   },
   {
     id: 'fastmail',
@@ -327,15 +463,18 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     url: 'https://api.fastmail.com/mcp',
     watchable: true,
   },
-  browser(
-    'google-calendar',
-    'Google Calendar',
-    'messages',
-    'https://calendar.google.com/calendar/',
-    'https://calendar.google.com/calendar/',
-    ['https://calendar.google.com', GOOGLE_SIGN_IN],
-    ['google.com'],
-  ),
+  {
+    ...browser(
+      'google-calendar',
+      'Google Calendar',
+      'messages',
+      'https://calendar.google.com/calendar/',
+      'https://calendar.google.com/calendar/',
+      ['https://calendar.google.com', GOOGLE_SIGN_IN],
+      ['google.com'],
+    ),
+    ownApp: googleApp('https://calendarmcp.googleapis.com/mcp/v1'),
+  },
   browser(
     'outlook',
     'Outlook',
@@ -359,15 +498,26 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     ['https://teams.microsoft.com', 'https://teams.live.com', ...MICROSOFT_SIGN_IN],
     [...MICROSOFT],
   ),
-  browser(
-    'slack',
-    'Slack',
-    'messages',
-    'https://app.slack.com/',
-    'https://app.slack.com/',
-    ['https://app.slack.com', 'https://slack.com'],
-    ['slack.com'],
-  ),
+  {
+    ...browser(
+      'slack',
+      'Slack',
+      'messages',
+      'https://app.slack.com/',
+      'https://app.slack.com/',
+      ['https://app.slack.com', 'https://slack.com'],
+      ['slack.com'],
+    ),
+    // docs.slack.dev/ai/slack-mcp-server/: internal apps may use it; docs.slack.dev/authentication/using-pkce:
+    // with PKCE on, a localhost return address is a desktop one and the exchange carries no secret.
+    ownApp: {
+      page: 'https://api.slack.com/apps',
+      url: 'https://mcp.slack.com/mcp',
+      secret: false,
+      idLabel: 'Client ID',
+      terms: ['Redirect URLs', 'PKCE'],
+    },
+  },
   browser(
     'zoom',
     'Zoom',
@@ -416,6 +566,18 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     key: bearer('https://linear.app/docs/mcp'),
   },
   server('notion', 'Notion', 'work', 'https://mcp.notion.com/mcp'),
+  {
+    // developers.asana.com/docs/connecting-mcp-clients-to-asanas-v2-server: an MCP app made at
+    // app.asana.com/0/my-apps (client ID and secret); localhost return addresses in its examples.
+    ...server('asana', 'Asana', 'work', 'https://mcp.asana.com/v2/mcp'),
+    ownApp: {
+      page: 'https://app.asana.com/0/my-apps',
+      secret: true,
+      idLabel: 'Client ID',
+      secretLabel: 'Client secret',
+      terms: ['MCP app', 'Redirect URLs', 'Manage distribution'],
+    },
+  },
   server('atlassian', 'Atlassian', 'work', 'https://mcp.atlassian.com/v2/mcp'),
   server('monday', 'monday.com', 'work', 'https://mcp.monday.com/mcp'),
   server('clickup', 'ClickUp', 'work', 'https://mcp.clickup.com/mcp'),
@@ -482,9 +644,9 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     ['vercel.com'],
   ),
 
-  // --------------------------------------------------------------- social
+  // ------------------------------------------- marketing: X, last of it
   {
-    ...server('x', 'X', 'social', 'https://api.x.com/mcp'),
+    ...server('x', 'X', 'marketing', 'https://api.x.com/mcp'),
     key: bearer('https://docs.x.com/tools/mcp'),
     signIn: false,
   },
@@ -499,8 +661,13 @@ export function catalogApp(id: string): CatalogApp | null {
   return APP_CATALOG.find((app) => app.id === id) ?? null;
 }
 
-/** How a listed service connects first: the agent's browser, its own sign-in, or a key. */
+/**
+ * How a listed service connects first: the person's own app, the agent's
+ * browser, its own sign-in, or a key. A service with its own app and a browser
+ * way offers the browser as its second way.
+ */
 export function wayOf(app: CatalogApp): AppWay {
+  if (app.ownApp !== undefined) return 'ownApp';
   if (app.site !== undefined) return 'browser';
   return app.signIn === false && app.key !== undefined ? 'key' : 'signIn';
 }

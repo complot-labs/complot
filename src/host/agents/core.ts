@@ -215,6 +215,8 @@ export interface CoreOptions {
   readonly signInMs?: number;
   /** How long a server may take to answer a key it is first given (tests shorten it). */
   readonly keyCheckMs?: number;
+  /** The port the person's own app returns to (tests give a free one). */
+  readonly ownAppPort?: number;
   /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
   readonly site?: (service: string) => ListedSite | null;
 }
@@ -356,6 +358,7 @@ export class AgentsCore {
       ...(options.appFetch === undefined ? {} : { fetch: options.appFetch }),
       ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
       ...(options.keyCheckMs === undefined ? {} : { keyCheckMs: options.keyCheckMs }),
+      ...(options.ownAppPort === undefined ? {} : { ownAppPort: options.ownAppPort }),
     });
     this.sites = new SiteSignIns({
       apps: this.apps,
@@ -1273,6 +1276,34 @@ export class AgentsCore {
     const app = this.apps.addAccount(listed.name, url, service, this.#clock.now());
     this.#o.emit('appsChanged', this.apps.list());
     return this.accounts.begin(app.id);
+  }
+
+  /**
+   * Connects a listed service through the person's own app: its client ID is
+   * kept with the app, its secret only for this sign-in until it worked. A
+   * service connected so before takes the new client in place of the old.
+   */
+  connectOwnApp(
+    service: string,
+    url: string,
+    clientId: string,
+    secret: string | null,
+  ): ConnectedApp {
+    const listed = catalogApp(service);
+    if (listed?.ownApp === undefined) {
+      throw new AppError(`${listed?.name ?? service} does not take an app of your own`);
+    }
+    if (clientId.trim() === '') throw new AppError('Paste the app’s client ID');
+    if (listed.ownApp.secret && (secret === null || secret === '')) {
+      throw new AppError(`${listed.name} gives the app a secret: paste it too`);
+    }
+    const existing = this.apps.ofService(service);
+    const app =
+      existing === null
+        ? this.apps.addAccount(listed.name, url, service, this.#clock.now(), clientId)
+        : this.apps.setClient(existing.id, url, clientId, this.#clock.now());
+    this.#o.emit('appsChanged', this.apps.list());
+    return this.accounts.beginOwn(app.id, listed.ownApp.secret ? secret : null);
   }
 
   /** Adds a tool server at an address the person typed that wants a sign-in. */

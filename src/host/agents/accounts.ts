@@ -5,7 +5,10 @@
  * longer takes them. An app connected with a key the person pasted is kept
  * the same way: the key is sealed only once its server took it, and a refusal
  * later lapses it. The host is the only client: a session reaches an app
- * through the tool hub (`remote`), never with its token or its key.
+ * through the tool hub (`remote`), never with its token or its key. A service
+ * that lets in only apps registered with it is signed in to through the
+ * person's own app: its client ID travels with the app, its secret only in
+ * memory until the sign-in worked, then sealed with the tokens.
  */
 import { randomBytes } from 'node:crypto';
 import type { Logger } from '../../node/log';
@@ -16,6 +19,7 @@ import type {
   AppSignState,
   ConnectedApp,
 } from '../../shared/agents';
+import { catalogApp, OWN_APP_PORT } from '../../shared/app-catalog';
 import type { RemoteApp, RemoteTool } from '../tools/remote';
 import { AppError, type AppStore } from './apps';
 import {
@@ -28,7 +32,9 @@ import {
   exchange,
   type Fetch,
   Loopback,
+  ownClient,
   pkce,
+  preflight,
   refresh,
   register,
   SIGN_IN_MS,
@@ -66,6 +72,8 @@ export interface AccountsOptions {
   readonly signInMs?: number;
   /** How long a server may take to list its tools when a key is first given (10 s). */
   readonly keyCheckMs?: number;
+  /** The port the person's own app returns to (`OWN_APP_PORT`; a test gives a free one). */
+  readonly ownAppPort?: number;
 }
 
 /** How a first answer with a key ended: the server's tools, or why it did not answer them. */
@@ -89,6 +97,8 @@ export class Accounts {
   readonly #renewing = new Map<string, Promise<string>>();
   /** Keys read from the OS store, by app: the host keeps them in memory only. */
   readonly #keys = new Map<string, string>();
+  /** The secret of a person's own app, given for a sign-in that has not worked yet (memory only). */
+  readonly #ownSecrets = new Map<string, string | null>();
 
   constructor(options: AccountsOptions) {
     this.#o = options;
@@ -121,6 +131,20 @@ export class Accounts {
     return started;
   }
 
+  /**
+   * Starts signing in through the person's own app, with the secret they just
+   * gave (`null`: the service gives none). It is held in memory for this
+   * sign-in and sealed with the tokens once it worked.
+   */
+  beginOwn(appId: string, secret: string | null): ConnectedApp {
+    const app = this.#require(appId);
+    if (app.transport.kind !== 'account' || app.transport.clientId === undefined) {
+      throw new AppError('This app does not sign in through an app of its own');
+    }
+    this.#ownSecrets.set(appId, secret);
+    return this.begin(appId);
+  }
+
   /** Stops a sign-in that waits for the browser. */
   cancel(appId: string): ConnectedApp {
     const controller = this.#pending.get(appId);
@@ -135,6 +159,7 @@ export class Accounts {
     this.#clients.delete(appId);
     this.#open.delete(appId);
     this.#keys.delete(appId);
+    this.#ownSecrets.delete(appId);
   }
 
   /**
@@ -229,14 +254,24 @@ export class Accounts {
 
   async #signIn(app: ConnectedApp, url: string, signal: AbortSignal): Promise<void> {
     let loopback: Loopback | null = null;
+    const own = app.transport.kind === 'account' ? (app.transport.clientId ?? null) : null;
     try {
-      const discovery = await discover(url, this.#fetchOptions(signal));
+      const found = await discover(url, { ...this.#fetchOptions(signal), registers: own === null });
+      // The person's own app asks for what the service's own page names, where it names fewer.
+      const scope = own === null ? undefined : this.#ownWay(app)?.scope;
+      const discovery = scope === undefined ? found : { ...found, scope };
       this.#set(app.id, 'signingIn', null, null, discovery.hosts);
-      loopback = await Loopback.open(this.#o.words());
-      const client = await register(discovery.server, loopback.redirectUri, {
-        ...this.#fetchOptions(signal),
-        name: 'Complot',
-      });
+      loopback =
+        own === null
+          ? await Loopback.open(this.#o.words())
+          : await Loopback.openAt(this.#o.words(), this.#o.ownAppPort ?? OWN_APP_PORT);
+      const client =
+        own === null
+          ? await register(discovery.server, loopback.redirectUri, {
+              ...this.#fetchOptions(signal),
+              name: 'Complot',
+            })
+          : ownClient(discovery.server, own, await this.#ownSecret(app));
       const pair = pkce();
       const state = randomBytes(16).toString('base64url');
       const address = authorizationUrl(discovery, client, {
@@ -244,6 +279,8 @@ export class Accounts {
         challenge: pair.challenge,
         state,
       });
+      // An unknown client or an unlisted return address, said here when the service says it.
+      if (own !== null) await preflight(address, loopback.redirectUri, this.#fetchOptions(signal));
       const waiting = loopback.wait(
         { state, issuer: discovery.server.issuer, issRequired: discovery.server.issParameter },
         this.#o.signInMs ?? SIGN_IN_MS,
@@ -258,7 +295,18 @@ export class Accounts {
         client,
         { code, verifier: pair.verifier, redirectUri: loopback.redirectUri },
         { ...this.#fetchOptions(signal), now: this.#o.now() },
-      );
+      ).catch((error: unknown) => {
+        // The person's own app refused at the token endpoint: its secret, or its client.
+        if (own !== null && error instanceof SignInError && error.reason === 'expired') {
+          throw /invalid_client|unauthorized_client/.test(error.message)
+            ? new SignInError(
+                client.clientSecret === null ? 'unknownClient' : 'wrongSecret',
+                error.message,
+              )
+            : new SignInError('refused', error.message);
+        }
+        throw error;
+      });
       const sealed: Sealed = { discovery: pick(discovery), client, tokens };
       try {
         await this.#o.apps.sealSignIn(app.id, sealed);
@@ -268,6 +316,8 @@ export class Accounts {
       this.#open.set(app.id, sealed);
       this.#clients.get(app.id)?.reset();
       this.#set(app.id, 'connected', null, null, discovery.hosts);
+      // Its tools, counted once as a key's first answer is: the interface says how many.
+      void this.#count(app.id);
     } catch (error) {
       if (this.#o.apps.get(app.id) === null) return;
       const reason: AppSignReason =
@@ -280,7 +330,53 @@ export class Accounts {
       this.#set(app.id, 'failed', reason, detail);
     } finally {
       loopback?.close();
+      this.#ownSecrets.delete(app.id);
     }
+  }
+
+  /** Lists a newly signed-in app's tools once and keeps the list as its test. */
+  async #count(appId: string): Promise<void> {
+    const app = this.#o.apps.get(appId);
+    if (app === null) return;
+    const started = this.#o.now();
+    try {
+      const tools = await this.tools(app, AbortSignal.timeout(20_000), true);
+      this.#o.apps.recordTest(appId, {
+        ok: true,
+        tools: tools.map((tool) => tool.name),
+        error: null,
+        at: started,
+        ms: this.#o.now() - started,
+      });
+      const now = this.#o.apps.get(appId);
+      if (now !== null) this.#o.changed(now, now.signIn?.state ?? null);
+    } catch {
+      // A count is not a test the person asked for: a failure here waits for theirs.
+    }
+  }
+
+  /** How the listed service of an app takes the person's own app, if it does. */
+  #ownWay(app: ConnectedApp) {
+    const service = app.transport.kind === 'account' ? app.transport.service : null;
+    return service === null ? undefined : catalogApp(service)?.ownApp;
+  }
+
+  /**
+   * The secret of the person's own app: the one just given, else the one
+   * sealed with its last sign-in. A service that gives a secret needs it.
+   */
+  async #ownSecret(app: ConnectedApp): Promise<string | null> {
+    if (this.#ownSecrets.has(app.id)) return this.#ownSecrets.get(app.id) ?? null;
+    let sealed: Sealed | null = null;
+    try {
+      sealed = (await this.#o.apps.openSignIn(app.id)) as Sealed | null;
+    } catch {}
+    const own = app.transport.kind === 'account' ? app.transport.clientId : undefined;
+    const kept = sealed?.client?.clientId === own ? (sealed?.client.clientSecret ?? null) : null;
+    if (kept === null && this.#ownWay(app)?.secret === true) {
+      throw new SignInError('wrongSecret', 'The app’s secret is needed again');
+    }
+    return kept;
   }
 
   // -------------------------------------------------------------- tokens
