@@ -515,6 +515,13 @@ export type AppTransport =
       /** The header the key travels in, and what comes before it there (`Bearer `). */
       readonly header: string;
       readonly prefix: string;
+      /**
+       * A store reached through the app's own connector (`CatalogApp.store`,
+       * `url` the store's own address): the client ID of the person's app for
+       * that store, whose secret is then the key, traded for a token that
+       * lasts a day. Absent: the key is the store's access token itself.
+       */
+      readonly clientId?: string;
     };
 
 /**
@@ -531,6 +538,38 @@ export type AppKeyFailure =
   | 'status'
   | 'protocol'
   | 'storage';
+
+/**
+ * Why connecting a store did not work, for an interface to word with one
+ * action: no store answers at that address (`noStore`), the store refused
+ * the access token (`refused`), the service knows no app with that client
+ * ID (`unknownClient`) or refused its secret (`wrongSecret`), the app and
+ * the store are not in the same organization (`otherOrg`), the app is not
+ * installed on the store (`notInstalled`), the app may use none of what the
+ * agents would (`noScope`), the service asked to slow down (`busy`), or
+ * as for a key (`unreachable`, `timeout`, `status`, `storage`).
+ */
+export type AppStoreFailure =
+  | 'noStore'
+  | 'refused'
+  | 'unknownClient'
+  | 'wrongSecret'
+  | 'otherOrg'
+  | 'notInstalled'
+  | 'noScope'
+  | 'busy'
+  | 'unreachable'
+  | 'timeout'
+  | 'status'
+  | 'storage';
+
+/** How connecting a store ended: the app, or why it did not connect (nothing new is kept then). */
+export interface AppStoreResult {
+  readonly app: ConnectedApp | null;
+  readonly failed: AppStoreFailure | null;
+  /** The service's own words or the status, a detail only (never the secret). */
+  readonly detail: string | null;
+}
 
 /** How connecting with a key ended: the app, or why it did not connect (nothing is kept then). */
 export interface AppKeyResult {
@@ -1273,6 +1312,20 @@ export interface AgentsDomain {
         | { readonly name: string; readonly url: string; readonly key: string }
         | { readonly id: string; readonly key: string };
       result: AppKeyResult;
+    };
+    /**
+     * Connects a store through the app's own connector (`CatalogApp.store`):
+     * its address and what the service gave the person, the client ID and
+     * secret of their app for that store, or an access token. A listed
+     * service (`service`) or a store connected before (`id`). The store is
+     * asked first; when that fails nothing new is kept and the reason comes
+     * back.
+     */
+    connectStore: {
+      params: ({ readonly service: string } | { readonly id: string }) & {
+        readonly store: string;
+      } & ({ readonly clientId: string; readonly secret: string } | { readonly token: string });
+      result: AppStoreResult;
     };
     /**
      * Adds a tool server at an address the person typed that has its own

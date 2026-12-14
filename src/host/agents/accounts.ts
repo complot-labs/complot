@@ -17,6 +17,7 @@ import type {
   AppSignIn,
   AppSignReason,
   AppSignState,
+  AppStoreFailure,
   ConnectedApp,
 } from '../../shared/agents';
 import { catalogApp, OWN_APP_PORT } from '../../shared/app-catalog';
@@ -42,6 +43,24 @@ import {
   type Tokens,
 } from './oauth';
 import { type CallResult, RemoteClient, RemoteError } from './remote-client';
+import { ShopifyClient, type StoreCredential, StoreError, storeOf } from './shopify';
+
+/** What the host calls an app through: a service's tool server, or the app's own connector. */
+interface AppClient {
+  tools(signal: AbortSignal, fresh?: boolean): Promise<readonly RemoteTool[]>;
+  call(name: string, input: unknown, signal: AbortSignal): Promise<CallResult>;
+  reset(): void;
+}
+
+/** A store's refusals that mean what the app holds no longer works: the store lapsed. */
+const STORE_LAPSES: ReadonlySet<AppStoreFailure> = new Set([
+  'refused',
+  'unknownClient',
+  'wrongSecret',
+  'otherOrg',
+  'notInstalled',
+  'noStore',
+]);
 
 /** What is sealed for one app. */
 interface Sealed {
@@ -74,12 +93,21 @@ export interface AccountsOptions {
   readonly keyCheckMs?: number;
   /** The port the person's own app returns to (`OWN_APP_PORT`; a test gives a free one). */
   readonly ownAppPort?: number;
+  /** Where a store's own address is reached (`https://<domain>`; a test points it at a stand-in). */
+  readonly storeOrigin?: (domain: string) => string;
+  /** The wait after a store asked to slow down (a test makes it instant). */
+  readonly storeSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
 /** How a first answer with a key ended: the server's tools, or why it did not answer them. */
 export type KeyCheck =
   | { readonly tools: readonly RemoteTool[] }
   | { readonly failed: AppKeyFailure; readonly detail: string | null };
+
+/** How a first answer from a store ended: the tools its app may use, or why it did not answer. */
+export type StoreCheck =
+  | { readonly tools: readonly RemoteTool[] }
+  | { readonly failed: AppStoreFailure; readonly detail: string | null };
 
 const KEY_CHECK_MS = 10_000;
 
@@ -91,7 +119,7 @@ export function lapsedWords(name: string): string {
 export class Accounts {
   readonly #o: AccountsOptions;
   readonly #pending = new Map<string, AbortController>();
-  readonly #clients = new Map<string, RemoteClient>();
+  readonly #clients = new Map<string, AppClient>();
   /** Unsealed sign-ins, by app: the host keeps them in memory only. */
   readonly #open = new Map<string, Sealed>();
   readonly #renewing = new Map<string, Promise<string>>();
@@ -209,6 +237,63 @@ export class Accounts {
       ms: this.#o.now() - started,
     });
     this.#set(appId, 'connected', null, null, [new URL(app.transport.url).host]);
+    return { tools };
+  }
+
+  /**
+   * Gives a store reached through the app's own connector what the service
+   * gave the person, at the store's address `domain`: the store is asked
+   * what the app may use with it first, and only what worked is kept (the
+   * address and the client ID beside the app, the secret or the token
+   * sealed). Anything else comes back as the reason, and the app stays as it
+   * was.
+   */
+  async takeStore(
+    appId: string,
+    domain: string,
+    given: StoreCredential,
+    signal: AbortSignal,
+  ): Promise<StoreCheck> {
+    const app = this.#require(appId);
+    if (storeOf(app) === null) throw new AppError('This app is not a store');
+    const probe = this.#shop(domain, async () => given, this.#o.keyCheckMs ?? KEY_CHECK_MS);
+    const started = this.#o.now();
+    let tools: readonly RemoteTool[];
+    try {
+      tools = await probe.check(signal);
+    } catch (error) {
+      if (error instanceof StoreError) {
+        return {
+          failed: error.reason,
+          detail: error.status === null || error.reason !== 'status' ? null : String(error.status),
+        };
+      }
+      if (signal.aborted) throw error;
+      return { failed: 'unreachable', detail: null };
+    }
+    const key = 'token' in given ? given.token : given.secret;
+    try {
+      this.#o.apps.setStore(
+        appId,
+        `https://${domain}`,
+        'token' in given ? null : given.clientId,
+        this.#o.now(),
+      );
+      await this.#o.apps.sealSignIn(appId, { key });
+    } catch {
+      return { failed: 'storage', detail: null };
+    }
+    this.#keys.set(appId, key);
+    this.#clients.get(appId)?.reset();
+    this.#clients.delete(appId);
+    this.#o.apps.recordTest(appId, {
+      ok: true,
+      tools: tools.map((tool) => tool.name),
+      error: null,
+      at: started,
+      ms: this.#o.now() - started,
+    });
+    this.#set(appId, 'connected', null, null, [domain]);
     return { tools };
   }
 
@@ -381,8 +466,13 @@ export class Accounts {
 
   // -------------------------------------------------------------- tokens
 
-  #client(app: ConnectedApp): RemoteClient {
+  #client(app: ConnectedApp): AppClient {
     let client = this.#clients.get(app.id);
+    const store = storeOf(app);
+    if (client === undefined && store !== null) {
+      client = this.#storeClient(app.id, store);
+      this.#clients.set(app.id, client);
+    }
     if (client === undefined) {
       const transport = app.transport;
       const options = {
@@ -415,6 +505,42 @@ export class Accounts {
     return client;
   }
 
+  /** A store's connector, with what is sealed for it; a refusal of it lapses the store. */
+  #storeClient(appId: string, domain: string): AppClient {
+    const shop = this.#shop(domain, async () => {
+      const key = await this.#key(appId);
+      const now = this.#o.apps.get(appId);
+      const clientId = now?.transport.kind === 'key' ? now.transport.clientId : undefined;
+      return clientId === undefined ? { token: key } : { clientId, secret: key };
+    });
+    const said = (error: unknown): never => {
+      if (error instanceof StoreError && STORE_LAPSES.has(error.reason)) {
+        throw new RemoteError('lapsed', error.message);
+      }
+      // Anything else is said to the model as it is: a busy store, a scope it lacks.
+      throw error instanceof StoreError ? new Error(error.message) : error;
+    };
+    return {
+      tools: (signal, fresh) => shop.tools(signal, fresh).catch(said),
+      call: (name, input, signal) => shop.call(name, input, signal).catch(said),
+      reset: () => shop.reset(),
+    };
+  }
+
+  #shop(
+    domain: string,
+    credential: () => Promise<StoreCredential>,
+    timeoutMs?: number,
+  ): ShopifyClient {
+    return new ShopifyClient(domain, credential, {
+      ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
+      now: this.#o.now,
+      ...(this.#o.storeOrigin === undefined ? {} : { origin: this.#o.storeOrigin }),
+      ...(this.#o.storeSleep === undefined ? {} : { sleep: this.#o.storeSleep }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    });
+  }
+
   /** An app's key, read from the OS store once. */
   async #key(appId: string): Promise<string> {
     const held = this.#keys.get(appId);
@@ -438,18 +564,20 @@ export class Accounts {
   async #guard<T>(app: ConnectedApp, work: () => Promise<T>): Promise<T> {
     const current = this.#o.apps.get(app.id);
     if (current === null) throw new Error(`${app.name} is no longer connected`);
-    if (current.signIn?.state !== 'connected') {
-      throw new Error(
-        current.transport.kind === 'key' ? keyLapsedWords(current.name) : lapsedWords(current.name),
-      );
-    }
+    const words = (): string =>
+      storeOf(current) !== null
+        ? storeLapsedWords(current.name)
+        : current.transport.kind === 'key'
+          ? keyLapsedWords(current.name)
+          : lapsedWords(current.name);
+    if (current.signIn?.state !== 'connected') throw new Error(words());
     try {
       return await work();
     } catch (error) {
       if (error instanceof RemoteError && error.reason === 'lapsed') {
         if (current.transport.kind === 'key') {
           this.#lapse(app.id, 'The service refused the key', 'refused');
-          throw new Error(keyLapsedWords(current.name));
+          throw new Error(words());
         }
         this.#lapse(app.id, 'The service refused the sign-in');
         throw new Error(lapsedWords(current.name));
@@ -572,6 +700,11 @@ export class Accounts {
 /** What an agent's call reads when the app's key is no longer taken. */
 export function keyLapsedWords(name: string): string {
   return `${name} no longer takes its key. Tell the person it needs a new key in Settings › Apps; until then ${name} cannot be used.`;
+}
+
+/** What an agent's call reads when a store no longer lets the app in. */
+export function storeLapsedWords(name: string): string {
+  return `${name} no longer lets the app in. Tell the person it needs to be connected again in Settings › Apps; until then ${name} cannot be used.`;
 }
 
 /** Why a server did not take a key, for the interface to word. */

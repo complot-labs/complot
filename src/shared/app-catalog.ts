@@ -19,7 +19,11 @@
  * - in the agent's browser (`site`), for a service whose own server lets no
  *   app like this one in: the person signs in themselves, in one agent's own
  *   browser, and that agent uses the service there as the person would. Only
- *   a service whose terms do not forbid automated use is listed this way.
+ *   a service whose terms do not forbid automated use is listed this way;
+ * - a store, through the app's own small connector over the service's own
+ *   API (`store`), for a service with no tool server for its admin: the
+ *   person makes an app for their own store on the service's developer page
+ *   and gives the store's address and what that page gives them.
  */
 
 /** The groups the catalogue is shown in. */
@@ -35,8 +39,11 @@ export const APP_KINDS: readonly AppKind[] = [
   'hubs',
 ];
 
-/** How a listed service connects: its own sign-in, the person's own app, a pasted key, or the agent's browser. */
-export type AppWay = 'signIn' | 'ownApp' | 'key' | 'browser';
+/**
+ * How a listed service connects: its own sign-in, the person's own app, a
+ * pasted key, the agent's browser, or the app's own connector to a store.
+ */
+export type AppWay = 'signIn' | 'ownApp' | 'key' | 'browser' | 'store';
 
 /**
  * The port of the address a service sends the person back to after signing
@@ -74,6 +81,30 @@ export interface CatalogApp {
   readonly signIn?: false;
   /** Set for a service whose own server lets in only an app the person registers with it. */
   readonly ownApp?: OwnAppWay;
+  /** Set for a store reached through the app's own connector over the service's API. */
+  readonly store?: StoreWay;
+}
+
+/**
+ * A store reached through the app's own connector over the service's own API,
+ * with an app the person makes for their own store. The service gives that
+ * app a client ID and a secret (traded for a token that lasts a day), or, for
+ * an app made the older way, an access token. The steps are the interface's
+ * words; the page each claim comes from is in apps-truth.md.
+ */
+export interface StoreWay {
+  /** Where the person makes the app (opened in the system browser). */
+  readonly page: string;
+  /** The service's own page with these steps. */
+  readonly help: string;
+  /** The scopes the connector's tools use, as the service writes them. */
+  readonly scopes: readonly string[];
+  /** The service's own names for the client ID, its secret, and the older token. */
+  readonly idLabel: string;
+  readonly secretLabel: string;
+  readonly tokenLabel: string;
+  /** The service's own words the steps quote (its pages, menus and fields). */
+  readonly terms: readonly string[];
 }
 
 /**
@@ -117,7 +148,6 @@ export const SET_ASIDE: readonly SetAside[] = [
   { id: 'salesforce', name: 'Salesforce', instead: [] },
   { id: 'zoom', name: 'Zoom', instead: ['zoom'] },
   { id: 'xero', name: 'Xero', instead: ['xero'] },
-  { id: 'shopify', name: 'Shopify', instead: [] },
   { id: 'mailchimp', name: 'Mailchimp', instead: ['brevo', 'klaviyo', 'kit'] },
   { id: 'instagram', name: 'Instagram', maker: 'Meta', instead: ['buffer', 'meta-ads'] },
   { id: 'facebook-pages', name: 'Facebook Pages', maker: 'Meta', instead: ['buffer', 'meta-ads'] },
@@ -404,6 +434,45 @@ export const APP_CATALOG: readonly CatalogApp[] = [
       'mercadolivre.com.br',
     ],
   ),
+  {
+    // shopify.dev/docs/apps/build/dev-dashboard/create-apps-using-dev-dashboard and
+    // .../authentication-authorization/access-tokens (read 2026-12-14): no tool server of
+    // Shopify's serves a store's admin, so the app's own connector speaks its Admin GraphQL
+    // API. An app made in the Dev Dashboard for the person's own store gives a client ID and
+    // secret (client credentials grant, a token for 24 hours); an app made in the store's
+    // admin before 2026 gives an Admin API access token.
+    id: 'shopify',
+    name: 'Shopify',
+    kind: 'money',
+    url: 'https://admin.shopify.com',
+    watchable: false,
+    store: {
+      page: 'https://dev.shopify.com/dashboard/',
+      help: 'https://shopify.dev/docs/apps/build/dev-dashboard/create-apps-using-dev-dashboard',
+      scopes: [
+        'read_orders',
+        'read_products',
+        'write_products',
+        'read_customers',
+        'read_inventory',
+        'write_inventory',
+        'read_locations',
+        'write_merchant_managed_fulfillment_orders',
+      ],
+      idLabel: 'Client ID',
+      secretLabel: 'Client secret',
+      tokenLabel: 'Admin API access token',
+      terms: [
+        'Dev Dashboard',
+        'Create app',
+        'Scopes',
+        'Release',
+        'Install app',
+        'Settings',
+        'Access requests',
+      ],
+    },
+  },
   browser(
     'tiendanube',
     'Tiendanube',
@@ -667,6 +736,7 @@ export function catalogApp(id: string): CatalogApp | null {
  * way offers the browser as its second way.
  */
 export function wayOf(app: CatalogApp): AppWay {
+  if (app.store !== undefined) return 'store';
   if (app.ownApp !== undefined) return 'ownApp';
   if (app.site !== undefined) return 'browser';
   return app.signIn === false && app.key !== undefined ? 'key' : 'signIn';

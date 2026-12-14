@@ -217,6 +217,10 @@ export interface CoreOptions {
   readonly keyCheckMs?: number;
   /** The port the person's own app returns to (tests give a free one). */
   readonly ownAppPort?: number;
+  /** Where a store's own address is reached (tests point it at a stand-in). */
+  readonly storeOrigin?: (domain: string) => string;
+  /** The wait after a store asked to slow down (tests make it instant). */
+  readonly storeSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
   readonly site?: (service: string) => ListedSite | null;
 }
@@ -359,6 +363,8 @@ export class AgentsCore {
       ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
       ...(options.keyCheckMs === undefined ? {} : { keyCheckMs: options.keyCheckMs }),
       ...(options.ownAppPort === undefined ? {} : { ownAppPort: options.ownAppPort }),
+      ...(options.storeOrigin === undefined ? {} : { storeOrigin: options.storeOrigin }),
+      ...(options.storeSleep === undefined ? {} : { storeSleep: options.storeSleep }),
     });
     this.sites = new SiteSignIns({
       apps: this.apps,
