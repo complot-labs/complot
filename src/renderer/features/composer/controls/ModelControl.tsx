@@ -24,6 +24,7 @@ import {
   valueLabel,
 } from './model';
 import { type ControlScope, noteOf, TipControl, useNoteText, usePick } from './parts';
+import { ToolTab } from './ToolTab';
 
 export interface ModelControlProps {
   readonly sets: ControlSets;
@@ -106,14 +107,6 @@ export function ModelControl(props: ModelControlProps) {
 type Loaded =
   | { readonly id: ProviderId; readonly sets: ControlSets }
   | { readonly id: ProviderId; readonly error: string };
-
-const STATE_DOT: Readonly<Record<ProviderStatus['state'], string | undefined>> = {
-  ready: undefined,
-  signedOut: 'signedOut',
-  notInstalled: 'notInstalled',
-  unsupported: 'error',
-  error: 'error',
-};
 
 /** A search row only above this many models: the kit's number for a filter row. */
 const SEARCH_ABOVE = 10;
@@ -229,46 +222,26 @@ function ModelPicker({
           aria-orientation="vertical"
           aria-label={s.tools}
         >
-          {rail.map((entry) => {
-            const ready = entry.state === 'ready';
-            return (
-              <Tooltip
-                key={entry.id}
-                side="left"
-                // A tool's own reason usually starts with its name: the name is said once.
-                label={
-                  entry.reason === null
-                    ? entry.name
-                    : entry.reason.startsWith(entry.name)
-                      ? entry.reason
-                      : `${entry.name} · ${entry.reason}`
+          {rail.map((entry) => (
+            <ToolTab
+              key={entry.id}
+              tool={entry}
+              selected={entry.id === browsing}
+              tipSide="left"
+              className="composer-rail-tool"
+              onClick={() => {
+                if (entry.state === 'ready') {
+                  setBrowsing(entry.id);
+                  setQuery('');
+                  setMoved(null);
+                  search.current?.focus();
+                } else {
+                  onOpenProviderSettings?.(entry.id);
+                  close();
                 }
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  className="composer-rail-tool"
-                  aria-selected={entry.id === browsing}
-                  aria-label={entry.name}
-                  data-provider={entry.id}
-                  data-state={STATE_DOT[entry.state]}
-                  onClick={() => {
-                    if (ready) {
-                      setBrowsing(entry.id);
-                      setQuery('');
-                      setMoved(null);
-                      search.current?.focus();
-                    } else {
-                      onOpenProviderSettings?.(entry.id);
-                      close();
-                    }
-                  }}
-                >
-                  <ProviderMark id={entry.id} size={14} />
-                </button>
-              </Tooltip>
-            );
-          })}
+              }}
+            />
+          ))}
         </div>
       )}
       <div className="composer-picker-main">

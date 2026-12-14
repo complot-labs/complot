@@ -95,6 +95,68 @@
     cursor: default;
   }
 
+  /* ── One tool at a time ────────────────────────────────────────────────── */
+  /* The tools' marks, as the composer's selector shows them; a line parts them from the tool. */
+  .usage-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-end: var(--space-12);
+    padding-block-end: var(--space-8);
+    border-block-end: var(--hair) solid var(--line);
+  }
+  /* The chosen mark is underlined as well as filled: told apart by more than its colour. */
+  .usage-tools > .tool-tab[aria-selected="true"]::before {
+    position: absolute;
+    inset-inline: var(--space-6);
+    bottom: calc(var(--space-4) * -1);
+    height: var(--space-2);
+    border-radius: var(--r-full);
+    background: var(--text);
+    content: "";
+  }
+
+  /*
+   * Every tool is laid out in one place and only the chosen one is shown: the box takes the
+   * tallest from the start and never changes size. The surface cuts; its content fades.
+   */
+  .usage-panels {
+    display: grid;
+  }
+  .usage-panel {
+    grid-area: 1 / 1;
+    min-width: 0;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      visibility 0s;
+    &:not([data-shown]) {
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        opacity var(--dur-1) var(--ease-out),
+        visibility 0s linear var(--dur-1);
+    }
+  }
+
+  /* A tool with no figure: its one line, and for one that is not ready, what mends it. */
+  .usage-note {
+    color: var(--text-2);
+  }
+  .usage-blocked {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-8);
+  }
+
+  /* The ring of a tool with no figure: dots, in the quiet ink. */
+  .ui-ring.usage-ring-none {
+    color: var(--text-3);
+    & > circle:only-child {
+      stroke: currentColor;
+    }
+  }
+
   /* ── The composer's warning line ──────────────────────────────────────── */
   .usage-warning {
     display: flex;
