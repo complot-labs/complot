@@ -21,6 +21,8 @@ export interface Sent {
 export interface Answer {
   /** Its message is in the conversation (not queued, not on its way). */
   readonly started: boolean;
+  /** That message's id in the conversation, once it is there: where the answer is read whole. */
+  readonly sentId: string | null;
   /** The answer's words so far, each block of text apart by an empty line. */
   readonly words: string;
   /** How the turn ended, once it has. */
@@ -62,13 +64,30 @@ export function answerOf(items: readonly Item[], sent: Sent): Answer {
       }
     }
   }
+  const sentItem = from >= 0 ? items[from] : undefined;
   return {
     started: from >= 0,
+    sentId: sentItem?.id ?? null,
     words: words.join('\n\n'),
     ended,
     endedAt,
     media: { pictures, files },
   };
+}
+
+/** The fewest and the most lines of an answer the exchange shows over the page. */
+export const ANSWER_LINES = { min: 2, max: 4 } as const;
+
+/**
+ * How many lines of the answer the exchange shows over a page box `height` tall: as many as
+ * leave the page at least two thirds of its height, `chrome` being the rest of what the band
+ * takes (the message sent, the card's padding, its gaps), never fewer than two, never more than
+ * four. Decided by the room alone, so the band takes its height once, at the send.
+ */
+export function answerLines(height: number, chrome: number, line: number): number {
+  if (!(height > 0) || !(line > 0)) return ANSWER_LINES.min;
+  const fits = Math.floor((height / 3 - chrome) / line);
+  return Math.min(ANSWER_LINES.max, Math.max(ANSWER_LINES.min, fits));
 }
 
 /** A heading, list or quote mark at the start of a line. */

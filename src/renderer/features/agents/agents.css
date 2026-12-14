@@ -1557,16 +1557,30 @@
    * still picture (while a divider is dragged, or something floats over it) has the same
    * corners, and the shape does not change when one takes the other's place. Its inset is
    * `PAGE_EDGES` in `stage/chat-column.ts`.
+   *
+   * The frame is drawn only around what is drawn of the page: while the exchange floats at its
+   * foot (`--ag-cs-foot`, the height main does not draw), the frame's lower hairline is the
+   * page's edge, and the band under it is the stage's own surface, the dock's, holding the
+   * card. Nothing paints there: no second layer over the stage, no dark bar across the page.
    */
   .ag-cs-page {
+    --ag-cs-foot: 0px;
     position: relative;
     display: flex;
     flex: 1;
     min-height: 0;
     margin-inline: var(--space-12);
+    /* The page inside its frame's hairline. */
+    padding: var(--hair);
     overflow: hidden;
-    border: var(--hair) solid var(--line);
-    background: var(--bg-inset);
+    &::before {
+      position: absolute;
+      inset: 0 0 var(--ag-cs-foot);
+      border: var(--hair) solid var(--line);
+      background: var(--bg-inset);
+      content: "";
+      pointer-events: none;
+    }
   }
   .ag-cs-real {
     position: absolute;
@@ -1620,32 +1634,50 @@
    * one exchange at a time. Main does not draw the page under it (the page keeps its size,
    * nothing in it moves). Its content fades; the surface never slides, it is cut to its content.
    */
+  /*
+   * Exactly the field's width, at every size: the field is the dock's width less its padding
+   * (16 a side), and this box is the dock's width less the page's margin (12 a side). Its
+   * height is set at the send and kept: the message sent, and room for the answer's lines,
+   * however many have arrived (`--ag-cs-lines`, by the room the page keeps: `answerLines`).
+   */
   .ag-cs-exchange {
     --glass-drop: var(--drop-pill);
+    --ag-cs-lines: 4;
     position: absolute;
     z-index: 1;
     inset-inline: 0;
     bottom: var(--space-12);
     display: grid;
-    width: calc(100% - 2 * var(--space-16));
+    align-content: start;
+    width: calc(100% - 2 * (var(--space-16) - var(--space-12)));
     max-width: var(--column-w);
+    height: calc(
+      2 *
+      var(--space-12) +
+      var(--type-ui-line) +
+      var(--space-4) +
+      var(--ag-cs-lines) *
+      var(--type-ui-line)
+    );
     margin-inline: auto;
     padding: var(--space-12) var(--space-16);
     border-radius: var(--r-xl);
+    line-height: var(--type-ui-line);
     /* Stepped back: one quiet line, as wide as its words. */
     &[data-phase="quiet"] {
       width: fit-content;
       max-width: min(calc(100% - 2 * var(--space-16)), calc(var(--column-w) / 2));
+      height: auto;
       padding: 0;
       border-radius: var(--r-full);
     }
   }
-  /* One exchange's content; the one it replaces fades out in the same place. */
+  /* One exchange's content; the one it replaces fades out in the same place first. */
   .ag-cs-x {
     display: flex;
     grid-area: 1 / 1;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-4);
     min-width: 0;
     animation: ag-cs-x-in var(--dur-swap) var(--ease-out) both;
     /* Seen going after a key too: the keyboard takes the swap to nothing and keeps a short exit. */
@@ -1705,23 +1737,39 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /*
+   * The answer's lines, as many as the room gives (`--ag-cs-lines`), cut at a line's end with
+   * no mark: the action at the end of the last line says there is more. Its control is a little
+   * taller than a line, so the cut lets it out by the difference.
+   */
   .ag-cs-x-answer {
-    display: flex;
+    position: relative;
     flex: 1;
-    flex-direction: column;
-    gap: var(--space-4);
     min-width: 0;
+    height: calc(var(--ag-cs-lines) * var(--type-ui-line));
+    overflow: clip;
+    overflow-clip-margin: var(--space-2);
   }
-  /* A few lines of the answer; the rest is in the conversation, one press away. */
+  /*
+   * Room on the last line for the action: a float the action's own width (an unseen copy of
+   * it) at that line, under a float as tall as the lines above it, so the words wrap there
+   * and only there.
+   */
+  .ag-cs-x-lift {
+    float: right;
+    width: 0;
+    height: calc((var(--ag-cs-lines) - 1) * var(--type-ui-line));
+  }
+  .ag-cs-x-room {
+    float: right;
+    clear: right;
+    height: var(--type-ui-line);
+    visibility: hidden;
+  }
   .ag-cs-x-words {
-    display: -webkit-box;
     margin: 0;
-    overflow: hidden;
     white-space: pre-line;
     overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
   }
   .ag-cs-x-note {
     margin: 0;
@@ -1731,12 +1779,16 @@
     display: flex;
     align-items: center;
     gap: var(--space-12);
-    margin: 0;
+    height: var(--type-ui-line);
+    padding-inline-start: var(--space-8);
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    & > .ui-btn {
-      margin-inline-start: auto;
+    white-space: nowrap;
+    &:not(.ag-cs-x-room) {
+      position: absolute;
+      right: 0;
+      bottom: 0;
     }
   }
   .ag-cs-x-made {
@@ -1759,7 +1811,8 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     cursor: default;
-    & > .ag-face {
+    & > .ag-face,
+    & > .ui-icon {
       flex: none;
     }
     &:focus-visible {

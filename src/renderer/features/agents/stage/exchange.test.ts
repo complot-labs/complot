@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, MediaRef, TurnSummary } from '../../../../shared/sessions';
-import { answerOf, plainAnswer, STEP_BACK_MS } from './exchange';
+import { ANSWER_LINES, answerLines, answerOf, plainAnswer, STEP_BACK_MS } from './exchange';
 
 let seq = 0;
 const base = (at: number) => ({ id: `i${++seq}`, seq, turnId: 't', at });
@@ -48,15 +48,19 @@ describe('what the floating exchange reads of the conversation', () => {
   });
 
   it('takes the answer that follows its own message, never an earlier turn still arriving', () => {
+    const own = user('Find the ferry times', 1600);
     const items = [
       user('Earlier', 10),
       // The earlier turn was still writing when the message was sent: not this answer.
       text('The earlier answer goes on.', 1500),
-      user('Find the ferry times', 1600),
+      own,
       text('The first ferry leaves at 7.', 1700, true),
     ];
     const answer = answerOf(items, sent);
     expect(answer.started).toBe(true);
+    // Where the whole of it is read: its own message in the conversation.
+    expect(answer.sentId).toBe(own.id);
+    expect(answerOf([user('Earlier', 10)], sent).sentId).toBeNull();
     expect(answer.words).toBe('The first ferry leaves at 7.');
     expect(answer.ended).toBeNull();
   });
@@ -134,5 +138,25 @@ describe('stepping back', () => {
   it('waits long enough to read a short answer', () => {
     expect(STEP_BACK_MS).toBeGreaterThanOrEqual(6000);
     expect(STEP_BACK_MS).toBeLessThanOrEqual(12000);
+  });
+});
+
+describe('how many lines of the answer float over the page', () => {
+  // The band without a line of answer: the message sent, the card's padding, its gaps.
+  const chrome = 68;
+  const line = 20;
+
+  it('as many as leave the page two thirds of its height', () => {
+    // A tall window: four, the most.
+    expect(answerLines(620, chrome, line)).toBe(ANSWER_LINES.max);
+    // 420 tall: a third is 140, 72 of it for lines, three of them.
+    expect(answerLines(420, chrome, line)).toBe(3);
+  });
+
+  it('never fewer than two, the window at 720 × 600 included', () => {
+    // The page box there is about 308 tall: two lines, the page keeps about two thirds.
+    expect(answerLines(308, chrome, line)).toBe(ANSWER_LINES.min);
+    expect(answerLines(120, chrome, line)).toBe(ANSWER_LINES.min);
+    expect(answerLines(0, chrome, line)).toBe(ANSWER_LINES.min);
   });
 });

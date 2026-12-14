@@ -17,6 +17,7 @@
  */
 import './stage.css';
 import {
+  type CSSProperties,
   type KeyboardEvent,
   memo,
   type PointerEvent,
@@ -62,6 +63,7 @@ import { pendingSignIn, siteName } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
+import { openAt } from '../team';
 import { CHAT, chatMax, chatView, chatWidth, sidebarYields, storedChatWidth } from './chat-column';
 import { type ExchangeEntry, StageExchange } from './StageExchange';
 import {
@@ -796,6 +798,15 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   const [exchange, setExchange] = useState<ExchangeEntry | null>(null);
   const [leaving, setLeaving] = useState<ExchangeEntry | null>(null);
   const [foot, setFoot] = useState(0);
+  // The whole answer: the conversation on screen, as the head's switch shows it, at that answer.
+  const threadId = thread?.id ?? null;
+  const readAnswer = useCallback(
+    (sentId: string | null): void => {
+      showChat();
+      if (sentId !== null && threadId !== null) openAt(agent.id, threadId, sentId);
+    },
+    [showChat, agent.id, threadId],
+  );
   const latest = useRef<ExchangeEntry | null>(null);
   latest.current = exchange;
   const sends = useRef(0);
@@ -890,6 +901,8 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   }, [narrowChat]);
 
   const beside = view?.fit === 'beside' && view.chat;
+  // The height at the page's foot that is not drawn: the exchange floats there.
+  const floatingFoot = view?.floating === true && exchange !== null ? foot : 0;
   return (
     <div className="ag-cs" data-agent={agent.id} data-tab={pageId ?? undefined}>
       <StageHead
@@ -950,14 +963,17 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                 canOpen={page.held}
               />
               <StageNav page={page} />
-              <div className="ag-cs-page">
+              <div
+                className="ag-cs-page"
+                style={{ '--ag-cs-foot': `${floatingFoot}px` } as CSSProperties}
+              >
                 <BrowserView
                   key={page.id}
                   tabId={page.id}
                   readOnly={!page.held}
                   frozen={frozen}
                   agentSize
-                  foot={view.floating && exchange !== null ? foot : 0}
+                  foot={floatingFoot}
                   addressShown
                   className="ag-cs-real"
                 />
@@ -970,7 +986,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                     leaving={leaving}
                     holding={holding}
                     onLeft={() => setLeaving(null)}
-                    onReadAll={closeStage}
+                    onReadAll={readAnswer}
                     onFoot={setFoot}
                   />
                 )}

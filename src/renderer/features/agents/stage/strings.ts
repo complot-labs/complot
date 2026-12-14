@@ -16,7 +16,8 @@ export const computerStrings = defineStrings({
     exchange: 'Last message',
     sent: 'Sent',
     queued: 'Queued',
-    readInChat: 'Read in chat',
+    // Opens the conversation beside the page, at this answer.
+    wholeAnswer: 'Whole answer',
     showAnswer: 'Show the answer',
     pictures: (count: number) => (count === 1 ? '1 picture' : `${count} pictures`),
     files: (count: number) => (count === 1 ? '1 file' : `${count} files`),
@@ -31,7 +32,7 @@ export const computerStrings = defineStrings({
     exchange: 'Último mensaje',
     sent: 'Enviado',
     queued: 'En cola',
-    readInChat: 'Leer en el chat',
+    wholeAnswer: 'Respuesta completa',
     showAnswer: 'Mostrar la respuesta',
     pictures: (count: number) => (count === 1 ? '1 imagen' : `${count} imágenes`),
     files: (count: number) => (count === 1 ? '1 archivo' : `${count} archivos`),
