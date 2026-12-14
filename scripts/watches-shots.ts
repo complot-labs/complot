@@ -252,10 +252,12 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     }
     await closeDialogs(page);
 
-    await openAllowed(page, w.open, 'score.test', () => live.hits.signIn > 0);
-    await until(() => live.hits.signIn > 0, 15_000, 'the board’s sign-in page');
+    // One stand-in board serves both languages: its sign-in page counts from here.
+    const signIns = live.hits.signIn;
+    const seats = live.seats();
+    await openAllowed(page, w.open, 'score.test', () => live.hits.signIn > signIns);
     await inPage(app, '/signin', PERSON_SIGNS_IN);
-    await until(() => live.seats() > 0, 15_000, 'the person’s seat');
+    await until(() => live.seats() > seats, 15_000, 'the person’s seat');
     await page.waitForTimeout(1500);
     await send(page, w.watch);
     // The computer while the page watch looks: its own page is one more page, never the card's.
