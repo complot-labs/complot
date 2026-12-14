@@ -8,7 +8,9 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -48,7 +50,16 @@ import { type AgentsStrings, agentsStrings } from '../strings';
 import { openAt } from '../team';
 import { useWatches } from '../watches';
 import { DayRuler, WeekStrip } from './DayRuler';
-import { dayStartOf, hhmm, leftOf, type NextGroup, type NextRow, partsOf } from './model';
+import {
+  dayStartOf,
+  hhmm,
+  leftOf,
+  MARK_SIZE,
+  marksThatFit,
+  type NextGroup,
+  type NextRow,
+  partsOf,
+} from './model';
 import { StartAgain } from './StartAgain';
 import { closeSchedule, useSchedule } from './store';
 import { type ScheduleStrings, scheduleStrings } from './strings';
@@ -139,18 +150,47 @@ function removeRoutine(routine: Routine, w: ScheduleStrings): void {
 }
 
 /** The last runs of a routine as marks, oldest first: ran, had news, failed, skipped. */
+/**
+ * How many marks the room of `ref` holds, measured again whenever that room changes; `null`
+ * when not asked (`on` false) or not measured yet.
+ */
+function useMarksThatFit(ref: RefObject<HTMLElement | null>, on: boolean): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!on || element === null) return;
+    const measure = (): void => {
+      const gap = Number.parseFloat(getComputedStyle(element).columnGap) || 0;
+      setCount(marksThatFit(element.clientWidth, MARK_SIZE, gap));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, on]);
+  return on ? count : null;
+}
+
 function Marks({
   routine,
   runs,
   now,
+  fit = false,
 }: {
   readonly routine: Routine;
   readonly runs: readonly RoutineRun[];
   readonly now: number;
+  /**
+   * In a Before row the sentence keeps its one line: the marks take the room left beside it,
+   * the newest kept, the oldest given up first.
+   */
+  readonly fit?: boolean;
 }) {
   const s = useStrings(agentsStrings);
   const w = useStrings(scheduleStrings);
   const language = useLanguage();
+  const room = useRef<HTMLFieldSetElement>(null);
+  const fits = useMarksThatFit(room, fit);
   const onKeyDown = (event: KeyboardEvent<HTMLFieldSetElement>): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     const marks = [...event.currentTarget.querySelectorAll<HTMLElement>('.sc-mark')];
@@ -161,12 +201,21 @@ function Marks({
     event.stopPropagation();
     next.focus();
   };
-  const shown = [...runs].reverse();
+  const marked = [...runs].reverse().flatMap((run) => {
+    const words = markWords(run, routine.name, now, language, s, w);
+    return words === null ? [] : [{ run, words }];
+  });
+  const shown = fits === null ? marked : marked.slice(Math.max(0, marked.length - fits));
   return (
-    <fieldset className="sc-marks" aria-label={w.marksOf(routine.name)} onKeyDown={onKeyDown}>
-      {shown.map((run) => {
-        const words = markWords(run, routine.name, now, language, s, w);
-        if (words === null) return null;
+    <fieldset
+      ref={room}
+      className="sc-marks"
+      aria-label={w.marksOf(routine.name)}
+      onKeyDown={onKeyDown}
+      data-fit={fit ? '' : undefined}
+      data-hidden={fits !== null && fits < marked.length ? marked.length - fits : undefined}
+    >
+      {shown.map(({ run, words }) => {
         return (
           <Tooltip key={run.id} label={words.line} side="top">
             <button
@@ -492,7 +541,7 @@ function BeforeRow({
             </span>
           </>
         )}
-        <Marks routine={routine} runs={runs} now={now} />
+        <Marks routine={routine} runs={runs} now={now} fit />
       </div>
     </li>
   );

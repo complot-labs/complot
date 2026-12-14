@@ -1,12 +1,12 @@
 /** The agent's routines: what it does on a schedule, when it runs next, how the last run went. */
 import {
+  cloneElement,
   type FormEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
   useEffect,
   useId,
-  useRef,
   useState,
 } from 'react';
 import type {
@@ -23,6 +23,7 @@ import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { confirm } from '../../../ui/ConfirmDialog';
 import { DateField } from '../../../ui/DateField';
+import { Dialog } from '../../../ui/Dialog';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
@@ -236,6 +237,7 @@ function RoutineForm({
   onDone,
   start,
   agents,
+  dialog = false,
 }: {
   readonly agent: Agent;
   readonly routine: Routine | null;
@@ -243,6 +245,8 @@ function RoutineForm({
   readonly start?: RoutineStart;
   /** The agents a new routine can be for (the schedule's form); left out, it is `agent`'s. */
   readonly agents?: readonly Agent[];
+  /** In a dialog (the panel's): the dialog's side padding, and its 36 px actions. */
+  readonly dialog?: boolean;
 }) {
   const s = useStrings(agentsStrings);
   const w = useStrings(scheduleStrings);
@@ -337,7 +341,12 @@ function RoutineForm({
   }
 
   return (
-    <form className="ag-routine-form" onSubmit={submit} data-form="routine">
+    <form
+      className="ag-routine-form"
+      onSubmit={submit}
+      data-form="routine"
+      data-dialog={dialog ? '' : undefined}
+    >
       <div className="ag-routine-fields">
         {agents !== undefined && routine === null && (
           <div className="ag-field">
@@ -546,14 +555,56 @@ function RoutineForm({
       </p>
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
-        <Button size={28} onClick={onDone}>
+        <Button size={dialog ? 36 : 28} onClick={onDone}>
           {s.cancel}
         </Button>
-        <Button type="submit" size={28} variant="primary" loading={busy} data-action="save-routine">
+        <Button
+          type="submit"
+          size={dialog ? 36 : 28}
+          variant="primary"
+          loading={busy}
+          data-action="save-routine"
+        >
           {routine === null ? s.routineCreate : s.routineSave}
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * The panel's routine form: a dialog of the kit's, as the watch form is, so a short window gives
+ * it the room it has (clear of the title bar), its fields scroll and Save stays in sight.
+ */
+export function RoutineDialog({
+  agent,
+  routine,
+  trigger,
+  open,
+  onOpenChange,
+}: {
+  readonly agent: Agent;
+  readonly routine: Routine | null;
+  readonly trigger: ReactElement<Record<string, unknown>>;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const s = useStrings(agentsStrings);
+  return (
+    <>
+      {cloneElement(trigger, { onClick: () => onOpenChange(true) })}
+      <Dialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={routine === null ? s.routineNew : s.routineEdit}
+        size="md"
+        className="ag-routine-dialog"
+      >
+        {open && (
+          <RoutineForm agent={agent} routine={routine} onDone={() => onOpenChange(false)} dialog />
+        )}
+      </Dialog>
+    </>
   );
 }
 
@@ -669,7 +720,6 @@ function RoutineRow({
   const { conversations } = useAgents();
   const [editing, setEditing] = useState(false);
   // The form opens under the row and stays inside the panel.
-  const rowRef = useRef<HTMLLIElement>(null);
   // A one-time routine that ran is done: no Ended, no Start again (its time has passed).
   const ranOnce = routine.ended?.by === 'ran';
   const ended = routine.ended != null && !ranOnce;
@@ -723,7 +773,6 @@ function RoutineRow({
 
   return (
     <li
-      ref={rowRef}
       className="ag-routine"
       data-routine={routine.id}
       data-focused={focused ? '' : undefined}
@@ -824,14 +873,11 @@ function RoutineRow({
           }
         />
       )}
-      <RoutineEditor
+      <RoutineDialog
         agent={agent}
         routine={routine}
         open={editing}
         onOpenChange={setEditing}
-        side="bottom"
-        anchor={rowRef}
-        within={editing ? (rowRef.current?.closest('.ag-panel') ?? null) : null}
         trigger={<IconButton label={s.routineEdit} icon="pencil" size={24} />}
       />
       <Menu
@@ -903,7 +949,6 @@ export function RoutinesSection({ agent }: { readonly agent: Agent }) {
   );
   const { detailsFocus } = useAgents();
   const [creating, setCreating] = useState(false);
-  const startRef = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState<string | null>(null);
   // A notice named one routine: it is marked until the person looks elsewhere.
   if (detailsFocus?.section === 'routines' && detailsFocus.subject !== focused) {
@@ -931,14 +976,12 @@ export function RoutinesSection({ agent }: { readonly agent: Agent }) {
             ))}
           </ul>
         )}
-        <div className="ag-detail-start ag-routines-start" ref={startRef}>
-          <RoutineEditor
+        <div className="ag-detail-start ag-routines-start">
+          <RoutineDialog
             agent={agent}
             routine={null}
             open={creating}
             onOpenChange={setCreating}
-            side="bottom"
-            within={creating ? (startRef.current?.closest('.ag-panel') ?? null) : null}
             trigger={
               <Button size={28} icon="plus" data-action="new-routine">
                 {s.routineNew}

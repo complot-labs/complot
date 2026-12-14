@@ -564,6 +564,23 @@
     flex: 1;
   }
 
+  /* In Before a row's sentence keeps its one line, cut only as a last resort; the marks give
+     way: they take the room left beside it, as many as fit (`data-fit`). */
+  .sc-row[data-before] {
+    & .sc-row-hit {
+      flex: 0 1 auto;
+    }
+    & .sc-row-life {
+      overflow-x: clip;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  .sc-marks[data-fit] {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+
   /* ── The marks of the last runs ───────────────────────────────────────── */
   .sc-marks {
     display: inline-flex;
