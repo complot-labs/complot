@@ -14,9 +14,17 @@ export const HOVER_GRACE_MS = 1200;
 /** A message sent from the field under the page. */
 export interface Sent {
   readonly text: string;
-  /** When it was sent (epoch ms): its answer is read from after this moment. */
+  /** When it was sent (epoch ms), by this window's clock: its answer is read from about then. */
   readonly at: number;
 }
+
+/**
+ * How far the moment its message is written in the conversation may read before the moment it
+ * was sent. The two are taken in different processes, whose clocks need not agree to the
+ * millisecond (on Windows one may step by 15.6 ms): read strictly, an answer is sometimes never
+ * found, and the card stays empty under its message.
+ */
+export const CLOCK_SLACK_MS = 1000;
 
 export interface Answer {
   /** Its message is in the conversation (not queued, not on its way). */
@@ -34,14 +42,18 @@ export interface Answer {
 
 /**
  * The answer to `sent`: what follows its own message in the conversation, up to
- * the next message. An earlier turn still writing when it was sent is not it.
+ * the next message. An earlier turn still writing when it was sent is not it. The latest
+ * message with its words is its own (the same words sent twice in a row: the second).
  */
 export function answerOf(items: readonly Item[], sent: Sent): Answer {
   let from = -1;
   for (let at = items.length - 1; at >= 0; at--) {
     const item = items[at];
-    if (item === undefined || item.at < sent.at) break;
-    if (item.kind === 'user' && item.text.trim() === sent.text.trim()) from = at;
+    if (item === undefined || item.at < sent.at - CLOCK_SLACK_MS) break;
+    if (item.kind === 'user' && item.text.trim() === sent.text.trim()) {
+      from = at;
+      break;
+    }
   }
   const words: string[] = [];
   let ended: Answer['ended'] = null;

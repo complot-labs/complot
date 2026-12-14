@@ -81,6 +81,28 @@ describe('what the floating exchange reads of the conversation', () => {
     ).toMatchObject({ words: '', ended: 'failed' });
   });
 
+  it('finds its message when the conversation’s clock reads a moment before the window’s', () => {
+    const items = [
+      user('Earlier', 10),
+      user('Find the ferry times', 988),
+      text('The first ferry leaves at 7.', 1200),
+    ];
+    expect(answerOf(items, sent)).toMatchObject({
+      started: true,
+      words: 'The first ferry leaves at 7.',
+    });
+  });
+
+  it('takes the latest of the same words sent twice', () => {
+    const items = [
+      user('Find the ferry times', 990),
+      text('An answer to the first.', 995),
+      user('Find the ferry times', 1100),
+      text('The first ferry leaves at 7.', 1200),
+    ];
+    expect(answerOf(items, sent).words).toBe('The first ferry leaves at 7.');
+  });
+
   it('stops at the next message: a later send is another exchange', () => {
     const items = [
       user('Find the ferry times', 1100),
