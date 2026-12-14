@@ -48,15 +48,6 @@ export function windowDuration(window: LimitWindow): number | null {
   return null;
 }
 
-/** How much of the window has passed, in percent. `null` when its length or its end is not known. */
-export function paceOf(window: LimitWindow, now: number): number | null {
-  const duration = windowDuration(window);
-  if (duration === null || window.resetsAt === null) return null;
-  const left = window.resetsAt - now;
-  if (left <= 0 || left > duration) return null;
-  return ((duration - left) / duration) * 100;
-}
-
 export interface UsageSample {
   readonly at: number;
   readonly usedPercent: number;
@@ -100,8 +91,9 @@ export function percentText(value: number): string {
 /**
  * "3:45 pm" today, and for any time less than 20 hours away (the next time the clock reads so,
  * the rule a thread's notice follows: one reset is never written two ways on one screen);
- * "Thu 3:45 pm" within a week; "Mar 12, 3:45 pm" beyond (English parts a date from its hour;
- * Spanish joins them where the line is written: "el 12 mar a las 15:45").
+ * "Thursday 3:45 pm" within a week; "March 12, 3:45 pm" beyond (English parts a date from its
+ * hour; Spanish joins them where the line is written: "el jueves a las 15:45", "el 12 de marzo a
+ * las 15:45"). A day in a sentence is written whole: "el mar" reads as the sea.
  */
 export function clockText(
   at: number,
@@ -125,10 +117,15 @@ export function clockText(
   if (sameDay || Math.abs(at - now) < 20 * HOUR) return time;
   const near = Math.abs(at - now) < 6 * DAY;
   const day = new Intl.DateTimeFormat(locale, {
-    ...(near ? { weekday: 'short' } : { day: 'numeric', month: 'short' }),
+    ...(near ? { weekday: 'long' } : { day: 'numeric', month: 'long' }),
     ...zone,
   }).format(date);
   return near || locale === 'es' ? `${day} ${time}` : `${day}, ${time}`;
+}
+
+/** A window's figure: its percent, or "Limit reached" once it is full (the same words everywhere). */
+export function valueText(usedPercent: number, language: Language): string {
+  return usedPercent >= 100 ? usageStrings[language].reached : percentText(usedPercent);
 }
 
 /** "1 h 12 min", "3 d 4 h", "under a minute". */
@@ -143,9 +140,9 @@ export function durationText(ms: number, language: Language): string {
   return `${rest} min`;
 }
 
-/** "62 % · resets 3:45 pm". Parts that are not known are left out. */
+/** "62 % · resets 3:45 pm"; a full window says "Limit reached" in place of its percent. */
 export function usageLine(window: LimitWindow, now: number, language: Language): string {
-  const parts = [percentText(window.usedPercent)];
+  const parts = [valueText(window.usedPercent, language)];
   if (window.resetsAt !== null && window.resetsAt > now) {
     // One moment is written once: the clock, not also the time left until it.
     parts.push(usageStrings[language].lineResets(clockText(window.resetsAt, now, language)));

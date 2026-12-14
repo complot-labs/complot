@@ -523,9 +523,7 @@ class DemoSession implements DriverSession {
           type: 'notice',
           level: 'warn',
           code: reached ? 'limitReached' : 'limitWarning',
-          text: reached
-            ? 'You have reached the 5-hour limit.'
-            : 'You have used 85% of the 5-hour limit.',
+          text: reached ? this.#driver.words().limitReached : this.#driver.words().limitWarning,
           resetsAt: limits.windows[0]?.resetsAt ?? null,
         });
         return;

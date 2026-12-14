@@ -388,7 +388,7 @@
   }
   .settings-usage-name {
     flex: none;
-    color: var(--text-2);
+    color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
   }
@@ -401,6 +401,13 @@
     line-height: var(--type-meta-line);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* The figure is the value: the first ink, as the popover writes it. */
+  .settings-usage-value {
+    color: var(--text);
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
   }
   /* Under a tool that is not installed: the words, the command as typed, its copy button. */
   .settings-step {

@@ -154,8 +154,8 @@ export async function openAllowed(
 
 /**
  * Connects an app that signs in with its own account, from Settings → Apps (open there): its
- * card's Connect, the person's sign-in at the stand-in (`signIn`), then switched on for the
- * agents named, from the same card (a new app reaches no agent until it is switched on).
+ * page's Connect, back to the list, the person's sign-in at the stand-in (`signIn`), then its
+ * page again to switch it on for the agents named (a new app reaches no agent until then).
  */
 export async function connectApp(
   page: Page,
@@ -164,18 +164,22 @@ export async function connectApp(
   signIn: () => Promise<void>,
   agents: readonly string[],
 ): Promise<void> {
-  const cell = settings(page).locator(`.ag-cell[data-service="${service}"]`);
-  const card = page.locator(`.ui-popover.ag-entry:has([data-service="${service}"])`);
-  await cell.click();
-  await card.locator('[data-action="connect"]').click();
+  const apps = settings(page);
+  const entry = apps.locator(`.ag-page[data-service="${service}"]`);
+  const back = async (): Promise<void> => {
+    await apps.locator('.ag-apps-back').click();
+    await entry.waitFor({ state: 'detached' });
+  };
+  await apps.locator(`.ag-cell[data-service="${service}"]`).click();
+  await entry.locator('[data-action="connect"]').click();
+  await back();
   await signIn();
-  await page.waitForSelector(
-    `[data-block="mine"] .ag-app[data-app="${name}"][data-state="connected"]`,
-    { timeout: 15_000 },
-  );
-  if ((await card.count()) === 0) await cell.click();
+  const row = apps.locator(`[data-block="mine"] .ag-app[data-app="${name}"]`);
+  await row.and(page.locator('[data-state="connected"]')).waitFor({ timeout: 15_000 });
+  if (agents.length === 0) return;
+  await row.click();
   for (const agent of agents) {
-    const on = card.getByRole('switch', { name: agent, exact: true });
+    const on = entry.getByRole('switch', { name: agent, exact: true });
     if ((await on.getAttribute('aria-checked')) !== 'true') await on.click();
     await until(
       async () => (await on.getAttribute('aria-checked')) === 'true',
@@ -183,8 +187,7 @@ export async function connectApp(
       `${name} switched on for ${agent}`,
     );
   }
-  await page.keyboard.press('Escape');
-  await card.waitFor({ state: 'detached' });
+  await back();
 }
 
 export async function choose(page: Page, name: string): Promise<void> {

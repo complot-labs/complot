@@ -126,6 +126,10 @@ export async function makeCore(
     openUrl?: ((url: string) => Promise<void>) | null;
     signInMs?: number;
     keyCheckMs?: number;
+    /** The port the person's own app returns to (a free one per test). */
+    ownAppPort?: number;
+    storeOrigin?: (domain: string) => string;
+    storeSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
     /** A listed service signed in to on an agent's computer (a stand-in). */
     site?: (service: string) => ListedSite | null;
     /** How an address watch reads with no browser (a stand-in). */
@@ -179,6 +183,9 @@ export async function makeCore(
     ...(options.openUrl === undefined ? {} : { openUrl: options.openUrl }),
     ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
     ...(options.keyCheckMs === undefined ? {} : { keyCheckMs: options.keyCheckMs }),
+    ...(options.ownAppPort === undefined ? {} : { ownAppPort: options.ownAppPort }),
+    ...(options.storeOrigin === undefined ? {} : { storeOrigin: options.storeOrigin }),
+    ...(options.storeSleep === undefined ? {} : { storeSleep: options.storeSleep }),
     ...(options.site === undefined ? {} : { site: options.site }),
     ...(options.watchFetch === undefined ? {} : { watchFetch: options.watchFetch }),
   });

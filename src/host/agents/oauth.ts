@@ -41,7 +41,10 @@ export interface AuthServer {
   readonly issuer: string;
   readonly authorizationEndpoint: string;
   readonly tokenEndpoint: string;
-  readonly registrationEndpoint: string;
+  /** `null`: the server registers no app itself (the person's own app is used). */
+  readonly registrationEndpoint: string | null;
+  /** How the token endpoint takes a client's secret, as its metadata lists it (absent: not said). */
+  readonly authMethods?: readonly string[];
   /** The server sends `iss` with its answer (RFC 9207): an answer without it is refused. */
   readonly issParameter: boolean;
 }
@@ -162,7 +165,12 @@ const sameIssuer = (a: string, b: string): boolean =>
 /** Finds how to sign in to a tool server, from what it and its authorization server publish. */
 export async function discover(
   serverUrl: string,
-  options: { readonly fetch?: Fetch; readonly signal: AbortSignal },
+  options: {
+    readonly fetch?: Fetch;
+    readonly signal: AbortSignal;
+    /** `false`: the person's own app signs in, so the server need not register apps itself. */
+    readonly registers?: boolean;
+  },
 ): Promise<Discovery> {
   const fetcher = options.fetch ?? fetch;
   const { signal } = options;
@@ -262,9 +270,12 @@ export async function discover(
     throw new SignInError('unsupported', 'The service does not offer PKCE with S256');
   }
   const registration = trustedAddress(meta.registration_endpoint);
-  if (registration === null) {
+  if (registration === null && options.registers !== false) {
     throw new SignInError('unsupported', 'The service lets no new app register itself');
   }
+  const authMethods = Array.isArray(meta.token_endpoint_auth_methods_supported)
+    ? meta.token_endpoint_auth_methods_supported.filter((v): v is string => typeof v === 'string')
+    : null;
 
   const resourceScopes = Array.isArray(resourceDoc.scopes_supported)
     ? resourceDoc.scopes_supported.filter((v): v is string => typeof v === 'string')
@@ -278,9 +289,9 @@ export async function discover(
     scopes.push('offline_access');
   }
   const hosts = new Set(
-    [server.href, resourceUrl, metaUrl, authorization.href, token.href, registration.href].map(
-      (href) => new URL(href).host,
-    ),
+    [server.href, resourceUrl, metaUrl, authorization.href, token.href, registration?.href]
+      .filter((href): href is string => href !== undefined)
+      .map((href) => new URL(href).host),
   );
   return {
     resource: declared ?? canonical(server.href),
@@ -288,8 +299,9 @@ export async function discover(
       issuer: meta.issuer,
       authorizationEndpoint: authorization.href,
       tokenEndpoint: token.href,
-      registrationEndpoint: registration.href,
+      registrationEndpoint: registration?.href ?? null,
       issParameter: meta.authorization_response_iss_parameter_supported === true,
+      ...(authMethods === null ? {} : { authMethods }),
     },
     scope: scopes.length === 0 ? null : scopes.join(' '),
     hosts: [...hosts],
@@ -305,6 +317,9 @@ export async function register(
   options: { readonly fetch?: Fetch; readonly signal: AbortSignal; readonly name: string },
 ): Promise<Client> {
   const fetcher = options.fetch ?? fetch;
+  if (server.registrationEndpoint === null) {
+    throw new SignInError('unsupported', 'The service lets no new app register itself');
+  }
   let response: Response;
   try {
     response = await fetcher(server.registrationEndpoint, {
@@ -343,6 +358,90 @@ export async function register(
   };
 }
 
+/**
+ * The person's own app, registered with the service: its client ID and, when
+ * the service gave one, its secret, sent the way the token endpoint lists
+ * (Basic first, as OAuth's default; in the form when only that is listed).
+ */
+export function ownClient(server: AuthServer, clientId: string, secret: string | null): Client {
+  if (secret === null) return { clientId, clientSecret: null, authMethod: 'none' };
+  const listed = server.authMethods ?? [];
+  const post = listed.includes('client_secret_post') && !listed.includes('client_secret_basic');
+  return {
+    clientId,
+    clientSecret: secret,
+    authMethod: post ? 'client_secret_post' : 'client_secret_basic',
+  };
+}
+
+/** Error codes a service uses for a return address its app does not list. */
+const REDIRECT_CODES = /redirect_uri|redirect_url|invalid_redirect/i;
+/** Error codes a service uses for a client it does not know. */
+const CLIENT_CODES = /invalid_client|unauthorized_client|unknown_client|client_id/i;
+
+/** What a service's refusal of the person's own app says, as a reason; `null`: none of those. */
+export function ownAppRefusal(text: string): SignInError | null {
+  if (REDIRECT_CODES.test(text)) {
+    return new SignInError('redirectMismatch', 'The app does not list this return address');
+  }
+  if (CLIENT_CODES.test(text)) {
+    return new SignInError('unknownClient', 'The service does not know this client ID');
+  }
+  return null;
+}
+
+/**
+ * Asks the service's sign-in page for this sign-in before the browser opens
+ * it, without following it: a service that answers an unknown client or a
+ * return address its app does not list with an error says so here, in words
+ * the person can act on, instead of only on its own page. Anything else (its
+ * sign-in page, a redirect to it) goes ahead as it is.
+ */
+export async function preflight(
+  address: string,
+  redirectUri: string,
+  options: { readonly fetch?: Fetch; readonly signal: AbortSignal },
+): Promise<void> {
+  const fetcher = options.fetch ?? fetch;
+  let response: Response;
+  try {
+    response = await fetcher(address, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: { accept: 'text/html, application/json' },
+      signal: AbortSignal.any([options.signal, AbortSignal.timeout(STEP_MS)]),
+    });
+  } catch {
+    // The browser will say it; a page that does not answer here is not a refusal.
+    return;
+  }
+  const location = response.headers.get('location');
+  if (location !== null) {
+    await response.body?.cancel();
+    // A redirect back here with an error names what the service refused.
+    let back: URL | null = null;
+    try {
+      back = new URL(location, address);
+    } catch {}
+    if (back !== null && `${back.origin}${back.pathname}` === redirectUri) {
+      const error = back.searchParams.get('error');
+      const refusal =
+        error === null
+          ? null
+          : ownAppRefusal(`${error} ${back.searchParams.get('error_description') ?? ''}`);
+      if (refusal !== null) throw refusal;
+    }
+    return;
+  }
+  if (response.status < 400) {
+    await response.body?.cancel();
+    return;
+  }
+  const text = (await response.text().catch(() => '')).slice(0, 4000);
+  const refusal = ownAppRefusal(text);
+  if (refusal !== null) throw refusal;
+}
+
 // --------------------------------------------------------------------- PKCE
 
 export function pkce(): { readonly verifier: string; readonly challenge: string } {
@@ -379,34 +478,70 @@ export interface ClosingWords {
  * The address the service sends the person back to: 127.0.0.1 on a port the
  * system picks, one request, then it closes. The answer must carry the
  * `state` this sign-in sent (and the issuer, when the server says it sends it).
+ * The person's own app returns instead to `localhost` on a fixed port, the
+ * one address they typed into its settings: it listens on both of this
+ * computer's own addresses there, since `localhost` may name either.
  */
 export class Loopback {
   readonly redirectUri: string;
   readonly #server: ReturnType<typeof createServer>;
+  readonly #also: ReturnType<typeof createServer> | null = null;
   #settle: ((outcome: { code: string } | { error: SignInError }) => void) | null = null;
   #expect: { state: string; issuer: string; issRequired: boolean } | null = null;
   #used = false;
   readonly #words: ClosingWords;
 
-  private constructor(server: ReturnType<typeof createServer>, words: ClosingWords) {
+  private constructor(
+    server: ReturnType<typeof createServer>,
+    words: ClosingWords,
+    redirectUri: string,
+    also: ReturnType<typeof createServer> | null,
+  ) {
     this.#server = server;
+    this.#also = also;
     this.#words = words;
-    this.redirectUri = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`;
+    this.redirectUri = redirectUri;
   }
 
-  static open(words: ClosingWords): Promise<Loopback> {
-    return new Promise((resolve, reject) => {
-      let instance: Loopback | null = null;
-      const server = createServer((req, res) => {
+  static async open(words: ClosingWords): Promise<Loopback> {
+    let instance: Loopback | null = null;
+    const server = await listen(
+      (req, res) => {
         if (instance === null) res.writeHead(503).end();
         else instance.#handle(req, res);
-      });
-      server.on('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        instance = new Loopback(server, words);
-        resolve(instance);
-      });
-    });
+      },
+      0,
+      '127.0.0.1',
+    );
+    instance = new Loopback(
+      server,
+      words,
+      `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`,
+      null,
+    );
+    return instance;
+  }
+
+  /** The fixed return address of the person's own app: `http://localhost:<port>/callback`. */
+  static async openAt(words: ClosingWords, port: number): Promise<Loopback> {
+    let instance: Loopback | null = null;
+    const handler = (req: IncomingMessage, res: ServerResponse): void => {
+      if (instance === null) res.writeHead(503).end();
+      else instance.#handle(req, res);
+    };
+    let server: ReturnType<typeof createServer>;
+    try {
+      server = await listen(handler, port, '127.0.0.1');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+        throw new SignInError('portBusy', `Port ${port} on this computer is in use`);
+      }
+      throw error;
+    }
+    // `localhost` may name the IPv6 address first; a computer without it is fine on IPv4 alone.
+    const also = await listen(handler, port, '::1').catch(() => null);
+    instance = new Loopback(server, words, `http://localhost:${port}/callback`, also);
+    return instance;
   }
 
   /** Waits for the one answer: the code, or why the sign-in did not finish. */
@@ -440,8 +575,10 @@ export class Loopback {
 
   close(): void {
     this.#used = true;
-    this.#server.close();
-    this.#server.closeAllConnections();
+    for (const server of [this.#server, this.#also]) {
+      server?.close();
+      server?.closeAllConnections();
+    }
   }
 
   #handle(req: IncomingMessage, res: ServerResponse): void {
@@ -482,6 +619,11 @@ export class Loopback {
       return { error: new SignInError('refused', 'The answer did not belong to this sign-in') };
     }
     const error = query.get('error');
+    const refusal =
+      error === null || error === 'access_denied'
+        ? null
+        : ownAppRefusal(`${error} ${query.get('error_description') ?? ''}`);
+    if (refusal !== null) return { error: refusal };
     if (error !== null) {
       return {
         error: new SignInError(
@@ -498,6 +640,22 @@ export class Loopback {
     }
     return { code };
   }
+}
+
+/** An HTTP server listening on one of this computer's own addresses. */
+function listen(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+  port: number,
+  address: string,
+): Promise<ReturnType<typeof createServer>> {
+  return new Promise((resolve, reject) => {
+    const server = createServer(handler);
+    server.once('error', reject);
+    server.listen(port, address, () => {
+      server.off('error', reject);
+      resolve(server);
+    });
+  });
 }
 
 function closingPage(title: string, line: string): string {

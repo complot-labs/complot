@@ -33,7 +33,7 @@ export function askedNote(count: number, r: ReadingStrings): string | null {
   return count > 1 ? `·\u00a0${r.askedTimes(count)}` : null;
 }
 
-type AppVerb = 'read' | 'searched' | 'sent' | 'made' | 'changed' | 'removed';
+type AppVerb = 'read' | 'searched' | 'sent' | 'made' | 'changed' | 'removed' | 'fulfilled';
 
 /** What a connected app's action did, by the first word of its name: a plain verb. */
 const APP_VERBS: Readonly<Record<string, AppVerb>> = {
@@ -82,6 +82,8 @@ const APP_VERBS: Readonly<Record<string, AppVerb>> = {
   remove: 'removed',
   trash: 'removed',
   cancel: 'removed',
+  fulfil: 'fulfilled',
+  fulfill: 'fulfilled',
 };
 
 /** The same verbs where the step failed: "could not read", "no pudo leer". */
@@ -93,6 +95,7 @@ const FAILED_VERB_WORDS: Readonly<Record<Language, Readonly<Record<AppVerb | 'us
     made: 'could not create',
     changed: 'could not change',
     removed: 'could not delete',
+    fulfilled: 'could not fulfil',
     used: 'could not use it',
   },
   es: {
@@ -102,6 +105,7 @@ const FAILED_VERB_WORDS: Readonly<Record<Language, Readonly<Record<AppVerb | 'us
     made: 'no pudo crear',
     changed: 'no pudo cambiar',
     removed: 'no pudo borrar',
+    fulfilled: 'no pudo preparar',
     used: 'no pudo usarlo',
   },
 };
@@ -114,6 +118,7 @@ const VERB_WORDS: Readonly<Record<Language, Readonly<Record<AppVerb | 'used', st
     made: 'created',
     changed: 'changed',
     removed: 'deleted',
+    fulfilled: 'fulfilled',
     used: 'used',
   },
   es: {
@@ -123,6 +128,7 @@ const VERB_WORDS: Readonly<Record<Language, Readonly<Record<AppVerb | 'used', st
     made: 'creó',
     changed: 'cambió',
     removed: 'borró',
+    fulfilled: 'preparó',
     used: 'usó',
   },
 };
@@ -150,16 +156,28 @@ const APP_NOUNS: Readonly<Record<string, readonly [string, string, string, strin
   order: ['an order', 'orders', 'un pedido', 'pedidos'],
   project: ['a project', 'projects', 'un proyecto', 'proyectos'],
   label: ['a label', 'labels', 'una etiqueta', 'etiquetas'],
+  product: ['a product', 'products', 'un producto', 'productos'],
+  customer: ['a customer', 'customers', 'un cliente', 'clientes'],
+  location: ['a location', 'locations', 'una ubicación', 'ubicaciones'],
+  inventory: ['stock', 'stock levels', 'inventario', 'niveles de inventario'],
+  price: ['a price', 'prices', 'un precio', 'precios'],
+  stock: ['stock', 'stock', 'el inventario', 'el inventario'],
 };
 
-/** A connected app's server and action, from its tool's name; `null` for any other tool. */
+/**
+ * A connected app's server and action, from its tool's name; `null` for any other tool. Each
+ * tool names it its own way: `mcp__app-gmail__list_messages`, `app-gmail.list_messages`, or
+ * `app-gmail_list_messages` (a server's slug has no underscore, so the first one ends it).
+ */
 function appAction(name: string): { readonly app: string; readonly action: string } | null {
   const trimmed = name.trim();
   const parts = trimmed.split('__');
   const pair =
     parts.length >= 3 && parts[0] === 'mcp'
       ? ([parts[1] ?? '', parts.slice(2).join('_')] as const)
-      : (/^([A-Za-z][\w-]*)[.]([A-Za-z][\w-]*)$/.exec(trimmed)?.slice(1, 3) ?? null);
+      : (/^([A-Za-z][\w-]*)[.]([A-Za-z][\w-]*)$/.exec(trimmed)?.slice(1, 3) ??
+        /^([a-z0-9-]+)_([A-Za-z][\w-]*)$/.exec(trimmed)?.slice(1, 3) ??
+        null);
   if (pair === null) return null;
   const [server = '', action = ''] = pair;
   if (!server.startsWith(CONNECTED_APP_PREFIX)) return null;

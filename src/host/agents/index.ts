@@ -28,6 +28,7 @@ import {
 import { type OsBridge, parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { checkedAddress, connectWithKey, type KeyTarget } from './app-keys';
+import { connectStore, type StoreGiven, type StoreTarget } from './app-stores';
 import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
 import { agentsMigrations } from './migrations';
@@ -274,6 +275,43 @@ function serviceAddress(service: string): string {
   return listed.url;
 }
 
+/**
+ * Where a store's own address is reached. Test hook: a `shopify` entry in
+ * `COMPLOT_TEST_APP_ADDRESSES` points every store at a stand-in, under
+ * `/store/<domain>`. Otherwise the store's own https address.
+ */
+function storeOrigin(): ((domain: string) => string) | undefined {
+  const raw = process.env.COMPLOT_TEST_APP_ADDRESSES;
+  if (raw === undefined || raw === '') return undefined;
+  try {
+    const override = (JSON.parse(raw) as Record<string, unknown>).shopify;
+    if (typeof override === 'string') {
+      const base = override.replace(/\/+$/, '');
+      return (domain) => `${base}/store/${domain}`;
+    }
+  } catch {}
+  return undefined;
+}
+
+/** Which store, and what the person gave for it. */
+function storeOfParams(p: Record<string, unknown>): {
+  target: StoreTarget;
+  given: StoreGiven;
+} {
+  const target: StoreTarget =
+    p.id !== undefined ? { id: id(p.id) } : { service: id(p.service, 'service') };
+  const store = str(p.store, 'store', 300);
+  const given: StoreGiven =
+    p.token !== undefined
+      ? { store, token: str(p.token, 'token', 4000) }
+      : {
+          store,
+          clientId: str(p.clientId, 'clientId', 300),
+          secret: str(p.secret, 'secret', 4000),
+        };
+  return { target, given };
+}
+
 /** A listed service's address for a key: its own key address when it has one. */
 function keyServiceAddress(service: string): string {
   // A stand-in a test points the service at wins; otherwise the key's own address, if it has one.
@@ -403,6 +441,7 @@ export default defineDomain('agents', {
       trash: os === null ? null : (path) => os.trash(path),
       openUrl: signInOpener(os),
       site: listedSite,
+      ...(storeOrigin() === undefined ? {} : { storeOrigin: storeOrigin() }),
     });
     const tools = ctx.service('tools');
     const sessions = ctx.service('sessions');
@@ -667,6 +706,25 @@ export default defineDomain('agents', {
           const service = id(obj(params).service, 'service');
           return core.connectService(service, serviceAddress(service));
         }),
+      connectOwnApp: (params) => {
+        const p = obj(params);
+        return guard(() => {
+          const service = id(p.service, 'service');
+          const listed = catalogApp(service);
+          const address =
+            serviceAddress(service) === listed?.url
+              ? (listed.ownApp?.url ?? listed.url)
+              : serviceAddress(service);
+          return core.connectOwnApp(
+            service,
+            address,
+            str(p.clientId, 'clientId', 500).trim(),
+            p.secret === null || p.secret === undefined
+              ? null
+              : str(p.secret, 'secret', 4000).trim(),
+          );
+        });
+      },
       reconnectApp: (params) => guard(() => core.reconnectApp(id(obj(params).id))),
       connectAppKey: (params) => {
         const p = obj(params);
@@ -680,6 +738,20 @@ export default defineDomain('agents', {
             },
             keyTargetOf(p),
             str(p.key, 'key', 4000),
+            AbortSignal.timeout(30_000),
+          );
+          appsChanged();
+          return result;
+        });
+      },
+      connectStore: (params) => {
+        const p = obj(params);
+        return guard(async () => {
+          const { target, given } = storeOfParams(p);
+          const result = await connectStore(
+            { apps: core.apps, accounts: core.accounts, now: Date.now },
+            target,
+            given,
             AbortSignal.timeout(30_000),
           );
           appsChanged();

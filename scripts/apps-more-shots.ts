@@ -1,12 +1,14 @@
 /**
  * Settings › Apps with many services connected, pictured from the real built
  * app with the demo tool and local stand-ins of the services' own servers
- * (127.0.0.1 only; every key invented): the catalogue's groups, a search with
- * results and with none, an entry of each kind before and after connecting
- * (its own sign-in, a key, the agent's browser, any server), the key field, a
- * key refused, and an agent's Apps card with twenty-one apps switched on. Dark
- * and light, English and Spanish, 1280×800 and 720×600. Also the idle memory
- * of the app with the agents only and with the apps connected.
+ * (127.0.0.1 only; every key, client ID and secret invented): Your apps, the
+ * catalogue's groups, searches (by what a service does, for services that are
+ * not offered, and with nothing found), each entry's page before and after
+ * connecting (its own sign-in, a key, the person's own app, the agent's
+ * browser, any server), the refusals in words, a confirm, and an agent's Apps
+ * card with a mixed set of switches. Dark in English and light in Spanish,
+ * 1280×800 and 720×600. Also the idle memory of the app with the agents only
+ * and with the apps connected.
  *
  *   node scripts/apps-more-shots.ts --out <folder> [--no-build] [--theme dark|light]
  *                                   [--language en|es] [--no-memory] [--keep]
@@ -29,6 +31,7 @@ import { buildApp, launchApp, processMemory, ROOT, removeDir } from './lib/app.t
 import { machineSample } from './lib/measure.ts';
 import { startKeyStandIn } from './lib/standin-key.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
+import { startShopifyStandIn } from './lib/standin-shopify.ts';
 import { startMailSite } from './lib/standin-site.ts';
 
 const argv = process.argv.slice(2);
@@ -59,13 +62,31 @@ const dataDir = join(work, 'data');
 const signIns = join(work, 'sign-ins.txt');
 
 const KEY = 'invented-picture-key-41d7';
-const { APP_CATALOG } = await import('../src/shared/app-catalog.ts');
+const CLIENT = 'invented-client-7d21';
+const SECRET = 'invented-secret-58f0';
+const { APP_CATALOG, ownAppRedirect } = await import('../src/shared/app-catalog.ts');
 const keyed = APP_CATALOG.filter((entry) => entry.key !== undefined);
 const bearer = await startKeyStandIn({ key: KEY, tools: 12 });
 const apikey = await startKeyStandIn({ key: KEY, prefix: 'Apikey ', tools: 12 });
 const xapi = await startKeyStandIn({ key: KEY, header: 'x-api-key', prefix: '', tools: 12 });
 const refusing = await startKeyStandIn({ key: KEY, mode: 'refuse' });
 const notion: StandIn = await startStandIn({ name: 'Notion stand-in' });
+// Services that let in only an app the person registered: HubSpot's and Dropbox's return
+// here; Asana's was registered with another port, so it refuses the return address.
+const ownApp = (name: string, port?: number) =>
+  startStandIn({
+    name,
+    registration: false,
+    authMethods: ['client_secret_basic', 'client_secret_post'],
+    ownApps: [{ clientId: CLIENT, secret: SECRET, redirectUri: ownAppRedirect(port) }],
+  });
+const crm = await ownApp('HubSpot stand-in');
+const files = await ownApp('Dropbox stand-in');
+const tasks = await ownApp('Asana stand-in', 38_918);
+// An invented store whose app was made in Shopify's Dev Dashboard.
+const shop = await startShopifyStandIn([
+  { domain: 'harbor-goods.myshopify.com', clientId: CLIENT, secret: SECRET },
+]);
 const site = await startMailSite([
   { from: 'ada@example.com', subject: 'Lunch on Friday', body: 'Noon at the usual place?' },
 ]);
@@ -82,6 +103,10 @@ const env = {
   COMPLOT_TEST_SITE_ADDRESSES: JSON.stringify(site.addresses()),
   COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({
     notion: notion.url,
+    hubspot: crm.url,
+    dropbox: files.url,
+    asana: tasks.url,
+    shopify: shop.origin,
     ...Object.fromEntries(
       keyed.map((entry) => [
         entry.id,
@@ -134,8 +159,12 @@ async function settle(page: Page, ms = 450): Promise<void> {
 const room = '.ag-room';
 const pill = '.ag-cs .ag-cs-pill';
 const settings = (page: Page) => page.locator('.settings');
-const card = (page: Page) => page.locator('.ui-popover.ag-entry');
+/** The page in place of the list: a listed service's, or an added server's. */
+const card = (page: Page) => settings(page).locator('.ag-page');
 const cell = (page: Page, id: string) => settings(page).locator(`.ag-cell[data-service="${id}"]`);
+const row = (page: Page, name: string) =>
+  settings(page).locator(`[data-block="mine"] .ag-app[data-app="${name}"]`);
+const nameOf = (id: string): string => APP_CATALOG.find((entry) => entry.id === id)?.name ?? id;
 
 async function openApps(page: Page): Promise<void> {
   await page.evaluate(`window.location.hash = '#/settings/apps'`);
@@ -149,10 +178,13 @@ async function closeDialogs(page: Page): Promise<void> {
   }
 }
 
+/** Back from a page to the list, the search cleared. */
 async function closeCard(page: Page): Promise<void> {
-  if ((await card(page).count()) === 0) return;
-  await page.keyboard.press('Escape');
-  await card(page).waitFor({ state: 'detached' });
+  if ((await card(page).count()) > 0) {
+    await settings(page).locator('.ag-apps-back').click();
+    await card(page).waitFor({ state: 'detached' });
+  }
+  await search(page, '');
 }
 
 async function idle(page: Page, timeout = 90_000): Promise<void> {
@@ -163,21 +195,49 @@ async function search(page: Page, text: string): Promise<void> {
   await settings(page).getByRole('searchbox').fill(text);
 }
 
-/** Opens an entry's card: from its group when it shows there, or found by search. */
+/** Opens a service's page: found by its name, from its tile or, once connected, its row. */
 async function openCard(page: Page, id: string): Promise<void> {
   await closeCard(page);
-  if ((await cell(page, id).count()) === 0) {
-    const name = APP_CATALOG.find((entry) => entry.id === id)?.name ?? id;
-    await search(page, name);
-  }
-  await cell(page, id).click();
+  await search(page, nameOf(id));
+  const tile = cell(page, id);
+  const mine = row(page, nameOf(id));
+  await until(async () => (await tile.count()) + (await mine.count()) > 0, 5000, id);
+  await ((await tile.count()) > 0 ? tile : mine).click();
   await card(page).waitFor();
 }
 
-async function switchOn(scope: ReturnType<typeof card>, agent = 'Scout'): Promise<void> {
-  const first = scope.getByRole('switch', { name: agent });
-  if ((await first.getAttribute('aria-checked')) !== 'true') await first.click();
-  await until(async () => (await first.getAttribute('aria-checked')) === 'true', 5000, 'switch');
+/** Opens an added server's page from its row in Your apps. */
+async function openAdded(page: Page, name: string): Promise<void> {
+  await closeCard(page);
+  await row(page, name).click();
+  await card(page).waitFor();
+}
+
+/** Sets one agent's switch on a page to the state wanted. */
+async function setSwitch(page: Page, agent: string, on: boolean): Promise<void> {
+  const toggle = card(page).getByRole('switch', { name: agent });
+  if (((await toggle.getAttribute('aria-checked')) === 'true') !== on) await toggle.click();
+  await until(
+    async () => ((await toggle.getAttribute('aria-checked')) === 'true') === on,
+    5000,
+    `${agent}'s switch`,
+  );
+}
+
+const connected = (page: Page) => card(page).locator('[data-held][data-state="connected"]');
+
+/** The sign-in the app asked the browser to open, approved by the stand-in. */
+async function approve(server: StandIn, seen: number): Promise<void> {
+  await until(() => opened().length > seen, 15_000, 'a sign-in page');
+  await fetch(await server.approve(opened().at(-1) as string));
+}
+
+/** Fills the person's own app on a service's page and asks to connect. */
+async function connectOwn(page: Page, clientId: string, secret: string | null): Promise<void> {
+  const form = card(page).locator('[data-form="own-app"]');
+  await form.locator('input').first().fill(clientId);
+  if (secret !== null) await form.locator('input[type="password"]').fill(secret);
+  await form.locator('[data-action="connect-own"]').click();
 }
 
 async function pageAt(app: ElectronApplication, path: string): Promise<void> {
@@ -252,8 +312,27 @@ say('setting up: two agents');
 }
 cpSync(dataDir, agentsOnly, { recursive: true });
 
+/** Team servers by their address, each with a key, named by what they hold. */
+const SERVERS = [
+  'Price list',
+  'Lead scoring',
+  'Stock levels',
+  'Support macros',
+  'Shipping rates',
+  'Contract library',
+] as const;
+/** Apps Scout is kept off, and the ones Ledger is given too: a mixed set of switches. */
+const SCOUT_OFF = new Set(['Contract library', 'Shipping rates', 'Datadog']);
+const LEDGER_ON = new Set(['Notion', 'Stripe', 'PayPal', 'Contract library', 'Shipping rates']);
+
+/** Sets Scout's and Ledger's switches on the open page by the sets above. */
+async function switchesFor(page: Page, name: string): Promise<void> {
+  await setSwitch(page, 'Scout', !SCOUT_OFF.has(name));
+  await setSwitch(page, 'Ledger', LEDGER_ON.has(name));
+}
+
 say(
-  'setting up: Notion signed in, 14 services and 6 servers with a key, Gmail on Scout’s computer',
+  'setting up: Notion signed in, HubSpot through its own app, the services with a key, six servers, Gmail on Scout’s computer',
 );
 {
   const { app, page } = await launchApp({ dataDir, env, settings: base });
@@ -263,46 +342,47 @@ say(
     await openApps(page);
 
     // Notion, with its own sign-in: the stand-in plays the person in the browser.
-    const seen = opened().length;
+    let seen = opened().length;
     await openCard(page, 'notion');
     await card(page).locator('[data-action="connect"]').click();
-    await until(() => opened().length > seen, 15_000, 'the Notion sign-in page');
-    await fetch(await notion.approve(opened().at(-1) as string));
-    await card(page).locator('.ag-app-state[data-state="connected"]').waitFor({ timeout: 15_000 });
-    await switchOn(card(page));
-    await closeCard(page);
+    await approve(notion, seen);
+    await connected(page).waitFor({ timeout: 15_000 });
+    await switchesFor(page, 'Notion');
 
-    // Every listed service that takes a key, but X (pictured before connecting): the card's field.
-    for (const entry of keyed.filter((e) => e.id !== 'x')) {
+    // HubSpot, through the person's own app.
+    seen = opened().length;
+    await openCard(page, 'hubspot');
+    await connectOwn(page, CLIENT, SECRET);
+    await approve(crm, seen);
+    await connected(page).waitFor({ timeout: 15_000 });
+    await switchesFor(page, 'HubSpot');
+
+    // Every listed service that takes a key, but X (pictured refusing one) and Resend
+    // (pictured with its sign-in-or-key choice).
+    for (const entry of keyed.filter((e) => e.id !== 'x' && e.id !== 'resend')) {
       await openCard(page, entry.id);
       if ((await card(page).locator('[data-action="use-key"]').count()) > 0) {
         await card(page).locator('[data-action="use-key"]').click();
       }
       await card(page).locator('input[type="password"]').fill(KEY);
       await card(page).locator('[data-action="connect-key"]').click();
-      await card(page)
-        .locator('.ag-app-state[data-state="connected"]')
-        .waitFor({ timeout: 15_000 });
-      await switchOn(card(page));
-      await closeCard(page);
-      await search(page, '');
+      await connected(page).waitFor({ timeout: 15_000 });
+      await switchesFor(page, entry.name);
     }
 
     // Six team servers by their address, each with a key.
-    for (let i = 1; i <= 6; i++) {
+    for (const name of SERVERS) {
+      await closeCard(page);
       await settings(page).locator('[data-action="add-custom"]').click();
       const form = settings(page).locator('[data-form="any-server"]');
-      const inputs = form.locator('input');
-      await inputs.nth(0).fill(`Team tools ${i}`);
-      await inputs.nth(1).fill(bearer.url);
-      await form.getByRole('radio').nth(3).click();
-      await form.locator('input[type="password"]').fill(KEY);
+      await form.getByLabel('Name', { exact: true }).fill(name);
+      await form.getByLabel('Address', { exact: true }).fill(bearer.url);
+      await form.getByRole('radio', { name: 'A key' }).click();
+      await form.getByLabel('Key', { exact: true }).fill(KEY);
       await form.locator('[data-action="add-server"]').click();
-      const row = settings(page).locator(`.ag-app[data-app="Team tools ${i}"]`);
-      await row.waitFor({ timeout: 15_000 });
-      await row.locator('[data-action="used-by"]').click();
-      await switchOn(page.locator('.ui-popover').last());
-      await page.keyboard.press('Escape');
+      await row(page, name).waitFor({ timeout: 15_000 });
+      await openAdded(page, name);
+      await switchesFor(page, name);
     }
 
     // Gmail, in the agent's browser: signed in by the person on Scout's computer.
@@ -320,9 +400,8 @@ say(
     await page.locator(`${pill}[data-held]`).waitFor({ state: 'detached' });
     await page.locator('.ag-cs [data-action="back-to-chat"]').click();
     await openApps(page);
-    await settings(page)
-      .locator('.ag-app[data-app="Gmail"][data-state="connected"]')
-      .waitFor({ timeout: 15_000 });
+    await closeCard(page);
+    await row(page, 'Gmail').waitFor({ timeout: 15_000 });
     await closeDialogs(page);
   } finally {
     await app.close().catch(() => undefined);
@@ -356,7 +435,7 @@ if (!values['no-memory']) {
   const before = await idleMB(agentsOnly);
   const after = await idleMB(dataDir);
   const machine = load();
-  const line = `idle private memory (MB), agents only → with 21 apps: total ${before.total} → ${after.total} (Δ ${after.total - before.total}); host ${before.host} → ${after.host}; window ${before.window} → ${after.window}; machine busy ${machine} %`;
+  const line = `idle private memory (MB), agents only → with the apps connected: total ${before.total} → ${after.total} (Δ ${after.total - before.total}); host ${before.host} → ${after.host}; window ${before.window} → ${after.window}; machine busy ${machine} %`;
   say(line);
   writeFileSync(join(out, 'memory.txt'), `${line}\n`);
 }
@@ -369,170 +448,258 @@ const SIZES = [
   [720, 600],
 ] as const;
 const QUERY = { en: 'invoices', es: 'facturas' } as const;
+/** The theme and language pairs pictured: each theme and each language once. */
+const PAIRS = [
+  ['dark', 'en'],
+  ['light', 'es'],
+] as const;
 
-for (const theme of ['dark', 'light'] as const) {
+for (const [theme, language] of PAIRS) {
   if (values.theme !== undefined && values.theme !== theme) continue;
-  for (const language of ['en', 'es'] as const) {
-    if (values.language !== undefined && values.language !== language) continue;
-    for (const [width, height] of SIZES) {
-      const runDir = join(work, `data-${theme}-${language}-${width}`);
-      cpSync(dataDir, runDir, { recursive: true });
-      const { app, page } = await launchApp({
-        dataDir: runDir,
-        env,
-        settings: { ...base, 'appearance.theme': theme, 'general.language': language },
-      });
-      const errors: string[] = [];
-      page.on('pageerror', (error) => errors.push(error.message));
-      try {
-        await resize(app, width, height);
-        await page.locator('.ag-row', { hasText: 'Scout' }).first().click();
-        const shot = async (name: string, what: string): Promise<void> => {
-          await settle(page);
-          const file = `${name}-${theme}-${language}-${width}.png`;
-          await page.screenshot({ path: join(out, file) });
-          index.push(`${file}  ${what}`);
-          say(`  ${file}`);
-        };
+  if (values.language !== undefined && values.language !== language) continue;
+  for (const [width, height] of SIZES) {
+    const runDir = join(work, `data-${theme}-${language}-${width}`);
+    cpSync(dataDir, runDir, { recursive: true });
+    const { app, page } = await launchApp({
+      dataDir: runDir,
+      env,
+      settings: { ...base, 'appearance.theme': theme, 'general.language': language },
+    });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    try {
+      await resize(app, width, height);
+      await page.locator('.ag-row', { hasText: 'Scout' }).first().click();
+      const shot = async (name: string, what: string): Promise<void> => {
+        // No tile keeps a hover fill: the pointer rests on the title bar's empty middle.
+        await page.mouse.move(Math.round(width / 2), 3);
+        await settle(page);
+        const file = `${name}-${theme}-${language}-${width}.png`;
+        await page.screenshot({ path: join(out, file) });
+        index.push(`${file}  ${what}`);
+        say(`  ${file}`);
+      };
 
-        await openApps(page);
-        await shot(
-          'apps-your-apps',
-          'Settings › Apps, top: Your apps first, 23 rows (Notion signed in, 14 services and 6 team servers with a key, Gmail on Scout’s computer), each with its state, how many agents it reaches, and its actions',
-        );
-        await settings(page)
-          .locator('section[data-kind]')
-          .first()
-          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-        await shot(
-          'apps-groups',
-          'The catalogue’s groups: one mark and one name per entry, a state under the connected ones, a count per group and See all',
-        );
+      await openApps(page);
+      await shot(
+        'apps-your-apps',
+        'Settings › Apps, top: Your apps, one quiet row each (mark, name, one line: Connected · its tools · its agents), no buttons; a row opens its page',
+      );
+      await settings(page)
+        .locator('section[data-kind]')
+        .first()
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await shot(
+        'apps-groups',
+        'The catalogue’s groups: each entry its mark inside one tile or two letters no other service shares, a count per group and See all; the list fades under the sticky head',
+      );
 
-        // Each group whole, so every mark is seen in this theme.
-        for (const [kind, what] of [
-          ['software', 'Development'],
-          ['work', 'Work'],
-          ['marketing', 'Marketing and sales'],
-          ['messages', 'Mail and messages'],
-        ] as const) {
-          await settings(page)
-            .locator(`section[data-kind="${kind}"] [data-action="see-all"]`)
-            .click();
+      // Each group whole, so every mark and every tile's letters are seen in this theme.
+      for (const kind of ['marketing', 'data', 'money', 'messages', 'work', 'software', 'hubs']) {
+        const section = settings(page).locator(`section[data-kind="${kind}"]`);
+        const all = section.locator('[data-action="see-all"]');
+        if ((await all.count()) > 0) {
+          await all.click();
           await settings(page).locator('.ag-apps-back').first().waitFor();
-          await shot(
-            `apps-group-${kind}`,
-            `See all on ${what}: the whole group, each entry with its mark or its initial`,
-          );
+        } else {
+          await section.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+        }
+        await shot(
+          `apps-group-${kind}`,
+          `The ${kind} group whole: every entry with its mark or its letters`,
+        );
+        if (
+          (await all.count()) === 0 &&
+          (await settings(page).locator('.ag-apps-back').count()) > 0
+        ) {
           await settings(page).locator('.ag-apps-back').first().click();
           await settings(page).locator('section[data-kind]').first().waitFor();
         }
-
-        await search(page, QUERY[language]);
-        await shot(
-          'apps-search',
-          `A search for “${QUERY[language]}”: Your apps and the catalogue narrowed to what does that`,
-        );
-        await search(page, 'zzzz');
-        await shot(
-          'apps-search-none',
-          'A search that finds nothing: one line says so; Any server stays at the end',
-        );
-        await search(page, '');
-
-        await openCard(page, 'todoist');
-        await shot(
-          'entry-signin-before',
-          'Todoist, its own sign-in, before: what it does, how it connects, Connect',
-        );
-        await openCard(page, 'notion');
-        await shot(
-          'entry-signin-after',
-          'Notion after signing in: connected with its tools counted, and the agents it reaches, one switch each',
-        );
-        await openCard(page, 'semrush');
-        await shot(
-          'entry-signin-or-key',
-          'Semrush: its own sign-in or a key, Connect and Use a key instead',
-        );
-        await closeCard(page);
-        await search(page, '');
-
-        await openCard(page, 'x');
-        await shot(
-          'entry-key-before',
-          'X, a key only, before: the key field, the narrowest key to make, a link to the service’s own page, kept in the store Windows protects',
-        );
-        await card(page).locator('input[type="password"]').fill('invented-typed-key-0000');
-        await shot('entry-key-field', 'The key field with a key pasted: masked, never shown again');
-        await card(page).locator('[data-action="connect-key"]').click();
-        await card(page).getByRole('alert').waitFor({ timeout: 15_000 });
-        await shot(
-          'entry-key-failure',
-          'The stand-in refused the key: said in words with what to do; nothing kept',
-        );
-        await closeCard(page);
-        await search(page, '');
-        await openCard(page, 'github');
-        await shot(
-          'entry-key-after',
-          'GitHub after its key: connected with 12 tools, Scout switched on, Ledger off',
-        );
-        await closeCard(page);
-        await search(page, '');
-
-        await openCard(page, 'hubspot');
-        await shot(
-          'entry-browser-before',
-          'HubSpot, the browser way, before: said plainly, then on whose computer to sign in',
-        );
-        await closeCard(page);
-        await search(page, '');
-        await openCard(page, 'gmail');
-        await shot(
-          'entry-browser-after',
-          'Gmail after the person signed in on Scout’s computer: signed in on 1 computer; Ledger’s computer still offered',
-        );
-        await closeCard(page);
-        await search(page, '');
-
-        await settings(page).locator('[data-action="add-custom"]').click();
-        const form = settings(page).locator('[data-form="any-server"]');
-        await form.locator('input').nth(0).fill('Team tools 7');
-        await form.locator('input').nth(1).fill('https://tools.example.com/mcp');
-        await form.getByRole('radio').nth(3).click();
-        await form.locator('input[type="password"]').fill('invented-typed-key-0000');
-        await shot(
-          'any-server',
-          'Any server: name, address, how it signs in (its own, a key, none), the key masked',
-        );
-        await settings(page).locator('.ag-apps-back').click();
-        await settings(page)
-          .locator('.ag-app[data-app="Team tools 1"]')
-          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
-        await shot(
-          'any-server-after',
-          'Team servers connected by their address with a key, in Your apps: state, 1 agent, Test, New key, Remove',
-        );
-        await closeDialogs(page);
-
-        const details = page.locator('[data-control="details"]');
-        if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
-        await page.locator('.ag-details').waitFor();
-        await page
-          .locator('.ag-apps-card')
-          .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-        await shot(
-          'agent-apps-many',
-          'Scout’s Apps: only the apps switched on here reach it (said once), a filter for the long list, 21 switches, one menu to sign in to a site',
-        );
-        await page.locator('.ag-apps-card .ag-apps-filter input').fill('team');
-        await shot('agent-apps-filter', 'Scout’s Apps filtered to the team servers');
-        if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
-      } finally {
-        await app.close().catch(() => undefined);
-        if (!values.keep) await removeDir(runDir);
       }
+
+      await search(page, QUERY[language]);
+      await shot(
+        'apps-search',
+        `A search for “${QUERY[language]}”: Your apps narrowed too (Stripe, PayPal, Xero…), and the catalogue by what a service does`,
+      );
+      await search(page, 'shopify');
+      await shot(
+        'apps-search-shopify',
+        'A search for Shopify: its entry, through the store’s own app',
+      );
+      for (const [query, what] of [
+        ['salesforce', 'Salesforce'],
+        ['mailchimp', 'Mailchimp'],
+        ['instagram', 'Instagram'],
+      ] as const) {
+        await search(page, query);
+        await shot(
+          `apps-search-${query}`,
+          `A search for ${what}, which is not offered: one line says why and what works instead`,
+        );
+      }
+      await search(page, 'zzzz');
+      await shot(
+        'apps-search-none',
+        'A search that finds nothing: one line says so; Any server stays at the end',
+      );
+      await search(page, '');
+
+      await openCard(page, 'todoist');
+      await shot(
+        'entry-signin-before',
+        'Todoist’s page, before: its mark and name, how it connects, what the agent can do, Connect',
+      );
+      await openCard(page, 'notion');
+      await shot(
+        'entry-signin-after',
+        'Notion’s page after signing in: Connected · its tools, Test, the agents it reaches (Scout on, Ledger on), quiet Remove',
+      );
+      await openCard(page, 'resend');
+      await shot(
+        'entry-signin-or-key',
+        'Resend, not connected: its own sign-in (Connect) or a key instead',
+      );
+      await card(page).locator('[data-action="use-key"]').click();
+      await shot(
+        'entry-signin-or-key-key',
+        'Resend after “Use a key instead”: the labelled key field and the way back to its sign-in',
+      );
+
+      await openCard(page, 'x');
+      await shot(
+        'entry-key-before',
+        'X, a key only, before: the labelled key field (no placeholder), the narrowest key to make, a link to its own page',
+      );
+      await card(page).locator('input[type="password"]').fill('invented-typed-key-0000');
+      await shot('entry-key-field', 'The key field with a key pasted: masked, never shown again');
+      await card(page).locator('[data-action="connect-key"]').click();
+      await card(page).getByRole('alert').first().waitFor({ timeout: 15_000 });
+      await shot(
+        'entry-key-failure',
+        'The stand-in refused the key: said in words in the text’s ink, with what to do; nothing kept',
+      );
+      await openCard(page, 'github');
+      await shot(
+        'entry-key-after',
+        'GitHub after its key: Connected · 12 tools, Test, New key, the agents (Scout on, Ledger off), quiet Remove',
+      );
+      await card(page).locator('[data-action="remove-app"]').click();
+      await page.getByRole('alertdialog').waitFor();
+      await shot('entry-remove-confirm', 'Remove asks first: the only place a danger fill appears');
+      await page.keyboard.press('Escape');
+      await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+
+      await openCard(page, 'meta-ads');
+      await shot(
+        'entry-own-before',
+        'Meta Ads, through the person’s own app: three steps in Meta’s words, the return address with Copy, the developer page, the App ID field',
+      );
+      await openCard(page, 'slack');
+      await shot(
+        'entry-own-and-browser',
+        'Slack offers both ways: its own server through the person’s app first, then an agent’s browser',
+      );
+      await openCard(page, 'dropbox');
+      await connectOwn(page, 'invented-unknown-client', SECRET);
+      await card(page).getByRole('alert').first().waitFor({ timeout: 15_000 });
+      await shot(
+        'entry-own-unknown-client',
+        'Dropbox does not know the client ID: said before any browser opens, with Paste it again',
+      );
+      await card(page).locator('[data-action="paste-again"]').click();
+      const before = opened().length;
+      await connectOwn(page, CLIENT, 'invented-wrong-secret');
+      await approve(files, before);
+      await card(page).locator('[data-held][data-state="failed"]').waitFor({ timeout: 15_000 });
+      await shot(
+        'entry-own-wrong-secret',
+        'Dropbox refused the secret at the end of the sign-in: said in words, with Paste the secret again',
+      );
+      await openCard(page, 'asana');
+      await connectOwn(page, CLIENT, SECRET);
+      await card(page).getByRole('alert').first().waitFor({ timeout: 15_000 });
+      await shot(
+        'entry-own-wrong-address',
+        'Asana’s app does not list this return address: said with the address to add and Try again',
+      );
+      await openCard(page, 'hubspot');
+      await shot(
+        'entry-own-after',
+        'HubSpot connected through the person’s own app: its tools, Test, Reconnect, the agents, quiet Remove',
+      );
+
+      await openCard(page, 'shopify');
+      await shot(
+        'entry-store-before',
+        'Shopify, through the store’s own app: four steps in Shopify’s words, its scopes with Copy, the Dev Dashboard, then the store’s address, the client ID and the secret',
+      );
+      const store = card(page).locator('[data-form="store"]');
+      await store.locator('[data-field="address"]').fill('no-such-store');
+      await store.locator('[data-field="clientId"]').fill(CLIENT);
+      await store.locator('[data-field="secret"]').fill(SECRET);
+      await store.locator('[data-action="connect-store"]').click();
+      await store.locator('[data-action="store-address"]').waitFor({ timeout: 15_000 });
+      await shot(
+        'entry-store-no-store',
+        'A store that does not exist: said in words, with Change the address',
+      );
+      await store.locator('[data-action="store-address"]').click();
+      await store.locator('[data-field="address"]').fill('harbor-goods');
+      await store.locator('[data-action="connect-store"]').click();
+      await connected(page).waitFor({ timeout: 15_000 });
+      await shot(
+        'entry-store-after',
+        'Shopify connected through the store’s own app: the store’s address, its tools, Test, Paste again, the agents',
+      );
+
+      await openCard(page, 'google-ads');
+      await shot(
+        'entry-browser-before',
+        'Google Ads, the browser way, before: one true sentence, then a sign-in button per agent, each with its verb',
+      );
+      await openCard(page, 'gmail');
+      await shot(
+        'entry-browser-after',
+        'Gmail: its own server through the person’s app first, then the browser way: signed in on Scout’s computer with Sign out; Ledger’s offered',
+      );
+      await closeCard(page);
+
+      await settings(page).locator('[data-action="add-custom"]').click();
+      const form = settings(page).locator('[data-form="any-server"]');
+      await form.locator('input').nth(0).fill('Order history');
+      await form.locator('input').nth(1).fill('https://tools.example.com/mcp');
+      await form.getByRole('radio').nth(1).click();
+      await form.locator('input[type="password"]').fill('invented-typed-key-0000');
+      await shot(
+        'any-server',
+        'Any server: every field labelled (name, address, how it signs in, the key masked), one ink for help',
+      );
+      await settings(page).locator('.ag-apps-back').click();
+      await openAdded(page, 'Price list');
+      await shot(
+        'any-server-after',
+        'A team server’s page: what it is, Connected · 12 tools, Test, New key, the agents (Scout on, Ledger off), quiet Remove',
+      );
+      await closeCard(page);
+      await closeDialogs(page);
+
+      const details = page.locator('[data-control="details"]');
+      if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
+      await page.locator('.ag-details').waitFor();
+      await page
+        .locator('.ag-apps-card')
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await shot(
+        'agent-apps-many',
+        'Scout’s Apps: a mixed set of switches (three off), one-sentence note, a filter for the long list, each server named by what it holds',
+      );
+      await page.locator('.ag-apps-card .ag-apps-filter input').fill('price');
+      await shot('agent-apps-filter', 'Scout’s Apps filtered by a word');
+      if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
+    } finally {
+      await app.close().catch(() => undefined);
+      if (!values.keep) await removeDir(runDir);
     }
   }
 }
@@ -540,7 +707,8 @@ for (const theme of ['dark', 'light'] as const) {
 const whole = values.theme === undefined && values.language === undefined;
 (whole ? writeFileSync : appendFileSync)(join(out, 'index.txt'), `${index.join('\n')}\n`);
 for (const server of [bearer, apikey, xapi, refusing]) await server.close();
-await notion.close();
+for (const server of [notion, crm, files, tasks]) await server.close();
+await shop.close();
 await site.close();
 if (!values.keep) await removeDir(work);
 say(`pictures in ${out}`);
