@@ -1,39 +1,42 @@
 /**
- * The plan-usage ring: 14 px, filled to the most constrained window of a tool
- * (or of every tool), neutral until the warning share and the warning color
- * from there. Hover shows each window in the tool's own words; a click opens
- * Settings › Accounts at that tool. A tool that reports nothing has no ring.
+ * The plan-usage ring: 14 px, filled to the fullest window of one tool: the
+ * tool of the chat it sits in, else the most constrained tool. Hovering it, or
+ * reaching it with the keyboard, opens that tool's usage, with a row of every
+ * tool's mark (the composer's selector's tools, in its order) to look at the
+ * others; a click opens Settings › Accounts at that tool. When its tool has no
+ * figure and another tool has one, the ring says "no figure"; while no tool
+ * has one, there is no ring.
  */
 import './usage.css';
 import { Popover as Base } from '@base-ui/react/popover';
-import { useState } from 'react';
-import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
-import { Icon, Meter, Tooltip } from '../../ui';
+import { Button, Icon, Meter, Tooltip } from '../../ui';
 import { cx } from '../../ui/cx';
+import { notReadyWords } from '../composer/blocked';
+import { ToolTab } from '../composer/controls/ToolTab';
+import { composerStrings } from '../composer/strings';
 import { clockText, durationText, percentText, valueText } from '../settings/data/usage-model';
 import { openSettings } from '../settings/dialog-store';
-import {
-  clampPercent,
-  mostConstrained,
-  reported,
-  type Staleness,
-  staleness,
-  toneOf,
-  windowName,
-} from './model';
-import { refreshUsage, useUsage } from './store';
+import { clampPercent, type Staleness, staleness, toneOf, windowName } from './model';
+import { refreshUsage, USAGE_PERIOD_MS, useUsage } from './store';
 import { usageStrings } from './strings';
+import { openOn, ringOf, type ToolUsage, toolRow, toolUsage } from './switch';
 
 const R = 5.25;
 const LENGTH = 2 * Math.PI * R;
 /** Hover intent before the popover opens, and the grace to reach it. */
 const OPEN_DELAY = 250;
 const CLOSE_DELAY = 150;
+/** Resting the pointer on a mark this long chooses it; crossing the row chooses nothing. */
+export const REST_MS = 200;
+/** Focus that comes back to the ring this soon after a close is the close's, not a person's. */
+const REFOCUS_MS = 400;
 
 export interface UsageIndicatorProps {
-  /** One tool; every tool that reports usage when left out. */
+  /** The tool of the chat it sits in; the most constrained tool when left out. */
   readonly providerId?: string;
   readonly className?: string;
 }
@@ -61,23 +64,59 @@ function Ring({ percent, tone }: { readonly percent: number; readonly tone: stri
   );
 }
 
+/** Its tool has no figure: a ring of dots, which no share fills, so it never reads as 0 %. */
+function NoFigureRing() {
+  return (
+    <svg
+      className="ui-ring usage-ring-none"
+      viewBox="0 0 14 14"
+      fill="none"
+      strokeWidth="1.75"
+      aria-hidden="true"
+    >
+      <circle cx="7" cy="7" r={R} strokeLinecap="round" strokeDasharray={`0 ${LENGTH / 12}`} />
+    </svg>
+  );
+}
+
 export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   const s = useStrings(usageStrings);
+  const words = useStrings(composerStrings);
   const warnAt = useSetting('limits.warnAt');
   const { limits, providers } = useUsage();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // The tool chosen in the row: it lasts while the popover is open and is stored nowhere.
+  const [chosen, setChosen] = useState<string | null>(null);
+  // When it last closed: the focus that comes back to the ring on Escape must not open it again.
+  const closedAt = useRef(0);
 
-  const shown = (limits ?? []).filter(
-    (entry) => reported(entry) && (providerId === undefined || entry.providerId === providerId),
-  );
-  const top = mostConstrained(shown);
-  if (top === null) return null;
+  const home = openOn(providerId, providers, limits);
+  const ring = ringOf(home, limits, warnAt);
+  if (home === null || ring === null) return null;
 
-  const percent = clampPercent(top.window.usedPercent);
-  const tone = toneOf(top.window.usedPercent, warnAt);
   const nameOf = (id: string) => providers?.find((provider) => provider.id === id)?.name ?? id;
-  const label = shown.length === 1 ? s.usageOf(nameOf(top.providerId)) : s.usage;
+  const label = s.usageOf(nameOf(home));
+  const said =
+    ring.kind === 'figure'
+      ? `${label} ${percentText(ring.percent)}`
+      : `${label}: ${usageLine(toolUsage(home, providers, limits), home, providers, s, words)}`;
+
+  const show = (): void => {
+    setNow(Date.now());
+    setChosen(null);
+    // Opening reads the tool it opens on, as the host allows (a minute when not asked sooner).
+    refreshUsage(home);
+    setOpen(true);
+  };
+
+  const choose = (id: string): void => {
+    setChosen(id);
+    setNow(Date.now());
+    // What is stored shows at once; a figure older than the slow timer's is read again.
+    const read = toolUsage(id, providers, limits);
+    if (read.kind === 'figure' || read.kind === 'reading') refreshUsage(id, USAGE_PERIOD_MS);
+  };
 
   return (
     <Base.Root
@@ -85,11 +124,11 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
       onOpenChange={(next, details) => {
         // A click goes to Settings; hovering and the keyboard show the popover.
         if (next && details.reason === 'trigger-press') return;
-        if (next) {
-          setNow(Date.now());
-          refreshUsage(providerId ?? null);
+        if (next) show();
+        else {
+          closedAt.current = performance.now();
+          setOpen(false);
         }
-        setOpen(next);
       }}
     >
       <Base.Trigger
@@ -103,16 +142,27 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
             data-variant="quiet"
             data-size="24"
             data-icon-only=""
-            aria-label={`${label} ${percentText(percent)}`}
-            data-tone={tone}
+            aria-label={said}
+            data-tone={ring.kind === 'figure' ? ring.tone : undefined}
+            data-figure={ring.kind === 'none' ? 'none' : undefined}
+            data-provider={home}
+            onFocus={(event) => {
+              // Reached with the keyboard, it opens as hover does: Tab then walks into it.
+              const back = performance.now() - closedAt.current < REFOCUS_MS;
+              if (!open && !back && event.currentTarget.matches(':focus-visible')) show();
+            }}
             onClick={() => {
               setOpen(false);
-              openSettings('accounts', top.providerId);
+              openSettings('accounts', home);
             }}
           />
         }
       >
-        <Ring percent={percent} tone={tone} />
+        {ring.kind === 'figure' ? (
+          <Ring percent={ring.percent} tone={ring.tone} />
+        ) : (
+          <NoFigureRing />
+        )}
       </Base.Trigger>
       <Base.Portal>
         <Base.Positioner
@@ -125,13 +175,282 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
           <Base.Popup
             className="ui-popover ui-glass usage-popover"
             data-weight="thick"
-            aria-label={label}
+            aria-label={s.usage}
           >
-            <UsageList limits={shown} providers={providers} now={now} single={shown.length === 1} />
+            <UsageSwitch
+              providers={providers}
+              limits={limits}
+              shown={chosen ?? home}
+              now={now}
+              onChoose={choose}
+              onLeave={() => setOpen(false)}
+            />
           </Base.Popup>
         </Base.Positioner>
       </Base.Portal>
     </Base.Root>
+  );
+}
+
+/** What a tool with no figure says, in one line: the popover's words, for the ring's label. */
+function usageLine(
+  read: ToolUsage,
+  id: string,
+  providers: readonly ProviderStatus[] | undefined,
+  s: (typeof usageStrings)['en'],
+  words: (typeof composerStrings)['en'],
+): string {
+  switch (read.kind) {
+    case 'none':
+      return read.line;
+    case 'reading':
+      return read.failed ?? s.reading;
+    case 'notReady':
+      return notReadyWords(providers?.find((provider) => provider.id === id) ?? null, words).reason;
+    case 'figure':
+      return '';
+  }
+}
+
+/**
+ * The popover's body: the row of tools and one tool's usage. Every tool's usage
+ * is laid out in the same place, the one shown on top, so the box takes the
+ * height of the tallest from the start and never changes size while open.
+ */
+export function UsageSwitch({
+  providers,
+  limits,
+  shown,
+  now,
+  onChoose,
+  onLeave,
+}: {
+  readonly providers: readonly ProviderStatus[] | undefined;
+  readonly limits: readonly ProviderLimits[] | undefined;
+  readonly shown: string;
+  readonly now: number;
+  readonly onChoose: (providerId: string) => void;
+  /** The person went to Settings from inside it. */
+  readonly onLeave: () => void;
+}) {
+  const base = useId();
+  const row = toolRow(providers);
+  const ids = row.map((tool) => tool.id);
+  if (!ids.includes(shown)) ids.push(shown);
+  const tabbed = row.length > 0;
+  return (
+    <>
+      {tabbed && <ToolRow tools={row} shown={shown} base={base} onChoose={onChoose} />}
+      <div className="usage-panels">
+        {ids.map((id) => (
+          <div
+            key={id}
+            id={`${base}-panel-${id}`}
+            className="usage-panel"
+            data-provider={id}
+            data-shown={id === shown ? '' : undefined}
+            inert={id !== shown}
+            {...(tabbed ? { role: 'tabpanel', 'aria-labelledby': `${base}-tab-${id}` } : {})}
+          >
+            <ToolPanel
+              providerId={id}
+              providers={providers}
+              limits={limits}
+              now={now}
+              onLeave={onLeave}
+            />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** The tools' marks: a click chooses, resting the pointer chooses, the arrows choose. */
+function ToolRow({
+  tools,
+  shown,
+  base,
+  onChoose,
+}: {
+  readonly tools: readonly ProviderStatus[];
+  readonly shown: string;
+  readonly base: string;
+  readonly onChoose: (providerId: string) => void;
+}) {
+  const s = useStrings(usageStrings);
+  const resting = useRef<number | null>(null);
+  const tabs = useRef(new Map<string, HTMLButtonElement>());
+  const cancel = (): void => {
+    if (resting.current !== null) window.clearTimeout(resting.current);
+    resting.current = null;
+  };
+  // A rest that has not chosen yet ends with the row.
+  useEffect(
+    () => () => {
+      if (resting.current !== null) window.clearTimeout(resting.current);
+    },
+    [],
+  );
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const at = Math.max(
+      0,
+      tools.findIndex((tool) => tool.id === shown),
+    );
+    const last = tools.length - 1;
+    const next =
+      event.key === 'ArrowRight'
+        ? at === last
+          ? 0
+          : at + 1
+        : event.key === 'ArrowLeft'
+          ? at === 0
+            ? last
+            : at - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : -1;
+    const tool = tools[next];
+    if (tool === undefined) return;
+    event.preventDefault();
+    cancel();
+    onChoose(tool.id);
+    tabs.current.get(tool.id)?.focus();
+  };
+
+  return (
+    <div className="usage-tools" role="tablist" aria-label={s.usage} onKeyDown={onKeyDown}>
+      {tools.map((tool) => (
+        <ToolTab
+          key={tool.id}
+          ref={(node) => {
+            if (node === null) tabs.current.delete(tool.id);
+            else tabs.current.set(tool.id, node);
+          }}
+          tool={tool}
+          selected={tool.id === shown}
+          id={`${base}-tab-${tool.id}`}
+          aria-controls={`${base}-panel-${tool.id}`}
+          tabIndex={tool.id === shown ? 0 : -1}
+          onClick={() => {
+            cancel();
+            onChoose(tool.id);
+          }}
+          onPointerEnter={() => {
+            cancel();
+            if (tool.id === shown) return;
+            resting.current = window.setTimeout(() => {
+              resting.current = null;
+              onChoose(tool.id);
+            }, REST_MS);
+          }}
+          onPointerLeave={cancel}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** One tool, as one tool reads: its name, its windows, its age; or why it has no figure. */
+function ToolPanel({
+  providerId,
+  providers,
+  limits,
+  now,
+  onLeave,
+}: {
+  readonly providerId: string;
+  readonly providers: readonly ProviderStatus[] | undefined;
+  readonly limits: readonly ProviderLimits[] | undefined;
+  readonly now: number;
+  readonly onLeave: () => void;
+}) {
+  const s = useStrings(usageStrings);
+  const words = useStrings(composerStrings);
+  const provider = providers?.find((entry) => entry.id === providerId);
+  const read = toolUsage(providerId, providers, limits);
+  const stale = read.kind === 'figure' ? staleness(read.limits, now) : null;
+  const blocked =
+    read.kind === 'notReady' && provider !== undefined ? notReadyWords(provider, words) : null;
+  return (
+    <section className="usage-tool">
+      {/* An old figure says its age once, beside its tool: one grey line under each bar. */}
+      <div className="usage-tool-head">
+        <h3 className="usage-tool-name">{s.usageOf(provider?.name ?? providerId)}</h3>
+        {stale !== null && <UsageAge stale={stale} className="usage-age" />}
+      </div>
+      {read.kind === 'figure' &&
+        read.limits.windows.map((window) => (
+          <WindowRow key={window.id} window={window} stale={stale !== null} now={now} />
+        ))}
+      {read.kind === 'none' && <p className="usage-note">{read.line}</p>}
+      {read.kind === 'reading' && <p className="usage-note">{read.failed ?? s.reading}</p>}
+      {blocked !== null && (
+        <div className="usage-blocked">
+          <p className="usage-note">{blocked.reason}</p>
+          <Button
+            size={24}
+            variant="outline"
+            data-control="fix"
+            onClick={() => {
+              onLeave();
+              openSettings('accounts', providerId);
+            }}
+          >
+            {blocked.action}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** One window: its name and figure, its bar, and when it resets. */
+function WindowRow({
+  window,
+  stale,
+  now,
+}: {
+  readonly window: LimitWindow;
+  readonly stale: boolean;
+  readonly now: number;
+}) {
+  const s = useStrings(usageStrings);
+  const language = useLanguage();
+  const warnAt = useSetting('limits.warnAt');
+  const used = clampPercent(window.usedPercent);
+  const reset =
+    window.resetsAt !== null && window.resetsAt > now
+      ? s.resets(clockText(window.resetsAt, now, language))
+      : null;
+  return (
+    <div className="usage-row">
+      <div className="usage-row-head">
+        <span className="usage-row-name">{windowName(window, s)}</span>
+        <span
+          className="usage-row-percent"
+          data-numeric=""
+          data-tone={window.usedPercent >= 100 ? 'bad' : undefined}
+        >
+          {valueText(window.usedPercent, language)}
+        </span>
+      </div>
+      <Meter
+        value={used}
+        label={windowName(window, s)}
+        tone={toneOf(window.usedPercent, warnAt)}
+        stale={stale}
+        {...(reset === null ? {} : { valueText: `${valueText(used, language)}, ${reset}` })}
+      />
+      {reset !== null && (
+        <span className="usage-row-reset" data-numeric="">
+          {reset}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -169,7 +488,7 @@ export function UsageAge({
   );
 }
 
-/** One row per window, grouped per tool when there are several. */
+/** Every tool with a figure, one after another (development pages). */
 export function UsageList({
   limits,
   providers,
@@ -182,8 +501,6 @@ export function UsageList({
   readonly single: boolean;
 }) {
   const s = useStrings(usageStrings);
-  const language = useLanguage();
-  const warnAt = useSetting('limits.warnAt');
   return (
     <div className="usage-list">
       {limits.map((entry) => {
@@ -191,48 +508,15 @@ export function UsageList({
         const stale = staleness(entry, now);
         return (
           <section key={entry.providerId} className="usage-tool">
-            {/* An old figure says its age once, beside its tool: one grey line under each bar. */}
             <div className="usage-tool-head">
               <h3 className="usage-tool-name">
                 {single ? s.usageOf(name ?? entry.providerId) : (name ?? entry.providerId)}
               </h3>
               {stale !== null && <UsageAge stale={stale} className="usage-age" />}
             </div>
-            {entry.windows.map((window) => {
-              const used = clampPercent(window.usedPercent);
-              const reset =
-                window.resetsAt !== null && window.resetsAt > now
-                  ? s.resets(clockText(window.resetsAt, now, language))
-                  : null;
-              return (
-                <div key={window.id} className="usage-row">
-                  <div className="usage-row-head">
-                    <span className="usage-row-name">{windowName(window, s)}</span>
-                    <span
-                      className="usage-row-percent"
-                      data-numeric=""
-                      data-tone={window.usedPercent >= 100 ? 'bad' : undefined}
-                    >
-                      {valueText(window.usedPercent, language)}
-                    </span>
-                  </div>
-                  <Meter
-                    value={used}
-                    label={windowName(window, s)}
-                    tone={toneOf(window.usedPercent, warnAt)}
-                    stale={stale !== null}
-                    {...(reset === null
-                      ? {}
-                      : { valueText: `${valueText(used, language)}, ${reset}` })}
-                  />
-                  {reset !== null && (
-                    <span className="usage-row-reset" data-numeric="">
-                      {reset}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+            {entry.windows.map((window) => (
+              <WindowRow key={window.id} window={window} stale={stale !== null} now={now} />
+            ))}
           </section>
         );
       })}
