@@ -1994,12 +1994,32 @@
     padding: 0;
     list-style: none;
   }
+  /*
+   * The name and the controls (switch, Edit, the menu) share the first line; the lines under
+   * the name run on beneath the controls to the card's edge, as a watch's do, so a line wraps
+   * as little as it can.
+   */
   .ag-routine {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto);
     align-items: center;
-    gap: var(--space-6);
+    column-gap: var(--space-6);
+    row-gap: 1px;
     min-width: 0;
     padding: var(--space-6) 0;
+    & > .ag-routine-text {
+      display: contents;
+    }
+    & > :not(.ag-routine-text) {
+      grid-row: 1;
+    }
+    & .ag-routine-name {
+      grid-area: 1 / 1;
+    }
+    & .ag-routine-when-words,
+    & .ag-routine-last {
+      grid-column: 1 / -1;
+    }
     & + & {
       border-top: var(--hair) solid var(--line);
     }
