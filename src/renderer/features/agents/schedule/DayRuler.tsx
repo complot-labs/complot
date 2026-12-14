@@ -295,7 +295,9 @@ export function DayRuler({ view, day, now, onNew }: RulerProps) {
                 const first = minutes[0] ?? 0;
                 const last = minutes[minutes.length - 1] ?? first;
                 // A window or a dense cycle: one band from its first time to its last.
-                if (count > MARKS_MOST) {
+                const windowed =
+                  routine.schedule.kind === 'interval' && routine.schedule.from !== null;
+                if (windowed || count > MARKS_MOST) {
                   return (
                     <Tooltip
                       key={routine.id}

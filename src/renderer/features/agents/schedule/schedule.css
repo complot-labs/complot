@@ -471,6 +471,12 @@
     }
   }
 
+  /* Where the form of an ended routine hangs, when starting it again needs a new end. */
+  .sc-edit-anchor {
+    width: 0;
+    height: var(--h-control-xs);
+  }
+
   /* The form opened by a click on the ruler hangs from where the click was. */
   .sc-new-anchor {
     position: fixed;

@@ -16,6 +16,7 @@ import {
 import type { Agent, Routine, RoutineRun, ScheduleReading } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { ENDED_KEPT_DAYS } from '../../../../shared/routine-life';
+import { RpcError } from '../../../../shared/rpc/errors';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { watchOnScreen } from '../../../lib/on-screen';
@@ -438,8 +439,12 @@ function EndedRow({
       .call('agents.setRoutineActive', { id: routine.id, active: true })
       .catch((error: unknown) => {
         // Its end date passed: the form opens to give it a new one.
-        toast({ text: messageOf(error) });
-        setEditing(true);
+        if (error instanceof RpcError && error.code === 'agents.life_passed') {
+          toast({ text: messageOf(error) });
+          setEditing(true);
+          return;
+        }
+        fail(error);
       });
   };
   return (
@@ -452,17 +457,17 @@ function EndedRow({
             <span className="sc-row-life">{secondLine(routine, agent, now, language, s, w)}</span>
           </span>
         </span>
+        <Button size={24} variant="outline" data-action="start-again" onClick={startAgain}>
+          {w.startAgain}
+        </Button>
+        {/* The form opens here only when starting again needs a new end first. */}
         <RoutineEditor
           agent={agent}
           routine={routine}
           open={editing}
           onOpenChange={setEditing}
           side="left"
-          trigger={
-            <Button size={24} variant="outline" data-action="start-again" onClick={startAgain}>
-              {w.startAgain}
-            </Button>
-          }
+          trigger={<span className="sc-edit-anchor" aria-hidden="true" />}
         />
         <Menu
           side="bottom"
