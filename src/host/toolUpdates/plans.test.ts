@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '../../shared/sessions';
 import { TOOL_UPDATE_HOSTS } from '../../shared/toolUpdates';
 import { feedUrl } from './feeds';
-import { npmInstall, type PlanContext, planFor, quoted, typedCommand } from './plans';
+import { commandLine, npmInstall, type PlanContext, planFor, quoted, typedCommand } from './plans';
 
 const HOME = join('C:', 'Users', 'someone');
 const APPDATA = join(HOME, 'AppData', 'Roaming');
@@ -77,7 +77,9 @@ describe('how a tool is checked and updated', () => {
     expect(codex).toEqual({
       install: 'npm',
       feed: { kind: 'npm', package: '@openai/codex' },
+      launch: { file: join(NPM, 'codex.cmd'), args: ['update'] },
       command: `& ${quoted(join(NPM, 'codex.cmd'))} update`,
+      folder: NPM,
     });
 
     const opencodeExe = join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe');
@@ -109,7 +111,9 @@ describe('how a tool is checked and updated', () => {
     expect(npmGrok).toEqual({
       install: 'npm',
       feed: { kind: 'npm', package: '@xai-official/grok' },
+      launch: { file: 'npm.cmd', args: ['install', '-g', '@xai-official/grok@latest'] },
       command: 'npm.cmd install -g @xai-official/grok@latest',
+      folder: NPM,
     });
     expect(planFor(provider('grok', grok), context())?.command).toBe(`& ${quoted(grok)} update`);
   });
@@ -125,8 +129,32 @@ describe('how a tool is checked and updated', () => {
   it('installs into the prefix the package is in, when it is not npm’s own', () => {
     const prefix = join('D:', 'tools', 'npm');
     const exe = join(prefix, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
-    expect(planFor(provider('claude', exe), context())?.command).toBe(
+    const plan = planFor(provider('claude', exe), context());
+    expect(plan?.command).toBe(
       `npm.cmd install -g --prefix ${quoted(prefix)} @anthropic-ai/claude-code@latest`,
+    );
+    // The program gets the path as one argument, as it is.
+    expect(plan?.launch).toEqual({
+      file: 'npm.cmd',
+      args: ['install', '-g', '--prefix', prefix, '@anthropic-ai/claude-code@latest'],
+    });
+    expect(plan?.folder).toBe(prefix);
+  });
+
+  it('starts the same program it shows, with the same arguments', () => {
+    const cases: [string, string, string[]][] = [
+      ['claude', join(HOME, '.local', 'bin', 'claude.exe'), []],
+      ['opencode', join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'), []],
+      ['antigravity', join(LOCAL, 'agy', 'bin', 'agy.exe'), []],
+      ['grok', join(HOME, '.grok', 'bin', 'grok.exe'), []],
+    ];
+    for (const [id, path, files] of cases) {
+      const plan = planFor(provider(id, path), context(files));
+      expect(plan?.launch, id).not.toBeNull();
+      if (plan?.launch) expect(plan.command, id).toBe(commandLine(plan.launch));
+    }
+    expect(commandLine({ file: 'C:/a b/it.exe', args: ['update', 'two words'] })).toBe(
+      "& 'C:/a b/it.exe' update 'two words'",
     );
   });
 
@@ -138,7 +166,9 @@ describe('how a tool is checked and updated', () => {
     expect(elsewhere).toEqual({
       install: 'other',
       feed: { kind: 'text', url: 'https://downloads.claude.ai/claude-code-releases/latest' },
+      launch: null,
       command: null,
+      folder: null,
     });
     // An npm install without its launcher: Codex would not know npm manages it.
     const codexExe = join(NPM, 'node_modules', '@openai', 'codex', 'vendor', 'codex.exe');
