@@ -193,7 +193,8 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
     await test.step('a goal wakes the agent once, with before and after', async () => {
       live?.goal('home');
       await expect(markers).toHaveCount(1, { timeout: 30_000 });
-      await expect(markers.first()).toContainText('Watch · Harbor City v Rovers changed');
+      // One line: what it follows, that it changed, when.
+      await expect(markers.first()).toContainText(/Harbor City v Rovers\s*·\s*changed/);
       await idle(page);
       await expect(pageRow.locator('.ag-watch-log li[data-outcome="woke"]')).toContainText(
         'Woke it · 1 – 0 → 2 – 0',
