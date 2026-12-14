@@ -21,14 +21,12 @@ import {
   Prose,
   RequestCard,
   type RequestItem,
-  SettledRequest,
   type TimelineRow,
   type TimelineRowInfo,
+  WorkRow,
 } from '../thread';
-import { AgentFace } from './AgentFace';
 import { fail, messageOf } from './actions';
-import { AgentAside, runMarks } from './aside';
-import { appsStrings } from './catalog/strings';
+import { AgentAside, RunFace, runMarks } from './aside';
 import {
   BriefingJumps,
   BriefingMark,
@@ -45,7 +43,21 @@ import { agentColor } from './colors';
 import { clock, dayLabel } from './format';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
-import { isSilent, placeRow, type RowPlace } from './model';
+import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';
+import { useArrival } from './reading/arrival';
+import { foldOf, NOTIFIED, REFUSED, turnStartOf } from './reading/fold';
+import {
+  EndedLine,
+  FailureLine,
+  KeepOrEndCard,
+  NotifyLine,
+  RefusedLine,
+  ReminderLine,
+  TriggerLine,
+} from './reading/Lines';
+import { AgentSteps, showsWork } from './reading/Steps';
+import { readingStrings } from './reading/strings';
+import { askVerdict } from './reading/words';
 import { useRoom } from './room-context';
 import { focusDetails, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
@@ -57,14 +69,26 @@ export function renderBubbleRow(row: TimelineRow, info: TimelineRowInfo): ReactN
   return <BubbleRow row={row} info={info} />;
 }
 
-function Separator({ at, kind }: { readonly at: number; readonly kind: 'day' | 'time' }) {
+function Separator({
+  at,
+  kind,
+  dayOnly = false,
+}: {
+  readonly at: number;
+  readonly kind: 'day' | 'time';
+  /** Above a line that says its own time: the day, once. */
+  readonly dayOnly?: boolean;
+}) {
   const s = useStrings(agentsStrings);
   const language = useLanguage();
   const time = clock(at, language);
+  const label = dayLabel(at, Date.now(), language, s);
+  // A day starts its line with a capital in every language ("Jueves", as "Hoy").
+  const day = `${label.charAt(0).toLocaleUpperCase(language)}${label.slice(1)}`;
   return (
     <div className="ab-separator">
       <time dateTime={new Date(at).toISOString()}>
-        {kind === 'day' ? `${dayLabel(at, Date.now(), language, s)} · ${time}` : time}
+        {kind === 'day' ? (dayOnly ? day : `${day} · ${time}`) : time}
       </time>
     </div>
   );
@@ -88,14 +112,11 @@ function AgentText({
   readonly place: RowPlace;
   readonly content: ReactNode;
 }) {
-  const { agent } = useRoom();
   // A message that is being written when it appears rises into place; one read from history is just there.
   const [arriving] = useState(row.item.streaming);
   return (
     <div className="ab-row ab-agent" {...runMarks(place)} data-enter={arriving ? '' : undefined}>
-      <span className="ab-gutter">
-        {place.startsRun && <AgentFace agent={agent} size={24} still />}
-      </span>
+      <span className="ab-gutter">{place.startsRun && <RunFace turnId={place.turnId} />}</span>
       <div className="ab-bubble">{content}</div>
       <span className="ab-meta">
         <Stamp at={row.item.at} />
@@ -107,13 +128,24 @@ function AgentText({
   );
 }
 
-function AgentWork({ place, content }: { readonly place: RowPlace; readonly content: ReactNode }) {
-  const { agent } = useRoom();
+function AgentWork({
+  place,
+  content,
+  first,
+}: {
+  readonly place: RowPlace;
+  readonly content: ReactNode;
+  /** The group's first step: when it arrived while the room was open, the work rises into place. */
+  readonly first: { readonly id: string; readonly seq: number } | null;
+}) {
+  const enter = useArrival(first);
   return (
-    <div className="ab-row ab-agent ab-work" {...runMarks(place)}>
-      <span className="ab-gutter">
-        {place.startsRun && <AgentFace agent={agent} size={24} still />}
-      </span>
+    <div
+      className="ab-row ab-agent ab-work"
+      {...runMarks(place)}
+      data-enter={enter ? '' : undefined}
+    >
+      <span className="ab-gutter">{place.startsRun && <RunFace turnId={place.turnId} />}</span>
       <div className="ab-work-body">{content}</div>
     </div>
   );
@@ -165,53 +197,70 @@ function PersonMessage({
   );
 }
 
-/** A turn a routine started: a marker in the middle, and what the agent was told. */
-function RoutineMarker({ row }: { readonly row: Row<'user'> }) {
-  const s = useStrings(agentsStrings);
+/**
+ * A turn a routine started: one line with its glyph, its name and the time (a reminder has a
+ * glyph of its own). What the agent was told is behind it; quiet runs before it fold into it.
+ */
+function RoutineMarker({ row, place }: { readonly row: Row<'user'>; readonly place: RowPlace }) {
+  const r = useStrings(readingStrings);
+  const { isReminder } = useRoom();
+  const enter = useArrival(row.item);
   const origin = row.item.origin;
   if (origin?.kind !== 'routine') return null;
+  const reminder = isReminder?.(origin.routineId) === true;
+  // A reminder that came due is news for the person: a bell line with its words, not a marker.
+  if (reminder) {
+    return (
+      <ReminderLine item={row.item} text={row.item.text} place={{ ...place, startsRun: true }} />
+    );
+  }
   return (
-    <div className="ab-row ab-marker">
-      <button
-        type="button"
-        className="ab-marker-chip"
-        onClick={() => focusDetails('routines', origin.routineId)}
-      >
-        <Icon name="alarm-clock" size={12} />
-        <span>{s.routineMarker(origin.name)}</span>
-        <Stamp at={row.item.at} />
-      </button>
-      <p className="ab-marker-text">{row.item.text}</p>
-    </div>
+    <TriggerLine
+      enter={enter}
+      glyph={reminder ? 'calendar-clock' : 'alarm-clock'}
+      name={origin.name}
+      at={row.item.at}
+      fold={foldOf(row.item)}
+      said={row.item.text}
+      open={{ label: r.openRoutine, run: () => focusDetails('routines', origin.routineId) }}
+      openKey={`trigger:${row.item.id}`}
+      marker={reminder ? 'reminder' : 'routine'}
+    />
   );
 }
 
 /** The glyph of what a watch follows, as its row in the Watches section shows it. */
 const MARKER_GLYPHS = { app: 'inbox', page: 'globe', address: 'link' } as const;
 
-/** A turn a watch started: a marker with the app and how much was new, then the watch's instruction. */
+/**
+ * A turn a watch started: one line with what it follows and what was new (how many new items,
+ * or that its value changed); its instruction behind it.
+ */
 function WatchMarker({ row }: { readonly row: Row<'user'> }) {
-  const w = useStrings(appsStrings);
+  const r = useStrings(readingStrings);
+  const enter = useArrival(row.item);
   const origin = row.item.origin;
   if (origin?.kind !== 'watch') return null;
+  const fold = foldOf(row.item);
   return (
-    <div className="ab-row ab-marker" data-marker="watch">
-      <button
-        type="button"
-        className="ab-marker-chip"
-        onClick={() => focusDetails('watches', origin.watchId)}
-      >
-        <Icon name={MARKER_GLYPHS[origin.on ?? 'app']} size={12} />
-        <span>
-          {/* A change of one value says so; new items (mail, a list) say how many. */}
-          {origin.change === undefined || origin.change === null
-            ? w.watchMarker(origin.app, origin.count)
-            : w.watchMarkerChanged(origin.app)}
-        </span>
-        <Stamp at={row.item.at} />
-      </button>
-      <p className="ab-marker-text">{origin.said}</p>
-    </div>
+    <TriggerLine
+      enter={enter}
+      glyph={MARKER_GLYPHS[origin.on ?? 'app']}
+      name={origin.app}
+      what={
+        fold !== null
+          ? null
+          : origin.change === undefined || origin.change === null
+            ? r.newCount(origin.count)
+            : r.changed
+      }
+      at={row.item.at}
+      fold={fold}
+      said={origin.said}
+      open={{ label: r.openWatch, run: () => focusDetails('watches', origin.watchId) }}
+      openKey={`trigger:${row.item.id}`}
+      marker="watch"
+    />
   );
 }
 
@@ -372,7 +421,7 @@ function QuestionNotice({
       };
       return (
         <AgentAside place={place}>
-          <SettledRequest item={settled} />
+          <SettledAsk item={settled} />
         </AgentAside>
       );
     }
@@ -415,7 +464,7 @@ function QuestionNotice({
     };
     return (
       <AgentAside place={place}>
-        <SettledRequest item={settled} />
+        <SettledAsk item={settled} />
       </AgentAside>
     );
   }
@@ -601,9 +650,89 @@ const asRow = (item: NoticeItem): Row<'notice'> => ({
   item,
 });
 
+/** A line of the agent's own that reads as one: a notification it sent, the end of a routine. */
+export function isOwnLine(item: NoticeItem): boolean {
+  const kind = item.notice.subject?.kind;
+  return kind === NOTIFIED || kind === REFUSED || (item.notice.life ?? null) !== null;
+}
+
+/** The end of a routine or a watch, or the question whether it is still wanted. */
+function LifeNotice({
+  item,
+  place,
+  explained,
+}: {
+  readonly item: NoticeItem;
+  readonly place: RowPlace;
+  readonly explained: boolean;
+}) {
+  const { notice } = item;
+  const life = notice.life;
+  const id = notice.subject?.id ?? null;
+  if (life === undefined || life === null) return null;
+  if (notice.code === 'stillWanted' && id !== null) {
+    return (
+      <KeepOrEndCard
+        item={item}
+        kind={life.kind}
+        id={id}
+        name={life.name}
+        reason={life.reason}
+        answer={life.answer ?? null}
+        explained={explained}
+        place={place}
+      />
+    );
+  }
+  const start =
+    id === null
+      ? null
+      : life.kind === 'watch'
+        ? () => void host.call('agents.setWatchActive', { id, active: true }).catch(fail)
+        : () => void host.call('agents.setRoutineActive', { id, active: true }).catch(fail);
+  // The mark that started its turn says the minute already: the line does not say it again.
+  const startedAt = turnStartOf(item);
+  const timed =
+    startedAt === null || Math.floor(startedAt / 60_000) !== Math.floor(item.at / 60_000);
+  return (
+    <EndedLine
+      item={item}
+      kind={life.kind}
+      name={life.name}
+      reason={life.reason}
+      at={item.at}
+      place={place}
+      onStart={start}
+      timed={timed}
+    />
+  );
+}
+
 /** A notice with a subject is something the agent or the team did: it has its own drawing. */
-function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): ReactNode {
+function noticeBody(
+  item: NoticeItem,
+  place: RowPlace,
+  content: ReactNode,
+  previous: TimelineRow | null = null,
+): ReactNode {
+  if ((item.notice.life ?? null) !== null) {
+    // The agent's words right above, in the same turn, say why: the card only asks.
+    // (Right above: its last words, or the quiet end of the turn they closed.)
+    const explained =
+      item.turnId !== null &&
+      ((previous?.kind === 'text' && previous.item.turnId === item.turnId) ||
+        (previous?.kind === 'footer' &&
+          previous.item.turnId === item.turnId &&
+          previous.texts.length > 0));
+    // Right under the words that explain it, it is one more piece of their run: one face.
+    const joined = explained ? { ...place, startsRun: false, separator: null } : place;
+    return <LifeNotice item={item} place={joined} explained={explained} />;
+  }
   switch (item.notice.subject?.kind) {
+    case NOTIFIED:
+      return <NotifyLine item={item} place={place} />;
+    case REFUSED:
+      return <RefusedLine item={item} place={place} />;
     case 'memory':
       return <MemoryNotice row={asRow(item)} place={place} />;
     case 'question':
@@ -634,7 +763,8 @@ function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): Reac
   }
 }
 
-function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode {
+function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNode {
+  const { content } = info;
   switch (row.kind) {
     case 'user':
       switch (row.item.origin?.kind) {
@@ -644,7 +774,7 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
         case 'greeting':
           return <HelloMarker />;
         case 'routine':
-          return <RoutineMarker row={row} />;
+          return <RoutineMarker row={row} place={place} />;
         case 'watch':
           return <WatchMarker row={row} />;
         default:
@@ -654,22 +784,56 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
     case 'text':
       return <AgentText row={row} place={place} content={content} />;
     case 'work':
-      return <AgentWork place={place} content={content} />;
+      // A turn's work reads as one line of what was done; nothing at all when no step says anything.
+      if (!showsWork(row)) return null;
+      return (
+        <AgentWork
+          place={place}
+          content={<AgentSteps row={row} />}
+          first={row.nodes[0]?.item ?? null}
+        />
+      );
     case 'notice':
-      return noticeBody(row.item, place, content);
+      return noticeBody(row.item, place, content, info.previous);
     case 'notices':
       // Notices that came together fold into one line, unless one of them has a drawing of its own.
-      if (!row.items.some(isTeamNotice)) return <div className="ab-row ab-inset">{content}</div>;
-      return row.items.map((item, index) => (
-        <Fragment key={item.id}>
-          {noticeBody(
-            item,
-            index === 0 ? place : { ...place, startsRun: false, separator: null },
-            <NoticeLine item={item} />,
-          )}
-        </Fragment>
-      ));
+      if (!row.items.some((item) => isTeamNotice(item) || isOwnLine(item))) {
+        return <div className="ab-row ab-inset">{content}</div>;
+      }
+      return row.items.map((item, index) => {
+        // One that came long after the one before it is a moment of its own: under its own
+        // time, in a run of its own (an answered "Kept" never reads as the answer of a card
+        // about another routine right above it).
+        const before = row.items[index - 1];
+        const apart = before !== undefined && item.at - before.at > TIME_GAP_MS;
+        const at =
+          index === 0
+            ? place
+            : apart
+              ? {
+                  ...place,
+                  startsRun: true,
+                  separator: 'time' as const,
+                  at: item.at,
+                  turnId: item.turnId,
+                }
+              : { ...place, startsRun: false, separator: null };
+        return (
+          <Fragment key={item.id}>
+            {apart && <Separator at={item.at} kind="time" />}
+            {noticeBody(item, at, <NoticeLine item={item} />, index === 0 ? info.previous : null)}
+          </Fragment>
+        );
+      });
     case 'request':
+      // Settled, it is one line in the words it has among the steps: "Allowed once · Open …?".
+      if (row.item.request.state !== 'pending') {
+        return (
+          <AgentAside place={place}>
+            <SettledAsk item={row.item} />
+          </AgentAside>
+        );
+      }
       return <AgentAside place={place}>{content}</AgentAside>;
     case 'footer':
       if (isSilent(row)) {
@@ -681,7 +845,17 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
           </>
         );
       }
-      return <div className="ab-row ab-inset">{content}</div>;
+      return (
+        <div className="ab-row ab-inset">
+          <FailureLine
+            summary={row.item.summary}
+            turnId={row.item.turnId}
+            reason={row.reason}
+            latest={info.latest}
+            stepSaid={endsInFailedStep(info.previous)}
+          />
+        </div>
+      );
     case 'working':
       // The activity line under the conversation says it, with the agent's character.
       return null;
@@ -690,14 +864,38 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
   }
 }
 
+/** A settled ask on a line of its own, in the words it has among the steps. */
+function SettledAsk({ item }: { readonly item: RequestItem }) {
+  const r = useStrings(readingStrings);
+  const verdict = askVerdict(item.request, r);
+  return (
+    <WorkRow node={{ item, children: [] }} titled {...(verdict === undefined ? {} : { verdict })} />
+  );
+}
+
+/** Whether the row before a turn's end is its work, ending in a step that failed (and says so). */
+function endsInFailedStep(previous: TimelineRow | null): boolean {
+  if (previous?.kind !== 'work') return false;
+  const last = previous.nodes.at(-1)?.item;
+  return last?.kind === 'tool' && last.tool.status === 'failed';
+}
+
+/** A line that says its own time: what started a turn, the end of a routine or a watch. */
+const isMarker = (row: TimelineRow): boolean =>
+  (row.kind === 'user' &&
+    (row.item.origin?.kind === 'routine' || row.item.origin?.kind === 'watch')) ||
+  (row.kind === 'notice' && row.item.notice.code === 'ended' && row.item.notice.life != null);
+
 function BubbleRow({ row, info }: { readonly row: TimelineRow; readonly info: TimelineRowInfo }) {
   const place = placeRow(row, info.previous, info.next);
+  // A line that says its own time is not under a separator that says it again: the day, once.
+  const marker = isMarker(row);
   return (
     <>
-      {place.separator !== null && place.at !== null && (
-        <Separator at={place.at} kind={place.separator} />
+      {place.separator !== null && place.at !== null && !(marker && place.separator === 'time') && (
+        <Separator at={place.at} kind={place.separator} dayOnly={marker} />
       )}
-      {body(row, place, info.content)}
+      {body(row, place, info)}
     </>
   );
 }

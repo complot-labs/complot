@@ -636,7 +636,7 @@
     color: var(--text-2);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    & > span {
+    & > span:not(.chr) {
       flex: 1;
       min-width: 0;
       text-wrap: pretty;
@@ -792,7 +792,9 @@
     align-items: end;
     justify-content: start;
     max-width: calc(var(--ab-max) + var(--ab-gutter) + var(--space-48));
-    &[data-enter] {
+    /* A message being written when it appears: its words rise into place, its bubble is just
+       there (a surface that fades shows what is behind it). */
+    &[data-enter] > :is(.ab-bubble, .ab-gutter) > * {
       animation: th-rise var(--dur-3) var(--ease-out) both;
     }
   }
@@ -874,6 +876,110 @@
   .ab-work-body {
     min-width: 0;
     padding-inline: var(--space-4);
+  }
+  /* An agent's step reads as one phrase ("Opened shop.example"): a word's space between the
+     verb and what it names, not the gap between two cells. */
+  .ab-work .th-row-name + .th-row-target {
+    margin-inline-start: calc(var(--space-4) - var(--space-6));
+  }
+  /* In a narrow column, what tells the rows apart keeps its room: the count gives way first,
+     then what the step names, then its name; its time is never cut. */
+  .ab-work .th-row-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: none;
+    /* Followed by what it names or a count, the name keeps its width while those give way. */
+    &:has(+ :is(.th-row-target, .th-row-said, .th-row-note)) {
+      flex-shrink: 0;
+      max-width: 70%;
+    }
+  }
+  .ab-work .th-row-target {
+    flex-shrink: 1000;
+  }
+  .ab-work .th-row-said {
+    flex: 0 1000 auto;
+    min-width: 0;
+  }
+  /* A count is said whole or not at all: when it no longer fits it drops to a second line
+     that is not shown (the first holds an empty mark that keeps the text's baseline). */
+  .ab-work .th-row-note {
+    display: flex;
+    flex: 0 100000 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    height: var(--type-meta-line);
+    overflow: hidden;
+    white-space: nowrap;
+    &::before {
+      content: "\200b";
+    }
+  }
+  /* What a row names gives way in its middle, both ends kept, inline after its site icon. */
+  .ab-work .th-row-target > .ui-mid.th-row-mid,
+  .ab-aside-body .th-row-target > .ui-mid.th-row-mid {
+    display: inline-flex;
+    max-width: 100%;
+    vertical-align: top;
+  }
+  /* Under 420 px a row takes a second line rather than cut what tells rows apart: what the
+     step names moves whole under its name (cut in its middle only past that line, its whole
+     words on hover); its name, its count and its time keep the first. A name alone (a turn's
+     one line, a thought) may take two lines. Never more than two. */
+  @container thread (width < 420px) {
+    .ab-work .th-row:has(> .th-row-target),
+    .ab-aside-body .th-row:has(> .th-row-target) {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .ab-work .th-row-name,
+    .ab-aside-body .th-row-name {
+      &:has(+ :is(.th-row-target, .th-row-said, .th-row-note)) {
+        flex-shrink: 1;
+        max-width: none;
+      }
+    }
+    .ab-work .th-row > .th-row-target,
+    .ab-aside-body .th-row > .th-row-target {
+      order: 1;
+      flex: 1 0 100%;
+      margin-inline-start: 0;
+      padding-inline-start: calc(var(--icon) + var(--space-6));
+      white-space: nowrap;
+      & > i {
+        display: none;
+      }
+    }
+    .ab-work .th-row-note {
+      flex-shrink: 0;
+    }
+    /* A note that does not fit beside the name ends the second line, after the target, which
+       gives way in its middle (useNoteUnder): two lines at most, the count kept. */
+    .ab-work .th-row[data-note-under] {
+      &::after {
+        content: "";
+        order: 1;
+        flex: 1 0 100%;
+        height: 0;
+      }
+      & > .th-row-target {
+        order: 2;
+        flex: 1 1 0%;
+        min-width: 0;
+      }
+      & > .th-row-note {
+        order: 3;
+      }
+    }
+    .ab-work .th-row:not(:has(> .th-row-target)) > .th-row-name {
+      display: -webkit-box;
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      white-space: normal;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
   }
   /* What the agent did that is no bubble (it remembered, it asks): under its face, in its run. */
   .ab-aside {
@@ -995,6 +1101,354 @@
     text-align: center;
     text-wrap: balance;
     overflow-wrap: anywhere;
+  }
+
+  /* ── Reading: what started a turn, what it told you, how it ended ─────── */
+  /* The line of what started a turn: a glyph, its name, the time; what it was told is behind it. */
+  .ab-marker-chip {
+    max-width: 100%;
+    min-width: 0;
+    & > i {
+      color: var(--text-3);
+      font-style: normal;
+    }
+    & > .ab-time {
+      font-size: inherit;
+      line-height: inherit;
+    }
+  }
+  .ab-marker-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Name, what, when: in a narrow column the count gives way first; the name and the time
+     keep their room. */
+  .ab-marker-what {
+    display: contents;
+  }
+  .ab-marker-count {
+    flex: none;
+    font-weight: var(--weight-regular);
+    font-variant-numeric: tabular-nums;
+  }
+  .ab-marker-since {
+    display: contents;
+    & > i {
+      color: var(--text-3);
+      font-style: normal;
+    }
+  }
+  /* A block in a narrow column keeps its name and how many on its first line, and says since
+     when on a second: a count names what it counts, and none of it is cut. */
+  @container thread (width < 420px) {
+    .ab-marker[data-fold] .ab-marker-chip {
+      flex-wrap: wrap;
+      justify-content: center;
+      row-gap: 0;
+      height: auto;
+      min-height: var(--h-control-xs);
+      padding-block: var(--space-2);
+      border-radius: var(--r-lg);
+    }
+    .ab-marker[data-fold] .ab-marker-since {
+      display: block;
+      flex-basis: 100%;
+      order: 1;
+      text-align: center;
+      & > i {
+        display: none;
+      }
+    }
+  }
+  .ab-marker-when {
+    flex: none;
+    font-weight: var(--weight-regular);
+    font-variant-numeric: tabular-nums;
+  }
+  .ab-marker-chevron {
+    flex: none;
+    color: var(--text-3);
+    transition: rotate var(--dur-shift) var(--ease-out);
+    [data-panel-open] > & {
+      rotate: 180deg;
+    }
+  }
+  .ab-marker-panel {
+    align-self: stretch;
+  }
+  /* Behind the line: read as text, from the start, never centred; one hairline, no fill. */
+  .ab-behind {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    max-width: var(--ab-max);
+    margin: var(--space-4) auto var(--space-2);
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    text-align: start;
+  }
+  @container thread (width < 560px) {
+    .ab-behind {
+      max-width: none;
+    }
+  }
+  .ab-said {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .ab-said-text {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    &[data-whole] {
+      display: block;
+    }
+  }
+  .ab-said-more {
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-weight: var(--weight-medium);
+    border-radius: var(--r-xs);
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ab-said-more:hover {
+      color: var(--text);
+    }
+  }
+  /* The earlier runs of a block: their time in one column, what the agent said after it. */
+  .ab-earlier {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-8) 0 0;
+    list-style: none;
+    border-top: var(--hair) solid var(--line);
+  }
+  .ab-earlier-run {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-8);
+    & > .ab-time {
+      min-width: 6ch;
+    }
+  }
+  .ab-earlier-said {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The way to the routine reads as the card's other link, from the text's edge. */
+  .ab-behind > .ab-said-more {
+    align-self: flex-start;
+  }
+  .ab-behind-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+  }
+
+  /* What the agent told the person, and the end of a routine: one line beside its face. */
+  .ab-told,
+  .ab-ended {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-8);
+    min-width: 0;
+    max-width: var(--ab-max);
+    min-height: var(--th-row-h);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  @container thread (width < 560px) {
+    .ab-told,
+    .ab-ended {
+      max-width: none;
+    }
+  }
+  .ab-told-glyph {
+    flex: none;
+    align-self: flex-start;
+    margin-top: calc((var(--type-ui-line) - var(--icon-sm)) / 2);
+    color: var(--text-2);
+  }
+  .ab-told-text {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ab-told-unseen {
+    flex-basis: 100%;
+    padding-inline-start: calc(var(--icon-sm) + var(--space-8));
+    color: var(--text-2);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+  }
+  .ab-told[data-unseen] > .ab-told-text {
+    color: var(--text-2);
+  }
+  /* The end of a routine and a reminder span the steps' width; every line beside the face has
+     its glyph and its time in the steps' columns (their body is inset by a space-4 each side). */
+  .ab-ended,
+  .ab-reminder {
+    max-width: none;
+  }
+  .ab-told,
+  .ab-ended {
+    padding-inline: var(--space-4);
+  }
+  /* A turn that failed: why, in the explaining ink (it is read to act on: Retry). */
+  .ab-failure .th-footer-part {
+    color: var(--text-2);
+  }
+  /* What ended and why, then Start again and when, which keep the first line's end. */
+  .ab-ended-main {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: first baseline;
+    column-gap: var(--space-8);
+    min-width: 0;
+  }
+  /* The reason follows the name with a dot, or wraps whole under it: it starts with its dot
+     and the line is pulled left by the dot's room and cut there, so whichever line it starts,
+     its dot is the one that does not show (the footer's way). */
+  .ab-ended-text {
+    --dot-room: calc(var(--space-4) + var(--space-6));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-6);
+    min-width: 0;
+    margin-inline-start: calc(-1 * var(--dot-room));
+    overflow-wrap: anywhere;
+    clip-path: inset(
+      calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--dot-room)
+    );
+  }
+  .ab-ended-name {
+    min-width: 0;
+    margin-inline-start: var(--dot-room);
+    font-weight: var(--weight-medium);
+  }
+  .ab-ended-reason {
+    display: inline-flex;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-2);
+    & > i {
+      flex: none;
+      width: var(--space-4);
+      color: var(--text-4);
+      font-style: normal;
+      text-align: center;
+    }
+    & > span {
+      min-width: 0;
+    }
+  }
+  .ab-ended-side {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-8);
+    & > .ab-time {
+      font-size: var(--type-meta);
+      line-height: var(--type-meta-line);
+    }
+  }
+  .ab-ended-narrow {
+    display: none;
+  }
+  @container thread (width < 420px) {
+    .ab-ended-wide {
+      display: none;
+    }
+    .ab-ended-narrow {
+      display: contents;
+    }
+  }
+  /* A reminder that came due: its words in the first ink, its time in the time column. */
+  .ab-reminder {
+    flex-wrap: nowrap;
+    align-items: baseline;
+    max-width: none;
+    & > .ab-told-glyph {
+      align-self: flex-start;
+    }
+    & > .ab-time {
+      flex: none;
+      font-size: var(--type-meta);
+      line-height: var(--type-meta-line);
+    }
+  }
+  /* The end of a routine right above the agent's last word of that run: one thing, read
+     together, a bubble's distance apart. */
+  .th-item:has(> .ab-aside .ab-ended) + .th-item > .ab-agent:not([data-start]) {
+    padding-top: var(--space-4);
+  }
+
+  /* "Keep it?": the request card of every thread, as wide as a bubble may be. */
+  .ab-keep {
+    max-width: var(--ab-max);
+  }
+  @container thread (width < 560px) {
+    .ab-keep {
+      max-width: none;
+    }
+  }
+  .ab-keep-why {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-wrap: pretty;
+  }
+  .ab-keep-failed {
+    margin: 0;
+    color: var(--bad);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
+  /* A briefing that could not be written: why, and Retry. */
+  .ab-brief-failed {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4) var(--space-8);
+  }
+
+  /* What arrives while the room is open rises into place: the words, never the surface. */
+  .ab-marker[data-enter] > .ab-marker-chip > *,
+  .ab-aside[data-enter] .ab-aside-body > *,
+  .ab-work[data-enter] .ab-work-body > * {
+    animation: th-rise var(--dur-3) var(--ease-out) both;
   }
 
   /* A question that is still open. */
@@ -1279,6 +1733,25 @@
     flex: none;
     color: var(--text-2);
   }
+  /*
+   * What the page asks, in the agent's words, under its name: only where the panel is a sheet
+   * over the conversation, which says it above the field everywhere else.
+   */
+  .ag-card-reason {
+    display: none;
+    margin-top: calc(-1 * var(--space-4));
+    padding-inline-start: calc(var(--space-16) + var(--space-8));
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .shell-split[data-sheet] .ag-card-reason {
+    display: -webkit-box;
+  }
   .ag-card-more {
     flex: none;
     margin-inline-start: auto;
@@ -1369,44 +1842,33 @@
     min-width: 0;
     padding: var(--space-6) var(--space-12) 0;
   }
+  /*
+   * Only whole tabs: the pages the row has no room for are in the menu at its end
+   * (`tabsInRow`), never a tab cut at the edge.
+   */
   .ag-cs-tabs {
     display: flex;
     flex: 0 1 auto;
     align-items: center;
     gap: var(--space-4);
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    /* The page brought into view stops clear of a faded end. */
-    scroll-padding-inline: var(--space-32);
-
-    /* An end with pages behind it fades: no tab is cut mid-word at the row's edge. */
-    &[data-more] {
-      mask-image: linear-gradient(
-        to right,
-        transparent,
-        black var(--fade-start, 0%),
-        black calc(100% - var(--fade-end, 0%)),
-        transparent
-      );
-    }
-    &[data-more~="start"] {
-      --fade-start: var(--space-32);
-    }
-    &[data-more~="end"] {
-      --fade-end: var(--space-32);
-    }
+    overflow: hidden;
+  }
+  /* The menu of the rest says its count whole ("3 more", never "3 …"): the tabs give way. */
+  .ag-cs-tabrow > .ag-cs-more {
+    flex: none;
   }
   /*
    * A page's tab and its close glyph, which sits over the tab's end. As wide as what it says,
    * up to a limit, so the gaps between tabs are even; short of room the other pages give way
-   * first, and the page in front keeps what it says.
+   * first, and the page in front keeps what it says. `TAB_ROW` in `stage/stage.ts` counts on
+   * these widths.
    */
   .ag-cs-tab-wrap {
     position: relative;
     display: flex;
     flex: 0 1 auto;
-    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before the row scrolls */
+    min-width: 112px; /* design-guard: allow the narrowest a page's tab gets before it goes in the menu */
     max-width: 220px; /* design-guard: allow the widest a page's tab grows */
     &[data-selected] {
       flex-shrink: 0;
@@ -1553,16 +2015,30 @@
    * still picture (while a divider is dragged, or something floats over it) has the same
    * corners, and the shape does not change when one takes the other's place. Its inset is
    * `PAGE_EDGES` in `stage/chat-column.ts`.
+   *
+   * The frame is drawn only around what is drawn of the page: while the exchange floats at its
+   * foot (`--ag-cs-foot`, the height main does not draw), the frame's lower hairline is the
+   * page's edge, and the band under it is the stage's own surface, the dock's, holding the
+   * card. Nothing paints there: no second layer over the stage, no dark bar across the page.
    */
   .ag-cs-page {
+    --ag-cs-foot: 0px;
     position: relative;
     display: flex;
     flex: 1;
     min-height: 0;
     margin-inline: var(--space-12);
+    /* The page inside its frame's hairline. */
+    padding: var(--hair);
     overflow: hidden;
-    border: var(--hair) solid var(--line);
-    background: var(--bg-inset);
+    &::before {
+      position: absolute;
+      inset: 0 0 var(--ag-cs-foot);
+      border: var(--hair) solid var(--line);
+      background: var(--bg-inset);
+      content: "";
+      pointer-events: none;
+    }
   }
   .ag-cs-real {
     position: absolute;
@@ -1616,32 +2092,50 @@
    * one exchange at a time. Main does not draw the page under it (the page keeps its size,
    * nothing in it moves). Its content fades; the surface never slides, it is cut to its content.
    */
+  /*
+   * Exactly the field's width, at every size: the field is the dock's width less its padding
+   * (16 a side), and this box is the dock's width less the page's margin (12 a side). Its
+   * height is set at the send and kept: the message sent, and room for the answer's lines,
+   * however many have arrived (`--ag-cs-lines`, by the room the page keeps: `answerLines`).
+   */
   .ag-cs-exchange {
     --glass-drop: var(--drop-pill);
+    --ag-cs-lines: 4;
     position: absolute;
     z-index: 1;
     inset-inline: 0;
     bottom: var(--space-12);
     display: grid;
-    width: calc(100% - 2 * var(--space-16));
+    align-content: start;
+    width: calc(100% - 2 * (var(--space-16) - var(--space-12)));
     max-width: var(--column-w);
+    height: calc(
+      2 *
+      var(--space-12) +
+      var(--type-ui-line) +
+      var(--space-4) +
+      var(--ag-cs-lines) *
+      var(--type-ui-line)
+    );
     margin-inline: auto;
     padding: var(--space-12) var(--space-16);
     border-radius: var(--r-xl);
+    line-height: var(--type-ui-line);
     /* Stepped back: one quiet line, as wide as its words. */
     &[data-phase="quiet"] {
       width: fit-content;
       max-width: min(calc(100% - 2 * var(--space-16)), calc(var(--column-w) / 2));
+      height: auto;
       padding: 0;
       border-radius: var(--r-full);
     }
   }
-  /* One exchange's content; the one it replaces fades out in the same place. */
+  /* One exchange's content; the one it replaces fades out in the same place first. */
   .ag-cs-x {
     display: flex;
     grid-area: 1 / 1;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-4);
     min-width: 0;
     animation: ag-cs-x-in var(--dur-swap) var(--ease-out) both;
     /* Seen going after a key too: the keyboard takes the swap to nothing and keeps a short exit. */
@@ -1701,23 +2195,39 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /*
+   * The answer's lines, as many as the room gives (`--ag-cs-lines`), cut at a line's end with
+   * no mark: the action at the end of the last line says there is more. Its control is a little
+   * taller than a line, so the cut lets it out by the difference.
+   */
   .ag-cs-x-answer {
-    display: flex;
+    position: relative;
     flex: 1;
-    flex-direction: column;
-    gap: var(--space-4);
     min-width: 0;
+    height: calc(var(--ag-cs-lines) * var(--type-ui-line));
+    overflow: clip;
+    overflow-clip-margin: var(--space-2);
   }
-  /* A few lines of the answer; the rest is in the conversation, one press away. */
+  /*
+   * Room on the last line for the action: a float the action's own width (an unseen copy of
+   * it) at that line, under a float as tall as the lines above it, so the words wrap there
+   * and only there.
+   */
+  .ag-cs-x-lift {
+    float: right;
+    width: 0;
+    height: calc((var(--ag-cs-lines) - 1) * var(--type-ui-line));
+  }
+  .ag-cs-x-room {
+    float: right;
+    clear: right;
+    height: var(--type-ui-line);
+    visibility: hidden;
+  }
   .ag-cs-x-words {
-    display: -webkit-box;
     margin: 0;
-    overflow: hidden;
     white-space: pre-line;
     overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
   }
   .ag-cs-x-note {
     margin: 0;
@@ -1727,12 +2237,16 @@
     display: flex;
     align-items: center;
     gap: var(--space-12);
-    margin: 0;
+    height: var(--type-ui-line);
+    padding-inline-start: var(--space-8);
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    & > .ui-btn {
-      margin-inline-start: auto;
+    white-space: nowrap;
+    &:not(.ag-cs-x-room) {
+      position: absolute;
+      right: 0;
+      bottom: 0;
     }
   }
   .ag-cs-x-made {
@@ -1755,7 +2269,8 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     cursor: default;
-    & > .ag-face {
+    & > .ag-face,
+    & > .ui-icon {
       flex: none;
     }
     &:focus-visible {
@@ -2580,68 +3095,6 @@
     margin-inline-start: var(--space-6);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
-  }
-  /* Two columns of services; one under 600 px of page (a window of about 720 px). */
-  .ag-catalog {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 0;
-    padding: 0;
-    border-radius: var(--r-lg);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
-    list-style: none;
-  }
-  .ag-catalog-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-    min-width: 0;
-    min-height: var(--h-settings-row);
-    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
-    /* Rows after the first two start with a line; the right column with a line too. */
-    &:nth-child(n + 3) {
-      border-top: var(--hair) solid var(--line);
-    }
-    &:nth-child(2n) {
-      border-inline-start: var(--hair) solid var(--line);
-    }
-    /* A service alone on its line takes the whole line: no empty half, its action at the end. */
-    &:last-child:nth-child(odd) {
-      grid-column: 1 / -1;
-    }
-  }
-  @container ag-apps (width < 600px) {
-    .ag-catalog {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .ag-catalog-row {
-      &:nth-child(n + 2) {
-        border-top: var(--hair) solid var(--line);
-      }
-      &:nth-child(2n) {
-        border-inline-start: 0;
-      }
-    }
-  }
-  /* Two services side by side start level: names on one line across the row, whatever the
-     length of what each lets the agent do; the action centred on the name's line. */
-  .ag-catalog-row {
-    align-items: flex-start;
-    & > .ag-catalog-state {
-      margin-block-start: calc((var(--type-ui-line) - var(--type-meta-line)) / 2);
-    }
-    & > button {
-      margin-block-start: calc((var(--type-ui-line) - var(--h-control-sm)) / 2);
-    }
-  }
-  .ag-catalog-state {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-4);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
   }
   /* A service's initial on a neutral square: no service's logo is drawn. */
   .ag-tile {

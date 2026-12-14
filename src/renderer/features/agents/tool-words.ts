@@ -53,7 +53,10 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'pause_routine',
     'delete_routine',
     'suggest_routine',
+    'end_routine',
   ],
+  // A watch on a page, an address or an app's tool, kept by the agent as it keeps its routines.
+  watches: ['list_watches', 'watch_page', 'watch_address', 'watch_app', 'stop_watch'],
   agents: [
     'list_agents',
     'send_message',
@@ -63,6 +66,8 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'delegations',
     'propose_agent',
     'propose_team',
+    'team_status',
+    'team_digest',
   ],
 };
 
@@ -129,6 +134,8 @@ export interface CallWords {
   readonly target: string | null;
   /** It runs only to wait for the person: no working mark, no seconds. */
   readonly waits?: boolean;
+  /** Said at its end in place of its outcome: `null` when the words already say it failed. */
+  readonly result?: null;
 }
 
 type Input = Readonly<Record<string, unknown>>;
@@ -172,13 +179,75 @@ export function doingWords(call: OwnCall, s: AgentsStrings): string {
     case 'routines':
       return call.tool === 'suggest_routine' ? s.doingPropose : s.doingRoutines;
     case 'watches':
-      return s.doingWatch;
+      return s.doingWatches;
     case 'agents':
       if (call.tool === 'assign') return s.doingAssign;
       if (call.tool === 'propose_agent' || call.tool === 'propose_team') return s.doingPropose;
       return s.doingAgents;
     default:
       return s.actWorking;
+  }
+}
+
+/** "Searched the page for First order", "Buscó «Primer pedido» en la página". */
+function found(name: string, alone: string, query: unknown, s: AgentsStrings): CallWords {
+  const said = words(query);
+  return said === null ? { name: alone, target: null } : { name, target: s.findTarget(said) };
+}
+
+/**
+ * What a call that failed did not do, in words that never claim it happened: "Could not open
+ * shop.test". `null` for an act with no such words: it keeps its own and says Failed.
+ */
+function failedWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords | null {
+  const only = (name: string): CallWords => ({ name, target: null });
+  const on = (name: string, target: unknown): CallWords => ({ name, target: words(target) });
+  switch (`${call.toolset}.${call.tool}`) {
+    case 'browser.navigate':
+      if (input.action === 'back') return only(s.failBack);
+      if (input.action === 'forward') return only(s.failForward);
+      if (input.action === 'reload') return only(s.failReload);
+      return siteOf(input.url) === null
+        ? only(s.failOpenPage)
+        : { name: s.failOpen, target: siteOf(input.url) };
+    case 'browser.tabs':
+      if (input.action === 'new') return only(s.failTabNew);
+      if (input.action === 'close') return only(s.failTabClose);
+      if (input.action === 'switch') return only(s.failTabSwitch);
+      return only(s.failTabs);
+    case 'browser.read':
+    case 'browser.text':
+      return only(s.failReadPage);
+    case 'browser.find':
+      return found(s.failFind, s.failFindPage, input.query, s);
+    case 'browser.click':
+      return only(s.failClick);
+    case 'browser.hover':
+      return only(s.failHover);
+    case 'browser.type':
+      return only(s.failType);
+    case 'browser.press':
+      return on(s.failPress, input.key);
+    case 'browser.select':
+      return only(s.failSelect);
+    case 'browser.scroll':
+      return only(s.failScroll);
+    case 'browser.drag':
+      return only(s.failDrag);
+    case 'browser.wait':
+      return only(s.failWait);
+    case 'browser.screenshot':
+      return only(s.failLook);
+    case 'browser.upload':
+      return only(s.failUpload);
+    case 'browser.evaluate':
+      return only(s.failScript);
+    case 'memory.remember':
+      return only(s.failRemember);
+    case 'memory.recall':
+      return on(s.failRecall, input.query);
+    default:
+      return null;
   }
 }
 
@@ -201,7 +270,7 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
     case 'browser.text':
       return only(s.didReadPage);
     case 'browser.find':
-      return on(s.didFind, input.query);
+      return found(s.didFind, s.didFindPage, input.query, s);
     case 'browser.click':
       return only(s.didClick);
     case 'browser.hover':
@@ -266,6 +335,12 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
       return only(s.didProposeTeam);
     case 'routines.suggest_routine':
       return on(s.didSuggestRoutine, input.name);
+    case 'routines.end_routine':
+      return on(s.didRoutineEnd, input.name);
+    case 'agents.team_status':
+      return only(s.didTeamStatus);
+    case 'agents.team_digest':
+      return only(s.didTeamDigest);
     case 'watches.watch_page':
     case 'watches.watch_app':
       return on(s.didWatchStart, input.name ?? input.app);
@@ -373,7 +448,12 @@ export function callSaid(call: CallLike, s: AgentsStrings): readonly SaidLine[] 
 export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
   const own = ownCall(call.name);
   if (own === null) return null;
-  const did = didWords(own, inputOf(call.detail?.type === 'generic' ? call.detail.input : null), s);
+  const input = inputOf(call.detail?.type === 'generic' ? call.detail.input : null);
+  const did = didWords(own, input, s);
+  // Failed, it did not happen: the row says what it could not do, and nothing says Failed
+  // beside that. An act with no such words keeps its own and its Failed.
+  const failed = call.status === 'failed' ? failedWords(own, input, s) : null;
+  if (failed !== null) return { ...failed, result: null };
   // While it runs it has not happened yet: the row says what is being done, and to what.
   const said = call.status === 'running' ? { name: doingWords(own, s), target: did.target } : did;
   // What these are about stands right under the row, in the card or the line the call

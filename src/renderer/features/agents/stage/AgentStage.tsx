@@ -1,6 +1,7 @@
 /**
  * The agent's computer, large: the real page it works on, filling the room.
- * Above it, who it is and what state it is in, a row of its pages, and one
+ * Above it, who it is (its face moves with its state; the pill under the page
+ * says the state, once), a row of its pages, and one
  * quiet row of the page's own controls that act only once the person has
  * taken the page over; under it, what the agent is doing, Take over, and a
  * field to talk to it without leaving. While the agent works the page is the
@@ -16,6 +17,7 @@
  */
 import './stage.css';
 import {
+  type CSSProperties,
   type KeyboardEvent,
   memo,
   type PointerEvent,
@@ -31,8 +33,8 @@ import type { PersonRequest } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
-import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
+import { ChevronControl } from '../../../ui/ChevronControl';
 import { confirm } from '../../../ui/ConfirmDialog';
 import { copyText } from '../../../ui/CopyButton';
 import { Icon } from '../../../ui/Icon';
@@ -56,11 +58,12 @@ import { useControls } from '../controls';
 import { useConversation } from '../conversation';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
-import { computerPage, nameOf, titleOf } from '../panel/pages';
-import { pendingSignIn, siteName } from '../sites';
+import { computerPage, nameOf, nameTail, titleOf } from '../panel/pages';
+import { listedSiteOf, pendingSignIn, siteName } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
+import { openAt } from '../team';
 import { CHAT, chatMax, chatView, chatWidth, sidebarYields, storedChatWidth } from './chat-column';
 import { type ExchangeEntry, StageExchange } from './StageExchange';
 import {
@@ -70,33 +73,34 @@ import {
   pickedByHand,
   shownPage,
   stageWords,
+  TAB_ROW,
+  tabsInRow,
   useStageOpen,
 } from './stage';
 import { computerStrings } from './strings';
 
 // ---------------------------------------------------------------- title row
 
+/**
+ * Who it is: its face, which moves with its state, and its name. The state in words is the
+ * pill's, beside what answers it: the head does not say it again.
+ */
 function StageHead({
   agent,
   status,
-  holding,
   chat,
   onChat,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
-  /** The person holds one of its pages: the pill says so, and the title row says nothing else. */
-  readonly holding: boolean;
   /** The conversation is on screen; `null` while there is no page to show beside it. */
   readonly chat: boolean | null;
   readonly onChat: () => void;
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(computerStrings);
-  const language = useLanguage();
   // The name is written here: the title bar's path does not write it again.
   useHeaderNames('agents');
-  const state = headerState(status, s, language, holding);
   return (
     <header className="ag-cs-head ui-glass" data-weight="bar">
       {chat !== null && (
@@ -112,11 +116,6 @@ function StageHead({
       <div className="ag-cs-who">
         <AgentFace agent={agent} status={status} size={24} hint="state" />
         <span className="ag-cs-name">{agent.name}</span>
-        {state !== null && (
-          <span className="ag-head-state" role="status" data-state={status?.state}>
-            <Badge tone={state.tone}>{state.words}</Badge>
-          </span>
-        )}
       </div>
       <Button
         size={28}
@@ -152,34 +151,54 @@ function StageTabs({
   readonly canOpen: boolean;
 }) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(computerStrings);
   const row = useRef<HTMLDivElement>(null);
-  /** The ends of the row with pages scrolled out behind them: those ends fade, no word is cut. */
-  const [more, setMore] = useState('');
-  // The row scrolls when the pages do not fit: the page shown is always in view.
-  useEffect(() => {
-    row.current
-      ?.querySelector<HTMLElement>(`[data-tab="${shown.id}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [shown.id]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the tabs' boxes are watched again when a page comes or goes
-  useEffect(() => {
-    const strip = row.current;
-    if (strip === null) return;
+  // The room the row has for tabs, and the width the page shown takes in it: what does not fit
+  // goes in a menu at the row's end, whole, rather than a tab cut there.
+  const [fit, setFit] = useState<{ room: number; shown: number; more: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page shown is watched again when it changes
+  useLayoutEffect(() => {
+    const box = row.current;
+    if (box === null) return;
     const read = (): void => {
-      const start = strip.scrollLeft > 1;
-      const end = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
-      setMore(start && end ? 'start end' : start ? 'start' : end ? 'end' : '');
+      const style = getComputedStyle(box);
+      const inner =
+        box.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      const plus = box.querySelector<HTMLElement>(':scope > [data-action="new-page"]');
+      const room = inner - (plus === null ? 0 : plus.offsetWidth + TAB_ROW.gap);
+      const selected = box.querySelector<HTMLElement>('.ag-cs-tab-wrap[data-selected]');
+      // The menu of the rest as it is drawn ("3 more", "12 más"), once it is there.
+      const menu = box.querySelector<HTMLElement>(':scope > .ag-cs-more');
+      const next = {
+        room,
+        shown: selected?.offsetWidth ?? TAB_ROW.least,
+        more: menu === null ? TAB_ROW.more : menu.offsetWidth + TAB_ROW.gap,
+      };
+      setFit((before) =>
+        before !== null &&
+        before.room === next.room &&
+        before.shown === next.shown &&
+        before.more === next.more
+          ? before
+          : next,
+      );
     };
     const watch = new ResizeObserver(read);
-    watch.observe(strip);
-    for (const tab of strip.children) watch.observe(tab);
-    strip.addEventListener('scroll', read, { passive: true });
+    watch.observe(box);
+    const selected = box.querySelector('.ag-cs-tab-wrap[data-selected]');
+    if (selected !== null) watch.observe(selected);
     read();
-    return () => {
-      watch.disconnect();
-      strip.removeEventListener('scroll', read);
-    };
-  }, [tabs.length, canOpen]);
+    return () => watch.disconnect();
+  }, [shown.id, canOpen, tabs.length]);
+  const ids = tabs.map((tab) => tab.id);
+  const inRow = new Set(
+    fit === null ? ids : tabsInRow(ids, shown.id, fit.shown, fit.room, fit.more),
+  );
+  const hidden = tabs.filter((tab) => !inRow.has(tab.id));
+  const pick = (tab: BrowserTab): void =>
+    openStage(agent.id, tab.id, pickedByHand(tab.id, agentPage));
   const open = (): void => {
     host
       .call('browser.open', { profile: profileOf(agent.id), url: null })
@@ -188,19 +207,16 @@ function StageTabs({
       .catch(fail);
   };
   return (
-    <div className="ag-cs-tabrow">
-      <div
-        ref={row}
-        className="ag-cs-tabs"
-        role="tablist"
-        aria-label={s.pagesOf(agent.name)}
-        data-more={more === '' ? undefined : more}
-      >
+    <div ref={row} className="ag-cs-tabrow">
+      <div className="ag-cs-tabs" role="tablist" aria-label={s.pagesOf(agent.name)}>
         {tabs.map((tab) => {
+          if (!inRow.has(tab.id)) return null;
           // The name its card gives it: a page has one name wherever it is shown. Without a
-          // title of its own it is called by its site, in the quieter ink.
+          // title of its own it is called by its site (and its path's last part beside another
+          // page on that site), in the quieter ink, cut in the middle so what differs stays.
           const named = titleOf(tab);
-          const title = nameOf(tab) ?? s.emptyPage;
+          const name = nameOf(tab, tabs);
+          const title = name ?? s.emptyPage;
           const driven = tab.id === acting && !tab.held;
           const mark = tab.request !== null ? 'warn' : driven ? 'busy' : null;
           // Closing a page the agent is acting on stops what it does there: that is asked first.
@@ -229,8 +245,8 @@ function StageTabs({
                 className="ag-cs-tab"
                 data-tab={tab.id}
                 data-driven={driven ? '' : undefined}
-                title={title}
-                onClick={() => openStage(agent.id, tab.id, pickedByHand(tab.id, agentPage))}
+                title={named === null ? undefined : title}
+                onClick={() => pick(tab)}
               >
                 <span className="ag-cs-tab-icon">
                   {tab.loading ? (
@@ -242,7 +258,11 @@ function StageTabs({
                   )}
                 </span>
                 <span className="ag-cs-tab-title" data-quiet={named === null ? '' : undefined}>
-                  {title}
+                  {named === null && name !== null ? (
+                    <MiddleTruncate text={title} keep={nameTail(title)} />
+                  ) : (
+                    title
+                  )}
                 </span>
                 {tab.held && <Icon name="hand" size={14} className="ag-cs-tab-held" />}
                 {tab.openedBy === 'watch' && (
@@ -274,7 +294,37 @@ function StageTabs({
           );
         })}
       </div>
-      {/* Past the row's end, never scrolled away with the pages. */}
+      {hidden.length > 0 && (
+        <Menu
+          side="bottom"
+          align="end"
+          trigger={
+            <ChevronControl
+              size={28}
+              label={c.moreTabs(hidden.length)}
+              className="ag-cs-more"
+              data-action="more-pages"
+            />
+          }
+        >
+          {hidden.map((tab) => (
+            <MenuItem
+              key={tab.id}
+              {...(tab.favicon === null
+                ? { icon: 'globe' as const }
+                : {
+                    leading: (
+                      <img src={tab.favicon} alt="" width={14} height={14} draggable={false} />
+                    ),
+                  })}
+              onSelect={() => pick(tab)}
+            >
+              {nameOf(tab, tabs) ?? s.emptyPage}
+            </MenuItem>
+          ))}
+        </Menu>
+      )}
+      {/* Past the row's end, after the pages. */}
       {canOpen && (
         <IconButton label={s.newPage} icon="plus" size={24} data-action="new-page" onClick={open} />
       )}
@@ -421,6 +471,7 @@ function StagePill({
   readonly onShowChat: () => void;
 }) {
   const s = useStrings(agentsStrings);
+  const language = useLanguage();
   const apps = useApps();
   const state = useAgents();
   const [busy, setBusy] = useState(false);
@@ -429,21 +480,24 @@ function StagePill({
     run.catch(fail).finally(() => setBusy(false));
   };
   // A page the person signs in on, one pill however it was opened (Settings or an agent's ask):
-  // a listed service names itself and knows from its page when it is signed in; any other site
-  // asks the person once, after Hand back, whether they did.
+  // a listed service names itself and, when it names its signed-in address, knows from its page
+  // when it is signed in; any other site, and a listed one that names none, asks the person
+  // once, after Hand back, whether they did.
   const signingIn = page.held && page.signIn === true;
   const pending = signingIn ? pendingSignIn(apps.apps, page.id) : null;
+  const byPage = pending !== null && listedSiteOf(pending)?.signedIn != null;
   const [asking, setAsking] = useState(false);
-  const confirming = asking && signingIn && pending === null;
+  const confirming = asking && signingIn && !byPage;
   useEffect(() => {
     if (!signingIn) setAsking(false);
   }, [signingIn]);
   const asked = !page.held && page.request !== null;
   // Asked, the reason is the whole line: Take over beside it already says what is asked.
   const reason = page.request?.reason.trim() ?? '';
-  // It waits on the person in the conversation (an approval, a question): the badge in the head
-  // says that it waits; the pill says what, in the ask's own words, with the one button that
-  // answers it. Never Take over beside it: that is not what is asked.
+  // It waits on the person in the conversation (an approval, a question): the pill says what, in
+  // the ask's own words, with the one button that answers it; with the conversation beside the
+  // page, where the ask's card says its words, only that it waits. Never Take over beside it:
+  // that is not what is asked.
   const waits =
     !page.held && !asked && status?.state === 'waiting'
       ? status.waitingFor === 'review'
@@ -456,8 +510,13 @@ function StagePill({
     waits === 'answer' && status?.questionId != null
       ? (state.questions[status.questionId] ?? null)
       : null;
+  // A turn that failed, or a plan's limit: the pill is where the large view says it.
+  const stopped =
+    !page.held && !asked && (status?.state === 'failed' || status?.state === 'limited')
+      ? (headerState(status, s, language)?.words ?? null)
+      : null;
   const words = confirming
-    ? s.signedInAsk(siteName(page.url, apps.apps))
+    ? s.signedInAsk(pending?.name ?? siteName(page.url, apps.apps))
     : pending !== null
       ? pending.signIn?.state === 'connected'
         ? s.signedInTo(pending.name)
@@ -469,13 +528,16 @@ function StagePill({
           : waits === 'review'
             ? s.asksReview
             : waits === 'answer'
-              ? (question?.text.trim() ?? '') || s.asksAnswer
-              : stageWords(page, acting, status, s);
+              ? (chat ? '' : (question?.text.trim() ?? '')) || s.asksAnswer
+              : (stopped ?? stageWords(page, acting, status, s));
   // The ask of a tool (a question of its own, something to allow) is read from the conversation,
-  // only while it waits.
+  // only while it waits, and only while the conversation that shows it is not on screen.
   const askThread =
-    waits !== null && question === null && status?.threadId != null ? status.threadId : null;
-  // With the conversation open, Answer goes to the ask itself, in the column.
+    waits !== null && question === null && !chat && status?.threadId != null
+      ? status.threadId
+      : null;
+  // With the conversation open, Answer goes to the ask itself, in the column: to its first
+  // answer, past the card's head (where Permission opens the level, which answers nothing).
   const answer = (): void => {
     if (!chat) {
       onShowChat();
@@ -483,7 +545,11 @@ function StagePill({
     }
     const card = document.querySelector<HTMLElement>('.ag-cs-chat .th-request');
     card?.scrollIntoView({ block: 'nearest' });
-    (card?.querySelector<HTMLElement>('input, textarea, button') ?? card)?.focus();
+    (
+      card?.querySelector<HTMLElement>(
+        ':is(input, textarea, button):not(.th-request-head *, :disabled)',
+      ) ?? card
+    )?.focus();
   };
   const finish = (signedIn: boolean): void =>
     call(host.call('agents.finishSiteSignIn', { tabId: page.id, signedIn }));
@@ -527,7 +593,7 @@ function StagePill({
           loading={busy}
           data-action="hand-back"
           onClick={() =>
-            pending !== null
+            byPage
               ? finish(false)
               : signingIn
                 ? setAsking(true)
@@ -765,6 +831,15 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   const [exchange, setExchange] = useState<ExchangeEntry | null>(null);
   const [leaving, setLeaving] = useState<ExchangeEntry | null>(null);
   const [foot, setFoot] = useState(0);
+  // The whole answer: the conversation on screen, as the head's switch shows it, at that answer.
+  const threadId = thread?.id ?? null;
+  const readAnswer = useCallback(
+    (sentId: string | null): void => {
+      showChat();
+      if (sentId !== null && threadId !== null) openAt(agent.id, threadId, sentId);
+    },
+    [showChat, agent.id, threadId],
+  );
   const latest = useRef<ExchangeEntry | null>(null);
   latest.current = exchange;
   const sends = useRef(0);
@@ -859,12 +934,13 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   }, [narrowChat]);
 
   const beside = view?.fit === 'beside' && view.chat;
+  // The height at the page's foot that is not drawn: the exchange floats there.
+  const floatingFoot = view?.floating === true && exchange !== null ? foot : 0;
   return (
     <div className="ag-cs" data-agent={agent.id} data-tab={pageId ?? undefined}>
       <StageHead
         agent={agent}
         status={status}
-        holding={holding}
         chat={page === null || view === null ? null : view.chat}
         onChat={toggleChat}
       />
@@ -920,14 +996,17 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                 canOpen={page.held}
               />
               <StageNav page={page} />
-              <div className="ag-cs-page">
+              <div
+                className="ag-cs-page"
+                style={{ '--ag-cs-foot': `${floatingFoot}px` } as CSSProperties}
+              >
                 <BrowserView
                   key={page.id}
                   tabId={page.id}
                   readOnly={!page.held}
                   frozen={frozen}
                   agentSize
-                  foot={view.floating && exchange !== null ? foot : 0}
+                  foot={floatingFoot}
                   addressShown
                   className="ag-cs-real"
                 />
@@ -940,7 +1019,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                     leaving={leaving}
                     holding={holding}
                     onLeft={() => setLeaving(null)}
-                    onReadAll={closeStage}
+                    onReadAll={readAnswer}
                     onFoot={setFoot}
                   />
                 )}

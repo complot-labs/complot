@@ -52,12 +52,41 @@ export function titleOf(tab: BrowserTab): string | null {
     : title;
 }
 
+/** The last part of an address's path (`notes.html` of `/docs/notes.html`); '' at a site's root. */
+function lastPartOf(url: string): string {
+  try {
+    const parts = new URL(url).pathname.split('/').filter((part) => part !== '');
+    const last = parts.at(-1) ?? '';
+    return parts.length > 1 ? `…/${decodeURIComponent(last)}` : decodeURIComponent(last);
+  } catch {
+    return '';
+  }
+}
+
 /**
- * What a page is called on its card and on its tab: its own title, else its
- * site, so no two pages read "Untitled page"; `null` for an empty page.
+ * What a page is called on its card and on its tab: its own title; else its site, and the last
+ * part of its path too when another of the pages is on the same site (`127.0.0.1:6123/notes.html`
+ * beside `127.0.0.1:6123/plan.html`), so two pages never read alike; `null` for an empty page.
  */
-export function nameOf(tab: BrowserTab): string | null {
-  return titleOf(tab) ?? (hostOf(addressOf(tab)) || null);
+export function nameOf(tab: BrowserTab, tabs: readonly BrowserTab[] = []): string | null {
+  const title = titleOf(tab);
+  if (title !== null) return title;
+  const address = addressOf(tab);
+  const host = hostOf(address);
+  if (host === '') return null;
+  const shared = tabs.some((other) => other.id !== tab.id && hostOf(addressOf(other)) === host);
+  const last = shared ? lastPartOf(address) : '';
+  return last === '' ? host : `${host}/${last}`;
+}
+
+/**
+ * How much of a page's name a cut keeps at its end (`MiddleTruncate`'s `keep`): the part that
+ * tells it from a page on the same site, after the last `/`, or the port and what is just before
+ * it. A title is cut at its end instead: this is for a name made of an address.
+ */
+export function nameTail(name: string): number {
+  const slash = name.lastIndexOf('/');
+  return slash > 0 ? Math.ceil((name.length - slash) / 2) : 6;
 }
 
 /** Where the page is, or where it tried to go when it failed before it got there. */
@@ -81,6 +110,10 @@ export interface PageCard {
   readonly id: string;
   /** The page's own title; `null` when it has none. */
   readonly title: string | null;
+  /** What it is called, the same as on its tab (`nameOf`); `null` for an empty page. */
+  readonly name: string | null;
+  /** What the agent asks of the person on it, in its words; `null` when it asks nothing. */
+  readonly reason: string | null;
   /** Where it is: `example.com`; '' for an empty page. */
   readonly host: string;
   /** The whole address, for the page opened large. */
@@ -110,9 +143,12 @@ function stateOf(tab: BrowserTab): PageState {
 export function pageCards(tabs: readonly BrowserTab[], acting: string | null): readonly PageCard[] {
   return tabs.map((tab) => {
     const address = addressOf(tab);
+    const reason = tab.request?.reason.trim() ?? '';
     return {
       id: tab.id,
       title: titleOf(tab),
+      name: nameOf(tab, tabs),
+      reason: reason === '' ? null : reason,
       host: hostOf(address),
       address: address === 'about:blank' ? '' : address,
       // The page it acts on in its turn: a page it used earlier and still holds is not marked.

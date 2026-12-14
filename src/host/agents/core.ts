@@ -209,6 +209,8 @@ export interface CoreOptions {
   readonly appFetch?: Fetch;
   /** How long a sign-in waits for the person (tests shorten it). */
   readonly signInMs?: number;
+  /** How long a server may take to answer a key it is first given (tests shorten it). */
+  readonly keyCheckMs?: number;
   /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
   readonly site?: (service: string) => ListedSite | null;
   /** How an address watch reads where there is no browser (tests point it at a stand-in). */
@@ -353,6 +355,7 @@ export class AgentsCore {
       changed: (app, before) => this.#signInChanged(app, before),
       ...(options.appFetch === undefined ? {} : { fetch: options.appFetch }),
       ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
+      ...(options.keyCheckMs === undefined ? {} : { keyCheckMs: options.keyCheckMs }),
     });
     this.sites = new SiteSignIns({
       apps: this.apps,
@@ -383,6 +386,7 @@ export class AgentsCore {
       language: () => this.#o.settings.language(),
       refuse: (code, message) => new AgentsError(code, message),
       emitChanged: (watch) => this.#o.emit('watchChanged', watch),
+      appsChanged: () => this.#o.emit('appsChanged', this.apps.list()),
       note: (threadId, notice) => {
         this.#note(threadId, notice);
       },
@@ -1268,10 +1272,10 @@ export class AgentsCore {
   // ---------------------------------------------------- apps signed in to
 
   /**
-   * The apps a person signed in to, as the tool hub offers them to a
-   * session. One that never finished signing in is not offered; one that
-   * lapsed is, and its calls say so. An acting tool asks first, except in a
-   * watch's wake that was allowed to act.
+   * The apps a person signed in to or connected with a key, as the tool hub
+   * offers them to a session. One that never finished signing in is not
+   * offered; one that lapsed is, and its calls say so. An acting tool asks
+   * first, except in a watch's wake that was allowed to act.
    */
   #remotes(
     apps: readonly ConnectedApp[],
@@ -1283,7 +1287,7 @@ export class AgentsCore {
     return apps
       .filter(
         (app) =>
-          app.transport.kind === 'account' &&
+          (app.transport.kind === 'account' || app.transport.kind === 'key') &&
           (app.signIn?.state === 'connected' || app.signIn?.state === 'lapsed'),
       )
       .map((app) => {

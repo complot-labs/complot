@@ -43,6 +43,7 @@ import type { SessionStrings } from '../strings';
 import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
 import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
+import { turnPreview } from './preview';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
 import type {
   CreateThreadInput,
@@ -1645,7 +1646,11 @@ export class SessionEngine {
       record.unread = true;
       // A stopped turn says so where the conversation is listed, never an earlier answer.
       if (status === 'interrupted') record.preview = this.#o.strings().interrupted;
-      else if (turn.lastText !== '') record.preview = clip(turn.lastText, PREVIEW_LENGTH);
+      else {
+        // Never words the conversation folds: a notification said again shows as the notification.
+        const shown = turnPreview(turn.lastText, toolItems);
+        if (shown !== '') record.preview = clip(shown, PREVIEW_LENGTH);
+      }
       record.updatedAt = now;
       this.#store.saveThread(record);
       this.#emitThread(runtime.threadId, record);

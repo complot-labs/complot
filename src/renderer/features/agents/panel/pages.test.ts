@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserTab } from '../../../../shared/browser';
+import { splitMiddle } from '../../../ui/truncate';
 import {
   computerCard,
   computerPage,
   hostOf,
   nameOf,
+  nameTail,
   pageCards,
   sortedTabs,
   titleOf,
@@ -106,6 +108,50 @@ describe('the cards of an agent’s browser', () => {
     expect(nameOf(tab('d', 4, { url: 'https://example.com/', title: 'Shop' }))).toBe('Shop');
     // An empty page has no site: it is said in words where it is drawn.
     expect(nameOf(tab('f', 6))).toBeNull();
+  });
+
+  it('two pages on one site are told apart by the last part of their path', () => {
+    const plan = tab('a', 1, { url: 'http://127.0.0.1:6123/plan.html' });
+    const notes = tab('b', 2, { url: 'http://127.0.0.1:6123/docs/week/notes.html' });
+    const root = tab('c', 3, { url: 'http://127.0.0.1:6123/' });
+    const titled = tab('d', 4, { url: 'http://127.0.0.1:6123/shop.html', title: 'Garden tools' });
+    const elsewhere = tab('e', 5, { url: 'https://ferry.test/times' });
+    const tabs = [plan, notes, root, titled, elsewhere];
+    expect(nameOf(plan, tabs)).toBe('127.0.0.1:6123/plan.html');
+    // Deeper, the folders between are not written as if the page were at the top.
+    expect(nameOf(notes, tabs)).toBe('127.0.0.1:6123/…/notes.html');
+    expect(nameOf(root, tabs)).toBe('127.0.0.1:6123');
+    expect(nameOf(titled, tabs)).toBe('Garden tools');
+    // Alone on its site, the site is enough.
+    expect(nameOf(elsewhere, tabs)).toBe('ferry.test');
+    expect(nameOf(plan, [plan, elsewhere])).toBe('127.0.0.1:6123');
+    // The card says the same as the tab.
+    expect(pageCards(tabs, null).map((card) => card.name)).toEqual([
+      '127.0.0.1:6123/plan.html',
+      '127.0.0.1:6123/…/notes.html',
+      '127.0.0.1:6123',
+      'Garden tools',
+      'ferry.test',
+    ]);
+  });
+
+  it('a name made of an address is cut in the middle, the part that tells it apart kept', () => {
+    const cut = (name: string) => splitMiddle(name, nameTail(name));
+    // The last part of the path, from its slash.
+    expect(cut('127.0.0.1:6123/plan.html')).toEqual(['127.0.0.1:6123', '/plan.html']);
+    expect(cut('127.0.0.1:6123/…/notes.html')).toEqual(['127.0.0.1:6123/…', '/notes.html']);
+    // A site alone: its port and what is just before it.
+    expect(cut('127.0.0.1:6123')).toEqual(['127.0.0.', '1:6123']);
+  });
+
+  it('a card says what its page asks, in the agent’s words', () => {
+    const asks = tab('a', 1, {
+      url: 'https://ferry.test/times',
+      request: { reason: '  Sign in to see the timetable ', at: 1 },
+    });
+    const [card, quiet] = pageCards([asks, tab('b', 2, { request: { reason: ' ', at: 1 } })], null);
+    expect(card?.reason).toBe('Sign in to see the timetable');
+    expect(quiet?.reason).toBeNull();
   });
 
   it('a page that closed loses its card', () => {

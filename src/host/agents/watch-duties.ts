@@ -55,6 +55,8 @@ export interface WatchDutiesDeps {
   language(): Language;
   refuse: Refuse;
   emitChanged(watch: Watch): void;
+  /** The apps changed (one was switched on for an agent). */
+  appsChanged(): void;
   note(threadId: string, notice: Notice): void;
   notify(agentId: string, threadId: string | null, text: string): void;
   /** The agent's main conversation, made if it has none yet. */
@@ -103,8 +105,14 @@ export class WatchDuties {
           throw d.refuse('agents.invalid', 'This site cannot be watched by this agent');
         }
         onSite = true;
-      } else if (app === null || app.transport.kind !== 'account') {
-        throw d.refuse('agents.invalid', 'A watch needs an app signed in with its own account');
+      } else if (
+        app === null ||
+        (app.transport.kind !== 'account' && app.transport.kind !== 'key')
+      ) {
+        throw d.refuse(
+          'agents.invalid',
+          'A watch needs an app signed in with its own account or connected with a key',
+        );
       }
     } else {
       if (target === null || target.kind !== kind) {
@@ -125,6 +133,14 @@ export class WatchDuties {
     const watch = this.#call(() =>
       d.store.create({ ...draft, kind, target, name, actsFreely }, d.now()),
     );
+    // A watch wakes its agent to act on what arrived: the app it watches is switched on for it.
+    const reaches = app?.grants.some(
+      (grant) => grant.kind === 'agent' && grant.agentId === draft.agentId,
+    );
+    if (kind === 'app' && !onSite && app !== null && reaches !== true) {
+      d.apps.grant(app.id, { kind: 'agent', agentId: draft.agentId }, true, d.now());
+      d.appsChanged();
+    }
     d.emitChanged(publicWatch(watch));
     d.runner().changed();
     return publicWatch(watch);
@@ -372,7 +388,11 @@ export class WatchDuties {
       apps: (agentId, threadId) =>
         d
           .granted(agentId, threadId)
-          .filter((app) => app.transport.kind === 'account' && app.signIn?.state === 'connected'),
+          .filter(
+            (app) =>
+              (app.transport.kind === 'account' || app.transport.kind === 'key') &&
+              app.signIn?.state === 'connected',
+          ),
       appTools: (app, signal) => d.accounts.tools(app, signal),
       describe: (watch) => describeWatch(watch, d.now()),
     };

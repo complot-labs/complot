@@ -13,6 +13,7 @@ import { Button } from '../../../ui/Button';
 import { EmptyState } from '../../../ui/EmptyState';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
+import { MiddleTruncate } from '../../../ui/Row';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { Spinner } from '../../../ui/Spinner';
 import { failureOf, failureWords } from '../../browser/failure';
@@ -25,7 +26,7 @@ import { computerStrings } from '../stage/strings';
 import { useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
-import { type ComputerCard, computerCard, type PageCard } from './pages';
+import { type ComputerCard, computerCard, nameTail, type PageCard } from './pages';
 
 // ---------------------------------------------------------------------- card
 
@@ -95,8 +96,10 @@ function Computer({
   const c = useStrings(computerStrings);
   const { page, more } = computer;
   const broken = page.state === 'failed' || page.state === 'crashed';
-  // The page's name, the same its tab gives it when it is open large: its title, else its site.
-  const title = page.title ?? (page.host !== '' ? page.host : s.emptyPage);
+  // The page's name, the same its tab gives it when it is open large: its title, else its site
+  // (and its path's last part beside another page on that site), cut in the middle.
+  const title = page.name ?? s.emptyPage;
+  const named = page.title !== null || page.name === null;
   // One quiet mark, in a state color only where the state means something to the person: the
   // request itself is said above the field in the conversation; here the card only marks it.
   const mark = page.state === 'asks' ? 'warn' : page.driven ? 'busy' : null;
@@ -141,7 +144,7 @@ function Computer({
           )}
         </span>
         <span className="ag-card-title" data-quiet={page.title === null ? '' : undefined}>
-          {title}
+          {named ? title : <MiddleTruncate text={title} keep={nameTail(title)} />}
         </span>
         {page.state === 'held' && (
           <span className="ag-card-held" role="img" aria-label={s.youAreInControl}>
@@ -163,6 +166,11 @@ function Computer({
         )}
         {more > 0 && <span className="ag-card-more">{c.morePages(more)}</span>}
       </span>
+      {/* Where the panel is a sheet over the conversation, the ask is not seen there: the card
+          says it. Beside the conversation it is said once, above the field. */}
+      {page.state === 'asks' && page.reason !== null && (
+        <span className="ag-card-reason">{page.reason}</span>
+      )}
     </div>
   );
 }

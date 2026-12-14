@@ -20,7 +20,9 @@
  * (no turn), `message`, `room`, `fail` (a failed turn and its Retry, with a question),
  * `brief`, `scheduled` (a routine that fires by itself and uses its browser), `pause`,
  * `late` (a room question answered late), `transfer` (export, delete, import), `deleteAsk` (the delete dialog for Research, which
- * would take a room of two with it; cancelled) and `tour` (pictures only). Turns are counted from
+ * would take a room of two with it; cancelled) and `tour` (pictures only). `reading` (after
+ * `hello`): a routine every minute reads a stand-in orders page five times; the page changes
+ * once, between the third and the fourth run, and the conversation is pictured. Turns are counted from
  * the app's own records in the data folder; `--budget` (15) is a ceiling: a step that could
  * pass it does not start, and the app is ended if a turn past it begins.
  */
@@ -137,6 +139,7 @@ const COST: Readonly<Record<string, number>> = {
   brief: 1,
   scheduled: 1,
   late: 2,
+  reading: 5,
 };
 let stepStart = 0;
 
@@ -149,7 +152,19 @@ writeFileSync(
   pageFile,
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${TITLE}</title></head><body><h1>Tide table</h1><p>High water at 06:40.</p></body></html>`,
 );
+/** The stand-in orders page of the `reading` step: it changes once, when the step says so. */
+let ordersNews = false;
+const ordersPage = (): string =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Open orders</title></head><body><h1>Open orders</h1><ul><li>Lamp: waiting</li><li>Chairs: ${ordersNews ? 'SHIPPED' : 'waiting'}</li><li>Rug: waiting</li></ul></body></html>`;
 const server = createServer((request, response) => {
+  if (request.url === '/orders') {
+    response.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    response.end(ordersPage());
+    return;
+  }
   if (request.url !== '/' && request.url !== '/index.html') {
     response.writeHead(404).end();
     return;
@@ -707,6 +722,9 @@ async function hello(): Promise<void> {
   if (values.model !== undefined) {
     const list = page.getByRole('listbox');
     await control.click();
+    // The tool's own list arrives a moment after the menu opens.
+    await list.getByRole('option').first().waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500);
     const options = await list.getByRole('option').evaluateAll((items) =>
       items.map((item) => ({
         id: item.getAttribute('data-option') ?? '',
@@ -719,7 +737,9 @@ async function hello(): Promise<void> {
       (option) => !option.off && `${option.label} ${option.id}`.toLowerCase().includes(wanted),
     );
     if (pick === undefined)
-      throw new Error(`No model matches "${values.model}". Nothing was sent.`);
+      throw new Error(
+        `No model matches "${values.model}" in ${JSON.stringify(options).slice(0, 900)}. Nothing was sent.`,
+      );
     await list.locator(`[data-option="${pick.id}"]`).click();
     await list.waitFor({ state: 'hidden' });
     if (values.effort !== undefined) {
@@ -1437,6 +1457,83 @@ async function routineRun(): Promise<void> {
   await shot('i9-routine-run');
 }
 
+/**
+ * A routine every minute against the stand-in orders page, five runs. The page changes after
+ * the third, so one run has news. The conversation is pictured closed and with the quiet block
+ * opened. Five turns.
+ */
+async function reading(): Promise<void> {
+  const name = (await page.locator('.ag-row[data-agent] .ag-row-name').first().textContent()) ?? '';
+  await openAgent(name.trim());
+  // Its browser opens the page without asking: nobody is there to answer each minute.
+  await details('computer');
+  await page.locator('[data-mode="free"]').click();
+  const confirm = page.getByRole('alertdialog');
+  if ((await confirm.count()) > 0) await confirm.getByRole('button').last().click();
+  await details('routines');
+  await page.locator('[data-action="new-routine"]').click();
+  const form = page.locator('.ag-routine-form');
+  const prompt = `Open ${siteUrl}orders. If the Chairs line says SHIPPED, notify me: The chairs shipped. If it says waiting, do not notify; answer only: Nothing changed.`;
+  await form.locator('input').first().fill('Order check');
+  await form
+    .locator('textarea')
+    .fill(dry ? `call complot-browser.navigate {"url":"${siteUrl}orders"}` : prompt);
+  await form.locator('.ui-select').first().click();
+  await page.getByRole('menuitemradio', { name: 'Custom', exact: true }).click();
+  await form.getByLabel('minute hour day month weekday').fill('* * * * *');
+  await form.locator('[data-action="save-routine"]').click();
+  await page.locator('.ag-routine', { hasText: 'Order check' }).first().waitFor();
+  await shot('r0-routine');
+  await page.locator('[data-control="details"]').click();
+  const runs: string[] = [];
+  for (let run = 1; run <= 5; run++) {
+    if (run === 4) ordersNews = true;
+    const before = turnsRecorded();
+    const deadline = Date.now() + 150_000;
+    while (turnsRecorded() === before && Date.now() < deadline) await page.waitForTimeout(500);
+    if (turnsRecorded() === before) throw new Error(`run ${run} did not start`);
+    const settleBy = Date.now() + 120_000;
+    while (turnsRunning() > 0 && Date.now() < settleBy) await page.waitForTimeout(500);
+    const said = await bubbles();
+    runs.push(said.at(-1) ?? '');
+    say(`  run ${run}${run === 4 ? ' (news)' : ''}: ${(said.at(-1) ?? '').slice(0, 160)}`);
+    record('reading', prompt, `routine run ${run} of 5${run === 4 ? ', the page changed' : ''}`, {
+      answer: (said.at(-1) ?? '').slice(0, 200),
+    });
+  }
+  // No sixth run: the routine is paused before its next minute.
+  await details('routines');
+  const routine = page.locator('.ag-routine', { hasText: 'Order check' }).first();
+  await routine.getByRole('switch').click();
+  check(
+    'the routine is paused',
+    (await routine.getByRole('switch').getAttribute('aria-checked')) === 'false',
+  );
+  await page.locator('[data-control="details"]').click();
+  await page.waitForTimeout(1500);
+  const lines = page.locator(`${room} .ab-marker[data-marker="routine"] .ab-marker-chip`);
+  say(`  routine lines: ${(await lines.allInnerTexts()).join(' / ')}`);
+  check('the quiet runs fold into fewer lines than runs', (await lines.count()) < 5);
+  check(
+    'no instruction is printed',
+    !((await page.locator(`${room} .th-scroll`).textContent()) ?? '').includes('the Chairs line'),
+  );
+  await shot('r1-conversation');
+  const folded = page.locator(`${room} .ab-marker[data-fold] .ab-marker-chip`).first();
+  if ((await folded.count()) > 0) {
+    await folded.click();
+    await page.waitForTimeout(600);
+    await shot('r2-block-open');
+  }
+  await page
+    .locator(`${room} .th-work[data-reading] > .th-row[data-group]`)
+    .last()
+    .click()
+    .catch(() => undefined);
+  await page.waitForTimeout(600);
+  await shot('r3-steps-open');
+}
+
 /** Pause and resume a specialist. No turn. */
 async function pauseStep(): Promise<void> {
   await rowOf('Scout').first().click({ button: 'right' });
@@ -1666,6 +1763,7 @@ try {
     else if (step === 'remember') await remember();
     else if (step === 'browser') await browser();
     else if (step === 'routine') await routine();
+    else if (step === 'reading') await reading();
     else throw new Error(`unknown step ${step}`);
   }
 } catch (error) {

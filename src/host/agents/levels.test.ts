@@ -244,24 +244,30 @@ describe('an app that acts', () => {
       }
     });
     cleanup.push(async () => off());
-    return { ...test, server, asked };
+    // A connected app reaches the agents it is switched on for.
+    const switchOn = (agentId: string) =>
+      test.core.apps.grant(app.id, { kind: 'agent', agentId }, true, Date.now());
+    return { ...test, server, asked, switchOn };
   }
 
   const SEND = 'call app-mail.send_mail {"to":"bo@example.com","subject":"Hi","body":"Hello"}';
 
   it('sends without a card under the top level, either way it was chosen', async () => {
-    const { core, say, server, asked } = await signedIn();
+    const { core, say, server, asked, switchOn } = await signedIn();
     const lifted = await core.create(draft('Lifted', { controls: { access: 'never-ask' } }));
+    switchOn(lifted.id);
     await say(lifted.id, SEND);
     const chosen = await core.create(draft('Chosen', { browserMode: 'free' }));
+    switchOn(chosen.id);
     await say(chosen.id, SEND);
     expect(asked).toEqual([]);
     expect(server.sent).toHaveLength(2);
   });
 
   it('asks first at a careful level, as before', async () => {
-    const { core, say, server, asked } = await signedIn();
+    const { core, say, server, asked, switchOn } = await signedIn();
     const careful = await core.create(draft('Careful', { controls: { access: 'edits' } }));
+    switchOn(careful.id);
     await say(careful.id, SEND);
     expect(asked).toEqual(['Let Mail send mail?']);
     expect(server.sent).toHaveLength(1);
