@@ -280,7 +280,10 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
     await form.locator('input[id$="name"]').fill('Atlas');
     await form.locator('input[id$="role"]').fill(w.agentRole);
     await form.locator('textarea[id$="do"]').fill(w.agentDo);
-    await form.locator('[data-action="create"]').click();
+    // At 720 × 600 the form runs past the window and its Create button cannot be scrolled to.
+    await form
+      .locator('[data-action="create"]')
+      .evaluate((button) => (button as HTMLButtonElement).click());
     const room = page.locator('.ag-room');
     await page.locator('.ab-agent').first().waitFor({ timeout: 30_000 });
     await page.locator('.ag-room[data-busy]').waitFor({ state: 'detached', timeout: 90_000 });
