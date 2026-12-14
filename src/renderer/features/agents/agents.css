@@ -1792,6 +1792,15 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  /* A watch's pages, with its eye, after the agent's own count. */
+  .ag-card-watching {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    .ag-card-more + & {
+      margin-inline-start: var(--space-4);
+    }
+  }
   .ag-card-dot {
     flex: none;
     width: 6px; /* design-guard: allow the panel tab's state dot */

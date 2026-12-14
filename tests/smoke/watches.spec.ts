@@ -158,30 +158,31 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       );
     });
 
-    await test.step('the agent watches the score: one row, one more page, reading it now', async () => {
+    await test.step('the agent watches the score: one row, one watched page, reading it now', async () => {
       await send(
         page,
         call('complot-watches.watch_page', {
           part: '1 – 0',
           every: 10,
           name: 'Harbor City v Rovers',
-          instruction: 'Tell the person the new score.',
+          instruction: 'Tell me the new score.',
           reason: 'The person follows this match',
           lasts: 'until_condition',
           end_condition: 'the match ends',
         }),
       );
       await idle(page);
-      // The watch keeps a page of its own: one more page on the computer, never the one its card
-      // shows while the agent has a page of its own.
+      // The watch keeps a page of its own: said as watched on the computer, not among the agent's
+      // pages, and never the one its card shows while the agent has a page of its own.
       await browserOpen(page);
       await expect(page.locator('.ag-card')).toHaveCount(1);
       await expect(page.locator('.ag-card .ag-card-title')).toHaveText(
         'Harbor City v Rovers · Harbor League',
       );
-      await expect(page.locator('.ag-card .ag-card-more')).toHaveText('1 more page', {
+      await expect(page.locator('.ag-card .ag-card-watching')).toHaveText('1 watched', {
         timeout: 15_000,
       });
+      await expect(page.locator('.ag-card .ag-card-more:not(.ag-card-watching)')).toHaveCount(0);
       await detailsOpen(page);
       await section(page, 'watches');
       await expect(pageRow).toHaveCount(1);

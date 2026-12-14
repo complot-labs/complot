@@ -226,8 +226,10 @@ export function computerPage(
 /** The agent's computer as its one card says it: the page it shows, and how many more are open. */
 export interface ComputerCard {
   readonly page: PageCard;
-  /** Pages open besides the one shown. */
+  /** The agent's own pages open besides the one shown. */
   readonly more: number;
+  /** Pages its watches keep open besides the one shown: said as watched, not as its pages. */
+  readonly watching: number;
   readonly favicon: string | null;
   readonly loading: boolean;
 }
@@ -243,7 +245,8 @@ export function computerCard(
   if (page === undefined) return null;
   return {
     page,
-    more: tabs.length - 1,
+    more: tabs.filter((tab) => tab.id !== shown.id && tab.openedBy !== 'watch').length,
+    watching: tabs.filter((tab) => tab.id !== shown.id && tab.openedBy === 'watch').length,
     favicon: shown.favicon,
     loading: shown.loading && page.state === 'loading',
   };
