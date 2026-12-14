@@ -518,7 +518,11 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       await expect(word).toHaveCount(0);
       await idle(page);
       // The words are the answer: kept with the ask, in the turn's line of work.
-      await page.locator(room).getByRole('button', { name: /git status/ }).last().click();
+      await page
+        .locator(room)
+        .getByRole('button', { name: /git status/ })
+        .last()
+        .click();
       await expect(page.locator(room)).toContainText('Look at the log instead');
     });
 
