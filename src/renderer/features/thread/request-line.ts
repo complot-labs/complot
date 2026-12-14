@@ -24,6 +24,18 @@ export interface SettledLine {
    * the tool's own words for the choice when the verdict could not say them.
    */
   readonly answer: string | null;
+  /**
+   * The verdict names what was asked ("Always allowed shop.test" after "Open shop.test?"):
+   * it is the whole record, and nothing repeats the site after it.
+   */
+  readonly whole: boolean;
+}
+
+/** An "always" that names a site the title names too: the verdict says it all. */
+function namesSite(request: PersonRequest, choice: RequestChoice): boolean {
+  if (choice.role !== 'allowAlways') return false;
+  const last = choice.label.trim().split(/\s+/).at(-1) ?? '';
+  return /[.:]/.test(last) && last.length > 2 && request.title.includes(last);
 }
 
 function outcomeOf(choice: RequestChoice): SettledLine['outcome'] {
@@ -35,7 +47,7 @@ function outcomeOf(choice: RequestChoice): SettledLine['outcome'] {
 
 export function settledLine(request: PersonRequest, words: SettledWords): SettledLine {
   if (request.state === 'cancelled') {
-    return { verdict: words.requestCancelled, outcome: 'cancelled', answer: null };
+    return { verdict: words.requestCancelled, outcome: 'cancelled', answer: null, whole: false };
   }
   const choice = request.choices.find((entry) => entry.id === request.answeredWith);
   if (choice !== undefined) {
@@ -43,7 +55,8 @@ export function settledLine(request: PersonRequest, words: SettledWords): Settle
     // A decline carries what the person said to do instead: "Denied · Use the other shop".
     const said = outcome === 'denied' ? (request.note?.trim() ?? '') : '';
     const past = settledChoice(choice.label);
-    if (past !== null) return { verdict: past, outcome, answer: said === '' ? null : said };
+    const whole = namesSite(request, choice);
+    if (past !== null) return { verdict: past, outcome, answer: said === '' ? null : said, whole };
     const verb =
       outcome === 'allowed'
         ? words.requestAllowed
@@ -52,14 +65,15 @@ export function settledLine(request: PersonRequest, words: SettledWords): Settle
           : words.requestAnswered;
     // A plain allow or deny says nothing the verb does not; any other choice keeps its words.
     const plain = choice.role === 'allow' || choice.role === 'deny';
-    if (said !== '') return { verdict: verb, outcome, answer: said };
-    return { verdict: verb, outcome, answer: plain ? null : choice.label };
+    if (said !== '') return { verdict: verb, outcome, answer: said, whole: false };
+    return { verdict: verb, outcome, answer: plain ? null : choice.label, whole: false };
   }
   const secret = request.questions.some((question) => question.secret === true);
   return {
     verdict: words.requestAnswered,
     outcome: 'answered',
     answer: secret ? null : request.answeredWith,
+    whole: false,
   };
 }
 

@@ -70,6 +70,8 @@ export const appsStrings = defineStrings({
     watchActs: 'Act without asking',
     watchActsLine: 'Its wakes may send, move and delete without asking first',
     watchSiteAsks: 'In its browser, sending and deleting always ask first',
+    /** Its permission asks nothing: a watch's own switch does not apply. */
+    watchFree: 'Its wakes act without asking: its permission asks nothing',
     watchSiteFeed: (app: string) => `Reads ${app}’s unread list · not a documented way`,
     watchSave: 'Save',
     watchCancel: 'Cancel',
@@ -172,6 +174,7 @@ export const appsStrings = defineStrings({
     watchActs: 'Actuar sin preguntar',
     watchActsLine: 'Al despertar puede enviar, mover y borrar sin preguntar antes',
     watchSiteAsks: 'En su navegador, enviar y borrar siempre preguntan antes',
+    watchFree: 'Al despertar actúa sin preguntar: su permiso no pregunta nada',
     watchSiteFeed: (app: string) =>
       `Lee la lista de no leídos de ${app} · no es una forma documentada`,
     watchSave: 'Guardar',

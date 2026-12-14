@@ -11,6 +11,7 @@ import type {
 import { host } from '../../../lib/host';
 import { getSetting } from '../../../lib/settings';
 import { createStore } from '../../../lib/store';
+import { usageStore } from '../../usage/store';
 import { liveChanged, setFact } from '../runtime';
 import { createResource, errorText } from './resource';
 import { onSettingsOpen } from './start';
@@ -79,8 +80,15 @@ function projectFacts(): void {
 }
 
 onSettingsOpen(() => {
-  providers.ensure();
-  limits.ensure();
+  // Accounts and usage change while the dialog is closed (a turn, a reset, another account):
+  // both are read on every open, and what the ring already holds shows at once, so the card
+  // never says an older figure than the ring and the composer.
+  const ring = usageStore.get();
+  if (ring.limits !== undefined && (limits.store.get().updatedAt ?? 0) < (ring.receivedAt ?? 0)) {
+    limits.set(ring.limits);
+  }
+  void providers.refresh();
+  void limits.refresh();
   projects.ensure();
   hosting.ensure();
   machine.ensure();

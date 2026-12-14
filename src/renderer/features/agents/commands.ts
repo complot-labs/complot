@@ -1,7 +1,7 @@
 /** The section's entries in the command palette. Registered once, when the section loads. */
 import { getSetting } from '../../lib/settings';
 import { commandPalette } from '../../ui/palette-store';
-import { shell } from '../shell';
+import { isPanelOpen, shell } from '../shell';
 import { importAgent, setPaused } from './actions';
 import { stepAgent } from './shortcuts';
 import { agentOf, agentsStore, openCreate, showPanelTab } from './store';
@@ -14,7 +14,7 @@ const selected = () => {
 };
 const openPanel = (tab: 'browser' | 'details'): void => {
   showPanelTab(tab);
-  if (!getSetting('workspace.panelOpen')) shell.togglePanel();
+  if (!isPanelOpen()) shell.togglePanel();
 };
 
 commandPalette.register(

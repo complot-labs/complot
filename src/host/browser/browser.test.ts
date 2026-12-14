@@ -267,6 +267,7 @@ describe('keys and options', () => {
       uploadRoots: [],
       evaluate: false,
       spending: null,
+      asksNothing: false,
     });
     expect(() => parseBrowserOptions({ profile: 'someone' })).toThrow();
     expect(() => parseBrowserOptions({ profile: 'person', mode: 'reckless' })).toThrow();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ControlFacts } from './policy';
-import { isCardHint, paysOrOrders } from './spending';
+import { isCardHint, paysOrOrders, type SpendPass, spendGate } from './spending';
 import { cardRefused, parseBrowserOptions } from './toolset';
 
 const control = (name: string, extra: Partial<ControlFacts> = {}): ControlFacts => ({
@@ -118,10 +118,61 @@ describe('payment-card fields', () => {
 });
 
 describe('the spending option', () => {
-  it('is ask, never, or absent', () => {
+  it('is ask, never, without asking, or absent', () => {
     expect(parseBrowserOptions({ profile: 'agent:a1', spending: 'ask' }).spending).toBe('ask');
+    expect(parseBrowserOptions({ profile: 'agent:a1', spending: 'without' }).spending).toBe(
+      'without',
+    );
     expect(parseBrowserOptions({ profile: 'agent:a1', spending: 'never' }).spending).toBe('never');
     expect(parseBrowserOptions({ profile: 'person' }).spending).toBeNull();
     expect(() => parseBrowserOptions({ profile: 'agent:a1', spending: 'always' })).toThrow();
+  });
+});
+
+describe('the one final action that pays', () => {
+  const at = { tabId: 't1', origin: 'https://shop.example', now: 1_000 };
+  const pass = (over: Partial<SpendPass> = {}): SpendPass => ({
+    tabId: 't1',
+    origin: 'https://shop.example',
+    until: 2_000,
+    ...over,
+  });
+
+  it('is refused when spending is not allowed, whatever was allowed before', () => {
+    expect(spendGate('never', undefined, at)).toBe('off');
+    expect(spendGate('never', pass(), at)).toBe('off');
+  });
+
+  it('goes without a card when the person let it buy without asking', () => {
+    expect(spendGate('without', undefined, at)).toBe('allow');
+  });
+
+  it('needs the purchase the person allowed, on that page, in time', () => {
+    expect(spendGate('ask', undefined, at)).toBe('askFirst');
+    expect(spendGate('ask', pass(), at)).toBe('allow');
+    expect(spendGate('ask', pass({ until: 999 }), at)).toBe('askFirst');
+    expect(spendGate('ask', pass({ origin: 'https://other.example' }), at)).toBe('askFirst');
+    expect(spendGate('ask', pass({ tabId: 't2' }), at)).toBe('askFirst');
+  });
+
+  it('takes an answer that came late on any tab of the same site', () => {
+    expect(spendGate('ask', pass({ tabId: null }), at)).toBe('allow');
+    expect(spendGate('ask', pass({ tabId: null }), { ...at, tabId: 't9' })).toBe('allow');
+    expect(spendGate('ask', pass({ tabId: null, origin: 'https://other.example' }), at)).toBe(
+      'askFirst',
+    );
+  });
+});
+
+describe('the level that asks nothing', () => {
+  it('is told to the browser only when it is so', () => {
+    expect(
+      parseBrowserOptions({ profile: 'agent:a1', mode: 'free', asksNothing: true }).asksNothing,
+    ).toBe(true);
+    expect(parseBrowserOptions({ profile: 'agent:a1', mode: 'free' }).asksNothing).toBe(false);
+    // It never lifts a careful mode.
+    expect(
+      parseBrowserOptions({ profile: 'agent:a1', mode: 'guided', asksNothing: true }).asksNothing,
+    ).toBe(false);
   });
 });

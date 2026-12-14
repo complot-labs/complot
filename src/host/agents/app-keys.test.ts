@@ -216,6 +216,45 @@ describe('an app connected with a key', () => {
     expect(test.core.apps.list().map((a) => a.name)).toEqual(['Team tasks']);
   });
 
+  it('asks before an acting tool at a careful level, and not at the top one, like any app', async () => {
+    const key = 'invented-key-level-31';
+    const server = await stand({ key });
+    const test = await setup();
+    const { core, say, sessions } = test;
+    const asked: string[] = [];
+    const off = sessions.subscribe((event) => {
+      if (event.type !== 'itemsChanged') return;
+      for (const op of event.ops) {
+        if (op.op === 'append' || op.item.kind !== 'request') continue;
+        if (op.item.request.state !== 'pending') continue;
+        asked.push(op.item.request.title);
+        const requestId = op.item.request.id;
+        setTimeout(() =>
+          sessions.answer({
+            threadId: event.threadId,
+            requestId,
+            answer: { choiceId: 'allow', text: null, picks: {} },
+          }),
+        );
+      }
+    });
+    cleanup.push(async () => off());
+    const done = await connect(test, { service: 'linear' }, key, server.url);
+    const app = done.app;
+    if (app === null) throw new Error('not connected');
+    const careful = await core.create({ ...draft('Careful'), controls: { access: 'edits' } });
+    const free = await core.create({ ...draft('Free'), browserMode: 'free' });
+    for (const agent of [careful, free]) {
+      core.apps.grant(app.id, { kind: 'agent', agentId: agent.id }, true, 2);
+    }
+    const ADD = 'call app-linear.add_task {"title":"Call the printer"}';
+    await say(careful.id, ADD);
+    expect(asked).toEqual(['Let Linear add task?']);
+    await say(free.id, ADD);
+    expect(asked).toHaveLength(1);
+    expect(server.calls).toEqual(['add_task', 'add_task']);
+  });
+
   it('sends a key only to https or to this computer, and only as one line', () => {
     expect(checkedAddress('https://mcp.example.com/mcp')).toBe('https://mcp.example.com/mcp');
     expect(checkedAddress('http://127.0.0.1:4000/mcp')).toBe('http://127.0.0.1:4000/mcp');

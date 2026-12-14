@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LimitWindow } from '../../../../shared/sessions';
 import {
+  clockText,
   durationText,
   forecast,
   isEmail,
@@ -9,7 +10,6 @@ import {
   percentText,
   type UsageSample,
   usageLine,
-  usageTone,
   windowDuration,
 } from './usage-model';
 
@@ -102,24 +102,6 @@ describe('the forecast', () => {
   });
 });
 
-describe('the tone of a bar', () => {
-  it('follows how full it is', () => {
-    expect(usageTone(win({ id: 'x', usedPercent: 100 }), NOW)).toBe('bad');
-    expect(usageTone(win({ id: 'x', usedPercent: 85 }), NOW)).toBe('warn');
-    expect(usageTone(win({ id: 'x', usedPercent: 60 }), NOW)).toBe('neutral');
-  });
-
-  it('warns when use runs far ahead of the clock', () => {
-    // A fifth of the window gone, 60 % used.
-    expect(
-      usageTone(win({ id: 'five_hour', usedPercent: 60, resetsAt: NOW + 4 * HOUR }), NOW),
-    ).toBe('warn');
-    expect(usageTone(win({ id: 'five_hour', usedPercent: 60, resetsAt: NOW + HOUR }), NOW)).toBe(
-      'neutral',
-    );
-  });
-});
-
 describe('the words', () => {
   it('writes a percent, a duration and the whole line', () => {
     expect(percentText(61.6)).toBe('62 %');
@@ -151,5 +133,42 @@ describe('emails', () => {
     expect(isEmail('Team workspace')).toBe(false);
     expect(isEmail('ada@localhost')).toBe(false);
     expect(maskEmail('Team workspace')).toBe('Team workspace');
+  });
+});
+
+describe('a reset in the person’s own zone', () => {
+  it('follows a change of offset: the night clocks jump forward in New York', () => {
+    // 3 pm on Saturday, March 7, 2026 in New York; clocks jump from 2 am to 3 am on the 8th.
+    const now = Date.parse('2026-03-07T20:00:00Z');
+    const reset = Date.parse('2026-03-08T07:30:00Z');
+    expect(clockText(reset, now, 'en', 'America/New_York')).toBe('3:30 am');
+    // The same reset an hour before the jump was still on standard time.
+    expect(clockText(Date.parse('2026-03-08T06:30:00Z'), now, 'en', 'America/New_York')).toBe(
+      '1:30 am',
+    );
+    expect(clockText(reset, now, 'es', 'America/New_York')).toBe('3:30');
+  });
+
+  it('writes one moment in each zone’s own hour and day', () => {
+    const reset = Date.parse('2026-12-19T15:00:00Z');
+    const now = Date.parse('2026-12-14T00:30:00Z');
+    // The tool's own line for this reset read "Dec 19, 12pm (America/Asuncion)".
+    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Sat 12:00 pm');
+    expect(clockText(reset, now, 'es', 'America/Asuncion')).toBe('sáb 12:00');
+    expect(clockText(reset, now, 'en', 'Europe/Madrid')).toBe('Sat 4:00 pm');
+  });
+
+  it('tells today from tomorrow by the calendar of the zone, not of the machine', () => {
+    const now = Date.parse('2026-12-13T02:00:00Z');
+    const reset = Date.parse('2026-12-13T23:00:00Z');
+    expect(clockText(reset, now, 'en', 'Europe/London')).toBe('11:00 pm');
+    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Sun 8:00 pm');
+    expect(clockText(reset, now, 'en', 'Asia/Tokyo')).toBe('Mon 8:00 am');
+  });
+
+  it('writes a reset more than a week away with its date', () => {
+    const now = Date.parse('2026-12-14T00:30:00Z');
+    const reset = Date.parse('2027-01-11T18:44:00Z');
+    expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Jan 11, 3:44 pm');
   });
 });
