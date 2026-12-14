@@ -9,8 +9,10 @@ import { engineWordsIn } from '../../src/host/agents/framing.ts';
  * tool: it creates an agent itself and hands it work in the same turn; the
  * task is one card that follows the work to its answer; a follow-up goes on
  * in the same conversation, on the same card; a question the agent asks is
- * news for the chief, which answers it for the person; an approval stays the
- * person's. The chief's wakes are shortened for the run
+ * said by the card, with the one action that opens it, and the chief answers
+ * it for the person; an approval stays the person's, and passing it on is not
+ * a failure. What the card shows is not said again: no news line, no unread
+ * dot or toast on the agent for the chief's work. The chief's wakes are shortened for the run
  * (`COMPLOT_TEST_CHIEF_WAITS`). Every wait is for something the screen shows.
  */
 
@@ -37,9 +39,9 @@ async function engineWordsOnScreen(page: Page): Promise<string[]> {
         '.ab-marker',
         '.ag-row[data-agent]',
         '.ch-task',
-        '.ch-news',
+        '[data-news]',
         '.ch-made',
-        '.ch-answered-for',
+        '.th-row',
         '.ui-toast-text',
       ].join(', '),
     )
@@ -148,18 +150,24 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
       await expect(card).toHaveAttribute('data-state', /^(answered|done)$/, { timeout: 90_000 });
       await idle(page);
       expect(await engineWordsOnScreen(page)).toEqual([]);
-      // A click opens the agent's conversation at that work: both from the chief, one conversation.
-      await card.locator('.ch-task').click();
+      // The chief read the answers: the agent is not left unread for work the chief handed out.
+      await expect(
+        page.locator('.ag-row[data-agent]', { hasText: 'Scout' }).locator('.ag-unread'),
+      ).toHaveCount(0);
+      // A click opens the agent's conversation at that work: both from the chief, one
+      // conversation, each said once by its marker over the task itself.
+      await card.locator('.ch-task-hit').click();
       await expect(page.locator('.ag-head-name')).toContainText('Scout');
       const taken = page.locator(`${room} [data-delegation][data-side="to"]`);
       await expect(taken).toHaveCount(2);
-      await expect(taken.first()).toContainText('Vera');
-      await expect(taken.nth(1)).toContainText('One more detail');
+      await expect(taken.first()).toContainText('Task from Vera');
+      await expect(taken.nth(1)).toContainText('Follow-up from Vera');
+      await expect(page.locator(`${room} .ab-peer`, { hasText: 'One more detail' })).toHaveCount(1);
       expect(await engineWordsOnScreen(page)).toEqual([]);
       await openChief();
     });
 
-    await test.step('a question the agent asks is news for the chief, which answers it for the person', async () => {
+    await test.step('a question the agent asks is said by its card, and the chief answers it for the person', async () => {
       await send(
         page,
         call('complot-agents.assign', {
@@ -173,27 +181,35 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
       const asked = card.nth(1);
       await expect(asked).toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
       await expect(asked.locator('.ch-task-line')).toHaveText('Pick the tone of the note');
-      await expect(asked.locator('.ch-task-state')).toHaveText('Needs you');
+      await expect(asked.locator('.ch-task-state')).toHaveText('Waits for your answer');
       await expect(asked.locator('.ch-task-now')).toHaveText('Which tone should the note take?');
-      // Its wait is news for the chief, once, in a line of its own.
-      const news = page.locator(`${room} .ch-news`);
-      await expect(news).toHaveCount(1, { timeout: 30_000 });
-      await expect(news).toContainText('Scout');
-      await expect(news).toContainText('Which tone should the note take?');
+      // The card carries the one action; the roster keeps the agent among those who need you.
+      await expect(asked.locator('[data-action="answer-task"]')).toHaveText('Answer');
+      await expect(page.locator('.ag-row[data-agent]', { hasText: 'Scout' })).toContainText(
+        'Waits for your answer',
+      );
+      // The chief was woken (its next turn) but no line under the card says it again.
+      await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 30_000 });
       await idle(page);
+      const news = page.locator(`${room} [data-news]`);
+      await expect(news).toHaveCount(0);
       await send(page, call('complot-agents.answer_question', { agent: 'Scout', answer: 'Warm' }));
       await expect(asked).toHaveAttribute('data-state', /^(answered|done)$/, { timeout: 90_000 });
       await idle(page);
       expect(await engineWordsOnScreen(page)).toEqual([]);
-      await asked.locator('.ch-task').click();
+      await asked.locator('.ch-task-hit').click();
       await expect(page.locator('.ag-head-name')).toContainText('Scout');
-      await expect(page.locator(`${room} .ch-answered-for`)).toHaveText('Answered by Vera');
+      // One row for the answered question: who answered, what, and the answer.
+      const settled = page.locator(`${room} .th-row`, { hasText: 'Answered by Vera' });
+      await expect(settled).toHaveCount(1);
+      await expect(settled).toContainText('Which tone should the note take?');
+      await expect(settled).toContainText('Warm');
       expect(await engineWordsOnScreen(page)).toEqual([]);
       await openChief();
-      await expect(news).toHaveCount(1);
+      await expect(news).toHaveCount(0);
     });
 
-    await test.step('an approval stays the person’s: the chief is refused and tells the person', async () => {
+    await test.step('an approval stays the person’s: the chief passes it on, and that is no failure', async () => {
       await send(page, call('complot-agents.assign', { agent: 'Scout', task: 'approve' }));
       // The newest card, then held by its task: a long conversation draws only what is near the
       // view, so a count from the top is not stable once the person scrolls or comes back.
@@ -204,12 +220,11 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
       await send(page, call('complot-agents.answer_question', { agent: 'Scout', answer: 'Yes' }));
       await idle(page);
       await expect(asks).toHaveAttribute('data-state', 'waiting');
-      const news = page.locator(`${room} .ch-news`);
-      await expect(news).toHaveCount(2, { timeout: 30_000 });
-      await expect(news.nth(1)).toContainText('Scout');
-      await idle(page);
-      // The person allows it in the agent's own conversation; the task then ends.
-      await asks.locator('.ch-task').click();
+      await expect(asks.locator('.ch-task-state')).toHaveText('Waits for your review');
+      await expect(asks.locator('[data-action="answer-task"]')).toHaveText('Review');
+      await expect(page.locator(`${room} [data-news]`)).toHaveCount(0);
+      // Review opens the ask where it is answered: the agent's own conversation.
+      await asks.locator('[data-action="answer-task"]').click();
       await expect(page.locator('.ag-head-name')).toContainText('Scout');
       const request = page.locator(`${room} .th-request`);
       await expect(request).toBeVisible();

@@ -392,7 +392,7 @@ async function team(): Promise<void> {
   }
   await shot('chief-end');
   const made = await page.locator(`${room} [data-made]`).allInnerTexts();
-  const news = await page.locator(`${room} .ch-news`).allInnerTexts();
+  const news = await page.locator(`${room} [data-news]`).allInnerTexts();
   const said = await page.locator(`${room} .ab-agent .ab-bubble`).allInnerTexts();
   say(`made: ${JSON.stringify(made)}`);
   say(`news: ${JSON.stringify(news)}`);

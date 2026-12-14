@@ -17,4 +17,9 @@ describe('what the demo agent says after a call that asked the person', () => {
   it('says nothing after handing a task on: the task’s card says it', () => {
     expect(saidAfterCall('assign', { agent: 'Scout', task: 'Find it.' }, true)).toBe('');
   });
+
+  it('says nothing after only looking at the team: there is nothing new to say', () => {
+    expect(saidAfterCall('team_status', {}, true)).toBe('');
+    expect(saidAfterCall('delegations', {}, true)).toBe('');
+  });
 });

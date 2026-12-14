@@ -47,7 +47,7 @@ async function wordsOnScreen(page: Page): Promise<string[]> {
         '.ag-row[data-agent]',
         '.ch-tile',
         '.ch-task',
-        '.ch-news',
+        '[data-news]',
         '.ch-made',
         '.ui-toast-text',
       ].join(', '),
@@ -180,12 +180,14 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       expect(await engineWordsOnScreen(page)).toEqual([]);
       // A task handed over is drawn once, as its event: no step row above it.
       await expect(page.locator(`${room} .th-col`)).not.toContainText('Handed a task to');
-      await sent.locator('.ch-task').click();
+      await sent.locator('.ch-task-hit').click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
+      // On the agent's side the task is said once: its marker over the task as the message.
       const taken = page.locator(`${room} [data-delegation][data-side="to"]`);
-      await expect(taken).toContainText('Vera asked');
+      await expect(taken).toContainText('Task from Vera');
       expect(await engineWordsOnScreen(page)).toEqual([]);
-      await taken.locator('.ch-deleg-chip').click();
+      await taken.locator('.ab-marker-chip').click();
+      await taken.locator('.ab-said-more').click();
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
     });
 
@@ -252,14 +254,12 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       const card = page.locator(`${room} [data-proposal][data-kind="agent"]`);
       await expect(card).toHaveAttribute('data-state', 'open', { timeout: 60_000 });
       await idle(page);
-      // An open offer waits for the person: the tile says how many things do (never words that
-      // read as agents), the badge opens the list of them; the title bar says so too.
-      await expect(tile.locator('[data-team]')).toHaveText('1 thing needs you');
-      await expect(tile.locator('[data-action="attention"]')).toHaveText('1');
-      await expect(presence).toHaveAttribute('data-needs', '');
-      await tile.locator('[data-action="attention"]').click();
-      await expect(page.locator('[data-list="attention"] .ch-jump')).toHaveCount(1);
-      await page.keyboard.press('Escape');
+      // An open offer waits for the person: the tile says how many things do, in words (never
+      // words that read as agents), and no badge says the number again. The title bar's mark
+      // is for when the Agents section is not on screen: here it is.
+      await expect(tile.locator('[data-team]')).toContainText('1 thing needs you');
+      await expect(tile.locator('[data-action="attention"]')).toHaveCount(0);
+      await expect(presence).not.toHaveAttribute('data-needs', '');
       await card.locator('[data-action="accept"]').click();
       await expect(card).toHaveAttribute('data-state', 'accepted');
       await expect(page.locator('.ag-row[data-agent]')).toHaveCount(2);

@@ -105,6 +105,10 @@ export function saidAfterCall(
     // The task's card names the agent and the task: handing it on adds no sentence.
     case 'assign':
       return '';
+    // Only looking at the team or its tasks: nothing new to say.
+    case 'team_status':
+    case 'delegations':
+      return '';
     case 'send_message': {
       const to = named('to');
       return to === null ? 'I sent the message.' : `I wrote to ${to}.`;
