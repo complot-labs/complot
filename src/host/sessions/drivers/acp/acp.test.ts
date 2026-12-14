@@ -400,3 +400,29 @@ describe('the agent’s own commands', () => {
     ]);
   });
 });
+
+describe('the standalone harnesses', () => {
+  // Node runs them from source: every import they reach must name its file in full.
+  it.each(['opencode', 'grok', 'cursor'])(
+    '%s starts, and refuses a command it does not know',
+    async (tool) => {
+      const { execFile } = await import('node:child_process');
+      const script = join(import.meta.dirname, '..', tool, 'harness.ts');
+      const ran = await new Promise<{ code: number | null; stderr: string }>((resolve) => {
+        execFile(
+          process.execPath,
+          [script, 'nothing'],
+          { windowsHide: true, timeout: 60_000 },
+          (error, _out, stderr) =>
+            resolve({
+              code: error === null ? 0 : ((error as { code?: number }).code ?? null),
+              stderr,
+            }),
+        );
+      });
+      expect(ran.stderr).toContain('Unknown command nothing');
+      expect(ran.stderr).toContain('[process] started none');
+      expect(ran.code).toBe(2);
+    },
+  );
+});

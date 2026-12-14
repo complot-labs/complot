@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import { mediaKindOf } from '../../../shared/media';
-import type { DriverMedia } from '../driver';
+import { mediaKindOf } from '../../../shared/media.ts';
+import type { DriverMedia } from '../driver.ts';
 
 /**
  * Pictures in the shapes tools send them. Two shapes cover every driver:
