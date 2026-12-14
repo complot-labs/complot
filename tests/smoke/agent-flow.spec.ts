@@ -233,7 +233,7 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
     await test.step('a purchase: the final button is refused until the person allows the total', async () => {
       await send(page, 'Buy the trail lamp');
       await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
-      await expect(page.locator(`${card} .th-request-head`)).toHaveText(
+      await expect(page.locator(`${card} .th-request-head > span`)).toHaveText(
         'Pay $48.20 to Northwind Outfitters?',
       );
       await expect(page.locator(card)).toContainText('Trail lamp, 1 unit');
