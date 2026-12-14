@@ -15,6 +15,8 @@ export interface AgentsService {
   roomOfThread(threadId: string): string | null;
   /** The chief of staff whose open task a conversation works on, when it is one. */
   chiefOfThread?(threadId: string): string | null;
+  /** When a watch stopped looking on its own, while it still is stopped; `null` otherwise. */
+  watchStopped?(id: string): number | null;
   /** An agent was created, changed (`agent`) or deleted (`agent: null`). Returns the remover. */
   subscribe(
     listener: (event: { readonly id: string; readonly agent: Agent | null }) => void,

@@ -46,6 +46,15 @@ export interface NotifyRequest {
   /** What happened, in one short line. */
   readonly body: string;
   readonly target: NotifyTarget | null;
+  /** The one thing it is about, when that can stop needing the person on its own. */
+  readonly about?: NotifyAbout;
+}
+
+/** A watch that stopped looking (`stoppedAt`: that stop, so a later one is told on its own). */
+export interface NotifyAbout {
+  readonly kind: 'watch';
+  readonly id: string;
+  readonly stoppedAt: number;
 }
 
 /** The older shape the agents domain sends; read as a request. */
@@ -56,6 +65,7 @@ export interface Notification {
   readonly agentId: string | null;
   readonly threadId: string | null;
   readonly urgency: 'normal' | 'high';
+  readonly about?: NotifyAbout;
 }
 
 /**

@@ -8,6 +8,7 @@
  */
 import type { Agent, ConnectedApp, Watch, WatchDraft, WatchLook } from '../../shared/agents';
 import type { Language } from '../../shared/i18n';
+import type { NotifyAbout } from '../../shared/notify';
 import { cleanReason, type EndedBy, STALE_DAYS } from '../../shared/routine-life';
 import type { MessageOrigin, Notice } from '../../shared/sessions';
 import type { BrowserService } from '../browser/service';
@@ -68,7 +69,13 @@ export interface WatchDutiesDeps {
   /** A line in a conversation (in place of `replace`, an item of it); its item, if it was written. */
   note(threadId: string, notice: Notice, replace?: string | null): string | null;
   /** One notification; `high` when it waits for the person (shown on the desktop by default). */
-  notify(agentId: string, threadId: string | null, text: string, urgency?: 'normal' | 'high'): void;
+  notify(
+    agentId: string,
+    threadId: string | null,
+    text: string,
+    urgency?: 'normal' | 'high',
+    about?: NotifyAbout,
+  ): void;
   /** The agent's main conversation, made if it has none yet. */
   mainThread(agent: Agent): Promise<string>;
   send(threadId: string, text: string, origin: MessageOrigin): Promise<unknown>;
@@ -335,7 +342,11 @@ export class WatchDuties {
       });
     }
     // It looks no more until the person does the one thing: said as what needs them.
-    d.notify(agent.id, threadId, text, 'high');
+    d.notify(agent.id, threadId, text, 'high', {
+      kind: 'watch',
+      id: watch.id,
+      stoppedAt: watch.stopped.at,
+    });
   }
 
   /**

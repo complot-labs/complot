@@ -295,7 +295,7 @@ describe('a watch on an address', () => {
   });
 
   it('stops after three failed looks and tells the person once what to do', async () => {
-    const { site, look, address, log, notices, notes, clock } = await setup();
+    const { core, site, look, address, log, notices, notes, clock } = await setup();
     const watch = address();
     await look(0);
     site.status = 401;
@@ -314,7 +314,12 @@ describe('a watch on an address', () => {
     ).toEqual([text]);
     expect(notes.map((n) => n.body)).toEqual([text]);
     // It waits for the person: told as what needs them, on the desktop while they are away.
-    expect(notes[0]).toMatchObject({ urgency: 'high' });
+    // About this watch and this stop: held back as seen, it is still said if the window leaves.
+    expect(notes[0]).toMatchObject({
+      urgency: 'high',
+      about: { kind: 'watch', id: watch.id, stoppedAt: core.watches.get(watch.id)?.stopped?.at },
+    });
+    expect(core.watches.get(watch.id)?.stopped?.at).toEqual(expect.any(Number));
     const reads = site.reads;
     await clock.advance(5 * MINUTE);
     expect(site.reads).toBe(reads);

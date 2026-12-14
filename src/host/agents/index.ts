@@ -485,6 +485,10 @@ export default defineDomain('agents', {
       roomOfThread: (threadId) => core.roomStore.roomOfThread(threadId)?.roomId ?? null,
       chiefOfThread: (threadId) => core.chiefOfThread(threadId),
       subscribe: (listener) => core.subscribe(listener),
+      watchStopped: (id) => {
+        const watch = core.watches.get(id);
+        return watch === null || watch.ended !== null ? null : (watch.stopped?.at ?? null);
+      },
     });
     askWaitTestHook(core);
     await core.start();

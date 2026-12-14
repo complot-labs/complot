@@ -54,6 +54,7 @@ import { catalogApp } from '../../shared/app-catalog';
 import type { PolicyMode } from '../../shared/browser';
 import { clockTime, type Language } from '../../shared/i18n';
 import { levelOf, spendingAt } from '../../shared/levels';
+import type { NotifyAbout } from '../../shared/notify';
 import type {
   Item,
   ItemOp,
@@ -412,8 +413,8 @@ export class AgentsCore {
       emitChanged: (watch) => this.#o.emit('watchChanged', watch),
       appsChanged: () => this.#o.emit('appsChanged', this.apps.list()),
       note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
-      notify: (agentId, threadId, text, urgency) => {
-        void this.#notify(agentId, threadId, text, urgency ?? 'normal');
+      notify: (agentId, threadId, text, urgency, about) => {
+        void this.#notify(agentId, threadId, text, urgency ?? 'normal', about);
       },
       mainThread: async (agent) => (await this.#ensureMain(agent)).id,
       send: (threadId, text, origin) => this.#o.sessions.sendAndWait({ threadId, text, origin }),
@@ -3902,6 +3903,7 @@ export class AgentsCore {
     threadId: string | null,
     text: string,
     urgency: 'normal' | 'high',
+    about?: NotifyAbout,
   ): Promise<'sent' | 'off' | 'none'> {
     const agent = this.store.get(agentId);
     try {
@@ -3914,12 +3916,13 @@ export class AgentsCore {
       const chiefId = threadId === null ? null : this.chiefOfThread(threadId);
       const shown = await service.notify(
         chiefId === null
-          ? { title, body, agentId, threadId, urgency }
+          ? { title, body, agentId, threadId, urgency, ...(about === undefined ? {} : { about }) }
           : {
               kind: urgency === 'high' ? 'needsYou' : 'info',
               title,
               body,
               target: { kind: 'agent', agentId, threadId, chiefId },
+              ...(about === undefined ? {} : { about }),
             },
       );
       return shown ? 'sent' : 'off';
