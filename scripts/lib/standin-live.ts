@@ -10,6 +10,8 @@
  *     score changes when the test says so (`goal`) or on a timer (`every`);
  *     `signOut` ends every seat, so the next look meets the sign-in page;
  *   - `/scores.json`: the same match as JSON, no sign-in;
+ *   - `/clock.json`: the match clock, a new value every ten seconds (a watch on it wakes with
+ *     nothing worth telling, as often as its window lets it);
  *   - `/feed.xml`: an RSS feed with one item per goal;
  *
  * The league's tool server is the mail stand-in's (`standin-mail.ts`, with its
@@ -52,6 +54,7 @@ export interface LiveStandIns {
   readonly local: string;
   readonly json: string;
   readonly feed: string;
+  readonly clock: string;
   /** "1 – 0" */
   score(): string;
   readonly goals: readonly Goal[];
@@ -61,6 +64,7 @@ export interface LiveStandIns {
     signIn: number;
     json: number;
     feed: number;
+    clock: number;
     live: number;
   };
   /** The league table, best first. */
@@ -178,7 +182,7 @@ export async function serveLive(): Promise<LiveStandIns> {
   const goals: Goal[] = [];
   const seats = new Set<string>();
   const sockets = new Set<Socket>();
-  const hits = { board: 0, signIn: 0, json: 0, feed: 0, live: 0 };
+  const hits = { board: 0, signIn: 0, json: 0, feed: 0, clock: 0, live: 0 };
   const table: { id: string; team: string; points: number }[] = [
     { id: 'harbor-city', team: 'Harbor City', points: 31 },
     { id: 'rovers', team: 'Rovers', points: 29 },
@@ -231,6 +235,14 @@ export async function serveLive(): Promise<LiveStandIns> {
       res
         .writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
         .end(boardPage(home, away, startedAt));
+      return;
+    }
+    if (path === '/clock.json') {
+      hits.clock++;
+      const tenths = Math.floor((Date.now() - startedAt) / 10_000);
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ minute: Math.floor(tenths / 6), tick: tenths }));
       return;
     }
     if (path === '/scores.json') {
@@ -309,6 +321,7 @@ export async function serveLive(): Promise<LiveStandIns> {
     local,
     json: `${local}/scores.json`,
     feed: `${local}/feed.xml`,
+    clock: `${local}/clock.json`,
     score,
     goals,
     hits,

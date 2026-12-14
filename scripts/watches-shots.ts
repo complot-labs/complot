@@ -14,6 +14,7 @@
  */
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { leagueTools, scoreSwitch, serveLive } from './lib/standin-live.ts';
@@ -48,8 +49,11 @@ const { values } = parseArgs({
     language: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
+    // `watches`: the section and its kinds; `room`: the conversation a watch wakes; both by default.
+    scene: { type: 'string' },
   },
 });
+const scenes = values.scene === undefined ? ['watches', 'room'] : [values.scene];
 if (values.out === undefined) {
   console.error('Missing --out <folder>');
   process.exit(2);
@@ -107,6 +111,16 @@ const WORDS = {
 
 const call = (tool: string, args: object): string => `call ${tool} ${JSON.stringify(args)}`;
 
+/** The room a watch wakes: news told once, quiet wakes folded, a watch that ended. */
+const ROOM = {
+  score: 'Tell me when the score page changes',
+  news: 'Say the new score in one line',
+  told: 'Goal · Harbor City 2 – 0',
+  clock: 'Keep an eye on the match clock',
+  stop: 'You can stop watching the match clock',
+  quiet: 12,
+} as const;
+
 /** The person writes plain words; the demo tool plays the calls they stand for. */
 function demoCalls(): string {
   const table: Record<string, string> = {};
@@ -148,6 +162,32 @@ function demoCalls(): string {
     });
     table[w.stop] = call('complot-watches.stop_watch', { id: 'Score page', reason: w.stopReason });
   }
+  table[ROOM.score] = call('complot-watches.watch_address', {
+    url: live.json,
+    part: 'match.score',
+    every: 10,
+    name: 'Score',
+    instruction: ROOM.news,
+    reason: 'You follow the match',
+    lasts: 'until_condition',
+    end_condition: 'the match ends',
+  });
+  // The watch's own instruction, in its wake: the agent tells the person, once.
+  table[ROOM.news] = call('complot-person.notify', { text: ROOM.told });
+  table[ROOM.clock] = call('complot-watches.watch_address', {
+    url: live.clock,
+    part: 'tick',
+    every: 10,
+    name: 'Match clock',
+    instruction: 'Note the minute; nothing to tell the person',
+    reason: 'You want the clock followed',
+    lasts: 'until_condition',
+    end_condition: 'the match ends',
+  });
+  table[ROOM.stop] = call('complot-watches.stop_watch', {
+    id: 'Match clock',
+    reason: 'The match ended',
+  });
   return JSON.stringify(table);
 }
 
@@ -286,11 +326,103 @@ const wanted = (theme: string, language: string): boolean =>
   (values.theme === undefined || values.theme === theme) &&
   (values.language === undefined || values.language === language);
 
-const prepared: Partial<Record<'en' | 'es', string>> = {};
-for (const language of LANGUAGES) {
-  if (!THEMES.some((theme) => wanted(theme, language))) continue;
-  prepared[language] = await setUp(language);
+/** Wakes of one watch so far, read from the app's own database (read only). */
+function wakes(dataDir: string, name: string): number {
+  const db = new DatabaseSync(join(dataDir, 'complot.db'), { readOnly: true });
+  try {
+    const row = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM agents_watch_looks l JOIN agents_watches w ON w.id = l.watch_id
+          WHERE w.name = ? AND l.outcome = 'woke'`,
+      )
+      .get(name) as { n: number } | undefined;
+    return row?.n ?? 0;
+  } catch {
+    return 0;
+  } finally {
+    db.close();
+  }
 }
+
+/**
+ * The room: Scout watches the score page (a goal wakes it with news; it tells the person once)
+ * and the match clock (a new value every ten seconds: a wake a minute with nothing to tell),
+ * twelve of those, then the person ends the clock watch. Checked as the person sees it: the
+ * news once, the quiet wakes on one line, the ended line with Start again.
+ */
+async function setUpRoom(): Promise<string> {
+  const into = join(work, 'data-room');
+  say(`setting up the room: news, ${ROOM.quiet} quiet wakes, an ended watch (about 15 min)`);
+  const { app, page } = await launchApp({
+    dataDir: into,
+    env,
+    settings: {
+      'appearance.theme': 'dark',
+      'general.language': 'en',
+      'workspace.section': 'agents',
+    },
+    switches: [scoreSwitch()],
+  });
+  page.on('pageerror', (error) => say(`  PAGE ERROR: ${error.message}`));
+  const fail = (what: string): never => {
+    throw new Error(`room: ${what}`);
+  };
+  try {
+    await resize(app, 1280, 800);
+    await createAgent(page, 'Scout', 'Follows the scores');
+    await send(page, ROOM.score);
+    await page.waitForTimeout(15_000);
+    live.goal('home');
+    await until(() => wakes(into, 'Score') >= 1, 60_000, 'the score watch’s wake');
+    await page.waitForSelector(`${room} .ab-told`, { timeout: 60_000 });
+    await idle(page);
+
+    await send(page, ROOM.clock);
+    // Its ceiling: sixty wakes an hour, so twelve come in twelve minutes.
+    await detailsOpen(page);
+    await section(page, 'watches');
+    const clockRow = page.locator('.ag-watch', { hasText: 'Match clock' });
+    await clockRow.getByRole('button', { name: 'Edit' }).click();
+    const form = page.locator('[data-form="watch"]');
+    await form.locator('input[aria-labelledby$="hour"]').fill('60');
+    await page.keyboard.press('Tab');
+    await form.locator('[data-action="save-watch"]').click();
+    await form.waitFor({ state: 'detached' });
+    await detailsClosed(page);
+    await until(() => wakes(into, 'Match clock') >= ROOM.quiet, 18 * 60_000, 'twelve quiet wakes');
+    await idle(page);
+    await send(page, ROOM.stop);
+    await page.waitForSelector(`${room} .ab-ended`, { timeout: 30_000 });
+    await idle(page);
+
+    // As the person reads it.
+    // Hidden words count too: the news may not sit behind a row either.
+    const text = (await page.locator(room).textContent()) ?? '';
+    const told = text.split(ROOM.told.split(' · ')[1] as string).length - 1;
+    if (told !== 1) fail(`the news is said ${told} times`);
+    const folded = page.locator(`${room} [data-marker="watch"][data-fold]`);
+    if ((await folded.count()) !== 1) fail(`${await folded.count()} folded lines`);
+    const checks = (await folded.textContent()) ?? '';
+    say(`  folded: ${checks.replace(/\s+/g, ' ')}`);
+    const markers = await page.locator(`${room} [data-marker="watch"]`).count();
+    say(`  watch lines: ${markers} (the score's wake, the clock's block)`);
+    const ended = page.locator(`${room} .ab-ended`);
+    say(`  ended: ${((await ended.textContent()) ?? '').replace(/\s+/g, ' ')}`);
+    say(`  wakes: score ${wakes(into, 'Score')}, clock ${wakes(into, 'Match clock')}`);
+  } finally {
+    await closeApp(app, page);
+  }
+  return into;
+}
+
+const prepared: Partial<Record<'en' | 'es', string>> = {};
+if (scenes.includes('watches')) {
+  for (const language of LANGUAGES) {
+    if (!THEMES.some((theme) => wanted(theme, language))) continue;
+    prepared[language] = await setUp(language);
+  }
+}
+const roomData = scenes.includes('room') ? await setUpRoom() : null;
 
 // ------------------------------------------------------------------ pictures
 
@@ -375,6 +507,75 @@ for (const theme of THEMES) {
         await detailsOpen(page);
         await section(page, 'watches');
         await shot('watches-empty', 'No watches yet: one line says to ask the agent');
+        if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
+      } finally {
+        await closeApp(app, page);
+        if (!values.keep) removeDir(runDir);
+      }
+    }
+  }
+}
+
+// The room, from the one English conversation, in every theme, language and size.
+for (const theme of THEMES) {
+  for (const language of LANGUAGES) {
+    if (roomData === null || !wanted(theme, language)) continue;
+    for (const [width, height] of SIZES) {
+      const runDir = join(work, `room-${theme}-${language}-${width}`);
+      cpSync(roomData, runDir, { recursive: true });
+      const { app, page } = await launchApp({
+        dataDir: runDir,
+        env,
+        settings: {
+          'appearance.theme': theme,
+          'general.language': language,
+          'workspace.section': 'agents',
+        },
+        switches: [scoreSwitch()],
+      });
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      const tag = `${theme}-${language}-${width}`;
+      const shot = async (name: string, what: string): Promise<void> => {
+        await page.mouse.move(4, 4);
+        await settle(page, 1200);
+        const file = `${name}-${tag}.png`;
+        await page.screenshot({ path: join(out, file) });
+        if (!described.has(name)) described.set(name, what);
+        say(`  ${file}`);
+      };
+      const center = (selector: string) =>
+        page
+          .locator(selector)
+          .last()
+          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      try {
+        await resize(app, width, height);
+        await settle(page, 1500);
+        await choose(page, 'Scout');
+        await detailsClosed(page);
+        await center(`${room} .ab-told`);
+        await shot(
+          'room-news',
+          'A wake with news: "Score · changed", the one bell line with the news, no bubble saying it again',
+        );
+        await center(`${room} [data-marker="watch"][data-fold]`);
+        await shot(
+          'room-quiet',
+          'Twelve quiet wakes of the match clock on one line, with since when',
+        );
+        await center(`${room} .ab-ended`);
+        await shot('room-ended', 'The clock watch the agent ended: its reason and Start again');
+        if (width === 1280 && theme === 'dark' && language === 'en') {
+          // Start again acts: the watch is on again.
+          await page.locator(`${room} .ab-ended [data-action="start-again"]`).click();
+          await detailsOpen(page);
+          await section(page, 'watches');
+          await page
+            .locator('.ag-watch[data-state="on"]', { hasText: 'Match clock' })
+            .waitFor({ timeout: 10_000 });
+          say('  Start again: the match clock is on again');
+        }
         if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
       } finally {
         await closeApp(app, page);
