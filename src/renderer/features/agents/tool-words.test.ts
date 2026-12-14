@@ -160,6 +160,18 @@ describe('a step in plain words', () => {
     expect(actionWords('mcp__files__read_text', s)).toBe('Files: read text');
   });
 
+  it('names a purchase the person allowed, with its total', () => {
+    const words = callWords(
+      call('complot-browser.request_purchase', {
+        item: 'Lamp',
+        seller: 'Shop',
+        total: '$48.20 USD',
+      }),
+      s,
+    );
+    expect(words).toEqual({ name: 'Allowed to pay', target: '$48.20 USD' });
+  });
+
   it('never shows what was typed into a page', () => {
     const words = callWords(call('complot-browser.type', { ref: 'e4', text: 'hunter2' }), s);
     expect(words).toEqual({ name: 'Typed on the page', target: null });

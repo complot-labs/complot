@@ -228,6 +228,8 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
       return only(s.didUpload);
     case 'browser.evaluate':
       return only(s.didScript);
+    case 'browser.request_purchase':
+      return on(s.didPay, input.total);
     case 'browser.ask_person':
       return on(s.didAskTakeOver, input.reason ?? input.text);
     case 'person.ask':
