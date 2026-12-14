@@ -378,7 +378,7 @@ function useLingering(active: boolean): boolean {
   return shown;
 }
 
-function ActivityLine({
+export function ActivityLine({
   agent,
   status,
   working,

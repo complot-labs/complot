@@ -297,6 +297,8 @@ export interface ReadingCase {
   readonly title: string;
   readonly items: readonly Item[];
   readonly running?: boolean;
+  /** The page shows the character in each state and the line above the field, over the items. */
+  readonly states?: boolean;
 }
 
 /** Ten minutes past one in the afternoon, on a fixed day: every picture reads the same times. */
@@ -611,5 +613,11 @@ export function readingCases(language: 'en' | 'es' = 'en'): readonly ReadingCase
     watchCase(),
     endedCase(),
     keepCase(),
+    {
+      ...liveCase(),
+      id: 'states',
+      title: w('The face and the line above the field', 'La cara y la línea sobre el campo'),
+      states: true,
+    },
   ];
 }

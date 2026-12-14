@@ -152,12 +152,12 @@ export function TriggerLine({
       {typeof glyph === 'string' ? <Icon name={glyph as IconName} size={12} /> : glyph}
       <span className="ab-marker-name">{name}</span>
       {(counted || what !== null) && (
-        <>
+        <span className="ab-marker-what">
           <i aria-hidden="true">·</i>
           <span className="ab-marker-count">
             {counted && fold !== null ? r.checks(fold.count) : what}
           </span>
-        </>
+        </span>
       )}
       {counted && fold !== null ? (
         <>

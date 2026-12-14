@@ -6,6 +6,10 @@
  * and the tests set it, then load the page. Text here is for developers.
  */
 import '../../agents.css';
+import type { AgentStatus } from '../../../../../shared/agents';
+import { AgentFace } from '../../AgentFace';
+import { ActivityLine } from '../../AgentRoom';
+import { hintWords } from '../../activity';
 import '../../chief/chief.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Agent } from '../../../../../shared/agents';
@@ -84,6 +88,65 @@ function drawIcon(letter: string, token: string): string | null {
   context.fillText(letter, 16, 17);
   probe.remove();
   return canvas.toDataURL('image/png');
+}
+
+/** The agent's state as the room says it, made up here. */
+function statusOf(state: AgentStatus['state'], more: Partial<AgentStatus> = {}): AgentStatus {
+  return {
+    agentId: AGENT.id,
+    state,
+    activity: null,
+    activityKind: null,
+    waitingFor: null,
+    threadId: null,
+    questionId: null,
+    tabId: null,
+    failed: state === 'failed',
+    error: null,
+    resetsAt: null,
+    browserInUse: false,
+    running: state === 'working' ? 1 : 0,
+    abilities: [],
+    ...more,
+  };
+}
+
+const STATES: readonly AgentStatus[] = [
+  statusOf('idle'),
+  statusOf('working', { activityKind: 'thinking' }),
+  statusOf('working', { activityKind: 'browser', activity: SHOP }),
+  statusOf('working', { activityKind: 'command', activity: 'npm test' }),
+  statusOf('waiting', { waitingFor: 'answer' }),
+  statusOf('doneUnread'),
+  statusOf('failed', { error: 'The page did not load' }),
+  statusOf('paused'),
+];
+
+/** The character in each state, with what its hover says; then the line above the field. */
+function States() {
+  const s = useStrings(agentsStrings);
+  const language = useLanguage();
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-center gap-12 pb-8" data-states="">
+        {STATES.map((status, at) => (
+          <figure
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of made-up states
+            key={at}
+            className="m-0 flex w-80 flex-col items-center gap-4 text-center"
+            data-state={status.state}
+          >
+            <AgentFace agent={AGENT} status={status} size={32} hint={false} />
+            <figcaption className="text-micro text-ink-2">
+              {hintWords(AGENT, status, s, language, true) || AGENT.role}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      <ActivityLine agent={AGENT} status={STATES[2]} working held={false} />
+      <ActivityLine agent={AGENT} status={STATES[4]} working={false} held={false} waiting />
+    </>
+  );
 }
 
 export function ReadingDev() {
@@ -199,7 +262,12 @@ export function ReadingDev() {
         >
           <div className="ag-room flex min-h-0 flex-1 flex-col" style={agentPaint(AGENT.color)}>
             <RoomContext.Provider value={room}>
-              <ThreadStage className="ag-stage" empty={false} composer={null}>
+              <ThreadStage
+                className="ag-stage"
+                empty={false}
+                composer={null}
+                status={shown.states === true ? <States /> : undefined}
+              >
                 <Timeline
                   key={shown.id}
                   className="ag-thread"

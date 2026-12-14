@@ -699,10 +699,13 @@ function noticeBody(
 ): ReactNode {
   if ((item.notice.life ?? null) !== null) {
     // The agent's words right above, in the same turn, say why: the card only asks.
+    // (Right above: its last words, or the quiet end of the turn they closed.)
     const explained =
-      previous?.kind === 'text' &&
-      previous.item.turnId !== null &&
-      previous.item.turnId === item.turnId;
+      item.turnId !== null &&
+      ((previous?.kind === 'text' && previous.item.turnId === item.turnId) ||
+        (previous?.kind === 'footer' &&
+          previous.item.turnId === item.turnId &&
+          previous.texts.length > 0));
     return <LifeNotice item={item} place={place} explained={explained} />;
   }
   switch (item.notice.subject?.kind) {
@@ -783,6 +786,7 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
             item,
             index === 0 ? place : { ...place, startsRun: false, separator: null },
             <NoticeLine item={item} />,
+            index === 0 ? info.previous : null,
           )}
         </Fragment>
       ));
@@ -824,9 +828,11 @@ function endsInFailedStep(previous: TimelineRow | null): boolean {
   return last?.kind === 'tool' && last.tool.status === 'failed';
 }
 
-/** A line that says what started a turn, with its own time. */
+/** A line that says its own time: what started a turn, the end of a routine or a watch. */
 const isMarker = (row: TimelineRow): boolean =>
-  row.kind === 'user' && (row.item.origin?.kind === 'routine' || row.item.origin?.kind === 'watch');
+  (row.kind === 'user' &&
+    (row.item.origin?.kind === 'routine' || row.item.origin?.kind === 'watch')) ||
+  (row.kind === 'notice' && row.item.notice.code === 'ended' && row.item.notice.life != null);
 
 function BubbleRow({ row, info }: { readonly row: TimelineRow; readonly info: TimelineRowInfo }) {
   const place = placeRow(row, info.previous, info.next);

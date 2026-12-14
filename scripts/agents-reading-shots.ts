@@ -49,19 +49,19 @@ const CASES: readonly { readonly id: string; readonly about: string; readonly op
   {
     id: 'quiet',
     about:
-      'twelve quiet runs as one line (12 checks · since …) with the latest answer, then a run with news and its bell line; opened, the earlier answers newest first',
+      'twelve quiet runs as one line (name · 12 checks · since …; the count gives way at 320) with the latest answer, then a run with news: its bell line, no bubble saying it again; opened, the earlier answers oldest first',
     open: '.ab-marker[data-fold] .ab-marker-chip',
   },
   {
     id: 'steps',
     about:
-      'a turn of thirteen steps as one line (Browsed <site>, the time); opened, no empty thoughts, the site icon, times in one column',
+      'a turn of thirteen steps as one line (the site icon, Browsed <site>, the time); opened, one glyph per kind of act, the site icon before the site name, no empty thoughts, times in one column',
     open: '.th-work[data-reading] > .th-row[data-group]',
   },
   {
     id: 'asks',
     about:
-      'an ask put five times and tries that failed: one line; opened, one ask row (Allowed · 5 times), the open that worked with its 4 tries not red, red only for what ended failed',
+      'an ask put five times and tries that waited on it: one line; opened, one ask row (Allowed once · … Asked 5 times) with the tries behind it, no red, the site opened once after the ask',
     open: '.th-work[data-reading] > .th-row[data-group]',
   },
   {
@@ -75,21 +75,30 @@ const CASES: readonly { readonly id: string; readonly about: string; readonly op
     about:
       'a run under way: the step under way in one line (Reading <site>), the steps done behind a count',
   },
-  { id: 'failed', about: 'a routine run that failed: one line saying what happened and Retry' },
+  {
+    id: 'states',
+    about:
+      'the character in each state with what its hover says (at rest, thinking, in its browser, working, waiting, finished, failed, asleep); the line above the field while it works and while it waits',
+  },
+  {
+    id: 'failed',
+    about:
+      'a routine run that failed: the step that failed says Failed once; under it why and Retry, no time, no model',
+  },
   {
     id: 'watch',
     about:
-      'a watch woke it (Mail · 3 new) with its bell line, then a reminder that came due (calendar glyph)',
+      'a watch woke it (Mail · 3 new · time): Mail: read messages, the bell line, no bubble saying it again; then a reminder that came due: its line alone, the bubble that repeated it not drawn',
   },
   {
     id: 'ended',
     about:
-      'a routine that ended (name ended · reason, Start again) right above its final word; later a watch that ended',
+      'a routine that ended (name ended · reason, Start again, its time in the time column) right above the final word that says more; the bell that said the same is not drawn; later a watch that ended',
   },
   {
     id: 'keep',
     about:
-      'is a temporary routine still wanted: a card with Keep and End; below it one already answered (Kept)',
+      'is a temporary routine still wanted: the words above say why, the card only asks (Keep “name”?); below it one already answered (Kept)',
   },
 ];
 
@@ -161,7 +170,7 @@ for (const theme of ['dark', 'light'] as const) {
           await settle(page, 700);
           const base = `${entry.id}-${theme}-${language}-${size.name}`;
           await shot(page, base, entry.about);
-          if (entry.open !== undefined && size.name !== '720') {
+          if (entry.open !== undefined) {
             await page.locator(entry.open).last().click();
             await settle(page, 700);
             await shot(

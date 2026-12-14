@@ -873,19 +873,24 @@
     flex: 0 1 auto;
     min-width: 0;
     max-width: none;
+    /* Followed by what it names or a count, the name keeps its width while those give way. */
+    &:has(+ :is(.th-row-target, .th-row-said, .th-row-note)) {
+      flex-shrink: 0;
+      max-width: 70%;
+    }
   }
   .ab-work .th-row-target {
-    flex-shrink: 10;
+    flex-shrink: 1000;
   }
   .ab-work .th-row-said {
-    flex: 0 10 auto;
+    flex: 0 1000 auto;
     min-width: 0;
   }
   .ab-work .th-row-note {
-    flex: 0 100 auto;
+    flex: 0 100000 auto;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
+    text-overflow: clip;
   }
   /* What the agent did that is no bubble (it remembered, it asks): under its face, in its run. */
   .ab-aside {
@@ -1024,19 +1029,26 @@
     }
   }
   .ab-marker-name {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   /* Name, what, when: in a narrow column the count gives way first; the name and the time
      keep their room. */
+  .ab-marker-what {
+    display: contents;
+  }
   .ab-marker-count {
-    flex: 0 100 auto;
-    min-width: 0;
-    overflow: hidden;
+    flex: none;
     font-weight: var(--weight-regular);
     font-variant-numeric: tabular-nums;
-    text-overflow: ellipsis;
+  }
+  /* A block in a narrow column: its name and since when; how many gives way. */
+  @container thread (width < 420px) {
+    .ab-marker[data-fold] .ab-marker-what {
+      display: none;
+    }
   }
   .ab-marker-when {
     flex: none;
@@ -1135,6 +1147,10 @@
     line-height: var(--type-meta-line);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* The way to the routine reads as the card's other link, from the text's edge. */
+  .ab-behind > .ab-said-more {
+    align-self: flex-start;
   }
   .ab-behind-actions {
     display: flex;
