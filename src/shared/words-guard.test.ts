@@ -99,6 +99,9 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'settingsMinutes',
     'settingsTasksUnit',
   ].map((key) => `renderer/features/agents/strings.ts:${key}`),
+  // The unit after the chief's ceilings in Settings: "[5] a day", "[12] agents".
+  'renderer/features/agents/chief/strings.ts:settingsPerDayUnit',
+  'renderer/features/agents/chief/strings.ts:settingsTeamSizeUnit',
   // After the version: "0.4.1 · development build".
   'renderer/features/settings/pages/strings.ts:development',
   // After a name: "Connected as ada through the gh command line", "Ada approved".
