@@ -43,7 +43,7 @@ import { type AgentsStrings, agentsStrings } from '../strings';
 import { openAt } from '../team';
 import { useWatches } from '../watches';
 import { DayRuler, WeekStrip } from './DayRuler';
-import { dayStartOf, hhmm, leftWords, type NextGroup, type NextRow, partsOf } from './model';
+import { dayStartOf, hhmm, leftOf, type NextGroup, type NextRow, partsOf } from './model';
 import { closeSchedule, useSchedule } from './store';
 import { type ScheduleStrings, scheduleStrings } from './strings';
 import { lifeWords, markWords, zoneWords } from './words';
@@ -74,7 +74,10 @@ function useMinute(element: { readonly current: Element | null }): number {
   return now;
 }
 
-/** "In 14:05": what is left to the nearest time, once a second, only while it is on screen. */
+/**
+ * "In 14 min": what is left to the nearest time, once a minute, only while it is on screen.
+ * Whole minutes: a second hand redrew the screen every second and cost a tenth of a core at rest.
+ */
 function Countdown({ at }: { readonly at: number }) {
   const w = useStrings(scheduleStrings);
   const ref = useRef<HTMLSpanElement>(null);
@@ -82,8 +85,11 @@ function Countdown({ at }: { readonly at: number }) {
   useEffect(() => {
     const target = ref.current;
     if (target === null) return;
-    const loop = thePace().every(1000, () => setNow(Date.now()), { motion: false, live: false });
-    const unwatch = watchOnScreen(target, (seen) => loop.setLive(seen));
+    const loop = thePace().every(MINUTE, () => setNow(Date.now()), { motion: false, live: false });
+    const unwatch = watchOnScreen(target, (seen) => {
+      loop.setLive(seen);
+      if (seen) setNow(Date.now());
+    });
     return () => {
       unwatch();
       loop.stop();
@@ -91,7 +97,7 @@ function Countdown({ at }: { readonly at: number }) {
   }, []);
   return (
     <span ref={ref} className="sc-countdown" data-countdown="">
-      {w.countdown(leftWords(at - now))}
+      {w.countdown(leftOf(at - now))}
     </span>
   );
 }

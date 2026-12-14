@@ -7,7 +7,7 @@ import {
   dayStartOf,
   dragOf,
   hhmm,
-  leftWords,
+  leftOf,
   markOf,
   nextOfAgent,
   partsOf,
@@ -195,9 +195,11 @@ describe('moving a mark', () => {
 
 describe('the countdown and the roster’s next', () => {
   it('ticks in seconds, hours when there are any', () => {
-    expect(leftWords(65_000)).toBe('1:05');
-    expect(leftWords(2 * HOUR + 4 * 60_000 + 5_000)).toBe('2:04:05');
-    expect(leftWords(-1)).toBe('0:00');
+    expect(leftOf(65_000)).toEqual({ hours: 0, minutes: 2 });
+    expect(leftOf(2 * HOUR + 4 * 60_000 + 5_000)).toEqual({ hours: 2, minutes: 5 });
+    expect(leftOf(HOUR)).toEqual({ hours: 1, minutes: 0 });
+    expect(leftOf(59_999)).toBeNull();
+    expect(leftOf(-1)).toBeNull();
   });
 
   it('gives an agent’s next run within a day, nothing for one paused or far', () => {

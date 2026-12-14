@@ -1,4 +1,5 @@
 import { defineStrings, laHora } from '../../../../shared/i18n';
+import type { Left } from './model';
 
 /** The schedule: what runs now, what comes next and what ran, across every agent. */
 export const scheduleStrings = defineStrings({
@@ -30,7 +31,14 @@ export const scheduleStrings = defineStrings({
       minutes === 1
         ? `Looks every minute · last look ${time}`
         : `Looks every ${minutes} minutes · last look ${time}`,
-    countdown: (left: string) => `In ${left}`,
+    countdown: (left: Left | null) =>
+      left === null
+        ? 'In under a minute'
+        : left.hours === 0
+          ? `In ${left.minutes} min`
+          : left.minutes === 0
+            ? `In ${left.hours} h`
+            : `In ${left.hours} h ${left.minutes} min`,
     times: (count: number) => `${count} times`,
     untilDate: (date: string) => `until ${date}`,
     untilWhen: (condition: string) => `until ${condition}`,
@@ -119,7 +127,14 @@ export const scheduleStrings = defineStrings({
       minutes === 1
         ? `Mira cada minuto · última vez ${time}`
         : `Mira cada ${minutes} minutos · última vez ${time}`,
-    countdown: (left: string) => `En ${left}`,
+    countdown: (left: Left | null) =>
+      left === null
+        ? 'En menos de un minuto'
+        : left.hours === 0
+          ? `En ${left.minutes} min`
+          : left.minutes === 0
+            ? `En ${left.hours} h`
+            : `En ${left.hours} h ${left.minutes} min`,
     times: (count: number) => `${count} veces`,
     untilDate: (date: string) => `hasta el ${date}`,
     untilWhen: (condition: string) => `hasta que ${condition}`,

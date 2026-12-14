@@ -173,13 +173,16 @@ export function minuteOfDay(at: number): number {
   return date.getHours() * 60 + date.getMinutes();
 }
 
-/** "2:14:05", "4:05": what is left, ticking once a second. */
-export function leftWords(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
+/** What is left, in whole minutes rounded up; `null` under a minute. Never a clock: "In 12:56" read as a time. */
+export interface Left {
+  readonly hours: number;
+  readonly minutes: number;
+}
+
+export function leftOf(ms: number): Left | null {
+  if (ms < 60_000) return null;
+  const total = Math.ceil(ms / 60_000);
+  return { hours: Math.floor(total / 60), minutes: total % 60 };
 }
 
 /** The days of the week strip: today and the six after it, by local midnight. */
