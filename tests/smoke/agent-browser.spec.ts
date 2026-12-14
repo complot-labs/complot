@@ -296,7 +296,7 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       // page is not the person's to open.
       await expect(page.locator(`${stage} .ag-cs-nav button`)).toHaveCount(1);
       await expect(page.locator(`${stage} .ag-cs-nav [data-action="reload"]`)).toHaveCount(1);
-      await expect(page.locator(`${stage} .ag-cs-tabs [data-action="new-page"]`)).toHaveCount(0);
+      await expect(page.locator(`${stage} .ag-cs-tabrow [data-action="new-page"]`)).toHaveCount(0);
       await expect(pill()).toContainText('Idle');
       // The page shown is the page itself, in the window where the stage keeps its place.
       const box = await page.locator(`${stage} .ag-cs-page`).boundingBox();
@@ -353,7 +353,10 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await expect(pill()).toContainText('You are in control');
       await expect(page.locator(`${stage} .ag-cs-nav button[data-action="reload"]`)).toHaveCount(1);
       await expect(page.locator(`${stage} .ag-cs-field`)).toHaveValue(/\/table\.html$/);
-      await expect(page.locator(`${stage} .ag-cs-tabs [data-action="new-page"]`)).toHaveCount(1);
+      // New page stands after the row of pages, never scrolled away with them.
+      await expect(page.locator(`${stage} .ag-cs-tabrow > [data-action="new-page"]`)).toHaveCount(
+        1,
+      );
       const acted = await personActs(app as ElectronApplication, '/table.html');
       expect(acted.downs, 'the person’s pointer reaches the page').toBeGreaterThan(0);
       expect(acted.keys, 'the person’s keys reach the page').toBeGreaterThan(0);
@@ -382,6 +385,18 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await expect(badge).toHaveText('Working');
       await expect(page.locator(`${stage} .ag-cs-url`)).toHaveCount(1);
       await stop.click();
+      await idle(page);
+    });
+
+    await test.step('the large view follows the agent, unless the person picked a page by hand', async () => {
+      // The table, picked by hand, stayed in front while the agent worked on its own page. Back
+      // on the agent's page, the view follows the agent again, to the page it moves to.
+      await tabs().first().click();
+      await expect(tabs().first()).toHaveAttribute('aria-selected', 'true');
+      const table = (await tabs().nth(1).getAttribute('data-tab')) ?? '';
+      await send(page, call('scroll', { direction: 'down', amount: 100, tabId: table }));
+      await expect(tabs().nth(1)).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator(`${stage} .ag-cs-address`)).toContainText('/table.html');
       await idle(page);
     });
 
@@ -438,6 +453,21 @@ test('the agent’s computer is one card; it opens large as the real page, with 
         .toBe((placed?.width ?? 0) - 60);
       await expect(page.locator(`${stage} .ag-cs-page img`)).toHaveCount(0);
       expect((await placedAt(app as ElectronApplication, '/long.html?first'))?.visible).toBe(true);
+      // Dragged as far as it goes, the page keeps its least width: the column stops there.
+      const far = await grip.boundingBox();
+      const fx = (far?.x ?? 0) + (far?.width ?? 0) / 2;
+      await page.mouse.move(fx, y);
+      await page.mouse.down();
+      for (let step = 1; step <= 8; step++) await page.mouse.move(fx + step * 150, y);
+      await page.mouse.up();
+      await expect(page.locator(`${stage} .ag-cs-page img`)).toHaveCount(0);
+      await expect
+        .poll(async () => (await placedAt(app as ElectronApplication, '/long.html?first'))?.width)
+        .toBeGreaterThanOrEqual(560);
+      // And back where it was, for what follows.
+      await grip.focus();
+      await page.keyboard.press('Home');
+      await expect(grip).toHaveAttribute('aria-valuenow', '340');
     });
 
     await test.step('closing: the agent’s, and the person’s from a tab', async () => {
@@ -482,6 +512,11 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await page.locator(`${stage} .ag-cs-nav`).click({ position: { x: 4, y: 4 } });
       await page.keyboard.press('Escape');
       await expect(page.locator(stage)).toHaveCount(0);
+      // Off screen again, the page is back at the size the agent works at, not the narrower
+      // one it had beside the column: its card shows it as the agent sees it.
+      await expect
+        .poll(() => inPage<number>(app as ElectronApplication, '/long.html', 'innerWidth'))
+        .toBe(1280);
       await expect(page.locator(`${room} .th-scroll`)).toContainText('Which row is first?');
       // Back to the conversation exactly as it was: its Browser tab, the one card.
       await expect(cards()).toHaveCount(1);

@@ -427,18 +427,19 @@ try {
             'stage-hidden-working',
             wide
               ? 'The page large while the agent works, its conversation hidden: the switch for the conversation at the start of the head (not pressed), who centred, Back to chat at the end; the tabs, each with its icon and title; the real page; the pill with what it does and Take over; the field floating under it'
-              : 'At 720 the large view shows one thing at a time: the page, the switch at the start of the head, the pill and the floating field under the page',
+              : 'At 720 the large view shows one thing at a time and takes the whole width (the roster gives way until Back to chat): the page at its full layout, the conversation switch at the start of the head, the pill and the floating field under the page',
           );
           await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
           await p.keyboard.insertText(WORDS[language].sent);
           await p.keyboard.press('Enter');
+          if (!wide) await p.locator(`${stage} .ag-cs-peek`).waitFor();
           await settle(p, 800);
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-column-working',
             wide
-              ? 'Sent from the floating field: the conversation opened on the left (about 380 px), the same bubbles and the field at its foot, one hairline between it and the page; the page still there on the right, narrower, the larger part; no floating field under it any more, the pill alone; the switch drawn pressed'
-              : 'Sent from the floating field at 720: the page stays in front (the window is too narrow for both), the field still under it; the conversation is a press of the switch away',
+              ? 'Sent from the floating field: the conversation opened on the left (about 380 px), the same bubbles and the field at its foot, one hairline between it and the page; the page still there on the right, narrower, the larger part (never under 560 px); no floating field under it any more, the pill alone; the switch, a conversation glyph, drawn pressed'
+              : 'Sent from the floating field at 720: the page stays in front (the window is too narrow for both); over the field a peek holds the message just sent, and the agent’s reply line under it once it arrives; one press on it opens the conversation',
           );
           if (!wide) {
             await chat(p, true);
@@ -458,10 +459,15 @@ try {
             for (let step = 1; step <= 8; step++) await p.mouse.move(x + step * 12, y);
             await windowShot(
               'stage-column-drag',
-              'The divider dragged about 100 px to the right: the page holds its size behind its still picture, cut at the right by the box (never squeezed or stretched), and is resized once when the divider is let go',
+              'The divider dragged to the right (about 100 px asked; it stops where the page keeps 560 px): the page holds its size behind its still picture, cut at the right by the box (never squeezed or stretched), square like the live page, and is resized once when the divider is let go',
               300,
             );
             await p.mouse.up();
+            await p.mouse.move(4, 4);
+            await windowShot(
+              'stage-column-widest',
+              'Let go: the column stopped where the page keeps its least width, 560 px between the hairlines; the page in its full layout, no scrollbar of its own',
+            );
           }
           await p.locator(`${stage} .ag-cs-pill [data-action="take-over"]`).click();
           await p.locator(`${stage} .ag-cs-pill[data-held]`).waitFor();
@@ -469,17 +475,20 @@ try {
           await windowShot(
             'stage-column-held',
             wide
-              ? 'Taken over with the conversation beside the page: the page’s controls are buttons, the address a field, + after the tabs; the pill says You are in control with Hand back; the conversation as it was'
-              : 'Taken over at 720: the page in front, its controls buttons, the pill You are in control with Hand back',
+              ? 'Taken over with the conversation beside the page: the page’s controls are buttons, the address a field, + right after the tabs and never scrolled away; the pill says You are in control with Hand back, said once (the column under the conversation does not say it again, and no step keeps counting there)'
+              : 'Taken over at 720: the page in front, its controls buttons, + after the tabs, the pill You are in control with Hand back',
           );
 
           // ---- the card while the person holds the page
           await p.locator(`${stage} [data-action="back-to-chat"]`).click();
           await browserPanel(p, true);
           await p.mouse.move(4, 4);
+          await thumbShown(p);
           await shot(
             'computer-held',
-            'The page in the person’s hands: the card shows it, with a hand after its title; the conversation says the agent waits',
+            wide
+              ? 'The page in the person’s hands: the card shows it, with a hand after its title, as the agent sees it (the large view gave the page its own size back: its full layout, no scrollbar of its own); the conversation says the agent waits'
+              : 'The page in the person’s hands, the panel a sheet over the conversation at 720: the card shows it at the agent’s size, a hand after its title',
           );
           await openLarge(p);
           await p.locator(`${stage} [data-action="hand-back"]`).click();
@@ -492,10 +501,11 @@ try {
           await idle(p);
           await browserPanel(p, true);
           await p.waitForSelector('.ag-card[data-state="failed"]', { timeout: 30_000 });
+          const failed = (await p.locator('.ag-card').getAttribute('data-tab')) ?? '';
           await p.mouse.move(4, 4);
           await shot(
             'computer-failed',
-            'The page it opened last failed to load: where the picture would be, why in words with a red mark; the title "Untitled page" in the quiet ink; "5 more pages"',
+            'The page it opened last failed to load: where the picture would be, why in words with a red mark and the one thing to do, Try again; under it the page called by its site (the address it tried) in the quiet ink, never "Untitled page"; "5 more pages"',
           );
 
           // ---- a page that asks the person to sign in
@@ -517,8 +527,8 @@ try {
           await shot(
             'computer-asks',
             wide
-              ? 'It asks the person to take the shop over: the card cut to the shop at once, its edge and dot in the warning color; the request itself in the conversation, above the field, without a second picture of the page'
-              : 'It asks the person to take the shop over, the sheet over the conversation: the card on the shop with the warning edge and dot',
+              ? 'It asks the person to take the shop over: the card cut to the shop at once, at the agent’s size, its edge and dot in the warning color; the request itself in the conversation, above the field, without a second picture of the page'
+              : 'It asks the person to take the shop over; at 720 the panel is a sheet over the conversation, whose request card says what is asked once the sheet closes: here the card on the shop with the warning edge and dot',
           );
           await openLarge(p);
           await chat(p, true);
@@ -529,7 +539,7 @@ try {
           await windowShot(
             'stage-asks-column',
             wide
-              ? 'The page that asks, large, with the conversation beside it: the reason said once, on the pill under the page, with Not now and Take over; the conversation does not repeat the take-over card for the page in view'
+              ? 'The page that asks, large, with the conversation beside it: the reason said once, on the pill under the page, one line, with Not now and Take over; the conversation does not repeat the take-over card for the page in view; the page 560 px or wider'
               : 'At 720 with the conversation in front: the request card in the conversation with the page’s picture and Take over, since the page is not on screen',
           );
           await chat(p, false);
@@ -537,7 +547,7 @@ try {
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-asks-hidden',
-            'The same ask with the conversation hidden: the pill says the reason whole, with Not now and Take over as the primary action',
+            'The same ask with the conversation hidden: the pill says the reason in one line (cut at its end only where the room is short), with Not now and Take over as the primary action; the page keeps its height',
           );
           await p.locator(`${stage} .ag-cs-pill[data-asks] button`).first().click();
           await p.locator(`${stage} .ag-cs-pill[data-asks]`).waitFor({ state: 'detached' });
@@ -552,7 +562,7 @@ try {
           await p.mouse.move(4, 4);
           await windowShot(
             'stage-question-hidden',
-            'It waits for an answer while the conversation is hidden: the pill under the page says Waits for your answer with Answer, seen without leaving the page',
+            'It waits for an answer while the conversation is hidden: the header’s badge says the state; the pill under the page says the question’s own first words, with Answer, seen without leaving the page',
           );
           await p.locator(`${stage} [data-action="show-ask"]`).click();
           await p.locator(`${stage} .ag-cs-chat .th-request`).waitFor({ timeout: 10_000 });
@@ -560,7 +570,7 @@ try {
           await windowShot(
             'stage-question-column',
             wide
-              ? 'Answer opened the conversation beside the page: the question card at its end, answered there as in the room; the pill says Waits for your answer, with the page’s own Take over (the answer is given in the column)'
+              ? 'Answer opened the conversation beside the page: the question card at its end, answered there as in the room; the pill still says the question’s first words with Answer (which goes to the card), never Take over; the page 560 px or wider'
               : 'Answer brought the conversation to the front at 720: the question card at its end',
           );
           const question = p.locator(`${stage} .ag-cs-chat .th-request`);
@@ -575,9 +585,14 @@ try {
           if ((await p.locator(stage).count()) > 0) await p.keyboard.press('Escape');
           await p.locator(stage).waitFor({ state: 'detached' });
 
-          // ---- the side panel as wide as it goes: the room keeps a width it reads at
+          // ---- the side panel as wide as it goes: the room keeps a width it reads at. In a
+          // window wide enough for the card's largest, on a page that loaded.
           if (wide) {
+            await send(p, call('navigate', { url: `${site.origin}/planting.html`, tabId: failed }));
+            await idle(p);
+            await resize(app, 1600, 900);
             await browserPanel(p, true);
+            await cardOn(p, 'Spring planting schedule');
             await p.locator('[data-section="agents"] .shell-panel-grip').focus();
             await p.keyboard.press('End');
             await p.mouse.move(4, 4);
@@ -585,10 +600,11 @@ try {
             await thumbShown(p);
             await shot(
               'panel-widest',
-              'The side panel dragged as wide as it goes: it stops where the conversation keeps its least width, the header, the bubbles and the field still read whole; the card as wide as the panel lets it (at most 640 px), its picture taken at that size, never enlarged',
+              'In a window 1600 px wide, the side panel dragged as wide as it goes: it stops where the conversation keeps its least width, the header, the bubbles and the field still read whole; the card at its largest, 640 px, on a page that loaded, its picture taken at that size, sharp, never enlarged',
             );
             await p.locator('[data-section="agents"] .shell-panel-grip').focus();
             await p.keyboard.press('Enter');
+            await resize(app, width, height);
           }
 
           // The state beside the name, with the panel closed.
