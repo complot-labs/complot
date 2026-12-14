@@ -418,6 +418,24 @@ describe('the chief announces its team’s work', () => {
     expect(sessions.thread({ id: thread(writer.id) })?.unread).toBe(true);
     expect(core.status.get(writer.id)?.state).toBe('doneUnread');
   }, 45_000);
+
+  it('keeps a failed task on the chief’s card: the agent is not left failed', async () => {
+    const { core, say, chief, writer, thread, events, settled } = await team();
+    await say(chief.id, call('assign', { agent: 'Writer', task: 'fail on purpose' }));
+    const task = core.delegations.list(writer.id)[0] as Delegation;
+    await until(() => core.delegations.get(task.id)?.state === 'failed', 15_000);
+    await settled(thread(writer.id));
+    const said = events
+      .filter((e) => e.event === 'statusChanged')
+      .map((e) => e.payload as AgentStatus)
+      .filter((s) => s.agentId === writer.id);
+    expect(said.map((s) => s.state)).not.toContain('failed');
+    expect(core.status.get(writer.id)?.state).toBe('idle');
+    // A turn of the person's own that fails is the agent's again.
+    await say(writer.id, 'fail on purpose');
+    await settled(thread(writer.id));
+    expect(core.status.get(writer.id)?.state).toBe('failed');
+  }, 45_000);
 });
 
 describe('what needs the person', () => {
@@ -440,6 +458,34 @@ describe('what needs the person', () => {
     expect(core.questions.get(asked?.id as string)?.state).toBe('cancelled');
     expect(core.questions.pending(chief.id)).toHaveLength(0);
     expect(core.status.get(chief.id)?.state).not.toBe('waiting');
+  }, 30_000);
+
+  it('says what an agent on the chief’s task asks with the chief on its target', async () => {
+    const sent: unknown[] = [];
+    const notify = {
+      notify: async (request: unknown) => {
+        sent.push(request);
+        return true;
+      },
+    };
+    const { core, say, chief, writer } = await team({ waitMs: 30, notify });
+    await say(
+      chief.id,
+      call('assign', {
+        agent: 'Writer',
+        task: 'call complot-person.ask {"question":"Which tone?","options":["Warm","Dry"]}',
+      }),
+    );
+    await until(() => core.questions.pending(writer.id).length === 1);
+    await until(() => sent.length > 0);
+    // Its card in the chief's conversation says it: on screen there, no toast is needed.
+    expect(sent.at(-1)).toMatchObject({
+      kind: 'needsYou',
+      target: { kind: 'agent', agentId: writer.id, chiefId: chief.id },
+    });
+    expect(core.chiefOfThread(core.delegations.list(writer.id)[0]?.toThreadId ?? '')).toBe(
+      chief.id,
+    );
   }, 30_000);
 
   it('an answer through the card is not taken for writing past it', async () => {

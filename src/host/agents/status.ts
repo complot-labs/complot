@@ -76,6 +76,11 @@ export interface StatusSources {
   browserAvailable(): boolean;
   /** The app's words, in the person's language now. */
   words(): AbilityWords;
+  /**
+   * Whether a conversation's failed turn (`null`: not known since the start) was a task the
+   * chief of staff handed out: the chief's card holds that failure, not the agent's state.
+   */
+  chiefsFailure?(agentId: string, threadId: string, turnId: string | null): boolean;
 }
 
 interface Activity {
@@ -96,6 +101,8 @@ export class StatusTracker {
   readonly #last = new Map<string, string>();
   readonly #activity = new Map<string, Activity>();
   readonly #errors = new Map<string, string>();
+  /** The turn a conversation last failed in, while it is the last turn. */
+  readonly #failedTurns = new Map<string, string>();
   /** The conversations whose tool asks the person a question right now, by the request's item. */
   readonly #asks = new Map<string, string>();
 
@@ -150,6 +157,11 @@ export class StatusTracker {
         } else {
           this.#errors.delete(threadId);
         }
+        if (item.summary.status === 'failed' && item.turnId !== null) {
+          this.#failedTurns.set(threadId, item.turnId);
+        } else {
+          this.#failedTurns.delete(threadId);
+        }
         changed = true;
       }
     }
@@ -159,6 +171,7 @@ export class StatusTracker {
   forgetThread(threadId: string): void {
     this.#activity.delete(threadId);
     this.#errors.delete(threadId);
+    this.#failedTurns.delete(threadId);
     this.#asks.delete(threadId);
   }
 
@@ -196,7 +209,12 @@ export class StatusTracker {
     const question = s.questions(agentId)[0] ?? null;
     const waitingThread = threads.find((t) => t.state === 'waiting') ?? null;
     const limits = s.limits(agent.providerId);
-    const failedThread = threads.find((t) => t.state === 'failed') ?? null;
+    const failedThread =
+      threads.find(
+        (t) =>
+          t.state === 'failed' &&
+          s.chiefsFailure?.(agentId, t.id, this.#failedTurns.get(t.id) ?? null) !== true,
+      ) ?? null;
     const unread = threads.find((t) => t.unread) ?? null;
     const base: AgentStatus = {
       agentId,

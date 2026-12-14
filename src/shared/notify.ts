@@ -30,6 +30,11 @@ export type NotifyTarget =
       readonly threadId: string | null;
       /** The room the agent answered in, when the thread is its conversation for a room. */
       readonly roomId?: string | null;
+      /**
+       * The chief of staff whose task the thread is working on: its card in the chief's
+       * conversation says the agent's state and carries what to do about it.
+       */
+      readonly chiefId?: string | null;
     }
   | { readonly kind: 'pullRequest'; readonly threadId: string; readonly number: number };
 
@@ -203,11 +208,14 @@ export function parseTarget(value: unknown): NotifyTarget | null | undefined {
   if (v.kind === 'thread' && id(v.threadId)) return { kind: 'thread', threadId: v.threadId };
   if (v.kind === 'agent' && id(v.agentId) && (v.threadId === null || id(v.threadId))) {
     const roomId = v.roomId === undefined || v.roomId === null || !id(v.roomId) ? null : v.roomId;
+    const chiefId =
+      v.chiefId === undefined || v.chiefId === null || !id(v.chiefId) ? null : v.chiefId;
     return {
       kind: 'agent',
       agentId: v.agentId,
       threadId: v.threadId as string | null,
       ...(roomId === null ? {} : { roomId }),
+      ...(chiefId === null ? {} : { chiefId }),
     };
   }
   if (

@@ -419,6 +419,7 @@ export default defineDomain('agents', {
       workspaces: () => new Map(core.list().map((agent) => [agent.id, agent.workspace])),
       status: (agentId) => core.status.get(agentId),
       roomOfThread: (threadId) => core.roomStore.roomOfThread(threadId)?.roomId ?? null,
+      chiefOfThread: (threadId) => core.chiefOfThread(threadId),
       subscribe: (listener) => core.subscribe(listener),
     });
     askWaitTestHook(core);

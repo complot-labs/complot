@@ -433,6 +433,8 @@ export class AgentsCore {
         tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
         browserAvailable: () => this.#browser()?.available === true,
         words: () => this.#words(),
+        chiefsFailure: (agentId, threadId, turnId) =>
+          this.#chiefsFailure(agentId, threadId, turnId),
       },
       (status) => this.#o.emit('statusChanged', status),
     );
@@ -2273,6 +2275,32 @@ export class AgentsCore {
     return true;
   }
 
+  /** The chief of staff whose open task a conversation works on; `null` when none. */
+  chiefOfThread(threadId: string): string | null {
+    const task = this.delegations
+      .openInto(threadId)
+      .find((open) => this.store.get(open.fromAgentId)?.primary === true);
+    return task?.fromAgentId ?? null;
+  }
+
+  /**
+   * Whether a conversation's failed turn was a task the chief of staff handed out: the newest
+   * task into that conversation failed, came from the chief, and (when the turn is known) was
+   * that turn. The chief's card holds the failure and the chief says it; the agent is not left
+   * failed for it, as its answers are read through the chief.
+   */
+  #chiefsFailure(agentId: string, threadId: string, turnId: string | null): boolean {
+    const newest = this.delegations
+      .list(agentId)
+      .filter((task) => task.toAgentId === agentId && task.toThreadId === threadId)
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (newest === undefined || this.store.get(newest.fromAgentId)?.primary !== true) return false;
+    // Its turn ended failed a moment before the task is written down as failed.
+    if (newest.state === 'working') return turnId !== null && newest.toTurnId === turnId;
+    if (newest.state !== 'failed') return false;
+    return turnId === null || newest.toTurnId === turnId;
+  }
+
   /**
    * The person wrote to the agent in the field while an ask of its earlier work stood open: the
    * work moved on without that answer, so the ask no longer waits (its card says it was not
@@ -3804,13 +3832,20 @@ export class AgentsCore {
       const service = this.#o.notify();
       if (service === null) return 'none';
       // A lazy service proxy throws on use when nobody provides it: inside the try.
-      const shown = await service.notify({
-        title: this.#words().notifyTitle(agent?.name ?? ''),
-        body: text.slice(0, 500),
-        agentId,
-        threadId,
-        urgency,
-      });
+      const title = this.#words().notifyTitle(agent?.name ?? '');
+      const body = text.slice(0, 500);
+      // On the chief's task, the task's card in the chief's conversation says it too.
+      const chiefId = threadId === null ? null : this.chiefOfThread(threadId);
+      const shown = await service.notify(
+        chiefId === null
+          ? { title, body, agentId, threadId, urgency }
+          : {
+              kind: urgency === 'high' ? 'needsYou' : 'info',
+              title,
+              body,
+              target: { kind: 'agent', agentId, threadId, chiefId },
+            },
+      );
       return shown ? 'sent' : 'off';
     } catch {
       return 'none';
