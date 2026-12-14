@@ -111,7 +111,9 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
       const made = page.locator(`${room} [data-made]`);
       await expect(made).toHaveCount(1, { timeout: 60_000 });
       await expect(made).toContainText('Scout');
-      await expect(made).toContainText('Finds facts on the web');
+      // The role the chief wrote is cut to four words at most, between words, never on one
+      // that leads on: "Finds facts on the web" is kept as "Finds facts".
+      await expect(made.locator('.ch-card-line')).toHaveText('Finds facts');
       await expect(page.locator('.ag-row[data-agent]')).toHaveCount(1);
       // One card follows the task: the agent at work, and the roster says for whom.
       await expect(card).toHaveCount(1);
@@ -168,6 +170,7 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
     });
 
     await test.step('a question the agent asks is said by its card, and the chief answers it for the person', async () => {
+      const last = page.locator(`${room} .th-col .ab-row`).last();
       await send(
         page,
         call('complot-agents.assign', {
@@ -178,18 +181,29 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
           })}`,
         }),
       );
-      const asked = card.nth(1);
-      await expect(asked).toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
-      await expect(asked.locator('.ch-task-line')).toHaveText('Pick the tone of the note');
+      // The newest card, then held by its task: a long conversation draws only what is near the
+      // view, so a count from the top is not stable.
+      await expect(card.last()).toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
+      const task = await card.last().getAttribute('data-delegation');
+      const asked = page.locator(`${room} [data-delegation="${task}"][data-side="from"]`);
+      // The card holds the whole task, clamped: its first line is what was asked.
+      await expect(asked.locator('.ch-task-line')).toContainText('Pick the tone of the note');
       await expect(asked.locator('.ch-task-state')).toHaveText('Waits for your answer');
       await expect(asked.locator('.ch-task-now')).toHaveText('Which tone should the note take?');
-      // The card carries the one action; the roster keeps the agent among those who need you.
+      // The card carries the one action; the roster keeps the agent among those who need you,
+      // with its chip.
       await expect(asked.locator('[data-action="answer-task"]')).toHaveText('Answer');
-      await expect(page.locator('.ag-row[data-agent]', { hasText: 'Scout' })).toContainText(
-        'Waits for your answer',
-      );
-      // The chief was woken (its next turn) but no line under the card says it again.
-      await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 30_000 });
+      await expect(
+        page.locator('.ag-group', {
+          has: page.locator('.ag-row[data-agent]', { hasText: 'Scout' }),
+        }),
+      ).toHaveAttribute('aria-label', /need/i);
+      await expect(
+        page.locator('.ag-row[data-agent]', { hasText: 'Scout' }).locator('.ag-verb'),
+      ).toHaveText('Answer');
+      // The chief was woken (the demo tool's answer ends its conversation), but no line under
+      // the card says it again.
+      await expect(last).toContainText('Here is a short answer', { timeout: 30_000 });
       await idle(page);
       const news = page.locator(`${room} [data-news]`);
       await expect(news).toHaveCount(0);
@@ -256,8 +270,20 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
 
     expect(errors).toEqual([]);
   } finally {
-    // The app closes before its folder goes.
-    await app?.close().catch(() => undefined);
+    // The app closes before its folder goes. A step that failed can leave an agent at work, and
+    // quitting then asks first: past 20 s the app this test started is stopped, so the failure
+    // is reported instead of a teardown timeout.
+    if (app !== undefined) {
+      const started = app;
+      const late = await Promise.race([
+        started.close().then(
+          () => false,
+          () => false,
+        ),
+        new Promise<boolean>((done) => setTimeout(() => done(true), 20_000)),
+      ]);
+      if (late) started.process().kill();
+    }
     removeDir(work);
   }
 });

@@ -61,7 +61,7 @@ const WORDS = {
   en: {
     pause: 'Pause',
     hire: 'Find someone to look up the harbor museum’s opening hours',
-    role: 'Finds facts on the web',
+    role: 'Finds facts online',
     hours: 'Find the opening hours of the harbor museum',
     slowly: 'Take it slow and check two sources.',
     ownPlan: 'Make a plan for a visit to the museum',
