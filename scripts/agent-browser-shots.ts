@@ -361,7 +361,8 @@ try {
           await form.locator('input').first().fill(WORDS[language].name);
           await form.locator('input').nth(1).fill(WORDS[language].role);
           await form.locator('textarea').first().fill('Be brief.');
-          await form.locator('[data-action="create"]').click();
+          // Sent as the form, not by its button: at 720 x 600 the dialog runs past the window's foot.
+          await form.evaluate((element) => (element as HTMLFormElement).requestSubmit());
           await p.waitForSelector(`.ag-head-name:text-is("${WORDS[language].name}")`);
           await p.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
           await idle(p);
