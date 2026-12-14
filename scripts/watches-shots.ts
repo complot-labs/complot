@@ -1,0 +1,380 @@
+/**
+ * Watches, pictured from the real built app with the demo tool and stand-ins
+ * on 127.0.0.1 only (a scoreboard behind a stand-in sign-in, its goals feed
+ * and its scores as JSON, a league table and a mailbox behind their own
+ * sign-ins): an agent's Watches section with every kind (a page, an address,
+ * an app's tool, mail), one stopped because the site signed out and one the
+ * agent ended; a watch's log; the form for an address; the empty state; the
+ * turn a change woke. Dark and light, English and Spanish, 1280×800 and
+ * 720×600. Throwaway data in `.tmp/`.
+ *
+ *   node scripts/watches-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es]
+ *
+ * Pictures are named `<name>-<theme>-<language>-<width>.png`; `index.txt` says what each shows.
+ */
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { leagueTools, scoreSwitch, serveLive } from './lib/standin-live.ts';
+import { type StandIn, startStandIn } from './lib/standin-mail.ts';
+import {
+  choose,
+  closeApp,
+  closeDialogs,
+  createAgent,
+  detailsClosed,
+  detailsOpen,
+  idle,
+  inPage,
+  opened as openedIn,
+  PERSON_SIGNS_IN,
+  resize,
+  room,
+  section,
+  send,
+  settings,
+  settle,
+  until,
+} from './lib/watch-run.ts';
+
+const argv = process.argv.slice(2);
+const { values } = parseArgs({
+  args: argv[0] === '--' ? argv.slice(1) : argv,
+  options: {
+    out: { type: 'string' },
+    theme: { type: 'string' },
+    language: { type: 'string' },
+    'no-build': { type: 'boolean', default: false },
+    keep: { type: 'boolean', default: false },
+  },
+});
+if (values.out === undefined) {
+  console.error('Missing --out <folder>');
+  process.exit(2);
+}
+const out = resolve(values.out);
+mkdirSync(out, { recursive: true });
+if (!values['no-build']) buildApp();
+mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+const say = (text: string) => process.stdout.write(`${text}\n`);
+
+const work = mkdtempSync(join(ROOT, '.tmp', 'watches-shots-'));
+const signIns = join(work, 'sign-ins.txt');
+const opened = (): string[] => openedIn(signIns);
+const live = await serveLive();
+const standIns: Record<string, StandIn> = {
+  airtable: await startStandIn({ name: 'League stand-in', tools: leagueTools(live) }),
+  fastmail: await startStandIn({
+    name: 'Mail stand-in',
+    seed: [{ from: 'ada@example.com', subject: 'Tickets for Saturday', body: 'Two seats left.' }],
+  }),
+};
+
+const WORDS = {
+  en: {
+    open: 'Open the Harbor League scores',
+    watch: 'Tell me when the score changes',
+    goals: 'And tell me about each goal on the league feed',
+    table: 'Let me know when the league table moves',
+    scores: 'Keep an eye on the scores page too',
+    stop: 'You can stop watching the scores page',
+    mail: 'Tell me if someone writes about tickets',
+    scoreReason: 'You want to know when the score changes',
+    goalsReason: 'You want each goal as it comes',
+    tableReason: 'You follow the race for the title',
+    scoresReason: 'A second eye on the score',
+    stopReason: 'The board already says it',
+    scoreSaid: 'Tell the person the new score.',
+  },
+  es: {
+    open: 'Abrí los resultados de la Harbor League',
+    watch: 'Quiero saber cuando cambie el marcador',
+    goals: 'Y avisame de cada gol en el feed de la liga',
+    table: 'Avisame cuando se mueva la tabla',
+    scores: 'Vigilá también la página de resultados',
+    stop: 'Ya podés dejar de vigilar la página de resultados',
+    mail: 'Avisame si alguien escribe sobre entradas',
+    scoreReason: 'Quiere saber cuando cambia el marcador',
+    goalsReason: 'Quiere cada gol cuando llega',
+    tableReason: 'Sigue la pelea por el título',
+    scoresReason: 'Un segundo vistazo al marcador',
+    stopReason: 'El tablero ya lo dice',
+    scoreSaid: 'Decirle a la persona el nuevo marcador.',
+  },
+} as const;
+
+const call = (tool: string, args: object): string => `call ${tool} ${JSON.stringify(args)}`;
+
+/** The person writes plain words; the demo tool plays the calls they stand for. */
+function demoCalls(): string {
+  const table: Record<string, string> = {};
+  for (const w of Object.values(WORDS)) {
+    table[w.open] = call('complot-browser.tabs', { action: 'new', url: `${live.board}/` });
+    table[w.watch] = call('complot-watches.watch_page', {
+      part: '1 – 0',
+      every: 10,
+      name: 'Harbor City v Rovers',
+      instruction: w.scoreSaid,
+      reason: w.scoreReason,
+      lasts: 'until_condition',
+      end_condition: w === WORDS.en ? 'the match ends' : 'termine el partido',
+    });
+    table[w.goals] = call('complot-watches.watch_address', {
+      url: live.feed,
+      wake_when: 'gains',
+      every: 30,
+      name: 'Harbor League goals',
+      reason: w.goalsReason,
+      lasts: 'always',
+    });
+    table[w.table] = call('complot-watches.watch_app', {
+      app: 'Airtable',
+      tool: 'get_standings',
+      name: 'League table',
+      every: 300,
+      reason: w.tableReason,
+      lasts: 'until_date',
+      end_date: '2027-05-30 18:00',
+    });
+    table[w.scores] = call('complot-watches.watch_address', {
+      url: live.json,
+      part: 'match.score',
+      every: 60,
+      name: 'Score page',
+      reason: w.scoresReason,
+      lasts: 'always',
+    });
+    table[w.stop] = call('complot-watches.stop_watch', { id: 'Score page', reason: w.stopReason });
+  }
+  return JSON.stringify(table);
+}
+
+const env: Record<string, string> = {
+  COMPLOT_TEST_DEMO_CALLS: demoCalls(),
+  COMPLOT_TEST_SIGNIN_FILE: signIns,
+  COMPLOT_TEST_APP_ADDRESSES: JSON.stringify(
+    Object.fromEntries(Object.entries(standIns).map(([id, server]) => [id, server.url])),
+  ),
+};
+
+// ------------------------------------------------------------------ setup
+
+/**
+ * One data folder per language: two agents (Scout with five watches, Ivy with none), the
+ * league and the mailbox connected; a goal woke Scout; the site signed out and the page watch
+ * stopped; the agent ended one address watch.
+ */
+async function setUp(language: 'en' | 'es'): Promise<string> {
+  const w = WORDS[language];
+  const into = join(work, `data-${language}`);
+  say(`setting up (${language}): two agents, five watches, a goal, a sign-out`);
+  const { app, page } = await launchApp({
+    dataDir: into,
+    env,
+    settings: {
+      'appearance.theme': 'dark',
+      'general.language': language,
+      'workspace.section': 'agents',
+    },
+    switches: [scoreSwitch()],
+  });
+  page.on('pageerror', (error) => say(`  PAGE ERROR: ${error.message}`));
+  try {
+    await resize(app, 1280, 800);
+    await createAgent(page, 'Ivy', language === 'en' ? 'Plans the trips' : 'Planea los viajes');
+    await createAgent(
+      page,
+      'Scout',
+      language === 'en' ? 'Follows the scores' : 'Sigue los resultados',
+    );
+
+    await page.evaluate(`window.location.hash = '#/settings/apps'`);
+    await page.locator('.ag-apps').first().waitFor();
+    for (const service of ['airtable', 'fastmail']) {
+      const seen = opened().length;
+      await settings(page).locator(`.ag-catalog-row[data-service="${service}"] button`).click();
+      await until(() => opened().length > seen, 15_000, `the ${service} sign-in page`);
+      await fetch(await (standIns[service] as StandIn).approve(opened().at(-1) as string));
+      const name = service === 'airtable' ? 'Airtable' : 'Fastmail';
+      await page.waitForSelector(
+        `[data-block="mine"] .ag-app[data-app="${name}"][data-state="connected"]`,
+        { timeout: 15_000 },
+      );
+    }
+    await closeDialogs(page);
+
+    await send(page, w.open);
+    await until(() => live.hits.signIn > 0, 15_000, 'the board’s sign-in page');
+    await inPage(app, '/signin', PERSON_SIGNS_IN);
+    await until(() => live.seats() > 0, 15_000, 'the person’s seat');
+    await page.waitForTimeout(1500);
+    await send(page, w.watch);
+    await send(page, w.goals);
+    await send(page, w.table);
+    await send(page, w.scores);
+
+    await detailsOpen(page);
+    await section(page, 'watches');
+    await page.locator('[data-action="new-watch"]').click();
+    const form = page.locator('[data-form="watch"]');
+    await form.locator('textarea').fill(w.mail);
+    await form.locator('[data-action="save-watch"]').click();
+    await page.waitForSelector('.ag-watch[data-kind="mail"]');
+    await detailsClosed(page);
+
+    // A goal: the page watch and the goals feed each wake Scout once.
+    await page.waitForTimeout(12_000);
+    live.goal('home');
+    await page.waitForSelector(`${room} [data-marker="watch"]`, { timeout: 40_000 });
+    await idle(page);
+    await page.waitForTimeout(35_000);
+    await idle(page);
+    await send(page, w.stop);
+
+    // The site signs out: three looks later the page watch stops and says so once.
+    live.signOut();
+    await page
+      .waitForSelector('.ag-watch[data-kind="page"][data-state="stopped"]', {
+        state: 'attached',
+        timeout: 120_000,
+      })
+      .catch(async () => {
+        await detailsOpen(page);
+        await page.waitForSelector('.ag-watch[data-kind="page"][data-state="stopped"]', {
+          timeout: 120_000,
+        });
+      });
+    await page.waitForTimeout(2000);
+  } finally {
+    await closeApp(app, page);
+  }
+  return into;
+}
+
+const THEMES = ['dark', 'light'] as const;
+const LANGUAGES = ['en', 'es'] as const;
+const SIZES = [
+  [1280, 800],
+  [720, 600],
+] as const;
+const wanted = (theme: string, language: string): boolean =>
+  (values.theme === undefined || values.theme === theme) &&
+  (values.language === undefined || values.language === language);
+
+const prepared: Partial<Record<'en' | 'es', string>> = {};
+for (const language of LANGUAGES) {
+  if (!THEMES.some((theme) => wanted(theme, language))) continue;
+  prepared[language] = await setUp(language);
+}
+
+// ------------------------------------------------------------------ pictures
+
+const described = new Map<string, string>();
+
+for (const theme of THEMES) {
+  for (const language of LANGUAGES) {
+    const from = prepared[language];
+    if (from === undefined || !wanted(theme, language)) continue;
+    for (const [width, height] of SIZES) {
+      const runDir = join(work, `run-${theme}-${language}-${width}`);
+      cpSync(from, runDir, { recursive: true });
+      const { app, page } = await launchApp({
+        dataDir: runDir,
+        env,
+        settings: {
+          'appearance.theme': theme,
+          'general.language': language,
+          'workspace.section': 'agents',
+        },
+        switches: [scoreSwitch()],
+      });
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      const tag = `${theme}-${language}-${width}`;
+      const shot = async (name: string, what: string): Promise<void> => {
+        await page.mouse.move(4, 4);
+        await settle(page, 1200);
+        const file = `${name}-${tag}.png`;
+        await page.screenshot({ path: join(out, file) });
+        if (!described.has(name)) described.set(name, what);
+        say(`  ${file}`);
+      };
+      try {
+        await resize(app, width, height);
+        await settle(page, 1500);
+        await choose(page, 'Scout');
+        await detailsClosed(page);
+        await page
+          .locator(`${room} [data-marker="watch"]`)
+          .first()
+          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await shot(
+          'watches-wake',
+          'The turn a watch woke: the marker says which watch and that it changed; no turn before it',
+        );
+
+        await detailsOpen(page);
+        await section(page, 'watches');
+        await shot(
+          'watches-kinds',
+          'Every kind in one list: a page (stopped: signed out, with what to do), the goals feed, the league table, the ended score page, mail; each with how often and when it looked',
+        );
+        const stopped = page.locator('.ag-watch[data-kind="page"]');
+        await stopped.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await shot(
+          'watches-stopped',
+          'A page watch stopped because the site signed out: why, Open the page and Turn on',
+        );
+        await stopped.locator('[data-action="watch-log"]').click();
+        await stopped.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await shot(
+          'watches-log',
+          'The page watch’s log: first look, no change, woke with before and after, the sign-in page three times, stopped',
+        );
+        await stopped.locator('[data-action="watch-log"]').click();
+
+        await section(page, 'watches');
+        await page.locator('[data-action="new-watch"]').click();
+        const form = page.locator('[data-form="watch"]');
+        await form.getByRole('button').first().click();
+        await page.getByRole('menuitemradio').nth(1).click();
+        await form.locator('[data-field="url"]').fill(live.json);
+        await form.locator('[data-field="part"]').fill('match.score');
+        await page.keyboard.press('Tab');
+        await shot(
+          'watches-form',
+          'Watching an address by hand: what, why and how long, how often',
+        );
+        await closeDialogs(page);
+        await page.keyboard.press('Escape');
+
+        await choose(page, 'Ivy');
+        await detailsOpen(page);
+        await section(page, 'watches');
+        await shot('watches-empty', 'No watches yet: one line says to ask the agent');
+        if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
+      } finally {
+        await closeApp(app, page);
+        if (!values.keep) removeDir(runDir);
+      }
+    }
+  }
+}
+
+const names = readdirSync(out).filter((file) => file.endsWith('.png'));
+writeFileSync(
+  join(out, 'index.txt'),
+  [
+    'Watches: every kind, a stop for a sign-out, the log, the form, the empty state, a wake.',
+    'Stand-ins on 127.0.0.1 only (a scoreboard, its feed and JSON, a league table, a mailbox).',
+    '',
+    ...[...described].map(([name, what]) => `${name}: ${what}`),
+    '',
+    ...names.sort(),
+  ].join('\n'),
+);
+for (const server of Object.values(standIns)) await server.close();
+await live.close();
+if (!values.keep) removeDir(work);
+say(`pictures in ${out}`);

@@ -1,0 +1,325 @@
+/**
+ * Watches in the real app, with the scripted tool and stand-ins on this
+ * computer only (a scoreboard behind a stand-in sign-in that keeps its score
+ * current over a socket, its scores as JSON, a league's tool server behind its
+ * own sign-in). The agent starts a watch on the page it has open; the app
+ * looks on its own and spends no turn while nothing changes; a goal wakes the
+ * agent once, with what changed; an address is watched from the form; an
+ * app's read tool is watched and an acting one refused; the site signing out
+ * stops the page watch after three looks and says so once, with what to do;
+ * the person signs in again and turns it back on; the agent ends a watch.
+ */
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import {
+  type LiveStandIns,
+  leagueTools,
+  scoreSwitch,
+  serveLive,
+} from '../../scripts/lib/standin-live.ts';
+import { type StandIn, startStandIn } from '../../scripts/lib/standin-mail.ts';
+
+const room = '.ag-room';
+
+async function send(page: Page, text: string): Promise<void> {
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 15_000 });
+}
+
+async function idle(page: Page): Promise<void> {
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 90_000 });
+}
+
+const call = (tool: string, args: object): string => `call ${tool} ${JSON.stringify(args)}`;
+
+/** Runs a script in the newest page at this address, from main's side. */
+async function inPage<T>(app: ElectronApplication, path: string, script: string): Promise<T> {
+  return app.evaluate(
+    async ({ webContents }, [where, code]) => {
+      const contents = webContents
+        .getAllWebContents()
+        .filter((entry) => new URL(entry.getURL() || 'about:blank').pathname === where)
+        .sort((a, b) => a.id - b.id)
+        .at(-1);
+      if (contents === undefined) throw new Error(`no page at ${where}`);
+      return contents.executeJavaScript(code, true);
+    },
+    [path, script] as const,
+  ) as Promise<T>;
+}
+
+/** The person signs in on the stand-in board's own sign-in page. */
+const PERSON_SIGNS_IN = `(() => {
+  document.querySelector('#email').value = 'ada@example.test';
+  document.querySelector('#password').value = 'stand-in-only';
+  document.querySelector('form').submit();
+  return true;
+})()`;
+
+async function notified(app: ElectronApplication): Promise<{ title: string; body: string }[]> {
+  return app.evaluate(
+    () =>
+      (globalThis as { __complotNotify?: { shown: { title: string; body: string }[] } })
+        .__complotNotify?.shown ?? [],
+  );
+}
+
+test('a watch looks on its own and wakes the agent only when what it watches changes', async () => {
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  const work = mkdtempSync(join(ROOT, '.tmp', 'watches-'));
+  const signIns = join(work, 'sign-ins.txt');
+  const opened = (): string[] => {
+    try {
+      return readFileSync(signIns, 'utf8')
+        .split('\n')
+        .filter((line) => line !== '');
+    } catch {
+      return [];
+    }
+  };
+  let live: LiveStandIns | undefined;
+  let league: StandIn | undefined;
+  let app: ElectronApplication | undefined;
+  try {
+    live = await serveLive();
+    const tools = leagueTools(live);
+    league = await startStandIn({ name: 'League stand-in', tools });
+    const launched = await launchApp({
+      dataDir: join(work, 'data'),
+      settings: { 'workspace.section': 'agents' },
+      env: {
+        COMPLOT_TEST_SIGNIN_FILE: signIns,
+        COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({ airtable: league.url }),
+      },
+      switches: [scoreSwitch()],
+    });
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const board = live.board;
+    const rows = page.locator('.ag-watch');
+    const pageRow = page.locator('.ag-watch[data-kind="page"]');
+    const markers = page.locator(`${room} [data-marker="watch"]`);
+
+    await test.step('with no watch, the section says to ask the agent', async () => {
+      await page.locator('[data-action="new-agent"]').click();
+      const form = page.locator('[data-form="create-agent"]');
+      await form.getByLabel('Name').fill('Scout');
+      await form.getByLabel('Role').fill('Follows the scores');
+      await form.getByLabel('Instructions').fill('Be brief.');
+      await form.locator('[data-action="create"]').click();
+      await expect(page.locator('.ag-head-name')).toHaveText('Scout');
+      await idle(page);
+      const details = page.locator('[data-control="details"]');
+      if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
+      await page
+        .locator('[data-section="watches"]')
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+      await expect(page.locator('[data-empty="watches"]')).toHaveText(
+        'Ask Scout to keep an eye on something: “Tell me when the score changes”',
+      );
+    });
+
+    await test.step('the agent opens the board; the person signs in on its computer', async () => {
+      await send(page, call('complot-browser.tabs', { action: 'new', url: `${board}/` }));
+      await idle(page);
+      await expect.poll(() => live?.hits.signIn ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
+      await inPage(app as ElectronApplication, '/signin', PERSON_SIGNS_IN);
+      await expect.poll(() => live?.seats() ?? 0, { timeout: 15_000 }).toBe(1);
+      await expect(page.locator('.ag-card .ag-card-title')).toHaveText(
+        'Harbor City v Rovers · Harbor League',
+        { timeout: 15_000 },
+      );
+    });
+
+    await test.step('the agent watches the score: one row, no card, reading it now', async () => {
+      await send(
+        page,
+        call('complot-watches.watch_page', {
+          part: '1 – 0',
+          every: 10,
+          name: 'Harbor City v Rovers',
+          instruction: 'Tell the person the new score.',
+          reason: 'The person follows this match',
+          lasts: 'until_condition',
+          end_condition: 'the match ends',
+        }),
+      );
+      await idle(page);
+      await expect(pageRow).toHaveCount(1);
+      await expect(pageRow.locator('.ag-watch-said')).toHaveText('Harbor City v Rovers');
+      await expect(pageRow.locator('.ag-routine-when-words')).toContainText('Every 10 s');
+      await expect(pageRow.locator('.ag-routine-when-words')).toContainText('Until the match ends');
+      // The watch keeps a page of its own: it is not one of the agent's cards.
+      await expect(page.locator('.ag-card')).toHaveCount(1);
+      const boards = await app?.evaluate(
+        ({ webContents }, host) =>
+          webContents.getAllWebContents().filter((entry) => entry.getURL().startsWith(host)).length,
+        board,
+      );
+      expect(boards, 'the agent’s page and the watch’s own').toBe(2);
+    });
+
+    await test.step('nothing changes: looks go on, no turn is spent', async () => {
+      await page.locator('[data-action="watch-log"]').first().click();
+      const log = pageRow.locator('.ag-watch-log li');
+      await expect(pageRow.locator('.ag-watch-log li[data-outcome="nothingNew"]')).toHaveCount(1, {
+        timeout: 40_000,
+      });
+      await expect(log.last()).toContainText('First look');
+      // The page's own match clock ticked all along; the score did not.
+      await expect(markers).toHaveCount(0);
+      // Looked a few seconds ago, said to the second while the row is on screen.
+      await expect(pageRow.locator('.ag-routine-when-words')).toContainText(/Looked \d+ s ago/);
+    });
+
+    await test.step('a goal wakes the agent once, with before and after', async () => {
+      live?.goal('home');
+      await expect(markers).toHaveCount(1, { timeout: 30_000 });
+      await expect(markers.first()).toContainText('Watch · Harbor City v Rovers changed');
+      await idle(page);
+      await expect(pageRow.locator('.ag-watch-log li[data-outcome="woke"]')).toContainText(
+        'Woke it · 1 – 0 → 2 – 0',
+      );
+      await expect(pageRow.locator('.ag-routine-when-words')).toContainText('Changed');
+    });
+
+    await test.step('an address is watched from the form', async () => {
+      await page.locator('[data-action="new-watch"]').click();
+      const form = page.locator('[data-form="watch"]');
+      await expect(form).toHaveAttribute('data-shape', 'address');
+      await form.locator('[data-field="url"]').fill(live?.json ?? '');
+      await form.locator('[data-field="part"]').fill('match.score');
+      await form.getByRole('button', { name: /^Look every/ }).click();
+      await page.getByRole('menuitemradio', { name: 'Every 10 s' }).click();
+      await form.locator('[data-field="reason"]').fill('A second eye on the score');
+      await form.locator('[data-action="save-watch"]').click();
+      const row = page.locator('.ag-watch[data-kind="address"]');
+      await expect(row).toHaveCount(1);
+      await expect(row.locator('.ag-watch-said')).toHaveText('127.0.0.1');
+      await expect.poll(() => live?.hits.json ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
+    });
+
+    await test.step('an app’s read tool is watched; a tool that acts is refused', async () => {
+      await page.evaluate(`window.location.hash = '#/settings/apps'`);
+      const row = page.locator('.settings .ag-catalog-row[data-service="airtable"]');
+      const seen = opened().length;
+      await row.getByRole('button', { name: 'Connect' }).click();
+      await expect.poll(() => opened().length, { timeout: 15_000 }).toBeGreaterThan(seen);
+      const back = await (league as StandIn).approve(opened().at(-1) as string);
+      await fetch(back);
+      await expect(page.locator('.settings .ag-app[data-app="Airtable"]')).toHaveAttribute(
+        'data-state',
+        'connected',
+        { timeout: 15_000 },
+      );
+      for (let i = 0; i < 4 && (await page.getByRole('dialog').count()) > 0; i++) {
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(200);
+      }
+      await send(
+        page,
+        call('complot-watches.watch_app', {
+          app: 'Airtable',
+          tool: 'post_comment',
+          reason: 'Not a read',
+          lasts: 'once',
+        }),
+      );
+      await idle(page);
+      await expect(page.locator('.ag-watch[data-kind="tool"]')).toHaveCount(0);
+      await send(
+        page,
+        call('complot-watches.watch_app', {
+          app: 'Airtable',
+          tool: 'get_standings',
+          name: 'League table',
+          reason: 'The person wants to know when the table moves',
+          lasts: 'always',
+        }),
+      );
+      await idle(page);
+      const tool = page.locator('.ag-watch[data-kind="tool"]');
+      await expect(tool).toHaveCount(1);
+      await expect(tool.locator('.ag-routine-when-words')).toContainText('Every minute');
+      expect(live?.tableReads ?? 0, 'the first look, read now').toBeGreaterThan(0);
+      await expect(rows).toHaveCount(3);
+    });
+
+    await test.step('the site signs out: the watch stops after three looks and says so once', async () => {
+      live?.signOut();
+      await expect(pageRow).toHaveAttribute('data-state', 'stopped', { timeout: 90_000 });
+      await expect(pageRow.locator('.ag-watch-stopped')).toHaveText(
+        'Signed out · Sign in on Scout’s computer',
+      );
+      await expect(pageRow.locator('[data-action="open-watch-page"]')).toBeVisible();
+      const told = (await notified(app as ElectronApplication)).filter((n) =>
+        n.body.includes('Sign in on Scout’s computer'),
+      );
+      expect(told).toHaveLength(1);
+      // Stopped is stopped: no more looks, no second word, no turn.
+      const reads = live?.hits.signIn ?? 0;
+      await page.waitForTimeout(25_000);
+      expect(
+        (await notified(app as ElectronApplication)).filter((n) =>
+          n.body.includes('Sign in on Scout’s computer'),
+        ),
+      ).toHaveLength(1);
+      expect((live?.hits.signIn ?? 0) - reads, 'sign-in pages read after the stop').toBeLessThan(2);
+      await expect(markers).toHaveCount(1);
+    });
+
+    await test.step('the person signs in again and turns it back on', async () => {
+      const before = live?.hits.signIn ?? 0;
+      await pageRow.locator('[data-action="open-watch-page"]').click();
+      await expect.poll(() => live?.hits.signIn ?? 0, { timeout: 15_000 }).toBeGreaterThan(before);
+      await inPage(app as ElectronApplication, '/signin', PERSON_SIGNS_IN);
+      await expect.poll(() => live?.seats() ?? 0, { timeout: 15_000 }).toBe(1);
+      // The page was the person's to sign in on: handed back, then back to the conversation.
+      const handBack = page.locator('.ag-cs-pill [data-action="hand-back"]');
+      if (await handBack.isVisible()) await handBack.click();
+      const back = page.locator('[data-action="back-to-chat"]');
+      if (await back.isVisible()) await back.click();
+      const details = page.locator('[data-control="details"]');
+      if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
+      await pageRow.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await pageRow.locator('[data-action="turn-watch-on"]').click();
+      await expect(pageRow).toHaveAttribute('data-state', 'on');
+      await expect(pageRow.locator('.ag-watch-log li').first()).toHaveAttribute(
+        'data-outcome',
+        /first|nothingNew/,
+        { timeout: 30_000 },
+      );
+      await expect(markers).toHaveCount(1);
+    });
+
+    await test.step('the agent ends a watch with a last word; it can start again', async () => {
+      await send(
+        page,
+        call('complot-watches.stop_watch', {
+          id: 'League table',
+          reason: 'The season is over',
+        }),
+      );
+      await idle(page);
+      const tool = page.locator('.ag-watch[data-kind="tool"]');
+      await expect(tool).toHaveAttribute('data-state', 'ended');
+      await expect(tool.locator('.ag-routine-when-words')).toContainText('Ended by the agent');
+      await expect(tool.locator('.ag-routine-when-words')).toContainText('The season is over');
+      await expect(tool.locator('[data-action="start-watch-again"]')).toBeVisible();
+    });
+
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
+    await app?.close().catch(() => undefined);
+    await live?.close();
+    await league?.close();
+    removeDir(work);
+  }
+});

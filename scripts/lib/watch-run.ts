@@ -1,0 +1,159 @@
+/**
+ * TEST ONLY: what the watch scripts (pictures, the soak, the live run) do in
+ * the real built app: launch helpers, the agent's room, its Details, the
+ * person signing in on a stand-in's page.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import type { ElectronApplication, Page } from '@playwright/test';
+
+/** Sign-in pages the app opened in the person's browser (`COMPLOT_TEST_SIGNIN_FILE`). */
+export function opened(file: string): string[] {
+  try {
+    return readFileSync(file, 'utf8')
+      .split('\n')
+      .filter((line) => line !== '');
+  } catch {
+    return [];
+  }
+}
+
+export async function until(check: () => boolean | Promise<boolean>, ms: number, what: string) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+export async function resize(
+  app: ElectronApplication,
+  width: number,
+  height: number,
+): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (!win) return;
+      win.unmaximize();
+      win.setContentSize(size.width, size.height);
+      win.center();
+    },
+    { width, height },
+  );
+}
+
+export async function settle(page: Page, ms = 450): Promise<void> {
+  await page.waitForTimeout(ms);
+  await page.evaluate(
+    () =>
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))),
+  );
+}
+
+export const room = '.ag-room';
+export const settings = (page: Page) => page.locator('.settings');
+
+/** Agents may still be at work: the app is ended by its own process id if it does not close. */
+export async function closeApp(app: ElectronApplication, page: Page): Promise<void> {
+  await page
+    .waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 60_000 })
+    .catch(() => undefined);
+  const pid = app.process().pid;
+  const closed = await Promise.race([
+    app
+      .evaluate(({ app: electron }) => electron.exit(0))
+      .then(
+        () => true,
+        () => true,
+      ),
+    new Promise<boolean>((done) => setTimeout(() => done(false), 20_000)),
+  ]);
+  await app.close().catch(() => undefined);
+  if (!closed && pid !== undefined) {
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+  }
+}
+
+/** The person signs in on a stand-in's own page (an address and a password of their own). */
+export const PERSON_SIGNS_IN = `(() => {
+  document.querySelector('#email').value = 'ada@example.test';
+  document.querySelector('#password').value = 'stand-in-only';
+  document.querySelector('form').submit();
+  return true;
+})()`;
+
+export async function inPage(
+  app: ElectronApplication,
+  path: string,
+  script: string,
+): Promise<unknown> {
+  return app.evaluate(
+    async ({ webContents }, [where, code]) => {
+      const contents = webContents
+        .getAllWebContents()
+        .filter((entry) => new URL(entry.getURL() || 'about:blank').pathname === where)
+        .sort((a, b) => a.id - b.id)
+        .at(-1);
+      if (contents === undefined) throw new Error(`no page at ${where}`);
+      return contents.executeJavaScript(code, true);
+    },
+    [path, script] as const,
+  );
+}
+
+export async function closeDialogs(page: Page): Promise<void> {
+  for (let i = 0; i < 4 && (await page.getByRole('dialog').count()) > 0; i++) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+  }
+}
+
+export async function idle(page: Page, timeout = 90_000): Promise<void> {
+  await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout });
+}
+
+export async function send(page: Page, text: string): Promise<void> {
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
+  await idle(page);
+}
+
+export async function choose(page: Page, name: string): Promise<void> {
+  await page.locator('.ag-row', { hasText: name }).first().click();
+  await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
+}
+
+export async function detailsOpen(page: Page): Promise<void> {
+  const button = page.locator('[data-control="details"]');
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await page.locator('.ag-details').waitFor();
+}
+
+export async function detailsClosed(page: Page): Promise<void> {
+  const button = page.locator('[data-control="details"]');
+  if ((await button.count()) > 0 && (await button.getAttribute('aria-pressed')) === 'true') {
+    await button.click();
+  }
+}
+
+export async function section(page: Page, id: string): Promise<void> {
+  await page
+    .locator(`[data-section="${id}"]`)
+    .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+}
+
+export async function createAgent(page: Page, name: string, role: string): Promise<void> {
+  await page.locator('[data-action="new-agent"]').first().click();
+  const form = page.locator('[data-form="create-agent"]');
+  await form.locator('input[id$="name"]').fill(name);
+  await form.locator('[id$="role"]').fill(role);
+  await form.locator('[id$="do"]').fill(`You are ${name}. Be brief.`);
+  await form.locator('[data-action="create"]').click();
+  await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
+  await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
+  await idle(page);
+}

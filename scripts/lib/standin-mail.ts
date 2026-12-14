@@ -32,6 +32,16 @@ export interface StandInOptions {
   /** Messages already in the mailbox. */
   readonly seed?: readonly Pick<StandInMessage, 'from' | 'subject' | 'body'>[];
   readonly name?: string;
+  /** More tools beside the mail tools: each answers with what `answer` returns, as JSON. */
+  readonly tools?: readonly StandInTool[];
+}
+
+export interface StandInTool {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly annotations?: Record<string, unknown>;
+  answer(args: Record<string, unknown>): unknown;
 }
 
 export interface StandIn {
@@ -60,6 +70,9 @@ export interface StandIn {
   expireAccess(): void;
   /** Every token stops working: the sign-in lapsed. */
   revoke(): void;
+  /** The network is gone: connections are refused until `mend` (same address, same sign-ins). */
+  cut(): Promise<void>;
+  mend(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -368,7 +381,9 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
           });
           return;
         case 'tools/list':
-          reply({ tools: TOOLS });
+          reply({
+            tools: [...TOOLS, ...(options.tools ?? []).map(({ answer: _answer, ...tool }) => tool)],
+          });
           return;
         case 'tools/call': {
           const name = String(message.params?.name ?? '');
@@ -408,6 +423,11 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
               body: String(args.body),
             });
             text({ sent: true });
+            return;
+          }
+          const extra = options.tools?.find((tool) => tool.name === name);
+          if (extra !== undefined) {
+            text(extra.answer(args));
             return;
           }
           if (name === 'move_mail') {
@@ -474,6 +494,16 @@ export async function startStandIn(options: StandInOptions = {}): Promise<StandI
     revoke() {
       access.clear();
       refreshes.clear();
+    },
+    cut() {
+      return new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    },
+    mend() {
+      const port = Number(new URL(origin).port);
+      return new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
     },
     close() {
       return new Promise<void>((resolve) => {
