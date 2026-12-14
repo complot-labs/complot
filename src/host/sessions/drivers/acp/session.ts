@@ -127,11 +127,20 @@ export interface AcpSessionHandle {
   /** When the running turn began (the session's clock); `null` between turns. */
   readonly turnStartedAt: number | null;
   /**
-   * Ends the running turn as failed with `error` (the agent's reason, in its
-   * own words), after `notice` when given, and cancels the prompt on the agent
-   * so the next turn starts clean. Nothing happens between turns.
+   * The agent said, outside the protocol, that it refused the running turn
+   * (`error`, its reason in its own words). It may yet get past it by itself (a
+   * brief limit it retries), so the turn ends only if nothing arrives for the
+   * session within the grace (`silence.ts`), counted from the first such word:
+   * as failed with `error`, after `notice` when given, and with the prompt
+   * cancelled on the agent so the next turn starts clean. A sign of life drops
+   * it; a later silence still names it. Nothing happens between turns.
    */
-  failTurn(error: string, notice?: { readonly code: string; readonly text: string } | null): void;
+  refuse(error: string, notice?: Refusal['notice']): void;
+}
+
+interface Refusal {
+  readonly error: string;
+  readonly notice: { readonly code: string; readonly text: string } | null;
 }
 
 export interface AcpOpenOptions {
@@ -256,6 +265,10 @@ interface Turn {
   /** The quiet line was said: once a turn. */
   saidSilent: boolean;
   silenceTimer: ReturnType<typeof setTimeout> | null;
+  /** A refusal waiting out its grace. */
+  held: (Refusal & { readonly timer: ReturnType<typeof setTimeout> }) | null;
+  /** The last refusal the agent said in this turn, kept once it went on: a later silence names it. */
+  heard: string | null;
 }
 
 function isAbort(error: unknown): boolean {
@@ -455,9 +468,9 @@ export class AcpSession implements DriverSession {
       cwd: () => this.options.session.cwd,
       asked: (toolCallId) => this.askedAbout.has(toolCallId),
       turnStartedAt: this.turn === null || this.turn.ended ? null : this.turn.startedAt,
-      failTurn: (error, notice) => {
+      refuse: (error, notice) => {
         const turn = this.turn;
-        if (turn !== null) this.failTurn(turn, error, notice ?? null);
+        if (turn !== null) this.refuse(turn, { error, notice: notice ?? null });
       },
       mcpServers: () =>
         this.agent.agentCapabilities?.mcpCapabilities?.http
@@ -644,6 +657,8 @@ export class AcpSession implements DriverSession {
       lastSign: this.now(),
       saidSilent: false,
       silenceTimer: null,
+      held: null,
+      heard: null,
     };
     this.turn = turn;
     this.watchSilence(turn);
@@ -719,6 +734,27 @@ export class AcpSession implements DriverSession {
     this.endTurn(turn, 'failed', error);
   }
 
+  private refuse(turn: Turn, refusal: Refusal): void {
+    if (turn.ended) return;
+    turn.heard = refusal.error;
+    // The grace runs from the first word: a second one does not restart it.
+    if (turn.held !== null) return;
+    const timer = setTimeout(() => {
+      const held = turn.held;
+      turn.held = null;
+      if (held !== null) this.failTurn(turn, held.error, held.notice);
+    }, this.silence.graceMs);
+    timer.unref?.();
+    turn.held = { ...refusal, timer };
+  }
+
+  /** The agent went on: a refusal it said is not the end of the turn. */
+  private drop(turn: Turn): void {
+    if (turn.held === null) return;
+    clearTimeout(turn.held.timer);
+    turn.held = null;
+  }
+
   /** One line of the agent's error stream, for its hooks. */
   private stderrLine(line: string): void {
     if (this.closing !== null || this.options.hooks.stderr === undefined) return;
@@ -740,6 +776,7 @@ export class AcpSession implements DriverSession {
     turn.ended = true;
     if (turn.silenceTimer !== null) clearTimeout(turn.silenceTimer);
     turn.silenceTimer = null;
+    this.drop(turn);
     turn.abort.abort();
     turn.stream.finish(status);
     if (this.turn === turn) this.turn = null;
@@ -752,7 +789,9 @@ export class AcpSession implements DriverSession {
   /** The agent sent something for the session: the running turn is alive. */
   private sign(): void {
     const turn = this.turn;
-    if (turn !== null && !turn.ended) turn.lastSign = this.now();
+    if (turn === null || turn.ended) return;
+    turn.lastSign = this.now();
+    this.drop(turn);
   }
 
   /**
@@ -784,18 +823,20 @@ export class AcpSession implements DriverSession {
     }
     const quiet = now - turn.lastSign;
     const words = this.options.words();
+    // How long, in the app's words; then the refusal it said, in its own.
+    const why = (text: string) => (turn.heard === null ? text : `${text}: ${turn.heard}`);
     if (!turn.saidSilent && quiet >= this.silence.noticeMs) {
       turn.saidSilent = true;
       this.emit({
         type: 'notice',
         level: 'info',
         code: 'silent',
-        text: words.silent(quiet),
+        text: why(words.silent(quiet)),
         resetsAt: null,
       });
     }
     if (turn.unattended && quiet >= this.silence.endMs) {
-      this.failTurn(turn, words.silentEnded(quiet), null);
+      this.failTurn(turn, why(words.silentEnded(quiet)), null);
       return;
     }
     this.watchSilence(turn);

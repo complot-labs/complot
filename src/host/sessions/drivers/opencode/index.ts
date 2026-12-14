@@ -20,8 +20,10 @@
  *
  * When its gateway refuses a request (a free allowance spent), OpenCode 1.19.6
  * says so only in its own log and never answers the prompt: a session starts
- * with `--print-logs` where `opencode acp --help` lists it, and the refusal's
- * line ends the turn with its reason (see `refusal.ts`).
+ * with `--print-logs` (and `--log-level ERROR`: the refusal is an error line,
+ * the rest is noise) where `opencode acp --help` lists them, and the refusal's
+ * line ends the turn with its reason (see `refusal.ts`) unless OpenCode goes on
+ * within the grace: it retries some errors by itself.
  */
 
 import { createHash } from 'node:crypto';
@@ -68,6 +70,8 @@ import { openCodeToolHooks } from './tools.ts';
 export const OPENCODE_ARGS = ['acp'] as const;
 /** Writes OpenCode's own log to its error stream, where a refusal is said. */
 export const LOG_SWITCH = '--print-logs';
+/** Keeps that log to its error lines, where it lists the level among its choices. */
+export const LOG_LEVEL = ['--log-level', 'ERROR'] as const;
 
 /**
  * OpenCode's own switch for its updater (`OPENCODE_DISABLE_AUTOUPDATE`, read as "true" or
@@ -195,8 +199,8 @@ export class OpenCodeDriver implements ProviderDriver {
   #warm: ReturnType<typeof setTimeout> | null = null;
   /** The version the last probe saw: instructions go through only where it was checked. */
   #version: string | null = null;
-  /** Whether `acp --help` of the executable lists the log switch, asked once per path. */
-  readonly #logSwitch = new Map<string, Promise<boolean>>();
+  /** The log switches `acp --help` of the executable lists, asked once per path. */
+  readonly #logSwitch = new Map<string, Promise<readonly string[]>>();
   /** Every process and command this driver started, until it ends; refuses work after dispose. */
   readonly #life = new DriverLife('OpenCode');
 
@@ -265,8 +269,8 @@ export class OpenCodeDriver implements ProviderDriver {
     return this.#loading;
   }
 
-  /** Whether this executable's `acp --help` lists `--print-logs` (it writes its help to stderr). */
-  #logs(path: string): Promise<boolean> {
+  /** The log switches this executable's `acp --help` lists (it writes its help to stderr). */
+  #logs(path: string): Promise<readonly string[]> {
     let asked = this.#logSwitch.get(path);
     if (asked === undefined) {
       const run = heldRunner(this.#life, this.#deps.run ?? runCommand);
@@ -280,8 +284,14 @@ export class OpenCodeDriver implements ProviderDriver {
         },
         30_000,
       ).then(
-        (result) => result.code === 0 && `${result.stdout}\n${result.stderr}`.includes(LOG_SWITCH),
-        () => false,
+        (result) => {
+          const help = `${result.stdout}\n${result.stderr}`;
+          if (result.code !== 0 || !help.includes(LOG_SWITCH)) return [];
+          const [flag, level] = LOG_LEVEL;
+          const levels = help.split(/\r?\n/).find((line) => line.includes(flag));
+          return levels?.includes(`"${level}"`) ? [LOG_SWITCH, ...LOG_LEVEL] : [LOG_SWITCH];
+        },
+        () => [],
       );
       this.#logSwitch.set(path, asked);
     }
@@ -419,11 +429,12 @@ export class OpenCodeDriver implements ProviderDriver {
         id === CONTROL.agent &&
         JSON.stringify(permissionEnv(this.#catalog, mode, value, own)) !== JSON.stringify(env),
       describeStartError: (error) => (isAuthError(error) ? this.#words().signedOut : null),
-      // A refusal is said only in OpenCode's log: it ends the turn, in OpenCode's words.
+      // A refusal is said only in OpenCode's log: unless OpenCode goes on, it ends the
+      // turn, in OpenCode's words.
       stderr: (line, session) => {
         const refused = streamRefusal(line, session.sessionId, session.turnStartedAt);
         if (refused === null) return;
-        session.failTurn(
+        session.refuse(
           refused.reason,
           refused.limit ? { code: 'limitReached', text: refused.reason } : null,
         );
@@ -456,7 +467,7 @@ export class OpenCodeDriver implements ProviderDriver {
     const session = await AcpSession.open({
       launch: {
         path: located.path,
-        args: logs ? [...OPENCODE_ARGS, LOG_SWITCH] : OPENCODE_ARGS,
+        args: [...OPENCODE_ARGS, ...logs],
         cwd: options.cwd,
         env: { ...options.env, ...env, ...told, ...OPENCODE_ENV },
       },

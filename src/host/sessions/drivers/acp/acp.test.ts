@@ -15,7 +15,7 @@ import { lineDiff } from './diff.ts';
 import { type LineTransport, lineSplitter, RpcFailure, RpcPeer } from './jsonrpc.ts';
 import { type Recorded, replay } from './replay.ts';
 import { maskSecrets, replacePaths, sanitizeMessage } from './sanitize.ts';
-import { AcpSession } from './session.ts';
+import { type AcpHooks, AcpSession, type AcpSessionHandle } from './session.ts';
 import { acpWords } from './strings.ts';
 import { denyTool, toToolCall } from './tools.ts';
 import { TurnStream } from './turn.ts';
@@ -286,7 +286,8 @@ function askingAgent(outcome: 'selected' | 'cancelled'): Recorded[] {
 async function openScripted(
   script: Recorded[],
   answer: string | null,
-  silence?: { noticeMs: number; endMs: number },
+  silence?: { noticeMs: number; endMs: number; graceMs: number },
+  hooks: Omit<AcpHooks, 'configIds'> = {},
 ) {
   const played = replay(script);
   const rec = recorder('C:\\work\\project');
@@ -299,7 +300,7 @@ async function openScripted(
   const session = await AcpSession.open({
     launch: { path: 'agent.exe', args: [], cwd: 'C:\\work\\project', env: {} },
     start: played.start,
-    hooks: { configIds: {} },
+    hooks: { configIds: {}, ...hooks },
     words: () => acpWords('Tool', 'en'),
     session: options,
     clientVersion: '0.0.0-test',
@@ -439,21 +440,38 @@ describe('a turn with no sign of life', () => {
     params: { sessionId: SESSION, update: body },
   });
   /** An agent that takes the prompt, says `then`, and nothing more until it is cancelled. */
-  function silentAgent(then: Record<string, unknown>[] = []): Recorded[] {
+  function silentAgent(then: (Record<string, unknown> | string)[] = []): Recorded[] {
     const lines: [Recorded['dir'], Record<string, unknown>][] = [
       ['out', { jsonrpc: '2.0', id: 1, method: 'initialize' }],
       ['in', { jsonrpc: '2.0', id: 1, result: { protocolVersion: 1, agentCapabilities: {} } }],
       ['out', { jsonrpc: '2.0', id: 2, method: 'session/new' }],
       ['in', { jsonrpc: '2.0', id: 2, result: { sessionId: SESSION } }],
       ['out', { jsonrpc: '2.0', id: 3, method: 'session/prompt' }],
-      ...then.map((msg): [Recorded['dir'], Record<string, unknown>] => ['in', msg]),
+    ];
+    const tail: [Recorded['dir'], Record<string, unknown>][] = [
       ['out', { jsonrpc: '2.0', method: 'session/cancel' }],
       ['in', { jsonrpc: '2.0', id: 3, result: { stopReason: 'cancelled' } }],
     ];
-    return lines.map(([dir, msg]) => ({ conn: 1, dir, msg }));
+    // A string is a line on the error stream.
+    const said = then.map(
+      (msg): Recorded =>
+        typeof msg === 'string'
+          ? { conn: 1, dir: 'err', msg: {}, line: msg }
+          : { conn: 1, dir: 'in', msg },
+    );
+    const at = (dir: Recorded['dir'], msg: Record<string, unknown>): Recorded => ({
+      conn: 1,
+      dir,
+      msg,
+    });
+    return [
+      ...lines.map(([dir, msg]) => at(dir, msg)),
+      ...said,
+      ...tail.map(([dir, msg]) => at(dir, msg)),
+    ];
   }
-  // The real times are 90 s and 5 min (`silence.ts`); a test switch shortens them too.
-  const FAST = { noticeMs: 40, endMs: 150 };
+  // The real times are 90 s, 5 min and 20 s (`silence.ts`); a test switch shortens them too.
+  const FAST = { noticeMs: 40, endMs: 150, graceMs: 200 };
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const notices = (events: readonly DriverEvent[]) => events.filter((e) => e.type === 'notice');
 
@@ -509,16 +527,80 @@ describe('a turn with no sign of life', () => {
     expect(await rec.next('turnEnded')).toMatchObject({ status: 'interrupted' });
   });
 
+  /** A tool that says each error-stream line is a refusal, in those words. */
+  const refusing = (seen: { handle: AcpSessionHandle | null }): Omit<AcpHooks, 'configIds'> => ({
+    stderr: (line, handle) => {
+      seen.handle = handle;
+      handle.refuse(line, null);
+    },
+  });
+
+  it('ends a refused turn after the grace from the first word, a second one notwithstanding', async () => {
+    const seen: { handle: AcpSessionHandle | null } = { handle: null };
+    const { session, rec, played } = await openScripted(
+      silentAgent(['Rate limit exceeded.']),
+      null,
+      FAST,
+      refusing(seen),
+    );
+    const sent = Date.now();
+    await session.send({ text: 'hi', attachments: [] });
+    await pause(FAST.graceMs / 2);
+    expect(rec.events.some((event) => event.type === 'turnEnded')).toBe(false);
+    seen.handle?.refuse('Something else.', null);
+    expect(await rec.next('turnEnded')).toMatchObject({
+      status: 'failed',
+      error: 'Rate limit exceeded.',
+    });
+    // Not restarted by the second word: it would have ended a half grace later.
+    expect(Date.now() - sent).toBeLessThan(FAST.graceMs * 1.5);
+    const written = played.processes[0]?.written ?? [];
+    expect(written.filter((message) => message.method === 'session/cancel')).toHaveLength(1);
+  });
+
+  it('goes on when the tool does, and a later silence names what it said', async () => {
+    const seen: { handle: AcpSessionHandle | null } = { handle: null };
+    const going = update({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Retrying' },
+    });
+    const { session, rec } = await openScripted(
+      silentAgent(['Rate limit exceeded.', going]),
+      null,
+      FAST,
+      refusing(seen),
+    );
+    await session.send({ text: 'hi', attachments: [], unattended: true });
+    expect(await rec.next('turnEnded')).toEqual({
+      type: 'turnEnded',
+      status: 'failed',
+      model: null,
+      error: 'Tool said nothing for 1 second: Rate limit exceeded.',
+    });
+    expect(notices(rec.events)).toEqual([
+      {
+        type: 'notice',
+        level: 'info',
+        code: 'silent',
+        text: 'Tool has said nothing for 1 second: Rate limit exceeded.',
+        resetsAt: null,
+      },
+    ]);
+  });
+
   it('reads its times from the test switch only when it is well formed', async () => {
     const { silenceTimes } = await import('./silence.ts');
-    expect(silenceTimes({})).toEqual({ noticeMs: 90_000, endMs: 300_000 });
-    expect(silenceTimes({ COMPLOT_TEST_SILENCE_MS: '1500,4000' })).toEqual({
-      noticeMs: 1500,
+    expect(silenceTimes({})).toEqual({ noticeMs: 90_000, endMs: 300_000, graceMs: 20_000 });
+    // The grace keeps its share of the notice.
+    expect(silenceTimes({ COMPLOT_TEST_SILENCE_MS: '1800,4000' })).toEqual({
+      noticeMs: 1800,
       endMs: 4000,
+      graceMs: 400,
     });
     expect(silenceTimes({ COMPLOT_TEST_SILENCE_MS: '4000,1500' })).toEqual({
       noticeMs: 90_000,
       endMs: 300_000,
+      graceMs: 20_000,
     });
     expect(acpWords('OpenCode', 'es').silent(90_000)).toBe(
       'OpenCode no dice nada desde hace 90 segundos',
