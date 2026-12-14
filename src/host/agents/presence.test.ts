@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { type StandIn, startStandIn } from '../../../scripts/lib/standin-mail';
 import type { AgentDraft } from '../../shared/agents';
 import type { Presence } from '../../shared/notify';
-import { type Greeting, greetingParts, type PresenceFact } from '../../shared/presence';
+import { type Greeting, greetingParts, type Nudge, type PresenceFact } from '../../shared/presence';
 import type { Item } from '../../shared/sessions';
 import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
@@ -25,6 +25,7 @@ import {
   type CodeReader,
   citedTags,
   decideGreeting,
+  endedOnTheirOwn,
   type FactSource,
   firstLine,
   gatherFacts,
@@ -209,6 +210,7 @@ describe('the facts of a greeting', () => {
     projects: [{ id: 'p', name: 'Shop' }],
     failedRuns: [],
     failedWatches: [],
+    ended: [],
     drafts: [],
     ship: [],
     ...extra,
@@ -708,7 +710,7 @@ describe('the greeting in the chief conversation', () => {
       items(chiefThread()).some((i) => i.kind === 'notice' && i.notice.subject?.id === asked?.id),
     ).toBe(true);
     // Not now is remembered for weeks.
-    greeter.answer(asked?.id as string, 'later');
+    await greeter.answer(asked?.id as string, 'later');
     await clock.advance(DAY);
     await done(await leave(HOUR));
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -723,7 +725,7 @@ describe('the greeting in the chief conversation', () => {
     const tip = greeter.nudges.list(1)[0];
     expect(tip?.tip?.offer).toMatchObject({ capability: 'briefing', time: '09:00' });
     expect(tip?.tip?.marks.map((m) => m.seen)).toEqual([true, true, false, false]);
-    const accepted = greeter.answer(tip?.id as string, 'accept');
+    const accepted = await greeter.answer(tip?.id as string, 'accept');
     expect(accepted.state).toBe('accepted');
     expect(core.routines.list(chief.id)).toEqual([
       expect.objectContaining({ briefing: true, schedule: { kind: 'daily', time: '09:00' } }),
@@ -738,6 +740,159 @@ describe('the greeting in the chief conversation', () => {
     expect(greeter.nudges.list(5)).toHaveLength(2);
     // Three days of greetings with their demo turns: more than the default five seconds on a busy machine.
   }, 15_000);
+
+  it('brings a routine another agent suggested under the greeting, once, and Set it up makes it', async () => {
+    const { greeter, done, core, chief, writer, say, leave, settings } = await office();
+    settings.dailyTip = false;
+    const suggest = (agentId: string, name: string) =>
+      say(
+        agentId,
+        `call complot-routines.suggest_routine {"name":"${name}","prompt":"Check the export.","schedule":{"kind":"daily","time":"07:00"}}`,
+      );
+    // The chief's own suggestion already has its card in the chief's conversation: not again.
+    await suggest(chief.id, 'Lead check');
+    await suggest(writer.id, 'Nightly export');
+    await done(await greeter.heard(here));
+    await until(() => greeter.nudges.list(5).some((n) => n.kind === 'offer'));
+    const offers = () => greeter.nudges.list(10).filter((n) => n.kind === 'offer');
+    expect(offers()).toHaveLength(1);
+    const offer = offers()[0] as Nudge;
+    const suggested = core.listProposals(writer.id)[0];
+    expect(offer.offer).toEqual({
+      agentId: writer.id,
+      name: 'Nightly export',
+      instruction: 'Check the export.',
+      schedule: { kind: 'daily', time: '07:00' },
+      proposalId: suggested?.id,
+    });
+    expect(offer.threadId).toBe(core.require(chief.id).mainThreadId);
+    // Offered once: the next greeting does not bring it again.
+    await done(await leave(DAY));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(offers()).toHaveLength(1);
+    // Set it up accepts the suggestion itself: the routine is made for the agent that suggested it.
+    const accepted = await greeter.answer(offer.id, 'accept');
+    expect(accepted.state).toBe('accepted');
+    expect(core.listProposals(writer.id)[0]?.state).toBe('accepted');
+    expect(core.routines.list(writer.id)).toEqual([
+      expect.objectContaining({
+        name: 'Nightly export',
+        schedule: { kind: 'daily', time: '07:00' },
+      }),
+    ]);
+    // Accepted again from its own card: said, not made twice.
+    await expect(core.acceptProposal(suggested?.id as string, null)).rejects.toThrow(
+      'already accepted',
+    );
+    expect(core.routines.list(writer.id)).toHaveLength(1);
+  }, 15_000);
+
+  it('leaves a suggestion open where it was made on Not now, and says why a late Set it up failed', async () => {
+    const { greeter, done, core, writer, say, settings, leave } = await office();
+    settings.dailyTip = false;
+    await say(
+      writer.id,
+      'call complot-routines.suggest_routine {"name":"Weekly","prompt":"Sum up.","schedule":{"kind":"weekly","days":[1],"time":"09:00"}}',
+    );
+    await say(
+      writer.id,
+      'call complot-routines.suggest_routine {"name":"Daily","prompt":"Look.","schedule":{"kind":"daily","time":"08:00"}}',
+    );
+    await done(await greeter.heard(here));
+    await until(() => greeter.nudges.list(5).some((n) => n.kind === 'offer'));
+    // The oldest first, one per greeting.
+    const [weekly] = greeter.nudges.list(5).filter((n) => n.kind === 'offer');
+    expect(weekly?.offer?.name).toBe('Weekly');
+    expect((await greeter.answer(weekly?.id as string, 'later')).state).toBe('later');
+    expect(core.listProposals(writer.id).map((p) => p.state)).toEqual(['open', 'open']);
+    expect(core.routines.list(writer.id)).toEqual([]);
+    // The next greeting brings the next one, never the one put off.
+    await done(await leave(DAY));
+    await until(() => greeter.nudges.list(5).some((n) => n.offer?.name === 'Daily'));
+    expect(greeter.nudges.list(5).filter((n) => n.kind === 'offer')).toHaveLength(2);
+    const daily = greeter.nudges.list(5).find((n) => n.offer?.name === 'Daily') as Nudge;
+    // Dismissed from its own card meanwhile: Set it up makes nothing and says why.
+    core.dismissProposal(daily.offer?.proposalId as string);
+    const late = await greeter.answer(daily.id, 'accept');
+    expect(late).toMatchObject({ state: 'failed', error: 'This proposal was already dismissed' });
+    expect(core.routines.list(writer.id)).toEqual([]);
+  }, 15_000);
+});
+
+describe('what ended on its own', () => {
+  it('is a fact when its date came or its agent ended it, never when the person did', () => {
+    const facts = gatherFacts({
+      chiefId: 'chief',
+      chiefThreadId: 'chief-thread',
+      agents: [{ id: 'w', name: 'Writer' }],
+      states: [],
+      attention: [],
+      threads: [],
+      projects: [],
+      failedRuns: [],
+      failedWatches: [],
+      ended: [
+        {
+          kind: 'routine',
+          id: 'r1',
+          agentId: 'w',
+          name: 'Bets',
+          at: 5,
+          reason: 'All four bets were settled',
+        },
+        { kind: 'watch', id: 'w1', agentId: 'w', name: 'Refund status', at: 6, reason: '' },
+      ],
+      drafts: [],
+      ship: [],
+    });
+    expect(facts.map((fact) => [fact.kind, fact.text, fact.detail])).toEqual([
+      ['routineEnded', "Writer's routine «Bets» ended: All four bets were settled", 'Bets'],
+      ['watchEnded', 'Writer stopped watching «Refund status»', 'Refund status'],
+    ]);
+  });
+
+  it('is read from the records: an end by date or by its agent, within the window', async () => {
+    const { core, writer, harness } = await office();
+    const db = harness.db;
+    const routine = core.createRoutine(
+      {
+        agentId: writer.id,
+        name: 'Bets',
+        instruction: 'Check the bets.',
+        schedule: { kind: 'daily', time: '09:00' },
+        timeZone: 'UTC',
+        target: 'main',
+      },
+      'person',
+    );
+    const mine = core.createRoutine(
+      {
+        agentId: writer.id,
+        name: 'Mine',
+        instruction: 'Look.',
+        schedule: { kind: 'daily', time: '10:00' },
+        timeZone: 'UTC',
+        target: 'main',
+      },
+      'person',
+    );
+    const end = db.prepare(
+      'UPDATE agents_routines SET active = 0, ended_at = ?, ended_by = ?, ended_reason = ? WHERE id = ?',
+    );
+    end.run(1000, 'agent', 'All four bets were settled', routine.id);
+    end.run(1000, 'person', 'You ended it', mine.id);
+    expect(endedOnTheirOwn(db, 500)).toEqual([
+      {
+        kind: 'routine',
+        id: routine.id,
+        agentId: writer.id,
+        name: 'Bets',
+        at: 1000,
+        reason: 'All four bets were settled',
+      },
+    ]);
+    expect(endedOnTheirOwn(db, 2000)).toEqual([]);
+  });
 });
 
 // ------------------------------------------------------------------ replies

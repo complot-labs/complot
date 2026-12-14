@@ -289,6 +289,48 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       expect((mail as StandIn).sent).toHaveLength(1);
     });
 
+    await test.step('a routine another agent suggested comes under the next greeting, and Set it up makes it', async () => {
+      await page.locator('[data-action="new-agent"]').first().click();
+      const form = page.locator('[data-form="create-agent"]');
+      await form.getByLabel('Name', { exact: true }).fill('Writer');
+      await form.locator('[data-action="create"]').click();
+      await expect(page.locator('.ag-head-name')).toHaveText('Writer');
+      await idle(page);
+      await send(
+        page,
+        call('complot-routines.suggest_routine', {
+          name: 'Nightly export',
+          prompt: 'Check that last night’s export arrived and say what is missing.',
+          schedule: { kind: 'daily', time: '07:00' },
+        }),
+      );
+      const own = page.locator(`${room} [data-proposal]`);
+      await expect(own).toHaveAttribute('data-state', 'open', { timeout: 60_000 });
+      await idle(page);
+      await page.locator('.ch-tile-hit').click();
+      await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
+      expect(await jump(page, DAY)).toBe('greet:first');
+      const offer = page.locator(`${room} [data-card="offer"]`);
+      await expect(offer).toHaveCount(1, { timeout: 60_000 });
+      await expect(offer).toContainText('Nightly export');
+      await expect(offer).toContainText('Every day at 7:00 am · Suggested by Writer');
+      await offer.locator('[data-action="accept"]').click();
+      await expect(offer).toHaveAttribute('data-state', 'accepted');
+      await expect(offer).toContainText('Set up');
+      await expect(offer.locator('[data-action]')).toHaveCount(0);
+      // The suggestion itself was accepted: its own card says so, and the routine is Writer's.
+      await page.locator('.ag-row', { hasText: 'Writer' }).locator('.ag-row-hit').click();
+      await expect(page.locator(`${room} [data-proposal]`)).toHaveAttribute(
+        'data-state',
+        'accepted',
+      );
+      await page.locator('[data-control="details"]').click();
+      await expect(page.locator('[data-section="routines"] .ag-routine')).toContainText(
+        'Nightly export',
+      );
+      await page.locator('[data-control="details"]').click();
+    });
+
     expect(errors).toEqual([]);
   } finally {
     // An agent may still be at work: leave without the "agents are working" question.

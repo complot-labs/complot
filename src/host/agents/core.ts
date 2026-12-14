@@ -669,6 +669,12 @@ export class AgentsCore {
       scheduleBriefing: (time) => {
         this.briefingPreset({ time, timeZone: null });
       },
+      // Listed newest first: the oldest is offered first.
+      suggestions: () =>
+        this.listProposals(null)
+          .filter((proposal) => proposal.kind === 'routine' && proposal.state === 'open')
+          .reverse(),
+      acceptSuggestion: (id) => this.acceptProposal(id, null),
       emit: (event, payload) => this.#o.emit(event, payload as never),
       stopped: () => this.#stopped,
     });

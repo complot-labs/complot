@@ -4,7 +4,8 @@
  * `.tmp/`: the greeting of a new day with three things and with none, the
  * return after hours (led to from Code's quiet line), each card's states (a
  * reply prepared for a mail, the question whether a project goes on, one thing
- * the chief can do with its row of marks) and the setting.
+ * the chief can do with its row of marks, a routine another agent suggested)
+ * and the setting.
  *
  *   node scripts/presence-shots.ts --out <folder> [--no-build] [--all]
  *
@@ -603,6 +604,43 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       page.locator(`${room} [data-card="stillGoing"][data-state="accepted"]`),
       'stillgoing-accepted',
       'the question answered with Open it: Opened, in one line, no buttons',
+    );
+
+    // ── A routine Writer suggested, brought under the next greeting ─────────
+    const writer = es ? 'Redacción' : 'Writer';
+    await page.locator('.ag-row', { hasText: writer }).locator('.ag-row-hit').click();
+    await page.waitForSelector(`.ag-head-name:has-text("${writer}")`);
+    await idle();
+    await page.locator(`${room} .composer-editor`).click();
+    await page.keyboard.insertText(
+      `call complot-routines.suggest_routine ${JSON.stringify({
+        name: es ? 'Exportación nocturna' : 'Nightly export',
+        prompt: es
+          ? 'Comprobar que llegó la exportación de anoche y decir qué falta.'
+          : 'Check that last night’s export arrived and say what is missing.',
+        schedule: { kind: 'daily', time: '07:00' },
+      })}`,
+    );
+    await page.keyboard.press('Enter');
+    await page.locator(`${room} [data-proposal]`).waitFor({ timeout: 30_000 });
+    await idle();
+    await openChief();
+    await jump(DAY, 'greet:first');
+    const offered = card('offer').last();
+    await offered.waitFor({ timeout: 60_000 });
+    await idle();
+    await shotOf(
+      offered,
+      'offer-offered',
+      'a routine another agent suggested, brought under the day’s greeting: its name, when it runs and who suggested it, what it will be told each time, Set it up / Not now',
+    );
+    await offered.locator('[data-action="accept"]').click();
+    const made = page.locator(`${room} [data-card="offer"][data-state="accepted"]`);
+    await made.waitFor({ timeout: 15_000 });
+    await shotOf(
+      made,
+      'offer-accepted',
+      'Set it up accepted the suggestion itself: Set up, in one line with a check, no buttons; the routine is the suggesting agent’s',
     );
   } finally {
     await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);

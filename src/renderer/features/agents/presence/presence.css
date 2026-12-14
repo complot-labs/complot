@@ -65,6 +65,10 @@
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
+  /* What a suggested routine is told each time: the substance, in the first ink. */
+  .pr-ink {
+    color: var(--text);
+  }
   /* The mail it answers is one click away: the line itself is the way there. */
   .pr-source {
     padding: 0;

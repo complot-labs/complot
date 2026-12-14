@@ -1,8 +1,9 @@
 /**
  * The cards the chief leaves in its conversation, in the request card's
  * language (a mark in a badge, the title, at most two choices): a reply
- * prepared for a mail, the question whether a project goes on, and one thing
- * it can do. None of them asks to allow anything, so every badge is neutral.
+ * prepared for a mail, the question whether a project goes on, one thing it
+ * can do, and a routine another agent suggested. None of them asks to allow
+ * anything, so every badge is neutral.
  *
  * A reply is sent only by the person's press on Send, through the app's own
  * send tool; until then it is words on a card.
@@ -24,9 +25,10 @@ import { Textarea } from '../../../ui/Textarea';
 import { openThing } from '../../notify';
 import { openSettings } from '../../settings/dialog-store';
 import { fail } from '../actions';
-import { clock, clockOf } from '../format';
-import { BLANK_PRESET, focusDetails, openCreate, selectAgent } from '../store';
-import { openAt } from '../team';
+import { clock, clockOf, scheduleWords } from '../format';
+import { agentOf, BLANK_PRESET, focusDetails, openCreate, selectAgent, useAgents } from '../store';
+import { agentsStrings } from '../strings';
+import { openAt, useTeam } from '../team';
 import { keepDraft, keepNudge, useDraft, useNudge } from './store';
 import { presenceStrings } from './strings';
 import './presence.css';
@@ -282,8 +284,7 @@ export function NudgeCard({
   if (nudge === null) return fallback;
   if (nudge.kind === 'tip') return <TipCard nudge={nudge} />;
   if (nudge.kind === 'stillGoing') return <StillGoingCard nudge={nudge} />;
-  // The routine or watch offer: its card comes with the follow-up that makes one.
-  return fallback;
+  return <OfferCard nudge={nudge} />;
 }
 
 function useAnswer(nudge: Nudge) {
@@ -351,6 +352,79 @@ function StillGoingCard({ nudge }: { readonly nudge: Nudge }) {
       ) : (
         <p className="pr-state" data-state={nudge.state}>
           {nudge.state === 'accepted' ? s.opened : s.putOff}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+/** A routine another agent suggested: Set it up accepts that suggestion, Not now leaves it open. */
+function OfferCard({ nudge }: { readonly nudge: Nudge }) {
+  const s = useStrings(presenceStrings);
+  const a = useStrings(agentsStrings);
+  const language = useLanguage();
+  const roster = useAgents();
+  const { proposals } = useTeam();
+  const { busy, answer } = useAnswer(nudge);
+  const offer = nudge.offer;
+  if (offer === null) return null;
+  const agent = agentOf(roster, offer.agentId);
+  // Answered on its own card meanwhile: this one says so, with nothing left to press.
+  const suggestion = proposals[offer.proposalId];
+  const elsewhere =
+    nudge.state !== 'accepted' && nudge.state !== 'later' && suggestion !== undefined
+      ? suggestion.state === 'open'
+        ? null
+        : suggestion.state
+      : null;
+  const state = elsewhere ?? nudge.state;
+  return (
+    <Card mark="alarm-clock" title={offer.name} state={state} kind="offer">
+      <p className="pr-line">
+        {scheduleWords(offer.schedule, language, a)}
+        {agent === null ? '' : ` · ${s.offerBy(agent.name)}`}
+      </p>
+      <p className="pr-line pr-ink">{offer.instruction}</p>
+      {state === 'open' || state === 'failed' ? (
+        <>
+          {state === 'failed' && nudge.error !== null && (
+            <p className="pr-state" data-state="failed">
+              {s.offerFailed(nudge.error)}
+            </p>
+          )}
+          <div className="th-request-actions">
+            <Button
+              size={28}
+              variant="primary"
+              loading={busy === 'accept'}
+              disabled={busy !== null}
+              data-action="accept"
+              onClick={() => void answer('accept')}
+            >
+              {s.offerDo}
+            </Button>
+            <Button
+              size={28}
+              variant="quiet"
+              loading={busy === 'later'}
+              disabled={busy !== null}
+              data-action="later"
+              onClick={() => void answer('later')}
+            >
+              {s.notNow}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <p className="pr-state" data-state={state}>
+          {state === 'accepted' && <Icon name="check" size={14} />}
+          {state === 'accepted'
+            ? s.offerMade
+            : state === 'dismissed'
+              ? s.offerDismissed
+              : state === 'expired'
+                ? s.offerExpired
+                : s.notNow}
         </p>
       )}
     </Card>
