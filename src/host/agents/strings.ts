@@ -218,3 +218,39 @@ export const agentStrings = defineStrings({
     signInClose: 'Ya se puede cerrar esta pestaña y volver a Complot',
   },
 });
+
+/** What the agents domain says to the person about a watch: lines in the conversation and notifications. */
+export const watchStrings = defineStrings({
+  en: {
+    stoppedSignedOut: (name: string, agent: string) =>
+      `The watch “${name}” stopped: the site signed out. Sign in on ${agent}’s computer, then turn the watch back on.`,
+    stoppedBlocked: (name: string, agent: string) =>
+      `The watch “${name}” stopped: the site is blocked for ${agent}. Allow it, then turn the watch back on.`,
+    stoppedGone: (name: string, agent: string) =>
+      `The watch “${name}” stopped: what it read is no longer there. Ask ${agent} to watch it again.`,
+    stoppedFailing: (name: string) =>
+      `The watch “${name}” stopped after three failed looks. Turn it back on to try again.`,
+    ceiling: (name: string, perHour: number) =>
+      `The watch “${name}” changed more than ${perHour === 1 ? 'once' : `${perHour} times`} this hour. The rest waits for the next hour.`,
+    endedByDate: 'Its end date came',
+    endedByAgent: 'Ended by the agent',
+    ended: (name: string) => `The watch “${name}” ended`,
+  },
+  es: {
+    stoppedSignedOut: (name: string, agent: string) =>
+      `La vigilancia «${name}» se detuvo: el sitio cerró la sesión. Hay que iniciar sesión en la computadora de ${agent} y volver a encenderla.`,
+    stoppedBlocked: (name: string, agent: string) =>
+      `La vigilancia «${name}» se detuvo: el sitio está bloqueado para ${agent}. Hay que permitirlo y volver a encenderla.`,
+    stoppedGone: (name: string, agent: string) =>
+      `La vigilancia «${name}» se detuvo: lo que leía ya no está. Se le puede pedir a ${agent} que lo vigile de nuevo.`,
+    stoppedFailing: (name: string) =>
+      `La vigilancia «${name}» se detuvo tras tres intentos fallidos. Se puede volver a encender para probar de nuevo.`,
+    ceiling: (name: string, perHour: number) =>
+      `La vigilancia «${name}» cambió más de ${perHour === 1 ? 'una vez' : `${perHour} veces`} en esta hora. El resto espera a la hora siguiente.`,
+    endedByDate: 'Llegó su fecha de fin',
+    endedByAgent: 'La terminó el agente',
+    ended: (name: string) => `La vigilancia «${name}» terminó`,
+  },
+});
+
+export type WatchWords = (typeof watchStrings)['en'];

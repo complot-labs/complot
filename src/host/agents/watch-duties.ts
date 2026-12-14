@@ -1,0 +1,429 @@
+/**
+ * What the agents domain does for watches beyond storing and looking: makes
+ * one (checking what it follows), starts one for an agent's tool (with its
+ * first look), ends one, wakes the agent with what changed, and tells the
+ * person, once, when a watch stops on its own, reaches its ceiling or ends on
+ * its date. The core hands it the few things it needs; nothing here reaches
+ * into the core.
+ */
+import type { Agent, ConnectedApp, Watch, WatchDraft, WatchLook } from '../../shared/agents';
+import type { Language } from '../../shared/i18n';
+import { cleanReason, type EndedBy } from '../../shared/routine-life';
+import type { MessageOrigin, Notice } from '../../shared/sessions';
+import type { BrowserService } from '../browser/service';
+import { ToolError } from '../tools/types';
+import type { Accounts } from './accounts';
+import type { AppStore } from './apps';
+import { watchForModel } from './framing';
+import type { ListedSite } from './sites';
+import { watchStrings } from './strings';
+import { changeForModel, mailLifeForModel } from './watch-framing';
+import { lifeForModel, untilInstant } from './watch-life';
+import type { WatchReaders } from './watch-readers';
+import type { WatchToolHost } from './watch-tools';
+import {
+  defaultName,
+  isMailWatch,
+  publicWatch,
+  WatchError,
+  type WatchNews,
+  type WatchRecord,
+  type WatchRunner,
+  type WatchStore,
+} from './watches';
+
+/** How long a tool waits for a new watch's first look before it answers anyway. */
+const FIRST_LOOK_MS = 40_000;
+
+/** A refusal the interface and the tools word (the core's `AgentsError`). */
+type Refuse = (code: string, message: string) => Error;
+
+export interface WatchDutiesDeps {
+  readonly store: WatchStore;
+  readonly runner: () => WatchRunner;
+  readonly readers: WatchReaders;
+  readonly apps: AppStore;
+  readonly accounts: Accounts;
+  agent(id: string): Agent | null;
+  require(id: string): Agent;
+  browser(): BrowserService | null;
+  /** Addresses can be read here (the browser's engine, or a stand-in in tests). */
+  readsAddresses(): boolean;
+  /** A listed service's site (its feed), for a mail watch on a site. */
+  site(service: string): ListedSite | null;
+  now(): number;
+  language(): Language;
+  refuse: Refuse;
+  emitChanged(watch: Watch): void;
+  note(threadId: string, notice: Notice): void;
+  notify(agentId: string, threadId: string | null, text: string): void;
+  /** The agent's main conversation, made if it has none yet. */
+  mainThread(agent: Agent): Promise<string>;
+  send(threadId: string, text: string, origin: MessageOrigin): Promise<unknown>;
+  /** The apps granted to this agent's conversation. */
+  granted(agentId: string, threadId: string | null): readonly ConnectedApp[];
+}
+
+export class WatchDuties {
+  readonly #d: WatchDutiesDeps;
+
+  constructor(deps: WatchDutiesDeps) {
+    this.#d = deps;
+  }
+
+  #words() {
+    return watchStrings[this.#d.language()];
+  }
+
+  #call<T>(work: () => T): T {
+    try {
+      return work();
+    } catch (error) {
+      if (error instanceof WatchError) throw this.#d.refuse('agents.invalid', error.message);
+      throw error;
+    }
+  }
+
+  /** Makes a watch, checking what it follows; it looks for the first time soon after. */
+  create(draft: WatchDraft): Watch {
+    const d = this.#d;
+    d.require(draft.agentId);
+    const kind = draft.kind ?? 'app';
+    const target = draft.target ?? null;
+    let app: ConnectedApp | null = null;
+    let onSite = false;
+    if (kind === 'app') {
+      app = draft.appId == null ? null : d.apps.get(draft.appId);
+      const mail = target === null || (target.kind === 'app' && target.tool === null);
+      const site = app?.transport.kind === 'site' ? app.transport : null;
+      if (mail && site !== null) {
+        // A site is watched only by the agent whose browser is signed in to it, and only if it lists mail.
+        const listed = site.service === null ? null : d.site(site.service);
+        if (site.agentId !== draft.agentId || (listed?.site.feed ?? null) === null) {
+          throw d.refuse('agents.invalid', 'This site cannot be watched by this agent');
+        }
+        onSite = true;
+      } else if (app === null || app.transport.kind !== 'account') {
+        throw d.refuse('agents.invalid', 'A watch needs an app signed in with its own account');
+      }
+    } else {
+      if (target === null || target.kind !== kind) {
+        throw d.refuse('agents.invalid', 'Say what the watch follows');
+      }
+      if (!('url' in target) || !/^https?:\/\//i.test(target.url)) {
+        throw d.refuse('agents.invalid', 'A watch reads an http or https address');
+      }
+      const browser = d.browser();
+      const reads = kind === 'page' ? browser?.available === true : d.readsAddresses();
+      if (!reads) {
+        throw d.refuse('agents.invalid', 'Pages and addresses are watched only inside the app');
+      }
+    }
+    const name = draft.name?.trim() || defaultName(target, app);
+    // In an agent's computer, sending and deleting always ask; a page or an address only reads.
+    const actsFreely = kind === 'app' && !onSite && draft.actsFreely === true;
+    const watch = this.#call(() =>
+      d.store.create({ ...draft, kind, target, name, actsFreely }, d.now()),
+    );
+    d.emitChanged(publicWatch(watch));
+    d.runner().changed();
+    return publicWatch(watch);
+  }
+
+  /** Switches a watch on or off; on again after it ended is Start again, if its end is still ahead. */
+  setActive(id: string, active: boolean): Watch {
+    const d = this.#d;
+    const current = d.store.get(id);
+    if (current === null) throw d.refuse('agents.not_found', `No watch ${id}`);
+    if (
+      active &&
+      current.ended !== null &&
+      current.life?.kind === 'until' &&
+      untilInstant(current.life.at) < d.now()
+    ) {
+      throw d.refuse('agents.invalid', 'Its end date passed. Change it first.');
+    }
+    const watch = this.#call(() => d.store.setActive(id, active, d.now()));
+    d.emitChanged(publicWatch(watch));
+    d.runner().changed();
+    return publicWatch(watch);
+  }
+
+  /** Ends a watch of this agent, by its id or its name; kept, with why. */
+  end(agentId: string, idOrName: string, reason: string, by: EndedBy): Watch {
+    const d = this.#d;
+    const wanted = idOrName.trim().toLowerCase();
+    const mine = d.store.list(agentId).filter((w) => w.ended === null);
+    const watch =
+      mine.find((w) => w.id === idOrName) ?? mine.find((w) => w.name.toLowerCase() === wanted);
+    if (watch === undefined) {
+      const names = mine.map((w) => `“${w.name}”`);
+      throw d.refuse(
+        'agents.invalid',
+        names.length === 0
+          ? 'You have no watches running.'
+          : `No watch named ${idOrName}. Yours: ${names.join(', ')}.`,
+      );
+    }
+    const ended = d.store.end(watch.id, { at: d.now(), by, reason: cleanReason(reason) });
+    d.emitChanged(publicWatch(ended));
+    d.runner().changed();
+    void this.ended(ended);
+    return publicWatch(ended);
+  }
+
+  /** A watch an agent starts: made, then its first look, so the tool can say what it reads now. */
+  async start(
+    draft: WatchDraft & { readonly name: string },
+    signal: AbortSignal,
+  ): Promise<{ readonly watch: Watch; readonly look: WatchLook | null }> {
+    const d = this.#d;
+    const made = this.create(draft);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      d.runner().lookNow(made.id),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, FIRST_LOOK_MS);
+        signal.addEventListener('abort', () => resolve(null), { once: true });
+      }),
+    ]).finally(() => clearTimeout(timer));
+    const look = d.store.looks(made.id, 1)[0] ?? null;
+    if (look?.outcome === 'failed' && look.reason === 'blocked') {
+      // A site the person blocked is not watched: nothing is kept.
+      d.store.remove(made.id);
+      d.runner().changed();
+      throw new ToolError('This site is blocked for you, so it cannot be watched.');
+    }
+    const watch = d.store.get(made.id);
+    return { watch: publicWatch(watch ?? (made as WatchRecord)), look };
+  }
+
+  /** A watch's wake, in the agent's main conversation, marked as the watch's. */
+  async wake(
+    watch: WatchRecord,
+    news: WatchNews,
+  ): Promise<{ readonly threadId: string | null; readonly done: Promise<unknown> }> {
+    const d = this.#d;
+    const agent = d.agent(watch.agentId);
+    if (agent === null || agent.paused) throw d.refuse('agents.paused', 'The agent is paused');
+    const threadId = await d.mainThread(agent);
+    const life = lifeForModel(watch.reason, watch.life, d.now());
+    let text: string;
+    let count: number;
+    let change: string | null;
+    if (news.kind === 'arrived') {
+      const told = watchForModel(
+        news.app.name,
+        news.found.map((item) => item.data),
+        watch.instruction,
+        news.app.transport.kind === 'site' ? news.app.transport.url : null,
+      );
+      text =
+        watch.reason === null && watch.life === null
+          ? told
+          : `${told}\n\n${mailLifeForModel(watch.name, life)}`;
+      count = news.found.length;
+      change = null;
+    } else {
+      const app = watch.appId === null ? null : d.apps.get(watch.appId);
+      const target = watch.target;
+      const where =
+        target === null || target.kind === 'app'
+          ? `${app?.name ?? watch.name}${target?.kind === 'app' && target.tool !== null ? ` (${target.tool})` : ''}`
+          : target.url;
+      text = changeForModel({
+        name: watch.name,
+        kind: watch.kind,
+        where,
+        test: watch.test,
+        before: news.before,
+        after: news.after,
+        line: news.line,
+        added: news.added,
+        removed: news.removed,
+        instruction: watch.instruction,
+        life,
+      });
+      const list = news.after.ids !== null;
+      count = list ? news.added.length : 1;
+      change = news.line;
+    }
+    const done = d.send(threadId, text, {
+      kind: 'watch',
+      watchId: watch.id,
+      app: watch.name,
+      count,
+      said: watch.instruction,
+      on: watch.kind,
+      change,
+    });
+    return { threadId, done };
+  }
+
+  /** Where the agent talks: its main conversation, made if it has none yet; `null` if it cannot be. */
+  async #where(agentId: string): Promise<{ agent: Agent; threadId: string | null } | null> {
+    const agent = this.#d.agent(agentId);
+    if (agent === null) return null;
+    try {
+      return { agent, threadId: await this.#d.mainThread(agent) };
+    } catch {
+      return { agent, threadId: agent.mainThreadId };
+    }
+  }
+
+  /** It stopped looking on its own: one line where the agent talks, and one notification. */
+  async stopped(watch: WatchRecord): Promise<void> {
+    const d = this.#d;
+    const where = await this.#where(watch.agentId);
+    if (where === null || watch.stopped === null) return;
+    const { agent, threadId } = where;
+    const w = this.#words();
+    const text =
+      watch.stopped.reason === 'signedOut'
+        ? w.stoppedSignedOut(watch.name, agent.name)
+        : watch.stopped.reason === 'blocked'
+          ? w.stoppedBlocked(watch.name, agent.name)
+          : watch.stopped.reason === 'gone'
+            ? w.stoppedGone(watch.name, agent.name)
+            : w.stoppedFailing(watch.name);
+    if (threadId !== null) {
+      d.note(threadId, {
+        level: 'warn',
+        code: 'watchStopped',
+        text,
+        resetsAt: null,
+        subject: { kind: 'watch', id: watch.id },
+      });
+    }
+    d.notify(agent.id, threadId, text);
+  }
+
+  /** It reached its ceiling for the hour: said once, where the agent talks. */
+  async ceiling(watch: WatchRecord): Promise<void> {
+    const d = this.#d;
+    const where = await this.#where(watch.agentId);
+    if (where?.threadId == null) return;
+    d.note(where.threadId, {
+      level: 'info',
+      code: 'watchCeiling',
+      text: this.#words().ceiling(watch.name, watch.perHour),
+      resetsAt: null,
+      subject: { kind: 'watch', id: watch.id },
+    });
+  }
+
+  /**
+   * It ended. Its date came: one line and one notification, no turn. The agent
+   * ended it: one line with its last word. It told once: its wake says it all.
+   */
+  async ended(watch: WatchRecord): Promise<void> {
+    const d = this.#d;
+    const ending = watch.ended;
+    if (ending === null || ending.by === 'ran') return;
+    const where = await this.#where(watch.agentId);
+    if (where === null) return;
+    const { agent, threadId } = where;
+    const w = this.#words();
+    const reason =
+      ending.by === 'date' ? w.endedByDate : ending.reason === '' ? w.endedByAgent : ending.reason;
+    const text = `${w.ended(watch.name)} · ${reason}`;
+    if (threadId !== null) {
+      d.note(threadId, {
+        level: 'info',
+        code: 'ended',
+        text,
+        resetsAt: null,
+        subject: { kind: 'watch', id: watch.id },
+        life: { kind: 'watch', name: watch.name, reason },
+      });
+    }
+    if (ending.by === 'date') d.notify(agent.id, threadId, text);
+  }
+
+  /** What the watch tools ask of the domain. */
+  toolHost(): WatchToolHost {
+    const d = this.#d;
+    return {
+      watches: (agentId) => d.store.list(agentId).map(publicWatch),
+      start: (draft, signal) => this.start(draft, signal),
+      end: (agentId, id, reason) => this.end(agentId, id, reason, 'agent'),
+      partOf: async (call, what, tabId) => {
+        const browser = d.browser();
+        if (browser?.partOf === undefined || !browser.available) {
+          throw new ToolError('Your browser is not available here.');
+        }
+        return browser.partOf(call, what, tabId);
+      },
+      apps: (agentId, threadId) =>
+        d
+          .granted(agentId, threadId)
+          .filter((app) => app.transport.kind === 'account' && app.signIn?.state === 'connected'),
+      appTools: (app, signal) => d.accounts.tools(app, signal),
+      describe: (watch) => describeWatch(watch, d.now()),
+    };
+  }
+}
+
+const clip = (value: string, limit: number): string => {
+  const line = value.replace(/\s+/g, ' ').trim();
+  return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
+};
+
+function pace(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${Math.round(seconds / 3600)} h`;
+}
+
+/** A watch in one line for a model: what, how often, its state, what it read, why and until when. */
+export function describeWatch(watch: Watch, now: number): string {
+  const target = watch.target;
+  const what =
+    target === null || target.kind === 'app'
+      ? `app${target?.kind === 'app' && target.tool !== null ? ` tool ${target.tool}` : ''}`
+      : `${target.kind} ${target.url}`;
+  const test =
+    watch.test.kind === 'changes'
+      ? 'any change'
+      : watch.test.kind === 'gains'
+        ? 'a new item'
+        : 'text' in watch.test
+          ? `${watch.test.kind} "${watch.test.text}"`
+          : `${watch.test.kind} ${watch.test.value}`;
+  const life =
+    watch.life === null
+      ? 'until stopped'
+      : watch.life.kind === 'once'
+        ? 'once'
+        : watch.life.kind === 'always'
+          ? 'always'
+          : watch.life.kind === 'until'
+            ? `until ${watch.life.at.replace('T', ' ')}`
+            : `until ${watch.life.condition}`;
+  const state =
+    watch.ended !== null
+      ? 'ended'
+      : watch.stopped !== null
+        ? `stopped (${watch.stopped.reason})`
+        : watch.active
+          ? 'on'
+          : 'off';
+  const looked =
+    watch.lastLookAt === null
+      ? 'not looked yet'
+      : `looked ${pace(Math.max(1, Math.round((now - watch.lastLookAt) / 1000)))} ago`;
+  const parts = [
+    `"${watch.name}"`,
+    what,
+    `every ${pace(watch.everySeconds)}`,
+    `wakes on ${test}`,
+    state,
+    looked,
+  ];
+  if (watch.reading !== null) parts.push(`reads "${clip(watch.reading, 160)}"`);
+  if (watch.reason !== null) parts.push(`why: ${watch.reason}`);
+  parts.push(`lasts ${life}`);
+  return parts.join(' · ');
+}
+
+export { isMailWatch };

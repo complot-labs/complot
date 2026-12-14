@@ -396,4 +396,33 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_runs ADD COLUMN held_since INTEGER;
     `,
   },
+  {
+    // A watch follows more than mail: a page in the agent's browser, an address, an app's tool.
+    // `target`, `test`, `life`, `ended`, `stopped`: JSON. `reading`: what the last look read;
+    // `baseline`: what the agent was last told (JSON, NULL until the first look). `armed`: a level
+    // test may fire; `pending`: it fired and waits to be told. `said_at`: the ceiling was said.
+    // A page or an address has no app: `app_id` is ''. Looks keep what held a change back.
+    name: 'watch-kinds',
+    up: `
+      ALTER TABLE agents_watches ADD COLUMN kind TEXT NOT NULL DEFAULT 'app';
+      ALTER TABLE agents_watches ADD COLUMN name TEXT;
+      UPDATE agents_watches SET name = (SELECT a.name FROM agents_apps a WHERE a.id = agents_watches.app_id);
+      ALTER TABLE agents_watches ADD COLUMN target TEXT;
+      ALTER TABLE agents_watches ADD COLUMN test TEXT;
+      ALTER TABLE agents_watches ADD COLUMN every_seconds INTEGER NOT NULL DEFAULT 60;
+      UPDATE agents_watches SET every_seconds = every_minutes * 60;
+      ALTER TABLE agents_watches ADD COLUMN reason TEXT;
+      ALTER TABLE agents_watches ADD COLUMN life TEXT;
+      ALTER TABLE agents_watches ADD COLUMN ended TEXT;
+      ALTER TABLE agents_watches ADD COLUMN stopped TEXT;
+      ALTER TABLE agents_watches ADD COLUMN reading TEXT;
+      ALTER TABLE agents_watches ADD COLUMN baseline TEXT;
+      ALTER TABLE agents_watches ADD COLUMN armed INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE agents_watches ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agents_watches ADD COLUMN changed_at INTEGER;
+      ALTER TABLE agents_watches ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agents_watches ADD COLUMN said_at INTEGER;
+      ALTER TABLE agents_watch_looks ADD COLUMN held TEXT;
+    `,
+  },
 ];

@@ -109,7 +109,6 @@ import {
   replyForModel,
   roomForModel,
   taskForModel,
-  watchForModel,
 } from './framing';
 import { heldBy } from './holds';
 import { composeInstructions, purposeOf, type TeamMember } from './instructions';
@@ -144,14 +143,11 @@ import { abilitiesOf, StatusTracker } from './status';
 import { AgentStore } from './store';
 import { agentStrings } from './strings';
 import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
-import {
-  type Found,
-  publicWatch,
-  WatchError,
-  type WatchRecord,
-  WatchRunner,
-  WatchStore,
-} from './watches';
+import { WatchDuties } from './watch-duties';
+import { WatchReaders, type WatchReadersOptions } from './watch-readers';
+import { WatchLookError } from './watch-sources';
+import type { WatchToolHost } from './watch-tools';
+import { publicWatch, WatchError, WatchRunner, WatchStore } from './watches';
 
 type Events = AgentsDomain['events'];
 
@@ -215,6 +211,8 @@ export interface CoreOptions {
   readonly signInMs?: number;
   /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
   readonly site?: (service: string) => ListedSite | null;
+  /** How an address watch reads where there is no browser (tests point it at a stand-in). */
+  readonly watchFetch?: WatchReadersOptions['fetch'];
 }
 
 const NAME_LIMIT = 40;
@@ -298,6 +296,8 @@ export class AgentsCore {
   readonly sites: SiteSignIns;
   readonly watches: WatchStore;
   readonly watchRunner: WatchRunner;
+  readonly watchReaders: WatchReaders;
+  readonly watchDuties: WatchDuties;
   readonly questions: Questions;
   readonly status: StatusTracker;
   readonly scheduler: Scheduler;
@@ -363,6 +363,40 @@ export class AgentsCore {
       changed: (app, before) => this.#signInChanged(app, before),
     });
     this.watches = new WatchStore(options.db);
+    this.watchReaders = new WatchReaders({
+      browser: () => this.#browser(),
+      call: (app, tool, input, signal) => this.accounts.call(app, tool, input, signal),
+      ...(options.watchFetch === undefined ? {} : { fetch: options.watchFetch }),
+    });
+    this.watchDuties = new WatchDuties({
+      store: this.watches,
+      runner: () => this.watchRunner,
+      readers: this.watchReaders,
+      apps: this.apps,
+      accounts: this.accounts,
+      agent: (id) => this.store.get(id),
+      require: (id) => this.require(id),
+      browser: () => this.#browser(),
+      readsAddresses: () => this.#browser()?.available === true || options.watchFetch !== undefined,
+      site: (service) => (this.#o.site ?? catalogSite)(service),
+      now: () => this.#clock.now(),
+      language: () => this.#o.settings.language(),
+      refuse: (code, message) => new AgentsError(code, message),
+      emitChanged: (watch) => this.#o.emit('watchChanged', watch),
+      note: (threadId, notice) => {
+        this.#note(threadId, notice);
+      },
+      notify: (agentId, threadId, text) => {
+        void this.#notify(agentId, threadId, text, 'normal');
+      },
+      mainThread: async (agent) => (await this.#ensureMain(agent)).id,
+      send: (threadId, text, origin) => this.#o.sessions.sendAndWait({ threadId, text, origin }),
+      granted: (agentId, threadId) =>
+        this.apps.grantedTo([
+          `agent:${agentId}`,
+          ...(threadId === null ? [] : [`thread:${threadId}`]),
+        ]),
+    });
     const sessions = options.sessions;
     this.questions = new Questions(options.db, {
       ask: (threadId, request, signal) => sessions.ask(threadId, request, signal),
@@ -449,10 +483,18 @@ export class AgentsCore {
         tools: (app, signal) => this.accounts.tools(app, signal),
         call: (app, tool, input, signal) => this.accounts.call(app, tool, input, signal),
         site: (app, signal) => this.sites.look(app, signal),
-        wake: (watch, app, found) => this.#wakeForWatch(watch, app, found),
+        read: (watch, app, signal) => this.watchReaders.read(watch, app, signal),
+        wake: (watch, news) => this.watchDuties.wake(watch, news),
+        waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
         failure: (error) => watchFailure(error),
         onLook: (look) => this.#o.emit('watchLook', look),
         onWatch: (watch) => this.#o.emit('watchChanged', publicWatch(watch)),
+        onStopped: (watch) => void this.watchDuties.stopped(watch),
+        onEnded: (watch) => void this.watchDuties.ended(watch),
+        onCeiling: (watch) => void this.watchDuties.ceiling(watch),
+        onRemoved: (watch) =>
+          this.#o.emit('watchRemoved', { id: watch.id, agentId: watch.agentId }),
+        keepPages: (ids) => this.watchReaders.keep(ids),
       },
       this.#clock,
     );
@@ -471,6 +513,8 @@ export class AgentsCore {
           if (event.profile.startsWith('agent:')) this.status.update(event.profile.slice(6));
         }),
       );
+      // A host that stopped without closing them left watch pages behind: they go.
+      this.watchReaders.sweep();
     }
     // Not awaited: the first look at the installed tools can take many seconds, and the
     // app must not wait for it to start. What it finds also arrives as `providersChanged`.
@@ -1075,6 +1119,7 @@ export class AgentsCore {
         routines: can('routines'),
         agents: can('agents'),
         person: can('person'),
+        watches: can('routines') && (can('browser') || can('apps')),
         apps,
         sites,
         ...(can('browser') ? { spending: agent.spending } : {}),
@@ -1135,6 +1180,15 @@ export class AgentsCore {
     if (agent.tools.agents) toolsets.push('agents');
     const withBrowser = agent.tools.browser && browser?.available === true;
     if (withBrowser) toolsets.push('browser');
+    // Watches spend turns only when something changes: they follow the routines ability.
+    if (agent.tools.routines && (withBrowser || agent.tools.apps)) toolsets.push('watches');
+    const browserOptions = {
+      profile: `agent:${agent.id}`,
+      mode: agent.browserMode,
+      spending: agent.spending,
+      evaluate: false,
+      uploadRoots: [agent.workspace, ...additionalDirectories],
+    };
     const granted = agent.tools.apps
       ? this.apps.grantedTo([`agent:${agent.id}`, `thread:${thread.id}`])
       : [];
@@ -1157,17 +1211,12 @@ export class AgentsCore {
           chief: agent.primary,
           room: this.roomStore.roomOfThread(thread.id)?.roomId ?? null,
         },
-        ...(withBrowser
-          ? {
-              browser: {
-                profile: `agent:${agent.id}`,
-                mode: agent.browserMode,
-                spending: agent.spending,
-                evaluate: false,
-                uploadRoots: [agent.workspace, ...additionalDirectories],
-              },
-            }
-          : {}),
+        ...(withBrowser ? { browser: browserOptions } : {}),
+        watches: {
+          ...((this.#toolOptions.watches as Record<string, unknown> | undefined) ?? {}),
+          browser: withBrowser ? browserOptions : null,
+          apps: agent.tools.apps,
+        },
       },
       // Its asks wait for the person and join while open (`asks.ts`).
       requestApproval: this.#askAsAgent(agent.id, thread.id),
@@ -1318,33 +1367,16 @@ export class AgentsCore {
   }
 
   createWatch(draft: WatchDraft): Watch {
-    this.require(draft.agentId);
-    const app = this.apps.get(draft.appId);
-    const site = app?.transport.kind === 'site' ? app.transport : null;
-    if (site !== null) {
-      // A site is watched only by the agent whose browser is signed in to it, and only if it lists mail.
-      const listed = site.service === null ? null : (this.#o.site ?? catalogSite)(site.service);
-      if (site.agentId !== draft.agentId || (listed?.site.feed ?? null) === null) {
-        throw new AgentsError('agents.invalid', 'This site cannot be watched by this agent');
-      }
-    } else if (app === null || app.transport.kind !== 'account') {
-      throw new AgentsError(
-        'agents.invalid',
-        'A watch needs an app signed in with its own account',
-      );
-    }
-    // In an agent's computer, sending and deleting always ask: such a watch never acts alone.
-    const allowed = site === null ? draft : { ...draft, actsFreely: false };
-    const watch = this.#watchCall(() => this.watches.create(allowed, this.#clock.now()));
-    this.#o.emit('watchChanged', publicWatch(watch));
-    this.watchRunner.changed();
-    return publicWatch(watch);
+    return this.watchDuties.create(draft);
   }
 
   updateWatch(id: string, patch: WatchPatch): Watch {
     const before = this.watches.get(id);
-    const onSite = before !== null && this.apps.get(before.appId)?.transport.kind === 'site';
-    const allowed = onSite && patch.actsFreely === true ? { ...patch, actsFreely: false } : patch;
+    const app = before?.appId == null ? null : this.apps.get(before.appId);
+    // Only a watch on an app's own account may act; a site or a page only reads.
+    const onlyReads = before !== null && (before.kind !== 'app' || app?.transport.kind === 'site');
+    const allowed =
+      onlyReads && patch.actsFreely === true ? { ...patch, actsFreely: false } : patch;
     const watch = this.#watchCall(() => this.watches.update(id, allowed, this.#clock.now()));
     this.#o.emit('watchChanged', publicWatch(watch));
     this.watchRunner.changed();
@@ -1352,10 +1384,12 @@ export class AgentsCore {
   }
 
   setWatchActive(id: string, active: boolean): Watch {
-    const watch = this.#watchCall(() => this.watches.setActive(id, active, this.#clock.now()));
-    this.#o.emit('watchChanged', publicWatch(watch));
-    this.watchRunner.changed();
-    return publicWatch(watch);
+    return this.watchDuties.setActive(id, active);
+  }
+
+  /** What the watch tools ask of this domain. */
+  watchTools(): WatchToolHost {
+    return this.watchDuties.toolHost();
   }
 
   removeWatch(id: string): void {
@@ -1377,35 +1411,6 @@ export class AgentsCore {
       if (error instanceof WatchError) throw new AgentsError('agents.invalid', error.message);
       throw error;
     }
-  }
-
-  /** A watch's wake, in the agent's main conversation, marked as the watch's. */
-  async #wakeForWatch(
-    watch: WatchRecord,
-    app: ConnectedApp,
-    found: readonly Found[],
-  ): Promise<{ readonly threadId: string | null; readonly done: Promise<unknown> }> {
-    const agent = this.store.get(watch.agentId);
-    if (agent === null || agent.paused)
-      throw new AgentsError('agents.paused', 'The agent is paused');
-    const thread = await this.#ensureMain(agent);
-    const done = this.#o.sessions.sendAndWait({
-      threadId: thread.id,
-      text: watchForModel(
-        app.name,
-        found.map((item) => item.data),
-        watch.instruction,
-        app.transport.kind === 'site' ? app.transport.url : null,
-      ),
-      origin: {
-        kind: 'watch',
-        watchId: watch.id,
-        app: app.name,
-        count: found.length,
-        said: watch.instruction,
-      },
-    });
-    return { threadId: thread.id, done };
   }
 
   // ------------------------------------------------------------------ memory
@@ -4155,6 +4160,9 @@ export class AgentsCore {
 /** Why a watch's look failed, in the log's terms, with the app's or the system's words. */
 function watchFailure(error: unknown): { reason: WatchFailure; detail: string | null } {
   const message = error instanceof Error ? error.message.slice(0, 200) : null;
+  if (error instanceof WatchLookError) {
+    return { reason: error.reason, detail: error.detail ?? message };
+  }
   if (error instanceof SiteError) {
     if (error.reason === 'lapsed') return { reason: 'lapsed', detail: null };
     return { reason: error.reason === 'noFeed' ? 'noLister' : 'unreachable', detail: message };

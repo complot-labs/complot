@@ -16,8 +16,10 @@
  */
 
 import type { PolicyMode } from './browser';
+import type { Ending } from './routine-life';
 import type { PersonRequest, ProviderId, Thread } from './sessions';
 import { flag, integer } from './setting';
+import type { WatchKind, WatchLife, WatchStop, WatchTarget, WatchTest } from './watch-kinds';
 
 // ------------------------------------------------------------------- agents
 
@@ -578,15 +580,29 @@ export interface ConnectedApp {
 // ------------------------------------------------------------------ watches
 
 /**
- * An agent watching a connected app (a mail account): the app looks on its
- * own every `everyMinutes`, spends no turn while nothing is new, and wakes
- * the agent with only what arrived since the last look, under `instruction`.
+ * An agent watching something: a connected app (a mail account, or one of an
+ * app's read tools), a part of a page in its own browser, or an address read
+ * without a browser (`./watch-kinds`). The app looks on its own every
+ * `everySeconds`, spends no turn while its test is false, and wakes the agent
+ * with what changed, under `instruction`. Every watch knows why it exists
+ * (`reason`) and when it ends (`life`); an ended watch is kept, with how and
+ * why (`ended`), and can be started again.
  */
 export interface Watch {
   readonly id: string;
   readonly agentId: string;
-  readonly appId: string;
+  /** What it follows (`app` for every watch made before the other kinds). */
+  readonly kind: WatchKind;
+  /** What the person and the agent call it: the app's name for a mail watch. */
+  readonly name: string;
+  /** The connected app it reads (`app` only). */
+  readonly appId: string | null;
+  /** `null`: what arrives in `appId` (a mail watch). */
+  readonly target: WatchTarget | null;
+  readonly test: WatchTest;
   readonly instruction: string;
+  readonly everySeconds: number;
+  /** `everySeconds` in whole minutes, rounded up (older readers). */
   readonly everyMinutes: number;
   /** Local `HH:mm` hours in which it neither looks nor wakes; what arrives is told after. */
   readonly quiet: { readonly from: string; readonly to: string } | null;
@@ -596,47 +612,93 @@ export interface Watch {
   readonly actsFreely: boolean;
   readonly active: boolean;
   readonly lastLookAt: number | null;
+  /** When what it reads last changed (or its test was last true). */
+  readonly changedAt: number | null;
+  /** What it read last, short, as the page or the app gave it (`null` for a mail watch). */
+  readonly reading: string | null;
+  /** Why it exists, in the person's terms; `null` for a watch made before watches had one. */
+  readonly reason: string | null;
+  /** How long it runs; `null` for a watch made before: it runs until it is stopped. */
+  readonly life: WatchLife | null;
+  /** It ended: kept, not looking, with how and why. */
+  readonly ended: Ending | null;
+  /** It stopped looking on its own after a few failed looks, and said so once. */
+  readonly stopped: WatchStop | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
 
 export interface WatchDraft {
   readonly agentId: string;
-  readonly appId: string;
+  /** Left out: `app`. */
+  readonly kind?: WatchKind;
+  /** Left out: the app's name, or the page's or the address's site. */
+  readonly name?: string | null;
+  /** The connected app (`app` only). */
+  readonly appId?: string | null;
+  /** Left out for a mail watch; required for a page or an address. */
+  readonly target?: WatchTarget | null;
+  readonly test?: WatchTest | null;
   readonly instruction: string;
+  /** Left out: `everyMinutes`, else the kind's own default. */
+  readonly everySeconds?: number;
   readonly everyMinutes?: number;
   readonly quiet?: { readonly from: string; readonly to: string } | null;
   readonly perHour?: number;
   readonly actsFreely?: boolean;
+  readonly reason?: string | null;
+  /** Left out or `null`: until it is stopped. */
+  readonly life?: WatchLife | null;
 }
 
 export interface WatchPatch {
+  readonly name?: string;
   readonly instruction?: string;
+  readonly test?: WatchTest;
+  readonly everySeconds?: number;
   readonly everyMinutes?: number;
   readonly quiet?: { readonly from: string; readonly to: string } | null;
   readonly perHour?: number;
   readonly actsFreely?: boolean;
+  readonly reason?: string | null;
+  readonly life?: WatchLife | null;
+  /** An address watch's address. */
+  readonly url?: string;
 }
 
 /**
  * What one look found and did: the first look only learns what is already
- * there (`first`); `nothingNew`; `woke` the agent; did not wake because of the
- * ceiling (`ceiling`: what it found waits for the next hour); did not look in
- * quiet hours (`quiet`) or while the agent is paused (`paused`); or the look
- * failed (`failed`, `reason`). Looks in a row that ended the same way are one
- * entry (`looks`, from `at` to `until`).
+ * there (`first`); `nothingNew`; `woke` the agent; saw a change it holds for
+ * now (`held`: the last wake is still running or waiting for the person, or
+ * came less than a minute ago); did not wake because of the ceiling
+ * (`ceiling`: what it found waits for the next hour); did not look in quiet
+ * hours (`quiet`) or while the agent is paused (`paused`); the look failed
+ * (`failed`, `reason`); the watch stopped looking after failed looks
+ * (`stopped`, `reason`) or ended (`ended`). Looks in a row that ended the same
+ * way are one entry (`looks`, from `at` to `until`).
  */
 export type WatchOutcome =
   | 'first'
   | 'nothingNew'
   | 'woke'
+  | 'held'
   | 'ceiling'
   | 'quiet'
   | 'paused'
-  | 'failed';
+  | 'failed'
+  | 'stopped'
+  | 'ended';
 
 /** Why a look failed, for an interface to word. */
-export type WatchFailure = 'lapsed' | 'noLister' | 'unreachable' | 'appGone' | 'other';
+export type WatchFailure =
+  | 'lapsed'
+  | 'noLister'
+  | 'unreachable'
+  | 'appGone'
+  | 'signedOut'
+  | 'blocked'
+  | 'gone'
+  | 'other';
 
 export interface WatchLook {
   readonly id: number;
@@ -648,10 +710,18 @@ export interface WatchLook {
   readonly found: number;
   readonly outcome: WatchOutcome;
   readonly reason: WatchFailure | null;
-  /** The system's or the app's own words for a failure, a detail only. */
+  /**
+   * For `woke` and `held`, what changed in one line ("1 – 0 → 2 – 0"); for a
+   * failure, the system's or the app's own words, a detail only.
+   */
   readonly detail: string | null;
   /** The conversation a wake went to. */
   readonly threadId: string | null;
+  /**
+   * For `held`: what held the change back: the last wake still running or waiting for the
+   * person, or it came less than a minute ago (`window`).
+   */
+  readonly held?: 'running' | 'waiting' | 'window' | null;
 }
 
 /** A new connected app, with its secret values (stored encrypted, never returned). */

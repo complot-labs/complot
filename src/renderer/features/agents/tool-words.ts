@@ -177,6 +177,8 @@ export function doingWords(call: OwnCall, s: AgentsStrings): string {
       return call.tool === 'remember' ? s.doingRemember : s.doingMemory;
     case 'routines':
       return call.tool === 'suggest_routine' ? s.doingPropose : s.doingRoutines;
+    case 'watches':
+      return s.doingWatch;
     case 'agents':
       if (call.tool === 'assign') return s.doingAssign;
       if (call.tool === 'propose_agent' || call.tool === 'propose_team') return s.doingPropose;
@@ -270,6 +272,15 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
       return only(s.didProposeTeam);
     case 'routines.suggest_routine':
       return on(s.didSuggestRoutine, input.name);
+    case 'watches.watch_page':
+    case 'watches.watch_app':
+      return on(s.didWatchStart, input.name ?? input.app);
+    case 'watches.watch_address':
+      return { name: s.didWatchStart, target: words(input.name) ?? siteOf(input.url) };
+    case 'watches.list_watches':
+      return only(s.didWatches);
+    case 'watches.stop_watch':
+      return on(s.didWatchEnd, input.id);
     default:
       return only(doingWords(call, s));
   }

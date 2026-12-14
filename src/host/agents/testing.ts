@@ -82,11 +82,12 @@ import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import { makeHarness, silent } from '../sessions/engine/testing';
 import { testHub } from '../tools/testing';
 import type { SecretBox } from './apps';
-import { AgentsCore, type CoreSettings } from './core';
+import { AgentsCore, type CoreOptions, type CoreSettings } from './core';
 import { agentsMigrations } from './migrations';
 import type { NotifyService } from './services';
 import type { ListedSite } from './sites';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
+import { watchesToolset } from './watch-tools';
 
 type Events = AgentsDomain['events'];
 
@@ -126,6 +127,8 @@ export async function makeCore(
     signInMs?: number;
     /** A listed service signed in to on an agent's computer (a stand-in). */
     site?: (service: string) => ListedSite | null;
+    /** How an address watch reads with no browser (a stand-in). */
+    watchFetch?: CoreOptions['watchFetch'];
   } = {},
 ) {
   const harness = await makeHarness({
@@ -175,6 +178,7 @@ export async function makeCore(
     ...(options.openUrl === undefined ? {} : { openUrl: options.openUrl }),
     ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
     ...(options.site === undefined ? {} : { site: options.site }),
+    ...(options.watchFetch === undefined ? {} : { watchFetch: options.watchFetch }),
   });
   const host = core.toolHost();
   const offs = [
@@ -182,6 +186,7 @@ export async function makeCore(
     tools.hub.register(personToolset(host)),
     tools.hub.register(routinesToolset(host)),
     tools.hub.register(agentsToolset(host)),
+    tools.hub.register(watchesToolset(core.watchTools())),
     sessions.addContributor((thread) => core.contribute(thread)),
   ];
   const waitMs = options.waitMs ?? 2000;
