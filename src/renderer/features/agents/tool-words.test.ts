@@ -133,7 +133,10 @@ describe('a step in plain words', () => {
     });
     // A follow-up is said as one, not as a new task.
     expect(
-      callWords(call('complot-agents.assign', { agent: 'Research', task: 'x', follow_up: true }), s),
+      callWords(
+        call('complot-agents.assign', { agent: 'Research', task: 'x', follow_up: true }),
+        s,
+      ),
     ).toEqual({ name: 'Followed up with', target: 'Research' });
     expect(
       callWords(call('complot-agents.answer_question', { agent: 'Scout', answer: 'Warm' }), s),
