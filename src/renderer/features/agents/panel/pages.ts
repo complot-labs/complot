@@ -52,6 +52,43 @@ export function titleOf(tab: BrowserTab): string | null {
     : title;
 }
 
+/** The last part of an address's path (`notes.html` of `/docs/notes.html`); '' at a site's root. */
+function lastPartOf(url: string): string {
+  try {
+    const parts = new URL(url).pathname.split('/').filter((part) => part !== '');
+    const last = parts.at(-1) ?? '';
+    return parts.length > 1 ? `…/${decodeURIComponent(last)}` : decodeURIComponent(last);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What a page is called on its card and on its tab: its own title; else its site, and the last
+ * part of its path too when another of the pages is on the same site (`127.0.0.1:6123/notes.html`
+ * beside `127.0.0.1:6123/plan.html`), so two pages never read alike; `null` for an empty page.
+ */
+export function nameOf(tab: BrowserTab, tabs: readonly BrowserTab[] = []): string | null {
+  const title = titleOf(tab);
+  if (title !== null) return title;
+  const address = addressOf(tab);
+  const host = hostOf(address);
+  if (host === '') return null;
+  const shared = tabs.some((other) => other.id !== tab.id && hostOf(addressOf(other)) === host);
+  const last = shared ? lastPartOf(address) : '';
+  return last === '' ? host : `${host}/${last}`;
+}
+
+/**
+ * How much of a page's name a cut keeps at its end (`MiddleTruncate`'s `keep`): the part that
+ * tells it from a page on the same site, after the last `/`, or the port and what is just before
+ * it. A title is cut at its end instead: this is for a name made of an address.
+ */
+export function nameTail(name: string): number {
+  const slash = name.lastIndexOf('/');
+  return slash > 0 ? Math.ceil((name.length - slash) / 2) : 6;
+}
+
 /** Where the page is, or where it tried to go when it failed before it got there. */
 function addressOf(tab: BrowserTab): string {
   return tab.error !== null && tab.url === 'about:blank' ? tab.error.url : tab.url;
@@ -73,6 +110,10 @@ export interface PageCard {
   readonly id: string;
   /** The page's own title; `null` when it has none. */
   readonly title: string | null;
+  /** What it is called, the same as on its tab (`nameOf`); `null` for an empty page. */
+  readonly name: string | null;
+  /** What the agent asks of the person on it, in its words; `null` when it asks nothing. */
+  readonly reason: string | null;
   /** Where it is: `example.com`; '' for an empty page. */
   readonly host: string;
   /** The whole address, for the page opened large. */
@@ -100,9 +141,12 @@ function stateOf(tab: BrowserTab): PageState {
 export function pageCards(tabs: readonly BrowserTab[], acting: string | null): readonly PageCard[] {
   return tabs.map((tab) => {
     const address = addressOf(tab);
+    const reason = tab.request?.reason.trim() ?? '';
     return {
       id: tab.id,
       title: titleOf(tab),
+      name: nameOf(tab, tabs),
+      reason: reason === '' ? null : reason,
       host: hostOf(address),
       address: address === 'about:blank' ? '' : address,
       // The page it acts on in its turn: a page it used earlier and still holds is not marked.
@@ -111,4 +155,91 @@ export function pageCards(tabs: readonly BrowserTab[], acting: string | null): r
       error: tab.error,
     };
   });
+}
+
+/**
+ * The page the agent used last, once one page changed: the one an action of
+ * the agent starts on, one it asks the person to take over, or one it just
+ * opened. A page another page opened, or the person, is not one the agent
+ * used; nor is a page that only changes while the mark of an action already
+ * over is still on it (the mark fades a moment after the action, and the
+ * agent may have moved on meanwhile).
+ */
+export function usedAfter(
+  lastUsed: string | null,
+  known: readonly BrowserTab[],
+  tab: BrowserTab,
+): string | null {
+  const before = known.find((entry) => entry.id === tab.id);
+  if (before === undefined)
+    return tab.agent != null || tab.openedBy === 'agent' ? tab.id : lastUsed;
+  // Asking the person to take the page over is using it.
+  if (tab.request != null && before.request == null) return tab.id;
+  const agent = tab.agent;
+  if (agent == null) return lastUsed;
+  const starts =
+    before.agent == null || (agent.action !== null && agent.action !== before.agent.action);
+  return starts ? tab.id : lastUsed;
+}
+
+/**
+ * The page the agent used last among pages read all at once (oldest first): one
+ * an action runs on now; else the one kept from before, still open; else one
+ * still marked from an action just over; else the last the agent opened.
+ */
+export function usedIn(tabs: readonly BrowserTab[], kept: string | null): string | null {
+  return (
+    tabs.find((tab) => tab.agent != null && tab.agent.action !== null)?.id ??
+    (tabs.some((tab) => tab.id === kept) ? kept : null) ??
+    tabs.find((tab) => tab.agent != null)?.id ??
+    tabs.findLast((tab) => tab.openedBy === 'agent')?.id ??
+    null
+  );
+}
+
+/**
+ * The page the agent's computer shows on its one card: the page that asks the
+ * person for something; else the one the agent acts on in its turn; else the
+ * one the person holds; else the one the agent used last (`lastUsed`); else
+ * the newest. `null` with no page open.
+ */
+export function computerPage(
+  tabs: readonly BrowserTab[],
+  acting: string | null,
+  lastUsed: string | null,
+): BrowserTab | null {
+  return (
+    tabs.find((tab) => tab.request !== null && !tab.held) ??
+    (acting === null ? undefined : tabs.find((tab) => tab.id === acting)) ??
+    tabs.find((tab) => tab.held) ??
+    (lastUsed === null ? undefined : tabs.find((tab) => tab.id === lastUsed)) ??
+    tabs.at(-1) ??
+    null
+  );
+}
+
+/** The agent's computer as its one card says it: the page it shows, and how many more are open. */
+export interface ComputerCard {
+  readonly page: PageCard;
+  /** Pages open besides the one shown. */
+  readonly more: number;
+  readonly favicon: string | null;
+  readonly loading: boolean;
+}
+
+export function computerCard(
+  tabs: readonly BrowserTab[],
+  acting: string | null,
+  lastUsed: string | null,
+): ComputerCard | null {
+  const shown = computerPage(tabs, acting, lastUsed);
+  if (shown === null) return null;
+  const [page] = pageCards([shown], acting);
+  if (page === undefined) return null;
+  return {
+    page,
+    more: tabs.length - 1,
+    favicon: shown.favicon,
+    loading: shown.loading && page.state === 'loading',
+  };
 }

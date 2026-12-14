@@ -48,7 +48,10 @@ function toAgent(row: AgentRow): Agent {
     providerId: row.provider_id,
     controls: JSON.parse(row.controls) as Record<string, string>,
     browserMode: row.browser_mode as PolicyMode,
-    spending: (row.spending === 'never' ? 'never' : 'ask') as SpendingRule,
+    // Anything not known reads as the careful choice.
+    spending: (row.spending === 'never' || row.spending === 'without'
+      ? row.spending
+      : 'ask') as SpendingRule,
     tools,
     workspace: row.workspace,
     folders: JSON.parse(row.folders) as AgentFolder[],

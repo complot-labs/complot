@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../../shared/agents';
 import type { BrowserTab } from '../../../../shared/browser';
 import { agentsStrings } from '../strings';
-import { actingPage, browserToolOf, shownPage, stageWords } from './stage';
+import {
+  actingPage,
+  browserToolOf,
+  followedPage,
+  pickedByHand,
+  shownPage,
+  stageWords,
+  TAB_ROW,
+  tabsInRow,
+} from './stage';
 
 const s = agentsStrings.en;
 
@@ -53,6 +62,25 @@ describe('the page the large view shows', () => {
     // An agent that has just finished does not hold the view.
     expect(shownPage([tab('a'), tab('b', { agent: lingering }), tab('c')], 'gone')?.id).toBe('c');
     expect(shownPage([], 'a')).toBeNull();
+  });
+});
+
+describe('the large view follows the agent', () => {
+  it('goes to the page the agent uses now, a page it just opened included', () => {
+    expect(followedPage({ tabId: 'a', byHand: false }, 'b')).toBe('b');
+    expect(followedPage({ tabId: 'a', byHand: false }, 'a')).toBe('a');
+    expect(followedPage({ tabId: 'a', byHand: false }, null)).toBe('a');
+  });
+
+  it('stays on a page the person picked by hand', () => {
+    expect(followedPage({ tabId: 'a', byHand: true }, 'b')).toBe('a');
+  });
+
+  it('follows again once the person goes back to the agent’s page', () => {
+    expect(pickedByHand('a', 'b')).toBe(true);
+    expect(pickedByHand('b', 'b')).toBe(false);
+    // With no page of its own in use, any pick is the person's.
+    expect(pickedByHand('a', null)).toBe(true);
   });
 });
 
@@ -113,5 +141,33 @@ describe('the browser tool a status names', () => {
     expect(browserToolOf(working('read', 'read'))).toBeNull();
     expect(browserToolOf(working('read'))).toBe('read');
     expect(browserToolOf(undefined)).toBeNull();
+  });
+});
+
+describe('the large view’s row of pages', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const step = TAB_ROW.least + TAB_ROW.gap;
+
+  it('has a tab for every page when they fit, the page shown at its own width', () => {
+    expect(tabsInRow(ids, 'c', 200, 200 + 4 * step)).toEqual(ids);
+  });
+
+  it('keeps only whole tabs: the rest go in the menu at its end, the page shown among the tabs', () => {
+    const room = 200 + 4 * step - 1;
+    // Room for two more beside the menu.
+    const two = 200 + TAB_ROW.more + 2 * step;
+    expect(tabsInRow(ids, 'a', 200, two)).toEqual(['a', 'b', 'c']);
+    // The page shown is late in the list: it keeps its tab, the first others fill the rest.
+    expect(tabsInRow(ids, 'e', 200, two)).toEqual(['a', 'b', 'e']);
+    expect(tabsInRow(ids, 'e', 200, room).length).toBeLessThan(ids.length);
+    // No room at all beside it: the page shown alone.
+    expect(tabsInRow(ids, 'd', 200, 120)).toEqual(['d']);
+  });
+
+  it('counts the menu at the width it is drawn at', () => {
+    const two = 200 + TAB_ROW.more + 2 * step;
+    // A wider menu ("12 más") leaves room for one tab fewer.
+    expect(tabsInRow(ids, 'a', 200, two, TAB_ROW.more + 1)).toEqual(['a', 'b']);
+    expect(tabsInRow(ids, 'a', 200, two, TAB_ROW.more)).toEqual(['a', 'b', 'c']);
   });
 });

@@ -781,6 +781,17 @@ export function createDemoDriver(context: DriverContext, options?: DemoOptions):
   return new DemoDriver(context, options);
 }
 
+/**
+ * `COMPLOT_TEST_DEMO_PACE_MS`: the pause between stream deltas, for a picture of an answer still
+ * arriving. Never read in a packaged build (the demo tool is not in one).
+ */
+function testPace(): DemoOptions {
+  const raw = process.env.COMPLOT_TEST_DEMO_PACE_MS;
+  if (raw === undefined || raw.trim() === '') return {};
+  const pace = Number(raw);
+  return Number.isInteger(pace) && pace >= 0 && pace <= 2000 ? { delayMs: pace } : {};
+}
+
 export default function demoDriver(context: DriverContext): ProviderDriver {
-  return new DemoDriver(context);
+  return new DemoDriver(context, testPace());
 }

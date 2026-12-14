@@ -78,6 +78,24 @@ export function lastActivity(
   return at;
 }
 
+/**
+ * The conversation that moved last, archived ones left out: the one whose last message the
+ * roster shows when nothing else is said. A stop in a side conversation is newer than the
+ * main conversation's last answer, so the row says the stop, not "Done.".
+ */
+export function latestConversation(
+  conversations: readonly AgentConversation[] | undefined,
+): AgentConversation | null {
+  let latest: AgentConversation | null = null;
+  for (const conversation of conversations ?? []) {
+    if (conversation.thread.archivedAt !== null) continue;
+    if (latest === null || conversation.thread.updatedAt > latest.thread.updatedAt) {
+      latest = conversation;
+    }
+  }
+  return latest;
+}
+
 function matches(agent: Agent, words: readonly string[]): boolean {
   const text = `${agent.name} ${agent.role}`.toLowerCase();
   return words.every((word) => text.includes(word));
@@ -139,6 +157,17 @@ export function reorderPinned(
 /** Who a row of the conversation belongs to. */
 export type Author = 'person' | 'agent' | 'peer' | 'routine' | 'none';
 
+/**
+ * What the agent did (it remembered, asked, scheduled, offered, told the person) belongs to its
+ * run; a warning does not, nor do the events drawn across the conversation (a task handed over,
+ * a briefing's start).
+ */
+function noticeAuthor(subject: string | undefined): Author {
+  return subject === undefined || subject === 'delegation' || subject === 'briefing'
+    ? 'none'
+    : 'agent';
+}
+
 export function authorOf(row: TimelineRow): Author {
   switch (row.kind) {
     case 'user': {
@@ -163,14 +192,14 @@ export function authorOf(row: TimelineRow): Author {
     case 'work':
     case 'request':
       return 'agent';
-    case 'notice': {
-      // What the agent did (it remembered, asked, scheduled, offered) belongs to its run; a warning
-      // does not, nor do the events drawn across the conversation (a task handed over, a briefing's start).
-      const subject = row.item.notice.subject?.kind;
-      return subject === undefined || subject === 'delegation' || subject === 'briefing'
-        ? 'none'
-        : 'agent';
-    }
+    case 'notice':
+      return noticeAuthor(row.item.notice.subject?.kind);
+    case 'notices':
+      // Lines that came together (a notification, then the end of a routine) are the agent's
+      // when each of them is: they stay in its run, under one face.
+      return row.items.every((item) => noticeAuthor(item.notice.subject?.kind) === 'agent')
+        ? 'agent'
+        : 'none';
     default:
       return 'none';
   }
@@ -219,6 +248,22 @@ export interface RowPlace {
   /** A separator comes before the row: the day changed (`day`), or enough time passed (`time`). */
   readonly separator: 'day' | 'time' | null;
   readonly at: number | null;
+  /** The turn the row belongs to: the face of its run follows that turn's state. */
+  readonly turnId: string | null;
+}
+
+/** The turn a row belongs to. */
+function rowTurn(row: TimelineRow): string | null {
+  switch (row.kind) {
+    case 'work':
+      return row.nodes[0]?.item.turnId ?? null;
+    case 'notices':
+      return row.items[0]?.turnId ?? null;
+    case 'working':
+      return null;
+    default:
+      return row.item.turnId;
+  }
 }
 
 export function placeRow(
@@ -254,7 +299,14 @@ export function placeRow(
     after - at <= RUN_GAP_MS &&
     dayOf(after) === dayOf(at);
 
-  return { author, startsRun: !joinsBefore, endsRun: !joinsAfter, separator, at };
+  return {
+    author,
+    startsRun: !joinsBefore,
+    endsRun: !joinsAfter,
+    separator,
+    at,
+    turnId: rowTurn(row),
+  };
 }
 
 // -------------------------------------------------------------------- items
@@ -423,6 +475,7 @@ export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[
 const SECTIONS: readonly DetailsSection[] = [
   'about',
   'model',
+  'permission',
   'memory',
   'routines',
   'watches',
@@ -432,9 +485,9 @@ const SECTIONS: readonly DetailsSection[] = [
 ];
 
 /**
- * The sections of an agent's details, in order. How it browses (its mode, its
- * site rules, clearing what it stored) is there only while it may use its
- * browser: with the switch off none of it applies.
+ * The sections of an agent's details, in order. Its permission (the level that
+ * rules every ask) always; how it browses (its site rules, clearing what it
+ * stored) only while it may use its browser: with the switch off none of it applies.
  */
 export function detailSections(agent: Pick<Agent, 'tools'>): readonly DetailsSection[] {
   return SECTIONS.filter(

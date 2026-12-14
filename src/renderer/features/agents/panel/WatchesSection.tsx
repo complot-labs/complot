@@ -26,14 +26,15 @@ import { useApps } from '../apps';
 import { AppTile, serviceOf } from '../catalog/AppsPage';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
 import { clock, clockOf, clockRange } from '../format';
+import { useLevel } from '../level';
 import { listedSiteOf, siteOf } from '../sites';
 import { agentsStrings } from '../strings';
 import { useWatches, useWatchLooks } from '../watches';
 
 /**
- * Apps a watch of this agent can look at: signed in with their own account and
- * able to list what arrives, or a site signed in to on this agent's own
- * computer that lists its unread mail.
+ * Apps a watch of this agent can look at: signed in with their own account or
+ * connected with a key, and able to list what arrives; or a site signed in to
+ * on this agent's own computer that lists its unread mail.
  */
 function watchable(app: ConnectedApp, agentId: string): boolean {
   if (app.transport.kind === 'site') {
@@ -44,7 +45,7 @@ function watchable(app: ConnectedApp, agentId: string): boolean {
       (catalogApp(service)?.site?.feed ?? null) !== null
     );
   }
-  if (app.transport.kind !== 'account') return false;
+  if (app.transport.kind !== 'account' && app.transport.kind !== 'key') return false;
   const service = app.transport.service;
   return service === null || catalogApp(service)?.watchable === true;
 }
@@ -143,6 +144,7 @@ function WatchForm({
   const chosen = apps.find((app) => app.id === draft.appId);
   // In an agent's browser, sending and deleting always ask: there is no switch to say otherwise.
   const onSite = chosen !== undefined && siteOf(chosen) !== null;
+  const free = useLevel(agent) === 'free';
   return (
     <form className="ag-routine-form" onSubmit={submit} data-form="watch">
       {watch === null && apps.length > 1 && (
@@ -221,7 +223,14 @@ function WatchForm({
           </div>
         )}
       </div>
-      {onSite ? (
+      {free ? (
+        // Its permission asks nothing: the switch does not apply, and the line says why.
+        <div className="ag-field">
+          <span className="ag-watch-hint" data-warn="">
+            {s.watchFree}
+          </span>
+        </div>
+      ) : onSite ? (
         <div className="ag-field">
           <span className="ag-watch-hint">{s.watchSiteAsks}</span>
           {undocumentedFeed(chosen) && (

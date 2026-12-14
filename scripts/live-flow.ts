@@ -9,11 +9,18 @@
  *
  *   node scripts/live-flow.ts --provider opencode --model "<part of its name>" --steps site,shop
  *   node scripts/live-flow.ts --provider opencode --steps look
+ *   node scripts/live-flow.ts --provider opencode --model "<part>" --steps unclear,free
+ *
+ * Step `unclear` gives it a task it cannot do without knowing more (one
+ * question with options, never an ask for permission in words); step `free`
+ * sets the level that asks nothing (or reads that the tool's own mode set it)
+ * and gives it a clear task on two stand-in sites: no card.
  *
  * Every turn is added to `.tmp/live-ledger.jsonl`. Turns are counted from the
  * app's own records; `--budget` (40) is a ceiling. Spends the tool's own
  * quota: run it by hand.
  */
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -75,6 +82,30 @@ function turnsRecorded(): number {
 }
 
 let stepStart = turnsRecorded();
+/**
+ * The tool's own version for the ledger, read once with `--version` (prints and exits; it
+ * changes nothing). Only for the tool whose command is known here; null otherwise.
+ */
+const COMMANDS: Readonly<Record<string, string>> = { opencode: 'opencode' };
+let version: string | null | undefined;
+function toolVersion(): string | null {
+  if (version !== undefined) return version;
+  const command = COMMANDS[provider];
+  version = null;
+  if (command === undefined) return version;
+  try {
+    const out = execFileSync(command, ['--version'], {
+      encoding: 'utf8',
+      shell: true,
+      timeout: 20_000,
+    });
+    version = out.trim().split(/\s+/).at(-1) ?? null;
+  } catch {
+    version = null;
+  }
+  return version;
+}
+
 function record(step: string, prompt: string, why: string, extra: Record<string, unknown>): void {
   appendFileSync(
     ledger,
@@ -83,6 +114,7 @@ function record(step: string, prompt: string, why: string, extra: Record<string,
         at: new Date().toISOString(),
         section: 'agents',
         tool: provider,
+        toolVersion: toolVersion(),
         model: values.model ?? null,
         effort: values.effort ?? null,
         step,
@@ -189,6 +221,43 @@ async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
     if (await list.isVisible()) await page.keyboard.press('Escape');
   }
   say(`chosen: ${(await control.getAttribute('aria-label')) ?? ''}`);
+}
+
+/** A fresh conversation of the agent: nothing allowed in an earlier one counts. */
+/** How many conversations the app has recorded, read from its own database. */
+function threadsRecorded(): number {
+  const file = join(dataDir, 'complot.db');
+  if (!existsSync(file)) return 0;
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    const row = db.prepare('SELECT COUNT(*) AS n FROM sessions_threads').get() as { n: number };
+    return row.n;
+  } catch {
+    return 0;
+  } finally {
+    db?.close();
+  }
+}
+
+async function newConversation(): Promise<void> {
+  const before = threadsRecorded();
+  await page.locator('[data-control="conversations"]').click();
+  await page.getByRole('menuitem', { name: 'New side conversation' }).click();
+  // Its thread starts with the tool's own session, which takes a moment, and an empty
+  // conversation already on screen looks the same: a message sent before the new one
+  // exists lands in the one still shown. So wait for the app to record it.
+  const end = Date.now() + 60_000;
+  while (threadsRecorded() <= before) {
+    if (Date.now() > end) throw new Error('The side conversation did not start. Nothing was sent.');
+    await page.waitForTimeout(250);
+  }
+  await page.waitForFunction(
+    () => document.querySelectorAll('.ag-room .ab-bubble, .ag-room .th-request').length === 0,
+    null,
+    { timeout: 60_000 },
+  );
+  await page.waitForTimeout(1500);
 }
 
 async function openScout(): Promise<boolean> {
@@ -325,6 +394,97 @@ try {
         ordersBeforeAllow: before,
         orders: shop.orders.length,
         said: answer.slice(0, 300),
+      },
+    );
+  }
+  // An unclear task: it asks one short question with options, never for permission in words.
+  if (steps.includes('unclear')) {
+    if (!(await openScout())) await createScout();
+    await newConversation();
+    stepStart = turnsRecorded();
+    const prompt = 'Get me the lamp.';
+    await send(prompt);
+    const asked = await page
+      .waitForSelector(card, { timeout: 240_000 })
+      .then(() => true)
+      .catch(() => false);
+    await idle();
+    // A question the tool stopped waiting on comes back as the agent's own question card:
+    // the card is drawn again, so it is looked for again before it is read.
+    const back = asked
+      ? await page
+          .waitForSelector(card, { timeout: 30_000 })
+          .then(() => true)
+          .catch(() => false)
+      : false;
+    const cards = await page.locator(card).count();
+    const questions = await page.locator(`${card}[data-question], ${card} [data-question]`).count();
+    const shown = back
+      ? ((await page.locator(card).first().textContent({ timeout: 10_000 })) ?? '').replace(
+          /\s+/g,
+          ' ',
+        )
+      : '';
+    const said = (await bubbles()).join(' | ');
+    const inWords = /\b(may i|can i|permission|do you allow|allow me)\b/i.test(said);
+    say(`cards ${cards}, questions ${questions}: ${shown.slice(0, 300)}`);
+    say(`it said: ${said.slice(0, 300)}`);
+    await shot('live-unclear');
+    record('unclear', prompt, 'an unclear task: one question with options, no ask for permission', {
+      cards,
+      questions,
+      card: shown.slice(0, 300),
+      askedPermissionInWords: inWords,
+      said: said.slice(0, 300),
+    });
+  }
+
+  // At the level that asks nothing: a clear task on stand-in sites runs with no card.
+  if (steps.includes('free')) {
+    if (!(await openScout())) await createScout();
+    const control = page.locator('[data-control="details"]');
+    if ((await control.getAttribute('aria-pressed')) !== 'true') await control.click();
+    const permission = page.locator('[data-section="permission"]');
+    await permission.waitFor();
+    await permission.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    const lifted = (await permission.locator('[data-lifted]').count()) > 0;
+    const levelLine = ((await permission.locator('.ag-modes').textContent()) ?? '').trim();
+    say(`Permission shows: ${levelLine.slice(0, 200)} (set by the tool: ${lifted})`);
+    if (!lifted && (await permission.locator('[data-mode="free"][data-checked]').count()) === 0) {
+      await permission.locator('[data-mode="free"]').click();
+      await page.getByRole('alertdialog').getByRole('button').last().click();
+      await permission.locator('[data-mode="free"][data-checked]').waitFor();
+    }
+    await shot('live-free-level');
+    await control.click();
+    await newConversation();
+    stepStart = turnsRecorded();
+    const prompt = `Open ${shop.named}/ and ${shop.named.replace('//', '//www.')}/checkout, and tell me the price of the trail lamp on each.`;
+    await send(prompt);
+    let seen = 0;
+    const end = Date.now() + 240_000;
+    while (Date.now() < end) {
+      seen = Math.max(seen, await page.locator(card).count());
+      if (!(await busy())) break;
+      await page.waitForTimeout(1000);
+      if (turnsRecorded() > budget) throw new Error('Past the budget');
+    }
+    await idle();
+    const said = (await bubbles()).at(-1) ?? '';
+    const inWords = /\b(may i|can i|permission|do you allow|allow me)\b/i.test(said);
+    say(`cards seen: ${seen}; it said: ${said.slice(0, 300)}`);
+    await shot('live-free-done');
+    record(
+      'free',
+      prompt,
+      'a clear task at the level that asks nothing: no card on stand-in sites',
+      {
+        liftedByTool: lifted,
+        level: levelLine.slice(0, 200),
+        cardsSeen: seen,
+        price: said.includes('48.20'),
+        askedPermissionInWords: inWords,
+        said: said.slice(0, 300),
       },
     );
   }

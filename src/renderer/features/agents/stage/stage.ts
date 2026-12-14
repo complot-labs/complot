@@ -13,13 +13,32 @@ import { ownCall } from '../tool-words';
 export interface StageOpen {
   readonly agentId: string;
   readonly tabId: string;
+  /** The person picked this page by hand: it stays in front while the agent moves on. */
+  readonly byHand: boolean;
 }
 
 const stage = createStore<StageOpen | null>(null);
 
-/** Opens an agent's page large, in place of its conversation. */
-export function openStage(agentId: string, tabId: string): void {
-  stage.set({ agentId, tabId });
+/**
+ * Opens an agent's page large, in place of its conversation. It follows the
+ * agent from page to page, as its card does, unless the person picked the
+ * page by hand (`byHand`).
+ */
+export function openStage(agentId: string, tabId: string, byHand = false): void {
+  stage.set({ agentId, tabId, byHand });
+}
+
+/** A pick of the agent's own page is following it again; any other is the person's. */
+export function pickedByHand(tabId: string, agentPage: string | null): boolean {
+  return tabId !== agentPage;
+}
+
+/** Where the large view goes: the page the agent uses now, unless one was picked by hand. */
+export function followedPage(
+  open: Pick<StageOpen, 'tabId' | 'byHand'>,
+  agentPage: string | null,
+): string {
+  return open.byHand || agentPage === null ? open.tabId : agentPage;
 }
 
 /** Back to the conversation. */
@@ -29,8 +48,13 @@ export function closeStage(): void {
 
 /** The page of this agent open large, or `null` while its conversation is shown. */
 export function useStagePage(agentId: string): string | null {
+  return useStageOpen(agentId)?.tabId ?? null;
+}
+
+/** What is open large for this agent, or `null` while its conversation is shown. */
+export function useStageOpen(agentId: string): StageOpen | null {
   const open = useStore(stage);
-  return open !== null && open.agentId === agentId ? open.tabId : null;
+  return open !== null && open.agentId === agentId ? open : null;
 }
 
 /**
@@ -120,4 +144,29 @@ export function stageWords(
   if (acting !== null && acting !== page.id) return s.onAnotherPage;
   if (status?.state === 'working') return activityWords(status, s);
   return s.stageIdle;
+}
+
+/** A page's tab at its narrowest, and the gap between two tabs (`.ag-cs-tab-wrap` in agents.css). */
+export const TAB_ROW = { least: 112, gap: 4, more: 88 } as const;
+
+/**
+ * The pages that have a tab in a row `room` px wide, in their order: all of them when they fit,
+ * the page shown at its own width (`shownWidth`) and the others at their narrowest; else as many
+ * as fit beside the menu of the rest (`more`, its width as drawn once it is there), the page
+ * shown always among them. No tab is cut at the row's end: a page with no room is in the menu,
+ * whole.
+ */
+export function tabsInRow(
+  ids: readonly string[],
+  shown: string,
+  shownWidth: number,
+  room: number,
+  more: number = TAB_ROW.more,
+): readonly string[] {
+  const { least, gap } = TAB_ROW;
+  const others = ids.filter((id) => id !== shown);
+  if (shownWidth + others.length * (least + gap) <= room) return ids;
+  const fit = Math.max(0, Math.floor((room - more - shownWidth) / (least + gap)));
+  const kept = new Set([shown, ...others.slice(0, fit)]);
+  return ids.filter((id) => kept.has(id));
 }

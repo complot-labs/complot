@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { hostPid, launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
 /**
@@ -35,6 +36,8 @@ async function section(page: Page, id: string): Promise<void> {
 test('an agent is made, talks, asks, remembers, runs a routine and shares its browser', async () => {
   mkdirSync(join(ROOT, '.tmp'), { recursive: true });
   const work = mkdtempSync(join(ROOT, '.tmp', 'agents-ui-'));
+  // The folder an agent is given is outside every repository (never the one the tree belongs to).
+  const box = mkdtempSync(join(tmpdir(), 'complot-agents-ui-'));
   let site: TestSite | undefined;
   let app: ElectronApplication | undefined;
   try {
@@ -136,7 +139,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
     });
 
     await test.step('letting it browse without asking is confirmed first', async () => {
-      await section(page, 'computer');
+      await section(page, 'permission');
       await page.locator('[data-mode="free"]').click();
       const confirm = page.getByRole('alertdialog');
       await expect(confirm).toContainText('Keeper');
@@ -162,7 +165,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
 
     await test.step('a folder chosen from its details becomes a project it may use', async () => {
       // The system's folder dialog answers with this folder: the real button, bridge and main path run.
-      const folder = join(work, 'site');
+      const folder = join(box, 'site');
       mkdirSync(folder, { recursive: true });
       await app?.evaluate(({ dialog }, path) => {
         dialog.showOpenDialog = (async () => ({
@@ -185,9 +188,8 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       const card = page.locator('.ag-card');
       await expect(card).toHaveCount(1);
       await expect(card.locator('.ag-card-title')).toHaveText('Forms');
-      await expect(card.locator('.ag-card-host')).toHaveText(
-        new URL(site?.origin ?? 'http://x').host,
-      );
+      // One page: one line under its picture, its title alone (no count of other pages).
+      await expect(card.locator('.ag-card-more')).toHaveCount(0);
       // A card opens the page large, in place of the conversation.
       await card.click();
       await expect(page.locator('.ag-cs-address')).toContainText('/forms.html');
@@ -230,7 +232,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       ).toBe(true);
       // Its card says who has it; opened again, it is still in the person's hands.
       await expect(page.locator('.ag-card[data-state="held"]')).toHaveCount(1);
-      await page.locator('.ag-card-open').click();
+      await page.locator('.ag-card').click();
       await page.locator('[data-action="hand-back"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(0);
       // Handed back, the page stays open large; "Back to chat" finds the cards as they were.
@@ -298,10 +300,28 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
 
     expect(errors).toEqual([]);
   } finally {
-    // An agent may still be at work: leave without the "agents are working" question.
+    // An agent may still be at work: leave without the "agents are working" question. Nothing is
+    // deleted before its host is gone too.
+    const host = app === undefined ? undefined : await hostPid(app).catch(() => undefined);
     await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
     await app?.close().catch(() => undefined);
+    if (host !== undefined) {
+      await expect
+        .poll(
+          () => {
+            try {
+              process.kill(host, 0);
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          { timeout: 30_000 },
+        )
+        .toBe(false);
+    }
     await site?.close();
     removeDir(work);
+    removeDir(box);
   }
 });
