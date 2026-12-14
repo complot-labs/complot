@@ -174,7 +174,7 @@ function RowView({ row }: { readonly row: UpdateRow }) {
   }
   const closable = state.kind === 'offer' || state.kind === 'failed';
   return (
-    <li className="tu-row" data-state={state.kind} aria-label={row.name}>
+    <li className="tu-row" data-state={state.kind}>
       <span className="tu-row-mark">
         <ProviderMark id={row.providerId} size={14} />
       </span>
