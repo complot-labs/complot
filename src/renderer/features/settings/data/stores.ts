@@ -11,8 +11,8 @@ import type {
 import { host } from '../../../lib/host';
 import { getSetting } from '../../../lib/settings';
 import { createStore } from '../../../lib/store';
-import { liveChanged, setFact } from '../runtime';
 import { usageStore } from '../../usage/store';
+import { liveChanged, setFact } from '../runtime';
 import { createResource, errorText } from './resource';
 import { onSettingsOpen } from './start';
 import { recordLimits } from './usage-samples';
