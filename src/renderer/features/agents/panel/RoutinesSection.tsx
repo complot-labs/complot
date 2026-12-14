@@ -301,7 +301,10 @@ function RoutineForm({
               timeZone: null,
               target: draft.target,
               reason: reason === '' ? null : reason,
-              ...(life === undefined ? {} : { life }),
+              // A life sent again as it was would count as a new start ("keep it?" asked anew).
+              ...(life === undefined || JSON.stringify(life) === JSON.stringify(routine.life)
+                ? {}
+                : { life }),
             },
           });
     call.then(onDone, (error: unknown) => {
