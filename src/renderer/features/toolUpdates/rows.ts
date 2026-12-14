@@ -91,6 +91,14 @@ export function rowsOf(
   return rows;
 }
 
+/**
+ * A new update of this tool was asked for: the rows of its earlier updates that left are
+ * forgotten, so this one says "Up to date" too, even to the same version.
+ */
+export function askedAgain(gone: ReadonlySet<string>, providerId: string): Set<string> {
+  return new Set([...gone].filter((key) => !key.startsWith(`${providerId}>`)));
+}
+
 /** The rows that offer an update: what "Update all" runs and what the notice counts. */
 export function offered(rows: readonly UpdateRow[]): UpdateRow[] {
   return rows.filter((row) => row.state.kind === 'offer');

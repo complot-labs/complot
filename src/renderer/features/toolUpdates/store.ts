@@ -23,7 +23,7 @@ import { onWindowVisibility } from '../../lib/visibility';
 import { dismissToast, toast } from '../../ui/Toast';
 import { openSettings, settingsDialog } from '../settings/dialog-store';
 import { shell } from '../shell';
-import { closeKey, doneKey, offered, rowsOf, type UpdateRow } from './rows';
+import { askedAgain, closeKey, doneKey, offered, rowsOf, type UpdateRow } from './rows';
 import { toolUpdatesStrings } from './strings';
 
 const store = createStore<ToolUpdatesState>(EMPTY_TOOL_UPDATES);
@@ -244,6 +244,7 @@ export function closeRow(row: Pick<UpdateRow, 'providerId' | 'latest'>): void {
 /** Asks for the tool's update; it runs in the background and the state says how it goes. */
 export function updateTool(providerId: string): Promise<void> {
   asked.add(providerId);
+  kept.set((previous) => ({ ...previous, gone: askedAgain(previous.gone, providerId) }));
   dismissToast(NOTICE);
   return host.call('toolUpdates.update', { providerId }).then(apply);
 }

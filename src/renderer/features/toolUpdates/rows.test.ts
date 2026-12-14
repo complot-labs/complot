@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ToolUpdate, ToolUpdatesState } from '../../../shared/toolUpdates';
-import { closeKey, doneKey, offered, rowsOf } from './rows';
+import { askedAgain, closeKey, doneKey, offered, rowsOf } from './rows';
 
 function tool(providerId: string, extra: Partial<ToolUpdate> = {}): ToolUpdate {
   return {
@@ -87,6 +87,16 @@ describe('a row', () => {
     // A later update of the same tool is a row again.
     const later = tool('atlas', { phase: 'done', updatedTo: '2.5.0' });
     expect(rowsOf(state([later]), none, new Set([doneKey(done)]))).toHaveLength(1);
+  });
+
+  it('says "Up to date" again for a new update of the same tool to the same version', () => {
+    const done = tool('atlas', { phase: 'done', updatedTo: '2.4.5' });
+    const other = tool('borealis', { phase: 'done', updatedTo: '2.4.5' });
+    const gone = new Set([doneKey(done), doneKey(other)]);
+    // Atlas is asked again (it was put back to the older version): only its memory goes.
+    const now = askedAgain(gone, 'atlas');
+    expect([...now]).toEqual([doneKey(other)]);
+    expect(rowsOf(state([done, other]), none, now).map((row) => row.providerId)).toEqual(['atlas']);
   });
 
   it('with the switch off, only an update already asked for keeps its row', () => {

@@ -166,11 +166,13 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  /* The bar sits in the row's foot: a row that runs keeps its height. */
+  /* The bar sits under the row's words, from their edge to the amount's: the row keeps its height. */
   .tu-row > .tu-bar {
-    position: absolute;
-    inset-inline: var(--space-12);
-    bottom: var(--space-2);
+    grid-row: 2;
+    grid-column: 2 / 4;
+    align-self: end;
+    margin-inline-end: var(--space-4);
+    translate: 0 var(--space-2);
   }
 
   /* ── A tool's update inside its Accounts card ─────────────────────────── */
