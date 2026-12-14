@@ -129,6 +129,7 @@ interface Probe {
     subject: string;
     body: string;
     about: string | null;
+    source?: string | null;
   }): Promise<{ decision: string; gatherMs: number }>;
 }
 
@@ -157,12 +158,24 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
         ? {
             from: 'ana@example.com',
             subject: 'Comida el viernes',
-            body: '¿Sigue en pie la comida del viernes a mediodía?',
+            body: '¿Dónde quedamos para comer el viernes?',
           }
         : {
             from: 'ada@example.com',
             subject: 'Lunch on Friday',
-            body: 'Are we still on for Friday at noon?',
+            body: 'Where are we meeting for lunch on Friday?',
+          },
+      // What the chief read: the booking it can quote, and name.
+      es
+        ? {
+            from: 'reservas@casalola.example',
+            subject: 'Su mesa del viernes',
+            body: 'Mesa para dos el viernes a las 12:30. Casa Lola, calle Mill 12.',
+          }
+        : {
+            from: 'bookings@casalola.example',
+            subject: 'Your table on Friday',
+            body: 'Table for two on Friday at 12:30. Casa Lola, 12 Mill Street.',
           },
     ],
   });
@@ -351,8 +364,12 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       app: 'Fastmail',
       to: es ? 'ana@example.com' : 'ada@example.com',
       subject: es ? 'Re: Comida el viernes' : 'Re: Lunch on Friday',
-      body: es ? 'Sí, el viernes a mediodía va bien.' : 'Yes, Friday at noon works for me.',
-      about: es ? 'Ana pregunta por la comida del viernes' : 'Ada asked about lunch on Friday',
+      // Only what the chief read: the booking says where and when; it names the booking.
+      body: es
+        ? 'Comemos en Casa Lola, calle Mill 12, el viernes a las 12:30.'
+        : 'We’re at Casa Lola, 12 Mill Street, on Friday at 12:30.',
+      about: es ? 'Ana pregunta dónde comer el viernes' : 'Ada asked where lunch is on Friday',
+      source: es ? 'la reserva de Casa Lola' : 'Casa Lola’s booking',
     });
     await card('draft').waitFor();
 
@@ -380,7 +397,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await shotOf(
       card('draft').first(),
       'draft-ready',
-      'a reply prepared for a mail: mail badge, Reply to <who>, what the mail was about, To / Subject / the text in an inset, Edit and Send; nothing is sent until Send is pressed',
+      'a reply prepared for a mail: mail badge, Reply to <who>, what the mail was about, To / Subject / the text in an inset, and under the text one quiet line naming where its fact comes from (the booking the chief read); Edit and Send; nothing is sent until Send is pressed',
     );
     if (values.all) {
       await resize(app, 320);
@@ -409,8 +426,8 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       .locator('[data-edit="body"]')
       .fill(
         es
-          ? 'Sí, el viernes a mediodía va bien. Nos vemos allí.'
-          : 'Yes, Friday at noon works for me. See you there.',
+          ? 'Comemos en Casa Lola, calle Mill 12, el viernes a las 12:30. Nos vemos allí.'
+          : 'We’re at Casa Lola, 12 Mill Street, on Friday at 12:30. See you there.',
       );
     await shotOf(
       draft,
@@ -433,7 +450,8 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       app: 'Fastmail',
       to: 'ben@example.com',
       subject: es ? 'Re: Factura de noviembre' : 'Re: November invoice',
-      body: es ? 'Gracias, ya está pagada.' : 'Thanks, it is paid.',
+      // Ben said it is paid: the reply states nothing new, so it names no source.
+      body: es ? 'Gracias por avisar, Ben.' : 'Thanks for letting me know, Ben.',
       about: null,
     });
     await page.getByRole('tab', { name: sh.code }).click();
