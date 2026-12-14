@@ -146,12 +146,39 @@ describe('the schedule for a range of days', () => {
     expect(result.days[3]?.slots[0]?.count).toBe(109);
   });
 
-  it('starts at now: what already passed today is not due', () => {
+  it('draws today whole: what already passed stays, from the day it was made', () => {
     const now = Date.parse('2026-12-14T15:00:00Z'); // 16:00 in Madrid.
     const daily = record('daily', { kind: 'daily', time: '09:00' });
     const evening = record('evening', { kind: 'daily', time: '20:00' });
-    const today = view(now, [daily, evening]).days[0];
-    expect(today?.slots.map((s) => s.routineId)).toEqual(['evening']);
+    // Made at noon today: its 9:00 never was.
+    const fresh = record(
+      'fresh',
+      { kind: 'daily', time: '10:00' },
+      { createdAt: Date.parse('2026-12-14T11:00:00Z') },
+    );
+    const today = view(now, [daily, evening, fresh]).days[0];
+    expect(today?.slots.map((s) => s.routineId)).toEqual(['daily', 'evening']);
+    expect(today?.slots[0]?.times).toEqual([Date.parse('2026-12-14T08:00:00Z')]);
+    // Tomorrow is all ahead, as before.
+    expect(view(now, [daily]).days[1]?.slots[0]?.times).toEqual([
+      Date.parse('2026-12-15T08:00:00Z'),
+    ]);
+  });
+
+  it('draws a window from its true start to its true end, past times included', () => {
+    const now = Date.parse('2026-12-14T11:10:00Z'); // 12:10 in Madrid.
+    const window = record('window', {
+      kind: 'interval',
+      every: 30,
+      unit: 'minutes',
+      from: '09:00',
+      to: '17:00',
+      days: null,
+    });
+    const slot = view(now, [window]).days[0]?.slots[0];
+    expect(slot?.count).toBe(17);
+    expect(slot?.times[0]).toBe(Date.parse('2026-12-14T08:00:00Z'));
+    expect(slot?.times.at(-1)).toBe(Date.parse('2026-12-14T16:00:00Z'));
   });
 
   it('shows a one-time routine on its day only, and an ended or dated one no further than its end', () => {

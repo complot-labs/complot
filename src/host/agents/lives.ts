@@ -55,7 +55,7 @@ export interface LivesHost {
 export function untilWords(at: string, timeZone: string, language: Language): string {
   const instant = endInstant(at, timeZone);
   const date = new Intl.DateTimeFormat(language, {
-    month: 'short',
+    month: 'long',
     day: 'numeric',
     timeZone,
   }).format(instant);
@@ -117,7 +117,7 @@ export function runText(record: RoutineRecord, now: number): string {
     return [
       record.instruction,
       '',
-      `(About the routine "${record.name}": it was made before routines had a reason and an end. ${today} From its text and what you remember, work out why it exists and how long it should run, and record both with set_routine_life (no approval needed): lasts until_date when it is about something that ends on a known day, until_condition when it ends with something whose day is not known, always only for work with no end in sight. If the need is already gone, tell the person once, briefly, and end it with end_routine, saying why. Otherwise do the work as usual.)`,
+      `(About the routine "${record.name}": it was made before routines had a reason and an end. ${today} From its text and what you remember, work out why it exists and how long it should run, and record both with set_routine_life (no approval needed): lasts until_date when it is about something that ends on a known day, until_condition when it ends with something whose day is not known, always only for work with no end in sight. If the need is already gone, tell the person once, briefly, and end it with end_routine, its reason a fact ("The match is over"). Otherwise do the work as usual.)`,
     ].join('\n');
   }
   const why =
@@ -132,7 +132,7 @@ export function runText(record: RoutineRecord, now: number): string {
   return [
     record.instruction,
     '',
-    `(About the routine "${record.name}":${why} ${lifeForModel(record.life, record.timeZone)} ${today} First check that the need is still real. If it is gone (the thing finished, was cancelled, or no longer makes sense), give the person the final word once, in one or two sentences, then end the routine with end_routine, saying why. Otherwise do the work as usual.)`,
+    `(About the routine "${record.name}":${why} ${lifeForModel(record.life, record.timeZone)} ${today} First check that the need is still real. If it is gone (the thing finished, was cancelled, or no longer makes sense), give the person the final word once, in one or two sentences, then end the routine with end_routine, its reason a fact ("The package arrived"). Otherwise do the work as usual.)`,
   ].join('\n');
 }
 
@@ -239,7 +239,7 @@ export class RoutineLives {
       const thread = run.threadId ?? this.#host.threadOf(record);
       const words = this.#words();
       const days = Math.floor((now - quiet.since) / DAY);
-      const reason = words.staleReason(days, quiet.runs);
+      const reason = words.staleReason(record.life.condition, days);
       const text = words.stillWanted(record.name);
       const noticeId =
         thread === null
@@ -273,8 +273,8 @@ export class RoutineLives {
     }
     const now = this.#host.now();
     const reason = this.#words().staleReason(
+      record.life?.kind === 'when' ? record.life.condition : '',
       Math.max(0, Math.floor((asked.at - record.quiet.since) / DAY)),
-      record.quiet.runs,
     );
     this.#host.note(
       thread,

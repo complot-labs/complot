@@ -35,7 +35,7 @@ export const lifeProperties = {
   reason: {
     type: 'string',
     description:
-      'Why the person wants this: the need it serves, not the instruction or its times ("keep up with tech news", "know how my bets went"). One short line, in the person\'s language.',
+      'Why the person wants this: the need it serves, not the instruction or its times ("Keep up with tech news", "Know how the four bets went"). One short line in the person\'s language, without "my" or "the person".',
     maxLength: 300,
   },
   lasts: {
@@ -94,7 +94,8 @@ export const endRoutineSchema: ObjectSchema = {
     },
     reason: {
       type: 'string',
-      description: 'Why it ends, in the person’s words, one line (“every order arrived”).',
+      description:
+        'Why it ends, as a fact you checked, one short line in the person’s language from a capital (“The package arrived”, “Every bet is settled”), never “my …” or “the person”.',
       maxLength: 300,
     },
   },

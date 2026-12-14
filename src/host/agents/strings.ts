@@ -225,10 +225,10 @@ export const lifeStrings = defineStrings({
     ended: (name: string, reason: string) =>
       reason === '' ? `${name} ended` : `${name} ended: ${reason}`,
     endedByDate: (date: string) => `It was set to run until ${date}`,
-    endedByYou: 'By you',
+    endedByYou: 'You ended it',
     stillWanted: (name: string) => `Keep “${name}”?`,
-    staleReason: (days: number, runs: number) =>
-      `Nothing new in ${days} ${days === 1 ? 'day' : 'days'} and ${runs} ${runs === 1 ? 'run' : 'runs'}`,
+    staleReason: (condition: string, days: number) =>
+      `Waiting until ${condition}: nothing new for ${days} ${days === 1 ? 'day' : 'days'}`,
     lifeAlways: 'No end set',
     lifeUntil: (date: string) => `Until ${date}`,
     lifeWhen: (condition: string) => `Until ${condition}`,
@@ -238,12 +238,12 @@ export const lifeStrings = defineStrings({
   },
   es: {
     ended: (name: string, reason: string) =>
-      reason === '' ? `${name} terminó` : `${name} terminó: ${reason}`,
+      reason === '' ? `Terminó «${name}»` : `Terminó «${name}»: ${reason}`,
     endedByDate: (date: string) => `Estaba programada hasta el ${date}`,
-    endedByYou: 'A mano',
+    endedByYou: 'Se terminó a mano',
     stillWanted: (name: string) => `¿Mantener «${name}»?`,
-    staleReason: (days: number, runs: number) =>
-      `Sin novedades en ${days} ${days === 1 ? 'día' : 'días'} y ${runs} ${runs === 1 ? 'ejecución' : 'ejecuciones'}`,
+    staleReason: (condition: string, days: number) =>
+      `Espera hasta que ${condition}: sin novedades hace ${days} ${days === 1 ? 'día' : 'días'}`,
     lifeAlways: 'Sin fecha de fin',
     lifeUntil: (date: string) => `Hasta el ${date}`,
     lifeWhen: (condition: string) => `Hasta que ${condition}`,

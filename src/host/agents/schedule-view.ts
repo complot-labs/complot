@@ -1,6 +1,6 @@
 /**
  * The schedule across all agents, for a range of days, in one answer: what
- * each routine does on each day (times capped, with the count), every routine
+ * each routine does on each day, whole days (times capped, with the count), every routine
  * that is kept, their last runs and what is running now. Computed here, never
  * in the interface: the times are the engine's own.
  */
@@ -50,8 +50,9 @@ export function scheduleView(input: ScheduleInput): ScheduleView {
     const end = starts[index + 1] as number;
     const slots: ScheduleSlot[] = [];
     for (const record of live) {
-      // Nothing before now is "due": the past is what ran. An `until` life stops at its end.
-      const from = Math.max(start, input.now);
+      // A day is drawn whole, today too (what already passed is dimmed there), from the moment
+      // the routine was made. An `until` life stops at its end.
+      const from = Math.max(start, record.createdAt);
       const stop =
         record.life?.kind === 'until' && record.schedule.kind !== 'once'
           ? Math.min(end, endInstant(record.life.at, record.timeZone) + 1)

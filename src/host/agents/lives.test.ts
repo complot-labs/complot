@@ -91,11 +91,11 @@ describe('routine lives', () => {
     expect(users(items(thread))).toHaveLength(1);
     const line = notices(items(thread)).find((n) => n.code === 'ended');
     expect(line).toMatchObject({
-      text: 'Bets ended: It was set to run until Jan 6',
+      text: 'Bets ended: It was set to run until January 6',
       subject: { kind: 'routine', id: made.id },
-      life: { kind: 'routine', name: 'Bets', reason: 'It was set to run until Jan 6' },
+      life: { kind: 'routine', name: 'Bets', reason: 'It was set to run until January 6' },
     });
-    expect(told).toEqual(['Bets ended: It was set to run until Jan 6']);
+    expect(told).toEqual(['Bets ended: It was set to run until January 6']);
     // Days later: still one run, still one line.
     await clock.advance(3 * DAY);
     expect(core.routines.runs(made.id, 10)).toHaveLength(1);
@@ -236,8 +236,13 @@ describe('routine lives', () => {
       subject: { kind: 'routine', id: made.id },
       life: { kind: 'routine', name: 'Parcels', answer: null },
     });
-    expect(asked[0]?.life?.reason).toBe('Nothing new in 8 days and 7 runs');
-    expect(told.at(-1)).toBe('Keep “Parcels”? Nothing new in 8 days and 7 runs');
+    // What it waits for, and how long it has had nothing new: one line.
+    expect(asked[0]?.life?.reason).toBe(
+      'Waiting until every parcel has arrived: nothing new for 8 days',
+    );
+    expect(told.at(-1)).toBe(
+      'Keep “Parcels”? Waiting until every parcel has arrived: nothing new for 8 days',
+    );
     // Another quiet run: not asked again.
     core.runRoutine(made.id);
     await until(() => completed() === 2);
@@ -262,7 +267,7 @@ describe('routine lives', () => {
       }),
     );
     const ended = core.endRoutine(made.id, null);
-    expect(ended).toMatchObject({ active: false, ended: { by: 'person', reason: 'By you' } });
+    expect(ended).toMatchObject({ active: false, ended: { by: 'person', reason: 'You ended it' } });
     // Pausing an ended routine changes nothing; it does not count toward the limit.
     expect(core.setRoutineActive(made.id, false).ended?.by).toBe('person');
     await clock.advance(29 * DAY);
@@ -319,7 +324,7 @@ describe('routine lives', () => {
       asked: null,
     };
     const text = runText(base, Date.parse('2026-12-10T09:00:00Z'));
-    expect(text).toContain('It ends after Dec 13 (the app ends it then).');
+    expect(text).toContain('It ends after December 13 (the app ends it then).');
     expect(text).toMatch(/Today is Thursday,? 10 December 2026,? (at )?10:00 \(Europe\/Madrid\)\./);
     expect(text).not.toContain(base.id);
   });
