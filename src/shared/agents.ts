@@ -16,7 +16,7 @@
  */
 
 import type { PolicyMode } from './browser';
-import type { ProviderId, Thread } from './sessions';
+import type { PersonRequest, ProviderId, Thread } from './sessions';
 import { flag, integer } from './setting';
 
 // ------------------------------------------------------------------- agents
@@ -68,6 +68,11 @@ export interface Agent {
   readonly controls: Readonly<Record<string, string>>;
   /** What the agent may do in its browser without asking. */
   readonly browserMode: PolicyMode;
+  /**
+   * Money in its browser: `ask`, every order or payment waits for the person's Allow (one
+   * final action on that page); `never`, it may not place one at all. Older agents read `ask`.
+   */
+  readonly spending: SpendingRule;
   readonly tools: Readonly<Record<AgentTool, boolean>>;
   /** Its own folder (`<data>/agents/<id>/workspace`); its sessions run here. */
   readonly workspace: string;
@@ -89,6 +94,10 @@ export interface Agent {
    */
   readonly primary: boolean;
 }
+
+/** Whether an agent may spend money in its browser: asked every time, or never. */
+export const SPENDING_RULES = ['ask', 'never'] as const;
+export type SpendingRule = (typeof SPENDING_RULES)[number];
 
 /** A new agent. `null` picks the safe default: the tool's careful controls, `guided`, every tool on. */
 export interface AgentDraft {
@@ -122,6 +131,8 @@ export interface AgentPatch {
   readonly tools: Readonly<Partial<Record<AgentTool, boolean>>> | null;
   readonly folders: readonly AgentFolder[] | null;
   readonly pinned: boolean | null;
+  /** Leave out (or `null`) to keep it. */
+  readonly spending?: SpendingRule | null;
 }
 
 // -------------------------------------------------------------------- state
@@ -293,6 +304,8 @@ export interface Routine {
   readonly nextRunAt: number | null;
   readonly lastRunAt: number | null;
   readonly lastOutcome: RunOutcome | null;
+  /** `lastOutcome` is `skipped`: what held that fire back (the fire's own time is `lastRunAt`). */
+  readonly lastHold?: RunHold | null;
   /** Failures in a row; three pause the routine. */
   readonly failures: number;
   readonly running: boolean;
@@ -340,6 +353,18 @@ export interface RoutineRun {
   readonly error: string | null;
   /** A briefing run that found nothing new and nothing waiting: no turn was spent. */
   readonly nothingNew: boolean;
+  /**
+   * `skipped`: what held that fire back (the earlier run, still running or still waiting
+   * for the person) and when that run was due. Absent on older rows.
+   */
+  readonly heldBy?: RunHold | null;
+}
+
+/** What held a routine's fire back: its earlier run, still running or still waiting for the person. */
+export interface RunHold {
+  readonly reason: 'running' | 'waiting';
+  /** When the run that held it was due. */
+  readonly since: number;
 }
 
 /**
@@ -378,9 +403,20 @@ export interface AgentQuestion {
   readonly options: readonly string[];
   readonly allowText: boolean;
   readonly state: 'waiting' | 'open' | 'answered' | 'cancelled';
+  /** For an approval: the id of the choice taken (`allow`, `allowForSite`, `deny`). */
   readonly answer: string | null;
   readonly askedAt: number;
   readonly answeredAt: number | null;
+  /**
+   * `approval`: leave the agent asked for (open a site, place an order), drawn as the request
+   * card it was (`request`) and answered with `agents.answerAsk`. Older rows and the `ask`
+   * tool's questions read `question`.
+   */
+  readonly kind?: 'question' | 'approval';
+  /** An approval's card as it was shown: title, detail and choices, in order. */
+  readonly request?: PersonRequest | null;
+  /** What the person wrote with a denial ("say what to do instead"). */
+  readonly note?: string | null;
 }
 
 /** A message one agent sent another with `send_message`. */
@@ -933,7 +969,7 @@ export interface RoomPatch {
  * person in its own conversation: the notice points there), `failed` (its
  * turn failed).
  */
-export type RoomNoticeCode = 'paused' | 'limited' | 'request' | 'failed';
+export type RoomNoticeCode = 'paused' | 'limited' | 'request' | 'failed' | 'stopped';
 
 /** One message in a room: the person's, an agent's answer, or the engine's notice about a member. */
 export interface RoomMessage {
@@ -1074,6 +1110,14 @@ export interface AgentsDomain {
       result: AgentQuestion;
     };
     dismissQuestion: { params: { readonly id: string }; result: AgentQuestion };
+    /**
+     * Answers an open approval with one of its choices; `note` (with a denial) is what the
+     * person wrote instead. The agent hears it as its next message and goes on.
+     */
+    answerAsk: {
+      params: { readonly id: string; readonly choiceId: string; readonly note: string | null };
+      result: AgentQuestion;
+    };
     messages: {
       params: { readonly agentId: string; readonly limit: number };
       result: readonly AgentMessage[];

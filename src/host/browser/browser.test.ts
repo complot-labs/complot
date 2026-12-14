@@ -266,6 +266,7 @@ describe('keys and options', () => {
       mode: 'guided',
       uploadRoots: [],
       evaluate: false,
+      spending: null,
     });
     expect(() => parseBrowserOptions({ profile: 'someone' })).toThrow();
     expect(() => parseBrowserOptions({ profile: 'person', mode: 'reckless' })).toThrow();

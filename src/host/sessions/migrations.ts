@@ -84,4 +84,10 @@ export const sessionsMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // Who a queued message came from (another agent, a routine), kept with it: after a
+    // restart a routine's fire is not mistaken for the person's own message.
+    name: 'queue-origins',
+    up: `ALTER TABLE sessions_queue ADD COLUMN origin TEXT;`,
+  },
 ];

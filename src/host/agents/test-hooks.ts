@@ -7,6 +7,17 @@ import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import type { ToolsService } from '../tools/types';
 import type { AgentsCore } from './core';
 
+/**
+ * `COMPLOT_TEST_ASK_WAIT_MS`: how long a call that asks the person waits before it tells the
+ * model to end its turn and wait (45 s in the app), so a run sees the wait without sitting
+ * through it. Main never forwards `COMPLOT_TEST_*` to a packaged build.
+ */
+export function askWaitTestHook(core: AgentsCore): void {
+  const ms = Number(process.env.COMPLOT_TEST_ASK_WAIT_MS ?? '');
+  if (Number.isFinite(ms) && ms >= 1000 && ms <= 55_000)
+    core.setToolOptions({ person: { waitMs: ms } });
+}
+
 /** How long one live turn may run before it is interrupted. */
 const LIVE_TURN_MS = 150_000;
 

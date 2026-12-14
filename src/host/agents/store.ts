@@ -4,6 +4,7 @@ import {
   type AgentColor,
   type AgentFolder,
   type AgentTool,
+  type SpendingRule,
 } from '../../shared/agents';
 import type { PolicyMode } from '../../shared/browser';
 import { type Database, transaction } from '../kernel/database';
@@ -29,6 +30,7 @@ interface AgentRow {
   created_at: number;
   updated_at: number;
   is_primary: number;
+  spending: string;
 }
 
 function toAgent(row: AgentRow): Agent {
@@ -46,6 +48,7 @@ function toAgent(row: AgentRow): Agent {
     providerId: row.provider_id,
     controls: JSON.parse(row.controls) as Record<string, string>,
     browserMode: row.browser_mode as PolicyMode,
+    spending: (row.spending === 'never' ? 'never' : 'ask') as SpendingRule,
     tools,
     workspace: row.workspace,
     folders: JSON.parse(row.folders) as AgentFolder[],
@@ -82,6 +85,7 @@ function toRow(agent: Agent): AgentRow {
     created_at: agent.createdAt,
     updated_at: agent.updatedAt,
     is_primary: agent.primary ? 1 : 0,
+    spending: agent.spending,
   };
 }
 
@@ -106,6 +110,7 @@ const COLUMNS = [
   'created_at',
   'updated_at',
   'is_primary',
+  'spending',
 ] as const;
 
 /** The agents table, and a small key-value table for the domain's own state. */

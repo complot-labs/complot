@@ -277,6 +277,9 @@ export class Watcher {
     };
     switch (status.state) {
       case 'waiting':
+        // An ask the agent made (a question, an approval) is announced once by the agents
+        // domain, with what it asks: a second, vaguer line here would be one per attempt.
+        if (status.questionId !== null) return;
         this.#notify({
           kind: 'needsYou',
           title: name,
