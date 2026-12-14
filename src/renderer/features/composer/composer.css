@@ -431,41 +431,6 @@
     border-inline-end: var(--hair) solid var(--line);
     overflow-y: auto;
   }
-  .composer-rail-tool {
-    position: relative;
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    width: var(--h-item);
-    height: var(--h-item);
-    border-radius: var(--r-md);
-    color: var(--text-3);
-    cursor: default;
-    transition: color var(--dur-2) var(--ease-out);
-
-    &[aria-selected="true"] {
-      background: var(--fill-2);
-      color: var(--text);
-    }
-    /*
-     * Signed out, missing, broken: a dot says so; the tooltip says why. It sits in the item's
-     * very corner, outside the mark's 16 px slot, so it never reads as part of a maker's mark.
-     */
-    &[data-state]::after {
-      position: absolute;
-      top: 0;
-      right: 0;
-      width: var(--space-6);
-      height: var(--space-6);
-      border-radius: var(--r-full);
-      background: var(--warn-mark);
-      box-shadow: 0 0 0 var(--space-2) var(--bg-raised);
-      content: "";
-    }
-    &[data-state="error"]::after {
-      background: var(--bad);
-    }
-  }
   .composer-picker-main {
     display: flex;
     flex: 1;
@@ -514,11 +479,6 @@
     }
   }
   @media (hover: hover) and (pointer: fine) {
-    .composer-rail-tool:hover {
-      color: var(--text);
-      transition-duration: var(--dur-0);
-    }
-    .composer-rail-tool:not([aria-selected="true"]):hover,
     .composer-value:not([aria-checked="true"], [aria-disabled="true"]):hover {
       background: var(--fill-1);
       color: var(--text);
