@@ -31,10 +31,20 @@ import {
 const room = '.ag-room';
 
 async function send(page: Page, text: string): Promise<void> {
-  await page.locator(`${room} .composer-editor`).click();
+  const editor = page.locator(`${room} .composer-editor`);
+  await editor.click();
   await page.keyboard.insertText(text);
   await page.keyboard.press('Enter');
-  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 15_000 });
+  // Sent: the agent is at work, or a short scripted turn already ended and the field is empty
+  // (it can start and end between two checks of busy).
+  await expect
+    .poll(
+      async () =>
+        (await page.locator(`${room}[data-busy]`).count()) > 0 ||
+        ((await editor.textContent()) ?? '').trim() === '',
+      { timeout: 15_000 },
+    )
+    .toBe(true);
 }
 
 async function idle(page: Page): Promise<void> {
