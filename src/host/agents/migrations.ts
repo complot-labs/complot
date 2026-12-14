@@ -396,4 +396,21 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_runs ADD COLUMN held_since INTEGER;
     `,
   },
+  {
+    // An app added from now on reaches only the agents it is switched on for (`chosen`, the
+    // switches in `agents_app_on`): many apps would otherwise put every tool of every app in
+    // front of every agent. An app added before keeps reaching every agent but the ones it was
+    // turned off for, as it did.
+    name: 'app-agents-chosen',
+    up: `
+      ALTER TABLE agents_apps ADD COLUMN chosen INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE agents_app_on (
+        app_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (app_id, agent_id)
+      ) STRICT;
+      CREATE INDEX agents_app_on_agent ON agents_app_on(agent_id);
+    `,
+  },
 ];

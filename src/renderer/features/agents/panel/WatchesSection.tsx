@@ -32,9 +32,9 @@ import { agentsStrings } from '../strings';
 import { useWatches, useWatchLooks } from '../watches';
 
 /**
- * Apps a watch of this agent can look at: signed in with their own account and
- * able to list what arrives, or a site signed in to on this agent's own
- * computer that lists its unread mail.
+ * Apps a watch of this agent can look at: signed in with their own account or
+ * connected with a key, and able to list what arrives; or a site signed in to
+ * on this agent's own computer that lists its unread mail.
  */
 function watchable(app: ConnectedApp, agentId: string): boolean {
   if (app.transport.kind === 'site') {
@@ -45,7 +45,7 @@ function watchable(app: ConnectedApp, agentId: string): boolean {
       (catalogApp(service)?.site?.feed ?? null) !== null
     );
   }
-  if (app.transport.kind !== 'account') return false;
+  if (app.transport.kind !== 'account' && app.transport.kind !== 'key') return false;
   const service = app.transport.service;
   return service === null || catalogApp(service)?.watchable === true;
 }

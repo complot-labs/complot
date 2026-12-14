@@ -178,7 +178,9 @@ say('setting up: an agent, three services and a watch');
     await openApps(page);
     const connect = async (service: string, decision: 'allow' | 'deny' = 'allow') => {
       const seen = opened().length;
-      await settings(page).locator(`.ag-catalog-row[data-service="${service}"] button`).click();
+      await settings(page).locator(`.ag-cell[data-service="${service}"]`).click();
+      await page.locator('.ui-popover.ag-entry [data-action="connect"]').click();
+      await page.keyboard.press('Escape');
       await signIn(service, seen, decision);
     };
     const mine = (name: string) =>
@@ -267,16 +269,16 @@ for (const theme of ['dark', 'light'] as const) {
         await openApps(page);
         await shot(
           'apps-catalogue',
-          'Settings › Apps: Your apps with Fastmail connected (4 tools), Linear lapsed (Reconnect), Notion failed (declined, Try again); then the kinds with counts, two columns (one under 560 px)',
+          'Settings › Apps: Your apps with Fastmail connected (4 tools), Linear lapsed (Reconnect), Notion failed (declined, Try again); then the groups with counts, a grid of marks and names',
         );
 
         // The rest of the list: the kinds below the fold, with every service's logo.
         await settings(page)
-          .locator('section[data-kind="developer"]')
+          .locator('section[data-kind="software"]')
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await shot(
           'apps-catalogue-more',
-          "Further down: Design, Developer and Business; each service's own logo for the theme, a neutral tile with its initial where none may be used (Miro, Stripe, Intercom)",
+          "Further down: the later groups; each service's own logo for the theme, a neutral tile with its initial where none may be used",
         );
         await settings(page)
           .locator('section[data-kind]')
@@ -292,18 +294,15 @@ for (const theme of ['dark', 'light'] as const) {
         await shot('apps-search-empty', 'A search that finds nothing: one line says so');
         await search.fill('');
 
-        await settings(page)
-          .locator('section[data-kind="productivity"] [data-action="see-all"]')
-          .click();
-        await shot(
-          'apps-see-all',
-          'Productivity, See all: the five services, a way back to all apps',
-        );
+        await settings(page).locator('section[data-kind="work"] [data-action="see-all"]').click();
+        await shot('apps-see-all', 'Work and projects, See all: every service, a way back');
         await settings(page).locator('.ag-apps-back').click();
 
         const seen = opened().length;
-        await settings(page).locator('.ag-catalog-row[data-service="todoist"] button').click();
+        await settings(page).locator('.ag-cell[data-service="todoist"]').click();
+        await page.locator('.ui-popover.ag-entry [data-action="connect"]').click();
         await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="signingIn"]');
+        await page.keyboard.press('Escape');
         await until(() => opened().length > seen, 15_000, 'the Todoist sign-in page');
         // Clicking the catalogue row may have scrolled the list: the account's own row
         // (waiting, with Stop) is the one the picture is about.

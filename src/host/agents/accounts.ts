@@ -2,12 +2,20 @@
  * The sign-ins of the apps a person connects with their own account: the
  * whole sign-in (`oauth.ts`), the tokens sealed by the OS store, renewed
  * before they end and once after a refusal, and the lapse when the service no
- * longer takes them. The host is the only client: a session reaches an app
- * through the tool hub (`remote`), never with its token.
+ * longer takes them. An app connected with a key the person pasted is kept
+ * the same way: the key is sealed only once its server took it, and a refusal
+ * later lapses it. The host is the only client: a session reaches an app
+ * through the tool hub (`remote`), never with its token or its key.
  */
 import { randomBytes } from 'node:crypto';
 import type { Logger } from '../../node/log';
-import type { AppSignIn, AppSignReason, AppSignState, ConnectedApp } from '../../shared/agents';
+import type {
+  AppKeyFailure,
+  AppSignIn,
+  AppSignReason,
+  AppSignState,
+  ConnectedApp,
+} from '../../shared/agents';
 import type { RemoteApp, RemoteTool } from '../tools/remote';
 import { AppError, type AppStore } from './apps';
 import {
@@ -56,7 +64,16 @@ export interface AccountsOptions {
   readonly changed: (app: ConnectedApp, before: AppSignState | null) => void;
   readonly fetch?: Fetch;
   readonly signInMs?: number;
+  /** How long a server may take to list its tools when a key is first given (10 s). */
+  readonly keyCheckMs?: number;
 }
+
+/** How a first answer with a key ended: the server's tools, or why it did not answer them. */
+export type KeyCheck =
+  | { readonly tools: readonly RemoteTool[] }
+  | { readonly failed: AppKeyFailure; readonly detail: string | null };
+
+const KEY_CHECK_MS = 10_000;
 
 /** What an agent's call reads when the app cannot be reached with its sign-in. */
 export function lapsedWords(name: string): string {
@@ -70,15 +87,23 @@ export class Accounts {
   /** Unsealed sign-ins, by app: the host keeps them in memory only. */
   readonly #open = new Map<string, Sealed>();
   readonly #renewing = new Map<string, Promise<string>>();
+  /** Keys read from the OS store, by app: the host keeps them in memory only. */
+  readonly #keys = new Map<string, string>();
 
   constructor(options: AccountsOptions) {
     this.#o = options;
   }
 
-  /** A sign-in a previous host left waiting cannot finish: it says so. */
+  /**
+   * A sign-in a previous host left waiting cannot finish: it says so. An app
+   * whose key a previous host was still checking never had its key kept: it
+   * goes, as a key that did not work does.
+   */
   recover(): void {
     for (const app of this.#o.apps.list()) {
-      if (app.signIn?.state === 'signingIn') this.#set(app.id, 'failed', 'cancelled', null);
+      if (app.signIn?.state !== 'signingIn') continue;
+      if (app.transport.kind === 'key') this.#o.apps.remove(app.id);
+      else this.#set(app.id, 'failed', 'cancelled', null);
     }
   }
 
@@ -109,6 +134,57 @@ export class Accounts {
     this.#pending.delete(appId);
     this.#clients.delete(appId);
     this.#open.delete(appId);
+    this.#keys.delete(appId);
+  }
+
+  /**
+   * Gives an app reached with a key its key: its server is asked for its
+   * tools with it first, and only a key the server took is sealed and kept.
+   * Anything else comes back as the reason, and the app stays as it was.
+   */
+  async takeKey(appId: string, key: string, signal: AbortSignal): Promise<KeyCheck> {
+    const app = this.#require(appId);
+    if (app.transport.kind !== 'key') throw new AppError('This app does not take a key');
+    const given = key.trim();
+    const probe = new RemoteClient(
+      app.transport.url,
+      {
+        token: async () => given,
+        renew: async () => {
+          throw new RemoteError('lapsed', 'The service refused the key');
+        },
+      },
+      {
+        ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
+        now: this.#o.now,
+        header: { name: app.transport.header, prefix: app.transport.prefix },
+        timeoutMs: this.#o.keyCheckMs ?? KEY_CHECK_MS,
+      },
+    );
+    const started = this.#o.now();
+    let tools: readonly RemoteTool[];
+    try {
+      tools = await probe.tools(signal, true);
+    } catch (error) {
+      return { failed: keyFailure(error), detail: keyDetail(error, given) };
+    }
+    try {
+      await this.#o.apps.sealSignIn(appId, { key: given });
+    } catch {
+      return { failed: 'storage', detail: null };
+    }
+    this.#keys.set(appId, given);
+    this.#clients.get(appId)?.reset();
+    this.#clients.delete(appId);
+    this.#o.apps.recordTest(appId, {
+      ok: true,
+      tools: tools.map((tool) => tool.name),
+      error: null,
+      at: started,
+      ms: this.#o.now() - started,
+    });
+    this.#set(appId, 'connected', null, null, [new URL(app.transport.url).host]);
+    return { tools };
   }
 
   stop(): void {
@@ -212,29 +288,73 @@ export class Accounts {
   #client(app: ConnectedApp): RemoteClient {
     let client = this.#clients.get(app.id);
     if (client === undefined) {
-      const url = app.transport.kind === 'account' ? app.transport.url : '';
-      client = new RemoteClient(
-        url,
-        {
-          token: (signal) => this.#token(app.id, signal),
-          renew: (signal) => this.#renew(app.id, signal),
-        },
-        { ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }), now: this.#o.now },
-      );
+      const transport = app.transport;
+      const options = {
+        ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
+        now: this.#o.now,
+      };
+      client =
+        transport.kind === 'key'
+          ? new RemoteClient(
+              transport.url,
+              {
+                token: () => this.#key(app.id),
+                // A key is not renewed: refused once, it lapsed.
+                renew: async () => {
+                  throw new RemoteError('lapsed', 'The service refused the key');
+                },
+              },
+              { ...options, header: { name: transport.header, prefix: transport.prefix } },
+            )
+          : new RemoteClient(
+              transport.kind === 'account' ? transport.url : '',
+              {
+                token: (signal) => this.#token(app.id, signal),
+                renew: (signal) => this.#renew(app.id, signal),
+              },
+              options,
+            );
       this.#clients.set(app.id, client);
     }
     return client;
+  }
+
+  /** An app's key, read from the OS store once. */
+  async #key(appId: string): Promise<string> {
+    const held = this.#keys.get(appId);
+    if (held !== undefined) return held;
+    let stored: unknown;
+    try {
+      stored = await this.#o.apps.openSignIn(appId);
+    } catch {
+      throw new RemoteError('lapsed', 'The key could not be read');
+    }
+    const key = (stored as { key?: unknown } | null)?.key;
+    if (typeof key !== 'string' || key === '') {
+      this.#lapse(appId, 'No key is stored', 'refused');
+      throw new RemoteError('lapsed', 'No key is stored');
+    }
+    this.#keys.set(appId, key);
+    return key;
   }
 
   /** Runs a call to the app, turning a lapsed sign-in into words the model can act on, once. */
   async #guard<T>(app: ConnectedApp, work: () => Promise<T>): Promise<T> {
     const current = this.#o.apps.get(app.id);
     if (current === null) throw new Error(`${app.name} is no longer connected`);
-    if (current.signIn?.state !== 'connected') throw new Error(lapsedWords(current.name));
+    if (current.signIn?.state !== 'connected') {
+      throw new Error(
+        current.transport.kind === 'key' ? keyLapsedWords(current.name) : lapsedWords(current.name),
+      );
+    }
     try {
       return await work();
     } catch (error) {
       if (error instanceof RemoteError && error.reason === 'lapsed') {
+        if (current.transport.kind === 'key') {
+          this.#lapse(app.id, 'The service refused the key', 'refused');
+          throw new Error(keyLapsedWords(current.name));
+        }
         this.#lapse(app.id, 'The service refused the sign-in');
         throw new Error(lapsedWords(current.name));
       }
@@ -311,12 +431,13 @@ export class Accounts {
     return tokens.access;
   }
 
-  #lapse(appId: string, detail: string): void {
+  #lapse(appId: string, detail: string, reason: AppSignReason = 'expired'): void {
     this.#open.delete(appId);
+    this.#keys.delete(appId);
     this.#clients.get(appId)?.reset();
     const app = this.#o.apps.get(appId);
     if (app === null || app.signIn?.state === 'lapsed') return;
-    this.#set(appId, 'lapsed', 'expired', detail);
+    this.#set(appId, 'lapsed', reason, detail);
   }
 
   // ----------------------------------------------------------- internals
@@ -350,6 +471,38 @@ export class Accounts {
   #fetchOptions(signal: AbortSignal): { fetch?: Fetch; signal: AbortSignal } {
     return this.#o.fetch === undefined ? { signal } : { fetch: this.#o.fetch, signal };
   }
+}
+
+/** What an agent's call reads when the app's key is no longer taken. */
+export function keyLapsedWords(name: string): string {
+  return `${name} no longer takes its key. Tell the person it needs a new key in Settings › Apps; until then ${name} cannot be used.`;
+}
+
+/** Why a server did not take a key, for the interface to word. */
+function keyFailure(error: unknown): AppKeyFailure {
+  if (!(error instanceof RemoteError)) return 'unreachable';
+  switch (error.reason) {
+    case 'lapsed':
+      return 'refused';
+    case 'status':
+      return error.status === 401 || error.status === 403 ? 'refused' : 'status';
+    case 'timeout':
+      return 'timeout';
+    case 'protocol':
+      return 'protocol';
+    default:
+      return 'unreachable';
+  }
+}
+
+/** The server's own words for a failure, a detail only: never the key, even if it said it back. */
+function keyDetail(error: unknown, key: string): string | null {
+  if (error instanceof RemoteError && error.reason === 'status' && error.status !== null) {
+    return String(error.status);
+  }
+  if (!(error instanceof RemoteError) || error.reason !== 'protocol') return null;
+  const said = error.message.slice(0, 300);
+  return key.length >= 4 ? said.split(key).join('…') : said;
 }
 
 function pick(discovery: Discovery): Sealed['discovery'] {
