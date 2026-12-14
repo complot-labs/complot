@@ -13,16 +13,19 @@ export function refusalWords(
   name: string,
   s: ChiefStrings,
   when: (at: number) => string,
+  /** On the task's card the head names the agent already: the reason says it once. */
+  named = true,
 ): string | null {
   switch (delegation.reason) {
     case 'paused':
-      return s.refusedPaused(name);
-    case 'limited':
-      return delegation.resetsAt === null
-        ? s.refusedLimit(name)
-        : s.refusedLimitUntil(name, when(delegation.resetsAt));
+      return named ? s.refusedPaused(name) : s.refusedPausedCard;
+    case 'limited': {
+      const at = delegation.resetsAt;
+      if (!named) return at === null ? s.refusedLimitCard : s.refusedLimitUntilCard(when(at));
+      return at === null ? s.refusedLimit(name) : s.refusedLimitUntil(name, when(at));
+    }
     case 'capacity':
-      return s.refusedCapacity(name);
+      return named ? s.refusedCapacity(name) : s.refusedCapacityCard;
     case 'duplicate':
       return s.refusedDuplicate;
     case 'chain':
@@ -30,7 +33,7 @@ export function refusalWords(
     case 'rate':
       return s.refusedRate;
     case 'unknownAgent':
-      return s.refusedUnknown(name);
+      return named ? s.refusedUnknown(name) : s.refusedUnknownCard;
     case 'self':
       return s.refusedSelf;
     default:

@@ -17,7 +17,7 @@
 
 import type { PolicyMode } from './browser';
 import type { PersonRequest, ProviderId, Thread } from './sessions';
-import { flag, integer } from './setting';
+import { choice, flag, integer } from './setting';
 
 // ------------------------------------------------------------------- agents
 
@@ -425,6 +425,12 @@ export interface AgentQuestion {
   readonly request?: PersonRequest | null;
   /** What the person wrote with a denial ("say what to do instead"). */
   readonly note?: string | null;
+  /**
+   * The agent that answered a plain question for the person (the chief of staff, for an agent
+   * working on its task); absent or `null` when the person answered. Approvals are never answered
+   * by an agent.
+   */
+  readonly answeredBy?: string | null;
 }
 
 /** A message one agent sent another with `send_message`. */
@@ -835,9 +841,12 @@ export interface Briefing {
 /**
  * Where a delegation stands: `sent` (waiting in the specialist's queue),
  * `working` (its turn runs), `replied`, `failed` (the turn failed or was
- * stopped), `refused` (the specialist was paused or at its plan limit).
+ * stopped), `refused` (the specialist was paused or at its plan limit),
+ * `done` (replied, and the chief's turn that read the answer ended without
+ * following it up). Waiting on the person is the specialist's status, not a
+ * state of the task; a follow-up is a delegation whose `parentId` names the task.
  */
-export type DelegationState = 'sent' | 'working' | 'replied' | 'failed' | 'refused';
+export type DelegationState = 'sent' | 'working' | 'replied' | 'failed' | 'refused' | 'done';
 
 /**
  * Why a task was not taken (`refused`) or did not finish (`failed`), for an
@@ -855,6 +864,12 @@ export type DelegationState = 'sent' | 'working' | 'replied' | 'failed' | 'refus
  *            tool's words when it gave some), `appStopped` (Complot closed
  *            before the answer came).
  */
+/**
+ * What answer_question says when what an agent waits on is an approval: the chief passes it to
+ * the person and never gives it. The conversation reads a call that came back with it as that.
+ */
+export const APPROVAL_PASSED = "Approvals are the person's alone";
+
 export const DELEGATION_REASONS = [
   'paused',
   'limited',
@@ -909,6 +924,11 @@ export interface Delegation {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly endedAt: number | null;
+  /**
+   * A follow-up: the task it continues (always the first of the chain), in the same
+   * conversation of the same agent. Absent or `null` for a task handed out fresh.
+   */
+  readonly parentId?: string | null;
 }
 
 /** An agent as a proposal describes it; accepting creates it exactly so. */
@@ -1501,4 +1521,14 @@ export const agentsSettings = {
   checkIns: flag(true),
   /** How long something waits for the person before a check-in, in minutes. */
   checkInMinutes: integer(20, { min: 5, max: 1440 }),
+  /**
+   * How the chief of staff gets a new agent: it creates it itself (`itself`), or it proposes
+   * it and the person accepts a card (`ask`). Where the chief's permission asks nothing, it
+   * creates without asking whatever this says.
+   */
+  chiefCreates: choice(['itself', 'ask'], 'itself'),
+  /** New agents the chief of staff may create itself in a day. */
+  newAgentsPerDay: integer(5, { min: 1, max: 50 }),
+  /** The most agents the chief of staff leads; past it, it creates no more. */
+  teamSize: integer(12, { min: 1, max: 100 }),
 };

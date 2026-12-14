@@ -5,6 +5,7 @@ import { pageTools } from '../settings/page-tools';
 import type { SettingsSection } from '../settings/section';
 import { appsNow } from './apps';
 import { AppsPage, AppsTools, summary } from './catalog/AppsPage';
+import { newAgentRows } from './chief/settings';
 import { agentsStrings } from './strings';
 
 const wordsOf =
@@ -97,6 +98,7 @@ export const agentsChiefSection: SettingsSection = {
       tooltip: wordsOf('settingsTasksTip'),
       control: { kind: 'stepper', min: 1, max: 10, unit: wordsOf('settingsTasksUnit') },
     }),
+    ...newAgentRows,
     settingRow({
       id: 'check-ins',
       setting: 'agents.checkIns',

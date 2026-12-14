@@ -142,11 +142,12 @@ export function faceLine(
     case 'working':
       return workingWords(status, s, step);
     case 'waiting':
+      // One word per state everywhere: as the card, the head and the roster say it.
       return status.waitingFor === 'takeOver'
-        ? s.faceWaitsTakeOver
+        ? s.asksTakeOver
         : status.waitingFor === 'review'
-          ? s.faceWaitsReview
-          : s.faceWaitsAnswer;
+          ? s.asksReview
+          : s.asksAnswer;
     case 'paused':
       return s.statePaused;
     case 'limited':

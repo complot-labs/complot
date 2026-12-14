@@ -163,6 +163,8 @@ for (const theme of ['dark', 'light'] as const) {
       'appearance.theme': theme,
       'workspace.section': 'agents',
       'general.language': language,
+      // These pictures show the offer the person accepts: the chief asks first.
+      'agents.chiefCreates': 'ask',
     },
   });
   const suffix = language === 'es' ? `${theme}-es` : theme;
@@ -251,16 +253,19 @@ for (const theme of ['dark', 'light'] as const) {
         task: 'Find the three sources for the launch note',
       }),
     );
-    await page.waitForSelector('[data-delegation][data-state="replied"]', { timeout: 60_000 });
+    await page.waitForSelector(
+      '[data-delegation]:is([data-state="replied"], [data-state="answered"], [data-state="done"])',
+      { timeout: 60_000 },
+    );
     await idle(page);
     await away();
     await shot('delegation-chief');
-    await page.locator('[data-delegation] .ch-deleg-chip').first().click();
+    await page.locator('[data-delegation][data-side="from"] .ch-task-hit').first().click();
     await page.waitForSelector('.ag-head-name:has-text("Research")');
     await settle(page, 900);
     await away();
     await shot('delegation-specialist');
-    await page.locator('[data-delegation] .ch-deleg-chip').first().click();
+    await page.locator('.ch-tile-hit').click();
     await page.waitForSelector('.ag-head-name .ch-mark');
     await settle(page, 400);
     await shot('delegation-back');
@@ -369,17 +374,10 @@ for (const theme of ['dark', 'light'] as const) {
         instructions: 'File and label everything.',
       }),
     );
-    await page.waitForSelector('[data-action="attention"]');
+    // The tile says the count in words; the card carries the action (no list, no badge).
+    await page.waitForSelector('.ch-tile .ch-tile-needs');
     await away();
     await shot('roster-needs-you', page.locator('.ag-roster'));
-    await page.locator('[data-action="attention"]').click();
-    await page.locator('[data-list="attention"]').waitFor();
-    await away();
-    await shot('attention');
-    await page.locator('[data-list="attention"] .ch-jump').first().click();
-    await settle(page, 900);
-    await shot('attention-jump');
-    await openChief(page);
     if (!reaches('briefing')) continue;
 
     // ── The briefing ────────────────────────────────────────────────────

@@ -17,8 +17,11 @@ import { Icon } from '../../../ui/Icon';
 import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
+import { AgentAside } from '../aside';
 import { clock, scheduleWords, whenWords } from '../format';
+import type { RowPlace } from '../model';
 import { BriefingRetry } from '../reading/Briefing';
+import { TriggerLine } from '../reading/Lines';
 import { useReported, useRoom } from '../room-context';
 import { agentOf, focusDetails, selectAgent, useAgents } from '../store';
 import { agentsStrings } from '../strings';
@@ -27,6 +30,8 @@ import { plainLine } from '../text';
 import { JumpRow } from './JumpRow';
 import { failureWords, refusalWords } from './refusal';
 import { chiefStrings } from './strings';
+import { TaskCard } from './TaskCard';
+import { rootOf } from './team-model';
 
 type NoticeItem = Extract<Item, { kind: 'notice' }>;
 
@@ -37,6 +42,7 @@ export const TEAM_NOTICES: readonly string[] = [
   'proposal',
   'briefing',
   'checkIn',
+  'agentMade',
 ];
 
 export function isTeamNotice(item: NoticeItem): boolean {
@@ -69,9 +75,12 @@ export function useDelegation(id: string | null): Delegation | null {
 export function DelegationLine({
   item,
   fallback,
+  place,
 }: {
   readonly item: NoticeItem;
   readonly fallback: ReactNode;
+  /** Where the row stands in the conversation: a task's card sits in the chief's column. */
+  readonly place?: RowPlace;
 }) {
   const s = useStrings(chiefStrings);
   const language = useLanguage();
@@ -84,7 +93,38 @@ export function DelegationLine({
   if (delegation === undefined) return <div className="ab-row ab-inset">{fallback}</div>;
 
   const assigned = delegation.fromAgentId === agent.id;
+  // Where the chief of staff handed it out: one card that follows the task and its follow-ups.
+  if (assigned && agent.primary) {
+    const card = <TaskCard root={rootOf(delegation, team.delegations)} />;
+    // In the chief's column, on the same edge as the other cards it makes.
+    return place === undefined ? card : <AgentAside place={place}>{card}</AgentAside>;
+  }
   const other = agentOf(state, assigned ? delegation.toAgentId : delegation.fromAgentId);
+  // In the agent's own conversation the task is said once: one marker in the room's form
+  // ("Task from Vera · 7:46"), the task under it as the message; its answer is the turn below.
+  if (!assigned) {
+    const from = other?.name ?? s.someone;
+    return (
+      <TriggerLine
+        glyph={
+          other === null ? 'circle-user' : <AgentFace agent={other} size={16} still hint={false} />
+        }
+        name={delegation.parentId == null ? s.taskFrom(from) : s.followUpFrom(from)}
+        at={item.at}
+        open={{
+          label: s.openConversationOf(from),
+          run: () => openAt(delegation.fromAgentId, delegation.fromThreadId, delegation.fromItemId),
+        }}
+        openKey={`task:${delegation.id}`}
+        marker="task"
+        data={{
+          'data-delegation': delegation.id,
+          'data-side': 'to',
+          'data-state': delegation.state,
+        }}
+      />
+    );
+  }
   // The specialist by its name as the task named it: one that does not exist has only that.
   const specialistName = agentOf(state, delegation.toAgentId)?.name ?? delegation.toName;
   const name = other?.name ?? (assigned ? specialistName : s.someone);
@@ -139,7 +179,7 @@ export function DelegationLine({
         <span className="ab-marker-note">{s.delegationSent}</span>
       )}
       {working && assigned && <span className="ab-marker-note">{s.delegationWorking}</span>}
-      {delegation.state === 'replied' && (
+      {(delegation.state === 'replied' || delegation.state === 'done') && (
         <button type="button" className="ch-deleg-end" data-action="open-reply" onClick={openEnd}>
           <Icon name="reply" size={12} />
           <span>{s.delegationReplied(specialistName || s.someone)}</span>
@@ -148,13 +188,13 @@ export function DelegationLine({
       {delegation.state === 'failed' && (
         <span className="ch-deleg-problem" data-tone="bad">
           {s.delegationFailed}
-          {failure !== null && ` · ${withoutFinalPeriod(plainLine(failure))}`}
+          {failure !== null && ` ·\u00a0${withoutFinalPeriod(plainLine(failure))}`}
         </span>
       )}
       {delegation.state === 'refused' && (
         <span className="ch-deleg-problem">
           {s.delegationRefused}
-          {refusal !== null && ` · ${refusal}`}
+          {refusal !== null && ` ·\u00a0${refusal}`}
         </span>
       )}
     </div>

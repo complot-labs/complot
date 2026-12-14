@@ -81,6 +81,8 @@ const launched = await launchApp({
     'appearance.theme': THEME,
     'workspace.section': 'agents',
     'general.language': LANGUAGE,
+    // The tour shows the offer the person accepts: the chief asks first.
+    'agents.chiefCreates': 'ask',
   },
 });
 const app: ElectronApplication = launched.app;
@@ -626,10 +628,13 @@ try {
         task: 'Find the three sources for the launch note',
       }),
     );
-    await page.waitForSelector('[data-delegation][data-state="replied"]', { timeout: 60_000 });
+    await page.waitForSelector(
+      '[data-delegation]:is([data-state="replied"], [data-state="answered"], [data-state="done"])',
+      { timeout: 60_000 },
+    );
     await idle();
     await sized('e01-handed-chief', true);
-    await page.locator('[data-delegation] .ch-deleg-chip').first().click();
+    await page.locator('[data-delegation][data-side="from"] .ch-task-hit').first().click();
     await page.waitForSelector('.ag-head-name:has-text("Research")');
     await settle(900);
     await sized('e02-handed-specialist');
@@ -772,15 +777,8 @@ try {
         instructions: 'File and label everything.',
       }),
     );
-    await page.waitForSelector('[data-action="attention"]');
+    await page.waitForSelector('.ch-tile .ch-tile-needs');
     await sized('g01-needs-you', true);
-    await page.locator('[data-action="attention"]').click();
-    await page.locator('[data-list="attention"]').waitFor();
-    await away();
-    await shot('g02-attention');
-    await page.locator('[data-list="attention"] .ch-jump').first().click();
-    await settle(900);
-    await shot('g03-attention-jump');
     await tip(page.locator('[data-presence]'), 'g04-presence-needs');
     await openChief();
   });

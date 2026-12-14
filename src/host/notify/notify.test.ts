@@ -76,6 +76,27 @@ describe('notification rules', () => {
     );
   });
 
+  it('says nothing about an agent on the chief’s task while the chief’s room is on screen', () => {
+    // The task's card in the chief's conversation says it, with the action on it.
+    const chiefsRoom = { ...away, focused: true, agentId: 'vera' };
+    const asks = request({
+      kind: 'needsYou',
+      target: { kind: 'agent', agentId: 'ada', threadId: 'a1', chiefId: 'vera' },
+    });
+    expect(decide(input({ presence: chiefsRoom, request: asks }), new Pace()).reason).toBe(
+      'onScreen',
+    );
+    // Elsewhere, or with the window behind others, it speaks.
+    const elsewhere = { ...chiefsRoom, agentId: 'bo' };
+    expect(decide(input({ presence: elsewhere, request: asks }), new Pace()).reason).not.toBe(
+      'onScreen',
+    );
+    const behind = { ...chiefsRoom, focused: false };
+    expect(decide(input({ presence: behind, request: asks }), new Pace()).reason).not.toBe(
+      'onScreen',
+    );
+  });
+
   it('speaks on the desktop when the window with the target is not focused', () => {
     const presence = { ...away, focused: false, threadId: 't1' };
     expect(decide(input({ presence }), new Pace())).toMatchObject({
@@ -308,6 +329,7 @@ function rig(items: Item[] = []) {
       get: (id) => (id === 'ada' ? ({ id: 'ada', name: 'Ada', order: 0 } as never) : null),
       status: () => null,
       roomOfThread: (threadId) => (threadId === 'room-thread' ? 'launch' : null),
+      chiefOfThread: (threadId) => (threadId === 'task-thread' ? 'vera' : null),
     }),
     events,
     words: () => notifyStrings.en,
@@ -456,6 +478,18 @@ describe('what the app tells the person about', () => {
     });
     fire('status', status({ state: 'waiting', waitingFor: 'answer', threadId: 'a1' }));
     expect(raised.at(-1)?.target).toEqual({ kind: 'agent', agentId: 'ada', threadId: 'a1' });
+  });
+
+  it('an agent on the chief’s task, pointing at the chief whose card shows it', () => {
+    const { watcher, raised, fire } = rig();
+    watcher.start();
+    fire('status', status({ state: 'waiting', waitingFor: 'review', threadId: 'task-thread' }));
+    expect(raised.at(-1)?.target).toEqual({
+      kind: 'agent',
+      agentId: 'ada',
+      threadId: 'task-thread',
+      chiefId: 'vera',
+    });
   });
 
   it('pull request news, to the thread it belongs to', () => {

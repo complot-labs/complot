@@ -44,6 +44,8 @@ export interface TriggerLineProps {
   readonly marker?: string;
   /** It arrived while the room was open: its words rise into place. */
   readonly enter?: boolean;
+  /** `data-*` attributes on the row, for a caller that names what it stands for. */
+  readonly data?: Readonly<Record<`data-${string}`, string>>;
 }
 
 const SHOWN_AT_FIRST = 5;
@@ -132,6 +134,7 @@ export function TriggerLine({
   openKey,
   marker,
   enter = false,
+  data,
 }: TriggerLineProps) {
   const r = useStrings(readingStrings);
   const language = useLanguage();
@@ -177,13 +180,19 @@ export function TriggerLine({
   );
   if (!hasMore) {
     return (
-      <div className="ab-row ab-marker" data-marker={marker} data-enter={enter ? '' : undefined}>
+      <div
+        {...data}
+        className="ab-row ab-marker"
+        data-marker={marker}
+        data-enter={enter ? '' : undefined}
+      >
         <span className="ab-marker-chip">{head}</span>
       </div>
     );
   }
   return (
     <Collapsible.Root
+      {...data}
       open={opened}
       onOpenChange={toggle}
       className="ab-row ab-marker"

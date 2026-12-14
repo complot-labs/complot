@@ -1,13 +1,14 @@
 /**
  * The chief of staff in the title bar, whatever the section: its character
  * with its live state, the team in one line on hover, and its conversation
- * one click away. Drawn only while a chief exists.
+ * one click away; a dot when something waits, only off the Agents section.
+ * Drawn only while a chief exists.
  */
 import { useEffect } from 'react';
 import { useStrings } from '../../../lib/i18n';
 import { IconButton } from '../../../ui/IconButton';
 import { Face } from '../../motif/face/Face';
-import { shell } from '../../shell';
+import { shell, useSectionVisible } from '../../shell';
 import { agentColor } from '../colors';
 import { faceStateOf } from '../model';
 import { selectAgent, useAgents, wireAgents } from '../store';
@@ -25,6 +26,8 @@ export function ChiefPresence() {
     wireAgents();
     wireTeam();
   }, []);
+  // Where the Agents section is on screen, its tile and rows say what waits: no mark here too.
+  const agentsShown = useSectionVisible('agents');
   const chief = chiefOf(state);
   if (chief === null) return null;
   const status = state.statuses[chief.id];
@@ -35,7 +38,7 @@ export function ChiefPresence() {
       label={s.teamLine(chief.name, words.line)}
       data-presence={chief.id}
       data-state={status?.state ?? 'idle'}
-      data-needs={words.needsYou > 0 ? '' : undefined}
+      data-needs={words.needsYou > 0 && !agentsShown ? '' : undefined}
       onClick={() => {
         shell.showSection('agents');
         selectAgent(chief.id);
@@ -47,7 +50,9 @@ export function ChiefPresence() {
         size={20}
         state={faceStateOf(status)}
       />
-      {words.needsYou > 0 && <span className="ch-presence-dot" aria-hidden="true" />}
+      {words.needsYou > 0 && !agentsShown && (
+        <span className="ch-presence-dot" aria-hidden="true" />
+      )}
     </IconButton>
   );
 }

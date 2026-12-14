@@ -96,6 +96,9 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'settingsMinutes',
     'settingsTasksUnit',
   ].map((key) => `renderer/features/agents/strings.ts:${key}`),
+  // The unit after the chief's ceilings in Settings: "[5] a day", "[12] agents".
+  'renderer/features/agents/chief/strings.ts:settingsPerDayUnit',
+  'renderer/features/agents/chief/strings.ts:settingsTeamSizeUnit',
   // After the version: "0.4.1 · development build".
   'renderer/features/settings/pages/strings.ts:development',
   // After a name: "Connected as ada through the gh command line", "Ada approved".
@@ -437,9 +440,9 @@ describe('every strings table', () => {
       }
     }
     expect(fixed).toEqual([]);
-    // Each list that had the fixed line keeps the count: Code's sidebar, the roster, the
-    // chief's list, a briefing's card.
-    expect(byCount).toBeGreaterThanOrEqual(4);
+    // Each list that had the fixed line keeps the count: Code's sidebar, the roster, a
+    // briefing's card. (The chief's tile says its count in words and opens no list.)
+    expect(byCount).toBeGreaterThanOrEqual(3);
   });
 
   // A feature that writes its own settings page is outside the schema, where a row's name is

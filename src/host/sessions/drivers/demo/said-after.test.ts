@@ -13,4 +13,25 @@ describe('what the demo agent says after a call that asked the person', () => {
       'That did not work. I will try another way.',
     );
   });
+
+  it('says nothing after handing a task on: the task’s card says it', () => {
+    expect(saidAfterCall('assign', { agent: 'Scout', task: 'Find it.' }, true)).toBe('');
+  });
+
+  it('says nothing after a task was not taken: its card says why and what fixes it', () => {
+    expect(saidAfterCall('assign', { agent: 'Scout' }, false, 'Scout is paused')).toBe('');
+  });
+
+  it('says nothing after creating an agent: its card says it', () => {
+    expect(saidAfterCall('create_agent', { name: 'Scout' }, true)).toBe('');
+  });
+
+  it('says nothing after only looking at the team: there is nothing new to say', () => {
+    expect(saidAfterCall('team_status', {}, true)).toBe('');
+    expect(saidAfterCall('delegations', {}, true)).toBe('');
+  });
+
+  it('says nothing after answering for the person: its step says what it answered', () => {
+    expect(saidAfterCall('answer_question', { agent: 'Scout', answer: 'Warm' }, true)).toBe('');
+  });
 });

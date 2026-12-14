@@ -34,6 +34,21 @@ describe('the state beside an agent’s name', () => {
     expect(headerState(status('waiting'), es, 'es')?.words).toBe('Espera respuesta');
   });
 
+  it('says what it waits for in the one word the card and the roster use', () => {
+    expect(headerState(status('waiting', { waitingFor: 'answer' }), en, 'en')?.words).toBe(
+      'Waits for your answer',
+    );
+    expect(headerState(status('waiting', { waitingFor: 'review' }), en, 'en')?.words).toBe(
+      'Waits for your review',
+    );
+    expect(headerState(status('waiting', { waitingFor: 'review' }), es, 'es')?.words).toBe(
+      'Espera una revisión',
+    );
+    expect(headerState(status('waiting', { waitingFor: 'takeOver' }), en, 'en')?.words).toBe(
+      'Asks you to take over the page',
+    );
+  });
+
   it('a pause or a plan limit in front of a failed turn says both, in red', () => {
     expect(headerState(status('paused', { failed: true }), en, 'en')).toEqual({
       tone: 'bad',

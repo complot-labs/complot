@@ -26,8 +26,19 @@ export function headerState(
   switch (status?.state) {
     case 'working':
       return { tone: 'busy', words: s.stateWorking };
+    // One word per state everywhere: what it waits for, as its card and its row say it.
     case 'waiting':
-      return { tone: 'warn', words: s.stateWaiting };
+      return {
+        tone: 'warn',
+        words:
+          status.waitingFor === 'answer'
+            ? s.asksAnswer
+            : status.waitingFor === 'review'
+              ? s.asksReview
+              : status.waitingFor === 'takeOver'
+                ? s.asksTakeOver
+                : s.stateWaiting,
+      };
     // A pause and a plan limit stand in front of a failed turn and say it too, in red.
     case 'paused':
       return status.failed
