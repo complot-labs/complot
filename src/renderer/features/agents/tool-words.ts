@@ -253,7 +253,11 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
     case 'agents.create_agent':
       return on(s.didAgentCreate, input.name);
     case 'agents.assign':
-      return on(s.didAssign, input.agent);
+      return on(input.follow_up === true ? s.didFollowUp : s.didAssign, input.agent);
+    case 'agents.answer_question':
+      return on(s.didAnswerFor, input.agent);
+    case 'agents.read_agent':
+      return on(s.didReadAgent, input.agent);
     case 'agents.mention':
       return on(s.didMention, input.agent);
     case 'agents.delegations':
@@ -394,6 +398,7 @@ const LEAVES: Readonly<Record<string, string>> = {
   'routines.suggest_routine': 'proposal',
   'agents.send_message': 'message',
   'agents.assign': 'delegation',
+  'agents.create_agent': 'agentMade',
 };
 
 /**
