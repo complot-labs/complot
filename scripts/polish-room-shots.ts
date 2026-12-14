@@ -1,8 +1,9 @@
 /**
  * The room the person reads first, pictured from the real built app with the demo tool and
  * throwaway data in `.tmp/`: a new agent's first answer (the demo tool's neutral line, never
- * its sample answer), and a dated routine that ended while the app was closed, whose line says
- * the date (the month and its day never part at a line's end). Two looks, one size each: dark
+ * its sample answer); a dated routine that ended while the app was closed, whose line says the
+ * date (the month and its day never part at a line's end); and the same conversation grown long
+ * and scrolled up, where "Jump to latest" stands on no words. Two looks, one size each: dark
  * English at 1280×800 and light Spanish at 720×600.
  *
  *   node scripts/polish-room-shots.ts --out <folder> [--no-build] [--look dark-en|light-es]
@@ -15,7 +16,7 @@ import { parseArgs } from 'node:util';
 import type { Page } from '@playwright/test';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { localDay, seedRoutines } from './lib/schedule-seed.ts';
-import { closeApp, createAgent, idle, resize, room, settle } from './lib/watch-run.ts';
+import { closeApp, createAgent, idle, resize, room, send, settle } from './lib/watch-run.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -48,6 +49,9 @@ const WORDS = {
     instruction: 'Look whether concert tickets are left.',
     reason: 'While the sale lasts',
     ran: 'say Tickets are still on sale.',
+    ask: (n: number) => `What is left to do for order ${n}?`,
+    told: (n: number) =>
+      `say Order ${n} is packed and waits for the courier. The label is printed, the invoice is attached, and the pickup is booked for tomorrow between nine and eleven. Nothing else is needed from you.`,
   },
   es: {
     role: 'Pedidos',
@@ -55,12 +59,18 @@ const WORDS = {
     instruction: 'Mira si quedan entradas para el concierto.',
     reason: 'Mientras dure la venta',
     ran: 'say Todavía quedan entradas.',
+    ask: (n: number) => `¿Qué falta para el pedido ${n}?`,
+    told: (n: number) =>
+      `say El pedido ${n} está embalado y espera al mensajero. La etiqueta está impresa, la factura va adjunta y la recogida es mañana entre las nueve y las once. No hace falta nada más de tu parte.`,
   },
 } as const;
+
+const ORDERS = [1, 2, 3, 4, 5, 6] as const;
 
 const SCENES = {
   'first-answer':
     'A new agent’s first answer from the demo tool: one neutral line in the screen’s language (“Hello. What should I start with?” / “Hola. ¿Con qué empiezo?”), no thought above it and no sample answer with code',
+  jump: 'Scrolled away from the end: “Jump to latest” stands over the surface, the thread fading out above it; no words run under the chip',
   'ended-date':
     'A dated routine that ended while the app was closed: its line says the date whole (“December 13” / “13 de diciembre”), and the month and its day stay on one line wherever the line wraps',
 } as const;
@@ -116,11 +126,16 @@ try {
     ]);
     if (written !== 1) throw new Error('the routine was not written');
     {
+      // Should it run before it ends, it says something that fits it; the orders are answered
+      // in a paragraph each.
+      const calls = {
+        [w.instruction]: w.ran,
+        ...Object.fromEntries(ORDERS.map((n) => [w.ask(n), w.told(n)])),
+      };
       const { app, page } = await launchApp({
         dataDir,
         settings,
-        // Should it run before it ends, it says something that fits it.
-        env: { COMPLOT_TEST_DEMO_CALLS: JSON.stringify({ [w.instruction]: w.ran }) },
+        env: { COMPLOT_TEST_DEMO_CALLS: JSON.stringify(calls) },
       });
       try {
         await resize(app, width, height);
@@ -128,6 +143,12 @@ try {
         await page.waitForSelector(`${room} .ab-ended`, { timeout: 120_000 });
         await idle(page);
         await shot(page, 'ended-date', tag);
+        // 3. A few exchanges, then the person scrolls up: the chip shows over a long thread.
+        for (const n of ORDERS) await send(page, w.ask(n));
+        await page.locator(`${room} .th-scroll`).hover();
+        await page.mouse.wheel(0, -420);
+        await page.waitForSelector(`${room} .th-jump:not([data-hidden])`);
+        await shot(page, 'jump', tag);
       } finally {
         await closeApp(app, page);
       }
