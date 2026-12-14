@@ -155,7 +155,7 @@ function StageTabs({
   const row = useRef<HTMLDivElement>(null);
   // The room the row has for tabs, and the width the page shown takes in it: what does not fit
   // goes in a menu at the row's end, whole, rather than a tab cut there.
-  const [fit, setFit] = useState<{ room: number; shown: number } | null>(null);
+  const [fit, setFit] = useState<{ room: number; shown: number; more: number } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the page shown is watched again when it changes
   useLayoutEffect(() => {
     const box = row.current;
@@ -169,9 +169,20 @@ function StageTabs({
       const plus = box.querySelector<HTMLElement>(':scope > [data-action="new-page"]');
       const room = inner - (plus === null ? 0 : plus.offsetWidth + TAB_ROW.gap);
       const selected = box.querySelector<HTMLElement>('.ag-cs-tab-wrap[data-selected]');
-      const next = { room, shown: selected?.offsetWidth ?? TAB_ROW.least };
+      // The menu of the rest as it is drawn ("3 more", "12 más"), once it is there.
+      const menu = box.querySelector<HTMLElement>(':scope > .ag-cs-more');
+      const next = {
+        room,
+        shown: selected?.offsetWidth ?? TAB_ROW.least,
+        more: menu === null ? TAB_ROW.more : menu.offsetWidth + TAB_ROW.gap,
+      };
       setFit((before) =>
-        before !== null && before.room === next.room && before.shown === next.shown ? before : next,
+        before !== null &&
+        before.room === next.room &&
+        before.shown === next.shown &&
+        before.more === next.more
+          ? before
+          : next,
       );
     };
     const watch = new ResizeObserver(read);
@@ -180,9 +191,11 @@ function StageTabs({
     if (selected !== null) watch.observe(selected);
     read();
     return () => watch.disconnect();
-  }, [shown.id, canOpen]);
+  }, [shown.id, canOpen, tabs.length]);
   const ids = tabs.map((tab) => tab.id);
-  const inRow = new Set(fit === null ? ids : tabsInRow(ids, shown.id, fit.shown, fit.room));
+  const inRow = new Set(
+    fit === null ? ids : tabsInRow(ids, shown.id, fit.shown, fit.room, fit.more),
+  );
   const hidden = tabs.filter((tab) => !inRow.has(tab.id));
   const pick = (tab: BrowserTab): void =>
     openStage(agent.id, tab.id, pickedByHand(tab.id, agentPage));
@@ -278,7 +291,12 @@ function StageTabs({
           side="bottom"
           align="end"
           trigger={
-            <ChevronControl size={28} label={c.moreTabs(hidden.length)} data-action="more-pages" />
+            <ChevronControl
+              size={28}
+              label={c.moreTabs(hidden.length)}
+              className="ag-cs-more"
+              data-action="more-pages"
+            />
           }
         >
           {hidden.map((tab) => (

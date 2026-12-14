@@ -152,16 +152,18 @@ export const TAB_ROW = { least: 112, gap: 4, more: 88 } as const;
 /**
  * The pages that have a tab in a row `room` px wide, in their order: all of them when they fit,
  * the page shown at its own width (`shownWidth`) and the others at their narrowest; else as many
- * as fit beside the menu of the rest (`TAB_ROW.more`), the page shown always among them. No tab
- * is cut at the row's end: a page with no room is in the menu, whole.
+ * as fit beside the menu of the rest (`more`, its width as drawn once it is there), the page
+ * shown always among them. No tab is cut at the row's end: a page with no room is in the menu,
+ * whole.
  */
 export function tabsInRow(
   ids: readonly string[],
   shown: string,
   shownWidth: number,
   room: number,
+  more: number = TAB_ROW.more,
 ): readonly string[] {
-  const { least, gap, more } = TAB_ROW;
+  const { least, gap } = TAB_ROW;
   const others = ids.filter((id) => id !== shown);
   if (shownWidth + others.length * (least + gap) <= room) return ids;
   const fit = Math.max(0, Math.floor((room - more - shownWidth) / (least + gap)));

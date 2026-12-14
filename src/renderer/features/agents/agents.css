@@ -1400,6 +1400,10 @@
     min-width: 0;
     overflow: hidden;
   }
+  /* The menu of the rest says its count whole ("3 more", never "3 …"): the tabs give way. */
+  .ag-cs-tabrow > .ag-cs-more {
+    flex: none;
+  }
   /*
    * A page's tab and its close glyph, which sits over the tab's end. As wide as what it says,
    * up to a limit, so the gaps between tabs are even; short of room the other pages give way
