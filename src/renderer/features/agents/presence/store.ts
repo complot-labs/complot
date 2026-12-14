@@ -99,14 +99,14 @@ function toastInCode(greeting: Greeting): void {
 
 /** Scripted runs drive time and a prepared reply from here (the host refuses it otherwise). */
 interface PresenceProbe {
-  jump(shiftMs: number): Promise<void>;
+  jump(shiftMs: number): Promise<{ decision: string; gatherMs: number }>;
   prepare(reply: {
     app: string;
     to: string;
     subject: string;
     body: string;
     about: string | null;
-  }): Promise<void>;
+  }): Promise<{ decision: string; gatherMs: number }>;
 }
 
 let wired = false;

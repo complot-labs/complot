@@ -9,11 +9,12 @@
  */
 
 import type { ConnectedApp } from '../../shared/agents';
-import type { ReplyDraft } from '../../shared/presence';
+import { lapsedReason, type ReplyDraft } from '../../shared/presence';
 import type { Item, Notice } from '../../shared/sessions';
 import type { Database } from '../kernel/database';
 import { acts, type RemoteTool } from '../tools/remote';
 import { ToolError, type ToolsetDefinition } from '../tools/types';
+import { lapsedWords } from './accounts';
 import type { CallResult } from './remote-client';
 import type { SchedulerClock } from './scheduler';
 import { parseWaitOptions, type WaitOptions } from './toolsets';
@@ -452,10 +453,12 @@ export class DraftDesk {
       }
       return this.#settle(sending, 'sent', null);
     } catch (error) {
+      const said = error instanceof Error ? error.message : String(error);
+      // The words an agent reads ("tell the person …") are said to the person as what happened.
       return this.#settle(
         sending,
         'failed',
-        error instanceof Error ? error.message : String(error),
+        said === lapsedWords(record.app) ? lapsedReason(record.app) : said,
       );
     } finally {
       this.#sending.delete(id);

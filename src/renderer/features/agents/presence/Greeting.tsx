@@ -57,7 +57,11 @@ const CODE_ICON: Partial<Record<PresenceFact['kind'], IconName>> = {
 function FactRow({ fact }: { readonly fact: PresenceFact }) {
   const s = useStrings(presenceStrings);
   const state = useAgents();
-  const agent = fact.place.kind === 'agent' ? agentOf(state, fact.place.agentId) : null;
+  // A reply waits in the chief's own conversation: its mark is the mail's, not the chief's face.
+  const agent =
+    fact.place.kind === 'agent' && fact.kind !== 'draft'
+      ? agentOf(state, fact.place.agentId)
+      : null;
   const kindWords = (() => {
     switch (fact.kind) {
       case 'codeShip':

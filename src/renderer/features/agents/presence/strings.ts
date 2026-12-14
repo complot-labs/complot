@@ -35,6 +35,8 @@ export const presenceStrings = defineStrings({
     sendAgain: 'Send again',
     sent: (time: string, app: string) => `Sent at ${time} through ${app}`,
     notSent: (reason: string) => `Not sent: ${reason}`,
+    lapsed: (app: string) => `The sign-in to ${app} lapsed`,
+    reconnect: 'Reconnect',
     original: 'Read the mail it answers',
 
     // Still going on with a project?
@@ -107,6 +109,8 @@ export const presenceStrings = defineStrings({
     sendAgain: 'Enviar de nuevo',
     sent: (time: string, app: string) => `Enviada ${aLaHora(time)} por ${app}`,
     notSent: (reason: string) => `No se envió: ${reason}`,
+    lapsed: (app: string) => `La sesión de ${app} caducó`,
+    reconnect: 'Volver a conectar',
     original: 'Leer el correo que responde',
 
     stillGoing: (project: string) => `¿Sigue en marcha «${project}»?`,

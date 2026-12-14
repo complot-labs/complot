@@ -1515,7 +1515,8 @@ export interface AgentsDomain {
           readonly about: string | null;
         };
       };
-      result: void;
+      /** What the chief decided (`greet:first`, `hold:typing`, `quiet:notAway` …) and how long gathering took. */
+      result: { readonly decision: string; readonly gatherMs: number };
     };
   };
   events: {

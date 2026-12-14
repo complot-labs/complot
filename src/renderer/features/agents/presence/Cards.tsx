@@ -8,7 +8,12 @@
  * send tool; until then it is words on a card.
  */
 import { type ReactNode, useState } from 'react';
-import { CAPABILITIES, type Capability, type Nudge } from '../../../../shared/presence';
+import {
+  CAPABILITIES,
+  type Capability,
+  lapsedReason,
+  type Nudge,
+} from '../../../../shared/presence';
 import type { Item } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
@@ -106,6 +111,9 @@ export function DraftCard({
     }
   };
   const open = draft.state === 'ready' || draft.state === 'failed' || draft.state === 'sending';
+  // A lapsed sign-in is said in the screen's language, and the way back is the first choice.
+  const lapsed = draft.state === 'failed' && draft.error === lapsedReason(draft.app);
+  const reason = lapsed ? s.lapsed(draft.app) : draft.error;
   return (
     <Card mark="mail" title={s.replyTo(draft.to)} state={draft.state} kind="draft">
       {draft.about !== null && (
@@ -177,22 +185,33 @@ export function DraftCard({
           {s.sent(clock(draft.sentAt ?? draft.updatedAt, language), draft.app)}
         </p>
       )}
-      {draft.state === 'failed' && draft.error !== null && editing === null && (
+      {draft.state === 'failed' && reason !== null && editing === null && (
         <p className="pr-state" data-state="failed">
-          {s.notSent(draft.error)}
+          {s.notSent(reason)}
         </p>
       )}
       {open && editing === null && (
         <div className="th-request-actions">
-          <Button
-            size={28}
-            variant="outline"
-            disabled={sending}
-            data-action="edit"
-            onClick={() => setEditing({ to: draft.to, subject: draft.subject, body: draft.body })}
-          >
-            {s.edit}
-          </Button>
+          {lapsed ? (
+            <Button
+              size={28}
+              variant="outline"
+              data-action="reconnect"
+              onClick={() => openSettings('apps')}
+            >
+              {s.reconnect}
+            </Button>
+          ) : (
+            <Button
+              size={28}
+              variant="outline"
+              disabled={sending}
+              data-action="edit"
+              onClick={() => setEditing({ to: draft.to, subject: draft.subject, body: draft.body })}
+            >
+              {s.edit}
+            </Button>
+          )}
           <Button
             size={28}
             variant="primary"

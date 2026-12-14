@@ -11,7 +11,7 @@ import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import { demoGreeting } from '../sessions/drivers/demo/greeting';
 import { silent } from '../sessions/engine/testing';
-import { type SendShape, sendInput, sendShapeOf } from './drafts';
+import { type SendShape, sendInput, sendShapeOf, sourceItem } from './drafts';
 import {
   AWAY_MS,
   CEILING,
@@ -501,6 +501,20 @@ describe('the greeting in the chief conversation', () => {
     expect(asked).toContain('> (1 from before still wait; already said, do not list them)');
   });
 
+  it('decides one report at a time: a return seen while another is decided is not lost', async () => {
+    const { greeter, clock, done, ask, writer } = await office();
+    await done(await greeter.heard(here));
+    await ask(writer.id);
+    await greeter.heard(away);
+    await clock.advance(3 * HOUR);
+    // Another report is being decided (the window said something at that very moment).
+    const [other, back] = await Promise.all([greeter.consider(0), greeter.heard(here)]);
+    expect(other).toBeNull();
+    expect(back).toMatchObject({ kind: 'back' });
+    await done(back);
+    expect(greeter.greetings.list(10)).toHaveLength(2);
+  });
+
   it('holds while the person types and speaks once they stop', async () => {
     const { clock, greeter, done } = await office();
     const typing = await greeter.heard({ ...here, typedAt: clock.now() - 1000 });
@@ -645,7 +659,8 @@ describe('the greeting in the chief conversation', () => {
     await done(await leave(DAY));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(greeter.nudges.list(5)).toHaveLength(2);
-  });
+    // Three days of greetings with their demo turns: more than the default five seconds on a busy machine.
+  }, 15_000);
 });
 
 // ------------------------------------------------------------------ replies
@@ -728,6 +743,19 @@ describe('a reply prepared for a mail', () => {
     return { ...test, server, chief, app };
   }
 
+  it('keeps the mail it answers one click away: the latest mail the agent read', () => {
+    const tool = (id: string, name: string) =>
+      ({ kind: 'tool', id, tool: { name } }) as unknown as Item;
+    const items = [
+      tool('a', 'app-mail.read_mail'),
+      tool('b', 'app-mail.list_mail'),
+      tool('c', 'app-mail.read_mail'),
+      tool('d', 'complot-replies.prepare_reply'),
+    ];
+    expect(sourceItem(items)).toBe('c');
+    expect(sourceItem([tool('x', 'app-mail.list_mail')])).toBeNull();
+  });
+
   it('is never sent without the person press, and goes through the app when pressed', async () => {
     const { core, server, chief, say, events } = await mailroom();
     await say(
@@ -786,7 +814,8 @@ describe('a reply prepared for a mail', () => {
     server.revoke();
     const failed = await core.drafts.send(ready?.id as string, AbortSignal.timeout(10_000));
     expect(failed.state).toBe('failed');
-    expect(failed.error).not.toBeNull();
+    // Said to the person as what happened, never in the words written for an agent.
+    expect(failed.error).toBe('The sign-in to Mail lapsed');
     expect(server.sent).toEqual([]);
   });
 

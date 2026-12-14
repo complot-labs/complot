@@ -1040,6 +1040,19 @@ export default defineDomain('agents', {
           );
         }
         await core.greeter.jump(int(p.shiftMs, 'shiftMs', 0, 30 * 24 * 3_600_000));
+        const last = core.greeter.last;
+        const decision = last?.decision;
+        return {
+          decision:
+            decision === undefined
+              ? 'none'
+              : decision.kind === 'quiet'
+                ? `quiet:${decision.reason}`
+                : decision.kind === 'hold'
+                  ? `hold:${decision.hold}`
+                  : `greet:${decision.greeting}`,
+          gatherMs: last?.gatherMs ?? 0,
+        };
       },
     };
   },

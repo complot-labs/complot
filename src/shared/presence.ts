@@ -180,6 +180,11 @@ export interface Nudge {
   readonly answeredAt: number | null;
 }
 
+/** Why a reply did not go when the app's sign-in lapsed: the interface says it and offers to reconnect. */
+export function lapsedReason(app: string): string {
+  return `The sign-in to ${app} lapsed`;
+}
+
 /** The items a greeting may name. */
 export const GREETING_ITEMS = 3;
 

@@ -1014,7 +1014,8 @@ export class Greeter {
   #presence: Presence | null = null;
   #pending: Pending | null = null;
   #retry: unknown = null;
-  #busy = false;
+  /** The decision under way: the next one waits for it, so none is lost and none overlaps. */
+  #chain: Promise<unknown> = Promise.resolve();
   /** Moves the greeter's clock (a test hook: a new day without waiting for one). */
   #shift = 0;
   /** Read by tests: the last decision and how long gathering took. */
@@ -1124,15 +1125,13 @@ export class Greeter {
   /**
    * Decides and, when it is time, starts the greeting. `awayMs`: how long the person was away
    * before this activity (`null`: first seen ever). Resolves with the greeting started, if any.
+   * One at a time: a report that comes while one is decided is decided right after it (by then
+   * a greeting under way, or the time just seen, keeps it quiet).
    */
-  async consider(awayMs: number | null): Promise<Greeting | null> {
-    if (this.#busy || this.#h.stopped()) return null;
-    this.#busy = true;
-    try {
-      return await this.#consider(awayMs);
-    } finally {
-      this.#busy = false;
-    }
+  consider(awayMs: number | null): Promise<Greeting | null> {
+    const next = this.#chain.then(() => (this.#h.stopped() ? null : this.#consider(awayMs)));
+    this.#chain = next.catch(() => null);
+    return next;
   }
 
   async #consider(awayMs: number | null): Promise<Greeting | null> {

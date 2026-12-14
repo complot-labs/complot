@@ -18,18 +18,24 @@ const DAY = 24 * HOUR;
 const room = '.ag-room';
 
 interface Probe {
-  jump(shiftMs: number): Promise<void>;
+  jump(shiftMs: number): Promise<{ decision: string; gatherMs: number }>;
 }
 
-/** Time moves on and the person is active again: what the window would report on their return. */
-async function jump(page: Page, shiftMs: number): Promise<void> {
-  await page.evaluate(
+/**
+ * Time moves on and the person is active again: what the window would report on their return.
+ * Resolves with what the chief decided.
+ */
+async function jump(page: Page, shiftMs: number): Promise<string> {
+  const { decision } = await page.evaluate(
     (ms) => (window as unknown as { __complotPresence: Probe }).__complotPresence.jump(ms),
     shiftMs,
   );
+  return decision;
 }
 
 async function idle(page: Page): Promise<void> {
+  // A turn just asked for may not have started yet: give it the moment to.
+  await page.waitForSelector(`${room}[data-busy]`, { timeout: 5_000 }).catch(() => undefined);
   await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 90_000 });
 }
 
@@ -88,12 +94,12 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await page.locator('[data-form="create-agent"] [data-action="create"]').click();
       await expect(page.locator('.ch-tile[data-chief]')).toHaveCount(1);
       await idle(page);
-      await jump(page, 3 * HOUR);
+      expect(await jump(page, 3 * HOUR)).toBe('quiet:nothingNew');
       await expect(greetings).toHaveCount(0);
     });
 
     await test.step('a new day brings the greeting, as the chief newest message', async () => {
-      await jump(page, DAY);
+      expect(await jump(page, DAY)).toBe('greet:first');
       await expect(greetings).toHaveCount(1, { timeout: 60_000 });
       const first = greetings.first();
       await expect(first).toHaveAttribute('data-greeting', 'first');
@@ -118,9 +124,20 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await expect(tip).toHaveAttribute('data-state', 'accepted');
       await expect(tip).toContainText('Scheduled');
       await expect(tip.locator('[data-action]')).toHaveCount(0);
-      const routines = page.locator('[data-section="routines"] .ag-routine');
+      await page.locator('[data-control="details"]').click();
+      const routines = page.locator('[data-section="routines"] .ag-routine[data-briefing]');
       await expect(routines).toHaveCount(1);
       await expect(routines).toContainText('Daily briefing');
+      // The setting it follows sits in the same details.
+      const team = page.locator('[data-section="team"]');
+      await expect(team.getByRole('radio', { name: 'When I come back' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(
+        team.getByRole('switch', { name: 'One thing it can do, each day' }),
+      ).toBeChecked();
+      await page.locator('[data-control="details"]').click();
     });
 
     await test.step('a mailbox is connected and switched on for the chief', async () => {
@@ -138,9 +155,13 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await expect(entry.getByRole('switch', { name: 'Vera' })).toBeChecked();
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
-      const apps = page.locator('[data-section="tools"]').getByRole('switch', { name: 'Apps' });
+      await page.locator('[data-control="details"]').click();
+      const apps = page
+        .locator('[data-section="tools"]')
+        .getByRole('switch', { name: 'Connected apps' });
       if (!(await apps.isChecked())) await apps.click();
       await expect(apps).toBeChecked();
+      await page.locator('[data-control="details"]').click();
     });
 
     await test.step('a reply it prepared is sent only on the press, edited, through the app', async () => {
@@ -214,6 +235,8 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
 
     expect(errors).toEqual([]);
   } finally {
+    // An agent may still be at work: leave without the "agents are working" question.
+    await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
     await app?.close().catch(() => undefined);
     await mail?.close();
     removeDir(work);

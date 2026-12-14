@@ -6,7 +6,7 @@
 import type { SpeaksFirst } from '../../../../shared/presence';
 import { useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
-import { Segmented } from '../../../ui/Segmented';
+import { RadioGroup } from '../../../ui/RadioGroup';
 import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { Switch } from '../../../ui/Switch';
 import { fail } from '../actions';
@@ -32,10 +32,10 @@ export function PresenceSection() {
               : undefined
         }
       >
-        <Segmented<SpeaksFirst>
+        {/* Three choices whose words are sentences: listed, they fit the narrowest details. */}
+        <RadioGroup<SpeaksFirst>
           label={s.speaksFirst}
           value={speaks}
-          block
           onValueChange={(next) => void setSetting('presence.speaksFirst', next).catch(fail)}
           options={[
             { value: 'back', label: s.speaksBack },
