@@ -186,6 +186,9 @@ function RoutineMarker({ row }: { readonly row: Row<'user'> }) {
   );
 }
 
+/** The glyph of what a watch follows, as its row in the Watches section shows it. */
+const MARKER_GLYPHS = { app: 'inbox', page: 'globe', address: 'link' } as const;
+
 /** A turn a watch started: a marker with the app and how much was new, then the watch's instruction. */
 function WatchMarker({ row }: { readonly row: Row<'user'> }) {
   const w = useStrings(appsStrings);
@@ -198,8 +201,13 @@ function WatchMarker({ row }: { readonly row: Row<'user'> }) {
         className="ab-marker-chip"
         onClick={() => focusDetails('watches', origin.watchId)}
       >
-        <Icon name="inbox" size={12} />
-        <span>{w.watchMarker(origin.app, origin.count)}</span>
+        <Icon name={MARKER_GLYPHS[origin.on ?? 'app']} size={12} />
+        <span>
+          {/* A change of one value says so; new items (mail, a list) say how many. */}
+          {origin.change === undefined || origin.change === null
+            ? w.watchMarker(origin.app, origin.count)
+            : w.watchMarkerChanged(origin.app)}
+        </span>
         <Stamp at={row.item.at} />
       </button>
       <p className="ab-marker-text">{origin.said}</p>

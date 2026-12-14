@@ -340,6 +340,21 @@ export class WatchDuties {
     if (ending.by === 'date') d.notify(agent.id, threadId, text);
   }
 
+  /** Opens what a page or an address watch reads in its agent's browser, held by the person. */
+  async openPage(id: string): Promise<void> {
+    const d = this.#d;
+    const watch = d.store.get(id);
+    const target = watch?.target ?? null;
+    if (watch === null || target === null || target.kind === 'app') {
+      throw d.refuse('agents.invalid', 'This watch has no page');
+    }
+    const browser = d.browser();
+    if (browser === null || !browser.available) {
+      throw d.refuse('agents.invalid', 'The agent’s computer runs only inside the app');
+    }
+    await browser.openHeld(`agent:${watch.agentId}`, target.url);
+  }
+
   /** What the watch tools ask of the domain. */
   toolHost(): WatchToolHost {
     const d = this.#d;

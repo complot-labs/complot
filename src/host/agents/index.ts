@@ -742,6 +742,7 @@ export default defineDomain('agents', {
         const p = obj(params);
         return guard(() => core.setWatchActive(id(p.id), bool(p.active, 'active')));
       },
+      openWatchPage: (params) => guard(() => core.watchDuties.openPage(id(obj(params).id))),
       watchLooks: (params) => {
         const p = obj(params);
         return core.watchLooks(id(p.watchId, 'watchId'), int(p.limit ?? 20, 'limit', 1, 100));

@@ -440,8 +440,8 @@ export function detailSections(agent: Pick<Agent, 'tools'>): readonly DetailsSec
   return SECTIONS.filter(
     (section) =>
       (section !== 'computer' || agent.tools.browser) &&
-      // A watch wakes the agent with what an app found: only while it may use apps.
-      (section !== 'watches' || agent.tools.apps),
+      // A watch reads an app, an address or a page: only while it may use apps or its browser.
+      (section !== 'watches' || agent.tools.apps || agent.tools.browser),
   );
 }
 

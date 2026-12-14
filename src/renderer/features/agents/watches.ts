@@ -1,13 +1,22 @@
 /**
  * Each agent's watches and the last looks of each, kept current by the host's
- * events. A watch looks every minute while the window is in the tray: what
+ * events. A watch looks on its own while the window is in the tray: what
  * arrives then is held and drawn once, when the window shows again.
+ *
+ * What a screen needs to draw a watch lives here too, for every screen that
+ * shows watches (the Details panel's Watches section, the Schedule): every
+ * agent's watches at once (`useAllWatches`), the glyph of a watch's kind
+ * (`watchGlyph`), its state (`watchState`), and a clock that ticks each
+ * second only while its row is on screen and the window is visible
+ * (`useSecondsOnScreen`).
  */
-import { useEffect } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 import type { Watch, WatchLook } from '../../../shared/agents';
 import { host } from '../../lib/host';
+import { watchOnScreen } from '../../lib/on-screen';
 import { createStore, type Store, useStore } from '../../lib/store';
 import { onWindowVisibility } from '../../lib/visibility';
+import type { IconName } from '../../ui/Icon';
 
 export interface WatchesState {
   readonly phase: 'idle' | 'loading' | 'ready' | 'error';
@@ -57,6 +66,7 @@ function looksOf(watchId: string): Store<LooksState> {
 }
 
 function applyWatch(watch: Watch): void {
+  applyAll(watch);
   const store = stores.get(watch.agentId);
   if (store === undefined || store.get().phase !== 'ready') return;
   store.set((before) => {
@@ -92,6 +102,9 @@ function wire(): void {
   host.on('agents.watchRemoved', ({ id, agentId }) => {
     heldWatches.delete(id);
     looks.delete(id);
+    if (all.get().phase === 'ready') {
+      all.set((before) => ({ ...before, list: before.list.filter((entry) => entry.id !== id) }));
+    }
     stores.get(agentId)?.set((before) => ({
       ...before,
       list: before.list.filter((entry) => entry.id !== id),
@@ -148,4 +161,109 @@ export function useWatchLooks(watchId: string): LooksState {
     readLooks(watchId);
   }, [watchId]);
   return state;
+}
+
+// ------------------------------------------------------------ every agent
+
+const all: Store<WatchesState> = createStore(NOTHING);
+
+function applyAll(watch: Watch): void {
+  if (all.get().phase !== 'ready') return;
+  all.set((before) => {
+    const known = before.list.some((entry) => entry.id === watch.id);
+    const list = known
+      ? before.list.map((entry) => (entry.id === watch.id ? watch : entry))
+      : [...before.list, watch].sort(byAge);
+    return { ...before, list };
+  });
+}
+
+/** Every agent's watches, oldest first, kept current (for the Schedule). */
+export function useAllWatches(): WatchesState {
+  const state = useStore(all);
+  useEffect(() => {
+    wire();
+    all.set((before) => ({ ...before, phase: before.phase === 'ready' ? 'ready' : 'loading' }));
+    host.call('agents.watches', { agentId: null }).then(
+      (list) => all.set({ phase: 'ready', error: null, list: [...list].sort(byAge) }),
+      (error: unknown) =>
+        all.set({
+          phase: 'error',
+          error: error instanceof Error ? error.message : String(error),
+          list: [],
+        }),
+    );
+  }, []);
+  return state;
+}
+
+// ------------------------------------------------------------ how one reads
+
+/** What a watch follows, for its glyph: mail, an app's tool, a page, an address. */
+export type WatchShape = 'mail' | 'tool' | 'page' | 'address';
+
+export function watchShape(watch: Pick<Watch, 'kind' | 'target'>): WatchShape {
+  if (watch.kind === 'page') return 'page';
+  if (watch.kind === 'address') return 'address';
+  return watch.target?.kind === 'app' && watch.target.tool !== null ? 'tool' : 'mail';
+}
+
+const GLYPHS: Readonly<Record<WatchShape, IconName>> = {
+  mail: 'inbox',
+  tool: 'plug',
+  page: 'globe',
+  address: 'link',
+};
+
+/** The glyph of a watch's kind. */
+export function watchGlyph(watch: Pick<Watch, 'kind' | 'target'>): IconName {
+  return GLYPHS[watchShape(watch)];
+}
+
+/** Where a watch stands: looking, switched off, stopped on its own after failed looks, or ended. */
+export type WatchState = 'on' | 'off' | 'stopped' | 'ended';
+
+export function watchState(watch: Pick<Watch, 'active' | 'stopped' | 'ended'>): WatchState {
+  if (watch.ended !== null) return 'ended';
+  if (watch.stopped !== null) return 'stopped';
+  return watch.active ? 'on' : 'off';
+}
+
+/**
+ * Now, to the second, while the element is on screen and the window is visible; frozen
+ * otherwise (a "looked 8 s ago" does not move where nobody sees it).
+ */
+export function useSecondsOnScreen(ref: RefObject<Element | null>, on = true): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const element = ref.current;
+    if (!on || element === null) return;
+    let seen = false;
+    let visible = document.documentElement.dataset.window !== 'hidden';
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const run = (): void => {
+      const go = seen && visible;
+      if (go && timer === undefined) {
+        setNow(Date.now());
+        timer = setInterval(() => setNow(Date.now()), 1000);
+      } else if (!go && timer !== undefined) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+    };
+    const offScreen = watchOnScreen(element, (onScreen) => {
+      seen = onScreen;
+      run();
+    });
+    const offVisible = onWindowVisibility((visibility) => {
+      visible = visibility === 'visible';
+      run();
+    });
+    return () => {
+      offScreen();
+      offVisible();
+      if (timer !== undefined) clearInterval(timer);
+    };
+  }, [ref, on]);
+  return now;
 }

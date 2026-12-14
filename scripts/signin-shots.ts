@@ -371,6 +371,7 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     const watch = page.locator('[data-form="watch"]');
     await watch.locator('textarea').fill(w.watch);
     await watch.locator('[data-action="save-watch"]').click();
+    await page.locator('[data-action="watch-log"]').first().click();
     await page.waitForSelector('.ag-watch-log li[data-outcome="first"]', { timeout: 20_000 });
     site.drop({ from: 'bo@example.com', subject: 'Lunch moved to 1 pm', body: 'Same place.' });
     await page.waitForSelector('.ag-watch-log li[data-outcome="woke"]', { timeout: 100_000 });

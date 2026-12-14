@@ -1,5 +1,5 @@
 /** Words of the Apps page, an agent's apps and its watches. Service names stay the services' own. */
-import { defineStrings } from '../../../../shared/i18n';
+import { defineStrings, laHora } from '../../../../shared/i18n';
 
 export const appsStrings = defineStrings({
   en: {
@@ -125,6 +125,85 @@ export const appsStrings = defineStrings({
       detail === '' ? 'The look failed' : `The look failed · ${detail}`,
     watchMarker: (app: string, count: number) =>
       count === 1 ? `Watch · ${app} · 1 new` : `Watch · ${app} · ${count} new`,
+    watchMarkerChanged: (name: string) => `Watch · ${name} changed`,
+    // Watches of every kind: a page, an address, an app's tool, mail.
+    watchEmpty: (agent: string) =>
+      `Ask ${agent} to keep an eye on something: “Tell me when the score changes”`,
+    watchKind: 'Follows',
+    watchKindMail: 'Mail',
+    watchKindAddress: 'An address',
+    watchName: 'Name',
+    watchAddress: 'Address',
+    watchAddressHint: 'A feed, JSON or a page',
+    watchPart: 'Part',
+    watchPartHint: 'A JSON path, or the words it starts with',
+    watchOnChange: 'When it changes',
+    watchOnChangeHint: 'Tell me the new score',
+    watchWake: 'Wake it when',
+    watchTestChanges: 'Anything changes',
+    watchTestAppears: 'Words appear',
+    watchTestDisappears: 'Words disappear',
+    watchTestAbove: 'A number goes above',
+    watchTestBelow: 'A number goes below',
+    watchTestGains: 'A list gets a new item',
+    watchTestWords: 'Words',
+    watchTestNumber: 'Number',
+    watchReason: 'Why',
+    watchReasonHint: 'What it is for',
+    watchLasts: 'How long',
+    watchLastsAlways: 'Always',
+    watchLastsUntil: 'Until a date',
+    watchLastsWhen: 'Until something happens',
+    watchLastsOnce: 'Once, then it ends',
+    watchLastsDate: 'Last day',
+    watchLastsTime: 'Time',
+    watchLastsCondition: 'Until',
+    watchLastsConditionHint: 'The match ends',
+    watchPace: (seconds: number) =>
+      seconds < 60
+        ? `Every ${seconds} s`
+        : seconds === 60
+          ? 'Every minute'
+          : seconds < 3600
+            ? `Every ${Math.round(seconds / 60)} min`
+            : seconds === 3600
+              ? 'Every hour'
+              : seconds < 86400
+                ? `Every ${Math.round(seconds / 3600)} h`
+                : 'Every day',
+    watchLookedAgo: (seconds: number) => `Looked ${seconds} s ago`,
+    watchLookedAt: (when: string) => `Looked ${when}`,
+    watchChangedAt: (when: string) => `Changed ${when}`,
+    watchNotLooked: 'Not looked yet',
+    watchUntil: (when: string) => `Until ${when}`,
+    watchUntilDay: (day: string, time: string) => `Until ${day} at ${time}`,
+    watchUntilWhen: (condition: string) => `Until ${condition}`,
+    watchOnce: 'Once',
+    watchStopped: 'Stopped',
+    watchStoppedSignedOut: (agent: string) => `Signed out · Sign in on ${agent}’s computer`,
+    watchStoppedBlocked: 'The site is blocked for this agent',
+    watchStoppedGone: 'What it read is gone',
+    watchStoppedFailing: 'Three looks in a row failed',
+    watchOpenPage: 'Open the page',
+    watchTurnOn: 'Turn on',
+    watchEnded: 'Ended',
+    watchEndedDate: 'Its end date came',
+    watchEndedAgent: 'Ended by the agent',
+    watchStartAgain: 'Start again',
+    lookFirstRead: 'First look',
+    lookSame: (looks: number) => (looks === 1 ? 'No change' : `No change · ${looks} looks`),
+    lookWokeLine: (line: string) => `Woke it · ${line}`,
+    lookWokeItems: (count: number) => (count === 1 ? 'Woke it · 1 new' : `Woke it · ${count} new`),
+    lookHeldWindow: 'Changed · told with the next wake',
+    lookHeldRunning: 'Changed · told after the agent’s turn',
+    lookHeldWaiting: 'Changed · waits for your answer to the agent',
+    lookCeilingLine: 'Changed · waits for the next hour',
+    lookSignedOut: 'The site asks to sign in',
+    lookBlocked: 'The site is blocked',
+    lookGone: 'What it reads is not there',
+    lookSiteDown: 'The site did not answer',
+    lookStopped: 'Stopped looking',
+    lookEnded: 'Ended',
   },
   es: {
     search: 'Buscar aplicaciones',
@@ -255,6 +334,86 @@ export const appsStrings = defineStrings({
       detail === '' ? 'La mirada falló' : `La mirada falló · ${detail}`,
     watchMarker: (app: string, count: number) =>
       count === 1 ? `Vigilancia · ${app} · 1 nuevo` : `Vigilancia · ${app} · ${count} nuevos`,
+    watchMarkerChanged: (name: string) => `Vigilancia · ${name} cambió`,
+    watchEmpty: (agent: string) =>
+      `Se le puede pedir a ${agent} que vigile algo: «Avisar cuando cambie el marcador»`,
+    watchKind: 'Sigue',
+    watchKindMail: 'Correo',
+    watchKindAddress: 'Una dirección',
+    watchName: 'Nombre',
+    watchAddress: 'Dirección',
+    watchAddressHint: 'Un feed, un JSON o una página',
+    watchPart: 'Parte',
+    watchPartHint: 'Una ruta JSON, o las palabras con que empieza',
+    watchOnChange: 'Cuando cambie',
+    watchOnChangeHint: 'Avisar el nuevo marcador',
+    watchWake: 'Despertarlo cuando',
+    watchTestChanges: 'Cambie algo',
+    watchTestAppears: 'Aparezcan unas palabras',
+    watchTestDisappears: 'Desaparezcan unas palabras',
+    watchTestAbove: 'Un número supere',
+    watchTestBelow: 'Un número baje de',
+    watchTestGains: 'Una lista sume un elemento',
+    watchTestWords: 'Palabras',
+    watchTestNumber: 'Número',
+    watchReason: 'Para qué',
+    watchReasonHint: 'Para qué sirve',
+    watchLasts: 'Duración',
+    watchLastsAlways: 'Siempre',
+    watchLastsUntil: 'Hasta una fecha',
+    watchLastsWhen: 'Hasta que pase algo',
+    watchLastsOnce: 'Una vez y termina',
+    watchLastsDate: 'Último día',
+    watchLastsTime: 'Hora',
+    watchLastsCondition: 'Hasta que',
+    watchLastsConditionHint: 'Termine el partido',
+    watchPace: (seconds: number) =>
+      seconds < 60
+        ? `Cada ${seconds} s`
+        : seconds === 60
+          ? 'Cada minuto'
+          : seconds < 3600
+            ? `Cada ${Math.round(seconds / 60)} min`
+            : seconds === 3600
+              ? 'Cada hora'
+              : seconds < 86400
+                ? `Cada ${Math.round(seconds / 3600)} h`
+                : 'Cada día',
+    watchLookedAgo: (seconds: number) => `Miró hace ${seconds} s`,
+    watchLookedAt: (when: string) => `Miró ${when}`,
+    watchChangedAt: (when: string) => `Cambió ${when}`,
+    watchNotLooked: 'Todavía no miró',
+    watchUntil: (when: string) => `Hasta ${when}`,
+    watchUntilDay: (day: string, time: string) => `Hasta el ${day} a ${laHora(time)} ${time}`,
+    watchUntilWhen: (condition: string) => `Hasta que ${condition}`,
+    watchOnce: 'Una vez',
+    watchStopped: 'Detenida',
+    watchStoppedSignedOut: (agent: string) =>
+      `Sesión cerrada · Hay que iniciar sesión en la computadora de ${agent}`,
+    watchStoppedBlocked: 'El sitio está bloqueado para este agente',
+    watchStoppedGone: 'Lo que leía ya no está',
+    watchStoppedFailing: 'Fallaron tres miradas seguidas',
+    watchOpenPage: 'Abrir la página',
+    watchTurnOn: 'Encender',
+    watchEnded: 'Terminada',
+    watchEndedDate: 'Llegó su fecha de fin',
+    watchEndedAgent: 'La terminó el agente',
+    watchStartAgain: 'Volver a iniciar',
+    lookFirstRead: 'Primera mirada',
+    lookSame: (looks: number) => (looks === 1 ? 'Sin cambios' : `Sin cambios · ${looks} miradas`),
+    lookWokeLine: (line: string) => `Lo despertó · ${line}`,
+    lookWokeItems: (count: number) =>
+      count === 1 ? 'Lo despertó · 1 nuevo' : `Lo despertó · ${count} nuevos`,
+    lookHeldWindow: 'Cambió · se cuenta con el próximo aviso',
+    lookHeldRunning: 'Cambió · se cuenta cuando el agente termine',
+    lookHeldWaiting: 'Cambió · espera la respuesta al agente',
+    lookCeilingLine: 'Cambió · espera a la próxima hora',
+    lookSignedOut: 'El sitio pide iniciar sesión',
+    lookBlocked: 'El sitio está bloqueado',
+    lookGone: 'Lo que lee no está',
+    lookSiteDown: 'El sitio no respondió',
+    lookStopped: 'Dejó de mirar',
+    lookEnded: 'Terminó',
   },
 });
 

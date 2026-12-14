@@ -1285,6 +1285,11 @@ export interface AgentsDomain {
       params: { readonly watchId: string; readonly limit: number };
       result: readonly WatchLook[];
     };
+    /**
+     * Opens what a page or an address watch reads in its agent's browser, in the person's
+     * hands (to sign in again after the watch stopped because the site signed out).
+     */
+    openWatchPage: { params: { readonly id: string }; result: void };
 
     // ------------------------------------------------------ chief of staff
     /**
