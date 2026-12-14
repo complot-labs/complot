@@ -16,7 +16,7 @@ export const chiefWords = defineStrings({
      * no more. What it asks, or when its limit resets, is on the task's card right there.
      */
     newsQuestion: (name: string) => `${name} waits for your answer`,
-    newsApproval: (name: string) => `${name} waits for you to allow it`,
+    newsApproval: (name: string) => `${name} waits for your review`,
     newsLimit: (name: string) => `${name} reached its plan limit`,
     /** A question the chief answered for the person, as the asking agent's conversation keeps it. */
     answeredBy: (chief: string, question: string, answer: string) =>
@@ -26,7 +26,7 @@ export const chiefWords = defineStrings({
     agentMade: (name: string, role: string) =>
       role === '' ? `Agente nuevo: ${name}` : `Agente nuevo: ${name} · ${role}`,
     newsQuestion: (name: string) => `${name} espera respuesta`,
-    newsApproval: (name: string) => `${name} espera autorización`,
+    newsApproval: (name: string) => `${name} espera una revisión`,
     newsLimit: (name: string) => `${name} alcanzó el límite de su plan`,
     answeredBy: (chief: string, question: string, answer: string) =>
       `${chief} respondió · ${question} · ${answer}`,

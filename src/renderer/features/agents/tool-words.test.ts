@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentStatus } from '../../../shared/agents';
+import { type AgentStatus, APPROVAL_PASSED } from '../../../shared/agents';
 import { LATE_ALLOWED, LATE_ANSWERED, PURCHASE_ALLOWED } from '../../../shared/asks';
 import { NO_CREDENTIALS } from '../../../shared/browser';
 import { activityWords, faceLine, hintWords } from './activity';
@@ -148,6 +148,27 @@ describe('a step in plain words', () => {
     expect(
       callWords(call('complot-agents.answer_question', { agent: 'Scout', answer: 'x' }), es),
     ).toEqual({ name: 'Respondió una pregunta de', target: 'Scout' });
+    // An approval is passed to the person, not answered, and that is no failure.
+    const passed = {
+      ...call('complot-agents.answer_question', { agent: 'Scout', answer: 'allow' }),
+      detail: {
+        type: 'generic',
+        input: JSON.stringify({ agent: 'Scout', answer: 'allow' }),
+        output: `Scout waits for the person to allow something. ${APPROVAL_PASSED}: it stays with them.`,
+      },
+    };
+    expect(callWords(passed, s)).toMatchObject({
+      name: 'Passed Scout’s approval to you',
+      target: null,
+    });
+    expect(callWords(passed, es)).toMatchObject({
+      name: 'Dejó pendiente la revisión de Scout',
+      target: null,
+    });
+    // Follow-up, in Spanish as a person says it.
+    expect(
+      callWords(call('complot-agents.assign', { agent: 'Scout', task: 'x', follow_up: true }), es),
+    ).toEqual({ name: 'Pidió un seguimiento a', target: 'Scout' });
     expect(callWords(call('complot-agents.delegations', {}), s)).toEqual({
       name: 'Looked at the tasks it handed out',
       target: null,

@@ -810,6 +810,12 @@ export type DelegationState = 'sent' | 'working' | 'replied' | 'failed' | 'refus
  *            tool's words when it gave some), `appStopped` (Complot closed
  *            before the answer came).
  */
+/**
+ * What answer_question says when what an agent waits on is an approval: the chief passes it to
+ * the person and never gives it. The conversation reads a call that came back with it as that.
+ */
+export const APPROVAL_PASSED = "Approvals are the person's alone";
+
 export const DELEGATION_REASONS = [
   'paused',
   'limited',

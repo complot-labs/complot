@@ -1,10 +1,11 @@
 import type { Logger } from '../../node/log';
-import type {
-  Agent,
-  AgentDraft,
-  AgentQuestion,
-  AgentStatus,
-  Delegation,
+import {
+  type Agent,
+  type AgentDraft,
+  type AgentQuestion,
+  type AgentStatus,
+  APPROVAL_PASSED,
+  type Delegation,
 } from '../../shared/agents';
 import type { Language } from '../../shared/i18n';
 import type {
@@ -263,16 +264,18 @@ export class TeamLead {
     const question = pending.find((q) => q.kind !== 'approval') ?? null;
     if (question === null) {
       const status = h.status.get(target.id);
-      // Approvals, and what a tool asks in its own conversation, are the person's.
+      // Approvals, and what a tool asks in its own conversation, are the person's. Passing an
+      // approval on is the chief's part done right, not a failed call.
       const approval =
         pending.length > 0 || (status?.state === 'waiting' && status.waitingFor !== 'answer');
+      if (approval) {
+        return `${target.name} waits for the person to allow something. ${APPROVAL_PASSED} (opening a site, sending, deleting, spending): it stays with them. Tell them what it waits for.`;
+      }
       throw h.refuse(
         'agents.refused',
-        approval
-          ? `${target.name} waits for the person to allow something. Approvals are the person's alone (opening a site, sending, deleting, spending): tell them what it waits for.`
-          : status?.state === 'waiting'
-            ? `${target.name} asks in its own tool; only the person can answer there. Tell them what it asks.`
-            : `${target.name} has no open question.`,
+        status?.state === 'waiting'
+          ? `${target.name} asks in its own tool; only the person can answer there. Tell them what it asks.`
+          : `${target.name} has no open question.`,
       );
     }
     const text = answer.trim();

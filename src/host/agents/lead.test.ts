@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  AgentDraft,
-  AgentPatch,
-  AgentQuestion,
-  AgentStatus,
-  Delegation,
+import {
+  type AgentDraft,
+  type AgentPatch,
+  type AgentQuestion,
+  type AgentStatus,
+  APPROVAL_PASSED,
+  type Delegation,
 } from '../../shared/agents';
 import type { ProfileId } from '../../shared/browser';
 import type { Item } from '../../shared/sessions';
@@ -582,7 +583,12 @@ describe('the chief supervises', () => {
     expect(approval?.kind).toBe('approval');
     await settled(thread(writer.id));
     await say(chief.id, call('answer_question', { agent: 'Writer', answer: 'allow' }));
-    expect(lastResult()).toContain("Approvals are the person's alone");
+    expect(lastResult()).toContain(APPROVAL_PASSED);
+    // Passing it on is what the chief should do: the step did not fail.
+    const passed = items(thread(chief.id))
+      .filter((item) => item.kind === 'tool')
+      .at(-1);
+    expect(passed?.kind === 'tool' && passed.tool.status).toBe('done');
     expect(() =>
       core.questions.answer(approval?.id as string, 'allow', { id: chief.id, name: 'Lead' }),
     ).toThrow('the person’s to answer');
@@ -593,7 +599,7 @@ describe('the chief supervises', () => {
     const wake = users(items(thread(chief.id))).find((u) => direction(u) === 'news');
     expect(wake?.text).toContain('never allow anything for them');
     expect(wake?.origin).toMatchObject({
-      said: 'Writer waits for you to allow it',
+      said: 'Writer waits for your review',
     });
     await settled(thread(chief.id));
   }, 30_000);

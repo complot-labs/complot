@@ -8,7 +8,7 @@
  * anything else (the coding tool's own tools, a connected app) keeps the words
  * its tool gave it.
  */
-import type { AgentQuestion, Delegation } from '../../../shared/agents';
+import { type AgentQuestion, APPROVAL_PASSED, type Delegation } from '../../../shared/agents';
 import { approvalAnswered, askedThePerson, PURCHASE_ALLOWED } from '../../../shared/asks';
 import { NO_CREDENTIALS, siteName } from '../../../shared/browser';
 import type { Item } from '../../../shared/sessions';
@@ -463,6 +463,16 @@ export function callWords(call: CallLike, s: AgentsStrings): CallWords | null {
   const own = ownCall(call.name);
   if (own === null) return null;
   const input = inputOf(call.detail?.type === 'generic' ? call.detail.input : null);
+  // An approval the chief was asked to give goes to the person: said as that, never as a failure.
+  const output = call.detail?.type === 'generic' ? (call.detail.output ?? '') : '';
+  if (
+    own.toolset === 'agents' &&
+    own.tool === 'answer_question' &&
+    call.status === 'done' &&
+    output.includes(APPROVAL_PASSED)
+  ) {
+    return { name: s.didPassApproval(words(input.agent) ?? ''), target: null };
+  }
   const did = didWords(own, input, s);
   // Failed, it did not happen: the row says what it could not do, and nothing says Failed
   // beside that. An act with no such words keeps its own and its Failed.
