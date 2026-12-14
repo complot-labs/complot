@@ -23,6 +23,7 @@ export {
 export { ContextMenu, type ContextMenuProps } from './ContextMenu';
 export { CopyButton, type CopyButtonProps, copyText } from './CopyButton';
 export { cx } from './cx';
+export { DateField, type DateFieldProps } from './DateField';
 export { Dialog, type DialogProps } from './Dialog';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { GroupLabel, type GroupLabelProps } from './GroupLabel';
