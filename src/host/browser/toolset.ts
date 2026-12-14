@@ -10,6 +10,7 @@ import {
   type PreviewAction,
   type ProfileId,
   parseProfile,
+  siteName,
   webOrigin,
 } from '../../shared/browser';
 import type { Translation } from '../../shared/i18n';
@@ -42,6 +43,7 @@ import {
   SPENDING_OFF,
   type Spending,
   type SpendPass,
+  spendGate,
 } from './spending';
 import type { browserStrings } from './strings';
 
@@ -56,10 +58,16 @@ export interface BrowserToolOptions {
   readonly evaluate: boolean;
   /**
    * An agent's spending rule (`spending.ts`): `ask` offers request_purchase and lets one
-   * final action through per Allow; `never` refuses both. `null` (the person's browser in a
-   * coding thread): purchases ask like any other consequence.
+   * final action through per Allow; `never` refuses both; `without` lets the final action
+   * through with no card (given only to an agent whose level asks nothing). `null` (the
+   * person's browser in a coding thread): purchases ask like any other consequence.
    */
   readonly spending: Spending | null;
+  /**
+   * The agent's level asks nothing (`levels.ts`): with `free`, not even acting as the person
+   * on a signed-in site asks. Never set for the person's own browser in a coding thread.
+   */
+  readonly asksNothing: boolean;
 }
 
 export function parseBrowserOptions(raw: unknown): BrowserToolOptions {
@@ -83,10 +91,18 @@ export function parseBrowserOptions(raw: unknown): BrowserToolOptions {
   const evaluate = o.evaluate ?? false;
   if (typeof evaluate !== 'boolean') throw new Error('browser.evaluate must be a boolean');
   const spending = o.spending ?? null;
-  if (spending !== null && spending !== 'ask' && spending !== 'never') {
-    throw new Error('browser.spending must be "ask" or "never"');
+  if (spending !== null && spending !== 'ask' && spending !== 'never' && spending !== 'without') {
+    throw new Error('browser.spending must be "ask", "never" or "without"');
   }
-  return { profile, mode: mode as PolicyMode, uploadRoots: roots as string[], evaluate, spending };
+  const asksNothing = mode === 'free' && o.asksNothing === true;
+  return {
+    profile,
+    mode: mode as PolicyMode,
+    uploadRoots: roots as string[],
+    evaluate,
+    spending,
+    asksNothing,
+  };
 }
 
 type Strings = Translation<(typeof browserStrings)['en']>;
@@ -655,7 +671,8 @@ export class BrowserTools {
 
   /** The person allows one purchase: one final action on that page, for a short time. */
   async #requestPurchase(input: Input, context: Context): Promise<string> {
-    if (context.options.spending !== 'ask') {
+    const spending = context.options.spending;
+    if (spending !== 'ask' && spending !== 'without') {
       throw new ToolError(SPENDING_OFF, { denied: true });
     }
     const item = clean(str(input.item) ?? '', 200);
@@ -668,6 +685,16 @@ export class BrowserTools {
     const current = this.#o.core.engineTab(tab.id) ?? tab;
     const origin = webOrigin(current.url);
     if (origin === null) throw new ToolError('Open the page that places the order first.');
+    const page = clean(current.url, 300);
+    if (spending === 'without') {
+      // The person let it buy without asking: no card, the one final action goes through.
+      this.#spends.set(conversationKey(context), {
+        tabId: current.id,
+        origin,
+        until: Date.now() + SPEND_MS,
+      });
+      return `Spending without asking is on: pay ${total} to ${seller} with the one final action on ${page} now.`;
+    }
     const ask = context.requestApproval;
     if (ask === null) {
       throw new ToolError(
@@ -677,7 +704,6 @@ export class BrowserTools {
         },
       );
     }
-    const page = clean(current.url, 300);
     await ask(
       {
         title: this.#o.strings().spendTitle(total, seller),
@@ -1501,8 +1527,10 @@ export class BrowserTools {
     await this.#gate(
       { kind: 'navigate', origin, consequence: null },
       {
+        // Said once, in plain words: the site's name; the full address is one hover away.
         title: s.openSite(hostOf(url)),
-        detail: s.openSiteDetail(context.grant.label, clean(url, 300)),
+        detail: null,
+        address: clean(url, 300),
         origin,
         // One ask per site: another page of the same site joins the open one.
         key: `navigate ${site ?? url}`,
@@ -1531,17 +1559,16 @@ export class BrowserTools {
     // Money moves only on a purchase the person allowed: no mode or site rule loosens this.
     const spending = context.options.spending;
     if (spending !== null && paysOrOrders(facts)) {
-      if (spending === 'never') {
+      const key = conversationKey(context);
+      const gate = spendGate(spending, this.#spends.get(key), {
+        tabId: tab.id,
+        origin,
+        now: Date.now(),
+      });
+      if (gate === 'off') {
         throw new ToolError(SPENDING_OFF, { denied: true, target: origin ?? undefined });
       }
-      const key = conversationKey(context);
-      const pass = this.#spends.get(key);
-      if (
-        pass === undefined ||
-        pass.tabId !== tab.id ||
-        pass.origin !== origin ||
-        pass.until < Date.now()
-      ) {
+      if (gate === 'askFirst') {
         throw new ToolError(ASK_FIRST, { denied: true, target: origin ?? undefined });
       }
       // Spent on this one action, whatever it does.
@@ -1577,6 +1604,7 @@ export class BrowserTools {
     const decision = decide({
       ...call,
       mode: context.options.mode,
+      asksNothing: context.options.asksNothing,
       rule,
       approved: allowedHere && call.origin !== null ? new Set([call.origin]) : state.approved,
     });
@@ -1623,6 +1651,15 @@ export class BrowserTools {
         this.#allowed.set(key, sites);
       }
     }
+  }
+
+  /** A purchase allowed after its call returned: its one final action, on any tab of that site. */
+  allowSpend(profile: ProfileId, threadId: string, origin: string): void {
+    this.#spends.set(`${profile}\n${threadId}`, {
+      tabId: null,
+      origin,
+      until: Date.now() + SPEND_MS,
+    });
   }
 
   /** The person stopped an agent: what they allowed for its conversations goes with it. */
@@ -1792,9 +1829,10 @@ function modifierBits(value: unknown): number {
   return value.reduce<number>((sum, name) => sum | (bits[String(name)] ?? 0), 0);
 }
 
+/** A page's site as the person names it (`siteName`): the host, the port only where it tells. */
 export function hostOf(url: string): string {
   try {
-    return new URL(url).host || url;
+    return new URL(url).host === '' ? url : siteName(url);
   } catch {
     return url;
   }

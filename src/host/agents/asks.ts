@@ -13,6 +13,7 @@
  */
 import type { AgentQuestion } from '../../shared/agents';
 import { ASK_DENIED, ASK_WAITING } from '../../shared/asks';
+import { siteName } from '../../shared/browser';
 import type { PersonRequest, ToolDetail } from '../../shared/sessions';
 import { argumentLines } from '../../shared/wording';
 import type { ApprovalHandler, ApprovalRequest } from '../tools/types';
@@ -53,7 +54,11 @@ export function askKey(request: ApprovalRequest): string {
   );
 }
 
-/** The card the person sees: the title, the detail, and Allow · Always allow <site> · Deny. */
+/**
+ * The card the person sees: the title, the detail, and Allow · Always allow <site> · Deny. A
+ * site is named by its host (`siteName`); its full address is on hover. A purchase moves
+ * money: no choice of it is the one Enter takes.
+ */
 export function approvalCard(
   request: ApprovalRequest,
   words: Words,
@@ -64,7 +69,7 @@ export function approvalCard(
       ? [
           {
             id: 'allowForSite',
-            label: words.allowSiteAlways(request.site),
+            label: words.allowSiteAlways(siteName(request.site)),
             role: 'allowAlways' as const,
           },
         ]
@@ -82,10 +87,17 @@ export function approvalCard(
     ],
     state: 'pending',
     answeredWith: null,
+    ...(request.address === undefined || request.address === null
+      ? {}
+      : { address: request.address }),
+    ...(request.kind === 'spend' ? { money: true } : {}),
   };
 }
 
-/** A purchase's card lines, in the person's words; the values as the agent read them on the page. */
+/**
+ * A purchase's card lines: what the title does not say already (it says the total and the
+ * seller once). The item as the agent read it on the page, and the page by its site's name.
+ */
 export function spendDetail(input: unknown, words: Words): ToolDetail | null {
   if (typeof input !== 'object' || input === null) return null;
   const o = input as Record<string, unknown>;
@@ -95,9 +107,7 @@ export function spendDetail(input: unknown, words: Words): ToolDetail | null {
     type: 'fields',
     fields: [
       ...line(words.spendItem, o.item),
-      ...line(words.spendSeller, o.seller),
-      ...line(words.spendTotal, o.total),
-      ...line(words.spendPage, o.page),
+      ...line(words.spendPage, typeof o.page === 'string' ? siteName(o.page) : null),
     ],
     hidden: 0,
   };
@@ -126,6 +136,9 @@ export function lateAnswerText(
   if (choiceId === 'deny')
     return `Your earlier request ${title} was answered. ${deniedText(question.text, note)}`;
   const always = choiceId === 'allowForSite' ? ' They allowed it always on that site.' : '';
+  if (question.request?.money === true) {
+    return `The person allowed your earlier request ${title}. Make the one final action that places it on that page now, within two minutes; do not ask for it again.`;
+  }
   return `The person allowed your earlier request ${title}.${always} Go on with the work you were doing: do that now; it will not be asked again.`;
 }
 

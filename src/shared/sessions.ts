@@ -364,6 +364,10 @@ export interface PersonRequest {
   readonly answeredWith: string | null;
   /** With a decline: what the person said to do instead, as they wrote it. */
   readonly note?: string | null;
+  /** What the title names in short (a site): the whole of it (its full address), on hover. */
+  readonly address?: string | null;
+  /** It moves money: no choice is the one Enter takes; each needs a deliberate press. */
+  readonly money?: boolean;
 }
 
 export interface Question {
