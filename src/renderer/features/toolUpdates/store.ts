@@ -16,7 +16,7 @@ import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { createStore, useStore } from '../../lib/store';
 import { onWindowVisibility } from '../../lib/visibility';
-import { toast } from '../../ui/Toast';
+import { dismissToast, toast } from '../../ui/Toast';
 import { openSettings, settingsDialog } from '../settings/dialog-store';
 import { toolUpdatesStrings } from './strings';
 
@@ -39,6 +39,9 @@ function accountsShown(): boolean {
  * One notice that counts the updates not told yet; true when it was raised now. Its action
  * updates every one the app can run; with none, it shows them.
  */
+/** The notice that counts the updates; asking for one, wherever, puts it away. */
+const NOTICE = 'tool-updates';
+
 function tell(state: ToolUpdatesState): boolean {
   const fresh = state.unannounced;
   if (fresh === null || told.has(fresh.key)) return false;
@@ -46,7 +49,7 @@ function tell(state: ToolUpdatesState): boolean {
   const s = currentStrings(toolUpdatesStrings);
   const runnable = state.tools.filter((tool) => tool.available && tool.updatable).length;
   toast({
-    id: 'tool-updates',
+    id: NOTICE,
     text: s.notice(fresh.count),
     action:
       runnable === 0
@@ -142,11 +145,13 @@ export function useToolUpdates(): ToolUpdatesState {
 /** Asks for the tool's update; it runs in the background and the state says how it goes. */
 export function updateTool(providerId: string): Promise<void> {
   asked.add(providerId);
+  dismissToast(NOTICE);
   return host.call('toolUpdates.update', { providerId }).then(apply);
 }
 
 /** Asks for every update the app can run; they run one after another. */
 export async function updateAll(): Promise<void> {
+  dismissToast(NOTICE);
   const state = await host.call('toolUpdates.updateAll');
   for (const tool of state.tools) if (pending(tool)) asked.add(tool.providerId);
   apply(state);

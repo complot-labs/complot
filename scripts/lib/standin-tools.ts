@@ -156,6 +156,8 @@ export function writeStandIn(
   ];
   writeFileSync(path, lines.join('\r\n'));
   writeFileSync(versionFile, `${options.from}\r\n`);
+  // A stand-in put in place starts its own record of how it was called.
+  writeFileSync(callsFile, '');
   if (kind === 'locked') {
     writeFileSync(target, 'installed');
     writeFileSync(join(folder, `${name}.new`), 'newer');

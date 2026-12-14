@@ -62,7 +62,7 @@ async function launch(providers: readonly string[], dataDir: string): Promise<vo
           feed: feed.url(id),
         })),
         delayMs: 500,
-        limitMs: 6000,
+        limitMs: 10_000,
         questionMs: 1500,
       }),
     },
@@ -167,7 +167,7 @@ const failures: [StandInKind, string, 'retry' | 'hand' | 'admin'][] = [
   ['network', 'No network connection', 'retry'],
   ['missing', 'Could not find npm', 'hand'],
   ['question', 'It stopped to ask a question', 'hand'],
-  ['hang', 'Stopped after 6 s', 'retry'],
+  ['hang', 'Stopped after 10 s', 'retry'],
 ];
 
 for (const [kind, words, action] of failures) {
@@ -236,20 +236,27 @@ test('an update waits for a running thread of its tool, says so, and runs once i
   await page.keyboard.press('Enter');
   const stop = page.locator('.code-main').getByRole('button', { name: 'Stop' }).first();
   await expect(stop).toBeVisible({ timeout: 20_000 });
+  try {
+    // Asked for while the tool is working: it waits.
+    await page.keyboard.press('Control+,');
+    await dialog().locator('.settings-nav-item[data-page="accounts"]').click();
+    await card('demo').getByRole('button', { name: 'Update', exact: true }).click();
+    await expect(line('demo')).toHaveText('Updates when a thread finishes');
+    // Asked for from the card: the notice that offered it is gone, not left saying it again.
+    await expect(toasts().filter({ hasText: '1 tool has an update' })).toHaveCount(0);
+    await expect(card('demo').getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await page.waitForTimeout(1000);
+    expect(calls('demo')).toEqual(['--version']);
 
-  // The notice's own action asks for it: the tool is working, so it waits.
-  await toasts().getByRole('button', { name: 'Update', exact: true }).click();
-  await page.keyboard.press('Control+,');
-  await dialog().locator('.settings-nav-item[data-page="accounts"]').click();
-  await expect(line('demo')).toHaveText('Updates when a thread finishes');
-  await expect(card('demo').getByRole('button', { name: 'Cancel' })).toBeVisible();
-  await page.waitForTimeout(1000);
-  expect(calls('demo')).toEqual(['--version']);
-
-  // The thread ends: the update runs, then says the new version.
-  await page.keyboard.press('Escape');
-  await stop.click();
-  await page.keyboard.press('Control+,');
-  await expect(line('demo')).toHaveText(`Updated to ${LATEST}`, { timeout: 30_000 });
-  expect(calls('demo')).toEqual(['--version', 'update', '--version']);
+    // The thread ends: the update runs, then says the new version.
+    await page.keyboard.press('Escape');
+    await stop.click();
+    await page.keyboard.press('Control+,');
+    await expect(line('demo')).toHaveText(`Updated to ${LATEST}`, { timeout: 30_000 });
+    expect(calls('demo')).toEqual(['--version', 'update', '--version']);
+  } finally {
+    // A thread still working would hold the app's quit on its question.
+    await page.keyboard.press('Escape');
+    if (await stop.isVisible()) await stop.click();
+  }
 });
