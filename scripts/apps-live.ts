@@ -4,8 +4,8 @@
  * is found by search in Settings › Apps and connected with a pasted key (to a
  * local stand-in of its server on 127.0.0.1; the key is invented), switched on
  * for that agent, and the agent is asked how many tasks it has there. The
- * stand-in records which tools were called and with what key. One more turn
- * asks the same of an agent with the app switched off. At most three turns.
+ * stand-in records which tools were called and with what key. Two turns: the
+ * agent's greeting and the question.
  * Every turn is added to `.tmp/live-ledger.jsonl`. Spends the tool's own quota:
  * run it by hand, never from a test.
  *
