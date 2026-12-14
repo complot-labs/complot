@@ -164,10 +164,11 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(sent).toContainText('Research');
       await expect(sent).toContainText('Find the sources');
       await idle(page);
-      // The chief says what it did in its own words; the tool's result stays in the step's row.
+      // Handing the task on adds no sentence: the card names the agent and the task. The chief
+      // speaks again when the answer is back (the demo tool's answer), in a bubble of its own.
       await expect(page.locator(`${room} .ab-agent .ab-bubble`).first()).toBeVisible();
       await expect(page.locator(`${room} .ab-bubble`, { hasText: 'I asked Research' })).toHaveCount(
-        1,
+        0,
       );
       // The answer is in the card, said once: no bubble says it again beside it.
       await expect(sent.locator('.ch-task-answer')).not.toBeEmpty();
@@ -176,7 +177,7 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       ).toHaveCount(0);
       // The guard reads the very places the engine's sentences used to reach.
       const read = (await wordsOnScreen(page)).join(' | ');
-      expect(read).toContain('I asked Research');
+      expect(read).toContain('Here is a short answer');
       expect(await engineWordsOnScreen(page)).toEqual([]);
       // A task handed over is drawn once, as its event: no step row above it.
       await expect(page.locator(`${room} .th-col`)).not.toContainText('Handed a task to');
