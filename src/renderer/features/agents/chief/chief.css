@@ -117,33 +117,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* How many things wait for the person: the one warm number of the tile; it opens the list. */
-  .ch-needs {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    min-width: var(--h-chip);
-    height: var(--h-chip);
-    margin-inline-end: var(--space-12);
-    padding-inline: var(--space-6);
-    border-radius: var(--r-full);
-    /* Over the window's own ground, not over the tile's fill: on a filled tile the soft tone
-       came out darker and its number fell under the floor. */
-    background: color-mix(in srgb, var(--warn) 14%, var(--bg-window-solid));
-    color: var(--warn);
-    font-size: var(--type-micro);
-    line-height: var(--type-micro-line);
+  /* How many things wait for the person: the tile's one warm words. */
+  .ch-tile-needs {
+    color: var(--warn-chip);
     font-weight: var(--weight-medium);
-    font-variant-numeric: tabular-nums;
-    cursor: default;
-    &:is(:hover, [data-popup-open]) {
-      background: color-mix(in srgb, var(--warn) 26%, transparent);
-    }
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
-    }
   }
   /* No chief yet: the way to one, in its place. */
   .ch-invite {
@@ -262,21 +239,6 @@
   .ch-jump-go {
     flex: none;
     color: var(--text-3);
-  }
-  .ch-attention-pop {
-    width: 340px;
-    max-width: calc(100vw - var(--space-32));
-  }
-  .ch-attention-pop .ch-jumps {
-    max-height: 360px;
-    overflow-y: auto;
-  }
-  .ch-attention-none {
-    margin: 0;
-    padding: var(--space-8);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
   }
 
   /* ── Choosing who leads ───────────────────────────────────────────────── */

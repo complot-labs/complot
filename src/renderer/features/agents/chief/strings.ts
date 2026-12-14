@@ -23,16 +23,6 @@ export const chiefStrings = defineStrings({
     handTo: (name: string) => `Hand anything to ${name}`,
     cancel: 'Cancel',
 
-    // What waits for the person
-    attentionTitle: (_count: number) => 'Needs you',
-    attentionEmpty: 'Nothing waits for you',
-    kindQuestion: 'Question',
-    kindApproval: 'Approval',
-    kindTakeOver: 'Take over',
-    kindProposal: 'Proposal',
-    kindRoutinePaused: 'Routine paused',
-    kindSignedOut: 'Signed out',
-
     // First run and creating it
     meetTitle: 'Meet your chief of staff',
     meetLine:
@@ -209,15 +199,6 @@ export const chiefStrings = defineStrings({
     inviteCreate: 'Crear uno',
     handTo: (name: string) => `Encargar algo a ${name}`,
     cancel: 'Cancelar',
-
-    attentionTitle: (count: number) => (count === 1 ? 'Requiere atención' : 'Requieren atención'),
-    attentionEmpty: 'Nada espera respuesta',
-    kindQuestion: 'Pregunta',
-    kindApproval: 'Aprobación',
-    kindTakeOver: 'Tomar el control',
-    kindProposal: 'Propuesta',
-    kindRoutinePaused: 'Rutina en pausa',
-    kindSignedOut: 'Sesión cerrada',
 
     meetTitle: 'El jefe de gabinete',
     meetLine:

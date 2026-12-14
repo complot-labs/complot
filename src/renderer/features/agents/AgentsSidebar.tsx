@@ -484,7 +484,11 @@ export function AgentsSidebar() {
           <div ref={list} className="ag-roster-list" onKeyDown={onKeyDown}>
             {groups.needsYou.length > 0 && (
               <section className="ag-group" aria-label={s.groupNeedsYou(groups.needsYou.length)}>
-                <GroupLabel>{s.groupNeedsYou(groups.needsYou.length)}</GroupLabel>
+                {/* Under the chief's tile, which leads with how many things need the person, the
+                    rows carry no label of the same words (one says it). */}
+                {chief === null && (
+                  <GroupLabel>{s.groupNeedsYou(groups.needsYou.length)}</GroupLabel>
+                )}
                 {rows(groups.needsYou, 'needsYou')}
               </section>
             )}
