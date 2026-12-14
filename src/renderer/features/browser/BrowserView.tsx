@@ -31,6 +31,12 @@ export interface BrowserViewProps {
    * until the drag ends. It is resized once, at the end, never on every move.
    */
   readonly frozen?: boolean;
+  /**
+   * An agent's page: taken off screen it goes back to the size the agent
+   * works at, not the size this box gave it. A person's own page keeps its
+   * size, so it is as they left it when they come back.
+   */
+  readonly agentSize?: boolean;
   readonly className?: string;
 }
 
@@ -46,6 +52,7 @@ export function BrowserView({
   addressShown = false,
   readOnly = false,
   frozen = false,
+  agentSize = false,
   className = '',
 }: BrowserViewProps) {
   const s = useStrings(browserViewStrings);
@@ -69,8 +76,9 @@ export function BrowserView({
 
   useEffect(() => {
     const element = box.current;
+    const rest = agentSize ? { rest: true } : {};
     if (element === null || !live) {
-      views.send({ type: 'place', tabId, rect: null, covered: false });
+      views.send({ type: 'place', tabId, rect: null, covered: false, ...rest });
       setStill(null);
       return;
     }
@@ -100,6 +108,7 @@ export function BrowserView({
         rect,
         covered: isCovered,
         ...(readOnly ? { readOnly: true } : {}),
+        ...(rect === null ? rest : {}),
       });
     };
     const tick = (): void => {
@@ -130,10 +139,20 @@ export function BrowserView({
       for (const name of events) document.removeEventListener(name, follow, true);
       window.removeEventListener('resize', follow);
     };
-  }, [tabId, live, isCovered, readOnly, frozen]);
+  }, [tabId, live, isCovered, readOnly, frozen, agentSize]);
 
   // Off screen when this box goes away.
-  useEffect(() => () => views.send({ type: 'place', tabId, rect: null, covered: false }), [tabId]);
+  useEffect(
+    () => () =>
+      views.send({
+        type: 'place',
+        tabId,
+        rect: null,
+        covered: false,
+        ...(agentSize ? { rest: true } : {}),
+      }),
+    [tabId, agentSize],
+  );
 
   const reload = (): void => {
     void host.call('browser.go', { tabId, action: 'reload' }).catch(() => undefined);

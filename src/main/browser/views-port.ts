@@ -63,7 +63,13 @@ export class ViewsPort {
     }
     switch (message.type) {
       case 'place':
-        this.#place(message.tabId, message.rect, message.covered, message.readOnly === true);
+        this.#place(
+          message.tabId,
+          message.rect,
+          message.covered,
+          message.readOnly === true,
+          message.rest === true,
+        );
         return;
       case 'stillShown': {
         const cover = this.#covers.get(message.tabId);
@@ -107,7 +113,13 @@ export class ViewsPort {
     }
   }
 
-  #place(tabId: string, rect: Rect | null, covered: boolean, readOnly: boolean): void {
+  #place(
+    tabId: string,
+    rect: Rect | null,
+    covered: boolean,
+    readOnly: boolean,
+    rest: boolean,
+  ): void {
     const tab = this.#engine.find(tabId);
     if (tab === undefined) return;
     if (rect === null) this.#placed.delete(tabId);
@@ -115,7 +127,7 @@ export class ViewsPort {
     const focus = rect !== null && this.#focusWanted.delete(tabId);
     // Off screen nobody can act on it: the hold on the person's input goes with the place.
     tab.setReadOnly(rect !== null && readOnly);
-    this.#engine.place(tabId, rect);
+    this.#engine.place(tabId, rect, rest);
     if (focus) tab.focus();
 
     const cover = this.#covers.get(tabId) ?? { covered: false, token: 0 };
@@ -148,6 +160,7 @@ function parse(raw: unknown): ViewsToMain | null {
     case 'place': {
       if (!isId(m.tabId) || typeof m.covered !== 'boolean') return null;
       if (m.readOnly !== undefined && typeof m.readOnly !== 'boolean') return null;
+      if (m.rest !== undefined && typeof m.rest !== 'boolean') return null;
       const rect = m.rect === null ? null : parseRect(m.rect);
       if (rect === undefined) return null;
       return {
@@ -156,6 +169,7 @@ function parse(raw: unknown): ViewsToMain | null {
         rect,
         covered: m.covered,
         ...(m.readOnly === true ? { readOnly: true } : {}),
+        ...(m.rest === true ? { rest: true } : {}),
       };
     }
     case 'focus':

@@ -249,13 +249,16 @@ export class BrowserEngine {
     });
   }
 
-  /** Places a tab's view on the app window, or takes it off screen. */
-  place(tabId: string, rect: Electron.Rectangle | null): void {
+  /**
+   * Places a tab's view on the app window, or takes it off screen; `rest`
+   * (off screen) gives an agent's page back the size the agent works at.
+   */
+  place(tabId: string, rect: Electron.Rectangle | null, rest = false): void {
     const tab = this.#tabs.get(tabId);
     if (tab === undefined) return;
     const window = rect === null ? null : (this.#o.window() ?? null);
     const wasAsleep = tab.asleep;
-    tab.place(window, rect);
+    tab.place(window, rect, rest);
     const contents = tab.contents;
     if (contents !== null) this.#byContents.set(contents.id, tab);
     if (wasAsleep && !tab.asleep) this.#changed(tab);

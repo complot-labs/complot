@@ -197,10 +197,22 @@ export class Tab {
     this.#hooks.changed(this);
   }
 
-  /** Puts the view on the app window at `rect`, or takes it off screen (`null`). */
-  place(window: BrowserWindow | null, rect: Rect | null): void {
+  /**
+   * Puts the view on the app window at `rect`, or takes it off screen (`null`).
+   * Off screen it keeps the size it was shown at, unless `rest`: an agent's
+   * page goes back to the size the agent works at.
+   */
+  place(window: BrowserWindow | null, rect: Rect | null, rest = false): void {
     if (window === null || rect === null || window.isDestroyed()) {
-      if (this.#placement === null) return;
+      const resized =
+        rest &&
+        (this.#size.width !== AGENT_VIEWPORT.width || this.#size.height !== AGENT_VIEWPORT.height);
+      if (resized) this.#size = { ...AGENT_VIEWPORT };
+      if (this.#placement === null) {
+        // Already off screen at another size: its hidden home takes the agent's size now.
+        if (resized) this.#mount();
+        return;
+      }
       // Taken off screen with the keyboard in it: the keyboard goes back to the app itself,
       // which would otherwise stay without it (and its own views without focus).
       const held = this.#placement.window;

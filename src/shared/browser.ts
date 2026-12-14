@@ -378,6 +378,11 @@ export type ViewsToMain =
        * the page (an agent drives it). Absent means they act on it.
        */
       readonly readOnly?: boolean;
+      /**
+       * With `rect: null`: an agent's page goes back to the size the agent
+       * works at. Absent, it keeps the size it was last shown at.
+       */
+      readonly rest?: boolean;
     }
   /** The still image is painted: main may hide the live view. */
   | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }
