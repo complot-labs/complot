@@ -25,12 +25,18 @@ export function NewAgentsSection({ agent }: { readonly agent: Agent }) {
   return (
     <SettingsCard label={s.teamSection}>
       {free ? (
-        <div className="ch-free" data-field="new-agents-free">
-          <p className="ag-detail-note">{s.newAgentsFree(a.modeFree)}</p>
-          <Button size={28} data-action="to-permission" onClick={() => focusDetails('permission')}>
-            {a.permission}
-          </Button>
-        </div>
+        // The same row, its control replaced by the way to the level that decides it.
+        <SettingsRow label={s.newAgents} helper={s.newAgentsFree(a.modeFree)}>
+          <span className="ch-free" data-field="new-agents-free">
+            <Button
+              size={28}
+              data-action="to-permission"
+              onClick={() => focusDetails('permission')}
+            >
+              {a.permission}
+            </Button>
+          </span>
+        </SettingsRow>
       ) : (
         <SettingsRow label={s.newAgents}>
           <Segmented

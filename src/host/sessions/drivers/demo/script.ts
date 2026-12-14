@@ -100,6 +100,8 @@ export function saidAfterCall(
     return 'I asked you first. I will go on once you answer.';
   }
   if (!ok && output.trimStart().startsWith(ASK_DENIED)) return 'Understood. I will not do that.';
+  // A task not taken: its card says why and carries what fixes it.
+  if (!ok && tool === 'assign') return '';
   if (!ok) return 'That did not work. I will try another way.';
   switch (tool) {
     // The task's card names the agent and the task: handing it on adds no sentence.

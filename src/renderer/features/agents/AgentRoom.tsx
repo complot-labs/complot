@@ -464,8 +464,8 @@ export function ActivityLine({
     ? s.actHeld
     : waiting
       ? status?.state === 'waiting' && status.waitingFor === 'review'
-        ? s.faceWaitsReview
-        : s.faceWaitsAnswer
+        ? s.asksReview
+        : s.asksAnswer
       : status === undefined || status.state !== 'working'
         ? s.actWorking
         : workingWords(status, s, step);

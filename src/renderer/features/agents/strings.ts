@@ -289,9 +289,6 @@ export const agentsStrings = defineStrings({
     failRecall: 'Could not look in its memory for',
 
     // The line a character shows on hover
-    faceWaitsAnswer: 'Waiting for your answer',
-    faceWaitsReview: 'Waiting for your review',
-    faceWaitsTakeOver: 'Waiting for you to take over the page',
     faceSleeping: 'Sleeping until its plan limit resets',
     faceSleepingUntil: (time: string) => `Sleeping until ${time}`,
     faceDone: 'Finished · new messages',
@@ -876,9 +873,6 @@ export const agentsStrings = defineStrings({
     failRemember: 'No pudo guardar en su memoria',
     failRecall: 'No pudo buscar en su memoria',
 
-    faceWaitsAnswer: 'Espera respuesta',
-    faceWaitsReview: 'Esperando una revisión',
-    faceWaitsTakeOver: 'Esperando que alguien tome el control de la página',
     faceSleeping: 'Durmiendo hasta que se renueve el límite de su plan',
     faceSleepingUntil: (time: string) => `Durmiendo hasta ${time}`,
     faceDone: 'Terminó · mensajes nuevos',

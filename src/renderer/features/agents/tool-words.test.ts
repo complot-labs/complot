@@ -408,9 +408,13 @@ describe('words that reach the roster and the bubbles', () => {
     expect(faceLine(agent, status({ activity: 'a.ts', activityKind: 'read' }), s, 'en')).toBe(
       'Reading a.ts',
     );
-    expect(faceLine(agent, status({ state: 'waiting' }), s, 'en')).toBe('Waiting for your answer');
+    // One word per state everywhere: the card, the head, the roster and the face say the same.
+    expect(faceLine(agent, status({ state: 'waiting' }), s, 'en')).toBe(s.asksAnswer);
+    expect(faceLine(agent, status({ state: 'waiting', waitingFor: 'review' }), s, 'en')).toBe(
+      'Waits for your review',
+    );
     expect(faceLine(agent, status({ state: 'waiting', waitingFor: 'takeOver' }), s, 'en')).toBe(
-      'Waiting for you to take over the page',
+      s.asksTakeOver,
     );
     expect(faceLine(agent, status({ state: 'paused' }), s, 'en')).toBe('Paused');
     expect(faceLine(agent, status({ state: 'limited' }), s, 'en')).toBe(
