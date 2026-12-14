@@ -8,7 +8,7 @@
  * Three tools stand in (the scripted demo tool and the recorded Claude Code and Codex: no real
  * tool starts), each replaced for the update by a stand-in script from
  * `scripts/lib/standin-tools.ts`, with a loopback feed. Nothing real is read or updated, nothing
- * is downloaded. Dark and light, English and Spanish, 1280 × 800 and 720 × 600. Writes
+ * is downloaded. Dark in English and light in Spanish, each at 1280 × 800 and 720 × 600. Writes
  * `index.txt` beside the pictures, one line per picture saying what it should show.
  *
  *   node scripts/cli-update-shots.ts --out <folder> [--no-build]
@@ -343,8 +343,8 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
 const combos: ['dark' | 'light', 'en' | 'es', number, number][] = [
   ['dark', 'en', 1280, 800],
   ['light', 'es', 1280, 800],
-  ['dark', 'es', 720, 600],
-  ['light', 'en', 720, 600],
+  ['dark', 'en', 720, 600],
+  ['light', 'es', 720, 600],
 ];
 try {
   for (const [theme, language, width, height] of combos) {
