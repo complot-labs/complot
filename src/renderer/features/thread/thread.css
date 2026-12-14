@@ -1350,11 +1350,28 @@
   }
 
   /* ── Requests: the thread needs the person ────────────────────────────── */
+  /* One column of parts; the way to the level, written last, stands in the head's row. */
   .th-request {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-12);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-8);
+    row-gap: var(--space-12);
     min-width: 0;
+    & > * {
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+    &:has(> .th-request-level) > .th-request-head {
+      grid-area: 1 / 1;
+    }
+    /* The way out to the level of asking: quiet, at the head's end, not taller than the line. */
+    & > .th-request-level {
+      grid-area: 1 / 2;
+      align-self: start;
+      margin-block: calc(var(--space-2) * -1);
+      font-weight: var(--weight-regular);
+      color: var(--text-2);
+    }
     padding: var(--space-12) var(--space-16) var(--space-16);
     border-radius: var(--r-xl-smooth);
     corner-shape: squircle;
@@ -1384,14 +1401,6 @@
       min-width: 0;
       overflow-wrap: anywhere;
       text-wrap: pretty;
-    }
-    /* The way out to the level of asking: quiet, at the head's end, not taller than the line. */
-    & > .th-request-level {
-      flex: none;
-      margin-inline-start: auto;
-      margin-block: calc(var(--space-2) * -1);
-      font-weight: var(--weight-regular);
-      color: var(--text-2);
     }
   }
   .th-request-plan {

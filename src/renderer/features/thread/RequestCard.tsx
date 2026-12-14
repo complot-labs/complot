@@ -412,19 +412,6 @@ export const RequestCard = memo(function RequestCard({
             {pathsFromFolder(request.title, cwd)}
           </span>
         )}
-        {openLevel !== undefined && (
-          // One quiet way out to where the level is set: not a third choice.
-          <Button
-            size={24}
-            variant="quiet"
-            icon="sliders"
-            className="th-request-level"
-            data-action="open-level"
-            onClick={openLevel}
-          >
-            {s.openLevel}
-          </Button>
-        )}
       </header>
       <RequestDetail request={request} />
       {request.questions.map((question) => (
@@ -492,6 +479,21 @@ export const RequestCard = memo(function RequestCard({
             />
           )}
         </div>
+      )}
+      {openLevel !== undefined && (
+        // One quiet way out to where the level is set: not a third choice. Drawn in the head's
+        // row, written last: the focus reaches the answers first, and nothing that puts the
+        // focus on a card lands here.
+        <Button
+          size={24}
+          variant="quiet"
+          icon="sliders"
+          className="th-request-level"
+          data-action="open-level"
+          onClick={openLevel}
+        >
+          {s.openLevel}
+        </Button>
       )}
     </section>
   );
