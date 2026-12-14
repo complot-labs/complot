@@ -163,4 +163,11 @@ describe('the large view’s row of pages', () => {
     // No room at all beside it: the page shown alone.
     expect(tabsInRow(ids, 'd', 200, 120)).toEqual(['d']);
   });
+
+  it('counts the menu at the width it is drawn at', () => {
+    const two = 200 + TAB_ROW.more + 2 * step;
+    // A wider menu ("12 más") leaves room for one tab fewer.
+    expect(tabsInRow(ids, 'a', 200, two, TAB_ROW.more + 1)).toEqual(['a', 'b']);
+    expect(tabsInRow(ids, 'a', 200, two, TAB_ROW.more)).toEqual(['a', 'b', 'c']);
+  });
 });
