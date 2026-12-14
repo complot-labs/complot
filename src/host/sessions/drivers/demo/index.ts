@@ -38,8 +38,8 @@ export function enabled(): boolean {
  * `COMPLOT_TEST_DEMO_CALLS` (JSON: words → call lines): a prompt that holds those words plays
  * those calls, as if the lines had been written (or, given one of the script's own words such
  * as `approve`, that turn). A picture's person then writes plain words and the conversation
- * never shows a call or a script word. Never read in a packaged build (the demo tool is
- * not in one). A prompt that writes its own call lines plays those: its arguments may quote
+ * never shows a call or a script word. An empty entry plays a turn that says nothing. Never
+ * read in a packaged build (the demo tool is not in one). A prompt that writes its own call lines plays those: its arguments may quote
  * the very words (a routine's prompt, offered in a call).
  */
 export function scriptedCalls(text: string): string | null {
@@ -336,7 +336,9 @@ class DemoSession implements DriverSession {
     this.#emit({ type: 'turnStarted', model: model.label });
     let block = 0;
     try {
-      for (const step of scriptFor(scriptedCalls(input.text) ?? input.text)) {
+      // An entry with no calls at all plays a turn that says nothing (a wake with no news).
+      const scripted = scriptedCalls(input.text);
+      for (const step of scripted === '' ? [] : scriptFor(scripted ?? input.text)) {
         block++;
         await this.#step(step, `${block}`, signal);
         while (this.#steered.length > 0) {

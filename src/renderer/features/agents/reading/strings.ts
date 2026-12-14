@@ -16,6 +16,7 @@ export const readingStrings = defineStrings({
     savedMemory: 'Saved to its memory',
     workedRoutines: 'Worked on its routines',
     workedWatches: 'Worked on its watches',
+    startedWatching: (names: string) => `Started watching ${names}`,
     checkedTeam: 'Checked on the team',
     updatedPlan: 'Updated its plan',
     thoughtOver: 'Thought it over',
@@ -55,6 +56,9 @@ export const readingStrings = defineStrings({
     // After a watch's name: what it follows has another value now.
     changed: 'changed',
     checks: (count: number) => (count === 1 ? '1 check' : `${count} checks`),
+    // A watch's wakes in a row whose turn had nothing to tell the person.
+    quietWakes: (count: number) =>
+      count === 1 ? '1 wake, nothing to tell' : `${count} wakes, nothing to tell`,
     since: (clock: string) => `since ${clock}`,
     showAll: 'Show all',
     showLess: 'Show less',
@@ -69,6 +73,7 @@ export const readingStrings = defineStrings({
 
     // A routine's or a watch's life
     ended: (name: string) => `${name} ended`,
+    stoppedWatching: (name: string) => `Stopped watching ${name}`,
     startAgain: 'Start again',
     stillWanted: (name: string) => `Keep “${name}”?`,
     keep: 'Keep',
@@ -94,6 +99,7 @@ export const readingStrings = defineStrings({
     savedMemory: 'Guardó en su memoria',
     workedRoutines: 'Trabajó en sus rutinas',
     workedWatches: 'Trabajó en sus vigilancias',
+    startedWatching: (names: string) => `Empezó a vigilar ${names}`,
     checkedTeam: 'Revisó el equipo',
     updatedPlan: 'Actualizó su plan',
     thoughtOver: 'Lo pensó',
@@ -129,6 +135,8 @@ export const readingStrings = defineStrings({
     newCount: (count: number) => (count === 1 ? '1 nuevo' : `${count} nuevos`),
     changed: 'cambió',
     checks: (count: number) => (count === 1 ? '1 revisión' : `${count} revisiones`),
+    quietWakes: (count: number) =>
+      count === 1 ? '1 vez sin novedad' : `${count} veces sin novedad`,
     since: (clock: string) => `desde ${laHora(clock)} ${clock}`,
     showAll: 'Mostrar todo',
     showLess: 'Mostrar menos',
@@ -141,6 +149,7 @@ export const readingStrings = defineStrings({
     notShown: 'No se mostró',
 
     ended: (name: string) => `${name} terminó`,
+    stoppedWatching: (name: string) => `Dejó de vigilar ${name}`,
     startAgain: 'Volver a empezar',
     stillWanted: (name: string) => `¿Mantener «${name}»?`,
     keep: 'Mantener',

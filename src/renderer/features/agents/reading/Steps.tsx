@@ -148,8 +148,17 @@ function glyphOf(node: WorkNode): IconName | null {
   const { tool } = node.item;
   if (tool.category === 'browser' || browsesUnmarked(node)) return 'app-window';
   if (isAppStep(tool.name)) return 'plug';
+  const own = ownCall(tool.name);
+  if (own?.toolset === 'watches') return WATCH_TOOL_GLYPHS[own.tool] ?? 'eye';
   return null;
 }
+
+/** A watch's step: what the new watch follows, or the eye where no kind applies. */
+const WATCH_TOOL_GLYPHS: Readonly<Record<string, IconName>> = {
+  watch_page: 'globe',
+  watch_address: 'link',
+  watch_app: 'plug',
+};
 
 /** The glyph of a closed group that names no site: what its first act was. */
 const GROUP_GLYPHS: Readonly<Partial<Record<Phrase['kind'], IconName>>> = {
@@ -163,7 +172,7 @@ const GROUP_GLYPHS: Readonly<Partial<Record<Phrase['kind'], IconName>>> = {
   memory: 'brain',
   remember: 'brain',
   routines: 'alarm-clock',
-  watches: 'inbox',
+  watches: 'eye',
   team: 'users',
   plan: 'list-checks',
   think: 'lightbulb',

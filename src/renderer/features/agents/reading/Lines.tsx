@@ -159,7 +159,11 @@ export function TriggerLine({
         <span className="ab-marker-what">
           <i aria-hidden="true">·</i>
           <span className="ab-marker-count">
-            {counted && fold !== null ? r.checks(fold.count) : what}
+            {counted && fold !== null
+              ? marker === 'watch'
+                ? r.quietWakes(fold.count)
+                : r.checks(fold.count)
+              : what}
           </span>
         </span>
       )}
@@ -305,6 +309,8 @@ export interface EndedLineProps {
   /** The notice it stands for: its arrival rises into place. */
   readonly item: { readonly id: string; readonly seq: number };
   readonly kind: 'routine' | 'watch';
+  /** Its kind's glyph: a routine's clock, or what the watch follows. */
+  readonly glyph: IconName;
   readonly name: string;
   readonly reason: string;
   readonly at: number;
@@ -323,6 +329,7 @@ export interface EndedLineProps {
 export function EndedLine({
   item,
   kind,
+  glyph,
   name,
   reason,
   at,
@@ -332,21 +339,21 @@ export function EndedLine({
 }: EndedLineProps) {
   const r = useStrings(readingStrings);
   const enter = useArrival(item);
+  // After a middle dot a reason ends with no period of its own (an older end may carry one).
+  const said = reason.trim().replace(/(?<!\.)\.$/u, '');
   return (
     <AgentAside place={place} enter={enter}>
       <div className="ab-ended" data-kind={kind}>
-        <Icon
-          name={kind === 'watch' ? 'inbox' : 'alarm-clock'}
-          size={14}
-          className="ab-told-glyph"
-        />
+        <Icon name={glyph} size={14} className="ab-told-glyph" />
         <span className="ab-ended-main">
           <span className="ab-ended-text">
-            <span className="ab-ended-name">{r.ended(name)}</span>
-            {reason.trim() !== '' && (
+            <span className="ab-ended-name">
+              {kind === 'watch' ? r.stoppedWatching(name) : r.ended(name)}
+            </span>
+            {said !== '' && (
               <span className="ab-ended-reason">
                 <i aria-hidden="true">·</i>
-                <span>{reason}</span>
+                <span>{said}</span>
               </span>
             )}
           </span>
