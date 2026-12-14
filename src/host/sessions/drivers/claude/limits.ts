@@ -108,7 +108,8 @@ export function readUsage(report: unknown): UsageReading | null {
   const rows = Array.isArray(limits.limits) ? limits.limits : [];
   for (const raw of rows) {
     const row = record(raw);
-    const percent = finite(row?.percent_precise) ?? finite(row?.percent);
+    // The whole percent is what the tool itself writes ("22% used" for 21.2): the figure shown.
+    const percent = finite(row?.percent) ?? finite(row?.percent_precise);
     if (row === null || percent === null) continue;
     const group = text(row.group)?.toLowerCase() ?? '';
     const span = GROUPS[group];
@@ -130,7 +131,7 @@ export function readUsage(report: unknown): UsageReading | null {
   if (windows.length === 0) {
     for (const named of NAMED) {
       const window = record(limits[named.id]);
-      const percent = finite(window?.utilization_precise) ?? finite(window?.utilization);
+      const percent = finite(window?.utilization) ?? finite(window?.utilization_precise);
       if (window === null || percent === null) continue;
       add({
         id: named.id,
@@ -144,7 +145,7 @@ export function readUsage(report: unknown): UsageReading | null {
     for (const raw of scoped) {
       const window = record(raw);
       const name = text(window?.display_name);
-      const percent = finite(window?.utilization_precise) ?? finite(window?.utilization);
+      const percent = finite(window?.utilization) ?? finite(window?.utilization_precise);
       if (window === null || name === null || percent === null) continue;
       add({
         id: `seven_day_${slug(name)}`,

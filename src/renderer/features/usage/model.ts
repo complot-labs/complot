@@ -173,6 +173,6 @@ const MINUTE = 60_000;
 export function resetToWrite(window: LimitWindow, said: number | null, now: number): number | null {
   const reset = window.resetsAt;
   if (reset === null || reset <= now) return null;
-  if (said !== null && Math.floor(said / MINUTE) === Math.floor(reset / MINUTE)) return null;
+  if (said !== null && Math.round(said / MINUTE) === Math.round(reset / MINUTE)) return null;
   return reset;
 }

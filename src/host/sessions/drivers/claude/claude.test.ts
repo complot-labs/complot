@@ -1275,14 +1275,14 @@ describe('claude usage, as its own /usage reports it', () => {
         {
           id: 'seven_day',
           label: '',
-          usedPercent: 37.4,
+          usedPercent: 37,
           resetsAt: WEEK_RESET,
           durationMs: 7 * 24 * 3_600_000,
         },
         {
           id: 'seven_day_fable',
           label: 'Weekly Fable',
-          usedPercent: 5.2,
+          usedPercent: 5,
           resetsAt: WEEK_RESET,
           durationMs: 7 * 24 * 3_600_000,
         },
@@ -1294,6 +1294,27 @@ describe('claude usage, as its own /usage reports it', () => {
       { span: { unit: 'weekly' }, scope: null },
       { span: { unit: 'weekly' }, scope: 'Fable' },
     ]);
+  });
+
+  it('shows the whole percent the tool itself writes, not its own rounding of the exact share', () => {
+    // Claude Code 2.1.346 wrote "22% used" for an exact 21.2: the whole percent is the tool's.
+    const report = usageFixture();
+    const limits = { ...(report.rate_limits as Record<string, unknown>) };
+    limits.limits = [
+      {
+        kind: 'weekly_all',
+        group: 'weekly',
+        percent: 22,
+        percent_precise: 21.2,
+        severity: 'normal',
+        resets_at: '2026-12-19T14:59:59.679982+00:00',
+        scope: null,
+        is_active: true,
+      },
+    ];
+    const reading = readUsage({ ...report, rate_limits: limits });
+    if (reading?.kind !== 'windows') throw new Error('no windows');
+    expect(reading.windows.map((window) => window.usedPercent)).toEqual([22]);
   });
 
   it('reads a report without the rows from its named windows', () => {
@@ -1310,8 +1331,8 @@ describe('claude usage, as its own /usage reports it', () => {
     expect(reading.windows.map((window) => [window.id, window.label, window.usedPercent])).toEqual([
       // A report counts in percents: 1 is 1 %, never 100 %.
       ['five_hour', '', 1],
-      ['seven_day', '', 37.4],
-      ['seven_day_fable', 'Weekly Fable', 5.2],
+      ['seven_day', '', 37],
+      ['seven_day_fable', 'Weekly Fable', 5],
     ]);
   });
 
@@ -1353,8 +1374,8 @@ describe('claude usage, as its own /usage reports it', () => {
     const startedBefore = count.started;
     const limits = await driver.limits();
     expect(limits?.windows.map((window) => [window.id, window.usedPercent])).toEqual([
-      ['seven_day', 37.4],
-      ['seven_day_fable', 5.2],
+      ['seven_day', 37],
+      ['seven_day_fable', 5],
     ]);
     expect(limits?.state).toBe('ok');
     expect(limits?.unavailable).toBeNull();
@@ -1440,7 +1461,7 @@ describe('claude usage, as its own /usage reports it', () => {
         state: 'ok',
         windows: [
           { id: 'seven_day', usedPercent: 38, resetsAt: WEEK_RESET },
-          { id: 'seven_day_fable', label: 'Weekly Fable', usedPercent: 5.2 },
+          { id: 'seven_day_fable', label: 'Weekly Fable', usedPercent: 5 },
         ],
       },
     });
