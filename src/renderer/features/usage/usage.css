@@ -13,7 +13,9 @@
   /* Named with the kit's class: the kit sizes a popover to its content, and its sheet can come
      after this one, so the width was never applied and the box followed its longest line. */
   .ui-popover.usage-popover {
-    width: calc(var(--space-48) * 5);
+    /* A reset written whole fits one line in either language ("Se restablece el 22 de diciembre
+       a las 23:53"). */
+    width: calc(var(--space-48) * 6);
   }
 
   .usage-list {
@@ -26,6 +28,14 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
+  }
+
+  .usage-tool-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-8);
+    min-width: 0;
   }
 
   .usage-tool-name {
@@ -59,6 +69,9 @@
   .usage-row-percent {
     color: var(--text);
     font-variant-numeric: tabular-nums;
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
   }
 
   /* When it resets is what a person reads to decide: an explanation. When it was read is metadata. */
@@ -71,6 +84,13 @@
   }
   .usage-age {
     color: var(--text-3);
+  }
+  /* A figure that could not be read again: the glyph says a reason is on hover. */
+  [data-usage-age][data-failed] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    cursor: default;
   }
 
   /* ── The composer's warning line ──────────────────────────────────────── */

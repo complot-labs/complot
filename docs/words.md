@@ -39,7 +39,9 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
     is written once on a screen: beside a notice that says "resets 6:00 am" the offer is
     "Continue then", and the scheduled line writes that same moment ("Continuing at 6:00 am"),
     not the minute of grace after it. In Spanish a moment after a verb takes its article from
-    `aLaHora()`: "se restablece a las 6:00", "el mié a la 1:00".
+    `aLaHora()`: "se restablece a las 6:00", "el miércoles a la 1:00", "el 12 de marzo a las 15:45".
+    A day in a sentence is written whole, in both languages ("resets Tuesday 1:53 am", "se
+    restablece el martes a la 1:53"): "el mar" reads as the sea.
 12. **A command does not end in three dots.** Three dots mean work still going on ("Pushing…");
     the guard's `dotsOnACommand()` holds it. The tray's menu names what it ends: "Quit Complot".
 13. **A count names what it counts.** The chief's tile counts the rows of the list it opens,

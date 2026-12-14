@@ -22,6 +22,9 @@ export const usageStrings = defineStrings({
     asOfFailed: (ago: string) => `As of ${ago} ago · could not be read again`,
     reading: 'Reading usage…',
     warning: (limit: string, percent: string) => `${limit}: ${percent} used`,
+    // A full window is said in these words in every place, in place of "100 %".
+    reached: 'Limit reached',
+    reachedOf: (limit: string) => `${limit} reached`,
     // Plan windows: the tool sends an id or a short label, the app writes the name.
     windowMinutes: (count: number) => `${count}-minute`,
     windowHours: (count: number) => `${count}-hour`,
@@ -51,6 +54,8 @@ export const usageStrings = defineStrings({
     asOfFailed: (ago: string) => `Leído hace ${ago} · no se pudo actualizar`,
     reading: 'Leyendo el uso…',
     warning: (limit: string, percent: string) => `${limit}: ${percent} usado`,
+    reached: 'Límite alcanzado',
+    reachedOf: (limit: string) => `${limit} alcanzado`,
     windowMinutes: (count: number) => (count === 1 ? '1 minuto' : `${count} minutos`),
     windowHours: (count: number) => (count === 1 ? '1 hora' : `${count} horas`),
     windowDays: (count: number) => (count === 1 ? '1 día' : `${count} días`),

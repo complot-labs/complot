@@ -36,7 +36,8 @@ export function laHora(clock: string): 'la' | 'las' {
 }
 
 /**
- * Spanish, a moment after a verb: "a las 6:00", "el mié a la 1:00", "el 12 mar a las 15:45".
+ * Spanish, a moment after a verb: "a las 6:00", "el miércoles a la 1:00", "el 12 de marzo a las
+ * 15:45".
  * Takes the moment as it is written elsewhere: a clock alone, or a day and a clock.
  */
 export function aLaHora(when: string): string {

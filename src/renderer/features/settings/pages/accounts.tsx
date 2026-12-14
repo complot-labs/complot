@@ -25,8 +25,8 @@ import {
   durationText,
   forecast,
   maskEmail,
-  paceOf,
   usageLine,
+  valueText,
 } from '../data/usage-model';
 import { samplesOf } from '../data/usage-samples';
 import { rowDomId } from '../RowView';
@@ -91,11 +91,27 @@ function Updated({ at, busy }: { readonly at: number | null; readonly busy: bool
   );
 }
 
-/** At the end of the page's title line. */
+/**
+ * At the end of the page's title line. While a figure on the page is old, the title line says no
+ * age: that card says its own, under its bars, and "Checked just now" above it would contradict it.
+ */
 export function AccountsTools() {
   const state = useResource(limits);
   const tools = useResource(providers);
-  return <Updated at={state.updatedAt ?? tools.updatedAt} busy={state.loading || tools.loading} />;
+  const now = useNow();
+  const ready = new Set(
+    (tools.value ?? []).filter((tool) => tool.state === 'ready').map((tool) => tool.id),
+  );
+  const old = (state.value ?? []).some(
+    (entry) =>
+      ready.has(entry.providerId) && entry.windows.length > 0 && staleness(entry, now) !== null,
+  );
+  return (
+    <Updated
+      at={old ? null : (state.updatedAt ?? tools.updatedAt)}
+      busy={state.loading || tools.loading}
+    />
+  );
 }
 
 function WindowUsage({
@@ -105,7 +121,7 @@ function WindowUsage({
 }: {
   readonly providerId: string;
   readonly window: LimitWindow;
-  /** The figure is not current: no pace is read from it. */
+  /** The figure is not current: drawn quieter, and no forecast is read from it. */
   readonly stale: boolean;
 }) {
   const s = useStrings(strings);
@@ -114,33 +130,36 @@ function WindowUsage({
   const warnAt = useSetting('limits.warnAt');
   const now = useNow();
   const name = windowName(window, usageWords);
-  const pace = paceOf(window, now);
-  const line = usageLine(window, now, language);
-  const reachedAt = stale ? null : forecast(samplesOf(providerId, window.id), window, now);
+  const full = window.usedPercent >= 100;
+  const reset =
+    window.resetsAt !== null && window.resetsAt > now
+      ? usageWords.lineResets(clockText(window.resetsAt, now, language))
+      : null;
+  const reachedAt = stale || full ? null : forecast(samplesOf(providerId, window.id), window, now);
   return (
     <div className="settings-usage">
       <div className="settings-usage-head">
         <span className="settings-usage-name">{name}</span>
-        <span className="settings-usage-line">{line}</span>
+        {/* The figure is the value, in the first ink; a full window says so in words, once. */}
+        <span className="settings-usage-line">
+          <span className="settings-usage-value" data-tone={full ? 'bad' : undefined}>
+            {valueText(window.usedPercent, language)}
+          </span>
+          {reset !== null && ` · ${reset}`}
+        </span>
       </div>
       <Meter
         value={window.usedPercent}
-        {...(pace === null ? {} : { pace })}
         label={name}
-        valueText={line}
+        valueText={usageLine(window, now, language)}
         // The ring's and the composer's tone: the same window reads the same everywhere.
         tone={toneOf(window.usedPercent, warnAt)}
+        stale={stale}
       />
-      {window.usedPercent >= 100 ? (
-        <span className="settings-note" data-tone="bad">
-          {s.reached}
+      {reachedAt !== null && (
+        <span className="settings-note" data-tone="warn">
+          {s.forecast(clockText(reachedAt, now, language))}
         </span>
-      ) : (
-        reachedAt !== null && (
-          <span className="settings-note" data-tone="warn">
-            {s.forecast(clockText(reachedAt, now, language))}
-          </span>
-        )
       )}
     </div>
   );
