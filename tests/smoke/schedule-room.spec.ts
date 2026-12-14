@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { hostPid, launchApp, ROOT, removeDir, untilGone } from '../../scripts/lib/app.ts';
@@ -13,7 +13,7 @@ import { type SeedRoutine, seedRoutines } from '../../scripts/lib/schedule-seed.
  * end right where Start again was pressed, then runs again.
  *
  * `SCHEDULE_ROOM_PAIRS` (`dark-en,light-es`) picks the looks; `SCHEDULE_ROOM_SHOTS` (a folder)
- * also takes pictures at 1280×800 and 720×600. Every wait is for something the room shows.
+ * also takes pictures, English at 1280×800 and Spanish at 720×600, one index line each. Every wait is for something the room shows.
  */
 
 type Language = 'en' | 'es';
@@ -190,6 +190,23 @@ const pairs = (process.env.SCHEDULE_ROOM_PAIRS ?? 'dark-en')
   .map((pair) => pair.trim().split('-') as ['dark' | 'light', Language]);
 const shotsDir = process.env.SCHEDULE_ROOM_SHOTS;
 
+/** What each picture shows, for its index line. */
+const SCENES = {
+  ended:
+    'A dated routine ended by itself: one ended line, its glyph, why from a capital, when once, Start again',
+  keep: 'A temporary routine that kept finding nothing asks once: Keep or End, with what it waits for and how long nothing came',
+  kept: 'Kept: the card settles into one line',
+  end: 'The person’s own End is an end like any other: glyph, “You ended it”, when, Start again',
+  'agent-ended':
+    'The agent ended it with a fact (“Every parcel has arrived”); the run’s own words below, no canned text',
+  'started-again': 'Started again from the room: due again in Next, gone from Ended',
+  'schedule-ended':
+    'Ended in the schedule: the name alone, why and when once, Start again, the 30-day note',
+  'date-passed':
+    'Start again on a passed date asks in place for a new end: a date, Always, or Until; no toast',
+  'date-restarted': 'Given a new end (Always), it runs again: back in Next',
+} as const;
+
 for (const [theme, language] of pairs) {
   test(`a routine's life reads in the room (${theme}, ${language})`, async () => {
     test.setTimeout(600_000);
@@ -260,20 +277,16 @@ for (const [theme, language] of pairs) {
       await resize(app, 1280, 800);
       await page.locator('.ag-row', { hasText: 'Keeper' }).locator('.ag-row-hit').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
-      const shoot = async (scene: string): Promise<void> => {
+      const shoot = async (scene: keyof typeof SCENES): Promise<void> => {
         if (shotsDir === undefined || app === undefined) return;
         mkdirSync(shotsDir, { recursive: true });
-        for (const [width, height] of [
-          [1280, 800],
-          [720, 600],
-        ] as const) {
-          await resize(app, width, height);
-          // The thread paints what comes into view a moment later (content-visibility).
-          await page.waitForTimeout(1200);
-          await page.screenshot({
-            path: join(shotsDir, `life-${scene}-${theme}-${language}-${width}.png`),
-          });
-        }
+        const [width, height] = language === 'es' ? [720, 600] : [1280, 800];
+        await resize(app, width, height);
+        // The thread paints what comes into view a moment later (content-visibility).
+        await page.waitForTimeout(1200);
+        const file = `life-${scene}-${theme}-${language}-${width}.png`;
+        await page.screenshot({ path: join(shotsDir, file) });
+        appendFileSync(join(shotsDir, 'index.txt'), `${file}: ${SCENES[scene]}\n`);
         await resize(app, 1280, 800);
       };
       const endedLine = (name: string) =>

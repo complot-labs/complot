@@ -3,12 +3,13 @@
  * the empty screen, three agents with a dozen things (the whole of today on the ruler, a window,
  * close marks, something running, a failed and a held run), the field, a drag and its toast, an
  * opened row with Edit and Delete, the routines card and its form with the kit's date field, and
- * a routine that fires by itself with the screen open. 1280×800 and 720×600.
+ * a routine that fires by itself with the screen open. One size a run: 1280×800, or 720×600
+ * with `--size narrow` (the set is dark English wide and light Spanish narrow).
  * Throwaway data in `.tmp/`; the agents and their routines are invented.
  *
- *   node scripts/schedule-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es]
+ *   node scripts/schedule-shots.ts --out <folder> [--no-build] [--theme dark|light] [--language en|es] [--size wide|narrow]
  *
- * Pictures are named `<name>-<theme>[-es].png`; `index.txt` says what each shows.
+ * Pictures are named `<name>-<theme>-<language>-<width>.png`; `index.txt` says what each shows.
  */
 import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -24,6 +25,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     theme: { type: 'string' },
     language: { type: 'string' },
+    size: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -38,7 +40,8 @@ mkdirSync(join(ROOT, '.tmp'), { recursive: true });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const language = values.language === 'es' ? 'es' : 'en';
 const theme = values.theme === 'light' ? 'light' : 'dark';
-const suffix = language === 'es' ? `${theme}-es` : theme;
+const [W, H] = values.size === 'narrow' ? [720, 600] : [1280, 800];
+const suffix = `${theme}-${language}-${W}`;
 
 const WORDS = {
   en: {
@@ -165,7 +168,7 @@ try {
   say(`${theme} ${language}`);
   // Three agents, nothing scheduled: the empty screen.
   await session(async (app, page) => {
-    await resize(app, page, 1280, 800);
+    await resize(app, page, W, H);
     await page.waitForSelector('.ag-starts[data-ready]');
     await create(
       page,
@@ -188,8 +191,6 @@ try {
     const shot = shooter(page);
     await openSchedule(page);
     await shot('01-empty', 'Nothing scheduled: one line and the field');
-    await resize(app, page, 720, 600);
-    await shot('01-empty-narrow', 'The empty screen at 720×600');
   });
 
   const seeded = seedRoutines(dataDir, dozen(language));
@@ -198,13 +199,6 @@ try {
   await session(
     async (app, page) => {
       const shot = shooter(page);
-      /** The same moment at 720×600, then back. */
-      const narrow = async (name: string, what: string, before?: () => Promise<void>) => {
-        await resize(app, page, 720, 600);
-        if (before !== undefined) await before();
-        await shot(name, what);
-        await resize(app, page, 1280, 800);
-      };
       const top = () =>
         page.locator('.sc-view').evaluate((element) => element.scrollTo({ top: 0 }));
       const to = (part: string) =>
@@ -213,7 +207,7 @@ try {
           .evaluate((element) => element.scrollIntoView({ block: 'start' }));
       const away = () => page.mouse.move(5, 5);
 
-      await resize(app, page, 1280, 800);
+      await resize(app, page, W, H);
       await page.locator('.ag-row', { hasText: 'Ledger' }).first().click();
       await page.waitForSelector('.ag-schedule-entry');
       await shot(
@@ -235,10 +229,6 @@ try {
         '04-dozen',
         'A dozen things: the week strip marks the days that hold something others do not and dims empty ones; today’s ruler is the whole day, what ran dimmed where it ran; Now; Next',
       );
-      await narrow(
-        '04-dozen-narrow',
-        'The same at 720×600: fewer hour labels, close marks drawn as one with their count',
-      );
       await to('next');
       await shot(
         '05-next',
@@ -249,11 +239,10 @@ try {
         '06-before',
         'Before: each row’s last run from the same record as the panel; a failed one says why and offers Run again on the row; marks by form, not colour',
       );
-      await narrow('06-before-narrow', 'Before at 720×600', () => to('before'));
-      await narrow(
-        '06-ended-narrow',
-        'Ended at 720×600: the name, why and when once, Start again, the 30-day note whole',
-        () => to('ended'),
+      await to('ended');
+      await shot(
+        '06-ended',
+        'Ended: the name alone, why and when once, Start again; the 30-day note whole',
       );
 
       // A failed and a held run, said on hover.
@@ -320,7 +309,10 @@ try {
           .locator(`.sc-ruler-mark[data-drag="yes"][aria-label^="${budget}"]`)
           .first();
         const box = await mark.boundingBox();
-        if (box === null) return;
+        if (box === null) {
+          say(`  no draggable ${budget} mark on the ruler: no drag pictures`);
+          return false;
+        }
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.down();
         for (let step = 1; step <= 8; step += 1) {
@@ -347,15 +339,6 @@ try {
           .click();
         await page.waitForTimeout(800);
       }
-      await resize(app, page, 720, 600);
-      if (await drag('10-drag-narrow', 'A drag at 720×600')) {
-        await page
-          .locator('.ui-toast button', { hasText: language === 'es' ? 'Deshacer' : 'Undo' })
-          .first()
-          .click();
-        await page.waitForTimeout(800);
-      }
-      await resize(app, page, 1280, 800);
       await page.locator('.sc-ruler-mark[data-drag="no"]').first().hover();
       await page.waitForSelector('.ui-tip');
       await page.waitForTimeout(600);
@@ -402,7 +385,7 @@ try {
         'Unread text: what it could not read and what it can, in one line',
       );
       await field.fill('');
-      await narrow('15-field-narrow', 'The field at 720×600: its placeholder whole');
+      await shot('15-field-empty', 'The empty field: its placeholder whole');
 
       // A row opened: no time said twice; Edit and Delete from the schedule.
       const row = page
@@ -419,9 +402,6 @@ try {
       await shot(
         '17-row-open',
         'A row opened: its reason, its runs, its actions; its time is said once, in the column',
-      );
-      await narrow('17-row-open-narrow', 'An open row at 720×600', () =>
-        row.evaluate((element) => element.scrollIntoView({ block: 'center' })),
       );
       await row.locator('[data-action="edit"]').click();
       await page.waitForSelector('.ag-routine-form');
@@ -444,11 +424,6 @@ try {
       await shot(
         '18-running',
         'Run now: Now says what the agent does (“Writing”) and since when; only that row wears the working face',
-      );
-      await narrow('18-running-narrow', 'A running routine at 720×600', () =>
-        page
-          .locator('.sc-part[data-part="now"]')
-          .evaluate((element) => element.scrollIntoView({ block: 'center' })),
       );
       await page.waitForSelector('.sc-row[data-now]', { state: 'detached', timeout: 120_000 });
       // Its run is in Before now: a click on its mark opens the conversation at that run.
@@ -480,7 +455,6 @@ try {
         '19-routines-section',
         'The Routines card: one grey line a row, Open never alone, the way to the schedule one quiet action on the button’s baseline',
       );
-      await narrow('19-routines-section-narrow', 'The Routines card at 720×600', card);
       await page
         .locator('.ag-routine', { hasText: language === 'es' ? 'Partido' : 'Match tracker' })
         .getByRole('button', { name: WORDS.edit, exact: true })
@@ -488,7 +462,7 @@ try {
       await page.waitForSelector('.ag-routine-form');
       await shot(
         '20-routine-form',
-        'The form of a routine that ran (“Next run …”, not “First run”); the end date in the kit’s field, written as dates are',
+        'The form of a routine that ran (“Next run …”, not “First run”), under its row and inside the panel and the window, its actions in sight; the end date in the kit’s field, written as dates are',
       );
       await page.locator('[data-field="end-date"]').click();
       await page.waitForSelector('.ui-date-grid');
@@ -508,10 +482,6 @@ try {
         'The form’s three lives: Always, Until a date, Until something happens',
       );
       await page.keyboard.press('Escape');
-      await narrow(
-        '20-routine-form-narrow',
-        'The form at 720×600: inside the panel and the window, its actions in sight',
-      );
     },
     { 'workspace.agentsPanelOpen': true },
   );
@@ -519,7 +489,7 @@ try {
   // A routine that fires by itself with the screen open goes from Next to Now to Before.
   await session(async (app, page) => {
     const shot = shooter(page);
-    await resize(app, page, 1280, 800);
+    await resize(app, page, W, H);
     await page.locator('.ag-row', { hasText: 'Courier' }).first().click();
     await openSchedule(page);
     const soon = new Date(Date.now() + 150_000);

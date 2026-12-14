@@ -44,17 +44,31 @@ async function create(page: Page, name: string): Promise<void> {
   await page.waitForSelector('.ag-room[data-busy]', { state: 'detached', timeout: 90_000 });
 }
 
-/** From the click on the entry to the screen drawn with its rows, in ms (measured in the page). */
-function openTime(page: Page): Promise<number> {
+/**
+ * From the click on the entry to the screen drawn with its rows (`rows`), and to the frame
+ * that adds the ruler and Before (`full`), in ms (measured in the page).
+ */
+function openTimes(page: Page): Promise<{ rows: number; full: number }> {
   return page.evaluate(
     () =>
-      new Promise<number>((done) => {
+      new Promise<{ rows: number; full: number }>((done) => {
         const start = performance.now();
+        let rows = -1;
         const ready = (): void => {
-          const rows = document.querySelectorAll('.sc-screen[data-ready] .sc-row').length;
-          if (rows > 0) {
+          const shown = document.querySelectorAll('.sc-screen[data-ready] .sc-row').length > 0;
+          if (rows < 0 && shown) {
             // The frame that shows it.
-            requestAnimationFrame(() => done(performance.now() - start));
+            requestAnimationFrame(() => {
+              rows = performance.now() - start;
+            });
+          }
+          if (shown && document.querySelector('.sc-screen .sc-part[data-part="before"]') !== null) {
+            requestAnimationFrame(() =>
+              done({
+                rows: rows < 0 ? performance.now() - start : rows,
+                full: performance.now() - start,
+              }),
+            );
             return;
           }
           requestAnimationFrame(ready);
@@ -119,21 +133,23 @@ try {
 
     // What the sidebar already read is drawn at once; the screen reads the week again behind it.
     const load = await machineLoad(2000);
-    const first = await openTime(page);
+    const first = await openTimes(page);
     const routines = await page.locator('.sc-row').count();
     say(
-      `open, first time (loads its code): ${Math.round(first)} ms · ${routines} rows · machine ${load} %`,
+      `open, first time (loads its code): rows ${Math.round(first.rows)} ms, ruler and Before ${Math.round(first.full)} ms · ${routines} rows · machine ${load} %`,
     );
-    const again: number[] = [];
+    const again: { rows: number; full: number }[] = [];
     for (let round = 0; round < 10; round += 1) {
       await page.keyboard.press('Control+Shift+S');
       await page.waitForSelector('.sc-screen', { state: 'hidden' });
       await page.waitForTimeout(200);
-      again.push(await openTime(page));
+      again.push(await openTimes(page));
     }
     const loadAgain = await machineLoad(2000);
+    const rowsAgain = again.map((time) => time.rows);
+    const fullAgain = again.map((time) => time.full);
     say(
-      `open again, median of 10: ${median(again)} ms (min ${Math.round(Math.min(...again))}, max ${Math.round(Math.max(...again))}) · machine ${loadAgain} %`,
+      `open again, median of 10: rows ${median(rowsAgain)} ms (min ${Math.round(Math.min(...rowsAgain))}, max ${Math.round(Math.max(...rowsAgain))}), ruler and Before ${median(fullAgain)} ms (max ${Math.round(Math.max(...fullAgain))}) · machine ${loadAgain} %`,
     );
 
     // Opened and left alone, then the room in its place, the same length of time.
