@@ -1,22 +1,28 @@
 /**
- * The watches soak: the real built app in the tray for half an hour with
- * three watches of different kinds (a page that keeps itself current over a
- * socket, every 10 s; an address read as JSON, every 10 s; an app's read tool,
- * every minute), the scripted tool, and stand-ins on 127.0.0.1 only. The
- * stand-ins change on a schedule; at the end every look and wake the app
- * recorded is set against what the stand-ins did. Then: a sleep (every
- * process of the app suspended for three minutes, as a closed lid does), a
- * restart of the app, and the network gone for two minutes. After each,
- * the watches must pick up, with no burst of missed looks.
+ * The watches soak, in two parts run apart.
  *
- * CPU of the app's processes is sampled every 10 s while hidden; memory at the
- * start and the end; memory of a watch's own page alone. Results go to
- * `.tmp/watches-soak.json` and the console, with the machine's load beside
- * every number. Heavy: take the lock first.
+ * The behaviour run (the default): the real built app, its window in the tray, for ten
+ * minutes with four watches, one of each kind (a page that keeps itself current over a
+ * socket, an address read as JSON, an app's read tool, mail), on stand-ins on 127.0.0.1 only.
+ * The watches are checked three times faster than their pace (`COMPLOT_TEST_WATCH_PACE`), so
+ * ten minutes hold the checks of half an hour. The stand-ins change on a timeline; across it
+ * the system goes to sleep and wakes (the system's own power signals, handed to the app as a
+ * test, `COMPLOT_TEST_POWER`), the app is restarted (the copy this script started, by its own
+ * process id) and the network is lost (the script's own stand-ins refuse every connection for
+ * two minutes). Then what the app recorded is set against what changed: no turn while nothing
+ * changes, one wake per change, nothing lost across the sleep, the restart or the loss, and no
+ * burst of missed checks on waking. These checks may run while another heavy job runs.
  *
- *   node scripts/watches-soak.ts [--minutes 30] [--no-build]
+ * The measurement (`--measure`): the same four watches at their own pace, the window in the
+ * tray, for about two minutes: the app's processor use every 10 s, its memory before and
+ * after, and the memory of a watch's own page alone, the machine's load beside every number.
+ * Take it only while nothing else heavy runs.
+ *
+ * Results go to `.tmp/watches-soak.json` (or `.tmp/watches-measure.json`) and the console.
+ *
+ *   node scripts/watches-soak.ts [--minutes 10] [--no-build]
+ *   node scripts/watches-soak.ts --measure [--seconds 120] [--no-build]
  */
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -25,16 +31,19 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 import { machineLoad, round } from './lib/measure.ts';
 import { leagueTools, scoreSwitch, serveLive } from './lib/standin-live.ts';
-import { startStandIn } from './lib/standin-mail.ts';
+import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 import {
   closeApp,
+  closeDialogs,
   connectApp,
   createAgent,
+  detailsOpen,
   idle,
   inPage,
   openAllowed,
   opened as openedIn,
   PERSON_SIGNS_IN,
+  section,
   send,
   until,
 } from './lib/watch-run.ts';
@@ -43,34 +52,47 @@ const argv = process.argv.slice(2);
 const { values } = parseArgs({
   args: argv[0] === '--' ? argv.slice(1) : argv,
   options: {
-    minutes: { type: 'string', default: '30' },
+    minutes: { type: 'string', default: '10' },
+    measure: { type: 'boolean', default: false },
+    seconds: { type: 'string', default: '120' },
     'no-build': { type: 'boolean', default: false },
   },
 });
+const MEASURE = values.measure;
 const MINUTES = Number(values.minutes);
+/** Ten minutes hold the checks of thirty. */
+const PACE = 3;
 const say = (text: string) =>
   process.stdout.write(`${new Date().toISOString().slice(11, 19)} ${text}\n`);
 if (!values['no-build']) buildApp();
 mkdirSync(join(ROOT, '.tmp'), { recursive: true });
-const dataDir = join(ROOT, '.tmp', 'watches-soak');
+const name = MEASURE ? 'watches-measure' : 'watches-soak';
+const dataDir = join(ROOT, '.tmp', name);
 rmSync(dataDir, { recursive: true, force: true });
-const signIns = join(ROOT, '.tmp', 'watches-soak-sign-ins.txt');
+const signIns = join(ROOT, '.tmp', `${name}-sign-ins.txt`);
 rmSync(signIns, { force: true });
 
 const live = await serveLive();
 const league = await startStandIn({ name: 'League stand-in', tools: leagueTools(live) });
-const env = {
+const mail = await startStandIn({
+  name: 'Mail stand-in',
+  seed: [{ from: 'ada@example.com', subject: 'Tickets for Saturday', body: 'Two seats left.' }],
+});
+const standIns: Record<string, StandIn> = { airtable: league, fastmail: mail };
+const env: Record<string, string> = {
   COMPLOT_TEST_SIGNIN_FILE: signIns,
-  COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({ airtable: league.url }),
+  COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({ airtable: league.url, fastmail: mail.url }),
+  ...(MEASURE ? {} : { COMPLOT_TEST_POWER: '1', COMPLOT_TEST_WATCH_PACE: String(PACE) }),
 };
 const call = (tool: string, args: object): string => `call ${tool} ${JSON.stringify(args)}`;
 
-/** What happened, in order: the stand-ins' events and the run's phases. */
+/** What happened, in order: the stand-ins' changes and the run's phases. */
 const events: { at: number; what: string }[] = [];
 const mark = (what: string): void => {
   events.push({ at: Date.now(), what });
   say(what);
 };
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const running = await launchApp({
@@ -83,8 +105,17 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   return running;
 }
 
-const hide = (app: ElectronApplication) =>
+/** The window goes to the tray, as its close button does. */
+const toTray = (app: ElectronApplication) =>
   app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+
+/** The system's own power signal, handed to the app (`COMPLOT_TEST_POWER`). */
+const power = (app: ElectronApplication, state: 'suspend' | 'resume') =>
+  app.evaluate((_electron, to) => {
+    const send = (globalThis as { __complotPower?: (state: string) => void }).__complotPower;
+    if (send === undefined) throw new Error('COMPLOT_TEST_POWER is off');
+    send(to);
+  }, state);
 
 interface Sample {
   readonly at: number;
@@ -125,7 +156,7 @@ async function memory(app: ElectronApplication): Promise<Record<string, number>>
   return by;
 }
 
-/** Private memory of the processes that draw the board (a watch's own page), in MB. */
+/** Private memory of the processes that draw the board, in MB. */
 async function boardMemory(app: ElectronApplication): Promise<number[]> {
   return app.evaluate(({ app: electron, webContents }, host) => {
     const pids = webContents
@@ -150,45 +181,60 @@ interface LookRow {
   readonly detail: string | null;
 }
 
+function readDb<T>(read: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(join(dataDir, 'complot.db'), { readOnly: true });
+  try {
+    return read(db);
+  } finally {
+    db.close();
+  }
+}
+
 function looksSince(since: number): LookRow[] {
-  const db = new DatabaseSync(join(dataDir, 'complot.db'), { readOnly: true });
-  try {
-    return db
-      .prepare(
-        `SELECT w.name AS watch, w.kind AS kind, l.at, l.until, l.looks, l.outcome, l.reason, l.detail
-           FROM agents_watch_looks l JOIN agents_watches w ON w.id = l.watch_id
-          WHERE l.until >= ? ORDER BY l.id`,
-      )
-      .all(since) as unknown as LookRow[];
-  } finally {
-    db.close();
-  }
+  return readDb(
+    (db) =>
+      db
+        .prepare(
+          `SELECT COALESCE(w.name, w.kind) AS watch, w.kind AS kind, l.at, l.until, l.looks,
+                  l.outcome, l.reason, l.detail
+             FROM agents_watch_looks l JOIN agents_watches w ON w.id = l.watch_id
+            WHERE l.until >= ? ORDER BY l.id`,
+        )
+        .all(since) as unknown as LookRow[],
+  );
 }
 
-function turnsSince(since: number): number {
-  const db = new DatabaseSync(join(dataDir, 'complot.db'), { readOnly: true });
-  try {
-    const row = db
-      .prepare('SELECT COUNT(*) AS n FROM sessions_turns WHERE started_at >= ?')
-      .get(since) as { n: number } | undefined;
-    return row?.n ?? 0;
-  } catch {
-    return -1;
-  } finally {
-    db.close();
-  }
+/** When each turn started since then. */
+function turnsSince(since: number): number[] {
+  return readDb((db) =>
+    (
+      db
+        .prepare('SELECT started_at AS at FROM sessions_turns WHERE started_at >= ? ORDER BY 1')
+        .all(since) as unknown as { at: number }[]
+    ).map((row) => row.at),
+  );
 }
 
-/** Every process of the app, suspended or resumed (by their own process ids only). */
-function suspend(pids: readonly number[], resume: boolean): void {
-  const fn = resume ? 'NtResumeProcess' : 'NtSuspendProcess';
-  const script = `Add-Type -Name P -Namespace S -MemberDefinition '[DllImport("ntdll.dll")] public static extern int ${fn}(IntPtr h);'; foreach ($id in @(${pids.join(',')})) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p) { [void][S.P]::${fn}($p.Handle) } }`;
-  execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
-    windowsHide: true,
-  });
+function watchStates() {
+  return readDb(
+    (db) =>
+      db
+        .prepare(
+          'SELECT COALESCE(name, kind) AS name, active, stopped, ended FROM agents_watches ORDER BY created_at',
+        )
+        .all() as unknown as {
+        name: string;
+        active: number;
+        stopped: string | null;
+        ended: string | null;
+      }[],
+  );
 }
 
-/** Looks per watch in a span: how many looks, how many entries, the most looks in one minute. */
+/**
+ * Checks per watch in a span: how many checks, how many wakes, how many failed, by outcome.
+ * A log entry spans the checks it merged; it is counted in a span it overlaps.
+ */
 function summary(rows: readonly LookRow[], from: number, to: number) {
   const by: Record<
     string,
@@ -206,47 +252,70 @@ function summary(rows: readonly LookRow[], from: number, to: number) {
   return by;
 }
 
-const report: Record<string, unknown> = { minutes: MINUTES, startedAt: new Date().toISOString() };
-let app!: ElectronApplication;
-let page!: Page;
-try {
-  // ---------------------------------------------------------------- setup
-  ({ app, page } = await launch());
-  await createAgent(page, 'Scout', 'Follows the scores');
-  await page.evaluate(`window.location.hash = '#/settings/apps'`);
-  await page.locator('.ag-apps').first().waitFor();
-  const seen = openedIn(signIns).length;
-  await connectApp(
-    page,
-    'airtable',
-    'Airtable',
-    async () => {
-      await until(() => openedIn(signIns).length > seen, 15_000, 'the league sign-in page');
-      await fetch(await league.approve(openedIn(signIns).at(-1) as string));
-    },
-    ['Scout'],
-  );
-  for (let i = 0; i < 4 && (await page.getByRole('dialog').count()) > 0; i++) {
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
+/** How many seconds after a moment each watch first checked. */
+function firstChecks(rows: readonly LookRow[], from: number): Record<string, number> {
+  const first: Record<string, number> = {};
+  for (const row of rows) {
+    const at = row.at >= from ? row.at : row.until >= from && row.looks > 1 ? row.until : null;
+    if (at === null) continue;
+    const seconds = round((at - from) / 1000, 1);
+    if (first[row.watch] === undefined || seconds < (first[row.watch] as number)) {
+      first[row.watch] = seconds;
+    }
   }
+  return first;
+}
+
+let app: ElectronApplication | undefined;
+let page: Page | undefined;
+
+/** Scout, signed in to the board, with both apps; the agent's own page on the board. */
+async function setUp(): Promise<{ app: ElectronApplication; page: Page }> {
+  const running = await launch();
+  ({ app, page } = running);
+  const p = running.page;
+  await createAgent(p, 'Scout', 'Follows the scores');
+  await p.evaluate(`window.location.hash = '#/settings/apps'`);
+  await p.locator('.ag-apps').first().waitFor();
+  for (const [service, label] of [
+    ['airtable', 'Airtable'],
+    ['fastmail', 'Fastmail'],
+  ] as const) {
+    const seen = openedIn(signIns).length;
+    await connectApp(
+      p,
+      service,
+      label,
+      async () => {
+        await until(() => openedIn(signIns).length > seen, 15_000, `the ${service} sign-in page`);
+        await fetch(
+          await (standIns[service] as StandIn).approve(openedIn(signIns).at(-1) as string),
+        );
+      },
+      ['Scout'],
+    );
+  }
+  await closeDialogs(p);
   await openAllowed(
-    page,
+    p,
     call('complot-browser.tabs', { action: 'new', url: `${live.board}/` }),
     'score.test',
     () => live.hits.signIn > 0,
   );
   await until(() => live.hits.signIn > 0, 15_000, 'the board’s sign-in page');
-  await inPage(app, '/signin', PERSON_SIGNS_IN);
+  await inPage(running.app, '/signin', PERSON_SIGNS_IN);
   await until(() => live.seats() > 0, 15_000, 'the seat');
-  await page.waitForTimeout(1500);
-  const before = await memory(app);
-  const boardsBefore = await boardMemory(app);
+  await p.waitForTimeout(1500);
+  return running;
+}
+
+/** One watch of each kind; the agent's own page closes. Mail is added from the form. */
+async function addWatches(p: Page): Promise<void> {
   await send(
-    page,
+    p,
     [
       call('complot-watches.watch_page', {
-        part: '1 – 0',
+        part: live.score(),
         every: 10,
         name: 'Score',
         reason: 'Soak',
@@ -268,68 +337,77 @@ try {
         reason: 'Soak',
         lasts: 'always',
       }),
-      // The agent's own page closes: only the watch's own page stays on the board.
+      // Only the watch's own page stays on the board.
       call('complot-browser.tabs', { action: 'close' }),
     ].join('\n'),
   );
-  await idle(page);
-  await page.waitForTimeout(5000);
-  const boardsAfter = await boardMemory(app);
-  const withWatches = await memory(app);
-  report.memoryPerPageWatch = {
-    agentPageBefore: boardsBefore,
-    watchPageAlone: boardsAfter,
-    appBefore: before,
-    appWithWatches: withWatches,
-    machine: await machineLoad(),
-  };
-  say(
-    `a watch's own page: ${boardsAfter.join(', ')} MB private; app ${before.all} → ${withWatches.all} MB`,
-  );
-
-  // ---------------------------------------------------------------- the half hour, hidden
-  await hide(app);
-  const soakStart = Date.now();
-  const turnsAtStart = turnsSince(0);
-  mark(`hidden; ${MINUTES} min with three watches`);
-  const memStart = await memory(app);
-  const loadStart = await machineLoad();
-  await sampleCpu(app);
-  const samples: Sample[] = [];
-  const goalsAt = [3, 9, 15, 21, 27].filter((m) => m < MINUTES).map((m) => soakStart + m * 60_000);
-  const pointsAt = [6, 18].filter((m) => m < MINUTES).map((m) => soakStart + m * 60_000);
-  const end = soakStart + MINUTES * 60_000;
-  while (Date.now() < end) {
-    await new Promise((done) => setTimeout(done, 10_000));
-    samples.push(await sampleCpu(app));
-    const now = Date.now();
-    while (goalsAt.length > 0 && (goalsAt[0] ?? Infinity) <= now) {
-      goalsAt.shift();
-      const goal = live.goal();
-      mark(`stand-in: goal, ${goal.score}`);
-    }
-    while (pointsAt.length > 0 && (pointsAt[0] ?? Infinity) <= now) {
-      pointsAt.shift();
-      live.point('Rovers');
-      live.point('Rovers');
-      live.point('Rovers');
-      mark(
-        `stand-in: the table moved (${live
-          .standings()
-          .map((s) => `${s.team} ${s.points}`)
-          .join(', ')})`,
-      );
-    }
+  await idle(p);
+  await detailsOpen(p);
+  await section(p, 'watches');
+  await p.locator('[data-action="new-watch"]').click();
+  const form = p.locator('[data-form="watch"]');
+  const which = form.getByRole('button', { name: /^App$/ });
+  if ((await which.count()) > 0) {
+    await which.click();
+    await p.getByRole('menuitemradio', { name: 'Fastmail' }).click();
   }
-  const memEnd = await memory(app);
-  const loadEnd = await machineLoad();
-  const cpus = samples.map((s) => s.cpu).sort((a, b) => a - b);
-  report.soak = {
-    from: new Date(soakStart).toISOString(),
-    cpu: {
+  await form.locator('textarea[id$="do"]').fill('Tell me if someone writes about tickets');
+  await form.locator('[data-action="save-watch"]').click();
+  await p.waitForSelector('.ag-watch[data-kind="mail"]');
+  await p.waitForTimeout(3000);
+}
+
+/** The table moves: Rovers gain three points. */
+function tableMoves(): void {
+  for (let i = 0; i < 3; i++) live.point('Rovers');
+  mark(
+    `stand-in: the table moved (${live
+      .standings()
+      .map((s) => `${s.team} ${s.points}`)
+      .join(', ')})`,
+  );
+}
+
+function mailArrives(subject: string): void {
+  mail.drop({ from: 'lin@example.com', subject, body: 'See you there.' });
+  mark(`stand-in: mail arrived, “${subject}”`);
+}
+
+const report: Record<string, unknown> = {
+  mode: MEASURE ? 'measure' : 'behaviour',
+  startedAt: new Date().toISOString(),
+};
+const out = join(ROOT, '.tmp', `${name}.json`);
+try {
+  const first = await setUp();
+  const before = await memory(first.app);
+  const boardsBefore = await boardMemory(first.app);
+  await addWatches(first.page);
+  await toTray(first.app);
+  await first.page.waitForTimeout(5000);
+
+  if (MEASURE) {
+    // ------------------------------------------------------------ the measurement window
+    const seconds = Number(values.seconds);
+    report.memory = {
+      appBefore: before,
+      agentPageBefore: boardsBefore,
+      appWithWatches: await memory(first.app),
+      watchPageAlone: await boardMemory(first.app),
+    };
+    const loadStart = await machineLoad();
+    await sampleCpu(first.app);
+    const samples: Sample[] = [];
+    const end = Date.now() + seconds * 1000;
+    while (Date.now() < end) {
+      await wait(10_000);
+      samples.push(await sampleCpu(first.app));
+    }
+    const cpus = samples.map((s) => s.cpu).sort((a, b) => a - b);
+    report.cpu = {
+      seconds,
       mean: round(cpus.reduce((a, b) => a + b, 0) / Math.max(1, cpus.length), 2),
       median: cpus[Math.floor(cpus.length / 2)] ?? 0,
-      p95: cpus[Math.floor(cpus.length * 0.95)] ?? 0,
       max: cpus.at(-1) ?? 0,
       samples: cpus.length,
       byTypeMean: Object.fromEntries(
@@ -341,103 +419,148 @@ try {
           ),
         ]),
       ),
-    },
-    memoryStart: memStart,
-    memoryEnd: memEnd,
-    machineLoad: { start: loadStart, end: loadEnd },
-    looks: summary(looksSince(soakStart), soakStart, end),
-    turns: turnsSince(0) - turnsAtStart,
-    goals: live.goals.filter((g) => g.at >= soakStart).length,
-  };
-  say(`soak: ${JSON.stringify(report.soak)}`);
-
-  // ---------------------------------------------------------------- sleep and resume
-  const pids = await app.evaluate(({ app: electron }) =>
-    electron.getAppMetrics().map((m) => m.pid),
-  );
-  const sleepAt = Date.now();
-  mark(`sleep: ${pids.length} processes suspended for 3 min`);
-  suspend(pids, false);
-  await new Promise((done) => setTimeout(done, 180_000));
-  suspend(pids, true);
-  const wokeAt = Date.now();
-  mark('resumed');
-  await new Promise((done) => setTimeout(done, 70_000));
-  const afterSleep = looksSince(sleepAt);
-  report.sleep = {
-    seconds: Math.round((wokeAt - sleepAt) / 1000),
-    // Looks recorded in the first 15 s after resuming: one per watch, not the missed ones.
-    firstLooks: summary(afterSleep, wokeAt, wokeAt + 15_000),
-    nextMinute: summary(afterSleep, wokeAt, wokeAt + 70_000),
-    machine: await machineLoad(),
-  };
-  say(`after the sleep: ${JSON.stringify(report.sleep)}`);
-
-  // ---------------------------------------------------------------- restart
-  mark('restart: the app quits');
-  await closeApp(app, page);
-  const downAt = Date.now();
-  await new Promise((done) => setTimeout(done, 30_000));
-  ({ app, page } = await launch());
-  await hide(app);
-  const upAt = Date.now();
-  mark('restart: the app is back, hidden');
-  await new Promise((done) => setTimeout(done, 90_000));
-  const goal = live.goal();
-  mark(`stand-in: goal, ${goal.score}`);
-  await new Promise((done) => setTimeout(done, 75_000));
-  report.restart = {
-    downSeconds: Math.round((upAt - downAt) / 1000),
-    firstLooks: summary(looksSince(upAt), upAt, upAt + 20_000),
-    afterGoal: summary(looksSince(goal.at), goal.at, Date.now()),
-    boardPages: (await boardMemory(app)).length,
-    machine: await machineLoad(),
-  };
-  say(`after the restart: ${JSON.stringify(report.restart)}`);
-
-  // ---------------------------------------------------------------- network gone
-  const cutAt = Date.now();
-  await live.cut();
-  await league.cut();
-  mark('network gone: the stand-ins refuse every connection for 2 min');
-  await new Promise((done) => setTimeout(done, 120_000));
-  await live.mend();
-  await league.mend();
-  const mendAt = Date.now();
-  mark('network back');
-  await new Promise((done) => setTimeout(done, 60_000));
-  const late = live.goal();
-  mark(`stand-in: goal, ${late.score}`);
-  await new Promise((done) => setTimeout(done, 90_000));
-  const states = (() => {
-    const db = new DatabaseSync(join(dataDir, 'complot.db'), { readOnly: true });
-    try {
-      return db
-        .prepare('SELECT name, active, stopped FROM agents_watches ORDER BY created_at')
-        .all() as unknown as { name: string; active: number; stopped: string | null }[];
-    } finally {
-      db.close();
+    };
+    report.memoryEnd = await memory(first.app);
+    report.machineLoad = { start: loadStart, end: await machineLoad() };
+    report.looks = summary(looksSince(0), 0, Date.now());
+    say(`measure: ${JSON.stringify({ memory: report.memory, cpu: report.cpu })}`);
+  } else {
+    // ------------------------------------------------------------ ten minutes, in the tray
+    const start = Date.now();
+    mark(`in the tray; ${MINUTES} min with four watches, checked ${PACE} times faster`);
+    const at = (minutes: number) => start + minutes * 60_000;
+    const phases: Record<string, number> = {};
+    const running = (): { app: ElectronApplication; page: Page } => {
+      if (app === undefined || page === undefined) throw new Error('the app is not running');
+      return { app, page };
+    };
+    const timeline: { at: number; run: () => Promise<void> | void }[] = [
+      { at: at(1), run: () => mark(`stand-in: goal A, ${live.goal('home').score}`) },
+      { at: at(2), run: tableMoves },
+      { at: at(2.5), run: () => mailArrives('Two tickets for Saturday') },
+      {
+        at: at(3.5),
+        run: async () => {
+          phases.sleep = Date.now();
+          await power(running().app, 'suspend');
+          mark('the system goes to sleep');
+        },
+      },
+      { at: at(4), run: () => mark(`stand-in: goal B (asleep), ${live.goal('away').score}`) },
+      {
+        at: at(4.5),
+        run: async () => {
+          phases.wake = Date.now();
+          await power(running().app, 'resume');
+          mark('the system wakes');
+        },
+      },
+      {
+        at: at(5.5),
+        run: async () => {
+          phases.down = Date.now();
+          mark('restart: the app quits (its own process id)');
+          const { app: was, page: shown } = running();
+          await closeApp(was, shown);
+          app = undefined;
+          page = undefined;
+        },
+      },
+      {
+        at: at(5.75),
+        run: () => mark(`stand-in: goal C (app closed), ${live.goal('home').score}`),
+      },
+      { at: at(5.8), run: () => mailArrives('Seats moved to row 12') },
+      {
+        at: at(6),
+        run: async () => {
+          ({ app, page } = await launch());
+          await toTray(app);
+          phases.up = Date.now();
+          mark('restart: the app is back, in the tray');
+        },
+      },
+      {
+        at: at(7),
+        run: async () => {
+          phases.cut = Date.now();
+          await Promise.all([live.cut(), league.cut(), mail.cut()]);
+          mark('network lost: every stand-in refuses connections for 2 min');
+        },
+      },
+      {
+        at: at(8),
+        run: () => mark(`stand-in: goal D (network lost), ${live.goal('away').score}`),
+      },
+      { at: at(8.2), run: tableMoves },
+      {
+        at: at(9),
+        run: async () => {
+          phases.mend = Date.now();
+          await Promise.all([live.mend(), league.mend(), mail.mend()]);
+          mark('network back');
+        },
+      },
+    ];
+    for (const step of timeline) {
+      await wait(Math.max(0, step.at - Date.now()));
+      await step.run();
     }
-  })();
-  report.network = {
-    offline: summary(looksSince(cutAt), cutAt, mendAt),
-    back: summary(looksSince(mendAt), mendAt, Date.now()),
-    afterGoal: summary(looksSince(late.at), late.at, Date.now()),
-    watches: states,
-    machine: await machineLoad(),
-  };
-  say(`network: ${JSON.stringify(report.network)}`);
-  report.events = events.map((e) => ({ at: new Date(e.at).toISOString(), what: e.what }));
-  report.looks = looksSince(0).map((row) => ({
-    ...row,
-    at: new Date(row.at).toISOString(),
-    until: new Date(row.until).toISOString(),
-  }));
-  report.standIns = { hits: live.hits, tableReads: live.tableReads, goals: live.goals.length };
+    await wait(Math.max(0, at(MINUTES) - Date.now()));
+    // The last changes are told: a minute for the turns they start.
+    await wait(60_000);
+    const end = Date.now();
+    const rows = looksSince(start);
+    const turns = turnsSince(start);
+    const all = summary(rows, start, end);
+    const sleep = phases.sleep ?? 0;
+    const wake = phases.wake ?? 0;
+    report.behaviour = {
+      minutes: MINUTES,
+      pace: PACE,
+      // What changed, per watch; then the wakes the app made of it, and the turns those started.
+      changes: { Score: 4, 'Scores JSON': 4, 'League table': 2, mail: 2 },
+      wakes: Object.fromEntries(Object.entries(all).map(([watch, w]) => [watch, w.wakes])),
+      wakesInAll: Object.values(all).reduce((sum, w) => sum + w.wakes, 0),
+      turns: turns.length,
+      checks: Object.fromEntries(Object.entries(all).map(([watch, w]) => [watch, w.looks])),
+      outcomes: Object.fromEntries(Object.entries(all).map(([watch, w]) => [watch, w.outcomes])),
+      sleep: {
+        seconds: round((wake - sleep) / 1000, 0),
+        // Nothing is checked while asleep.
+        checksAsleep: summary(rows, sleep + 1000, wake - 1000),
+        // On waking each watch checks at once, then at its pace: no burst of missed checks.
+        firstAfter: firstChecks(rows, wake),
+        firstTenSeconds: summary(rows, wake, wake + 10_000),
+        nextMinute: summary(rows, wake, wake + 60_000),
+      },
+      restart: {
+        downSeconds: round(((phases.up ?? 0) - (phases.down ?? 0)) / 1000, 0),
+        firstAfter: firstChecks(rows, phases.up ?? 0),
+        firstMinute: summary(rows, phases.up ?? 0, (phases.up ?? 0) + 60_000),
+      },
+      network: {
+        lost: summary(rows, (phases.cut ?? 0) + 1000, phases.mend ?? 0),
+        firstAfter: firstChecks(rows, phases.mend ?? 0),
+        back: summary(rows, phases.mend ?? 0, end),
+      },
+      watches: watchStates(),
+    };
+    report.events = events.map((e) => ({ at: new Date(e.at).toISOString(), what: e.what }));
+    report.turnsAt = turns.map((t) => new Date(t).toISOString());
+    report.looks = rows.map((row) => ({
+      ...row,
+      at: new Date(row.at).toISOString(),
+      until: new Date(row.until).toISOString(),
+    }));
+    report.standIns = { hits: live.hits, tableReads: live.tableReads, goals: live.goals.length };
+    say(`behaviour: ${JSON.stringify(report.behaviour)}`);
+  }
 } finally {
-  writeFileSync(join(ROOT, '.tmp', 'watches-soak.json'), JSON.stringify(report, null, 2));
-  await closeApp(app, page).catch(() => undefined);
+  writeFileSync(out, JSON.stringify(report, null, 2));
+  if (app !== undefined && page !== undefined) await closeApp(app, page).catch(() => undefined);
   await live.close();
   await league.close();
-  say('report in .tmp/watches-soak.json');
+  await mail.close();
+  say(`report in ${out}`);
 }
