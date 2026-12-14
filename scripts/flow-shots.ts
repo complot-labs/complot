@@ -208,6 +208,9 @@ for (const theme of ['dark', 'light'] as const) {
     const env = {
       COMPLOT_TEST_ASK_WAIT_MS: '4000',
       COMPLOT_TEST_DEMO_CALLS: JSON.stringify(script),
+      // The stand-in tool with two access controls (when it asks, how far it reaches): the
+      // longest form, and a level set by a pair of modes.
+      COMPLOT_TEST_DEMO_REACH: '1',
     };
     const switches = [shopSwitch()];
     const suffix = `${theme}-${language}`;
@@ -332,8 +335,25 @@ for (const theme of ['dark', 'light'] as const) {
       await field.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       await away();
       await shot('create-level', 'a new agent: the Permission field, Guided chosen');
-      await form.locator('[data-action="create"]').click();
+      // A short window: the fields scroll inside the dialog, Create stays in sight.
+      await resize(app, 720, 600);
+      size = '720';
+      await settle(page, 700);
+      const create = form.locator('[data-action="create"]');
+      const box = await create.boundingBox();
+      if (box === null || box.y < 0 || box.y + box.height > 600) {
+        throw new Error(`Create out of sight at 720x600: ${JSON.stringify(box)}`);
+      }
+      await away();
+      await shot(
+        'create-level',
+        'the new-agent form at 720x600: its fields scroll, Create in sight',
+      );
+      await create.click();
       await page.waitForSelector('.ag-head-name:has-text("Scout")');
+      await resize(app, 1280, 800);
+      size = '1280';
+      await settle(page, 700);
       await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
       await idle(page);
 
@@ -604,7 +624,7 @@ for (const theme of ['dark', 'light'] as const) {
       try {
         store
           .prepare(
-            "UPDATE agents_agents SET controls = json_set(controls, '$.access', 'never-ask') WHERE name = 'Scout'",
+            "UPDATE agents_agents SET controls = json_set(controls, '$.access', 'never-ask', '$.reach', 'everywhere') WHERE name = 'Scout'",
           )
           .run();
       } finally {
@@ -616,7 +636,7 @@ for (const theme of ['dark', 'light'] as const) {
       const lifted = await section('permission');
       await lifted.locator('[data-lifted]').waitFor();
       await away();
-      await shot('level-lifted', "Permission set by the tool's own mode that asks nothing");
+      await shot('level-lifted', "Permission set by the tool's own pair of modes that ask nothing");
       await shot('level-lifted-part', 'the Permission card alone, set by the tool', lifted);
       await small('level-lifted', 'Permission set by the tool at 720x600', false);
       // Its one quiet control: to the tool's own mode, where it is changed.

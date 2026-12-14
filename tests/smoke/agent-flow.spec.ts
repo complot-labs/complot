@@ -42,7 +42,10 @@ async function createAgent(page: Page, name: string): Promise<void> {
   await form.getByLabel('Name').fill(name);
   await form.getByLabel('Role').fill('Buys what it is told to');
   await form.getByLabel('Instructions').fill('Be brief.');
-  await form.locator('[data-action="create"]').click();
+  // Create is in sight whatever the window's height, and pressed as a person presses it.
+  const create = form.locator('[data-action="create"]');
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await create.click();
   await expect(page.locator('.ag-head-name')).toHaveText(name);
   await idle(page);
 }
@@ -52,6 +55,17 @@ async function clearsDock(page: Page): Promise<boolean> {
   const ask = await page.locator(card).last().boundingBox();
   const dock = await page.locator(`${room} .th-dock`).boundingBox();
   return ask !== null && dock !== null && ask.y + ask.height <= dock.y + 1;
+}
+
+async function sizeTo(app: ElectronApplication, width: number, height: number): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win?.unmaximize();
+      win?.setSize(size.width, size.height);
+    },
+    { width, height },
+  );
 }
 
 type Shown = { title: string; body: string };
@@ -190,6 +204,10 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       );
       // One quiet way out: to where the level of asking is set, not a third choice. Agents'
       // panel was closed (Code's open): the way out opens it.
+      // Nothing that puts the focus on the card lands on Permission: the answers come first.
+      await page.locator(card).focus();
+      await page.keyboard.press('Tab');
+      await expect(page.locator(`${card} .th-request-actions button`).first()).toBeFocused();
       await expect(page.locator('[data-section="agents"] .shell-panel')).toBeHidden();
       await page.locator(`${card} [data-action="open-level"]`).click();
       await expect(page.locator('[data-section="agents"] .shell-panel')).toBeVisible();
@@ -369,7 +387,11 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
     const page = launched.page;
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await createAgent(page, 'Keeper');
+    await test.step('at 720×600 the new-agent form scrolls its fields and Create is pressed in sight', async () => {
+      await sizeTo(app as ElectronApplication, 720, 600);
+      await createAgent(page, 'Keeper');
+      await sizeTo(app as ElectronApplication, 1280, 800);
+    });
     const word = page.locator(`${room} .th-status-word[aria-expanded]`);
     const rows = page.locator(`${room} .th-queue .th-queued`);
 
