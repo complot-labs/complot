@@ -477,6 +477,10 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       await page.locator(`${room} [data-control="stop"]`).click();
       await idle(page);
       await expect(word).toHaveText('1 message held');
+      // The roster says it stopped, never the words of an earlier answer.
+      await expect(
+        page.locator('.ag-row[data-agent]', { hasText: 'Keeper' }).locator('.ag-row-preview'),
+      ).toHaveText('Stopped');
       await expect(page.locator(`${room} .th-status-word[data-held]`)).toHaveText('Send');
       // The conversation does not say it a second time.
       await expect(page.locator(room)).not.toContainText('waits in the queue');
