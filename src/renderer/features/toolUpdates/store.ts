@@ -35,17 +35,19 @@ function accountsShown(): boolean {
   return dialog.open && dialog.page === 'accounts';
 }
 
-/**
- * One notice that counts the updates not told yet; true when it was raised now. Its action
- * updates every one the app can run; with none, it shows them.
- */
 /** The notice that counts the updates; asking for one, wherever, puts it away. */
 const NOTICE = 'tool-updates';
 
+/**
+ * One notice that counts the updates not told yet; true when they were told now. Its action
+ * updates every one the app can run; with none, it shows them. With Accounts on screen the
+ * cards tell it, each with its Update: no notice repeats them.
+ */
 function tell(state: ToolUpdatesState): boolean {
   const fresh = state.unannounced;
   if (fresh === null || told.has(fresh.key)) return false;
   told.add(fresh.key);
+  if (accountsShown()) return true;
   const s = currentStrings(toolUpdatesStrings);
   const runnable = state.tools.filter((tool) => tool.available && tool.updatable).length;
   toast({
@@ -186,6 +188,8 @@ function followAccounts(): () => void {
   let shown = accountsShown();
   return settingsDialog.subscribe(() => {
     const now = accountsShown();
+    // The cards say what the notice counted, each with its own Update.
+    if (now && !shown) dismissToast(NOTICE);
     if (shown && !now && !frozen) {
       for (const tool of store.get().tools) {
         if (tool.phase === 'done') dismissUpdate(tool.providerId);

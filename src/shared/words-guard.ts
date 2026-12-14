@@ -60,6 +60,8 @@ export const CAPITALIZED: ReadonlySet<string> = new Set([
   // File formats and units written as names.
   'JPEG',
   'PNG',
+  // What a failed update names to install: npm comes with it.
+  'Node.js',
 ]);
 
 /** Words written in capitals on purpose: acronyms, formats, units, key names. */
