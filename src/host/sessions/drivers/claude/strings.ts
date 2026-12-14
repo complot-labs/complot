@@ -9,6 +9,8 @@ export const claudeStrings = defineStrings({
     checkFailed: (detail: string) => `Claude Code did not answer: ${detail}`,
     limitsApiKey: 'Plan usage is reported only when Claude Code is signed in with a Claude plan',
     limitsOtherProvider: 'Plan usage is not reported for this account type',
+    limitsNone: 'Claude Code reports no plan limits for this account',
+    usageUnread: 'Claude Code did not give its usage report',
     autoOff: 'Auto mode is turned off in your Claude Code settings',
     autoModel: 'This model does not support auto mode',
     // The controls' names; their values are the tool's own words.
@@ -38,6 +40,8 @@ export const claudeStrings = defineStrings({
     limitsApiKey:
       'El uso del plan solo se informa cuando Claude Code tiene la sesión iniciada con un plan de Claude',
     limitsOtherProvider: 'El uso del plan no se informa para este tipo de cuenta',
+    limitsNone: 'Claude Code no informa límites del plan para esta cuenta',
+    usageUnread: 'Claude Code no entregó su informe de uso',
     autoOff: 'El modo auto está desactivado en la configuración de Claude Code',
     autoModel: 'Este modelo no admite el modo auto',
     model: 'Modelo',

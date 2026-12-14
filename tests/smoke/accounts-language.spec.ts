@@ -5,9 +5,10 @@ import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 
 /**
  * Settings › Accounts in Spanish over every state its fixtures hold (`#/dev/settings`: signed
- * in, signed out, a check that failed, not installed, usage not reported yet, an update the app
- * runs, one installed another way, one that failed): no line of it is English. A tool's own
- * names, versions, commands and the fixture's address are the tool's, and stay as written.
+ * in, signed out, a check that failed, not installed, a usage figure that could not be read
+ * again, an update the app runs, one installed another way, one that failed): no line of it is
+ * English. A tool's own names, versions, commands and the fixture's address are the tool's, and
+ * stay as written.
  */
 
 /** Words an English line has and a Spanish one does not. */

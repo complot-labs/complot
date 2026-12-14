@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Notice, ProviderLimits } from '../../../shared/sessions';
 import {
+  awaiting,
   limitName,
   mostConstrained,
   reported,
   resetSaid,
   resetToWrite,
+  staleness,
   toneOf,
   warningWindow,
   windowName,
@@ -157,5 +159,80 @@ describe('plan usage', () => {
     // A reset that is past is not written at all.
     expect(resetToWrite({ ...window, resetsAt: NOW - 1 }, null, NOW)).toBeNull();
     expect(resetToWrite({ ...window, resetsAt: null }, null, NOW)).toBeNull();
+  });
+});
+
+describe('the age of a figure', () => {
+  const entry = (patch: Partial<ProviderLimits> = {}): ProviderLimits => ({
+    providerId: 'claude',
+    account: null,
+    state: 'ok',
+    windows: [{ id: 'seven_day', label: '', usedPercent: 37, resetsAt: NOW + 70 * HOUR }],
+    updatedAt: NOW,
+    unavailable: null,
+    checkedAt: NOW,
+    error: null,
+    ...patch,
+  });
+
+  it('is not said while the figure is fresh', () => {
+    expect(staleness(entry(), NOW + 4 * 60_000)).toBeNull();
+  });
+
+  it('is said once the figure is old enough to doubt', () => {
+    expect(staleness(entry(), NOW + 2 * HOUR)).toEqual({ ageMs: 2 * HOUR, error: null });
+  });
+
+  it('is said at once when the tool could not be read again, with why', () => {
+    const failed = entry({ checkedAt: NOW + 60_000, error: 'The check did not answer in time' });
+    expect(staleness(failed, NOW + 60_000)).toEqual({
+      ageMs: 60_000,
+      error: 'The check did not answer in time',
+    });
+  });
+
+  it('has nothing to say for a tool with no figure', () => {
+    expect(staleness(entry({ windows: [], updatedAt: null }), NOW + 2 * HOUR)).toBeNull();
+  });
+});
+
+describe('a tool waiting for its figure', () => {
+  const base: ProviderLimits = {
+    providerId: 'grok',
+    account: null,
+    state: 'unknown',
+    windows: [],
+    updatedAt: null,
+    unavailable: null,
+  };
+
+  it('is being read when it reports usage and has none now', () => {
+    expect(awaiting(base)).toEqual({ failed: null });
+    expect(awaiting({ ...base, error: 'No answer' })).toEqual({ failed: 'No answer' });
+  });
+
+  it('is not waiting when it reports nothing (its reason is shown) or has its windows', () => {
+    expect(awaiting({ ...base, unavailable: 'Reports nothing' })).toBeNull();
+    expect(
+      awaiting({
+        ...base,
+        windows: [{ id: 'weekly', label: 'weekly credits', usedPercent: 37, resetsAt: null }],
+      }),
+    ).toBeNull();
+    expect(awaiting(undefined)).toBeNull();
+  });
+
+  it('names a window Grok counts in credits as it counts them', () => {
+    const window = { id: 'weekly', label: 'weekly credits', usedPercent: 37, resetsAt: null };
+    expect(windowName(window, usageStrings.en)).toBe('Weekly credits');
+    expect(windowName(window, usageStrings.es)).toBe('Créditos semanales');
+    expect(limitName(window, usageStrings.en)).toBe('Weekly credit limit');
+  });
+
+  it('names a window Claude keeps for one model by that model', () => {
+    const window = { id: 'seven_day_fable', label: 'Weekly Fable', usedPercent: 5, resetsAt: null };
+    expect(windowName(window, usageStrings.en)).toBe('Weekly · Fable');
+    expect(windowName(window, usageStrings.es)).toBe('Semanal · Fable');
+    expect(limitName(window, usageStrings.en)).toBe('Weekly limit for Fable');
   });
 });

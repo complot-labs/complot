@@ -431,6 +431,11 @@ export class AcpSession implements DriverSession {
     return this.agent;
   }
 
+  /** The agent still runs and takes requests. */
+  get running(): boolean {
+    return this.closing === null && !this.peer.closed;
+  }
+
   get pid(): number | null {
     return this.process.pid;
   }
