@@ -1,0 +1,219 @@
+/*
+ * Settings › Apps: the catalogue's groups as a grid of entries (one mark, one
+ * name, a state when there is one), each entry's card, the key field, the
+ * switches of the agents an app reaches, and the quiet "Any server" entry.
+ * The page paints nothing behind the grid: an entry is lit only under the
+ * pointer, as a list row is.
+ */
+
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* As many columns of about 10 rem as the page holds: four at 1280, two or three at 720. */
+  .ag-cells {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ag-cell-item {
+    display: flex;
+    min-width: 0;
+  }
+  .ag-cell {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    min-height: calc(var(--h-control-sm) + var(--space-12));
+    padding: var(--space-6) var(--space-8);
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    &:hover,
+    &[data-popup-open] {
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ag-cell-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ag-cell-name {
+    overflow: hidden;
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ag-cell-state {
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    &[data-state="connected"] {
+      color: var(--ok);
+    }
+    &[data-state="lapsed"] {
+      color: var(--warn);
+    }
+  }
+
+  /* ── An entry's card ─────────────────────────────────────────────────── */
+  .ui-popover.ag-entry {
+    width: min(22rem, var(--available-width, 100vw));
+  }
+  .ag-entry-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .ag-entry-line,
+  .ag-entry-why,
+  .ag-entry-note {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .ag-entry-line {
+    color: var(--text);
+  }
+  .ag-entry-way {
+    margin: calc(-1 * var(--space-6)) 0 0;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ag-entry-why,
+  .ag-entry-note {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ag-entry-label {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+  }
+  .ag-entry-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+    &[data-column] {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+
+  /* ── The key field ───────────────────────────────────────────────────── */
+  .ag-key {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .ag-key-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  .ag-key-field {
+    flex: 1;
+    min-width: 0;
+  }
+  .ag-key-help,
+  .ag-key-kept {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .ag-key-kept {
+    color: var(--text-3);
+  }
+  /* In a row of Your apps, the field sits under the app's state. */
+  .ag-app-text > .ag-key {
+    margin-block-start: var(--space-6);
+  }
+
+  /* ── The agents an app reaches ───────────────────────────────────────── */
+  .ag-use-with {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 12rem;
+  }
+  .ag-use-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 15rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .ag-use-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    min-height: var(--h-control-sm);
+  }
+  .ag-use-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── Any server, at the end ──────────────────────────────────────────── */
+  .ag-any {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-8);
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    & > .ag-tile {
+      background: none;
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+    }
+    & .ag-app-name {
+      font-weight: var(--weight-regular);
+    }
+    &:hover {
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+
+  /* ── An agent's apps ─────────────────────────────────────────────────── */
+  .ag-apps-card .ag-apps-filter {
+    margin: var(--space-8) var(--space-12) var(--space-4) var(--space-16);
+  }
+}

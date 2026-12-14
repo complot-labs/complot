@@ -32,7 +32,7 @@ import { useControls } from '../controls';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
 import { titleOf } from '../panel/pages';
-import { pendingSignIn, siteName } from '../sites';
+import { listedSiteOf, pendingSignIn, siteName } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
@@ -329,12 +329,14 @@ function StagePill({
     run.catch(fail).finally(() => setBusy(false));
   };
   // A page the person signs in on, one pill however it was opened (Settings or an agent's ask):
-  // a listed service names itself and knows from its page when it is signed in; any other site
-  // asks the person once, after Hand back, whether they did.
+  // a listed service names itself and, when it names its signed-in address, knows from its page
+  // when it is signed in; any other site, and a listed one that names none, asks the person
+  // once, after Hand back, whether they did.
   const signingIn = page.held && page.signIn === true;
   const pending = signingIn ? pendingSignIn(apps.apps, page.id) : null;
+  const byPage = pending !== null && listedSiteOf(pending)?.signedIn != null;
   const [asking, setAsking] = useState(false);
-  const confirming = asking && signingIn && pending === null;
+  const confirming = asking && signingIn && !byPage;
   useEffect(() => {
     if (!signingIn) setAsking(false);
   }, [signingIn]);
@@ -342,7 +344,7 @@ function StagePill({
   // Asked, the reason is the whole line: Take over beside it already says what is asked.
   const reason = page.request?.reason.trim() ?? '';
   const words = confirming
-    ? s.signedInAsk(siteName(page.url, apps.apps))
+    ? s.signedInAsk(pending?.name ?? siteName(page.url, apps.apps))
     : pending !== null
       ? pending.signIn?.state === 'connected'
         ? s.signedInTo(pending.name)
@@ -387,7 +389,7 @@ function StagePill({
           loading={busy}
           data-action="hand-back"
           onClick={() =>
-            pending !== null
+            byPage
               ? finish(false)
               : signingIn
                 ? setAsking(true)
