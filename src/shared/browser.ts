@@ -385,6 +385,12 @@ export type ViewsToMain =
        * works at. Absent, it keeps the size it was last shown at.
        */
       readonly rest?: boolean;
+      /**
+       * Of the rect's height, how much at its foot is not drawn: something of
+       * the app floats there (the large view's exchange). The page keeps the
+       * whole rect's size, so nothing in it moves or reflows. Absent, none.
+       */
+      readonly foot?: number;
     }
   /** The still image is painted: main may hide the live view. */
   | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }

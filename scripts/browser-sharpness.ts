@@ -272,13 +272,22 @@ async function placeWindow(app: ElectronApplication): Promise<{ width: number; h
 async function textRegion(app: ElectronApplication, origin: string): Promise<Region> {
   return app.evaluate(async ({ BrowserWindow }, address) => {
     const win = BrowserWindow.getAllWindows()[0];
-    const view = (win?.contentView.children ?? []).find(
-      (child) =>
-        'webContents' in child &&
-        (child as Electron.WebContentsView).webContents.getURL() === address,
-    ) as Electron.WebContentsView | undefined;
+    // A page on the window sits in a frame of its own (which can cut its foot): its place in the
+    // window is the frame's place plus its own in the frame.
+    let view: Electron.WebContentsView | undefined;
+    let at = { x: 0, y: 0 };
+    for (const child of win?.contentView.children ?? []) {
+      const held = 'webContents' in child ? [child] : child.children;
+      for (const one of held) {
+        if (!('webContents' in one)) continue;
+        if ((one as Electron.WebContentsView).webContents.getURL() !== address) continue;
+        view = one as Electron.WebContentsView;
+        at = child === one ? { x: 0, y: 0 } : child.getBounds();
+      }
+    }
     if (view === undefined) throw new Error('the page is not in the window');
-    const bounds = view.getBounds();
+    const own = view.getBounds();
+    const bounds = { ...own, x: at.x + own.x, y: at.y + own.y };
     const box = (await view.webContents.executeJavaScript(
       `(() => { const r = document.querySelector('#text').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
     )) as { x: number; y: number; width: number; height: number };

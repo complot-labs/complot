@@ -37,6 +37,12 @@ export interface BrowserViewProps {
    * size, so it is as they left it when they come back.
    */
   readonly agentSize?: boolean;
+  /**
+   * The height at the box's foot that something of the app floats over (the
+   * large view's exchange): the page is not drawn there, and keeps the box's
+   * whole size, so nothing in it moves or reflows.
+   */
+  readonly foot?: number;
   readonly className?: string;
 }
 
@@ -53,6 +59,7 @@ export function BrowserView({
   readOnly = false,
   frozen = false,
   agentSize = false,
+  foot = 0,
   className = '',
 }: BrowserViewProps) {
   const s = useStrings(browserViewStrings);
@@ -97,7 +104,8 @@ export function BrowserView({
               height: Math.round(r.height),
             }
           : null;
-      const key = rect === null ? 'none' : `${rect.x},${rect.y},${rect.width},${rect.height}`;
+      const key =
+        rect === null ? 'none' : `${rect.x},${rect.y},${rect.width},${rect.height},${foot}`;
       if (key === last) return;
       // Frozen, the page stays where it was placed when the drag began: no reflow per move.
       if (frozen && last !== '') return;
@@ -108,7 +116,7 @@ export function BrowserView({
         rect,
         covered: isCovered,
         ...(readOnly ? { readOnly: true } : {}),
-        ...(rect === null ? rest : {}),
+        ...(rect === null ? rest : foot > 0 ? { foot } : {}),
       });
     };
     const tick = (): void => {
@@ -146,7 +154,7 @@ export function BrowserView({
       for (const name of events) document.removeEventListener(name, moved, true);
       window.removeEventListener('resize', follow);
     };
-  }, [tabId, live, isCovered, readOnly, frozen, agentSize]);
+  }, [tabId, live, isCovered, readOnly, frozen, agentSize, foot]);
 
   // Off screen when this box goes away.
   useEffect(
