@@ -59,15 +59,34 @@ export function lifeOf(chain: readonly Delegation[], status: AgentStatus | undef
   }
 }
 
+/** A round of the task as its card draws it: what was asked, and its answer when it has one. */
+export interface RoundShown {
+  readonly round: Delegation;
+  readonly answer: string | null;
+  /** An earlier answer: behind its round, opened on demand. */
+  readonly folded: boolean;
+}
+
 /**
- * The answer the card holds: the latest round's, once the task is answered or done. While a
- * follow-up is handed out or at work, none: an earlier answer under "Writing" would read as the
- * new one. A round that failed or was refused says why instead.
+ * Each round with its answer: the latest answer open once the task is answered or done; every
+ * earlier one folded behind the round it answered, still reachable. While a follow-up is handed
+ * out or at work it is the thing under way, so no answer is open. A round that failed or was
+ * refused says why instead.
  */
-export function answerShown(chain: readonly Delegation[], life: TaskLife): string | null {
-  if (life !== 'answered' && life !== 'done') return null;
-  const answered = [...chain].reverse().find((round) => (round.reply ?? '').trim() !== '');
-  return answered?.reply ?? null;
+export function roundsOf(chain: readonly Delegation[], life: TaskLife): readonly RoundShown[] {
+  const answerOf = (round: Delegation): string | null => {
+    const reply = round.reply ?? '';
+    return reply.trim() === '' ? null : reply;
+  };
+  let latest = -1;
+  chain.forEach((round, index) => {
+    if (answerOf(round) !== null) latest = index;
+  });
+  const settled = life === 'answered' || life === 'done';
+  return chain.map((round, index) => {
+    const answer = answerOf(round);
+    return { round, answer, folded: answer !== null && !(settled && index === latest) };
+  });
 }
 
 /**

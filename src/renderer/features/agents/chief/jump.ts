@@ -16,9 +16,22 @@ const MOST_STEPS = 120;
 
 const jumpNow = (): Jump | null => teamStore.get().jump;
 
-/** The item a jump lands on: the one it names, or the last words of the turn it names. */
+/**
+ * The item a jump lands on: the one it names; an ask's open card, else the request still waiting
+ * for the person; or the last words of the turn it names.
+ */
 function targetOf(jump: Jump, items: readonly Item[]): string | null {
   if (jump.itemId !== null) return jump.itemId;
+  if (jump.ask !== undefined) {
+    const card = items.find(
+      (item) => item.kind === 'notice' && jump.ask != null && item.notice.subject?.id === jump.ask,
+    );
+    if (card !== undefined) return card.id;
+    const waiting = items.findLast(
+      (item) => item.kind === 'request' && item.request.state === 'pending',
+    );
+    return waiting?.id ?? items.at(-1)?.id ?? null;
+  }
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
     if (item !== undefined && item.turnId === jump.turnId && item.kind === 'text') return item.id;

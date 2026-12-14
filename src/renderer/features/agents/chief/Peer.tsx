@@ -54,16 +54,14 @@ export function NewsLine({ row }: { readonly row: { readonly item: UserItem } })
   );
 }
 
-/** Under a question the chief answered for the person: who answered. */
-export function AnsweredFor({ question }: { readonly question: AgentQuestion | undefined }) {
+/**
+ * Who answered a question the chief of staff answered for the person, as the settled ask's own
+ * word ("Answered by Vera"): one row says the question, the answer and who gave it.
+ */
+export function useAnsweredBy(question: AgentQuestion | undefined): string | null {
   const s = useStrings(chiefStrings);
   const state = useAgents();
   const by = question?.answeredBy ?? null;
   if (by === null) return null;
-  const name = agentOf(state, by)?.name ?? s.someone;
-  return (
-    <p className="ch-answered-for" data-answered-by={by}>
-      {s.answeredFor(name)}
-    </p>
-  );
+  return s.answeredFor(agentOf(state, by)?.name ?? s.someone);
 }

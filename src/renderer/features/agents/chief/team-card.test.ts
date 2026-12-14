@@ -4,11 +4,12 @@ import { detailSections } from '../model';
 import { chiefStrings } from './strings';
 import {
   answeredByChief,
-  answerShown,
   chainOf,
   chiefDraws,
   lifeOf,
   rootOf,
+  roundsOf,
+  type TaskLife,
   workingFor,
 } from './team-model';
 
@@ -79,21 +80,35 @@ describe('a task the chief handed out', () => {
     expect(lifeOf([task('d1', { state: 'refused' })], undefined)).toBe('refused');
   });
 
-  it('holds the latest answer once the task has one, never an older one under new work', () => {
+  it('holds the latest answer open; an earlier one stays behind its own round, folded', () => {
     const first = task('d1', { state: 'replied', reply: 'Open 10 to 5.' });
-    expect(answerShown([first], 'answered')).toBe('Open 10 to 5.');
-    // A follow-up at work: the card says what it does now, not the earlier answer under it.
+    const shown = (chain: readonly Delegation[], life: TaskLife) =>
+      roundsOf(chain, life).map((round) => [round.round.id, round.answer, round.folded]);
+    expect(shown([first], 'answered')).toEqual([['d1', 'Open 10 to 5.', false]]);
+    // A follow-up at work is the thing under way: the earlier answer is folded behind its round.
     const more = task('d2', { parentId: 'd1', state: 'working' });
-    expect(answerShown([first, more], 'working')).toBeNull();
-    expect(answerShown([first, more], 'waiting')).toBeNull();
-    expect(answerShown([first, task('d2', { parentId: 'd1', state: 'sent' })], 'sent')).toBeNull();
+    expect(shown([first, more], 'working')).toEqual([
+      ['d1', 'Open 10 to 5.', true],
+      ['d2', null, false],
+    ]);
+    expect(shown([first, more], 'waiting')).toEqual([
+      ['d1', 'Open 10 to 5.', true],
+      ['d2', null, false],
+    ]);
+    // Answered again: the latest is open, the earlier one still reachable.
     const told = task('d2', { parentId: 'd1', state: 'done', reply: 'Closed on Mondays.' });
-    expect(answerShown([first, told], 'done')).toBe('Closed on Mondays.');
-    // A failed or refused round says why, not an answer.
-    expect(
-      answerShown([first, task('d2', { parentId: 'd1', state: 'failed' })], 'failed'),
-    ).toBeNull();
-    expect(answerShown([task('d1', { state: 'replied', reply: '  ' })], 'answered')).toBeNull();
+    expect(shown([first, told], 'done')).toEqual([
+      ['d1', 'Open 10 to 5.', true],
+      ['d2', 'Closed on Mondays.', false],
+    ]);
+    // A failed round says why; the answer before it stays reachable.
+    expect(shown([first, task('d2', { parentId: 'd1', state: 'failed' })], 'failed')).toEqual([
+      ['d1', 'Open 10 to 5.', true],
+      ['d2', null, false],
+    ]);
+    expect(shown([task('d1', { state: 'replied', reply: '  ' })], 'answered')).toEqual([
+      ['d1', null, false],
+    ]);
   });
 
   it('keeps the answer in the card: the chief’s conversation does not say it again', () => {

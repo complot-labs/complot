@@ -39,6 +39,8 @@ export interface Jump {
   readonly itemId: string | null;
   /** The turn whose last word to land on, when no item is named. */
   readonly turnId: string | null;
+  /** An ask to land on, wherever it stands: its open card, or the request that still waits. */
+  readonly ask?: string | null;
   readonly round: number;
 }
 
@@ -307,6 +309,12 @@ export function openAt(
       patch({ jump: { threadId, itemId, turnId, round: ++rounds } });
     }
   }
+}
+
+/** Shows the conversation where an agent's ask is answered and lands on that ask. */
+export function openAsk(agentId: string, threadId: string, askId: string | null): void {
+  openAt(agentId, threadId, null);
+  patch({ jump: { threadId, itemId: null, turnId: null, ask: askId, round: ++rounds } });
 }
 
 export function clearJump(round: number): void {

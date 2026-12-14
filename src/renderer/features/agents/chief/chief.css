@@ -773,11 +773,10 @@
   }
 
   /* ── In the chief's conversation: a task it handed out, one card that stays current ── */
-  .ch-task-row {
-    display: flex;
-    justify-content: center;
-  }
+  /* The card is the chief's like its other cards: the same width, on the same edge. A click
+     on it opens the work (the hit under everything); its own controls sit above the hit. */
   .ch-task {
+    position: relative;
     display: flex;
     align-items: flex-start;
     gap: var(--space-12);
@@ -788,11 +787,19 @@
     corner-shape: squircle;
     box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
     color: var(--text);
-    text-align: start;
-    cursor: default;
-    &:hover {
+    &:has(> .ch-task-hit:hover) {
       background: var(--fill-1);
     }
+    &[data-state="refused"] {
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+    }
+  }
+  .ch-task-hit {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    corner-shape: squircle;
+    cursor: default;
     &:focus-visible {
       outline: var(--focus-w) solid var(--focus);
       outline-offset: var(--focus-off);
@@ -802,26 +809,30 @@
     display: flex;
     flex: none;
     padding-top: var(--space-2);
+    pointer-events: none;
   }
   .ch-task-body {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--space-2);
+    align-items: flex-start;
+    gap: var(--space-4);
     min-width: 0;
+    pointer-events: none;
   }
-  /* "Research · Working · since 3:40 pm": who, where it stands, the time at the end. */
+  /* "Research  [Working]  3:40 pm": who, where it stands in the kit's badge, the time at the end. */
   .ch-task-head {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: var(--space-6);
+    align-items: center;
+    align-self: stretch;
+    gap: var(--space-6);
     min-width: 0;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
   }
   .ch-task-name {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     color: var(--text);
@@ -830,10 +841,11 @@
     white-space: nowrap;
   }
   .ch-task-state {
-    flex: none;
-    &::before {
-      content: "· ";
-      color: var(--text-2);
+    display: inline-flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    & > .ui-badge {
+      min-width: 0;
     }
   }
   .ch-task-time {
@@ -841,15 +853,13 @@
     margin-inline-start: auto;
     font-variant-numeric: tabular-nums;
   }
-  /* The person's part is the warm one; a task that failed is said in the ink failures have. */
-  :is(.ch-task-state, .ch-task-now) {
-    &[data-tone="needs"],
-    &[data-tone="caution"] {
-      color: var(--warn);
-    }
-    &[data-tone="bad"] {
-      color: var(--bad);
-    }
+  .ch-task-round {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    align-self: stretch;
+    gap: var(--space-2);
+    min-width: 0;
   }
   .ch-task-line {
     display: -webkit-box;
@@ -861,7 +871,20 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
-  .ch-task-more,
+  .ch-task-more {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ch-task-more-kind {
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .ch-task-more-text,
   .ch-task-now {
     display: -webkit-box;
     overflow: hidden;
@@ -872,17 +895,20 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
-  .ch-task-more-kind {
-    color: var(--text);
-    &::after {
-      content: " · ";
-      color: var(--text-2);
+  /* What it asks, in the ink of the person's part; why it failed, in the ink failures have. */
+  .ch-task-now {
+    &[data-tone="warn"] {
+      color: var(--warn-chip);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad-chip);
     }
   }
-  /* The first lines of the answer, set off by a line as a quote is (the whole is one click away). */
+  /* An answer, set off by a line as a quote is. */
   .ch-task-answer {
     display: -webkit-box;
-    margin-top: var(--space-4);
+    align-self: stretch;
+    margin-top: var(--space-2);
     padding-inline-start: var(--space-8);
     overflow: hidden;
     box-shadow: inset var(--hair) 0 0 var(--line-strong);
@@ -892,6 +918,41 @@
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
+  }
+  :is(.ch-task-line, .ch-task-more-text, .ch-task-answer)[data-whole] {
+    display: block;
+    -webkit-line-clamp: none;
+  }
+  /* "Show all", "Earlier answer": quiet words under what they open, above the card's hit. */
+  .ch-task-toggle {
+    position: relative;
+    z-index: 1;
+    margin-inline: calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+    pointer-events: auto;
+    cursor: default;
+    &:hover {
+      color: var(--text);
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ch-task-actions {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    padding-top: var(--space-4);
+    pointer-events: auto;
   }
 
   /* An agent the chief created: its face, its name and role, Open and Remove. */
@@ -907,14 +968,5 @@
   }
   .ch-made[data-state="removed"] {
     box-shadow: inset 0 0 0 var(--hair) var(--line);
-  }
-
-  /* Under a question the chief answered for the person: who did. */
-  .ch-answered-for {
-    margin: var(--space-4) 0 0;
-    padding-inline: var(--space-12);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
   }
 }

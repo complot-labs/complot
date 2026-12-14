@@ -37,7 +37,7 @@ import {
   ProposalCard,
   useDelegation,
 } from './chief/Notices';
-import { AnsweredFor, answeredByChief, chiefDraws, NewsLine } from './chief/Peer';
+import { answeredByChief, chiefDraws, NewsLine, useAnsweredBy } from './chief/Peer';
 import { failureWords } from './chief/refusal';
 import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
@@ -388,6 +388,8 @@ function QuestionNotice({
   const { questions } = useAgents();
   const id = row.item.notice.subject?.id ?? '';
   const question = questions[id];
+  // Answered by the chief for the person: the settled row says who.
+  const answeredBy = useAnsweredBy(question);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   if (question?.kind === 'approval' && question.request != null) {
@@ -452,8 +454,7 @@ function QuestionNotice({
     };
     return (
       <AgentAside place={place}>
-        <SettledAsk item={settled} />
-        <AnsweredFor question={question} />
+        <SettledAsk item={settled} verdict={answeredBy} />
       </AgentAside>
     );
   }
@@ -729,7 +730,7 @@ function noticeBody(
     case 'routine':
       return <RoutineNotice row={asRow(item)} place={place} content={content} />;
     case 'delegation':
-      return <DelegationLine item={item} fallback={content} />;
+      return <DelegationLine item={item} fallback={content} place={place} />;
     case 'message':
       return <MessageLine item={item} fallback={content} />;
     case 'briefing':
@@ -859,10 +860,19 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
   }
 }
 
-/** A settled ask on a line of its own, in the words it has among the steps. */
-function SettledAsk({ item }: { readonly item: RequestItem }) {
+/**
+ * A settled ask on a line of its own, in the words it has among the steps; `verdict` names how
+ * it ended when the row has more to say than its choice ("Answered by Vera").
+ */
+function SettledAsk({
+  item,
+  verdict: given = null,
+}: {
+  readonly item: RequestItem;
+  readonly verdict?: string | null;
+}) {
   const r = useStrings(readingStrings);
-  const verdict = askVerdict(item.request, r);
+  const verdict = given ?? askVerdict(item.request, r);
   return (
     <WorkRow node={{ item, children: [] }} titled {...(verdict === undefined ? {} : { verdict })} />
   );

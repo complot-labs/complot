@@ -17,7 +17,9 @@ import { Icon } from '../../../ui/Icon';
 import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
+import { AgentAside } from '../aside';
 import { clock, scheduleWords, whenWords } from '../format';
+import type { RowPlace } from '../model';
 import { BriefingRetry } from '../reading/Briefing';
 import { TriggerLine } from '../reading/Lines';
 import { useReported, useRoom } from '../room-context';
@@ -73,9 +75,12 @@ export function useDelegation(id: string | null): Delegation | null {
 export function DelegationLine({
   item,
   fallback,
+  place,
 }: {
   readonly item: NoticeItem;
   readonly fallback: ReactNode;
+  /** Where the row stands in the conversation: a task's card sits in the chief's column. */
+  readonly place?: RowPlace;
 }) {
   const s = useStrings(chiefStrings);
   const language = useLanguage();
@@ -89,7 +94,11 @@ export function DelegationLine({
 
   const assigned = delegation.fromAgentId === agent.id;
   // Where the chief of staff handed it out: one card that follows the task and its follow-ups.
-  if (assigned && agent.primary) return <TaskCard root={rootOf(delegation, team.delegations)} />;
+  if (assigned && agent.primary) {
+    const card = <TaskCard root={rootOf(delegation, team.delegations)} />;
+    // In the chief's column, on the same edge as the other cards it makes.
+    return place === undefined ? card : <AgentAside place={place}>{card}</AgentAside>;
+  }
   const other = agentOf(state, assigned ? delegation.toAgentId : delegation.fromAgentId);
   // In the agent's own conversation the task is said once: one marker in the room's form
   // ("Task from Vera · 7:46"), the task under it as the message; its answer is the turn below.

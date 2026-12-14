@@ -1,47 +1,69 @@
 /**
- * A task the chief of staff handed out, as one card in its conversation that
- * stays current: the agent's face moving with its state, the task in one
- * line, what the agent is doing now in its own conversation's words, and the
- * time. Answered, it holds the first lines of the answer; a follow-up adds a
- * line to the same card. A click opens the agent's conversation at that work.
+ * A task the chief of staff handed out, as one card in its conversation that stays current:
+ * the agent's face moving with its state, its state in the kit's badge, the task, and the
+ * time. Each follow-up adds its round to the same card. Answered, the card holds the latest
+ * answer; an earlier one stays behind its round. What the person can do about the task is on
+ * the card: answer or review what the agent asks, open a failure, resume an agent that was
+ * paused. A click anywhere else opens the agent's conversation at that work.
  */
-import { useSyncExternalStore } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AgentQuestion, AgentStatus, Delegation } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { withoutFinalPeriod } from '../../../../shared/wording';
 import { useLanguage, useStrings } from '../../../lib/i18n';
+import { Badge, type Tone } from '../../../ui/Badge';
+import { Button } from '../../../ui/Button';
+import type { IconName } from '../../../ui/Icon';
 import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
+import { setPaused } from '../actions';
 import { activityWords } from '../activity';
 import { clock } from '../format';
+import { readingStrings } from '../reading/strings';
 import { agentOf, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
-import { openAt, teamStore } from '../team';
+import { openAsk, openAt, teamStore } from '../team';
 import { plainLine } from '../text';
 import { failureWords, refusalWords } from './refusal';
 import { type ChiefStrings, chiefStrings } from './strings';
-import { answerShown, chainOf, lifeOf, type TaskLife } from './team-model';
+import { chainOf, lifeOf, roundsOf, type TaskLife } from './team-model';
 
-const STATE_WORDS: Readonly<Record<TaskLife, keyof ChiefStrings>> = {
-  sent: 'taskSent',
-  working: 'taskWorking',
-  waiting: 'taskWaiting',
-  limited: 'taskLimited',
-  answered: 'taskAnswered',
-  done: 'taskDone',
-  failed: 'taskFailed',
-  refused: 'delegationRefused',
-};
+/** Where it stands, in the kit's badge: one tone a state, read at a glance. */
+function stateOf(
+  life: TaskLife,
+  status: AgentStatus | undefined,
+  s: ChiefStrings,
+  a: AgentsStrings,
+): { readonly tone: Tone; readonly icon?: IconName; readonly words: string } {
+  switch (life) {
+    case 'sent':
+      return { tone: 'neutral', words: s.taskSent };
+    case 'working':
+      return { tone: 'busy', words: s.taskWorking };
+    case 'waiting':
+      // One word a state everywhere: the roster's and the header's.
+      return {
+        tone: 'warn',
+        words:
+          status?.waitingFor === 'review'
+            ? a.asksReview
+            : status?.waitingFor === 'takeOver'
+              ? a.asksTakeOver
+              : a.asksAnswer,
+      };
+    case 'limited':
+      return { tone: 'warn', words: s.taskLimited };
+    case 'answered':
+    case 'done':
+      return { tone: 'neutral', icon: 'check', words: s.taskDone };
+    case 'failed':
+      return { tone: 'bad', words: s.taskFailed };
+    default:
+      return { tone: 'neutral', words: s.delegationRefused };
+  }
+}
 
-/** The one tone of the state word: the person's part is warm, a failure is said as failures are. */
-const TONES: Readonly<Partial<Record<TaskLife, 'needs' | 'bad' | 'caution'>>> = {
-  waiting: 'needs',
-  failed: 'bad',
-  refused: 'caution',
-  limited: 'caution',
-};
-
-/** What the agent is doing now, in its own conversation's words; what it waits on; why it stopped. */
+/** What the agent is doing now, in its own conversation's words; what it asks; why it stopped. */
 function nowLine(
   life: TaskLife,
   last: Delegation,
@@ -59,9 +81,9 @@ function nowLine(
         ? activityWords(status, a)
         : null;
     case 'waiting': {
+      // What it asks; the badge says it waits for the person.
       const question = status?.questionId == null ? undefined : questions[status.questionId];
-      if (question !== undefined) return question.text;
-      return status?.waitingFor === 'review' ? a.asksReview : a.asksAnswer;
+      return question?.text ?? null;
     }
     case 'limited':
       return status?.resetsAt == null
@@ -72,15 +94,59 @@ function nowLine(
       return why === null ? null : withoutFinalPeriod(plainLine(why));
     }
     case 'refused':
-      return refusalWords(last, name, s, (at) => formatReset(at, Date.now(), language));
+      return refusalWords(last, name, s, (at) => formatReset(at, Date.now(), language), false);
     default:
       return null;
   }
 }
 
-/** The task in one line: its first line, the rest one click away (and in the tooltip). */
-function headline(task: string): string {
-  return plainLine(task.split(/\r?\n/).find((line) => line.trim() !== '') ?? task);
+/** Text cut at a few lines, with a way to read all of it on the card. */
+function Clamp({ className, children }: { readonly className: string; readonly children: string }) {
+  const r = useStrings(readingStrings);
+  const box = useRef<HTMLSpanElement>(null);
+  const [whole, setWhole] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null || whole) return;
+    const measure = (): void => setCut(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [whole]);
+  return (
+    <>
+      <span ref={box} className={className} data-whole={whole ? '' : undefined}>
+        {children}
+      </span>
+      {(cut || whole) && (
+        <button type="button" className="ch-task-toggle" onClick={() => setWhole(!whole)}>
+          {whole ? r.showLess : r.showAll}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** An answer behind its round, opened on demand. */
+function Earlier({ answer }: { readonly answer: string }) {
+  const s = useStrings(chiefStrings);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="ch-task-toggle"
+        aria-expanded={open}
+        data-earlier=""
+        onClick={() => setOpen(!open)}
+      >
+        {s.taskEarlier}
+      </button>
+      {open && <Clamp className="ch-task-answer">{plainLine(answer)}</Clamp>}
+    </>
+  );
 }
 
 export function TaskCard({ root }: { readonly root: Delegation }) {
@@ -92,15 +158,16 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
   const chain = chainOf(root, delegations);
   const last = chain.at(-1) ?? root;
   const agent = agentOf(state, root.toAgentId);
-  const name = agent?.name ?? root.toName;
+  const name = agent?.name || root.toName || s.someone;
   const status = agent === null ? undefined : state.statuses[agent.id];
   const life = lifeOf(chain, status);
   const live = life === 'working' || life === 'waiting';
-  const now = nowLine(life, last, status, state.questions, name || s.someone, s, a, language);
+  const badge = stateOf(life, status, s, a);
+  const now = nowLine(life, last, status, state.questions, name, s, a, language);
   const ended = last.endedAt ?? last.updatedAt;
   // When the round started while it runs; when it ended once it has.
   const time = clock(live || life === 'sent' ? last.createdAt : ended, language);
-  const answer = answerShown(chain, life);
+  const rounds = roundsOf(chain, life);
   const open = (): void => {
     // Where the agent took the latest round; at its answer once there is one.
     if (last.toTurnId !== null && !live && life !== 'sent') {
@@ -109,54 +176,100 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
       openAt(last.toAgentId, last.toThreadId, last.toItemId);
     }
   };
+
+  // The one thing the person can do about it, where the task is.
+  let action: ReactNode = null;
+  if (life === 'waiting' && agent !== null) {
+    const question = status?.questionId == null ? undefined : state.questions[status.questionId];
+    const where = question?.threadId ?? last.toThreadId;
+    const verb =
+      status?.waitingFor === 'review'
+        ? a.verbReview
+        : status?.waitingFor === 'takeOver'
+          ? a.verbTakeOver
+          : a.verbAnswer;
+    if (where !== null) {
+      action = (
+        <Button
+          size={28}
+          variant="primary"
+          data-action="answer-task"
+          onClick={() => openAsk(agent.id, where, status?.questionId ?? null)}
+        >
+          {verb}
+        </Button>
+      );
+    }
+  } else if (life === 'failed' && last.toThreadId !== null) {
+    action = (
+      <Button size={28} iconEnd="arrow-up-right" data-action="open-task" onClick={open}>
+        {s.taskOpenWork}
+      </Button>
+    );
+  } else if (life === 'refused' && last.reason === 'paused' && agent?.paused === true) {
+    action = (
+      <Button size={28} data-action="resume-task" onClick={() => void setPaused(agent, false)}>
+        {s.taskResume(name)}
+      </Button>
+    );
+  }
+
   return (
-    <div
-      className="ab-row ch-task-row"
-      data-delegation={root.id}
-      data-side="from"
-      data-state={life}
-    >
+    <div className="ch-task" data-delegation={root.id} data-side="from" data-state={life}>
+      {/* The card opens the agent's conversation at this work; its controls sit above this. */}
       <button
         type="button"
-        className="ch-task"
+        className="ch-task-hit"
         title={root.task}
-        aria-label={s.taskOpen(name || s.someone)}
+        aria-label={s.taskOpen(name)}
         onClick={open}
-      >
-        <span className="ch-task-face">
-          {agent !== null && (
-            <AgentFace
-              agent={agent}
-              status={live ? status : undefined}
-              size={24}
-              still={!live}
-              hint={false}
-            />
-          )}
-        </span>
-        <span className="ch-task-body">
-          <span className="ch-task-head">
-            <span className="ch-task-name">{name || s.someone}</span>
-            <span className="ch-task-state" data-tone={TONES[life]}>
-              {s[STATE_WORDS[life]] as string}
-            </span>
-            <span className="ch-task-time">{time}</span>
+      />
+      <span className="ch-task-face">
+        {agent !== null && (
+          <AgentFace
+            agent={agent}
+            status={live ? status : undefined}
+            size={24}
+            still={!live}
+            hint={false}
+          />
+        )}
+      </span>
+      <span className="ch-task-body">
+        <span className="ch-task-head">
+          <span className="ch-task-name">{name}</span>
+          <span className="ch-task-state" data-tone={badge.tone}>
+            <Badge tone={badge.tone} {...(badge.icon === undefined ? {} : { icon: badge.icon })}>
+              {badge.words}
+            </Badge>
           </span>
-          <span className="ch-task-line">{headline(root.task)}</span>
-          {chain.slice(1).map((round) => (
-            <span key={round.id} className="ch-task-more" data-delegation={round.id}>
-              <span className="ch-task-more-kind">{s.taskFollowUp}</span>
-              <span className="ch-task-more-text">{headline(round.task)}</span>
-            </span>
-          ))}
-          {now !== null && now !== '' && (
-            <span className="ch-task-now" data-tone={TONES[life]}>
-              {now}
-            </span>
-          )}
-          {answer !== null && <span className="ch-task-answer">{plainLine(answer)}</span>}
+          <span className="ch-task-time">{time}</span>
         </span>
-      </button>
+        {rounds.map(({ round, answer, folded }, index) => (
+          <span key={round.id} className="ch-task-round" data-round={round.id}>
+            {index === 0 ? (
+              <Clamp className="ch-task-line">{plainLine(round.task)}</Clamp>
+            ) : (
+              <span className="ch-task-more">
+                <span className="ch-task-more-kind">{s.taskFollowUp}</span>
+                <Clamp className="ch-task-more-text">{plainLine(round.task)}</Clamp>
+              </span>
+            )}
+            {answer !== null &&
+              (folded ? (
+                <Earlier answer={answer} />
+              ) : (
+                <Clamp className="ch-task-answer">{plainLine(answer)}</Clamp>
+              ))}
+          </span>
+        ))}
+        {now !== null && now !== '' && (
+          <span className="ch-task-now" data-tone={badge.tone}>
+            {now}
+          </span>
+        )}
+        {action !== null && <span className="ch-task-actions">{action}</span>}
+      </span>
     </div>
   );
 }
