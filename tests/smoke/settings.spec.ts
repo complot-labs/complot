@@ -438,7 +438,8 @@ test('over fixtures: every state of an account, a project behind the scope switc
   const body = dialog().locator('.settings-page-scroll');
   await expect(body).toContainText('62 % · resets');
   await expect(body).toContainText('At this pace the limit is reached around');
-  await expect(body).toContainText('Usage appears after the first turn with this tool');
+  // A figure that could not be read again says how old it is.
+  await expect(body).toContainText('As of 2 h ago · could not be read again');
   // A signed-out tool says it once, in its driver's words, with the command that signs it in.
   await expect(body).toContainText('Run opencode auth login in a terminal');
   await expect(body).not.toContainText('Signed out');

@@ -148,13 +148,24 @@ function usage(
     ]);
   }
   if (second) {
+    // A figure the tool did not give again: it says how old it is, and why on hover.
     out.push({
       providerId: second.id,
       account: null,
-      state: 'unknown',
-      updatedAt: now - 2 * MINUTE,
-      unavailable: w.usageLater,
-      windows: [],
+      state: 'ok',
+      updatedAt: now - 2 * HOUR,
+      checkedAt: now - MINUTE,
+      error: w.usageTimedOut,
+      unavailable: null,
+      windows: [
+        {
+          id: 'primary',
+          label: 'Monthly credits',
+          usedPercent: 64,
+          resetsAt: now + 9 * 24 * HOUR,
+          durationMs: 30 * 24 * HOUR,
+        },
+      ],
     });
   }
   return out;

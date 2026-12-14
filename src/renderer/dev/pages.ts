@@ -7,6 +7,7 @@ import { ServicesPage } from '../features/notify/dev/ServicesPage';
 import { SettingsDev } from '../features/settings/dev/SettingsDev';
 import { ShipDevPage } from '../features/ship/dev/ShipDevPage';
 import { TerminalDevPage } from '../features/terminal/TerminalDevPage';
+import { UsageDev } from '../features/usage/dev/UsageDev';
 import { ComposerPage } from './composer/ComposerPage';
 import { Gallery } from './Gallery';
 import {
@@ -75,4 +76,5 @@ export const devPages = {
   'thread/media/opened': { title: 'Thread · Steps opened', Component: ThreadMediaOpened },
   'thread/media/viewer': { title: 'Thread · Viewer', Component: ThreadMediaViewer },
   states: { title: 'States for review', Component: StatesPage },
+  usage: { title: 'Plan usage', Component: UsageDev },
 } satisfies Record<string, DevPage>;

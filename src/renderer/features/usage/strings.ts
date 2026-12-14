@@ -17,7 +17,10 @@ export const usageStrings = defineStrings({
     // A piece of one line after a percentage: "62 % · resets 3:45 pm".
     lineResets: (clock: string) => `resets ${clock}`,
     underMinute: 'under a minute',
-    updated: (ago: string) => `Updated ${ago} ago`,
+    // A figure that is not current says when the tool gave it.
+    asOf: (ago: string) => `As of ${ago} ago`,
+    asOfFailed: (ago: string) => `As of ${ago} ago · could not be read again`,
+    reading: 'Reading usage…',
     warning: (limit: string, percent: string) => `${limit}: ${percent} used`,
     // Plan windows: the tool sends an id or a short label, the app writes the name.
     windowMinutes: (count: number) => `${count}-minute`,
@@ -44,7 +47,9 @@ export const usageStrings = defineStrings({
     resets: (clock: string) => `Se restablece ${aLaHora(clock)}`,
     lineResets: (clock: string) => `se restablece ${aLaHora(clock)}`,
     underMinute: 'menos de un minuto',
-    updated: (ago: string) => `Actualizado hace ${ago}`,
+    asOf: (ago: string) => `Datos de hace ${ago}`,
+    asOfFailed: (ago: string) => `Datos de hace ${ago} · no se pudo volver a leer`,
+    reading: 'Leyendo el uso…',
     warning: (limit: string, percent: string) => `${limit}: ${percent} usado`,
     windowMinutes: (count: number) => (count === 1 ? '1 minuto' : `${count} minutos`),
     windowHours: (count: number) => (count === 1 ? '1 hora' : `${count} horas`),
