@@ -12,6 +12,7 @@ import { limitsSettings } from './limits';
 import { notifySettings } from './notify';
 import { onboardingSettings } from './onboarding';
 import { paletteSettings } from './palette';
+import { presenceSettings } from './presence';
 import { sessionsSettings } from './sessions';
 import type { SettingSpec } from './setting';
 import { shipSettings } from './ship';
@@ -47,4 +48,5 @@ export const settingsRegistry = {
   dock: dockSettings,
   ship: shipSettings,
   toolUpdates: toolUpdatesSettings,
+  presence: presenceSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

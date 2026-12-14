@@ -25,6 +25,7 @@ import { checkedAddress, connectWithKey, type KeyTarget } from './app-keys';
 import { connectStore, type StoreGiven, type StoreTarget } from './app-stores';
 import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
+import { DraftError, repliesToolset } from './drafts';
 import { agentsMigrations } from './migrations';
 import { upcoming } from './schedule';
 import { catalogSite, type ListedSite } from './sites';
@@ -385,6 +386,24 @@ function intOrUndefined(
   return value === undefined || value === null ? undefined : int(value, what, min, max);
 }
 
+const limitOf = (value: unknown): number =>
+  value === null || value === undefined ? 50 : int(value, 'limit', 1, 200);
+
+/** A reply's or a card's refusal is said in its own words. */
+async function drafted<T>(work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (
+      error instanceof DraftError ||
+      (error instanceof Error && error.message === 'That card is gone')
+    ) {
+      throw new RpcError('invalid_params', error.message);
+    }
+    throw error;
+  }
+}
+
 /** Domain refusals become RPC errors with their code; anything else stays internal. */
 async function guard<T>(work: () => T | Promise<T>): Promise<T> {
   try {
@@ -428,7 +447,24 @@ export default defineDomain('agents', {
         newAgentsPerDay: () => settings.get('agents.newAgentsPerDay'),
         teamSize: () => settings.get('agents.teamSize'),
         language: () => settings.get('general.language'),
+        speaksFirst: () => settings.get('presence.speaksFirst'),
+        dailyTip: () => settings.get('presence.dailyTip'),
       },
+      // What the chief says first reads the person's projects and their changes (Code's own reads).
+      code: () => ({
+        projects: async () =>
+          (await ctx.service('projects').list()).map((project) => ({
+            id: project.id,
+            name: project.name,
+            path: project.path,
+            lastOpenedAt: project.lastOpenedAt,
+            exists: project.exists,
+          })),
+        changes: async (folder) => {
+          const status = await ctx.service('git').status(folder);
+          return { files: status.files.length, ahead: status.ahead };
+        },
+      }),
       emit: (event, payload) => ctx.emit(event, payload),
       box: os,
       trash: os === null ? null : (path) => os.trash(path),
@@ -445,6 +481,12 @@ export default defineDomain('agents', {
       tools.register(personToolset(host)),
       tools.register(routinesToolset(host)),
       tools.register(agentsToolset(host)),
+      tools.register(
+        repliesToolset({
+          prepareReply: (agentId, threadId, input, signal) =>
+            core.drafts.prepare(agentId, threadId, input, signal),
+        }),
+      ),
     ];
     const offContributor = sessions.addContributor((thread) => core.contribute(thread));
     // Every agent's workspace is a files root: the interface lists, reads, reveals
@@ -459,6 +501,10 @@ export default defineDomain('agents', {
       status: (agentId) => core.status.get(agentId),
       roomOfThread: (threadId) => core.roomStore.roomOfThread(threadId)?.roomId ?? null,
       chiefOfThread: (threadId) => core.chiefOfThread(threadId),
+      heard: (presence) => {
+        void core.greeter.heard(presence);
+      },
+      spokeFirst: (threadId) => core.greeter.spokeFirst(threadId),
       subscribe: (listener) => core.subscribe(listener),
     });
     askWaitTestHook(core);
@@ -944,6 +990,36 @@ export default defineDomain('agents', {
         return guard(() => core.acceptProposal(id(p.id), picks));
       },
       dismissProposal: (params) => guard(() => core.dismissProposal(id(obj(params).id))),
+
+      // The chief speaks first: its greetings, the replies prepared for mails, the cards.
+      greetings: (params) => core.greeter.greetings.list(limitOf(obj(params).limit)),
+      drafts: (params) => core.drafts.list(limitOf(obj(params).limit)),
+      editDraft: (params) => {
+        const p = obj(params);
+        return drafted(() =>
+          core.drafts.edit(id(p.id), {
+            to: str(p.to, 'to', 500),
+            subject: str(p.subject, 'subject', 300),
+            body: str(p.body, 'body', 20_000),
+          }),
+        );
+      },
+      sendDraft: (params) =>
+        drafted(() => core.drafts.send(id(obj(params).id), AbortSignal.timeout(60_000))),
+      nudges: (params) => core.greeter.nudges.list(limitOf(obj(params).limit)),
+      answerNudge: (params) => {
+        const p = obj(params);
+        return drafted(() =>
+          core.greeter.answer(id(p.id), oneOf(p.answer, ['accept', 'later'] as const, 'answer')),
+        );
+      },
+      presenceTest: async (params) => {
+        // Never in a packaged build: main does not forward COMPLOT_TEST_* there.
+        if (process.env.COMPLOT_TEST_PRESENCE === undefined) {
+          throw new RpcError('invalid_params', 'Not available');
+        }
+        await core.greeter.jump(int(obj(params).shiftMs, 'shiftMs', 0, 30 * 24 * 3_600_000));
+      },
     };
   },
 });

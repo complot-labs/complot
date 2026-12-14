@@ -1,6 +1,7 @@
 import { ASK_DENIED, ASK_WAITING } from '../../../../shared/asks';
 import type { PlanStep, ToolCall } from '../../../../shared/sessions';
 import type { DriverMedia } from '../../driver';
+import { demoGreeting } from './greeting';
 import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
 
 /**
@@ -424,6 +425,9 @@ function pictureSteps(hold: boolean, salt: number): Step[] {
 }
 
 export function scriptFor(prompt: string): Step[] {
+  // The chief speaks first: a hello written only from the facts it was given.
+  const greeting = demoGreeting(prompt);
+  if (greeting !== null) return [{ type: 'text', text: greeting }];
   const calls = callSteps(prompt);
   if (calls.length > 0) return calls;
   const own = prompt

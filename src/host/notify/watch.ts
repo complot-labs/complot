@@ -33,7 +33,7 @@ export interface WatcherOptions {
   /** `null` when no agents domain runs (tests). */
   readonly agents: () =>
     | (Pick<AgentsService, 'list' | 'get' | 'status'> &
-        Partial<Pick<AgentsService, 'roomOfThread' | 'chiefOfThread'>>)
+        Partial<Pick<AgentsService, 'roomOfThread' | 'chiefOfThread' | 'spokeFirst'>>)
     | null;
   readonly events: WatchEvents;
   readonly words: () => Words;
@@ -110,7 +110,7 @@ export class Watcher {
 
   #agentsService():
     | (Pick<AgentsService, 'list' | 'get' | 'status'> &
-        Partial<Pick<AgentsService, 'roomOfThread' | 'chiefOfThread'>>)
+        Partial<Pick<AgentsService, 'roomOfThread' | 'chiefOfThread' | 'spokeFirst'>>)
     | null {
     try {
       return this.#o.agents();
@@ -312,6 +312,13 @@ export class Watcher {
         return;
       case 'doneUnread': {
         if (status.threadId !== null && this.#routineThreads.has(status.threadId)) return;
+        // The chief spoke first: its greeting is said where it shows, never as a notification.
+        if (
+          status.threadId !== null &&
+          this.#agentsService()?.spokeFirst?.(status.threadId, null) === true
+        ) {
+          return;
+        }
         const thread =
           status.threadId === null ? null : this.#o.sessions.thread({ id: status.threadId });
         const preview = clip(thread?.preview ?? '');

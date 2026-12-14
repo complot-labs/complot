@@ -16,6 +16,7 @@
  */
 
 import type { PolicyMode } from './browser';
+import type { Greeting, Nudge, ReplyDraft } from './presence';
 import type { PersonRequest, ProviderId, Thread } from './sessions';
 import { choice, flag, integer } from './setting';
 
@@ -1470,6 +1471,35 @@ export interface AgentsDomain {
       params: { readonly agentId: string };
       result: { readonly threadId: string; readonly turnId: string | null };
     };
+    /** The times the chief spoke first, newest first (also `greetingChanged`). */
+    greetings: { params: { readonly limit: number | null }; result: readonly Greeting[] };
+    /** Replies the agents prepared for mails, newest first (also `draftChanged`). */
+    drafts: { params: { readonly limit: number | null }; result: readonly ReplyDraft[] };
+    /** The person changes a prepared reply before sending it. */
+    editDraft: {
+      params: {
+        readonly id: string;
+        readonly to: string;
+        readonly subject: string;
+        readonly body: string;
+      };
+      result: ReplyDraft;
+    };
+    /** The person's press: sends the prepared reply through that app's own tool. */
+    sendDraft: { params: { readonly id: string }; result: ReplyDraft };
+    /** The small cards under greetings, newest first (also `nudgeChanged`). */
+    nudges: { params: { readonly limit: number | null }; result: readonly Nudge[] };
+    /** `accept`: Open it, or the offer's own action; `later`: Not now, remembered. */
+    answerNudge: {
+      params: { readonly id: string; readonly answer: 'accept' | 'later' };
+      result: Nudge;
+    };
+    /**
+     * Test hook (`COMPLOT_TEST_PRESENCE`, never packaged): moves the clock the chief greets by
+     * forward by `shiftMs`, then counts the person as active, so a scripted run sees a new day
+     * or a return after hours without waiting for one.
+     */
+    presenceTest: { params: { readonly shiftMs: number }; result: void };
   };
   events: {
     changed: Agent;
@@ -1499,6 +1529,9 @@ export interface AgentsDomain {
     roomChanged: Room;
     roomRemoved: { readonly id: string };
     roomMessage: RoomMessage;
+    greetingChanged: Greeting;
+    draftChanged: ReplyDraft;
+    nudgeChanged: Nudge;
   };
 }
 

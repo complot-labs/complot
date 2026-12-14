@@ -218,6 +218,12 @@ export default defineDomain('notify', {
         for (const request of withheld.release(presence, Date.now(), waits)) {
           void service.notify(request);
         }
+        // The chief of staff speaks first when the person is active: it hears every report.
+        try {
+          ctx.service('agents').heard?.(presence);
+        } catch (error) {
+          ctx.log.warn('the agents did not hear the presence report', { error });
+        }
       },
       attention: () => attention.snapshot(),
       opened: (params) => {

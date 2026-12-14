@@ -186,7 +186,12 @@ export type MessageOrigin =
       readonly count: number;
       /** The watch's instruction, as the person wrote it. */
       readonly said: string;
-    };
+    }
+  /**
+   * The chief of staff speaks first: the request for its greeting, with the facts the app
+   * gathered. Never drawn: the greeting it writes speaks for it.
+   */
+  | { readonly kind: 'presence'; readonly greetingId: string };
 
 /** What an agent's message delivered by the engine is (see `MessageOrigin`). */
 export type MessageAbout =
