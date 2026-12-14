@@ -8,7 +8,7 @@
  */
 import type { Agent, ConnectedApp, Watch, WatchDraft, WatchLook } from '../../shared/agents';
 import type { Language } from '../../shared/i18n';
-import { cleanReason, type EndedBy } from '../../shared/routine-life';
+import { cleanReason, type EndedBy, STALE_DAYS } from '../../shared/routine-life';
 import type { MessageOrigin, Notice } from '../../shared/sessions';
 import type { BrowserService } from '../browser/service';
 import { ToolError } from '../tools/types';
@@ -57,7 +57,8 @@ export interface WatchDutiesDeps {
   emitChanged(watch: Watch): void;
   /** The apps changed (one was switched on for an agent). */
   appsChanged(): void;
-  note(threadId: string, notice: Notice): void;
+  /** A line in a conversation (in place of `replace`, an item of it); its item, if it was written. */
+  note(threadId: string, notice: Notice, replace?: string | null): string | null;
   notify(agentId: string, threadId: string | null, text: string): void;
   /** The agent's main conversation, made if it has none yet. */
   mainThread(agent: Agent): Promise<string>;
@@ -68,6 +69,7 @@ export interface WatchDutiesDeps {
 
 export class WatchDuties {
   readonly #d: WatchDutiesDeps;
+  readonly #wheres = new Map<string, Promise<{ agent: Agent; threadId: string | null } | null>>();
 
   constructor(deps: WatchDutiesDeps) {
     this.#d = deps;
@@ -277,14 +279,24 @@ export class WatchDuties {
   }
 
   /** Where the agent talks: its main conversation, made if it has none yet; `null` if it cannot be. */
-  async #where(agentId: string): Promise<{ agent: Agent; threadId: string | null } | null> {
-    const agent = this.#d.agent(agentId);
-    if (agent === null) return null;
-    try {
-      return { agent, threadId: await this.#d.mainThread(agent) };
-    } catch {
-      return { agent, threadId: agent.mainThreadId };
-    }
+  /**
+   * Where an agent's watches speak: its main conversation, made if it has none. Asked for by
+   * several watches at once (two stop together), it is made once.
+   */
+  #where(agentId: string): Promise<{ agent: Agent; threadId: string | null } | null> {
+    const pending = this.#wheres.get(agentId);
+    if (pending !== undefined) return pending;
+    const where = (async () => {
+      const agent = this.#d.agent(agentId);
+      if (agent === null) return null;
+      try {
+        return { agent, threadId: await this.#d.mainThread(agent) };
+      } catch {
+        return { agent, threadId: agent.mainThreadId };
+      }
+    })().finally(() => this.#wheres.delete(agentId));
+    this.#wheres.set(agentId, where);
+    return where;
   }
 
   /** It stopped looking on its own: one line where the agent talks, and one notification. */
@@ -312,6 +324,66 @@ export class WatchDuties {
       });
     }
     d.notify(agent.id, threadId, text);
+  }
+
+  /**
+   * It looked. A watch until something happens whose thing has not changed for days never wakes
+   * its agent, so the agent never gets to end it: the person is asked once whether to keep it,
+   * with no model turn (as a routine that keeps finding nothing is).
+   */
+  looked(id: string): void {
+    const d = this.#d;
+    const watch = d.store.get(id);
+    const now = d.now();
+    if (watch === null || !staleWatch(watch, now)) return;
+    // Marked before anything is awaited: the next look does not ask again.
+    d.store.setAsked(watch.id, { at: now, notice: null });
+    void this.#askStillWanted(watch, now);
+  }
+
+  async #askStillWanted(watch: WatchRecord, now: number): Promise<void> {
+    const d = this.#d;
+    const where = await this.#where(watch.agentId);
+    if (where === null) return;
+    const { agent, threadId } = where;
+    const w = this.#words();
+    const text = w.stillWanted(watch.name);
+    const reason = w.staleReason(quietDays(watch, now));
+    const item =
+      threadId === null ? null : d.note(threadId, stillWantedNotice(watch, text, reason, null));
+    d.store.setAsked(watch.id, {
+      at: now,
+      notice: threadId === null || item === null ? null : `${threadId}:${item}`,
+    });
+    d.notify(agent.id, threadId, `${text} ${reason}`);
+  }
+
+  /** The person answered "Keep watching?". Keep: never asked again. End: it ends, by the person. */
+  answerLife(id: string, noticeId: string, answer: 'keep' | 'end'): Watch {
+    const d = this.#d;
+    const watch = d.store.get(id);
+    if (watch === null) throw d.refuse('agents.not_found', `No watch ${id}`);
+    const asked = watch.asked;
+    const [thread, item] = asked?.notice?.split(':') ?? [];
+    if (asked === null || thread === undefined || item !== noticeId || watch.ended !== null) {
+      throw d.refuse('agents.invalid', 'This question is not open');
+    }
+    const w = this.#words();
+    d.note(
+      thread,
+      stillWantedNotice(
+        watch,
+        w.stillWanted(watch.name),
+        w.staleReason(quietDays(watch, asked.at)),
+        answer,
+      ),
+      item,
+    );
+    if (answer === 'keep') return publicWatch(watch);
+    const ended = d.store.end(watch.id, { at: d.now(), by: 'person', reason: w.endedByYou });
+    d.emitChanged(publicWatch(ended));
+    d.runner().changed();
+    return publicWatch(ended);
   }
 
   /** It reached its ceiling for the hour: said once, where the agent talks. */
@@ -397,6 +469,42 @@ export class WatchDuties {
       describe: (watch) => describeWatch(watch, d.now()),
     };
   }
+}
+
+const DAY = 24 * 60 * 60_000;
+
+/** Since when nothing it follows changed: its last change, else when it began. */
+const quietSince = (watch: WatchRecord): number => watch.changedAt ?? watch.createdAt;
+
+const quietDays = (watch: WatchRecord, now: number): number =>
+  Math.max(1, Math.floor((now - quietSince(watch)) / DAY));
+
+/** A watch until something happens, looking, never asked, with no change for `STALE_DAYS` days. */
+export function staleWatch(watch: WatchRecord, now: number): boolean {
+  return (
+    watch.life?.kind === 'when' &&
+    watch.active &&
+    watch.ended === null &&
+    watch.stopped === null &&
+    watch.asked === null &&
+    now - quietSince(watch) >= STALE_DAYS * DAY
+  );
+}
+
+function stillWantedNotice(
+  watch: WatchRecord,
+  text: string,
+  reason: string,
+  answer: 'keep' | 'end' | null,
+): Notice {
+  return {
+    level: 'info',
+    code: 'stillWanted',
+    text,
+    resetsAt: null,
+    subject: { kind: 'watch', id: watch.id },
+    life: { kind: 'watch', name: watch.name, reason, answer },
+  };
 }
 
 const clip = (value: string, limit: number): string => {

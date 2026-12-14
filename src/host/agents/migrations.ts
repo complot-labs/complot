@@ -442,4 +442,12 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_watch_looks ADD COLUMN held TEXT;
     `,
   },
+  {
+    // A watch until something happens that saw no change for days asks the person once whether
+    // to keep it (`asked`: JSON, when and which notice asked).
+    name: 'watch-asked',
+    up: `
+      ALTER TABLE agents_watches ADD COLUMN asked TEXT;
+    `,
+  },
 ];

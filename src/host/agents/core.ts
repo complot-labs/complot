@@ -387,9 +387,7 @@ export class AgentsCore {
       refuse: (code, message) => new AgentsError(code, message),
       emitChanged: (watch) => this.#o.emit('watchChanged', watch),
       appsChanged: () => this.#o.emit('appsChanged', this.apps.list()),
-      note: (threadId, notice) => {
-        this.#note(threadId, notice);
-      },
+      note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
       notify: (agentId, threadId, text) => {
         void this.#notify(agentId, threadId, text, 'normal');
       },
@@ -493,7 +491,10 @@ export class AgentsCore {
         wake: (watch, news) => this.watchDuties.wake(watch, news),
         waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
         failure: (error) => watchFailure(error),
-        onLook: (look) => this.#o.emit('watchLook', look),
+        onLook: (look) => {
+          this.#o.emit('watchLook', look);
+          this.watchDuties.looked(look.watchId);
+        },
         onWatch: (watch) => this.#o.emit('watchChanged', publicWatch(watch)),
         onStopped: (watch) => void this.watchDuties.stopped(watch),
         onEnded: (watch) => void this.watchDuties.ended(watch),

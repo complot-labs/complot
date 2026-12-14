@@ -28,6 +28,7 @@ afterEach(async () => {
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
+const DAY = 24 * 60 * MINUTE;
 
 const draft = (name: string, extra: Partial<AgentDraft> = {}): AgentDraft => ({
   name,
@@ -372,6 +373,50 @@ describe('a watch’s life', () => {
     // Start again needs an end still ahead.
     expect(() => core.setWatchActive(watch.id, true)).toThrow('Its end date passed');
   });
+
+  it('asks once whether to keep a watch until something happens that saw no change for a week', async () => {
+    const { core, look, address, wakes, notices, notes } = await setup();
+    const until_ = { kind: 'when', condition: 'the final is played' } as const;
+    const kept = address({ everySeconds: 86_400, life: until_ });
+    const ends = address({ everySeconds: 86_400, life: until_, name: 'Final' });
+    await look(0);
+    // A week of looks, once a day, with nothing changing.
+    for (let day = 1; day <= 7; day++) await look(DAY);
+    const asked = () => notices().filter((n) => n.code === 'stillWanted');
+    await until(() => asked().length === 2);
+    expect(asked()[0]).toMatchObject({
+      text: 'Keep watching “score.test”?',
+      subject: { kind: 'watch', id: kept.id },
+      life: {
+        kind: 'watch',
+        name: 'score.test',
+        reason: 'Nothing it follows has changed in 7 days',
+        answer: null,
+      },
+    });
+    // No turn: the person is asked, once, and told once.
+    expect(wakes()).toEqual([]);
+    expect(notes).toHaveLength(2);
+    await look(DAY);
+    expect(asked()).toHaveLength(2);
+
+    const itemOf = (id: string): string => core.watches.get(id)?.asked?.notice?.split(':')[1] ?? '';
+    core.watchDuties.answerLife(kept.id, itemOf(kept.id), 'keep');
+    core.watchDuties.answerLife(ends.id, itemOf(ends.id), 'end');
+    // The cards say the answers in place; nothing more is written.
+    expect(asked().map((n) => n.life?.answer)).toEqual(['keep', 'end']);
+    expect(core.watches.get(kept.id)).toMatchObject({ active: true, ended: null });
+    expect(core.watches.get(ends.id)).toMatchObject({
+      active: false,
+      ended: { by: 'person', reason: 'Ended by you' },
+    });
+    expect(() => core.watchDuties.answerLife(ends.id, itemOf(ends.id), 'keep')).toThrow(
+      'This question is not open',
+    );
+    // Kept: never asked again, though nothing it follows has changed for longer still.
+    await look(DAY);
+    expect(asked()).toHaveLength(2);
+  }, 30_000);
 
   it('a "tell me when" ends after it told once', async () => {
     const { core, site, look, address, wakes, notices } = await setup();

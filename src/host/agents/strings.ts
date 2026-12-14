@@ -231,6 +231,10 @@ export const watchStrings = defineStrings({
     endedByDate: 'Its end date came',
     endedByAgent: 'Ended by the agent',
     ended: (name: string) => `The watch “${name}” ended`,
+    endedByYou: 'Ended by you',
+    stillWanted: (name: string) => `Keep watching “${name}”?`,
+    staleReason: (days: number) =>
+      `Nothing it follows has changed in ${days === 1 ? 'a day' : `${days} days`}`,
   },
   es: {
     stoppedSignedOut: (name: string, agent: string) =>
@@ -246,6 +250,10 @@ export const watchStrings = defineStrings({
     endedByDate: 'Llegó su fecha de fin',
     endedByAgent: 'La terminó el agente',
     ended: (name: string) => `La vigilancia «${name}» terminó`,
+    endedByYou: 'La terminaste vos',
+    stillWanted: (name: string) => `¿Seguir vigilando «${name}»?`,
+    staleReason: (days: number) =>
+      `Lo que sigue no cambió en ${days === 1 ? 'un día' : `${days} días`}`,
   },
 });
 

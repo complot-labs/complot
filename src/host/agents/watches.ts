@@ -75,6 +75,16 @@ export interface WatchRecord extends Watch {
   readonly failures: number;
   /** When hitting the ceiling was said, this time it was hit. */
   readonly saidAt: number | null;
+  /**
+   * "Keep it?" was asked (a watch until something happens that saw no change for days): when,
+   * and the notice that asked (`<thread>:<item>`). Asked once: kept, it is never asked again.
+   */
+  readonly asked: WatchAsked | null;
+}
+
+export interface WatchAsked {
+  readonly at: number;
+  readonly notice: string | null;
 }
 
 interface Row {
@@ -102,6 +112,7 @@ interface Row {
   pending: number;
   failures: number;
   said_at: number | null;
+  asked: string | null;
   reason: string | null;
   life: string | null;
   ended: string | null;
@@ -184,6 +195,7 @@ function toWatch(row: Row): WatchRecord {
     pending: row.pending === 1,
     failures: row.failures,
     saidAt: row.said_at,
+    asked: json<WatchAsked>(row.asked),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -215,6 +227,7 @@ export function publicWatch(record: WatchRecord): Watch {
     pending: _pending,
     failures: _failures,
     saidAt: _saidAt,
+    asked: _asked,
     ...watch
   } = record;
   return watch;
@@ -466,6 +479,13 @@ export class WatchStore {
       .prepare('UPDATE agents_watches SET active = 0, ended = ?, updated_at = ? WHERE id = ?')
       .run(JSON.stringify(ending), ending.at, id);
     return this.get(id) as WatchRecord;
+  }
+
+  /** "Keep it?" was asked about it. */
+  setAsked(id: string, asked: WatchAsked): void {
+    this.#db
+      .prepare('UPDATE agents_watches SET asked = ? WHERE id = ?')
+      .run(JSON.stringify(asked), id);
   }
 
   /** A watch stops looking on its own, after failed looks. */
