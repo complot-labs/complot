@@ -19,6 +19,7 @@ import { Textarea } from '../../../ui/Textarea';
 import { addProjectAt } from '../../code/actions';
 import { type ProviderPick, splitControls } from '../../composer';
 import { fail, setPaused, updateAgent } from '../actions';
+import { NewAgentsSection } from '../chief/NewAgentsSection';
 import { loadControls, useControls } from '../controls';
 import { openAgentDialog } from '../dialogs';
 import { FaceChooser } from '../FaceChooser';
@@ -482,6 +483,7 @@ export function DetailsTab({ agent }: { readonly agent: Agent }) {
             {id === 'watches' && <WatchesSection agent={agent} />}
             {id === 'computer' && <ComputerSection agent={agent} />}
             {id === 'tools' && <ToolsSection agent={agent} status={status} />}
+            {id === 'team' && <NewAgentsSection agent={agent} />}
             {id === 'danger' && <DangerSection agent={agent} />}
           </Section>
         ))}

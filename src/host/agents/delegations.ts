@@ -28,6 +28,7 @@ interface Row {
   created_at: number;
   updated_at: number;
   ended_at: number | null;
+  parent_id: string | null;
 }
 
 function toDelegation(row: Row): Delegation {
@@ -51,6 +52,7 @@ function toDelegation(row: Row): Delegation {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     endedAt: row.ended_at,
+    parentId: row.parent_id ?? null,
   };
 }
 
@@ -227,8 +229,8 @@ export class DelegationStore {
       .prepare(
         `INSERT INTO agents_delegations (id, from_agent_id, to_agent_id, to_name, task, task_key,
            depth, state, from_thread_id, from_item_id, to_thread_id, to_item_id, to_turn_id,
-           reply, reason, error, tool_error, resets_at, created_at, updated_at, ended_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           reply, reason, error, tool_error, resets_at, created_at, updated_at, ended_at, parent_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
@@ -252,6 +254,7 @@ export class DelegationStore {
         record.createdAt,
         record.updatedAt,
         record.endedAt,
+        record.parentId ?? null,
       );
   }
 
@@ -280,24 +283,42 @@ export class DelegationStore {
       );
   }
 
-  /** At startup: the turns a previous host waited on are gone; their tasks failed. */
-  abandon(now: number): Delegation[] {
+  /** Every open task, oldest first: what a previous host left running is picked up again. */
+  open(): Delegation[] {
     const rows = this.#db
-      .prepare("SELECT * FROM agents_delegations WHERE state IN ('sent', 'working')")
-      .all() as unknown as Row[];
-    this.#db
       .prepare(
-        `UPDATE agents_delegations SET state = 'failed', reason = 'appStopped', error = ?,
-           updated_at = ?, ended_at = ? WHERE state IN ('sent', 'working')`,
+        "SELECT * FROM agents_delegations WHERE state IN ('sent', 'working') ORDER BY created_at, rowid",
       )
-      .run(APP_STOPPED, now, now);
-    return rows.map((row) => ({
-      ...toDelegation(row),
-      state: 'failed',
-      reason: 'appStopped',
-      error: APP_STOPPED,
-      updatedAt: now,
-      endedAt: now,
-    }));
+      .all() as unknown as Row[];
+    return rows.map(toDelegation);
+  }
+
+  /** A task and its follow-ups, in the order they were handed out. */
+  chain(rootId: string): Delegation[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM agents_delegations WHERE id = ? OR parent_id = ?
+         ORDER BY created_at, rowid`,
+      )
+      .all(rootId, rootId) as unknown as Row[];
+    return rows.map(toDelegation);
+  }
+
+  /**
+   * The task an assigner last handed one agent that a follow-up can continue: the latest
+   * that was taken (not refused), as the first of its chain.
+   */
+  lastTaken(fromAgentId: string, toAgentId: string): Delegation | null {
+    const row = this.#db
+      .prepare(
+        `SELECT * FROM agents_delegations WHERE from_agent_id = ? AND to_agent_id = ?
+           AND state != 'refused' ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(fromAgentId, toAgentId) as Row | undefined;
+    if (row === undefined) return null;
+    const found = toDelegation(row);
+    return found.parentId === null || found.parentId === undefined
+      ? found
+      : (this.get(found.parentId) ?? found);
   }
 }

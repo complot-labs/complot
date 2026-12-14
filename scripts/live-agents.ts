@@ -675,7 +675,8 @@ async function delegate(): Promise<void> {
   await shot('12-chief-steps-open');
   if (used === null) return;
   // The specialist's side, and the memory it now holds.
-  await card.locator('.ch-deleg-chip').click();
+  // A task's card opens as a whole; a message's line by its chip.
+  await card.locator(used === 'assign' ? '.ch-task-hit' : '.ch-deleg-chip').click();
   await page.locator('.ag-head-name', { hasText: 'Research' }).waitFor({ timeout: 15_000 });
   await settle(false).catch(() => undefined);
   await shot('12-specialist-side');

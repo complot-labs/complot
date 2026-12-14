@@ -516,13 +516,12 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       await expect(page.locator(card)).toHaveCount(0, { timeout: 15_000 });
       await expect(word).toHaveCount(0);
       await idle(page);
-      // The words are the answer: kept with the ask, in the turn's line of work.
-      await page
-        .locator(room)
-        .getByRole('button', { name: /git status/ })
-        .last()
-        .click();
-      await expect(page.locator(room)).toContainText('Look at the log instead');
+      // The words are the answer: said on the ask's own line, with nothing to open. The
+      // command never ran, and no line says it did.
+      const settled = page.locator(`${room} .th-row`, { hasText: 'Run git status?' }).last();
+      await expect(settled).toContainText('Denied');
+      await expect(settled).toContainText('Look at the log instead');
+      await expect(page.locator(room)).not.toContainText('Ran git status');
     });
 
     expect(errors).toEqual([]);

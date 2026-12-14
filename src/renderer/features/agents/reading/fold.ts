@@ -27,7 +27,7 @@
 
 import type { AgentQuestion } from '../../../../shared/agents';
 import { approvalAnswered } from '../../../../shared/asks';
-import { addsTo } from '../../../../shared/said';
+import { addsTo, HANDING_OVER } from '../../../../shared/said';
 import type { Item, PersonRequest, ToolCall } from '../../../../shared/sessions';
 import { CONNECTED_APP_PREFIX } from '../../../../shared/tools';
 import type { WorkNode } from '../../thread';
@@ -182,6 +182,9 @@ function toldBefore(
         add(told, item.turnId, `${origin.app ?? ''} ${origin.count ?? ''}`);
       }
     }
+    // A task handed out is said by its card: the agent, the task and handing it over.
+    const handed = item.kind === 'tool' ? handedOver(item.tool) : null;
+    if (handed !== null) add(told, item.turnId, handed);
     // A card that asks whether a routine is still wanted asks; the words above it explain.
     if (item.kind === 'notice' && item.notice.life != null && item.notice.code === 'ended') {
       const { life } = item.notice;
@@ -193,6 +196,21 @@ function toldBefore(
     }
   }
   return { told, ends };
+}
+
+/** What a task's card says when a call handed a task to an agent: its name, the task, the act. */
+function handedOver(tool: ToolCall): string | null {
+  const own = ownCall(tool.name);
+  if (own?.toolset !== 'agents' || own.tool !== 'assign' || tool.status !== 'done') return null;
+  let input: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(tool.detail?.type === 'generic' ? tool.detail.input : '');
+    if (typeof parsed === 'object' && parsed !== null) input = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const words = (value: unknown): string => (typeof value === 'string' ? value : '');
+  return `${words(input.agent)}. ${words(input.task)}. ${HANDING_OVER.join(' ')}`;
 }
 
 /**
@@ -724,14 +742,23 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
     node.item.tool.status === 'failed' &&
     node.stopped !== true &&
     node.children.length === 0;
+  // An act the person denied did nothing: it is part of its ask as well, behind the ask's row,
+  // which says the denial and what the person said instead. It is the act right before the
+  // ask or between its times, or, from a tool that reports it later, the one right after.
+  const deniedAct = (node: WorkNode): boolean =>
+    node.item.kind === 'tool' && node.item.tool.status === 'denied' && node.children.length === 0;
   for (const [key, last] of lastAsk) {
     if (last.item.kind !== 'request' || last.item.request.state !== 'answered') continue;
+    const { request } = last.item;
+    const approval = request.type === 'approval';
+    const choice = request.choices.find((entry) => entry.id === request.answeredWith);
+    const refused = approval && (choice?.role === 'deny' || choice?.dismisses === true);
     const first = list.findIndex((node) => askKey(node) === key);
     let start = first;
     for (let at = first - 1; at >= 0; at--) {
       const node = list[at] as WorkNode;
       if (node.item.kind === 'reasoning') continue;
-      if (!failedTry(node)) break;
+      if (!failedTry(node) && !(approval && deniedAct(node))) break;
       start = at;
     }
     const end = list.indexOf(last);
@@ -748,7 +775,15 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
         node.item.kind === 'tool' &&
         node.item.tool.status === 'done' &&
         after.has(keyOfNode(node) ?? '');
-      if (failedTry(node) || done) hold(last, node);
+      if (failedTry(node) || done || (approval && deniedAct(node))) hold(last, node);
+    }
+    if (refused) {
+      for (let at = end + 1; at < list.length; at++) {
+        const node = list[at] as WorkNode;
+        if (node.item.kind === 'reasoning') continue;
+        if (deniedAct(node) && !absorbed.has(node)) hold(last, node);
+        break;
+      }
     }
     // Behind the row, in the order they happened.
     const order = new Map(list.map((node, at) => [node, at]));
@@ -965,6 +1000,8 @@ export function actOf(node: WorkNode, label: (tool: ToolCall) => string): Act | 
   if (item.kind === 'plan') return { kind: 'plan', thing: null };
   if (item.kind === 'request') return null;
   const { tool } = item;
+  // An act the person denied did nothing: its ask, or its own row, says so.
+  if (tool.status === 'denied') return null;
   const own = ownCall(tool.name);
   if (own !== null) {
     switch (own.toolset) {

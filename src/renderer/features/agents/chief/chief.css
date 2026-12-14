@@ -117,33 +117,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* How many things wait for the person: the one warm number of the tile; it opens the list. */
-  .ch-needs {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    min-width: var(--h-chip);
-    height: var(--h-chip);
-    margin-inline-end: var(--space-12);
-    padding-inline: var(--space-6);
-    border-radius: var(--r-full);
-    /* Over the window's own ground, not over the tile's fill: on a filled tile the soft tone
-       came out darker and its number fell under the floor. */
-    background: color-mix(in srgb, var(--warn) 14%, var(--bg-window-solid));
-    color: var(--warn);
-    font-size: var(--type-micro);
-    line-height: var(--type-micro-line);
+  /* How many things wait for the person: the tile's one warm words. */
+  .ch-tile-needs {
+    color: var(--warn-chip);
     font-weight: var(--weight-medium);
-    font-variant-numeric: tabular-nums;
-    cursor: default;
-    &:is(:hover, [data-popup-open]) {
-      background: color-mix(in srgb, var(--warn) 26%, transparent);
-    }
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
-    }
   }
   /* No chief yet: the way to one, in its place. */
   .ch-invite {
@@ -262,21 +239,6 @@
   .ch-jump-go {
     flex: none;
     color: var(--text-3);
-  }
-  .ch-attention-pop {
-    width: 340px;
-    max-width: calc(100vw - var(--space-32));
-  }
-  .ch-attention-pop .ch-jumps {
-    max-height: 360px;
-    overflow-y: auto;
-  }
-  .ch-attention-none {
-    margin: 0;
-    padding: var(--space-8);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
   }
 
   /* ── Choosing who leads ───────────────────────────────────────────────── */
@@ -770,5 +732,208 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* ── In the chief's conversation: a task it handed out, one card that stays current ── */
+  /* The card is the chief's like its other cards: the same width, on the same edge. A click
+     on it opens the work (the hit under everything); its own controls sit above the hit. */
+  .ch-task {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-12);
+    width: min(100%, 460px);
+    min-width: 0;
+    padding: var(--space-12);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    color: var(--text);
+    &:has(> .ch-task-hit:hover) {
+      background: var(--fill-1);
+    }
+    &[data-state="refused"] {
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+    }
+  }
+  .ch-task-hit {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    corner-shape: squircle;
+    cursor: default;
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ch-task-face {
+    display: flex;
+    flex: none;
+    padding-top: var(--space-2);
+    pointer-events: none;
+  }
+  .ch-task-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+    min-width: 0;
+    pointer-events: none;
+  }
+  /* "Research  [Working]  3:40 pm": who, where it stands in the kit's badge, the time at the end. */
+  .ch-task-head {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ch-task-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ch-task-state {
+    display: inline-flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    & > .ui-badge {
+      min-width: 0;
+    }
+  }
+  .ch-task-time {
+    flex: none;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .ch-task-round {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    align-self: stretch;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  /* A task keeps its own lines: a second line is not run into the first. */
+  .ch-task-line,
+  .ch-task-more-text {
+    white-space: pre-line;
+  }
+  .ch-task-line {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .ch-task-more {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ch-task-more-kind {
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .ch-task-more-text,
+  .ch-task-now {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  /* What it asks, in the ink of the person's part; why it failed, in the ink failures have. */
+  .ch-task-now {
+    &[data-tone="warn"] {
+      color: var(--warn-chip);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad-chip);
+    }
+  }
+  /* An answer, set off by a line as a quote is. */
+  .ch-task-answer {
+    display: -webkit-box;
+    align-self: stretch;
+    margin-top: var(--space-2);
+    padding-inline-start: var(--space-8);
+    overflow: hidden;
+    box-shadow: inset var(--hair) 0 0 var(--line-strong);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  :is(.ch-task-line, .ch-task-more-text, .ch-task-answer)[data-whole] {
+    display: block;
+    -webkit-line-clamp: none;
+  }
+  /* "Show all", "Earlier answer": quiet words under what they open, above the card's hit. */
+  .ch-task-toggle {
+    position: relative;
+    z-index: 1;
+    margin-inline: calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+    pointer-events: auto;
+    cursor: default;
+    &:hover {
+      color: var(--text);
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ch-task-actions {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    padding-top: var(--space-4);
+    pointer-events: auto;
+  }
+
+  /* An agent the chief created: its face, its name and role, Open and Remove. */
+  .ch-made-who {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    padding-inline: var(--space-4);
+    & > .ch-card-body {
+      padding-inline: 0;
+    }
+  }
+  .ch-made[data-state="removed"] {
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
   }
 }

@@ -203,8 +203,12 @@ export type MessageAbout =
       readonly kind: 'delegation';
       /** The delegation's id. */
       readonly id: string;
-      /** `task`: handed to this agent; `answer`, `failure`: how it went, back to the assigner. */
-      readonly direction: 'task' | 'answer' | 'failure';
+      /**
+       * `task`: handed to this agent; `answer`, `failure`: how it went, back to the assigner;
+       * `news`: something about it the assigner is woken for (the agent waits on the person,
+       * reached its plan limit), in the person's words in `said`.
+       */
+      readonly direction: 'task' | 'answer' | 'failure' | 'news';
     }
   | {
       readonly kind: 'message';

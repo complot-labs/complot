@@ -576,18 +576,13 @@ for (const theme of ['dark', 'light'] as const) {
         { timeout: 60_000 },
       );
       await idle(page);
-      // The words are the ask's answer: kept in the turn's line of work, opened here.
-      await page
-        .locator(room)
-        .getByRole('button', { name: /git status/ })
-        .last()
-        .click();
+      // The words are the ask's answer: said on its own settled line, with nothing to open.
       await settle(page, 500);
       await latest(page);
       await away();
       await shot(
         'queue-ask-sent',
-        'Send now pressed with the ask open: the message answered it (opened in its line of work); the other went after',
+        'Send now pressed with the ask open: the message answered it, said on the ask’s own line (Denied, what it asked, the words); the other went after',
       );
       const clear = async (): Promise<void> => {
         for (let left = await rows.count(); left > 0; left--) {

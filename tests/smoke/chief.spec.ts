@@ -46,6 +46,9 @@ async function wordsOnScreen(page: Page): Promise<string[]> {
         '.rm-notice',
         '.ag-row[data-agent]',
         '.ch-tile',
+        '.ch-task',
+        '[data-news]',
+        '.ch-made',
         '.ui-toast-text',
       ].join(', '),
     )
@@ -91,7 +94,8 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
   try {
     const launched = await launchApp({
       dataDir: join(work, 'data'),
-      settings: { 'workspace.section': 'agents' },
+      // It offers an agent the person accepts: the chief asks first.
+      settings: { 'workspace.section': 'agents', 'agents.chiefCreates': 'ask' },
     });
     app = launched.app;
     const page = launched.page;
@@ -147,40 +151,44 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       await expect(page.locator('.ag-row[data-agent]')).toHaveCount(1);
     });
 
-    await test.step('the chief hands a task over: an event on both sides, each opening the other', async () => {
+    await test.step('the chief hands a task over: its card on one side, an event on the other, each opening the other', async () => {
       await page.locator('.ch-tile-hit').click();
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
       await send(
         page,
         call('complot-agents.assign', { agent: 'Research', task: 'Find the sources' }),
       );
+      // The chief's side is one card that follows the task to its answer.
       const sent = page.locator(`${room} [data-delegation][data-side="from"]`);
-      await expect(sent).toHaveAttribute('data-state', 'replied', { timeout: 90_000 });
-      await expect(sent).toContainText('Asked Research');
+      await expect(sent).toHaveAttribute('data-state', /^(answered|done)$/, { timeout: 90_000 });
+      await expect(sent).toContainText('Research');
       await expect(sent).toContainText('Find the sources');
       await idle(page);
-      // The chief says what it did in its own words; the tool's result stays in the step's row.
+      // Handing the task on adds no sentence: the card names the agent and the task. The chief
+      // speaks again when the answer is back (the demo tool's answer), in a bubble of its own.
       await expect(page.locator(`${room} .ab-agent .ab-bubble`).first()).toBeVisible();
       await expect(page.locator(`${room} .ab-bubble`, { hasText: 'I asked Research' })).toHaveCount(
-        1,
+        0,
       );
-      // The answer arrives as Research's bubble with its caption, never the sentence around it.
+      // The answer is in the card, said once: no bubble says it again beside it.
+      await expect(sent.locator('.ch-task-answer')).not.toBeEmpty();
       await expect(
         page.locator(`${room} .ab-peer .ab-caption`, { hasText: 'Answer from Research' }),
-      ).toHaveCount(1);
+      ).toHaveCount(0);
       // The guard reads the very places the engine's sentences used to reach.
       const read = (await wordsOnScreen(page)).join(' | ');
-      expect(read).toContain('I asked Research');
-      expect(read).toContain('Answer from Research');
+      expect(read).toContain('Here is a short answer');
       expect(await engineWordsOnScreen(page)).toEqual([]);
       // A task handed over is drawn once, as its event: no step row above it.
       await expect(page.locator(`${room} .th-col`)).not.toContainText('Handed a task to');
-      await sent.locator('.ch-deleg-chip').click();
+      await sent.locator('.ch-task-hit').click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
+      // On the agent's side the task is said once: its marker over the task as the message.
       const taken = page.locator(`${room} [data-delegation][data-side="to"]`);
-      await expect(taken).toContainText('Vera asked');
+      await expect(taken).toContainText('Task from Vera');
       expect(await engineWordsOnScreen(page)).toEqual([]);
-      await taken.locator('.ch-deleg-chip').click();
+      await taken.locator('.ab-marker-chip').click();
+      await taken.locator('.ab-said-more').click();
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
     });
 
@@ -247,14 +255,12 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       const card = page.locator(`${room} [data-proposal][data-kind="agent"]`);
       await expect(card).toHaveAttribute('data-state', 'open', { timeout: 60_000 });
       await idle(page);
-      // An open offer waits for the person: the tile says how many things do (never words that
-      // read as agents), the badge opens the list of them; the title bar says so too.
-      await expect(tile.locator('[data-team]')).toHaveText('1 thing needs you');
-      await expect(tile.locator('[data-action="attention"]')).toHaveText('1');
-      await expect(presence).toHaveAttribute('data-needs', '');
-      await tile.locator('[data-action="attention"]').click();
-      await expect(page.locator('[data-list="attention"] .ch-jump')).toHaveCount(1);
-      await page.keyboard.press('Escape');
+      // An open offer waits for the person: the tile says how many things do, in words (never
+      // words that read as agents), and no badge says the number again. The title bar's mark
+      // is for when the Agents section is not on screen: here it is.
+      await expect(tile.locator('[data-team]')).toContainText('1 thing needs you');
+      await expect(tile.locator('[data-action="attention"]')).toHaveCount(0);
+      await expect(presence).not.toHaveAttribute('data-needs', '');
       await card.locator('[data-action="accept"]').click();
       await expect(card).toHaveAttribute('data-state', 'accepted');
       await expect(page.locator('.ag-row[data-agent]')).toHaveCount(2);

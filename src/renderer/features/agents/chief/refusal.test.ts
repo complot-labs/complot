@@ -14,7 +14,7 @@ const refused = (reason: DelegationReason | null, resetsAt: number | null = null
 describe('why a task was not taken, in the app’s words', () => {
   it('says the plan limit with when it comes back, from the code and the time', () => {
     const words = refusalWords(refused('limited', 1_796_576_400_000), 'Scout', en, when);
-    expect(words).toBe('Scout reached its plan limit · resets tomorrow at 9:00 am');
+    expect(words).toBe('Scout reached its plan limit ·\u00a0resets tomorrow at 9:00 am');
     expect(words).not.toContain('2026-12-06T');
   });
 
@@ -22,6 +22,15 @@ describe('why a task was not taken, in the app’s words', () => {
     expect(refusalWords(refused('limited'), 'Scout', es, when)).toBe(
       'Scout alcanzó el límite de su plan',
     );
+  });
+
+  it('says the reason once on the task’s card, without the name its head carries', () => {
+    expect(refusalWords(refused('paused'), 'Scout', en, when, false)).toBe('Paused');
+    expect(refusalWords(refused('paused'), 'Scout', es, when, false)).toBe('En pausa');
+    expect(refusalWords(refused('capacity'), 'Scout', en, when, false)).toBe(
+      'Already has as many tasks as it takes at once',
+    );
+    expect(refusalWords(refused('limited'), 'Scout', en, when, false)).toBe('At its plan limit');
   });
 
   it('says a paused agent is paused', () => {

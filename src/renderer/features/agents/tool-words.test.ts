@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentStatus } from '../../../shared/agents';
+import { type AgentStatus, APPROVAL_PASSED } from '../../../shared/agents';
 import { LATE_ALLOWED, LATE_ANSWERED, PURCHASE_ALLOWED } from '../../../shared/asks';
 import { NO_CREDENTIALS } from '../../../shared/browser';
 import { activityWords, faceLine, hintWords } from './activity';
@@ -131,6 +131,44 @@ describe('a step in plain words', () => {
       name: 'Brought in',
       target: 'Writer',
     });
+    // A follow-up is said as one, not as a new task.
+    expect(
+      callWords(
+        call('complot-agents.assign', { agent: 'Research', task: 'x', follow_up: true }),
+        s,
+      ),
+    ).toEqual({ name: 'Followed up with', target: 'Research' });
+    expect(
+      callWords(call('complot-agents.answer_question', { agent: 'Scout', answer: 'Warm' }), s),
+    ).toEqual({ name: 'Answered a question from', target: 'Scout' });
+    expect(callWords(call('complot-agents.read_agent', { agent: 'Scout' }), s)).toEqual({
+      name: 'Read the work of',
+      target: 'Scout',
+    });
+    expect(
+      callWords(call('complot-agents.answer_question', { agent: 'Scout', answer: 'x' }), es),
+    ).toEqual({ name: 'Respondió una pregunta de', target: 'Scout' });
+    // An approval is passed to the person, not answered, and that is no failure.
+    const passed = {
+      ...call('complot-agents.answer_question', { agent: 'Scout', answer: 'allow' }),
+      detail: {
+        type: 'generic',
+        input: JSON.stringify({ agent: 'Scout', answer: 'allow' }),
+        output: `Scout waits for the person to allow something. ${APPROVAL_PASSED}: it stays with them.`,
+      },
+    };
+    expect(callWords(passed, s)).toMatchObject({
+      name: 'Passed Scout’s approval to you',
+      target: null,
+    });
+    expect(callWords(passed, es)).toMatchObject({
+      name: 'Dejó pendiente la revisión de Scout',
+      target: null,
+    });
+    // Follow-up, in Spanish as a person says it.
+    expect(
+      callWords(call('complot-agents.assign', { agent: 'Scout', task: 'x', follow_up: true }), es),
+    ).toEqual({ name: 'Pidió un seguimiento a', target: 'Scout' });
     expect(callWords(call('complot-agents.delegations', {}), s)).toEqual({
       name: 'Looked at the tasks it handed out',
       target: null,
@@ -385,9 +423,13 @@ describe('words that reach the roster and the bubbles', () => {
     expect(faceLine(agent, status({ activity: 'a.ts', activityKind: 'read' }), s, 'en')).toBe(
       'Reading a.ts',
     );
-    expect(faceLine(agent, status({ state: 'waiting' }), s, 'en')).toBe('Waiting for your answer');
+    // One word per state everywhere: the card, the head, the roster and the face say the same.
+    expect(faceLine(agent, status({ state: 'waiting' }), s, 'en')).toBe(s.asksAnswer);
+    expect(faceLine(agent, status({ state: 'waiting', waitingFor: 'review' }), s, 'en')).toBe(
+      'Waits for your review',
+    );
     expect(faceLine(agent, status({ state: 'waiting', waitingFor: 'takeOver' }), s, 'en')).toBe(
-      'Waiting for you to take over the page',
+      s.asksTakeOver,
     );
     expect(faceLine(agent, status({ state: 'paused' }), s, 'en')).toBe('Paused');
     expect(faceLine(agent, status({ state: 'limited' }), s, 'en')).toBe(
@@ -485,6 +527,9 @@ describe('a call that left its own line under itself', () => {
     // Refused (the agent was paused or at its limit), the event still stands under it and says so.
     const refused = [step('complot-agents.assign', 'failed'), note('delegation'), text];
     expect(withoutSaidTwice(refused)).toEqual([refused[1], text]);
+    // An agent the chief created is its card ("New agent · Scout"), not also "Created an agent".
+    const made = [step('complot-agents.create_agent'), note('agentMade'), text];
+    expect(withoutSaidTwice(made)).toEqual([made[1], text]);
   });
 
   it('keeps the step while it runs, when it failed, and when something else follows it', () => {

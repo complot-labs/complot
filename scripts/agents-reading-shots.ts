@@ -78,7 +78,7 @@ const CASES: readonly { readonly id: string; readonly about: string; readonly op
   {
     id: 'states',
     about:
-      'the character in each state with what its hover says (at rest, thinking, Reading <site> when a step is under way, waiting, finished, failed, asleep), the same inset on every side; the line above the field reads from the same words (Reading <site>, Waiting for your answer), over the real field',
+      'the character in each state with what its hover says (at rest, thinking, Reading <site> when a step is under way, waiting, finished, failed, asleep), the same inset on every side; the line above the field reads from the same words (Reading <site>, Waits for your answer), over the real field',
   },
   {
     id: 'failed',

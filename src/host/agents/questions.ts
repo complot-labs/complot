@@ -1,6 +1,7 @@
 import type { AgentQuestion } from '../../shared/agents';
 import type { MessageOrigin, Notice, PersonRequest, RequestAnswer } from '../../shared/sessions';
 import type { Database } from '../kernel/database';
+import { chiefAnsweredForModel } from './framing';
 
 /** What the questions need from the rest of the host. */
 export interface QuestionsHost {
@@ -22,6 +23,8 @@ export interface QuestionsHost {
     open(text: string): string;
     answered(text: string, answer: string): string;
     dismissed(text: string): string;
+    /** A plain question the chief of staff answered for the person. */
+    answeredBy?(chief: string, text: string, answer: string): string;
   };
   /**
    * A new ask (a question or an approval, not one joined): the person hears of it once,
@@ -40,7 +43,13 @@ export interface QuestionsHost {
 }
 
 export type AskResult =
-  | { readonly state: 'answered'; readonly id: string; readonly answer: string }
+  | {
+      readonly state: 'answered';
+      readonly id: string;
+      readonly answer: string;
+      /** The chief, when it answered for the person; null when the person did. */
+      readonly by: AnsweredBy | null;
+    }
   | { readonly state: 'pending'; readonly id: string }
   | { readonly state: 'cancelled'; readonly id: string };
 
@@ -70,6 +79,13 @@ interface Row {
   ask_key: string | null;
   request: string | null;
   note: string | null;
+  answered_by?: string | null;
+}
+
+/** Who answered a question when it was not the person: the agent that leads the others. */
+export interface AnsweredBy {
+  readonly id: string;
+  readonly name: string;
 }
 
 /** What an approval keeps beside its card: the site an "always" covers. */
@@ -103,12 +119,13 @@ function toQuestion(row: Row): AgentQuestion {
     kind,
     request: kind === 'approval' ? (stored(row)?.card ?? null) : null,
     note: row.note,
+    answeredBy: row.answered_by ?? null,
   };
 }
 
 /** How an ask ended for a call still waiting on it. */
 type Settled =
-  | { readonly kind: 'answered'; readonly answer: string }
+  | { readonly kind: 'answered'; readonly answer: string; readonly by: AnsweredBy | null }
   /** Dismissed, or the work that asked was stopped. */
   | { readonly kind: 'closed' }
   /** Its request left the turn; the ask stays open for the person. */
@@ -308,12 +325,19 @@ export class Questions {
     return this.#waitApproval(id, live, input.waitMs, input.signal);
   }
 
-  /** The person answers a question (from its open notice, or while its request shows). */
-  answer(id: string, answer: string): AgentQuestion {
+  /**
+   * The person answers a question (from its open notice, or while its request shows); or,
+   * `by`, the chief of staff answers a plain question for them. An approval is never an
+   * agent's to give.
+   */
+  answer(id: string, answer: string, by: AnsweredBy | null = null): AgentQuestion {
     const question = this.#require(id);
     if (question.state !== 'waiting' && question.state !== 'open') return question;
-    if (question.kind === 'approval') return this.answerApproval(id, answer, null);
-    this.#answered(id, answer, true);
+    if (question.kind === 'approval') {
+      if (by !== null) throw new Error('An approval is the person’s to answer');
+      return this.answerApproval(id, answer, null);
+    }
+    this.#answered(id, answer, true, by);
     return this.#require(id);
   }
 
@@ -466,7 +490,7 @@ export class Questions {
     if (outcome.kind === 'closed') return { state: 'cancelled', id };
     // Answered while the call waited: the call carries it, no message needed.
     this.#inline.add(id);
-    return { state: 'answered', id, answer: outcome.answer };
+    return { state: 'answered', id, answer: outcome.answer, by: outcome.by };
   }
 
   async #waitApproval(
@@ -485,18 +509,22 @@ export class Questions {
 
   readonly #inline = new Set<string>();
 
-  #answered(id: string, answer: string, fromApp: boolean): void {
+  #answered(id: string, answer: string, fromApp: boolean, by: AnsweredBy | null = null): void {
     const question = this.get(id);
     if (question === null || (question.state !== 'waiting' && question.state !== 'open')) return;
     const live = this.#live.get(id);
-    this.#close(id, 'answered', answer);
+    this.#close(id, 'answered', answer, by);
     if (fromApp) live?.controller.abort();
     // Let a waiting call take the answer first; deliver it as a message otherwise.
     queueMicrotask(() =>
       setTimeout(() => {
         if (this.#inline.delete(id) || this.#stopped) return;
+        const text =
+          by === null
+            ? answerMessage(question.text, answer)
+            : chiefAnsweredForModel(by.name, question.text, answer);
         void this.#host
-          .deliver(question.threadId, answerMessage(question.text, answer), {
+          .deliver(question.threadId, text, {
             kind: 'answer',
             questionId: id,
             said: answer,
@@ -592,18 +620,36 @@ export class Questions {
     this.#changed(id);
   }
 
-  #close(id: string, state: 'answered' | 'cancelled', answer: string | null): void {
+  #close(
+    id: string,
+    state: 'answered' | 'cancelled',
+    answer: string | null,
+    by: AnsweredBy | null = null,
+  ): void {
     const question = this.get(id);
     if (question === null) return;
     const notice = this.#noticeItem(id);
     this.#db
-      .prepare('UPDATE agents_questions SET state = ?, answer = ?, answered_at = ? WHERE id = ?')
-      .run(state, answer, this.#host.now(), id);
+      .prepare(
+        'UPDATE agents_questions SET state = ?, answer = ?, answered_at = ?, answered_by = ? WHERE id = ?',
+      )
+      .run(state, answer, this.#host.now(), by?.id ?? null, id);
     const live = this.#live.get(id);
     this.#live.delete(id);
-    live?.settle(answer === null ? { kind: 'closed' } : { kind: 'answered', answer });
+    live?.settle(answer === null ? { kind: 'closed' } : { kind: 'answered', answer, by });
     if (state === 'cancelled') live?.controller.abort();
-    if (notice !== null) {
+    if (notice === null && state === 'answered' && by !== null && answer !== null) {
+      // The chief answered while the asking call still waited: its request card goes with the
+      // call, so one line in the agent's conversation keeps the question, the answer and who
+      // gave it. The person answering in the call needs none: the card settles in place.
+      const words = this.#host.words;
+      const said =
+        words.answeredBy?.(by.name, question.text, answer) ?? words.answered(question.text, answer);
+      const itemId = this.#note(question, said, 'info', null);
+      this.#db
+        .prepare('UPDATE agents_questions SET notice_item_id = ? WHERE id = ?')
+        .run(itemId, id);
+    } else if (notice !== null) {
       const words = this.#host.words;
       const shown =
         question.kind === 'approval'
@@ -611,9 +657,11 @@ export class Questions {
           : (answer ?? '');
       this.#note(
         question,
-        state === 'answered'
-          ? words.answered(question.text, shown)
-          : words.dismissed(question.text),
+        state !== 'answered'
+          ? words.dismissed(question.text)
+          : by !== null && words.answeredBy !== undefined
+            ? words.answeredBy(by.name, question.text, shown)
+            : words.answered(question.text, shown),
         'info',
         notice,
       );

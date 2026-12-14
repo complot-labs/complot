@@ -12,7 +12,7 @@ export const chiefStrings = defineStrings({
     teamLimited: (count: number) =>
       count === 1 ? '1 at its plan limit' : `${count} at their plan limit`,
     teamQuiet: 'All quiet',
-    teamLine: (name: string, line: string) => `${name} · ${line}`,
+    teamLine: (name: string, line: string) => `${name} ·\u00a0${line}`,
     replaceChief: 'Choose who leads',
     replaceTitle: 'Choose who leads',
     replaceLine: 'Team tools and the daily briefing move too',
@@ -22,16 +22,6 @@ export const chiefStrings = defineStrings({
     inviteCreate: 'Create one',
     handTo: (name: string) => `Hand anything to ${name}`,
     cancel: 'Cancel',
-
-    // What waits for the person
-    attentionTitle: (_count: number) => 'Needs you',
-    attentionEmpty: 'Nothing waits for you',
-    kindQuestion: 'Question',
-    kindApproval: 'Approval',
-    kindTakeOver: 'Take over',
-    kindProposal: 'Proposal',
-    kindRoutinePaused: 'Routine paused',
-    kindSignedOut: 'Signed out',
 
     // First run and creating it
     meetTitle: 'Meet your chief of staff',
@@ -62,12 +52,13 @@ export const chiefStrings = defineStrings({
     messageFailed: (name: string) => `${name} could not reply`,
     messageRefused: 'Not sent',
     taskFrom: (name: string) => `Task from ${name}`,
+    followUpFrom: (name: string) => `Follow-up from ${name}`,
     answerFrom: (name: string) => `Answer from ${name}`,
     problemFrom: (name: string) => `${name} could not finish`,
     refusedPaused: (name: string) => `${name} is paused`,
     refusedLimit: (name: string) => `${name} reached its plan limit`,
     refusedLimitUntil: (name: string, when: string) =>
-      `${name} reached its plan limit · resets ${when}`,
+      `${name} reached its plan limit ·\u00a0resets ${when}`,
     refusedCapacity: (name: string) => `${name} already has as many tasks as it takes at once`,
     refusedDuplicate: 'The same task is already with another agent',
     refusedChain: 'Too many agents handed this on already',
@@ -80,7 +71,7 @@ export const chiefStrings = defineStrings({
     replyFrom: (name: string) => `Reply from ${name}`,
     noReplyFrom: (name: string) => `${name} could not reply`,
     noticeLimitedUntil: (name: string, when: string) =>
-      `${name} reached its plan limit and did not answer · resets ${when}`,
+      `${name} reached its plan limit and did not answer ·\u00a0resets ${when}`,
     openConversationOf: (name: string) => `Open the conversation with ${name}`,
     someone: 'An agent',
 
@@ -148,6 +139,48 @@ export const chiefStrings = defineStrings({
     inRoom: (name: string) => `In ${name}`,
     mentionIn: (name: string, room: string) => `${name} in ${room}`,
     olderMessages: 'Earlier messages',
+
+    // A task's card, where it was handed out
+    taskSent: 'Handed out',
+    taskWorking: 'Working',
+    taskLimited: 'At its plan limit',
+    // Answered and done are one thing to the person: done.
+    taskDone: 'Done',
+    taskFailed: 'Failed',
+    taskFollowUp: 'Follow-up',
+    taskOpen: (name: string) => `Open ${name}’s conversation at this task`,
+    taskResets: (time: string) => `Resets ${time}`,
+    taskEarlier: 'Earlier answer',
+    taskOpenWork: 'Open',
+    taskResume: (name: string) => `Resume ${name}`,
+    // Why a task was not taken, on its card: the name is in the card's head already.
+    refusedPausedCard: 'Paused',
+    refusedLimitCard: 'At its plan limit',
+    refusedLimitUntilCard: (when: string) => `At its plan limit ·\u00a0resets ${when}`,
+    refusedCapacityCard: 'Already has as many tasks as it takes at once',
+    refusedUnknownCard: 'No agent has this name',
+    // An agent the chief created
+    madeKind: 'New agent',
+    madeOpen: 'Open',
+    madeRemove: 'Remove',
+    madeRemoved: 'Removed',
+    // What woke the chief, and a question it answered for the person
+    newsMore: (count: number) => `${count} more`,
+    answeredFor: (name: string) => `Answered by ${name}`,
+    // The roster's second line
+    workingFor: (name: string) => `Working for ${name}`,
+    // The chief's details and Settings
+    teamSection: 'Team',
+    newAgents: 'New agents',
+    newAgentsItself: 'Creates them itself',
+    newAgentsAsk: 'Asks first',
+    newAgentsFree: (level: string) => `Creates agents without asking: its permission is “${level}”`,
+    settingsPerDay: 'New agents',
+    settingsPerDayUnit: 'a day',
+    settingsPerDayTip: 'Agents the chief of staff may create on its own in a day',
+    settingsTeamSize: 'Team size',
+    settingsTeamSizeUnit: 'agents',
+    settingsTeamSizeTip: 'The most agents the chief of staff leads before it creates no more',
   },
   es: {
     chiefOfStaff: 'Jefe de gabinete',
@@ -157,7 +190,7 @@ export const chiefStrings = defineStrings({
     teamFailed: (count: number) => (count === 1 ? '1 falló' : `${count} fallaron`),
     teamLimited: (count: number) => `${count} en el límite del plan`,
     teamQuiet: 'Todo en calma',
-    teamLine: (name: string, line: string) => `${name} · ${line}`,
+    teamLine: (name: string, line: string) => `${name} ·\u00a0${line}`,
     replaceChief: 'Elegir quién dirige',
     replaceTitle: 'Elegir quién dirige',
     replaceLine: 'Las herramientas del equipo y el informe diario pasan también',
@@ -168,15 +201,6 @@ export const chiefStrings = defineStrings({
     inviteCreate: 'Crear uno',
     handTo: (name: string) => `Encargar algo a ${name}`,
     cancel: 'Cancelar',
-
-    attentionTitle: (count: number) => (count === 1 ? 'Requiere atención' : 'Requieren atención'),
-    attentionEmpty: 'Nada espera respuesta',
-    kindQuestion: 'Pregunta',
-    kindApproval: 'Aprobación',
-    kindTakeOver: 'Tomar el control',
-    kindProposal: 'Propuesta',
-    kindRoutinePaused: 'Rutina en pausa',
-    kindSignedOut: 'Sesión cerrada',
 
     meetTitle: 'El jefe de gabinete',
     meetLine:
@@ -204,12 +228,13 @@ export const chiefStrings = defineStrings({
     messageFailed: (name: string) => `${name} no pudo responder`,
     messageRefused: 'No se envió',
     taskFrom: (name: string) => `Encargo de ${name}`,
+    followUpFrom: (name: string) => `Seguimiento de ${name}`,
     answerFrom: (name: string) => `Respuesta de ${name}`,
     problemFrom: (name: string) => `${name} no pudo terminar`,
     refusedPaused: (name: string) => `${name} está en pausa`,
     refusedLimit: (name: string) => `${name} alcanzó el límite de su plan`,
     refusedLimitUntil: (name: string, when: string) =>
-      `${name} alcanzó el límite de su plan · se restablece ${aLaHora(when)}`,
+      `${name} alcanzó el límite de su plan ·\u00a0se restablece ${aLaHora(when)}`,
     refusedCapacity: (name: string) => `${name} ya tiene todos los encargos que admite a la vez`,
     refusedDuplicate: 'Otro agente ya tiene el mismo encargo',
     refusedChain: 'Demasiados agentes se pasaron ya este encargo',
@@ -222,7 +247,7 @@ export const chiefStrings = defineStrings({
     replyFrom: (name: string) => `Respuesta de ${name}`,
     noReplyFrom: (name: string) => `${name} no pudo responder`,
     noticeLimitedUntil: (name: string, when: string) =>
-      `${name} alcanzó el límite de su plan y no respondió · se restablece ${aLaHora(when)}`,
+      `${name} alcanzó el límite de su plan y no respondió ·\u00a0se restablece ${aLaHora(when)}`,
     openConversationOf: (name: string) => `Abrir la conversación con ${name}`,
     someone: 'Un agente',
 
@@ -289,6 +314,43 @@ export const chiefStrings = defineStrings({
     inRoom: (name: string) => `En ${name}`,
     mentionIn: (name: string, room: string) => `${name} en ${room}`,
     olderMessages: 'Mensajes anteriores',
+
+    taskSent: 'Encargado',
+    taskWorking: 'Trabajando',
+    taskLimited: 'En el límite de su plan',
+    taskDone: 'Hecho',
+    taskFailed: 'Falló',
+    taskFollowUp: 'Seguimiento',
+    taskOpen: (name: string) => `Abrir la conversación con ${name} en este encargo`,
+    taskResets: (time: string) => `Se restablece ${aLaHora(time)}`,
+    taskEarlier: 'Respuesta anterior',
+    taskOpenWork: 'Abrir',
+    taskResume: (name: string) => `Reanudar a ${name}`,
+    refusedPausedCard: 'En pausa',
+    refusedLimitCard: 'En el límite de su plan',
+    refusedLimitUntilCard: (when: string) =>
+      `En el límite de su plan ·\u00a0se restablece ${aLaHora(when)}`,
+    refusedCapacityCard: 'Ya tiene todos los encargos que admite a la vez',
+    refusedUnknownCard: 'Ningún agente tiene este nombre',
+    madeKind: 'Agente nuevo',
+    madeOpen: 'Abrir',
+    madeRemove: 'Quitar',
+    madeRemoved: 'Quitado',
+    newsMore: (count: number) => `${count} más`,
+    answeredFor: (name: string) => `Respondido por ${name}`,
+    workingFor: (name: string) => `Trabajando para ${name}`,
+    teamSection: 'Equipo',
+    newAgents: 'Agentes nuevos',
+    newAgentsItself: 'Los crea él mismo',
+    newAgentsAsk: 'Pregunta antes',
+    newAgentsFree: (level: string) => `Crea agentes sin preguntar: su permiso es «${level}»`,
+    settingsPerDay: 'Agentes nuevos',
+    settingsPerDayUnit: 'al día',
+    settingsPerDayTip: 'Agentes que el jefe de gabinete puede crear por su cuenta en un día',
+    settingsTeamSize: 'Tamaño del equipo',
+    settingsTeamSizeUnit: 'agentes',
+    settingsTeamSizeTip:
+      'Los agentes que dirige como mucho el jefe de gabinete antes de no crear más',
   },
 });
 

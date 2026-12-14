@@ -77,9 +77,11 @@ function looksAt(target: NotifyTarget, presence: Presence): boolean {
       return presence.threadId === target.threadId;
     case 'agent':
       // An answer in a room is seen where it arrives: in the room on screen.
+      // An agent on the chief's task is seen in the chief's conversation, on the task's card.
       return (
         presence.agentId === target.agentId ||
-        (target.roomId != null && presence.roomId === target.roomId)
+        (target.roomId != null && presence.roomId === target.roomId) ||
+        (target.chiefId != null && presence.agentId === target.chiefId && presence.roomId == null)
       );
   }
 }

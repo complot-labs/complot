@@ -528,6 +528,8 @@ const systemCards: readonly CardSpec[] = [
   { id: 'data', page: 'privacy', label: t('cardData') },
   { id: 'tools', page: 'advanced', label: t('cardSessions') },
   { id: 'reset', page: 'advanced' },
+  // The page opens with the app's mark beside its name, right above the version.
+  { id: 'identity', page: 'about', component: 'about.identity' },
   { id: 'app', page: 'about' },
   { id: 'folders', page: 'about' },
   { id: 'more', page: 'about' },

@@ -3,14 +3,19 @@ import type { AgentDraft } from '../../shared/agents';
 import type { Item, MessageOrigin } from '../../shared/sessions';
 import {
   answerForModel,
+  answerToChief,
   assignedForModel,
   briefingForModel,
+  chiefAnsweredForModel,
   ENGINE_PHRASES,
   engineWordsIn,
   failureForModel,
+  madeForModel,
   messageForModel,
+  newsForModel,
   replyFailedForModel,
   replyForModel,
+  resumeForModel,
   roomForModel,
   taskForModel,
 } from './framing';
@@ -66,6 +71,20 @@ describe('what is written for a model', () => {
       taskForModel('Draft the note.', 'Lead', ID),
       assignedForModel('Research', ID),
       answerForModel('Research', ID, 'Draft the note.', 'Here it is.'),
+      answerToChief('Research', ID, 'Draft the note.', 'Here it is.'),
+      resumeForModel('Draft the note.', 'Lead', ID),
+      madeForModel('Research'),
+      newsForModel([
+        {
+          kind: 'question',
+          agent: 'Research',
+          delegationId: ID,
+          subject: 'Which tone?',
+          options: ['Warm', 'Dry'],
+          resetsAt: null,
+        },
+      ]),
+      chiefAnsweredForModel('Lead', 'Which tone?', 'Warm'),
       failureForModel('Research', ID, 'Draft the note.', 'The turn failed'),
       messageForModel('Lead', 'Say hello.'),
       replyForModel('Helper', 'Hello.'),
@@ -325,7 +344,8 @@ describe('every message the engine writes', () => {
   }, 30_000);
 
   it('carries a structured origin, and the agents say nothing written for a model', async () => {
-    const test = await makeCore({ waitMs: 1 });
+    // The chief that asks first offers its agents on a card.
+    const test = await makeCore({ waitMs: 1, settings: { chiefCreates: 'ask' } });
     cleanup.push(test.dispose);
     const { core, sessions, items, say } = test;
     const writer = await core.create(draft('Writer', { role: 'drafts posts' }));
