@@ -440,7 +440,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       await settle(page, 600);
       await shot(
         'greeting-back',
-        'the return after hours, opened from Code’s line at the greeting: Welcome back, one line, and only what is new (the second reply); what was said this morning is not said again',
+        'the return after hours, opened from Code’s line at the greeting: welcome back after 3 hours, one line, and only what is new (the second reply); what was said this morning is not said again',
         size,
       );
     }

@@ -137,7 +137,8 @@ export function GreetingBody({
   readonly text: string;
   readonly streaming: boolean;
 }) {
-  const { words, items } = greetingParts(text, greeting.facts);
+  // While it streams, the words come as written; the rows and what follows them come at the end.
+  const { words, items, after } = greetingParts(text, greeting.facts);
   return (
     <div className="pr-greeting" data-greeting={greeting.id} data-items={items.length}>
       <Prose text={words} streaming={streaming} className="pr-words" />
@@ -148,6 +149,7 @@ export function GreetingBody({
           ))}
         </ul>
       )}
+      {!streaming && after !== '' && <Prose text={after} streaming={false} className="pr-words" />}
     </div>
   );
 }

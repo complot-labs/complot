@@ -212,19 +212,25 @@ export function citedTags(text: string, facts: readonly Pick<PresenceFact, 'tag'
 export function greetingParts(
   text: string,
   facts: readonly PresenceFact[],
-): { readonly words: string; readonly items: readonly PresenceFact[] } {
-  const words = text
-    .split(/\r?\n/)
-    .filter((line) => !ITEM_LINE.test(line))
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+): { readonly words: string; readonly items: readonly PresenceFact[]; readonly after: string } {
+  // What comes after the list (an idea, at most) stays after it.
+  const lines = text.split(/\r?\n/);
+  const last = lines.findLastIndex((line) => ITEM_LINE.test(line));
+  const prose = (part: readonly string[]): string =>
+    part
+      .filter((line) => !ITEM_LINE.test(line))
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
   const cited = citedTags(text, facts);
+  // The rows keep the app's order (the most useful first), whatever order the words cited them in.
   const items =
     cited.length > 0
-      ? cited.flatMap((tag) => facts.filter((fact) => fact.tag === tag))
+      ? facts.filter((fact) => cited.includes(fact.tag))
       : facts.slice(0, GREETING_ITEMS);
-  return { words, items };
+  // With no rows drawn, nothing is said after them: the words stay in their order.
+  if (last < 0 || items.length === 0) return { words: prose(lines), items, after: '' };
+  return { words: prose(lines.slice(0, last)), items, after: prose(lines.slice(last + 1)) };
 }
 
 /**

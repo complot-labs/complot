@@ -378,6 +378,9 @@ describe('the facts of a greeting', () => {
       more: 0,
     });
     expect(prompt).toContain('came back after 3 hours away; it is afternoon');
+    // A return says how long; the facts keep their order.
+    expect(prompt).toContain('a short hello that says they were away 3 hours');
+    expect(prompt).toContain('in the order given');
     expect(prompt).toContain('Write in Spanish');
     expect(prompt).toContain(
       '> [1] Code thread «login» in Shop waits for an answer or an approval',
@@ -393,6 +396,7 @@ describe('the facts of a greeting', () => {
       more: 0,
     });
     expect(empty).toContain('write those two lines only, with no list');
+    expect(empty).toContain('no "welcome back"');
     expect(empty).toContain('> (none)');
   });
 
@@ -413,16 +417,22 @@ describe('the facts of a greeting', () => {
     const fact = (tag: string, about: string) =>
       ({ tag, key: `k${tag}`, about }) as unknown as PresenceFact;
     const facts = [fact('1', 'Login'), fact('2', 'Writer'), fact('3', 'Deploy'), fact('4', 'Docs')];
-    const cited = greetingParts('Hi, Ana.\nTwo things.\n\n- Writer asks [2]\n- Login [1]', facts);
+    const cited = greetingParts(
+      'Hi, Ana.\nTwo things.\n\n- Writer asks [2]\n- Login [1]\n\nI can look at the login first.',
+      facts,
+    );
     expect(cited.words).toBe('Hi, Ana.\nTwo things.');
-    expect(cited.items.map((f) => f.about)).toEqual(['Writer', 'Login']);
+    // The rows keep the app's order, the most useful first, whatever order the words chose.
+    expect(cited.items.map((f) => f.about)).toEqual(['Login', 'Writer']);
+    // An idea after the list stays after it.
+    expect(cited.after).toBe('I can look at the login first.');
     // A list that names nothing known shows the most useful facts, at most three.
     const loose = greetingParts('Hi.\n- Something [9]\n- Other', facts);
     expect(loose.words).toBe('Hi.');
     expect(loose.items.map((f) => f.about)).toEqual(['Login', 'Writer', 'Deploy']);
     // With nothing gathered, an invented list is not drawn at all.
     const empty = greetingParts('Hi.\nAll quiet.\n- A made-up task [1]', []);
-    expect(empty).toEqual({ words: 'Hi.\nAll quiet.', items: [] });
+    expect(empty).toEqual({ words: 'Hi.\nAll quiet.', items: [], after: '' });
   });
 
   it('show a project left aside, unless it was put off', () => {
@@ -483,6 +493,27 @@ describe('the facts of a greeting', () => {
     expect(demoGreeting(prompt)).toBe(
       'Good morning.\n2 things are worth a look.\n- Writer asks [1]\n- Code thread «login» waits for an answer or an approval [2]',
     );
+    // A return says how long the person was away, in the screen's language.
+    const back = greetingPrompt({
+      kind: 'back',
+      at: 0,
+      awayMs: 3 * HOUR,
+      language: 'es',
+      facts: [],
+      older: 0,
+      more: 0,
+    });
+    expect(demoGreeting(back)?.split('\n')[0]).toBe('Hola de nuevo, tras 3 horas fuera.');
+    const days = greetingPrompt({
+      kind: 'back',
+      at: 0,
+      awayMs: DAY,
+      language: 'en',
+      facts: [],
+      older: 0,
+      more: 0,
+    });
+    expect(demoGreeting(days)?.split('\n')[0]).toBe('Welcome back after 1 day.');
   });
 });
 

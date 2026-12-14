@@ -533,7 +533,7 @@ export function repliesToolset(host: ReplyToolHost): ToolsetDefinition<WaitOptio
       {
         name: 'prepare_reply',
         description:
-          'Prepare a reply to a mail you read, for the person to send. Nothing is sent: they read it, may change it and press Send. Use it instead of sending a reply yourself.',
+          'Prepare a reply to a mail you read, for the person to send. Nothing is sent: they read it, may change it and press Send. Use it instead of sending a reply yourself. When the reply needs something only the person knows or decides (a time, a payment, a yes or a no), ask them first and prepare it with their answer: never decide it for them.',
         inputSchema: {
           type: 'object',
           properties: {

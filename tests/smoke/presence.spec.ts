@@ -217,7 +217,8 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await page.getByRole('tab', { name: 'Code' }).click();
       await expect(page.locator('[data-section="code"]')).toBeVisible();
       await jump(page, 3 * HOUR);
-      const line = page.locator('.ui-toast', { hasText: 'Welcome back' });
+      // The return says how long the person was away.
+      const line = page.locator('.ui-toast', { hasText: 'Welcome back after 3 hours' });
       await expect(line).toHaveCount(1, { timeout: 60_000 });
       await expect(line.locator('.ui-toast-about')).toHaveText('Vera');
       await line.getByRole('button', { name: 'Open' }).click();

@@ -38,7 +38,9 @@ export function demoGreeting(prompt: string): string | null {
   if (!(lines[0] ?? '').startsWith('Greet the person.')) return null;
   const language = /Write in Spanish/.test(prompt) ? 'es' : 'en';
   const part = /it is (morning|afternoon|evening)/.exec(prompt)?.[1] ?? 'morning';
-  const back = /came back after/.test(prompt);
+  // A return says how long the person was away, as the request asks.
+  const away = /came back after (\d+) (hour|day)s? away/.exec(prompt);
+  const back = away !== null;
   const facts: Fact[] = [];
   let older = 0;
   for (const line of lines) {
@@ -47,10 +49,16 @@ export function demoGreeting(prompt: string): string | null {
     const before = /^> \((\d+) from before still wait/.exec(line);
     if (before !== null) older = Number(before[1]);
   }
+  const count = Number(away?.[1] ?? 0);
+  const unit = away?.[2] === 'day' ? 'day' : 'hour';
+  const span =
+    language === 'es'
+      ? `${count} ${unit === 'day' ? (count === 1 ? 'día' : 'días') : count === 1 ? 'hora' : 'horas'}`
+      : `${count} ${unit}${count === 1 ? '' : 's'}`;
   const hello = back
     ? language === 'es'
-      ? 'Hola de nuevo.'
-      : 'Welcome back.'
+      ? `Hola de nuevo, tras ${span} fuera.`
+      : `Welcome back after ${span}.`
     : HELLO[language][part as keyof (typeof HELLO)['en']];
   const shown = facts.slice(0, 3);
   return [

@@ -152,6 +152,22 @@ function AgentText({
   );
 }
 
+/**
+ * A turn's work in the conversation. The chief's thoughts before it speaks first are about the
+ * facts it was handed, the app's own words: the greeting alone shows.
+ */
+function TurnWork({ row, place }: { readonly row: Row<'work'>; readonly place: RowPlace }) {
+  const greeting = useGreetingOfTurn(row.nodes[0]?.item.turnId ?? null);
+  if (greeting !== null) return null;
+  return (
+    <AgentWork
+      place={place}
+      content={<AgentSteps row={row} />}
+      first={row.nodes[0]?.item ?? null}
+    />
+  );
+}
+
 function AgentWork({
   place,
   content,
@@ -822,13 +838,7 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
     case 'work':
       // A turn's work reads as one line of what was done; nothing at all when no step says anything.
       if (!showsWork(row)) return null;
-      return (
-        <AgentWork
-          place={place}
-          content={<AgentSteps row={row} />}
-          first={row.nodes[0]?.item ?? null}
-        />
-      );
+      return <TurnWork row={row} place={place} />;
     case 'notice':
       return noticeBody(row.item, place, content, info.previous);
     case 'notices':
