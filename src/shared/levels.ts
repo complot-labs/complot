@@ -17,20 +17,27 @@ import type { SpendingRule } from './agents';
 import type { PolicyMode } from './browser';
 import type { ControlOption, SessionControl } from './sessions';
 
-/** The tool's own option that lifts every limit, when the agent runs on one. */
+/**
+ * The tool's own options that lift every limit, when the agent runs on them: every access
+ * control of the tool at its option that asks nothing. A tool with two (when it asks, and how
+ * far its commands reach) lifts the level only with both at the top, its own full-access pair;
+ * one alone leaves the app's level as the person chose it.
+ */
 export function liftedBy(
   controls: readonly SessionControl[],
   values: Readonly<Record<string, string>>,
-): ControlOption | null {
+): readonly ControlOption[] | null {
+  const chosen: ControlOption[] = [];
   for (const control of controls) {
     if (control.role !== 'access') continue;
     const id = values[control.id] ?? control.value;
     const option = control.options.find((entry) => entry.id === id);
-    if (option !== undefined && option.unavailable === null && option.risk === 'unrestricted') {
-      return option;
+    if (option === undefined || option.unavailable !== null || option.risk !== 'unrestricted') {
+      return null;
     }
+    chosen.push(option);
   }
-  return null;
+  return chosen.length === 0 ? null : chosen;
 }
 
 /** The level an agent works at: `free` under its tool's own top mode, else the app's level. */

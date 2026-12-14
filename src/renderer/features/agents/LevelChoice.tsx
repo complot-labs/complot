@@ -37,7 +37,9 @@ export function LevelChoice({ name, controls, values, level, onPick }: LevelChoi
         <div className="ag-mode" data-mode="free" data-checked="" data-tone="bad">
           <span className="ag-mode-text">
             <span className="ag-mode-name">{s.modeFreeLine}</span>
-            <span className="ag-mode-line">{s.levelLifted(lifted.label)}</span>
+            <span className="ag-mode-line">
+              {s.levelLifted(lifted[0]?.label ?? '', lifted[1]?.label ?? '')}
+            </span>
           </span>
         </div>
       </fieldset>

@@ -453,8 +453,9 @@ export const agentsStrings = defineStrings({
     modeFreeTitle: (name: string) => `Let ${name} act without asking?`,
     modeFreeBody: 'It opens sites, acts on pages and uses its apps without asking you',
     modeFreeConfirm: 'Allow',
-    /** The tool's own mode that asks nothing sets the level: said in the tool's words. */
-    levelLifted: (mode: string) => `Set by “${mode}”`,
+    // The tool's own mode, or its two (when it asks, how far it reaches), in its words.
+    levelLifted: (mode: string, second: string) =>
+      second === '' ? `Set by “${mode}”` : `Set by “${mode}” and “${second}”`,
     levelKeeps:
       'At every level it never types passwords or card details: you take over and type them',
     siteRules: 'Sites',
@@ -990,7 +991,8 @@ export const agentsStrings = defineStrings({
     modeFreeTitle: (name: string) => `¿Dejar que ${name} actúe sin preguntar?`,
     modeFreeBody: 'Abre sitios, actúa en las páginas y usa sus apps sin preguntarle',
     modeFreeConfirm: 'Permitir',
-    levelLifted: (mode: string) => `Lo fija «${mode}»`,
+    levelLifted: (mode: string, second: string) =>
+      second === '' ? `Lo fija «${mode}»` : `Lo fijan «${mode}» y «${second}»`,
     levelKeeps:
       'En cualquier nivel nunca escribe contraseñas ni datos de tarjeta: usted toma el control y los escribe',
     siteRules: 'Sitios',

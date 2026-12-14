@@ -32,9 +32,9 @@ describe('the level an agent works at', () => {
     for (const chosen of ['ask', 'guided', 'free'] as const) {
       const controls = [access('bypassPermissions')];
       expect(levelOf(controls, { permissionMode: 'bypassPermissions' }, chosen)).toBe('free');
-      expect(liftedBy(controls, { permissionMode: 'bypassPermissions' })?.label).toBe(
-        'bypassPermissions',
-      );
+      expect(
+        liftedBy(controls, { permissionMode: 'bypassPermissions' })?.map((o) => o.label),
+      ).toEqual(['bypassPermissions']);
     }
   });
 
@@ -45,6 +45,46 @@ describe('the level an agent works at', () => {
       }
       expect(liftedBy([access(mode)], { permissionMode: mode })).toBeNull();
     }
+  });
+
+  it('needs every access control of the tool at its top: one alone does not lift the level', () => {
+    // Two controls in the tool's own words: when it asks, and how far its commands reach.
+    const approval = (value: string): SessionControl => ({
+      id: 'approvalPolicy',
+      role: 'access',
+      label: 'Approval',
+      options: [
+        option('untrusted', 'none'),
+        option('on-request', 'elevated'),
+        option('never', 'unrestricted'),
+      ],
+      value,
+      defaultValue: 'untrusted',
+      applies: 'nextTurn',
+    });
+    const sandbox = (value: string): SessionControl => ({
+      id: 'sandbox',
+      role: 'access',
+      label: 'Sandbox',
+      options: [
+        option('read-only', 'none'),
+        option('workspace-write', 'none'),
+        option('danger-full-access', 'unrestricted'),
+      ],
+      value,
+      defaultValue: 'workspace-write',
+      applies: 'nextTurn',
+    });
+    const both = [approval('untrusted'), sandbox('workspace-write')];
+    const at = (a: string, b: string) => ({ approvalPolicy: a, sandbox: b });
+    expect(levelOf(both, at('never', 'workspace-write'), 'guided')).toBe('guided');
+    expect(levelOf(both, at('untrusted', 'danger-full-access'), 'ask')).toBe('ask');
+    expect(levelOf(both, at('never', 'danger-full-access'), 'ask')).toBe('free');
+    expect(liftedBy(both, at('never', 'danger-full-access'))?.map((o) => o.label)).toEqual([
+      'never',
+      'danger-full-access',
+    ]);
+    expect(liftedBy([], {})).toBeNull();
   });
 
   it('does not count a top mode the installed tool cannot use', () => {
