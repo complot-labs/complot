@@ -184,20 +184,27 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     log(`  [page error] ${error.message}`);
   });
   const tag = `${theme}-${language}`;
+  // The run works in a wide window (a narrow one covers the conversation with the details
+  // panel); each picture is taken in its own size, and the window goes back wide after it.
   const shot = async (name: string, about: string, size?: Size): Promise<void> => {
+    // Where the conversation stands is the caller's to set (its newest message, or a greeting).
+    if (size !== undefined && size !== 1280) await resize(app, size);
     await settle(page);
     const file = `${name}-${tag}${size === undefined ? '' : `-${size}`}.png`;
     await page.screenshot({ path: join(OUT, file) });
     appendFileSync(index, `${file}  ${about}\n`);
     log(`  ${file}`);
+    if (size !== undefined && size !== 1280) await resize(app, 1280);
   };
   const shotOf = async (target: Locator, name: string, about: string): Promise<void> => {
+    if (MAIN !== 1280) await resize(app, MAIN);
     await target.scrollIntoViewIfNeeded();
     await settle(page);
     const file = `${name}-${tag}.png`;
     await target.screenshot({ path: join(OUT, file) });
     appendFileSync(index, `${file}  ${about}\n`);
     log(`  ${file}`);
+    if (MAIN !== 1280) await resize(app, 1280);
   };
   const probe = <K extends keyof Probe>(key: K, arg: Parameters<Probe[K]>[0]) =>
     page.evaluate(
@@ -227,6 +234,17 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
         view.scrollTop = view.scrollHeight;
       }
     });
+  // The newest greeting from its top (face and hello), just under the conversation's header.
+  const showGreeting = () =>
+    page
+      .locator(`${room} .ab-agent[data-greeting]`)
+      .last()
+      .evaluate((element) => {
+        const view = element.closest('.th-scroll');
+        if (view === null) return;
+        view.scrollTop +=
+          element.getBoundingClientRect().top - view.getBoundingClientRect().top - 64;
+      });
   const openChief = async (): Promise<void> => {
     await page.locator('.ch-tile-hit').click();
     await page.waitForSelector('.ag-head-name .ch-mark');
@@ -236,7 +254,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
   const away = () => page.mouse.move(4, 400);
 
   try {
-    await resize(app, MAIN);
+    await resize(app, 1280);
     log(`${theme} ${language}`);
 
     // ── Day 0: the team, the work, the mailbox ──────────────────────────────
@@ -346,14 +364,14 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await away();
     for (const size of sizes) {
       await resize(app, size);
-      await latest();
+      await showGreeting();
       await shot(
         'greeting-3',
         'the first activity of a new day: the chief’s face in its mood beside a hello, one line on the state of things, then three rows one click away, the most useful first (the question Writer asks, the Code thread that waits for an approval, the reply ready to send); under it one thing it can do today',
         size,
       );
     }
-    await resize(app, MAIN);
+    await resize(app, 1280);
     await shotOf(
       card('tip'),
       'tip-offered',
@@ -362,7 +380,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await shotOf(
       card('draft').first(),
       'draft-ready',
-      'a reply prepared for a mail: mail badge, Reply to <who>, the mail it answers one click away, To / Subject / the text in an inset, Edit and Send; nothing is sent until Send is pressed',
+      'a reply prepared for a mail: mail badge, Reply to <who>, what the mail was about, To / Subject / the text in an inset, Edit and Send; nothing is sent until Send is pressed',
     );
     if (values.all) {
       await resize(app, 320);
@@ -372,7 +390,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
         'the reply card in a 320 px window: labels as wide as the longest, values aligned, the two buttons a row each',
         320,
       );
-      await resize(app, MAIN);
+      await resize(app, 1280);
     }
 
     // The offer accepted becomes the daily briefing routine.
@@ -426,7 +444,9 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await jump(3 * HOUR, 'greet:back');
     const line = page.locator('.ui-toast');
     await line.first().waitFor({ timeout: 60_000 });
-    await away();
+    // A line keeps four seconds on screen unless the pointer rests on it, as a person reading it
+    // would: it rests on the chief's name, so the line is still there to open after the picture.
+    await line.first().locator('.ui-toast-about').hover();
     await shot(
       'code-toast',
       'in Code, at work on a thread, a new greeting is one quiet line (the chief’s name, its first line, Open); nothing else moves',
@@ -439,9 +459,15 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
         'in a 320 px window the line folds into the bell beside the presence, as every toast does there',
         320,
       );
-      await resize(app, MAIN);
+      await resize(app, 1280);
     }
-    await line.first().getByRole('button').first().click();
+    // Opened from the line; were it gone on a slow run, from the title bar, and the log says so.
+    if (await line.first().isVisible()) {
+      await line.first().getByRole('button').first().click();
+    } else {
+      log('  the line had gone before Open; the greeting is opened from the title bar');
+      await page.locator('.ch-presence').click();
+    }
     await page.waitForSelector(`${room} .ab-agent[data-greeting="back"]`);
     await idle();
     await away();
@@ -454,7 +480,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
         size,
       );
     }
-    await resize(app, MAIN);
+    await resize(app, 1280);
 
     // The mailbox stops taking the sign-in: the second reply does not go, and says why.
     mail.revoke();
@@ -486,14 +512,14 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     }
     for (const size of sizes) {
       await resize(app, size);
-      await latest();
+      await showGreeting();
       await shot(
         'greeting-none',
         'a new day with nothing new: two lines and no list (what was said before is not listed again)',
         size,
       );
     }
-    await resize(app, MAIN);
+    await resize(app, 1280);
     const tipToday = card('tip').last();
     if ((await tipToday.count()) > 0 && (await tipToday.getAttribute('data-state')) === 'open') {
       await shotOf(
@@ -519,7 +545,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       await resize(app, 320);
       await page.locator('[data-section="team"]').evaluate((element) => element.scrollIntoView());
       await shot('setting', 'the setting in a 320 px window', 320);
-      await resize(app, MAIN);
+      await resize(app, 1280);
     }
     await details();
 
