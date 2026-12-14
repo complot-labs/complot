@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { hostPid, launchApp, ROOT, removeDir, untilGone } from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
 /**
@@ -643,8 +643,11 @@ test('the agent’s computer is one card; it opens large as the real page, with 
 
     expect(errors).toEqual([]);
   } finally {
+    // Nothing is deleted before its host is gone too.
+    const host = app === undefined ? undefined : await hostPid(app).catch(() => undefined);
     await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
     await app?.close().catch(() => undefined);
+    await untilGone(host);
     await site?.close();
     removeDir(work);
   }

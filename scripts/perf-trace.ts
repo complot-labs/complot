@@ -27,10 +27,11 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { buildApp, hostPid, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 import { machineLoad } from './lib/measure.ts';
 import { ask, installThreadProbe } from './lib/thread-page.ts';
@@ -393,6 +394,7 @@ function analyze(file: string, seconds: number): void {
 
 /** Quitting asks first while something works: the script says yes, and gives up after a while. */
 async function close(app: ElectronApplication): Promise<void> {
+  const host = await hostPid(app).catch(() => undefined);
   await app
     .evaluate(({ dialog }) => {
       dialog.showMessageBox = (async () => ({
@@ -404,12 +406,22 @@ async function close(app: ElectronApplication): Promise<void> {
   const closed = app.close().then(() => true);
   const late = new Promise<boolean>((done) => setTimeout(() => done(false), 30_000));
   if (!(await Promise.race([closed, late]))) app.process().kill();
+  // Its host may still be finishing a write (a git among them): nothing is deleted before it is gone.
+  for (let waited = 0; host !== undefined && waited < 30_000; waited += 250) {
+    try {
+      process.kill(host, 0);
+    } catch {
+      break;
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
 }
 
 // ---------------------------------------------------------------- the scenes
 
 async function sceneWorking(): Promise<void> {
-  const box = mkdtempSync(join(ROOT, '.tmp', 'trace-box-'));
+  // Its own repository, outside every other one (never one the tree belongs to).
+  const box = mkdtempSync(join(tmpdir(), 'complot-trace-'));
   const { repo, env } = makeRepository(box);
   const dataDir = mkdtempSync(join(ROOT, '.tmp', 'trace-data-'));
   const { app, page } = await launchApp({

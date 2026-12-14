@@ -29,7 +29,7 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { buildApp, hostPid, launchApp, ROOT, removeDir, untilGone } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -776,8 +776,10 @@ try {
           throw error;
         } finally {
           if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
+          const host = await hostPid(app).catch(() => undefined);
           await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
           await app.close().catch(() => undefined);
+          await untilGone(host);
         }
       }
     }

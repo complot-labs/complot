@@ -1,7 +1,9 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
-import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { hostPid, launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 
 /**
  * Each section keeps its own side panel. Recorded: the panel in Agents was set
@@ -27,6 +29,46 @@ async function show(page: Page, section: 'Code' | 'Agents'): Promise<void> {
   await expect(page.locator(`[data-section="${other}"]`)).toBeHidden();
 }
 
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Closes the app and waits for its host to be gone, so nothing it runs (a git among them) is
+ * cut off mid-write by what follows: a restart, or deleting its folders.
+ */
+async function closeApp(app: ElectronApplication | undefined): Promise<void> {
+  if (app === undefined) return;
+  const host = await hostPid(app).catch(() => undefined);
+  await app.close().catch(() => undefined);
+  if (host !== undefined) await expect.poll(() => isAlive(host), { timeout: 30_000 }).toBe(false);
+}
+
+/** Whether a folder is inside a git repository, as git itself finds one from there. */
+function inRepository(folder: string): boolean {
+  try {
+    execFileSync('git', ['-C', folder, 'rev-parse', '--git-dir'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** This repository's branches named after the thread this test starts. */
+function threadBranches(): string[] {
+  const out = execFileSync(
+    'git',
+    ['-C', ROOT, 'for-each-ref', '--format=%(refname)', 'refs/heads/demo-summarize-these-notes*'],
+    { encoding: 'utf8' },
+  );
+  return out.split('\n').filter((line) => line !== '');
+}
+
 /** Wide enough that a panel stands beside its content, not over it as a sheet. */
 function roomy(app: ElectronApplication): Promise<void> {
   return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1440, 900));
@@ -42,9 +84,14 @@ test('each section keeps its own side panel, across trips and a restart', async 
   mkdirSync(join(ROOT, '.tmp'), { recursive: true });
   const work = mkdtempSync(join(ROOT, '.tmp', 'panels-'));
   const dataDir = join(work, 'data');
-  const notes = join(work, 'notes');
+  // The project is outside every repository: inside this one (the tree is a worktree of it), the
+  // thread would get a worktree and a branch of the real repository.
+  const box = mkdtempSync(join(tmpdir(), 'complot-panels-'));
+  const notes = join(box, 'notes');
   mkdirSync(notes, { recursive: true });
   writeFileSync(join(notes, 'notes.txt'), 'Plain files, no repository.\n');
+  expect(inRepository(notes), 'the project folder is in no repository').toBe(false);
+  const branchesBefore = threadBranches();
   let app: ElectronApplication | undefined;
   try {
     let page: Page;
@@ -67,6 +114,10 @@ test('each section keeps its own side panel, across trips and a restart', async 
       await page.keyboard.type('Summarize these notes');
       await page.keyboard.press('Enter');
       await expect(page.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
+      // A plain folder: the thread works in it, with no worktree and no branch of any repository.
+      await expect(page.getByRole('button', { name: /^Workspace:/ })).toHaveCount(0);
+      expect(existsSync(join(dataDir, 'worktrees')), 'no worktree made for the thread').toBe(false);
+      expect(threadBranches(), 'no branch made in this repository').toEqual(branchesBefore);
       await page
         .locator('[data-section="code"]')
         .getByRole('button', { name: 'Toggle side panel' })
@@ -148,8 +199,7 @@ test('each section keeps its own side panel, across trips and a restart', async 
 
     await test.step('after a restart, each section as it was left', async () => {
       await show(page, 'Agents');
-      await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
-      await app?.close().catch(() => undefined);
+      await closeApp(app);
       ({ app, page } = await launchApp({ dataDir }));
       await roomy(app);
       await expect(page.locator('[data-section="agents"]')).toBeVisible();
@@ -167,15 +217,10 @@ test('each section keeps its own side panel, across trips and a restart', async 
       );
     });
   } finally {
-    await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
-    await app?.close().catch(() => undefined);
-    for (let attempt = 0; attempt < 20; attempt++) {
-      try {
-        removeDir(work);
-        break;
-      } catch {
-        await new Promise((done) => setTimeout(done, 1000));
-      }
-    }
+    // Deleted only once the app and its host are gone.
+    await closeApp(app);
+    removeDir(work);
+    removeDir(box);
   }
+  expect(threadBranches(), 'still no branch made in this repository').toEqual(branchesBefore);
 });
