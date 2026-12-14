@@ -228,7 +228,8 @@ export class StatusTracker {
       return {
         ...base,
         state: 'waiting',
-        waitingFor: 'answer',
+        // An approval is allowed or denied, as a request in a conversation is.
+        waitingFor: question.kind === 'approval' ? 'review' : 'answer',
         threadId: question.threadId,
         questionId: question.id,
       };

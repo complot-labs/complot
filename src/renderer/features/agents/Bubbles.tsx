@@ -19,6 +19,7 @@ import {
   FileCard as MediaFileCard,
   NoticeLine,
   Prose,
+  RequestCard,
   type RequestItem,
   SettledRequest,
   type TimelineRow,
@@ -368,6 +369,47 @@ function QuestionNotice({
   const question = questions[id];
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  if (question?.kind === 'approval' && question.request != null) {
+    // An approval that outlived its call: the same card, answered here; then one settled line.
+    const request = { ...question.request, id };
+    if (question.state === 'answered' || question.state === 'cancelled') {
+      const settled: RequestItem = {
+        id: row.item.id,
+        seq: row.item.seq,
+        turnId: row.item.turnId,
+        at: row.item.at,
+        kind: 'request',
+        request: {
+          ...request,
+          state: question.state,
+          answeredWith: question.state === 'answered' ? question.answer : null,
+          note: question.note ?? null,
+        },
+      };
+      return (
+        <AgentAside place={place}>
+          <SettledRequest item={settled} />
+        </AgentAside>
+      );
+    }
+    return (
+      <AgentAside place={place}>
+        <RequestCard
+          request={request}
+          keyboard={false}
+          onAnswer={(answer) =>
+            void host
+              .call('agents.answerAsk', {
+                id,
+                choiceId: answer.choiceId ?? 'deny',
+                note: answer.note ?? null,
+              })
+              .catch(fail)
+          }
+        />
+      </AgentAside>
+    );
+  }
   if (question?.state === 'answered' && question.answer !== null) {
     // Answered late, it reads as a question answered in time: one settled line, one shape.
     const settled: RequestItem = {

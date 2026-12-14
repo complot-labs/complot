@@ -121,6 +121,19 @@ export interface ApprovalRequest {
   readonly input?: unknown;
   /** The site the action touches: `https://shop.example`. */
   readonly origin: string | null;
+  /**
+   * What the ask is for, the same for the same action on the same thing
+   * (`navigate https://shop.example`): while one is open, the same ask joins
+   * it instead of asking again. Without it the title and origin say it.
+   */
+  readonly key?: string;
+  /**
+   * The site an "Always allow" covers, as the person reads it (`shop.example`);
+   * without it the card offers no "always" (an order, a sign-in, an app's action).
+   */
+  readonly site?: string | null;
+  /** `spend`: money moves; the card says what, from whom and the total, and never offers "always". */
+  readonly kind?: 'site' | 'act' | 'spend';
 }
 
 export type ApprovalDecision = 'allow' | 'allowForSite' | 'deny';

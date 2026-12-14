@@ -23,6 +23,8 @@ export interface InstructionInput {
     readonly apps: readonly string[];
     /** Sites the person signed in to in this agent's browser, with their page. */
     readonly sites?: readonly { readonly name: string; readonly url: string }[];
+    /** How the agent may spend money in its browser (`browser` only); absent: no buying tool. */
+    readonly spending?: 'ask' | 'never';
   };
   /** Why the app's tools are missing, when the tool cannot take them. */
   readonly toolsMissing: string | null;
@@ -158,6 +160,19 @@ export function composeInstructions(input: InstructionInput): string {
     how.push(
       `- Browser (${appServerName('browser')}): the browser is your own and keeps its sign-ins. When a page needs the person to sign in or pass a check, ask them to take over the page (ask_person, with signIn for a sign-in): they sign in themselves. Never type a password or a code, never try credentials, never ask for a password in the conversation.`,
     );
+    // Kept short on purpose: a free model follows two plain lines, not a paragraph.
+    how.push(
+      '- Some browser actions wait for the person to allow them. If a tool says they have not answered yet, do not try again: end your turn; their answer arrives as your next message.',
+    );
+    if (tools.spending === 'ask') {
+      how.push(
+        '- Money: before the click that places an order, pays, transfers or bets, call request_purchase with the item, the seller and the total exactly as the page shows them. Make that one final click only after the person allows it. Never type card numbers; the person does that.',
+      );
+    } else if (tools.spending === 'never') {
+      how.push(
+        '- Money: you may not place orders, pay, transfer or bet. If a task needs it, stop and tell the person so.',
+      );
+    }
     const sites = tools.sites ?? [];
     if (sites.length > 0) {
       how.push(
@@ -187,6 +202,10 @@ export function composeInstructions(input: InstructionInput): string {
       `- Complot's tools (memory, browser, routines, asking the person) are not available with this coding tool: ${input.toolsMissing}. When you need the person, say so in your answer.`,
     );
   }
+  // When it has to stop for the person, the agent says so: one sentence, not silence or retries.
+  how.push(
+    '- When you must stop for the person (they have not answered yet, they said no, or something failed for good), tell them in one short sentence what happened and what you need. Do not retry it another way.',
+  );
   if (how.length > 0) out.push(`# How you work\n${how.join('\n')}`);
   if (input.team !== undefined && input.team !== null) out.push(...teamSection(input.team));
 

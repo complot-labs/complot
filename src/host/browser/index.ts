@@ -99,6 +99,15 @@ export default defineDomain('browser', {
         signedIn.add(test);
         return () => signedIn.delete(test);
       },
+      allowSite: async (profile, origin) => {
+        const site = webOrigin(origin);
+        if (site === null) return;
+        sites.set(profile, site, 'allow');
+        ctx.emit('siteRulesChanged', { profile });
+        if (core.available) await core.pushRules(profile);
+      },
+      // Called after the toolset below exists: only once an agent is stopped.
+      forgetAllowed: (profile) => browserTools.forget(profile),
     });
     const strings = () => browserStrings[ctx.settings.get('general.language')];
     const signedIn = new Set<SignedInTest>();
@@ -107,6 +116,7 @@ export default defineDomain('browser', {
       sites,
       log: ctx.log,
       strings,
+      rulesChanged: (profile) => ctx.emit('siteRulesChanged', { profile }),
       signedIn: (profile, url) => [...signedIn].some((test) => test(profile, url)),
     });
     const tools = ctx.service('tools');
@@ -284,6 +294,7 @@ export default defineDomain('browser', {
           throw new RpcError('invalid_params', 'rule must be allow, deny or null');
         }
         sites.set(profile, origin, rule as SiteRuleKind | null);
+        ctx.emit('siteRulesChanged', { profile });
         if (core.available) await core.pushRules(profile);
         return sites.list(profile);
       },
