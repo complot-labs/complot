@@ -445,12 +445,24 @@ function pictureSteps(hold: boolean, salt: number): Step[] {
   ];
 }
 
+/**
+ * The app's first message to a new agent (the agents engine writes it in the screen's
+ * language), and the demo tool's answer to it: one neutral line that fits any role, so a
+ * picture never shows the sample answer as that agent's own words.
+ */
+const FIRST_ANSWERS: readonly (readonly [string, string])[] = [
+  ['Introduce yourself in a sentence or two', 'Hello. What should I start with?'],
+  ['Preséntate en una o dos frases', 'Hola. ¿Con qué empiezo?'],
+];
+
 export function scriptFor(prompt: string): Step[] {
   // The chief speaks first: a hello written only from the facts it was given.
   const greeting = demoGreeting(prompt);
   if (greeting !== null) return [{ type: 'text', text: greeting }];
   const calls = callSteps(prompt);
   if (calls.length > 0) return calls;
+  const first = FIRST_ANSWERS.find(([asked]) => prompt.includes(asked));
+  if (first !== undefined) return [{ type: 'text', text: first[1] }];
   const own = prompt
     .split(/\r?\n/)
     .filter((line) => !line.trimStart().startsWith('>'))
