@@ -45,6 +45,9 @@ import { clock, dayLabel } from './format';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';
+import { DraftCard, NudgeCard } from './presence/Cards';
+import { GreetingBody, MoodFace } from './presence/Greeting';
+import { useGreetingOfTurn } from './presence/store';
 import { useArrival } from './reading/arrival';
 import { foldOf, NOTIFIED, REFUSED, turnStartOf } from './reading/fold';
 import {
@@ -115,10 +118,30 @@ function AgentText({
 }) {
   // A message that is being written when it appears rises into place; one read from history is just there.
   const [arriving] = useState(row.item.streaming);
+  // The chief speaking first: its face in the mood of the moment, and what it named one click away.
+  const greeting = useGreetingOfTurn(row.item.turnId);
   return (
-    <div className="ab-row ab-agent" {...runMarks(place)} data-enter={arriving ? '' : undefined}>
-      <span className="ab-gutter">{place.startsRun && <RunFace turnId={place.turnId} />}</span>
-      <div className="ab-bubble">{content}</div>
+    <div
+      className="ab-row ab-agent"
+      {...runMarks(place)}
+      data-enter={arriving ? '' : undefined}
+      data-greeting={greeting === null ? undefined : greeting.kind}
+    >
+      <span className="ab-gutter">
+        {place.startsRun &&
+          (greeting === null ? (
+            <RunFace turnId={place.turnId} />
+          ) : (
+            <MoodFace greeting={greeting} />
+          ))}
+      </span>
+      <div className="ab-bubble">
+        {greeting === null ? (
+          content
+        ) : (
+          <GreetingBody greeting={greeting} text={row.item.text} streaming={row.item.streaming} />
+        )}
+      </div>
       <span className="ab-meta">
         <Stamp at={row.item.at} />
         {!row.item.streaming && (
@@ -126,6 +149,22 @@ function AgentText({
         )}
       </span>
     </div>
+  );
+}
+
+/**
+ * A turn's work in the conversation. The chief's thoughts before it speaks first are about the
+ * facts it was handed, the app's own words: the greeting alone shows.
+ */
+function TurnWork({ row, place }: { readonly row: Row<'work'>; readonly place: RowPlace }) {
+  const greeting = useGreetingOfTurn(row.nodes[0]?.item.turnId ?? null);
+  if (greeting !== null) return null;
+  return (
+    <AgentWork
+      place={place}
+      content={<AgentSteps row={row} />}
+      first={row.nodes[0]?.item ?? null}
+    />
   );
 }
 
@@ -755,6 +794,18 @@ function noticeBody(
           <MadeCard item={item} fallback={content} />
         </AgentAside>
       );
+    case 'draft':
+      return (
+        <AgentAside place={place}>
+          <DraftCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'nudge':
+      return (
+        <AgentAside place={place}>
+          <NudgeCard item={item} fallback={content} />
+        </AgentAside>
+      );
     default:
       if (place.author === 'agent') return <AgentAside place={place}>{content}</AgentAside>;
       return <div className="ab-row ab-inset">{content}</div>;
@@ -771,6 +822,9 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
           return null;
         case 'greeting':
           return <HelloMarker />;
+        // The app asking the chief to greet: the greeting itself is all that shows.
+        case 'presence':
+          return null;
         case 'routine':
           return <RoutineMarker row={row} place={place} />;
         case 'watch':
@@ -784,13 +838,7 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
     case 'work':
       // A turn's work reads as one line of what was done; nothing at all when no step says anything.
       if (!showsWork(row)) return null;
-      return (
-        <AgentWork
-          place={place}
-          content={<AgentSteps row={row} />}
-          first={row.nodes[0]?.item ?? null}
-        />
-      );
+      return <TurnWork row={row} place={place} />;
     case 'notice':
       return noticeBody(row.item, place, content, info.previous);
     case 'notices':

@@ -1,0 +1,213 @@
+/*
+ * What the chief says first: its greeting's rows and the cards it leaves (a
+ * reply prepared for a mail, a project left aside, one thing it can do). The
+ * cards are request cards (`.th-request`); this sheet only adds their parts.
+ * Nothing here paints a surface of its own over the conversation's.
+ */
+
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by the part they style, not by weight */
+
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* ── The greeting ─────────────────────────────────────────────────────── */
+  .pr-face {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+  }
+  .pr-greeting {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  /* The rows start where the words start: their own padding hangs outside. */
+  .pr-items {
+    margin-inline: calc(-1 * var(--space-8));
+  }
+  /* In a narrow column a greeting with rows takes the whole of it, its time and copy under it:
+     at a bubble's share its rows were cut to a few words. */
+  @container thread (width < 560px) {
+    .ab-agent[data-greeting]:has(.pr-items) {
+      grid-template-columns: var(--ab-gutter) minmax(0, 1fr);
+      max-width: none;
+      & > .ab-bubble {
+        justify-self: stretch;
+      }
+      & > .ab-meta {
+        grid-column: 2;
+        margin-inline-start: 0;
+      }
+    }
+    .pr-items .ch-jump-meta {
+      flex-wrap: wrap;
+      white-space: normal;
+    }
+  }
+  .pr-item-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-badge);
+    height: var(--h-badge);
+    border-radius: var(--r-badge);
+    background: var(--fill-2);
+    color: var(--text-2);
+  }
+
+  /* ── The cards ────────────────────────────────────────────────────────── */
+  .pr-line {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  /* The mail it answers is one click away: the line itself is the way there. */
+  .pr-source {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 0.2em;
+    cursor: default;
+    &:hover {
+      color: var(--text);
+      text-decoration-color: currentColor;
+    }
+    &:focus-visible {
+      border-radius: var(--r-xs);
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  /* The reply as it will leave: who, about what, the words. */
+  .pr-mail {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-6) var(--space-12);
+    min-width: 0;
+    padding: var(--space-12);
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .pr-field {
+    display: contents;
+  }
+  .pr-editing {
+    align-items: center;
+  }
+  .pr-label {
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .pr-value {
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+  }
+  .pr-body,
+  .pr-body-edit {
+    grid-column: 1 / -1;
+  }
+  .pr-body {
+    max-height: calc(var(--type-prose-line) * 12);
+    margin: 0;
+    padding-block-start: var(--space-6);
+    overflow-y: auto;
+    border-block-start: var(--hair) solid var(--line);
+    color: var(--text);
+    font-size: var(--type-prose);
+    line-height: var(--type-prose-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .pr-body-edit {
+    width: 100%;
+    min-height: calc(var(--type-prose-line) * 4);
+  }
+  /* How it ended, in one line under it: sent, or why it was not. */
+  .pr-state {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+    & > .ui-icon {
+      flex: none;
+      color: var(--ok);
+    }
+    &[data-state="failed"] {
+      color: var(--bad);
+    }
+  }
+
+  /* ── How far along: one mark per thing the chief can do ───────────────── */
+  .pr-marks {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .pr-mark {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-badge);
+    height: var(--h-badge);
+    border-radius: var(--r-badge);
+    color: var(--text-2);
+    /* Not seen yet: a dot where its mark will be. */
+    & > .ui-icon {
+      display: none;
+    }
+    &::after {
+      content: "";
+      width: var(--space-6);
+      height: var(--space-6);
+      border-radius: var(--r-full);
+      background: var(--line-strong);
+    }
+    &:is([data-seen], [data-current]) {
+      background: var(--fill-2);
+      & > .ui-icon {
+        display: block;
+      }
+      &::after {
+        content: none;
+      }
+    }
+    &[data-current] {
+      color: var(--text);
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    }
+    /* Joined by a line to the one before it. */
+    & + & {
+      margin-inline-start: var(--space-12);
+      &::before {
+        content: "";
+        position: absolute;
+        inset-inline-end: 100%;
+        width: var(--space-12);
+        height: var(--hair);
+        background: var(--line-strong);
+      }
+    }
+  }
+}

@@ -122,6 +122,8 @@ function turnsOf(
   for (const item of items) {
     if (item.kind !== 'user' || item.turnId === null || item.at < since) continue;
     if (seen.has(item.turnId) || excluded(item.turnId)) continue;
+    // The chief's hello when the person came back is no work of the team's.
+    if (item.origin?.kind === 'presence') continue;
     seen.add(item.turnId);
     const end = ends.get(item.turnId);
     const status = end?.summary.status ?? 'running';

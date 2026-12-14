@@ -77,6 +77,7 @@ export const readingStrings = defineStrings({
     // A briefing that failed
     briefingStopped: 'Complot closed before it was written',
     briefingInterrupted: 'It was stopped',
+    briefingNoReason: 'The tool ended the turn without saying why',
     retry: 'Retry',
   },
   es: {
@@ -147,6 +148,7 @@ export const readingStrings = defineStrings({
 
     briefingStopped: 'Complot se cerró antes de escribirlo',
     briefingInterrupted: 'Se detuvo',
+    briefingNoReason: 'La herramienta terminó el turno sin decir por qué',
     retry: 'Reintentar',
   },
 });

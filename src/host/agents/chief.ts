@@ -239,6 +239,8 @@ function askedBy(
       return 'the app, greeting it';
     case 'watch':
       return `its watch on ${origin.app}`;
+    case 'presence':
+      return 'the app, asking it to greet the person';
   }
 }
 

@@ -54,6 +54,7 @@ import { catalogApp } from '../../shared/app-catalog';
 import type { PolicyMode } from '../../shared/browser';
 import { clockTime, type Language } from '../../shared/i18n';
 import { levelOf, spendingAt } from '../../shared/levels';
+import type { SpeaksFirst } from '../../shared/presence';
 import type {
   Item,
   ItemOp,
@@ -100,6 +101,7 @@ import {
   taskLine,
 } from './delegations';
 import { renderDigest, type TeamDigest, teamDigest, waitingTag } from './digest';
+import { DraftDesk } from './drafts';
 import {
   answerForModel,
   answerToChief,
@@ -113,6 +115,7 @@ import {
   taskForModel,
   watchForModel,
 } from './framing';
+import { type CodeReader, Greeter, presenceSources } from './greetings';
 import { heldBy } from './holds';
 import { composeInstructions, purposeOf, type TeamMember } from './instructions';
 import { TeamLead } from './lead';
@@ -199,6 +202,10 @@ export interface CoreSettings {
   newAgentsPerDay?(): number;
   /** The most agents the chief leads (default 12). */
   teamSize?(): number;
+  /** When the chief speaks first (default: when the person comes back). */
+  speaksFirst?(): SpeaksFirst;
+  /** One thing the chief can do, under its first greeting of the day (default on). */
+  dailyTip?(): boolean;
 }
 
 export interface CoreOptions {
@@ -236,6 +243,8 @@ export interface CoreOptions {
   readonly site?: (service: string) => ListedSite | null;
   /** How long the chief's wakes wait (tests shorten them). */
   readonly chiefWaits?: Waits;
+  /** The person's projects and their changes, for what the chief says first; `null` without them. */
+  readonly code?: () => CodeReader | null;
 }
 
 const NAME_LIMIT = 40;
@@ -324,6 +333,10 @@ export class AgentsCore {
   readonly scheduler: Scheduler;
   /** The chief of staff's work: agents it creates, reads back, follows up, supervises. */
   readonly lead: TeamLead;
+  /** The chief of staff speaks first: its greetings and the cards under them. */
+  readonly greeter: Greeter;
+  /** Replies agents prepared for mails, sent on the person's press. */
+  readonly drafts: DraftDesk;
   readonly #o: CoreOptions;
   readonly #clock: SchedulerClock;
   readonly #providers = new Map<string, ProviderStatus>();
@@ -520,6 +533,57 @@ export class AgentsCore {
       },
       this.#clock,
     );
+    this.drafts = new DraftDesk({
+      clock: this.#clock,
+      db: options.db,
+      appsOf: (agentId, threadId) =>
+        this.store.get(agentId)?.tools.apps === true
+          ? this.apps.grantedTo([`agent:${agentId}`, `thread:${threadId}`])
+          : [],
+      app: (appId) => this.apps.get(appId),
+      tools: (app, signal) => this.accounts.tools(app, signal),
+      call: (app, tool, input, signal) => this.accounts.call(app, tool, input, signal),
+      items: (threadId) => this.#o.sessions.items({ threadId, beforeSeq: null, limit: 80 }).items,
+      note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
+      emit: (draft) => this.#o.emit('draftChanged', draft),
+    });
+    const sources = presenceSources({
+      db: options.db,
+      clock: this.#clock,
+      sessions: options.sessions,
+      code: () => options.code?.() ?? null,
+      agents: () => this.store.list(),
+      status: (agentId) => this.status.get(agentId),
+      attention: () => this.attentionItems(),
+      drafts: () => this.drafts.store.ready(),
+      appsOn: (agentId) => this.apps.grantedTo([`agent:${agentId}`]),
+      briefing: (agentId) => this.routines.list(agentId).some((routine) => routine.briefing),
+      apps: () => this.apps.list().length,
+      watches: () => this.watches.list(null).length,
+    });
+    this.greeter = new Greeter({
+      clock: this.#clock,
+      log: options.log.child('greeter'),
+      db: options.db,
+      sessions: options.sessions,
+      settings: {
+        speaksFirst: () => options.settings.speaksFirst?.() ?? 'back',
+        dailyTip: () => options.settings.dailyTip?.() ?? true,
+        language: () => options.settings.language(),
+      },
+      chief: () => this.primary(),
+      ready: (agent) => this.#o.sessions.isReady(agent.providerId),
+      ensureMain: (agent) => this.#ensureMain(agent),
+      note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
+      facts: (chief) => sources.facts(chief),
+      stale: () => sources.stale(),
+      tips: (chief) => sources.tips(chief),
+      scheduleBriefing: (time) => {
+        this.briefingPreset({ time, timeZone: null });
+      },
+      emit: (event, payload) => this.#o.emit(event, payload as never),
+      stopped: () => this.#stopped,
+    });
   }
 
   /** Subscribes to the engine and the browser, recovers what a previous host left, starts the scheduler. */
@@ -554,6 +618,8 @@ export class AgentsCore {
     this.questions.recover();
     this.lead.resume();
     this.#recoverBriefings();
+    this.greeter.start();
+    this.drafts.start();
     this.#expireProposals();
     const now = this.#clock.now();
     for (const message of this.messages.abandon(now)) this.#o.emit('messageChanged', message);
@@ -654,6 +720,7 @@ export class AgentsCore {
     this.sites.stop();
     this.questions.stop();
     this.lead.stop();
+    this.greeter.stop();
     for (const off of this.#offs.splice(0)) off();
   }
 
@@ -1224,6 +1291,8 @@ export class AgentsCore {
     const granted = agent.tools.apps
       ? this.apps.grantedTo([`agent:${agent.id}`, `thread:${thread.id}`])
       : [];
+    // With an app on, it may prepare a reply to a mail for the person to send.
+    if (granted.length > 0) toolsets.push('replies');
     const apps = await this.apps.servers(granted);
     const remotes = this.#remotes(
       granted,
@@ -3562,7 +3631,14 @@ export class AgentsCore {
     if (current === null || current.state !== 'writing') return;
     const words = this.#words();
     const ok = outcome.status === 'completed';
-    const error = ok ? null : (outcome.error ?? `The turn ended ${outcome.status}`);
+    // A tool can end a turn as failed without a word on the end itself: its reason is then a
+    // warning of that turn (the process exited, the tool refused). Without either, the plain
+    // status, which the interface says in its own words.
+    const error = ok
+      ? null
+      : (outcome.error ??
+        this.#turnWarning(outcome.threadId, outcome.turnId) ??
+        `The turn ended ${outcome.status}`);
     const ended: Briefing = {
       ...current,
       state: ok ? 'done' : 'failed',
@@ -3587,6 +3663,27 @@ export class AgentsCore {
       );
     }
     this.#o.emit('briefingChanged', ended);
+  }
+
+  /** The last warning a turn left in its conversation, in the tool's or the app's words. */
+  #turnWarning(threadId: string, turnId: string | null): string | null {
+    if (turnId === null) return null;
+    const { items } = this.#o.sessions.items({ threadId, beforeSeq: null, limit: 80 });
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      if (item === undefined || item.turnId !== turnId) continue;
+      if (item.kind === 'turnEnd' && (item.summary.error ?? '').trim() !== '') {
+        return item.summary.error;
+      }
+      if (
+        item.kind === 'notice' &&
+        item.notice.level !== 'info' &&
+        item.notice.text.trim() !== ''
+      ) {
+        return item.notice.text.trim();
+      }
+    }
+    return null;
   }
 
   /** At startup: a briefing a previous host was writing will not finish. */

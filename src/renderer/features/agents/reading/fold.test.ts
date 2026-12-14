@@ -980,7 +980,11 @@ describe('what the reading says', () => {
     expect(briefingReason('Complot stopped before the briefing was written', en)).toBe(
       'Complot closed before it was written',
     );
-    expect(briefingReason('The turn ended failed', en)).toBeNull();
+    // Never a failure without a reason: when the tool gave none, that is said.
+    expect(briefingReason('The turn ended failed', en)).toBe(
+      'The tool ended the turn without saying why',
+    );
+    expect(briefingReason(null, en)).toBe('The tool ended the turn without saying why');
     expect(briefingReason('The usage limit was reached.', en)).toBe('The usage limit was reached');
   });
 });

@@ -423,4 +423,77 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_questions ADD COLUMN answered_by TEXT;
     `,
   },
+  {
+    // The chief of staff speaks first. A greeting: the facts it was written from (JSON), the
+    // local day it belongs to (days turn at 04:00) and how it went. `agents_presence_marks`:
+    // what was already greeted, what the person put off (until `until`) and which of the
+    // chief's abilities were shown. A reply prepared for a mail waits for the person's press
+    // (`agents_drafts`); `reply` is the app's input for its send tool besides To, Subject and
+    // the text (JSON). The small cards under a greeting (`agents_nudges`).
+    name: 'chief-speaks-first',
+    up: `
+      CREATE TABLE agents_greetings (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT,
+        turn_id TEXT,
+        kind TEXT NOT NULL,
+        day TEXT NOT NULL,
+        away_ms INTEGER,
+        facts TEXT NOT NULL,
+        older INTEGER NOT NULL DEFAULT 0,
+        mood TEXT NOT NULL,
+        state TEXT NOT NULL,
+        error TEXT,
+        said TEXT,
+        created_at INTEGER NOT NULL,
+        ended_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_greetings_day ON agents_greetings(day);
+      CREATE INDEX agents_greetings_turn ON agents_greetings(turn_id);
+      CREATE TABLE agents_presence_marks (
+        key TEXT PRIMARY KEY,
+        at INTEGER NOT NULL,
+        until INTEGER
+      ) STRICT;
+      CREATE TABLE agents_drafts (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        item_id TEXT,
+        app_id TEXT NOT NULL,
+        app TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        to_addr TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        about TEXT,
+        reply TEXT,
+        source_item_id TEXT,
+        state TEXT NOT NULL,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        sent_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_drafts_agent ON agents_drafts(agent_id, created_at);
+      CREATE TABLE agents_nudges (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT,
+        item_id TEXT,
+        greeting_id TEXT,
+        subject TEXT NOT NULL,
+        project TEXT,
+        tip TEXT,
+        offer TEXT,
+        state TEXT NOT NULL,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        answered_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_nudges_subject ON agents_nudges(kind, subject, created_at);
+    `,
+  },
 ];

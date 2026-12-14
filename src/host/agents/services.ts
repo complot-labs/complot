@@ -1,4 +1,5 @@
 import type { Agent, AgentStatus } from '../../shared/agents';
+import type { Presence } from '../../shared/notify';
 
 /**
  * The agents domain as other host domains use it (`ctx.service('agents')`).
@@ -15,6 +16,16 @@ export interface AgentsService {
   roomOfThread(threadId: string): string | null;
   /** The chief of staff whose open task a conversation works on, when it is one. */
   chiefOfThread?(threadId: string): string | null;
+  /**
+   * What the window reported about the person, as the notify domain heard it: the chief of
+   * staff speaks first when the person is active.
+   */
+  heard?(presence: Presence): void;
+  /**
+   * The chief wrote this turn because it spoke first (a greeting): its end is not news of its
+   * own, the greeting shows where it is said.
+   */
+  spokeFirst?(threadId: string, turnId: string | null): boolean;
   /** An agent was created, changed (`agent`) or deleted (`agent: null`). Returns the remover. */
   subscribe(
     listener: (event: { readonly id: string; readonly agent: Agent | null }) => void,
