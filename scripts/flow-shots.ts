@@ -246,6 +246,69 @@ for (const theme of ['dark', 'light'] as const) {
       index(`${file}  ${what}`);
       say(`  ${file}`);
     };
+    /**
+     * Each mark as it is drawn, every pixel made four times larger (no smoothing): the three
+     * badges of the cards and the settled line's shield with a check.
+     */
+    const marks = async (): Promise<void> => {
+      const parts = [
+        page.locator('.th-request[data-type="approval"] .th-request-mark').first(),
+        page.locator('.th-request[data-type="question"] .th-request-mark').first(),
+        page.locator('.th-request[data-type="plan"] .th-request-mark').first(),
+        page
+          .locator('.th-row-lead svg')
+          .filter({ has: page.locator('path[d^="M5.8 8"]') })
+          .first(),
+      ];
+      const pngs: string[] = [];
+      for (const part of parts) {
+        await part.scrollIntoViewIfNeeded();
+        const box = await part.boundingBox();
+        if (box === null) throw new Error('marks: one is not drawn');
+        // A margin of 4 px, so the badge's edge is seen against the card.
+        const png = await page.screenshot({
+          clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 },
+        });
+        pngs.push(png.toString('base64'));
+      }
+      const data = await page.evaluate(async (list) => {
+        const images = await Promise.all(
+          list.map(
+            (b64) =>
+              new Promise<HTMLImageElement>((done, fail) => {
+                const image = new Image();
+                image.onload = () => done(image);
+                image.onerror = fail;
+                image.src = `data:image/png;base64,${b64}`;
+              }),
+          ),
+        );
+        const scale = 4;
+        const gap = 24;
+        const width = images.reduce((sum, image) => sum + image.width * scale + gap, gap);
+        const height = Math.max(...images.map((image) => image.height * scale)) + gap * 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        if (context === null) throw new Error('no canvas');
+        context.imageSmoothingEnabled = false;
+        context.fillStyle = getComputedStyle(document.body).backgroundColor;
+        context.fillRect(0, 0, width, height);
+        let x = gap;
+        for (const image of images) {
+          context.drawImage(image, x, gap, image.width * scale, image.height * scale);
+          x += image.width * scale + gap;
+        }
+        return canvas.toDataURL('image/png').split(',')[1] ?? '';
+      }, pngs);
+      const file = `marks-x4-${suffix}.png`;
+      writeFileSync(join(out, file), Buffer.from(data, 'base64'));
+      index(
+        `${file}  the marks four times larger, pixel for pixel: approval, question, plan badges at 14 px; the allowed shield`,
+      );
+      say(`  ${file}`);
+    };
     /** The last card ends above the dock: none of its choices is under the field. */
     const clearsDock = async (): Promise<void> => {
       const gap = await page.evaluate(
@@ -390,6 +453,11 @@ for (const theme of ['dark', 'light'] as const) {
         'site-card',
         'the site ask: "Open <site>?", Allow, Always allow <site>, Deny, the quiet Permission',
       );
+      await shot(
+        'roster-ask',
+        'the roster row while the ask is open: the ask named, the Review chip',
+        page.locator('.ag-row[data-agent]').first(),
+      );
       await small('site-card', 'the site ask at 720x600');
       await page.locator(`${card} [data-action="open-level"]`).click();
       await page.waitForSelector('[data-section="permission"]');
@@ -411,6 +479,15 @@ for (const theme of ['dark', 'light'] as const) {
       await choose(new RegExp(`^${w.allow}$`));
       await settled();
       await shot('site-allowed-once', 'the site ask settled as Allow once: one line');
+      await shot(
+        'site-allowed-once-part',
+        'the settled line alone: the shield with a check, the verdict, what it asked',
+        page
+          .locator(`${room} .th-item`)
+          .filter({ hasText: /Allowed once|Permitido una vez/ })
+          .last(),
+      );
+      await small('site-allowed-once', 'the settled line at 720x600');
 
       // ── The purchase: amount and seller in the title; the shop's count ─────
       await send(page, w.buyLamp);
@@ -686,6 +763,20 @@ for (const theme of ['dark', 'light'] as const) {
       if (landed !== 'access') throw new Error(`Change landed on ${landed}`);
       await away();
       await shot('level-lifted-change', "Change pressed: the tool's own mode, in view and focused");
+
+      // ── The marks of the three cards, from the cards' own page ─────────────
+      await page.evaluate(() => {
+        window.location.hash = '#/dev/thread/requests';
+      });
+      await page.waitForSelector('.th-request[data-type="plan"]');
+      await settle(page, 700);
+      for (const type of ['approval', 'question', 'plan'] as const) {
+        const one = page.locator(`.th-request[data-type="${type}"]`).first();
+        await one.scrollIntoViewIfNeeded();
+        await settle(page, 300);
+        await shot(`card-${type}`, `the ${type} card: its mark in the badge`, one);
+      }
+      await marks();
     } catch (error) {
       failed = true;
       await page
