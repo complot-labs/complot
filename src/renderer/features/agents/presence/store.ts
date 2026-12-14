@@ -97,12 +97,31 @@ function toastInCode(greeting: Greeting): void {
   });
 }
 
+/** Scripted runs drive time and a prepared reply from here (the host refuses it otherwise). */
+interface PresenceProbe {
+  jump(shiftMs: number): Promise<void>;
+  prepare(reply: {
+    app: string;
+    to: string;
+    subject: string;
+    body: string;
+    about: string | null;
+  }): Promise<void>;
+}
+
 let wired = false;
 
 /** Starts listening to the host and reads what is kept. Safe to call from every mount. */
 export function wirePresence(): void {
   if (wired) return;
   wired = true;
+  if (import.meta.env.COMPLOT_DEV_PAGES) {
+    const probe: PresenceProbe = {
+      jump: (shiftMs) => host.call('agents.presenceTest', { shiftMs }),
+      prepare: (reply) => host.call('agents.presenceTest', { shiftMs: 0, prepare: reply }),
+    };
+    (window as unknown as { __complotPresence?: PresenceProbe }).__complotPresence = probe;
+  }
   host.on('agents.greetingChanged', (greeting) => {
     const before = presenceStore.get().greetings[greeting.id];
     keep('greetings', greeting);

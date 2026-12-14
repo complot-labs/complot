@@ -1499,7 +1499,24 @@ export interface AgentsDomain {
      * forward by `shiftMs`, then counts the person as active, so a scripted run sees a new day
      * or a return after hours without waiting for one.
      */
-    presenceTest: { params: { readonly shiftMs: number }; result: void };
+    /**
+     * Scripted runs only (`COMPLOT_TEST_PRESENCE`): time moves on by `shiftMs` and the person
+     * is active again; with `prepare`, the chief first prepares that reply in its conversation,
+     * as its own tool would.
+     */
+    presenceTest: {
+      params: {
+        readonly shiftMs: number;
+        readonly prepare?: {
+          readonly app: string;
+          readonly to: string;
+          readonly subject: string;
+          readonly body: string;
+          readonly about: string | null;
+        };
+      };
+      result: void;
+    };
   };
   events: {
     changed: Agent;

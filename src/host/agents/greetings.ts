@@ -1169,7 +1169,10 @@ export class Greeter {
       setting: this.#h.settings.speaksFirst(),
       chief: live,
       today: this.greetings.countOn(day),
-      skipped: this.marks.has(skippedKey(day), now),
+      // A chief made today introduced itself when it was made: that was the day's greeting.
+      skipped:
+        this.marks.has(skippedKey(day), now) ||
+        (chief !== null && localDay(chief.createdAt) === day),
       awayMs: pending !== null ? AWAY_MS : away,
       fresh: fresh.length,
       hold: live ? this.#hold(chief, chiefThread) : null,

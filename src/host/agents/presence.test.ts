@@ -74,7 +74,8 @@ const users = (items: readonly Item[]) => items.flatMap((i) => (i.kind === 'user
 async function office(
   options: { code?: CodeReader; speaksFirst?: 'back' | 'daily' | 'never' } = {},
 ) {
-  const clock = new FakeClock(nineToday());
+  // The team was made yesterday: a chief made today said its hello when it was made.
+  const clock = new FakeClock(nineToday() - DAY);
   const test = await makeCore({
     clock,
     ...(options.code === undefined ? {} : { code: options.code }),
@@ -85,6 +86,7 @@ async function office(
   cleanup.push(test.dispose);
   const chief = await test.core.createPrimary({ providerId: 'demo', controls: {}, name: 'Lead' });
   const writer = await test.core.create(draft('Writer', { role: 'drafts posts' }));
+  await clock.advance(DAY);
   const greeter = test.core.greeter;
   /** The person leaves now and is back after `ms`. */
   const leave = async (ms: number): Promise<Greeting | null> => {
@@ -550,6 +552,22 @@ describe('the greeting in the chief conversation', () => {
     const next = await daily.done(await daily.leave(20 * HOUR));
     expect(next.kind).toBe('first');
     expect(next.facts.map((fact) => fact.kind)).toEqual(['question']);
+  });
+
+  it('does not greet again the day the chief was made: its hello was that day greeting', async () => {
+    const clock = new FakeClock(nineToday());
+    const test = await makeCore({ clock, waitMs: 100 });
+    cleanup.push(test.dispose);
+    await test.core.createPrimary({ providerId: 'demo', controls: {}, name: 'Lead' });
+    const greeter = test.core.greeter;
+    expect(await greeter.heard(here)).toBeNull();
+    expect(greeter.last?.decision.kind).toBe('quiet');
+    expect(greeter.greetings.list(10)).toHaveLength(0);
+    // The next morning it is the first activity of a day like any other.
+    await greeter.heard(away);
+    await clock.advance(DAY);
+    const next = await greeter.heard(here);
+    expect(next).toMatchObject({ kind: 'first' });
   });
 
   it('drops the day first greeting when the person talks to the chief before it could be said', async () => {

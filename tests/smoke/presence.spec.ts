@@ -1,0 +1,221 @@
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { type StandIn, startStandIn } from '../../scripts/lib/standin-mail.ts';
+
+/**
+ * The chief of staff speaks first, in the real built app with the demo tool
+ * and a stand-in mailbox on this machine: a new day brings its greeting, the
+ * one thing it can do that day becomes a routine when accepted, a reply it
+ * prepared reaches the mailbox only when the person edits it and presses
+ * Send, and in Code a new greeting is one quiet line that leads to it. Time
+ * moves through the scripted runs' own hook (`COMPLOT_TEST_PRESENCE`).
+ */
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const room = '.ag-room';
+
+interface Probe {
+  jump(shiftMs: number): Promise<void>;
+}
+
+/** Time moves on and the person is active again: what the window would report on their return. */
+async function jump(page: Page, shiftMs: number): Promise<void> {
+  await page.evaluate(
+    (ms) => (window as unknown as { __complotPresence: Probe }).__complotPresence.jump(ms),
+    shiftMs,
+  );
+}
+
+async function idle(page: Page): Promise<void> {
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 90_000 });
+}
+
+async function send(page: Page, text: string): Promise<void> {
+  await page.locator(`${room} .composer-editor`).click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+}
+
+const call = (tool: string, args: unknown): string => `call ${tool} ${JSON.stringify(args)}`;
+
+test('the chief greets a new day, its offer becomes a routine, a reply is sent only on Send, and Code leads to it', async () => {
+  mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+  const work = mkdtempSync(join(ROOT, '.tmp', 'presence-'));
+  const signIns = join(work, 'sign-ins.txt');
+  const opened = (): string[] => {
+    try {
+      return readFileSync(signIns, 'utf8')
+        .split('\n')
+        .filter((line) => line !== '');
+    } catch {
+      return [];
+    }
+  };
+  let mail: StandIn | undefined;
+  let app: ElectronApplication | undefined;
+  try {
+    mail = await startStandIn({
+      name: 'Fastmail stand-in',
+      seed: [
+        {
+          from: 'ada@example.com',
+          subject: 'Lunch on Friday',
+          body: 'Are we still on for Friday at noon?',
+        },
+      ],
+    });
+    const launched = await launchApp({
+      dataDir: join(work, 'data'),
+      env: {
+        COMPLOT_TEST_PRESENCE: '1',
+        COMPLOT_TEST_SIGNIN_FILE: signIns,
+        COMPLOT_TEST_APP_ADDRESSES: JSON.stringify({ fastmail: mail.url }),
+      },
+      settings: { 'workspace.section': 'agents' },
+    });
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const greetings = page.locator(`${room} .ab-agent[data-greeting]`);
+    const tip = page.locator(`${room} [data-card="tip"]`);
+
+    await test.step('a chief made today said its hello: no second greeting the same day', async () => {
+      await page.locator('[data-action="create-chief"]').click();
+      await page.locator('[data-form="create-agent"] [data-action="create"]').click();
+      await expect(page.locator('.ch-tile[data-chief]')).toHaveCount(1);
+      await idle(page);
+      await jump(page, 3 * HOUR);
+      await expect(greetings).toHaveCount(0);
+    });
+
+    await test.step('a new day brings the greeting, as the chief newest message', async () => {
+      await jump(page, DAY);
+      await expect(greetings).toHaveCount(1, { timeout: 60_000 });
+      const first = greetings.first();
+      await expect(first).toHaveAttribute('data-greeting', 'first');
+      await expect(first.locator('.pr-greeting')).toContainText('Nothing new needs you');
+      // Nothing gathered: two lines, no list.
+      await expect(first.locator('.pr-items')).toHaveCount(0);
+      await expect(first.locator('.pr-face')).toHaveCount(1);
+      // The app's request to greet is not a message of the person's.
+      await expect(page.locator(`${room} .th-user`, { hasText: 'Greet the person' })).toHaveCount(
+        0,
+      );
+      await idle(page);
+      // One thing it can do, under it.
+      await expect(tip).toHaveCount(1);
+      await expect(tip).toContainText('A briefing every morning');
+      await expect(tip.locator('.pr-mark')).toHaveCount(4);
+      await expect(tip.locator('.pr-mark[data-current]')).toHaveCount(1);
+    });
+
+    await test.step('the offer accepted becomes a routine', async () => {
+      await tip.locator('[data-action="accept"]').click();
+      await expect(tip).toHaveAttribute('data-state', 'accepted');
+      await expect(tip).toContainText('Scheduled');
+      await expect(tip.locator('[data-action]')).toHaveCount(0);
+      const routines = page.locator('[data-section="routines"] .ag-routine');
+      await expect(routines).toHaveCount(1);
+      await expect(routines).toContainText('Daily briefing');
+    });
+
+    await test.step('a mailbox is connected and switched on for the chief', async () => {
+      await page.evaluate(`window.location.hash = '#/settings/apps'`);
+      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      await dialog.locator('.ag-cell[data-service="fastmail"]').click();
+      const entry = dialog.locator('.ag-page[data-service="fastmail"]');
+      const seen = opened().length;
+      await entry.locator('[data-action="connect"]').click();
+      await expect.poll(() => opened().length, { timeout: 15_000 }).toBeGreaterThan(seen);
+      await fetch(await (mail as StandIn).approve(opened().at(-1) as string));
+      const held = entry.locator('[data-held="Fastmail"]');
+      await expect(held).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+      await entry.getByRole('switch', { name: 'Vera' }).click();
+      await expect(entry.getByRole('switch', { name: 'Vera' })).toBeChecked();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      const apps = page.locator('[data-section="tools"]').getByRole('switch', { name: 'Apps' });
+      if (!(await apps.isChecked())) await apps.click();
+      await expect(apps).toBeChecked();
+    });
+
+    await test.step('a reply it prepared is sent only on the press, edited, through the app', async () => {
+      await send(
+        page,
+        call('complot-replies.prepare_reply', {
+          app: 'Fastmail',
+          to: 'ada@example.com',
+          subject: 'Re: Lunch on Friday',
+          body: 'Yes, Friday at noon works.',
+          about: 'Ada asked about lunch on Friday',
+        }),
+      );
+      const card = page.locator(`${room} [data-card="draft"]`);
+      await expect(card).toHaveCount(1, { timeout: 60_000 });
+      await idle(page);
+      await expect(card).toHaveAttribute('data-state', 'ready');
+      await expect(card).toContainText('Reply to ada@example.com');
+      await expect(card).toContainText('Yes, Friday at noon works.');
+      // Prepared is not sent: nothing reached the mailbox.
+      expect((mail as StandIn).sent).toHaveLength(0);
+      await card.locator('[data-action="edit"]').click();
+      await card.locator('[data-edit="body"]').fill('Yes, Friday at noon works. See you there.');
+      await card.locator('[data-action="save"]').click();
+      await expect(card).toContainText('See you there.');
+      expect((mail as StandIn).sent).toHaveLength(0);
+      await card.locator('[data-action="send"]').click();
+      await expect(card).toHaveAttribute('data-state', 'sent', { timeout: 30_000 });
+      await expect(card).toContainText('through Fastmail');
+      await expect(card.locator('[data-action]')).toHaveCount(0);
+      expect((mail as StandIn).sent).toEqual([
+        {
+          to: 'ada@example.com',
+          subject: 'Re: Lunch on Friday',
+          body: 'Yes, Friday at noon works. See you there.',
+        },
+      ]);
+    });
+
+    await test.step('in Code, a new greeting is one quiet line that opens the conversation at it', async () => {
+      // Something new while the person is away: a second reply waits for them.
+      await send(
+        page,
+        call('complot-replies.prepare_reply', {
+          app: 'Fastmail',
+          to: 'ben@example.com',
+          subject: 'Re: Invoice',
+          body: 'Thanks, it is paid.',
+        }),
+      );
+      await expect(page.locator(`${room} [data-card="draft"]`)).toHaveCount(2, { timeout: 60_000 });
+      await idle(page);
+      await page.getByRole('tab', { name: 'Code' }).click();
+      await expect(page.locator('[data-section="code"]')).toBeVisible();
+      await jump(page, 3 * HOUR);
+      const line = page.locator('.ui-toast', { hasText: 'Welcome back' });
+      await expect(line).toHaveCount(1, { timeout: 60_000 });
+      await expect(line.locator('.ui-toast-about')).toHaveText('Vera');
+      await line.getByRole('button', { name: 'Open' }).click();
+      await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
+      const back = page.locator(`${room} .ab-agent[data-greeting="back"]`);
+      await expect(back).toHaveCount(1);
+      await expect(back).toBeInViewport();
+      // It names the reply that waits, one click from the card.
+      const item = back.locator('.pr-item[data-kind="draft"]');
+      await expect(item).toHaveCount(1);
+      await expect(item).toContainText('Reply to ben@example.com');
+      // Still only the press sends.
+      expect((mail as StandIn).sent).toHaveLength(1);
+    });
+
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close().catch(() => undefined);
+    await mail?.close();
+    removeDir(work);
+  }
+});

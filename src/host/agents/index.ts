@@ -1018,7 +1018,28 @@ export default defineDomain('agents', {
         if (process.env.COMPLOT_TEST_PRESENCE === undefined) {
           throw new RpcError('invalid_params', 'Not available');
         }
-        await core.greeter.jump(int(obj(params).shiftMs, 'shiftMs', 0, 30 * 24 * 3_600_000));
+        const p = obj(params);
+        if (p.prepare !== undefined) {
+          const reply = obj(p.prepare);
+          const chief = core.primary();
+          if (chief === null || chief.mainThreadId === null) {
+            throw new RpcError('invalid_params', 'No chief of staff with a conversation');
+          }
+          await core.drafts.prepare(
+            chief.id,
+            chief.mainThreadId,
+            {
+              app: str(reply.app, 'app', 200),
+              to: str(reply.to, 'to', 500),
+              subject: str(reply.subject, 'subject', 500),
+              body: str(reply.body, 'body', 20_000),
+              about: reply.about === null ? null : str(reply.about, 'about', 500),
+              replyTo: null,
+            },
+            AbortSignal.timeout(30_000),
+          );
+        }
+        await core.greeter.jump(int(p.shiftMs, 'shiftMs', 0, 30 * 24 * 3_600_000));
       },
     };
   },
