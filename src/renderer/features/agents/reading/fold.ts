@@ -95,6 +95,16 @@ function refusedLine(item: ToolItem): NoticeItem {
   };
 }
 
+/** A call that ended a routine or a watch and went through, in a turn whose ended line says so. */
+function endedHere(item: ToolItem, ends: ReadonlyMap<string, readonly string[]>): boolean {
+  if (item.turnId === null || !ends.has(item.turnId) || item.tool.status !== 'done') return false;
+  const own = ownCall(item.tool.name);
+  return (
+    (own?.toolset === 'routines' && own.tool === 'end_routine') ||
+    (own?.toolset === 'watches' && own.tool === 'end_watch')
+  );
+}
+
 /** The line a notification leaves: a notice the conversation draws as a bell and the words. */
 function notifiedLine(item: ToolItem, text: string, shown: Shown): NoticeItem {
   return {
@@ -251,6 +261,11 @@ export function withOwnLines(
       changed = true;
       if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
       waiting.push(refusedLine(item));
+      continue;
+    }
+    if (item.kind === 'tool' && endedHere(item, ends)) {
+      // The ended line right after says it: "Bet check ended · …", never also "Ended a routine".
+      changed = true;
       continue;
     }
     if (item.kind === 'tool') {

@@ -262,7 +262,7 @@ describe('routine lives', () => {
       }),
     );
     const ended = core.endRoutine(made.id, null);
-    expect(ended).toMatchObject({ active: false, ended: { by: 'person', reason: 'Ended by you' } });
+    expect(ended).toMatchObject({ active: false, ended: { by: 'person', reason: 'By you' } });
     // Pausing an ended routine changes nothing; it does not count toward the limit.
     expect(core.setRoutineActive(made.id, false).ended?.by).toBe('person');
     await clock.advance(29 * DAY);

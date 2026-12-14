@@ -161,6 +161,9 @@ function inputOf(json: string | null | undefined): Input {
 
 const SPACE = /\s+/g;
 
+/** A routine's or a watch's id, as the tools take it: never words for the person. */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/iu;
+
 function words(value: unknown, most = 120): string | null {
   if (typeof value !== 'string') return null;
   const line = value.replace(SPACE, ' ').trim();
@@ -261,7 +264,11 @@ function failedWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords |
 /** What a finished call did, in a few words and its target. Typed text is never shown. */
 function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
   const only = (name: string): CallWords => ({ name, target: null });
-  const on = (name: string, target: unknown): CallWords => ({ name, target: words(target) });
+  // Words that lead to their target ("Ended a routine ·") lose the dot when there is none.
+  const on = (name: string, target: unknown): CallWords => {
+    const said = words(target);
+    return { name: said === null ? unmarked(name) : name, target: said };
+  };
   switch (`${call.toolset}.${call.tool}`) {
     case 'browser.navigate':
       if (input.action === 'back') return only(s.didBack);
@@ -343,7 +350,8 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
     case 'routines.suggest_routine':
       return on(s.didSuggestRoutine, input.name);
     case 'routines.end_routine':
-      return on(s.didRoutineEnd, input.name);
+      // Its id or its name; an id is never shown.
+      return on(s.didRoutineEnd, ID.test(String(input.id ?? '')) ? null : (input.id ?? input.name));
     case 'agents.team_status':
       return only(s.didTeamStatus);
     case 'agents.team_digest':

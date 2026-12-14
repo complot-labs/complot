@@ -152,6 +152,21 @@ describe('a step in plain words', () => {
     ).toEqual({ name: 'Preparing a proposal', target: null });
   });
 
+  it('ends a routine by its name, never its id, and no dot leads to nothing', () => {
+    expect(
+      callWords(call('complot-routines.end_routine', { id: 'Parcel check', reason: 'x' }), s),
+    ).toEqual({ name: 'Ended a routine ·', target: 'Parcel check' });
+    for (const input of [
+      { reason: 'every parcel has arrived' },
+      { id: '0b6f3a2e-1c4d-4e5f-8a9b-0c1d2e3f4a5b', reason: 'x' },
+    ]) {
+      expect(callWords(call('complot-routines.end_routine', input), s)).toEqual({
+        name: 'Ended a routine',
+        target: null,
+      });
+    }
+  });
+
   it('names a tool in a list of what was done', () => {
     expect(actionWords('complot-browser.ask_person', s)).toBe('Asked you to take over');
     expect(actionWords('ask_person', s)).toBe('Asked you to take over');

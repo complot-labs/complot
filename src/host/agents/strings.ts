@@ -225,14 +225,14 @@ export const lifeStrings = defineStrings({
     ended: (name: string, reason: string) =>
       reason === '' ? `${name} ended` : `${name} ended: ${reason}`,
     endedByDate: (date: string) => `It was set to run until ${date}`,
-    endedByYou: 'Ended by you',
+    endedByYou: 'By you',
     stillWanted: (name: string) => `Keep “${name}”?`,
     staleReason: (days: number, runs: number) =>
       `Nothing new in ${days} ${days === 1 ? 'day' : 'days'} and ${runs} ${runs === 1 ? 'run' : 'runs'}`,
     lifeAlways: 'No end set',
     lifeUntil: (date: string) => `Until ${date}`,
     lifeWhen: (condition: string) => `Until ${condition}`,
-    lifePassed: 'Its end date has passed: give it a new end to start it again',
+    lifePassed: 'Its end date has passed',
     endPassed: 'That end date has already passed',
     endedRuns: 'It ended: start it again first',
   },
@@ -240,16 +240,16 @@ export const lifeStrings = defineStrings({
     ended: (name: string, reason: string) =>
       reason === '' ? `${name} terminó` : `${name} terminó: ${reason}`,
     endedByDate: (date: string) => `Estaba programada hasta el ${date}`,
-    endedByYou: 'Terminada a mano',
+    endedByYou: 'A mano',
     stillWanted: (name: string) => `¿Mantener «${name}»?`,
     staleReason: (days: number, runs: number) =>
       `Sin novedades en ${days} ${days === 1 ? 'día' : 'días'} y ${runs} ${runs === 1 ? 'ejecución' : 'ejecuciones'}`,
     lifeAlways: 'Sin fecha de fin',
     lifeUntil: (date: string) => `Hasta el ${date}`,
     lifeWhen: (condition: string) => `Hasta que ${condition}`,
-    lifePassed: 'Su fecha de fin ya pasó: hay que darle un nuevo fin para volver a iniciarla',
+    lifePassed: 'Su fecha de fin ya pasó',
     endPassed: 'Esa fecha de fin ya pasó',
-    endedRuns: 'Terminó: primero hay que volver a iniciarla',
+    endedRuns: 'Terminó: primero hay que volver a empezarla',
   },
 });
 
