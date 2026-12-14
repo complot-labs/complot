@@ -422,6 +422,11 @@ async function setUpRoom(): Promise<string> {
     const ended = page.locator(`${room} .ab-ended`);
     say(`  ended: ${((await ended.textContent()) ?? '').replace(/\s+/g, ' ')}`);
     say(`  wakes: score ${wakes(into, 'Score')}, clock ${wakes(into, 'Match clock')}`);
+  } catch (error) {
+    // What the window showed when it went wrong, kept beside the run (not among the pictures).
+    await page.screenshot({ path: join(work, 'room-failed.png') }).catch(() => undefined);
+    say(`  the room failed; its last look: ${join(work, 'room-failed.png')}`);
+    throw error;
   } finally {
     await closeApp(app, page);
   }
