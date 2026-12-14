@@ -4,6 +4,7 @@ import {
   computerCard,
   computerPage,
   hostOf,
+  nameOf,
   pageCards,
   sortedTabs,
   titleOf,
@@ -88,6 +89,23 @@ describe('the cards of an agent’s browser', () => {
     // The card and the tab over the page large read the same name.
     expect(pageCards([failed], null)[0]?.title).toBe(titleOf(failed));
     expect(titleOf(tab('d', 4, { url: 'https://example.com/', title: ' Shop ' }))).toBe('Shop');
+  });
+
+  it('a page with no title of its own is called by its site, never "Untitled page" twice', () => {
+    const failed = tab('c', 3, {
+      url: 'about:blank',
+      error: {
+        code: -102,
+        description: 'ERR_CONNECTION_REFUSED',
+        url: 'http://www.tide.test:5174/x',
+      },
+    });
+    const loading = tab('e', 5, { url: 'https://ferry.test/times', title: '', loading: true });
+    expect(nameOf(failed)).toBe('tide.test:5174');
+    expect(nameOf(loading)).toBe('ferry.test');
+    expect(nameOf(tab('d', 4, { url: 'https://example.com/', title: 'Shop' }))).toBe('Shop');
+    // An empty page has no site: it is said in words where it is drawn.
+    expect(nameOf(tab('f', 6))).toBeNull();
   });
 
   it('a page that closed loses its card', () => {

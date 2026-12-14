@@ -52,6 +52,14 @@ export function titleOf(tab: BrowserTab): string | null {
     : title;
 }
 
+/**
+ * What a page is called on its card and on its tab: its own title, else its
+ * site, so no two pages read "Untitled page"; `null` for an empty page.
+ */
+export function nameOf(tab: BrowserTab): string | null {
+  return titleOf(tab) ?? (hostOf(addressOf(tab)) || null);
+}
+
 /** Where the page is, or where it tried to go when it failed before it got there. */
 function addressOf(tab: BrowserTab): string {
   return tab.error !== null && tab.url === 'about:blank' ? tab.error.url : tab.url;

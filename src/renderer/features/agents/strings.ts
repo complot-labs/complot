@@ -291,7 +291,6 @@ export const agentsStrings = defineStrings({
     browserOff: 'The browser is switched off for this agent',
     turnOnBrowser: 'Turn it on',
     pageTabs: 'Pages',
-    untitled: 'Untitled page',
     emptyPage: 'Empty page',
     // The page the agent is acting on: a mark on its card, said in words to a screen reader.
     pageInUse: 'In use',
@@ -814,7 +813,6 @@ export const agentsStrings = defineStrings({
     browserOff: 'El navegador está desactivado para este agente',
     turnOnBrowser: 'Activarlo',
     pageTabs: 'Páginas',
-    untitled: 'Página sin título',
     emptyPage: 'Página vacía',
     pageInUse: 'En uso',
     allPages: 'Todas las páginas',

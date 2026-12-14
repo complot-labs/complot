@@ -29,14 +29,33 @@ import { type ComputerCard, computerCard, type PageCard } from './pages';
 
 // ---------------------------------------------------------------------- card
 
-/** What stands in the picture when there is no page to show: why, in words. */
+/**
+ * What stands in the picture when there is no page to show: why, in words,
+ * and the one thing to do about it where there is one. The site is the
+ * card's name right under it.
+ */
 function CardMark({ card }: { readonly card: PageCard }) {
   const v = useStrings(browserViewStrings);
   if (card.state === 'failed' && card.error !== null) {
+    const failure = failureOf(card.error);
+    const retry = (): void => {
+      void host.call('browser.go', { tabId: card.id, action: 'reload' }).catch(fail);
+    };
     return (
       <span className="ag-card-mark" data-tone="bad">
         <Icon name="circle-alert" size={16} />
-        <span>{failureWords(failureOf(card.error).kind, v)}</span>
+        <span>{failureWords(failure.kind, v)}</span>
+        {failure.retry && (
+          <Button
+            size={28}
+            variant="outline"
+            className="ag-card-retry"
+            data-action="try-again"
+            onClick={retry}
+          >
+            {v.tryAgain}
+          </Button>
+        )}
       </span>
     );
   }
@@ -71,20 +90,26 @@ function Computer({
   const c = useStrings(computerStrings);
   const { page, more } = computer;
   const broken = page.state === 'failed' || page.state === 'crashed';
-  // The page's name, the same its tab gives it when it is open large.
-  const title = page.title ?? s.untitled;
+  // The page's name, the same its tab gives it when it is open large: its title, else its site.
+  const title = page.title ?? (page.host !== '' ? page.host : s.emptyPage);
   // One quiet mark, in a state color only where the state means something to the person: the
   // request itself is said above the field in the conversation; here the card only marks it.
   const mark = page.state === 'asks' ? 'warn' : page.driven ? 'busy' : null;
+  // The whole card is one target: a button laid over it, under the one action a failed page
+  // offers in its picture (a button cannot hold another).
   return (
-    <button
-      type="button"
+    <div
       className="ag-card"
       data-state={page.state}
       data-driven={page.driven ? '' : undefined}
       data-tab={page.id}
-      onClick={() => onOpen(page.id)}
     >
+      <button
+        type="button"
+        className="ag-card-hit"
+        aria-label={title}
+        onClick={() => onOpen(page.id)}
+      />
       <span className="ag-card-shot">
         {!broken && (
           <PageThumb key={page.id} tabId={page.id} active={seen} className="ag-card-thumb" />
@@ -128,7 +153,7 @@ function Computer({
         )}
         {more > 0 && <span className="ag-card-more">{c.morePages(more)}</span>}
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -143,7 +168,7 @@ export function BrowserTools({ agent }: { readonly agent: Agent }) {
     host
       .call('browser.open', { profile: profileOf(agent.id), url: null })
       .then((tab) => host.call('browser.takeOver', { tabId: tab.id }))
-      .then((tab) => openStage(agent.id, tab.id))
+      .then((tab) => openStage(agent.id, tab.id, true))
       .catch(fail);
   };
   return <IconButton label={s.newPage} icon="plus" data-action="new-page" onClick={open} />;
