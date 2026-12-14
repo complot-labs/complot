@@ -110,3 +110,38 @@ it('demo: its modes and the choices of its requests follow the language', async 
     rmSync(cacheDir, { recursive: true, force: true });
   }
 });
+
+it('demo: a limit in the thread is said in the language and the words of the composer', async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-demo-'));
+  let language: 'en' | 'es' = 'es';
+  const driver = createDemoDriver(
+    {
+      cacheDir,
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      executableOverride: null,
+      get language() {
+        return language;
+      },
+    },
+    { delayMs: 1 },
+  );
+  const said = async (prompt: string) => {
+    const rec = recorder(process.cwd());
+    const session = await driver.open(rec.options());
+    await session.send({ text: prompt, attachments: [] });
+    await rec.next('turnEnded');
+    await session.close();
+    return rec.events.flatMap((event) =>
+      event.type === 'notice' ? [[event.code, event.text]] : [],
+    );
+  };
+  try {
+    expect(await said('limit')).toEqual([['limitWarning', 'Límite de 5 horas: 85 % usado']]);
+    expect(await said('limit reached')).toEqual([['limitReached', 'Límite de 5 horas alcanzado']]);
+    language = 'en';
+    expect(await said('limit reached')).toEqual([['limitReached', '5-hour limit reached']]);
+  } finally {
+    await driver.dispose();
+    rmSync(cacheDir, { recursive: true, force: true });
+  }
+});

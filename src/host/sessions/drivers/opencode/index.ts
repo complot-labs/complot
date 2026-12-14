@@ -60,6 +60,15 @@ import { openCodeWords } from './strings.ts';
 import { openCodeToolHooks } from './tools.ts';
 
 export const OPENCODE_ARGS = ['acp'] as const;
+
+/**
+ * OpenCode's own switch for its updater (`OPENCODE_DISABLE_AUTOUPDATE`, read as "true" or
+ * "1"): 1.19.6 looks for a new version when it starts unless its `autoupdate` setting or
+ * this variable says no. An update is the person's to start, from Tools: every start passes it.
+ */
+export const OPENCODE_ENV: Readonly<Record<string, string>> = {
+  OPENCODE_DISABLE_AUTOUPDATE: 'true',
+};
 const CATALOG_TTL_MS = 10 * 60 * 1000;
 /** Models and agents are listed a while after a probe, never in the startup burst. */
 const WARM_DELAY_MS = 5_000;
@@ -223,8 +232,8 @@ export class OpenCodeDriver implements ProviderDriver {
       const cwd = this.#context.cacheDir;
       mkdirSync(cwd, { recursive: true });
       const [models, agents] = await Promise.all([
-        run({ path, args: ['models', '--verbose'], cwd, env: {} }, 60_000),
-        run({ path, args: ['agent', 'list'], cwd, env: {} }, 60_000),
+        run({ path, args: ['models', '--verbose'], cwd, env: OPENCODE_ENV }, 60_000),
+        run({ path, args: ['agent', 'list'], cwd, env: OPENCODE_ENV }, 60_000),
       ]);
       // A stopped or failed listing may be partial: it never replaces a whole one.
       const parsed = models.code === 0 && agents.code === 0 ? parseModels(models.stdout) : [];
@@ -302,7 +311,7 @@ export class OpenCodeDriver implements ProviderDriver {
     let result: Awaited<ReturnType<typeof handshake>>['result'];
     try {
       const shaken = await handshake({
-        spec: { path, args: OPENCODE_ARGS, cwd: this.#context.cacheDir, env: {} },
+        spec: { path, args: OPENCODE_ARGS, cwd: this.#context.cacheDir, env: OPENCODE_ENV },
         start: this.#start(),
         clientVersion: this.#deps.clientVersion ?? '0.0.0',
         timeoutMs: 30_000,
@@ -403,7 +412,7 @@ export class OpenCodeDriver implements ProviderDriver {
         path: located.path,
         args: OPENCODE_ARGS,
         cwd: options.cwd,
-        env: { ...options.env, ...env, ...told },
+        env: { ...options.env, ...env, ...told, ...OPENCODE_ENV },
       },
       start: this.#start(),
       hooks: this.#hooks(env, mode, own),

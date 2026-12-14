@@ -95,7 +95,7 @@ export class LimitsBook {
           state: 'unknown',
           windows: [],
           updatedAt: null,
-          unavailable: status?.missing.limits ?? strings.limitsNotReported,
+          unavailable: status?.missing.limits ?? strings.limitsNotReported(status?.name ?? id),
         } satisfies ProviderLimits;
       }
       const reported = this.#latest.get(id);

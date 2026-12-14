@@ -10,9 +10,9 @@ import { useState } from 'react';
 import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
-import { Meter, Tooltip } from '../../ui';
+import { Icon, Meter, Tooltip } from '../../ui';
 import { cx } from '../../ui/cx';
-import { clockText, durationText, percentText } from '../settings/data/usage-model';
+import { clockText, durationText, percentText, valueText } from '../settings/data/usage-model';
 import { openSettings } from '../settings/dialog-store';
 import {
   clampPercent,
@@ -157,10 +157,13 @@ export function UsageAge({
     );
   }
   return (
-    <Tooltip label={stale.error} side="top">
+    // Beside the line, never above it: above, it covered the bar and the figure it explains.
+    <Tooltip label={stale.error} side="right">
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows why, as hover does */}
       <span className={className} data-numeric="" data-usage-age="" data-failed="" tabIndex={0}>
         {s.asOfFailed(ago)}
+        {/* The reason is on hover: the glyph says there is one. */}
+        <Icon name="info" size={12} />
       </span>
     </Tooltip>
   );
@@ -188,9 +191,13 @@ export function UsageList({
         const stale = staleness(entry, now);
         return (
           <section key={entry.providerId} className="usage-tool">
-            <h3 className="usage-tool-name">
-              {single ? s.usageOf(name ?? entry.providerId) : (name ?? entry.providerId)}
-            </h3>
+            {/* An old figure says its age once, beside its tool: one grey line under each bar. */}
+            <div className="usage-tool-head">
+              <h3 className="usage-tool-name">
+                {single ? s.usageOf(name ?? entry.providerId) : (name ?? entry.providerId)}
+              </h3>
+              {stale !== null && <UsageAge stale={stale} className="usage-age" />}
+            </div>
             {entry.windows.map((window) => {
               const used = clampPercent(window.usedPercent);
               const reset =
@@ -201,15 +208,22 @@ export function UsageList({
                 <div key={window.id} className="usage-row">
                   <div className="usage-row-head">
                     <span className="usage-row-name">{windowName(window, s)}</span>
-                    <span className="usage-row-percent" data-numeric="">
-                      {percentText(window.usedPercent)}
+                    <span
+                      className="usage-row-percent"
+                      data-numeric=""
+                      data-tone={window.usedPercent >= 100 ? 'bad' : undefined}
+                    >
+                      {valueText(window.usedPercent, language)}
                     </span>
                   </div>
                   <Meter
                     value={used}
                     label={windowName(window, s)}
                     tone={toneOf(window.usedPercent, warnAt)}
-                    {...(reset === null ? {} : { valueText: `${percentText(used)}, ${reset}` })}
+                    stale={stale !== null}
+                    {...(reset === null
+                      ? {}
+                      : { valueText: `${valueText(used, language)}, ${reset}` })}
                   />
                   {reset !== null && (
                     <span className="usage-row-reset" data-numeric="">
@@ -219,7 +233,6 @@ export function UsageList({
                 </div>
               );
             })}
-            {stale !== null && <UsageAge stale={stale} className="usage-age" />}
           </section>
         );
       })}

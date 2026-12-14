@@ -30,6 +30,13 @@ const INHERITED_SESSION_MARKERS = [
   'CLAUDE_CODE_SSE_PORT',
 ];
 
+/**
+ * Claude Code's own switch for its updater (`DISABLE_AUTOUPDATER`, in its settings' list of
+ * variables; 2.1.346 ships a native updater that installs a new version by itself). An
+ * update is the person's to start, from Tools: every start of the tool carries it.
+ */
+export const CLAUDE_NO_UPDATE: Readonly<Record<string, string>> = { DISABLE_AUTOUPDATER: '1' };
+
 /** The environment for the tool: the app's own, minus another session's markers, plus extras. */
 export function toolEnvironment(
   extra: Readonly<Record<string, string>> = {},
@@ -41,7 +48,7 @@ export function toolEnvironment(
     if (key.toUpperCase().startsWith('COMPLOT_')) continue;
     env[key] = value;
   }
-  return { ...env, ...extra };
+  return { ...env, ...extra, ...CLAUDE_NO_UPDATE };
 }
 
 /**
