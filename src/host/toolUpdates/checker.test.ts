@@ -465,19 +465,22 @@ describe('a tool that is working', () => {
   it('waits for its threads and agents, says for whom, and starts once they finish', async () => {
     const t = setup();
     await t.checker.check();
-    t.holds.set('claude', { threads: 0, agents: ['Atlas'] });
+    t.holds.set('claude', { threads: [], agents: ['Atlas'] });
     t.checker.update('claude');
     expect(t.of('claude')).toMatchObject({
       phase: 'waiting',
-      hold: { threads: 0, agents: ['Atlas'] },
+      hold: { threads: [], agents: ['Atlas'] },
     });
     await settle();
     expect(t.runs).toHaveLength(0);
     expect(t.log).toEqual([]);
     // A thread starts too: the words follow.
-    t.holds.set('claude', { threads: 2, agents: ['Atlas'] });
+    t.holds.set('claude', { threads: ['Fix the login', 'Tidy the docs'], agents: ['Atlas'] });
     t.checker.workChanged();
-    expect(t.of('claude')?.hold).toEqual({ threads: 2, agents: ['Atlas'] });
+    expect(t.of('claude')?.hold).toEqual({
+      threads: ['Fix the login', 'Tidy the docs'],
+      agents: ['Atlas'],
+    });
     t.holds.delete('claude');
     t.checker.workChanged();
     expect(t.of('claude')?.phase).toBe('running');
@@ -488,7 +491,7 @@ describe('a tool that is working', () => {
   it('can be taken back while it waits, not once it runs', async () => {
     const t = setup();
     await t.checker.check();
-    t.holds.set('claude', { threads: 1, agents: [] });
+    t.holds.set('claude', { threads: ['Fix the login'], agents: [] });
     t.checker.update('claude');
     t.checker.cancel('claude');
     expect(t.of('claude')?.phase).toBeNull();
@@ -505,7 +508,7 @@ describe('a tool that is working', () => {
   it('goes back to waiting when a turn starts while the tool is made quiet', async () => {
     const late = setup({
       quiet: async (id) => {
-        late.holds.set(id, { threads: 1, agents: [] });
+        late.holds.set(id, { threads: ['Fix the login'], agents: [] });
         late.log.push(`quiet ${id}`);
         return async () => {
           late.log.push(`wake ${id}`);
@@ -517,7 +520,10 @@ describe('a tool that is working', () => {
     await settle();
     expect(late.runs).toHaveLength(0);
     expect(late.log).toEqual(['quiet claude', 'wake claude']);
-    expect(late.of('claude')).toMatchObject({ phase: 'waiting', hold: { threads: 1 } });
+    expect(late.of('claude')).toMatchObject({
+      phase: 'waiting',
+      hold: { threads: ['Fix the login'] },
+    });
   });
 });
 
@@ -555,7 +561,7 @@ describe('several updates', () => {
     t.latest.grok = '1.0.106';
     t.setInstalled([...t.installed(), tool('grok', '1.0.96')]);
     await t.checker.check();
-    t.holds.set('claude', { threads: 1, agents: [] });
+    t.holds.set('claude', { threads: ['Fix the login'], agents: [] });
     t.checker.updateAll();
     expect(t.of('claude')?.phase).toBe('waiting');
     expect(t.of('grok')?.phase).toBe('running');
