@@ -289,3 +289,40 @@ describe('plan usage, one record per tool', () => {
     expect(usage?.windows.map((w) => w.usedPercent)).toEqual([91]);
   });
 });
+
+describe('what a tool with no figure said when it refused', () => {
+  it('holds the tool’s own sentence and when it was seen, until a turn of that tool completes', async () => {
+    const { book, clock, of, changes } = await setup();
+    clock.now = T0 + HOUR;
+    book.refused('quiet', 'Free usage limit reached.');
+    expect(of('quiet')?.refusal).toEqual({ text: 'Free usage limit reached.', at: T0 + HOUR });
+    // Still no figure and no state of its own: only the words the tool said.
+    expect(of('quiet')?.windows).toEqual([]);
+    expect(of('quiet')?.state).toBe('unknown');
+    expect(changes.at(-1)?.find((entry) => entry.providerId === 'quiet')?.refusal?.text).toBe(
+      'Free usage limit reached.',
+    );
+    book.turnCompleted('usage');
+    expect(of('quiet')?.refusal?.text).toBe('Free usage limit reached.');
+    book.turnCompleted('quiet');
+    expect(of('quiet')?.refusal ?? null).toBeNull();
+  });
+
+  it('is not kept beside a figure: the windows already say the limit', async () => {
+    const { book, driver, of } = await setup();
+    driver.answer = async () => figure();
+    await book.refresh();
+    book.refused('usage', 'The usage limit was reached');
+    expect(of('usage')?.refusal ?? null).toBeNull();
+  });
+
+  it('ignores a tool the app does not know, and says nothing after the stop', async () => {
+    const { book, of, changes } = await setup();
+    book.refused('nobody', 'Free usage limit reached.');
+    expect(of('nobody')).toBeUndefined();
+    book.stop();
+    const before = changes.length;
+    book.refused('quiet', 'Free usage limit reached.');
+    expect(changes.length).toBe(before);
+  });
+});
