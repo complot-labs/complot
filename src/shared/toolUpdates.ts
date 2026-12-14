@@ -4,9 +4,10 @@
  * At start, a short while after the window is up, and every six hours while the app runs, the
  * host compares each installed tool's version (as its driver read it) with the newest its maker
  * publishes, read where the tool was installed from. Nothing is contacted while the switch
- * (`toolUpdates.check`) is off. "Update" runs the tool's own update command in a terminal the
- * person can watch, then reads the version again. How each tool is checked and updated, and
- * what was verified on which version: `src/host/toolUpdates/plans.ts`.
+ * (`toolUpdates.check`) is off. "Update" runs the tool's own update command in the background,
+ * with no terminal and no window, one tool at a time; it waits while the tool's own threads and
+ * agents are working, then reads the tool again. How each tool is checked and updated, and what
+ * was verified on which version: `src/host/toolUpdates/plans.ts`.
  */
 import { flag } from './setting';
 
@@ -17,17 +18,54 @@ export const toolUpdatesSettings = {
 
 export { TOOL_UPDATE_HOSTS } from './toolUpdateHosts';
 
-/** Why an update did not bring a new version. */
+/**
+ * Why an update did not bring the new version, as the card says it in words. Each kind has one
+ * thing to do: try again (in use, network, time, exit, unchanged) or run the command by hand
+ * (administrator rights, a missing program, a question, a start that failed).
+ */
 export type UpdateFailure =
-  /** The command ended with this exit code (null: the shell did not say). */
+  /** The command ended with this exit code, for no reason the app recognises. */
   | { readonly kind: 'exit'; readonly code: number | null }
   /** It ended well, but the tool still reports the version it had. */
   | { readonly kind: 'unchanged' }
-  /** The terminal could not be started. */
-  | { readonly kind: 'start'; readonly message: string };
+  /** The command could not be started. */
+  | { readonly kind: 'start'; readonly message: string }
+  /** It needs administrator rights (Windows asked for elevation, or the folder is not writable). */
+  | { readonly kind: 'elevation'; readonly code: number | null }
+  /** A file of the tool is held by another program. */
+  | { readonly kind: 'inUse'; readonly code: number | null }
+  /** It could not reach the network. */
+  | { readonly kind: 'network'; readonly code: number | null }
+  /** A program the command needs (`npm`) is not on this computer. */
+  | { readonly kind: 'missing'; readonly program: string }
+  /** It stopped to ask something only a person at a terminal can answer. */
+  | { readonly kind: 'question' }
+  /** It was stopped after running this long. */
+  | { readonly kind: 'timeout'; readonly afterMs: number };
+
+/**
+ * Where an update the person asked for stands.
+ *
+ * - `waiting`: threads or agents are working with the tool; it starts when they finish.
+ * - `queued`: another tool updates first; updates run one at a time.
+ * - `running`: the tool's own command runs in the background.
+ * - `done`: the tool reports the new version (`updatedTo`).
+ * - `failed`: see `failure`.
+ */
+export type UpdatePhase = 'waiting' | 'queued' | 'running' | 'done' | 'failed';
+
+/** What an update waits for: the tool's threads and agents that are working now. */
+export interface UpdateHold {
+  /** Threads that are not an agent's (the Code section's). */
+  readonly threads: number;
+  /** The names of the agents, one each. */
+  readonly agents: readonly string[];
+}
 
 export interface ToolUpdate {
   readonly providerId: string;
+  /** The tool's product name, as its driver gives it. */
+  readonly name: string;
   /** The installed version, as the tool writes it. */
   readonly installed: string;
   /** The newest its maker publishes, as written there; null until read. */
@@ -40,14 +78,22 @@ export interface ToolUpdate {
    */
   readonly updatable: boolean;
   /**
-   * The line that updates it, as a person types it (the app runs `npm.cmd` where this says
-   * `npm`); null when the app cannot. After a failure the card shows it, to run by hand.
+   * The line that updates it, as a person types it in PowerShell (the app starts the same
+   * program with the same arguments, with no window); null when the app cannot. After a
+   * failure the card offers it to copy.
    */
   readonly command: string | null;
-  /** The terminal of the update running now, or of the last one, until it is closed. */
-  readonly terminalId: string | null;
-  readonly running: boolean;
-  /** The last update failed: why. Cleared by the next one. */
+  /** The update the person asked for, until it is dismissed; null when none was asked for. */
+  readonly phase: UpdatePhase | null;
+  /** While `waiting`: what it waits for. */
+  readonly hold: UpdateHold | null;
+  /** While `queued`: the provider id of the tool that updates first. */
+  readonly after: string | null;
+  /** While `running`: the percent the command itself reported last; null when it says none. */
+  readonly progress: number | null;
+  /** Once `done`: the version the tool reports now. */
+  readonly updatedTo: string | null;
+  /** Once `failed`: why. Cleared by the next update. */
   readonly failure: UpdateFailure | null;
   /** Reading the newest version failed: what went wrong, in the reader's words. */
   readonly error: string | null;
@@ -71,10 +117,16 @@ export interface ToolUpdatesDomain {
     state: { params: undefined; result: ToolUpdatesState };
     /** Look now (the switch must be on). */
     check: { params: undefined; result: ToolUpdatesState };
-    /** Runs the tool's own update command in a terminal; resolves once it started. */
+    /** Asks for the tool's update; it runs in the background as soon as it can. */
     update: { params: { readonly providerId: string }; result: ToolUpdatesState };
-    /** Closes the terminal of a finished update. */
+    /** Asks for the update of every tool with one the app can run; they run one after another. */
+    updateAll: { params: undefined; result: ToolUpdatesState };
+    /** Takes back an update that has not started (`waiting` or `queued`). */
+    cancel: { params: { readonly providerId: string }; result: ToolUpdatesState };
+    /** Forgets what came of a finished update (`done` or `failed`). */
     dismiss: { params: { readonly providerId: string }; result: ToolUpdatesState };
+    /** What the last update of the tool printed: plain text, its end kept when long. */
+    output: { params: { readonly providerId: string }; result: string };
     /** The window told the person about the updates under `key`. */
     announced: { params: { readonly key: string }; result: void };
     /** The window is on screen, or no longer: a check never runs for a hidden window. */
@@ -83,6 +135,11 @@ export interface ToolUpdatesDomain {
   events: {
     changed: ToolUpdatesState;
   };
+}
+
+/** An update that has not ended: it waits, waits its turn or runs. */
+export function pending(update: { readonly phase: UpdatePhase | null }): boolean {
+  return update.phase === 'waiting' || update.phase === 'queued' || update.phase === 'running';
 }
 
 // ── Versions ────────────────────────────────────────────────────────────────

@@ -81,6 +81,11 @@ export class ProviderRegistry {
   #probedAt = 0;
   /** Set by `dispose`: nothing is probed or reported afterwards. */
   #disposed: Promise<void> | null = null;
+  /** Tools kept quiet while they update (`quiet`), each with what wakes it. */
+  readonly #quiet = new Map<
+    ProviderId,
+    { count: number; awake: Promise<void>; wake: () => void }
+  >();
 
   constructor(options: ProviderRegistryOptions) {
     this.#options = options;
@@ -145,6 +150,43 @@ export class ProviderRegistry {
     return this.statuses();
   }
 
+  /**
+   * Keeps a tool quiet while it updates: it is not probed (its last status stays), and
+   * `whenAwake` holds whatever would start it (a session, its controls) until the returned
+   * function is called. Plan usage and one-shot writing leave it alone meanwhile (`isQuiet`).
+   */
+  quiet(id: ProviderId): () => void {
+    let entry = this.#quiet.get(id);
+    if (entry === undefined) {
+      let wake: () => void = () => undefined;
+      const awake = new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+      entry = { count: 0, awake, wake };
+      this.#quiet.set(id, entry);
+    }
+    const held = entry;
+    held.count++;
+    let woken = false;
+    return () => {
+      if (woken) return;
+      woken = true;
+      held.count--;
+      if (held.count > 0) return;
+      if (this.#quiet.get(id) === held) this.#quiet.delete(id);
+      held.wake();
+    };
+  }
+
+  isQuiet(id: ProviderId): boolean {
+    return this.#quiet.has(id);
+  }
+
+  /** Resolves at once, or when a quiet tool is woken. */
+  whenAwake(id: ProviderId): Promise<void> {
+    return this.#quiet.get(id)?.awake ?? Promise.resolve();
+  }
+
   /** Probes again when the last probe is older than `maxAgeMs`. */
   refreshIfOlder(maxAgeMs: number): void {
     if (this.#disposed !== null) return;
@@ -182,6 +224,7 @@ export class ProviderRegistry {
   ): Promise<readonly SessionControl[]> {
     const driver = this.driver(id);
     if (driver === undefined) return [];
+    await this.whenAwake(id);
     // Every list a tool gives leaves the host written for reading: no raw id as a label.
     return presentControls(id, await driver.controls(values));
   }
@@ -193,6 +236,9 @@ export class ProviderRegistry {
    * it is logged and no longer waited for.
    */
   dispose(): Promise<void> {
+    // What waits for a quiet tool goes on, and finds the drivers stopped.
+    for (const entry of this.#quiet.values()) entry.wake();
+    this.#quiet.clear();
     this.#disposed ??= Promise.all(
       [...this.#entries.values()].map(async (entry) => {
         const driver = entry.driver;
@@ -212,9 +258,20 @@ export class ProviderRegistry {
     return this.#disposed;
   }
 
-  async #probeOne(entry: Entry): Promise<void> {
+  /** Probes one tool now, also while it is quiet: its update asks it again before waking it. */
+  async probeOne(id: ProviderId): Promise<ProviderStatus | undefined> {
+    const entry = this.#entries.get(id);
+    if (entry === undefined || this.#disposed !== null) return entry?.status;
+    await this.#probeOne(entry, true);
+    if (this.#disposed === null) this.#options.onChange(this.statuses());
+    return entry.status;
+  }
+
+  async #probeOne(entry: Entry, evenQuiet = false): Promise<void> {
     const driver = entry.driver;
     if (driver === null) return;
+    // A tool that is updating keeps its last status: its update asks it again (`probeOne`).
+    if (!evenQuiet && this.#quiet.has(entry.id)) return;
     const strings = this.#options.strings();
     try {
       const probe = await withTimeout(

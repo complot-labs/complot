@@ -470,6 +470,12 @@ export class ClaudeDriver implements ProviderDriver {
     }
   }
 
+  /** Before and after an update: the next use reads the tool again (see `ProviderDriver.release`). */
+  release(): Promise<void> {
+    this.#catalog = null;
+    return Promise.resolve();
+  }
+
   /**
    * Stops every process and session the driver started, by PID tree, and
    * resolves when they are gone; nothing starts afterwards.

@@ -554,7 +554,8 @@ async function updates(theme: string, language: string, width: number, height: n
     });
     const update = es ? 'Actualizar' : 'Update';
     await card.getByRole('button', { name: update, exact: true }).click();
-    await card.locator('.tu-terminal .xterm').waitFor({ timeout: 20_000 });
+    // The update runs in the background: its one line under the row says how it goes.
+    await card.locator('.tu-block [role="status"]').waitFor({ timeout: 20_000 });
     await page.waitForTimeout(2500);
     await card.scrollIntoViewIfNeeded();
     await shot(
