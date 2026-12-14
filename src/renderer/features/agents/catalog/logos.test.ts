@@ -63,6 +63,7 @@ const RECORDED: Readonly<Record<string, string>> = {
   'make.png': '9841d7a2112aa69427cf2f612841366e9360ab8c909da74f5dcff1a25cb48abd',
   'mercadolibre.png': '90aefd12dfbf6b40bde357c00b5a7a1b1139103fc88d84a4596dc45872825c50',
   'mercadopago.svg': '802c1e56b7d76e051c06e1310ae61257480e40918221d61f06d50e43667afe0a',
+  'meta-ads.svg': '15545fe9859aa185d47c33671c3e7bbb7ad045ef055afb65da0bebefb9cc1f1a',
   'miro.png': '6d1a97e6922fee40efab035b669d1feb74d54074721b968321183a715213b605',
   'mixpanel.png': '45c88ccafb609c1b85f75a5307e56028036f2db8a9b208bd598d6e3e2870f8c6',
   'monday.png': '03c5839ffc8eaec1759f3ce99e329d1cb52e8de5e9cff1e0f0e779fe604c6c08',

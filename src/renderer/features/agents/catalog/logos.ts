@@ -63,6 +63,7 @@ import linear from '../../../assets/apps/linear.svg';
 import make from '../../../assets/apps/make.png';
 import mercadolibre from '../../../assets/apps/mercadolibre.png';
 import mercadopago from '../../../assets/apps/mercadopago.svg';
+import metaAds from '../../../assets/apps/meta-ads.svg';
 import miro from '../../../assets/apps/miro.png';
 import mixpanel from '../../../assets/apps/mixpanel.png';
 import monday from '../../../assets/apps/monday.png';
@@ -169,6 +170,7 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   make: same(make, 0.9),
   mercadolibre: same(mercadolibre),
   mercadopago: same(mercadopago, 0.9),
+  'meta-ads': same(metaAds, 0.72),
   miro: same(miro),
   mixpanel: same(mixpanel),
   monday: same(monday),
