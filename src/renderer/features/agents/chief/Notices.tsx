@@ -26,6 +26,8 @@ import { plainLine } from '../text';
 import { JumpRow } from './JumpRow';
 import { failureWords, refusalWords } from './refusal';
 import { chiefStrings } from './strings';
+import { TaskCard } from './TaskCard';
+import { rootOf } from './team-model';
 
 type NoticeItem = Extract<Item, { kind: 'notice' }>;
 
@@ -36,6 +38,7 @@ export const TEAM_NOTICES: readonly string[] = [
   'proposal',
   'briefing',
   'checkIn',
+  'agentMade',
 ];
 
 export function isTeamNotice(item: NoticeItem): boolean {
@@ -83,6 +86,8 @@ export function DelegationLine({
   if (delegation === undefined) return <div className="ab-row ab-inset">{fallback}</div>;
 
   const assigned = delegation.fromAgentId === agent.id;
+  // Where the chief of staff handed it out: one card that follows the task and its follow-ups.
+  if (assigned && agent.primary) return <TaskCard root={rootOf(delegation, team.delegations)} />;
   const other = agentOf(state, assigned ? delegation.toAgentId : delegation.fromAgentId);
   // The specialist by its name as the task named it: one that does not exist has only that.
   const specialistName = agentOf(state, delegation.toAgentId)?.name ?? delegation.toName;
@@ -138,7 +143,7 @@ export function DelegationLine({
         <span className="ab-marker-note">{s.delegationSent}</span>
       )}
       {working && assigned && <span className="ab-marker-note">{s.delegationWorking}</span>}
-      {delegation.state === 'replied' && (
+      {(delegation.state === 'replied' || delegation.state === 'done') && (
         <button type="button" className="ch-deleg-end" data-action="open-reply" onClick={openEnd}>
           <Icon name="reply" size={12} />
           <span>{s.delegationReplied(specialistName || s.someone)}</span>

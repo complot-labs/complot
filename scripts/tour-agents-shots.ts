@@ -81,6 +81,8 @@ const launched = await launchApp({
     'appearance.theme': THEME,
     'workspace.section': 'agents',
     'general.language': LANGUAGE,
+    // The tour shows the offer the person accepts: the chief asks first.
+    'agents.chiefCreates': 'ask',
   },
 });
 const app: ElectronApplication = launched.app;

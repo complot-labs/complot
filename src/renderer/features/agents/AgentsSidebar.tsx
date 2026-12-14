@@ -20,6 +20,7 @@ import { AgentFace } from './AgentFace';
 import { duplicateAgent, reorderAgents, setPaused, updateAgent } from './actions';
 import { activityWords } from './activity';
 import { ChiefTile } from './chief/ChiefTile';
+import { useWorkingForLine } from './chief/roster';
 import { openAgentDialog } from './dialogs';
 import { clock } from './format';
 import {
@@ -156,6 +157,9 @@ function RosterRow({
   const preview: Preview = holding
     ? { text: s.youAreInControl, tone: 'busy' }
     : previewOf(status, thread, state.questions, wait, language, s);
+  // Its work first: an agent on a task of the chief's says whose.
+  const forChief = useWorkingForLine(agent.id, status);
+  const shown: Preview = holding || forChief === null ? preview : { text: forChief, tone: 'busy' };
   const unread = status?.state === 'doneUnread' || thread?.unread === true;
   const selected = state.roomId === null && state.selectedId === agent.id;
   const at = lastActivity(agent, state.conversations[agent.id]);
@@ -273,8 +277,8 @@ function RosterRow({
                 <span className="ag-row-role">{agent.role}</span>
               )}
             </span>
-            <span className="ag-row-preview" data-tone={preview.tone}>
-              {preview.text}
+            <span className="ag-row-preview" data-tone={shown.tone}>
+              {shown.text}
             </span>
           </span>
           <span className="ag-row-trail">

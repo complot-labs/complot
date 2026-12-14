@@ -91,7 +91,8 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
   try {
     const launched = await launchApp({
       dataDir: join(work, 'data'),
-      settings: { 'workspace.section': 'agents' },
+      // It offers an agent the person accepts: the chief asks first.
+      settings: { 'workspace.section': 'agents', 'agents.chiefCreates': 'ask' },
     });
     app = launched.app;
     const page = launched.page;

@@ -771,4 +771,203 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  /* ── In the chief's conversation: a task it handed out, one card that stays current ── */
+  .ch-task-row {
+    display: flex;
+    justify-content: center;
+  }
+  .ch-task {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-12);
+    width: min(100%, 460px);
+    min-width: 0;
+    padding: var(--space-12);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    color: var(--text);
+    text-align: start;
+    cursor: default;
+    &:hover {
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ch-task-face {
+    display: flex;
+    flex: none;
+    padding-top: var(--space-2);
+  }
+  .ch-task-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  /* "Research · Working · since 3:40 pm": who, where it stands, the time at the end. */
+  .ch-task-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ch-task-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ch-task-state {
+    flex: none;
+    &::before {
+      content: "· ";
+      color: var(--text-2);
+    }
+  }
+  .ch-task-time {
+    flex: none;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  /* The person's part is the warm one; a task that failed is said in the ink failures have. */
+  :is(.ch-task-state, .ch-task-now) {
+    &[data-tone="needs"],
+    &[data-tone="caution"] {
+      color: var(--warn);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+  .ch-task-line {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .ch-task-more,
+  .ch-task-now {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .ch-task-more-kind {
+    color: var(--text);
+    &::after {
+      content: " · ";
+      color: var(--text-2);
+    }
+  }
+  /* The first lines of the answer, set off by a line as a quote is (the whole is one click away). */
+  .ch-task-answer {
+    display: -webkit-box;
+    margin-top: var(--space-4);
+    padding-inline-start: var(--space-8);
+    overflow: hidden;
+    box-shadow: inset var(--hair) 0 0 var(--line-strong);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  /* An agent the chief created: its face, its name and role, Open and Remove. */
+  .ch-made-who {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    padding-inline: var(--space-4);
+    & > .ch-card-body {
+      padding-inline: 0;
+    }
+  }
+  .ch-made[data-state="removed"] {
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+
+  /* What woke the chief: who it is from and when, then one line a thing. */
+  .ch-news {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .ch-news-head {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-xs);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-full);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    cursor: default;
+    &:hover {
+      background: var(--fill-1);
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ch-news-from {
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .ch-news-time {
+    font-variant-numeric: tabular-nums;
+    &::before {
+      content: "· ";
+    }
+  }
+  .ch-news-lines {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: var(--ab-max);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+
+  /* Under a question the chief answered for the person: who did. */
+  .ch-answered-for {
+    margin: var(--space-4) 0 0;
+    padding-inline: var(--space-12);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
 }

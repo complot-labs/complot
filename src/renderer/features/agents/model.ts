@@ -428,6 +428,7 @@ const SECTIONS: readonly DetailsSection[] = [
   'watches',
   'computer',
   'tools',
+  'team',
   'danger',
 ];
 
@@ -436,9 +437,13 @@ const SECTIONS: readonly DetailsSection[] = [
  * site rules, clearing what it stored) is there only while it may use its
  * browser: with the switch off none of it applies.
  */
-export function detailSections(agent: Pick<Agent, 'tools'>): readonly DetailsSection[] {
+export function detailSections(
+  agent: Pick<Agent, 'tools'> & Partial<Pick<Agent, 'primary'>>,
+): readonly DetailsSection[] {
   return SECTIONS.filter(
     (section) =>
+      // How the chief of staff gets new agents: only the agent that leads has a team.
+      (section !== 'team' || agent.primary === true) &&
       (section !== 'computer' || agent.tools.browser) &&
       // A watch wakes the agent with what an app found: only while it may use apps.
       (section !== 'watches' || agent.tools.apps),

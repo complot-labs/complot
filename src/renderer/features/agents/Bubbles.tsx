@@ -29,6 +29,7 @@ import { AgentFace } from './AgentFace';
 import { fail, messageOf } from './actions';
 import { AgentAside, runMarks } from './aside';
 import { appsStrings } from './catalog/strings';
+import { MadeCard } from './chief/MadeCard';
 import {
   BriefingJumps,
   BriefingMark,
@@ -39,6 +40,7 @@ import {
   ProposalCard,
   useDelegation,
 } from './chief/Notices';
+import { AnsweredFor, answeredByChief, chiefDraws, NewsLine } from './chief/Peer';
 import { failureWords } from './chief/refusal';
 import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
@@ -150,6 +152,8 @@ function PersonMessage({
   const c = useStrings(chiefStrings);
   const { questions } = useAgents();
   const origin = row.item.origin ?? null;
+  // Answered by the chief of staff: the question's card says so, once.
+  if (answeredByChief(origin, questions)) return null;
   const said =
     origin?.kind === 'answer'
       ? (origin.said ?? questions[origin.questionId]?.answer ?? null)
@@ -257,11 +261,14 @@ type PeerOrigin = Extract<MessageOrigin, { kind: 'agent' } | { kind: 'room' }>;
 function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place: RowPlace }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
-  const { peer } = useRoom();
+  const { peer, agent } = useRoom();
   const origin = row.item.origin ?? null;
   const about = origin?.kind === 'agent' ? (origin.about ?? null) : null;
   const delegation = useDelegation(about?.kind === 'delegation' ? about.id : null);
   if (origin === null || (origin.kind !== 'agent' && origin.kind !== 'room')) return null;
+  // The chief of staff's: what woke it is a line; a task's answer is in the task's card.
+  const chief = chiefDraws(origin, delegation, agent);
+  if (chief !== null) return chief === 'news' ? <NewsLine row={row} /> : null;
   const senderId = origin.agentId;
   const sender = senderId === null ? null : peer(senderId);
   const words = peerWords(origin, delegation, c, s);
@@ -408,6 +415,7 @@ function QuestionNotice({
     return (
       <AgentAside place={place}>
         <SettledRequest item={settled} />
+        <AnsweredFor question={question} />
       </AgentAside>
     );
   }
@@ -618,6 +626,12 @@ function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): Reac
       return (
         <AgentAside place={place}>
           <CheckInCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'agentMade':
+      return (
+        <AgentAside place={place}>
+          <MadeCard item={item} fallback={content} />
         </AgentAside>
       );
     default:

@@ -163,6 +163,8 @@ for (const theme of ['dark', 'light'] as const) {
       'appearance.theme': theme,
       'workspace.section': 'agents',
       'general.language': language,
+      // These pictures show the offer the person accepts: the chief asks first.
+      'agents.chiefCreates': 'ask',
     },
   });
   const suffix = language === 'es' ? `${theme}-es` : theme;

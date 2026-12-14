@@ -20,6 +20,7 @@ import type {
 } from '../../../shared/agents';
 import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
+import { watchEntrances } from './chief/roster';
 import { type AgentsState, agentsStore, chooseThread, selectAgent, selectRoom } from './store';
 
 /** What was said in one room, as far as it was read. */
@@ -146,6 +147,8 @@ export function wireTeam(): void {
     const messages = [...talk.messages, message].sort((a, b) => a.seq - b.seq);
     patch({ talks: { ...teamStore.get().talks, [message.roomId]: { ...talk, messages } } });
   });
+  // An agent the chief creates comes into the roster with its entrance.
+  watchEntrances();
   let was = host.status;
   host.onStatus((next) => {
     if (next === 'connected' && was !== 'connected') {

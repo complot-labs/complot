@@ -49,6 +49,7 @@ export type DetailsSection =
   | 'routines'
   | 'watches'
   | 'computer'
+  | 'team'
   | 'tools'
   | 'danger';
 
