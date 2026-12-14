@@ -455,12 +455,15 @@ for (const language of languages as readonly ('en' | 'es')[]) {
       await openChief();
 
       // ── Where its permission asks nothing, the choice is not drawn ────
-      const model = await details('model');
-      await model.locator('[data-control="access"]').first().click();
-      await page.getByRole('menu').first().waitFor();
-      await page.getByRole('menu').first().locator('[role^="menuitem"]').last().click();
+      const permission = await details('permission');
+      await permission.locator('.ag-mode[data-mode="free"]').click();
       const confirm = page.getByRole('alertdialog');
-      if (await confirm.isVisible({ timeout: 4000 }).catch(() => false)) {
+      if (
+        await confirm.waitFor({ timeout: 4000 }).then(
+          () => true,
+          () => false,
+        )
+      ) {
         await confirm.locator('button').last().click();
       }
       await page.waitForSelector('[data-section="team"] [data-field="new-agents-free"]', {
