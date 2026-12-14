@@ -91,11 +91,11 @@ describe('routine lives', () => {
     expect(users(items(thread))).toHaveLength(1);
     const line = notices(items(thread)).find((n) => n.code === 'ended');
     expect(line).toMatchObject({
-      text: 'Bets ended: It was set to run until January 6',
+      text: 'Bets ended: It was set to run until January\u00a06',
       subject: { kind: 'routine', id: made.id },
-      life: { kind: 'routine', name: 'Bets', reason: 'It was set to run until January 6' },
+      life: { kind: 'routine', name: 'Bets', reason: 'It was set to run until January\u00a06' },
     });
-    expect(told).toEqual(['Bets ended: It was set to run until January 6']);
+    expect(told).toEqual(['Bets ended: It was set to run until January\u00a06']);
     // Days later: still one run, still one line.
     await clock.advance(3 * DAY);
     expect(core.routines.runs(made.id, 10)).toHaveLength(1);

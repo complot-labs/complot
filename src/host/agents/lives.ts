@@ -199,7 +199,9 @@ export class RoutineLives {
   end(record: RoutineRecord, by: EndedBy, reason: string, threadId: string | null): RoutineRecord {
     if (record.ended !== null) return record;
     const now = this.#host.now();
-    const why = cleanReason(reason);
+    // An end by its date says the app's own words, one line already: cleaning them would undo the
+    // no-break spaces that keep a month with its day at a line's end.
+    const why = by === 'date' ? reason : cleanReason(reason);
     const ended: RoutineRecord = {
       ...record,
       active: false,
