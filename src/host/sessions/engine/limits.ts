@@ -96,7 +96,10 @@ export class LimitsBook {
     this.#refreshing = (async () => {
       const ids = this.#providers
         .ids()
-        .filter((id) => this.#providers.status(id)?.state === 'ready');
+        // A tool that is updating is left alone (`ProviderRegistry.quiet`).
+        .filter(
+          (id) => this.#providers.status(id)?.state === 'ready' && !this.#providers.isQuiet(id),
+        );
       let changed = false;
       await Promise.all(
         ids.map(async (id) => {

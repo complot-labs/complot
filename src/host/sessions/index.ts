@@ -166,6 +166,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     restartSession: (threadId) => engine.restartSession(threadId),
     addTurnMedia: (threadId, turnId, paths) => engine.addTurnMedia(threadId, turnId, paths),
     setOrigin: (threadId, itemId, origin) => engine.setOrigin(threadId, itemId, origin),
+    quiet: (providerId) => engine.quiet(providerId),
   };
 }
 

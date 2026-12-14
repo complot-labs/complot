@@ -329,6 +329,12 @@ export class AgyDriver implements ProviderDriver {
     return session;
   }
 
+  /** Before and after an update: the next use reads the tool again (see `ProviderDriver.release`). */
+  release(): Promise<void> {
+    this.#modelsAt = Number.NEGATIVE_INFINITY;
+    return Promise.resolve();
+  }
+
   /** Stops every process and command it started by PID tree; nothing starts after. */
   async dispose(): Promise<void> {
     if (this.#warm !== null) clearTimeout(this.#warm);

@@ -380,6 +380,12 @@ export class GrokDriver implements ProviderDriver {
     return this.#version;
   }
 
+  /** Before and after an update: the next use reads the tool again (see `ProviderDriver.release`). */
+  release(): Promise<void> {
+    this.#catalogAt = Number.NEGATIVE_INFINITY;
+    return Promise.resolve();
+  }
+
   /** Stops every process it started (probes and sessions) by PID tree; nothing starts after. */
   async dispose(): Promise<void> {
     await this.#life.dispose();
