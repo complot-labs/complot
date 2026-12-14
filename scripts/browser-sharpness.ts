@@ -9,7 +9,11 @@
  * `COMPLOT_TEST_SCALE`, ignored by a packaged build).
  *
  *   node scripts/browser-sharpness.ts --out <folder> [--no-build] [--scales 1,1.5]
- *        [--before <app folder>]
+ *        [--before <app folder>] [--column]
+ *
+ * `--column` keeps the conversation open beside the page large (a wider
+ * window, so the two stand side by side): the page is narrower, and must be
+ * as sharp, and the same watched and taken over.
  *
  * `--before` also pictures an earlier build (a folder with its package.json
  * and out/), whose computer showed the page as a stream of frames, at the
@@ -28,7 +32,7 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { buildApp, hostPid, launchApp, ROOT, removeDir, untilGone } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -37,6 +41,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     scales: { type: 'string', default: '1,1.5' },
     before: { type: 'string' },
+    column: { type: 'boolean', default: false },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -249,31 +254,40 @@ const call = (tool: string, args: object): string =>
 
 /** The window's content at a size the screen holds at this scale, the same at every scale. */
 async function placeWindow(app: ElectronApplication): Promise<{ width: number; height: number }> {
-  return app.evaluate(({ BrowserWindow, screen }) => {
+  return app.evaluate(({ BrowserWindow, screen }, column) => {
     const win = BrowserWindow.getAllWindows()[0];
     if (win === undefined) return { width: 0, height: 0 };
     if (win.isMaximized()) win.unmaximize();
     const area = screen.getPrimaryDisplay().workAreaSize;
-    const width = Math.min(1200, area.width - 40);
+    const width = Math.min(column ? 1440 : 1200, area.width - 40);
     const height = Math.min(640, area.height - 40);
     win.setContentSize(width, height);
     win.center();
     win.focus();
     return { width, height };
-  });
+  }, values.column);
 }
 
 /** Where the text of the page is in the window, in window pixels (the visible part only). */
 async function textRegion(app: ElectronApplication, origin: string): Promise<Region> {
   return app.evaluate(async ({ BrowserWindow }, address) => {
     const win = BrowserWindow.getAllWindows()[0];
-    const view = (win?.contentView.children ?? []).find(
-      (child) =>
-        'webContents' in child &&
-        (child as Electron.WebContentsView).webContents.getURL() === address,
-    ) as Electron.WebContentsView | undefined;
+    // A page on the window sits in a frame of its own (which can cut its foot): its place in the
+    // window is the frame's place plus its own in the frame.
+    let view: Electron.WebContentsView | undefined;
+    let at = { x: 0, y: 0 };
+    for (const child of win?.contentView.children ?? []) {
+      const held = 'webContents' in child ? [child] : child.children;
+      for (const one of held) {
+        if (!('webContents' in one)) continue;
+        if ((one as Electron.WebContentsView).webContents.getURL() !== address) continue;
+        view = one as Electron.WebContentsView;
+        at = child === one ? { x: 0, y: 0 } : child.getBounds();
+      }
+    }
     if (view === undefined) throw new Error('the page is not in the window');
-    const bounds = view.getBounds();
+    const own = view.getBounds();
+    const bounds = { ...own, x: at.x + own.x, y: at.y + own.y };
     const box = (await view.webContents.executeJavaScript(
       `(() => { const r = document.querySelector('#text').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
     )) as { x: number; y: number; width: number; height: number };
@@ -300,7 +314,11 @@ async function measureScale(scale: number, origin: string): Promise<ScaleResult>
   const work = mkdtempSync(join(ROOT, '.tmp', 'sharp-'));
   const { app, page } = await launchApp({
     dataDir: join(work, 'data'),
-    settings: { 'workspace.section': 'agents', 'appearance.theme': 'light' },
+    settings: {
+      'workspace.section': 'agents',
+      'appearance.theme': 'light',
+      ...(values.column ? { 'workspace.computerChat': true } : {}),
+    },
     env: { COMPLOT_TEST_SCALE: String(scale) },
   });
   try {
@@ -317,7 +335,7 @@ async function measureScale(scale: number, origin: string): Promise<ScaleResult>
     await idle(page);
     await page.locator('[data-control="browser"]').click();
     const tabId = (await page.locator('.ag-card').first().getAttribute('data-tab')) ?? '';
-    await page.locator('.ag-card-open').first().click();
+    await page.locator('.ag-card').first().click();
     await page.locator('.ag-cs').waitFor();
     // The agent acts on the page without moving it: waits, one after another.
     await page.locator('[data-action="back-to-chat"]').click();
@@ -325,8 +343,9 @@ async function measureScale(scale: number, origin: string): Promise<ScaleResult>
       page,
       Array.from({ length: 10 }, () => call('wait', { ms: 1000, tabId })).join('\n'),
     );
-    await page.locator('.ag-card-open').first().click();
+    await page.locator('.ag-card').first().click();
     await page.locator('.ag-cs-tab[data-driven]').waitFor({ timeout: 10_000 });
+    if (values.column) await page.locator('.ag-cs-chat').waitFor();
     await page.mouse.move(8, 8);
     await page.waitForTimeout(1500);
     const region = await textRegion(app, origin);
@@ -356,8 +375,10 @@ async function measureScale(scale: number, origin: string): Promise<ScaleResult>
       moved,
     };
   } finally {
+    const host = await hostPid(app).catch(() => undefined);
     await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
     await app.close().catch(() => undefined);
+    await untilGone(host);
     removeDir(work);
   }
 }
@@ -410,8 +431,10 @@ async function measureBefore(appDir: string, scale: number, origin: string): Pro
       sharpness: sharpness(watched),
     };
   } finally {
+    const host = await hostPid(app).catch(() => undefined);
     await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
     await app.close().catch(() => undefined);
+    await untilGone(host);
     removeDir(work);
   }
 }

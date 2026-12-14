@@ -6,37 +6,73 @@
  * field to talk to it without leaving. While the agent works the page is the
  * same real page the person gets on Take over, shown to be watched: their
  * pointer and keys do not reach it.
+ *
+ * Under the page floats the conversation's own field. What is sent from it
+ * and the agent's answer float over the page's foot, one exchange at a time
+ * (`StageExchange.tsx`): the layout never changes for a send. Beside the page, on
+ * the left, the conversation itself can be shown, only when the person asks
+ * for it with the switch in the head; it never opens by itself. Where the two
+ * do not fit side by side the switch puts one or the other in front.
  */
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import './stage.css';
+import {
+  type KeyboardEvent,
+  memo,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { Agent, AgentStatus } from '../../../../shared/agents';
 import type { BrowserTab } from '../../../../shared/browser';
+import type { PersonRequest } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
+import { setSetting, useSetting } from '../../../lib/settings';
 import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
+import { confirm } from '../../../ui/ConfirmDialog';
 import { copyText } from '../../../ui/CopyButton';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { Menu, MenuItem } from '../../../ui/Menu';
+import { isModalOpen } from '../../../ui/modal-state';
 import { MiddleTruncate } from '../../../ui/Row';
 import { Spinner } from '../../../ui/Spinner';
+import { Splitter } from '../../../ui/Splitter';
 import { BrowserView } from '../../browser/BrowserView';
 import { views } from '../../browser/views';
 import { Composer, type ComposerMessage } from '../../composer';
-import { useHeaderNames } from '../../shell';
+import { isSidebarSheetOpen, shell, useHeaderNames } from '../../shell';
 import { AgentFace } from '../AgentFace';
+import { AgentConversationView, conversationDrafts } from '../AgentRoom';
 import { fail, sendToAgent, setPaused, updateAgent } from '../actions';
 import { useApps } from '../apps';
 import { chiefStrings } from '../chief/strings';
+import { agentPaint } from '../colors';
 import { useControls } from '../controls';
+import { useConversation } from '../conversation';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
-import { titleOf } from '../panel/pages';
+import { computerPage, nameOf, titleOf } from '../panel/pages';
 import { pendingSignIn, siteName } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
-import { closeStage, openStage, shownPage, stageWords } from './stage';
+import { CHAT, chatMax, chatView, chatWidth, sidebarYields, storedChatWidth } from './chat-column';
+import { type ExchangeEntry, StageExchange } from './StageExchange';
+import {
+  closeStage,
+  followedPage,
+  openStage,
+  pickedByHand,
+  shownPage,
+  stageWords,
+  useStageOpen,
+} from './stage';
+import { computerStrings } from './strings';
 
 // ---------------------------------------------------------------- title row
 
@@ -44,19 +80,35 @@ function StageHead({
   agent,
   status,
   holding,
+  chat,
+  onChat,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
   /** The person holds one of its pages: the pill says so, and the title row says nothing else. */
   readonly holding: boolean;
+  /** The conversation is on screen; `null` while there is no page to show beside it. */
+  readonly chat: boolean | null;
+  readonly onChat: () => void;
 }) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(computerStrings);
   const language = useLanguage();
   // The name is written here: the title bar's path does not write it again.
   useHeaderNames('agents');
   const state = headerState(status, s, language, holding);
   return (
     <header className="ag-cs-head ui-glass" data-weight="bar">
+      {chat !== null && (
+        <IconButton
+          label={chat ? c.hideChat : c.showChat}
+          icon="messages-square"
+          pressed={chat}
+          className="ag-cs-chat-toggle"
+          data-action="toggle-chat"
+          onClick={onChat}
+        />
+      )}
       <div className="ag-cs-who">
         <AgentFace agent={agent} status={status} size={24} hint="state" />
         <span className="ag-cs-name">{agent.name}</span>
@@ -85,6 +137,7 @@ function StageTabs({
   agent,
   tabs,
   acting,
+  agentPage,
   shown,
   canOpen,
 }: {
@@ -92,6 +145,8 @@ function StageTabs({
   readonly tabs: readonly BrowserTab[];
   /** The page the agent acts on in its turn. */
   readonly acting: string | null;
+  /** The page the agent uses now: picking it follows the agent again; any other stays put. */
+  readonly agentPage: string | null;
   readonly shown: BrowserTab;
   /** The person holds the page: they may open another. */
   readonly canOpen: boolean;
@@ -129,59 +184,89 @@ function StageTabs({
     host
       .call('browser.open', { profile: profileOf(agent.id), url: null })
       .then((tab) => host.call('browser.takeOver', { tabId: tab.id }))
-      .then((tab) => openStage(agent.id, tab.id))
+      .then((tab) => openStage(agent.id, tab.id, true))
       .catch(fail);
   };
   return (
-    <div
-      ref={row}
-      className="ag-cs-tabs"
-      role="tablist"
-      aria-label={s.pagesOf(agent.name)}
-      data-more={more === '' ? undefined : more}
-    >
-      {tabs.map((tab) => {
-        // The name its card gives it: a page has one name wherever it is shown.
-        const named = titleOf(tab);
-        const title = named ?? s.untitled;
-        const driven = tab.id === acting && !tab.held;
-        const mark = tab.request !== null ? 'warn' : driven ? 'busy' : null;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={tab.id === shown.id}
-            className="ag-cs-tab"
-            data-tab={tab.id}
-            data-driven={driven ? '' : undefined}
-            title={title}
-            onClick={() => openStage(agent.id, tab.id)}
-          >
-            <span className="ag-cs-tab-icon">
-              {tab.loading ? (
-                <Spinner size={14} label={s.pageLoading} />
-              ) : tab.favicon !== null ? (
-                <img src={tab.favicon} alt="" width={14} height={14} draggable={false} />
-              ) : (
-                <Icon name="globe" size={14} />
-              )}
-            </span>
-            <span className="ag-cs-tab-title" data-quiet={named === null ? '' : undefined}>
-              {title}
-            </span>
-            {tab.held && <Icon name="hand" size={14} className="ag-cs-tab-held" />}
-            {mark !== null && (
-              <span
-                className="ag-card-dot"
-                data-tone={mark}
-                role="img"
-                aria-label={mark === 'warn' ? s.asksTakeOver : s.pageInUse}
+    <div className="ag-cs-tabrow">
+      <div
+        ref={row}
+        className="ag-cs-tabs"
+        role="tablist"
+        aria-label={s.pagesOf(agent.name)}
+        data-more={more === '' ? undefined : more}
+      >
+        {tabs.map((tab) => {
+          // The name its card gives it: a page has one name wherever it is shown. Without a
+          // title of its own it is called by its site, in the quieter ink.
+          const named = titleOf(tab);
+          const title = nameOf(tab) ?? s.emptyPage;
+          const driven = tab.id === acting && !tab.held;
+          const mark = tab.request !== null ? 'warn' : driven ? 'busy' : null;
+          // Closing a page the agent is acting on stops what it does there: that is asked first.
+          const close = async (): Promise<void> => {
+            if (driven) {
+              const yes = await confirm({
+                title: s.closeActingTitle(agent.name),
+                body: s.closeActingBody,
+                confirmLabel: s.closePage,
+              });
+              if (!yes) return;
+            }
+            await host.call('browser.close', { tabId: tab.id }).catch(fail);
+          };
+          return (
+            <div
+              key={tab.id}
+              role="presentation"
+              className="ag-cs-tab-wrap"
+              data-selected={tab.id === shown.id ? '' : undefined}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab.id === shown.id}
+                className="ag-cs-tab"
+                data-tab={tab.id}
+                data-driven={driven ? '' : undefined}
+                title={title}
+                onClick={() => openStage(agent.id, tab.id, pickedByHand(tab.id, agentPage))}
+              >
+                <span className="ag-cs-tab-icon">
+                  {tab.loading ? (
+                    <Spinner size={14} label={s.pageLoading} />
+                  ) : tab.favicon !== null ? (
+                    <img src={tab.favicon} alt="" width={14} height={14} draggable={false} />
+                  ) : (
+                    <Icon name="globe" size={14} />
+                  )}
+                </span>
+                <span className="ag-cs-tab-title" data-quiet={named === null ? '' : undefined}>
+                  {title}
+                </span>
+                {tab.held && <Icon name="hand" size={14} className="ag-cs-tab-held" />}
+                {mark !== null && (
+                  <span
+                    className="ag-card-dot"
+                    data-tone={mark}
+                    role="img"
+                    aria-label={mark === 'warn' ? s.asksTakeOver : s.pageInUse}
+                  />
+                )}
+              </button>
+              <IconButton
+                label={s.closePage}
+                icon="x"
+                size={24}
+                className="ag-cs-tab-close"
+                data-action="close-page"
+                onClick={() => void close()}
               />
-            )}
-          </button>
-        );
-      })}
+            </div>
+          );
+        })}
+      </div>
+      {/* Past the row's end, never scrolled away with the pages. */}
       {canOpen && (
         <IconButton label={s.newPage} icon="plus" size={24} data-action="new-page" onClick={open} />
       )}
@@ -315,14 +400,21 @@ function StagePill({
   status,
   page,
   acting,
+  chat,
+  onShowChat,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
   readonly page: BrowserTab;
   readonly acting: string | null;
+  /** The conversation is on screen beside the page: what it waits for is answered there. */
+  readonly chat: boolean;
+  /** Brings the conversation on screen, where the person reviews or answers. */
+  readonly onShowChat: () => void;
 }) {
   const s = useStrings(agentsStrings);
   const apps = useApps();
+  const state = useAgents();
   const [busy, setBusy] = useState(false);
   const call = (run: Promise<unknown>): void => {
     setBusy(true);
@@ -341,6 +433,21 @@ function StagePill({
   const asked = !page.held && page.request !== null;
   // Asked, the reason is the whole line: Take over beside it already says what is asked.
   const reason = page.request?.reason.trim() ?? '';
+  // It waits on the person in the conversation (an approval, a question): the badge in the head
+  // says that it waits; the pill says what, in the ask's own words, with the one button that
+  // answers it. Never Take over beside it: that is not what is asked.
+  const waits =
+    !page.held && !asked && status?.state === 'waiting'
+      ? status.waitingFor === 'review'
+        ? 'review'
+        : status.waitingFor === 'answer'
+          ? 'answer'
+          : null
+      : null;
+  const question =
+    waits === 'answer' && status?.questionId != null
+      ? (state.questions[status.questionId] ?? null)
+      : null;
   const words = confirming
     ? s.signedInAsk(siteName(page.url, apps.apps))
     : pending !== null
@@ -351,7 +458,25 @@ function StagePill({
         ? s.signInThenHandBack
         : asked && reason !== ''
           ? reason
-          : stageWords(page, acting, status, s);
+          : waits === 'review'
+            ? s.asksReview
+            : waits === 'answer'
+              ? (question?.text.trim() ?? '') || s.asksAnswer
+              : stageWords(page, acting, status, s);
+  // The ask of a tool (a question of its own, something to allow) is read from the conversation,
+  // only while it waits.
+  const askThread =
+    waits !== null && question === null && status?.threadId != null ? status.threadId : null;
+  // With the conversation open, Answer goes to the ask itself, in the column.
+  const answer = (): void => {
+    if (!chat) {
+      onShowChat();
+      return;
+    }
+    const card = document.querySelector<HTMLElement>('.ag-cs-chat .th-request');
+    card?.scrollIntoView({ block: 'nearest' });
+    (card?.querySelector<HTMLElement>('input, textarea, button') ?? card)?.focus();
+  };
   const finish = (signedIn: boolean): void =>
     call(host.call('agents.finishSiteSignIn', { tabId: page.id, signedIn }));
   return (
@@ -360,10 +485,17 @@ function StagePill({
       role="status"
       data-held={page.held ? '' : undefined}
       data-asks={asked ? '' : undefined}
+      data-waits={waits ?? undefined}
       data-sign-in={signingIn ? '' : undefined}
     >
       <AgentFace agent={agent} status={status} size={20} hint={false} />
-      <span className="ag-cs-pill-words">{words}</span>
+      {askThread !== null ? (
+        <AskWords threadId={askThread} fallback={words} />
+      ) : (
+        <span className="ag-cs-pill-words" title={words}>
+          {words}
+        </span>
+      )}
       {confirming ? (
         // Any other site: kept on the agent's computer only when the person says they signed in.
         <>
@@ -396,6 +528,10 @@ function StagePill({
         >
           {s.handBack}
         </Button>
+      ) : waits !== null ? (
+        <Button size={28} variant="primary" data-action="show-ask" onClick={answer}>
+          {waits === 'review' ? s.verbReview : s.verbAnswer}
+        </Button>
       ) : (
         <>
           {asked && (
@@ -422,25 +558,72 @@ function StagePill({
   );
 }
 
-/** The conversation's own field, under the page: what is sent goes to the same conversation. */
+/**
+ * What a tool waits on, as its card in the conversation heads it: its one question, else its
+ * title. Mounted only while it waits, so the conversation is read only then.
+ */
+function AskWords({
+  threadId,
+  fallback,
+}: {
+  readonly threadId: string;
+  readonly fallback: string;
+}) {
+  const { items } = useConversation(threadId);
+  let request: PersonRequest | null = null;
+  for (let at = items.length - 1; at >= 0 && request === null; at--) {
+    const item = items[at];
+    if (item?.kind === 'request' && item.request.state === 'pending') request = item.request;
+  }
+  const [only] = request?.questions ?? [];
+  const text =
+    request === null
+      ? ''
+      : request.type === 'question' && request.questions.length === 1 && only !== undefined
+        ? only.prompt.trim() || request.title.trim()
+        : request.title.trim();
+  const words = text || fallback;
+  return (
+    <span className="ag-cs-pill-words" title={words}>
+      {words}
+    </span>
+  );
+}
+
+/** The field of the conversation, the floating one under the page and the column's alike. */
+function draftKeyOf(agent: Agent, shown: ReturnType<typeof shownConversation>): string {
+  return `${agent.id}:stage:${shown === null || shown.main ? 'main' : shown.thread.id}`;
+}
+
+/**
+ * The conversation's own field, floating under the page while the conversation is hidden:
+ * what is sent goes to the same conversation, and floats over the page with its answer.
+ */
 function StageComposer({
   agent,
   holding,
+  onSent,
 }: {
   readonly agent: Agent;
   /** The person holds one of its pages: its turn waits on them, so there is nothing to stop. */
   readonly holding: boolean;
+  readonly onSent: (text: string) => void;
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
   const state = useAgents();
-  const thread = shownConversation(state, agent)?.thread ?? null;
+  const shown = shownConversation(state, agent);
+  const thread = shown?.thread ?? null;
   const threadId = thread?.id ?? null;
+  const key = draftKeyOf(agent, shown);
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
   const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
   const send = useCallback(
-    (message: ComposerMessage) => sendToAgent(agent.id, threadId, message.text, message.whenBusy),
-    [agent.id, threadId],
+    (message: ComposerMessage) => {
+      onSent(message.text);
+      return sendToAgent(agent.id, threadId, message.text, message.whenBusy);
+    },
+    [agent.id, threadId, onSent],
   );
   const stop = useCallback(() => {
     if (threadId === null) return;
@@ -465,13 +648,19 @@ function StageComposer({
   return (
     <Composer
       presentation="pill"
-      threadId={`${agent.id}:stage`}
+      threadId={key}
       providers={state.providers}
       providerId={thread?.providerId ?? agent.providerId}
       controls={reading.controls ?? []}
       onControlChange={(id, value) => void updateAgent(agent.id, { controls: { [id]: value } })}
       state={thread?.state ?? 'idle'}
       started={threadId !== null}
+      // What was typed here is still there in the column, and back here when it is hidden again.
+      initialDraft={conversationDrafts.get(key)}
+      onDraftChange={(draft, id) => {
+        if (draft === null) conversationDrafts.delete(id);
+        else conversationDrafts.set(id, draft);
+      }}
       onSend={send}
       {...(holding ? {} : { onStop: stop })}
       placeholder={agent.primary ? c.handTo(agent.name) : s.messageTo(agent.name)}
@@ -479,24 +668,151 @@ function StageComposer({
   );
 }
 
+/**
+ * The conversation beside the page: the room's own, drawn in a column. Kept apart from the
+ * stage's drawing: the stage draws again on every change of a page (each action of the agent),
+ * and the conversation has nothing new to draw then.
+ */
+const StageChat = memo(function StageChat({
+  agent,
+  status,
+  beside,
+}: {
+  readonly agent: Agent;
+  readonly status: AgentStatus | undefined;
+  /** The page shown beside it; `null` while the conversation is in front of the page instead. */
+  readonly beside: string | null;
+}) {
+  const state = useAgents();
+  const shown = shownConversation(state, agent);
+  const key = draftKeyOf(agent, shown);
+  return (
+    <AgentConversationView
+      key={key}
+      draftKey={key}
+      agent={agent}
+      status={status}
+      thread={shown?.thread ?? null}
+      beside={beside}
+    />
+  );
+});
+
 // ------------------------------------------------------------------- stage
 
+/** The person's text is in a field that still holds some: Escape is the field's, not the room's. */
+function typing(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+    return target.value !== '';
+  }
+  return target.isContentEditable && (target.textContent ?? '').trim() !== '';
+}
+
 export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly tabId: string }) {
-  const { statuses } = useAgents();
-  const status = statuses[agent.id];
-  const { tabs, phase } = useAgentTabs(agent.id);
+  const c = useStrings(computerStrings);
+  const agentsState = useAgents();
+  const status = agentsState.statuses[agent.id];
+  const thread = shownConversation(agentsState, agent)?.thread ?? null;
+  const { tabs, phase, lastUsed } = useAgentTabs(agent.id);
   const acting = useActingPage(agent.id, tabs);
   const page = shownPage(tabs, tabId);
   const pageId = page?.id ?? null;
   const holding = tabs.some((tab) => tab.held);
+  // The page the agent uses now, the one its card shows: the large view goes with it.
+  const agentPage = computerPage(tabs, acting, lastUsed)?.id ?? null;
+  const byHand = useStageOpen(agent.id)?.byHand === true;
+  const held = page?.held === true;
 
-  // The page it showed closed: the room follows to the one it shows now; with none left, the
-  // conversation comes back.
+  // The conversation beside the page: remembered across agents and restarts, as is its width.
+  const chatOpen = useSetting('workspace.computerChat');
+  const storedWidth = useSetting('workspace.computerChatWidth');
+  // Where the two do not fit side by side: the conversation switched to the front. Not kept.
+  const [switched, setSwitched] = useState(false);
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
+  const [space, setSpace] = useState<number | null>(null);
+  const [dragged, setDragged] = useState<number | null>(null);
+  // A drag of the divider runs: the page keeps its size until it ends.
+  const [frozen, setFrozen] = useState(false);
+  // Measured before the first paint: the page is placed once, where it belongs.
+  useLayoutEffect(() => {
+    if (body === null) return;
+    setSpace(body.clientWidth);
+    const observer = new ResizeObserver(() => setSpace(body.clientWidth));
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [body]);
+  const view = space === null ? null : chatView(space, chatOpen, switched);
+  const width = space === null ? CHAT.initial : (dragged ?? chatWidth(storedWidth, space));
+  const showChat = useCallback((): void => {
+    if (view?.fit === 'switch') setSwitched(true);
+    else void setSetting('workspace.computerChat', true);
+  }, [view?.fit]);
+  const toggleChat = (): void => {
+    if (view?.fit === 'switch') setSwitched((before) => !before);
+    else void setSetting('workspace.computerChat', !chatOpen);
+  };
+  // Sent from the floating field: the layout stays as it is. What was sent and the answer float
+  // over the page's foot; a second send takes the place of the first, which fades out.
+  const [exchange, setExchange] = useState<ExchangeEntry | null>(null);
+  const [leaving, setLeaving] = useState<ExchangeEntry | null>(null);
+  const [foot, setFoot] = useState(0);
+  const latest = useRef<ExchangeEntry | null>(null);
+  latest.current = exchange;
+  const sends = useRef(0);
+  const onSent = useCallback((text: string): void => {
+    sends.current += 1;
+    setLeaving(latest.current);
+    setExchange({ key: sends.current, text, at: Date.now() });
+  }, []);
+  // The conversation on screen says it all: the exchange goes.
+  const chatShown = view?.chat === true;
+  useEffect(() => {
+    if (!chatShown) return;
+    setExchange(null);
+    setLeaving(null);
+  }, [chatShown]);
+
+  // A window too narrow for the page beside the sidebar: the sidebar gives way while the page is
+  // large in front, and comes back with it. Only on crossing: the person may bring it back.
+  const sidebarWidth = useSetting('workspace.sidebarWidth');
+  const agentsShown = useSetting('workspace.section') === 'agents';
+  useEffect(() => {
+    if (!agentsShown) return;
+    let last: boolean | null = null;
+    const apply = (): void => {
+      const yields = sidebarYields(window.innerWidth, sidebarWidth);
+      if (yields === last) return;
+      last = yields;
+      shell.yieldSidebar(yields);
+    };
+    apply();
+    window.addEventListener('resize', apply);
+    return () => {
+      window.removeEventListener('resize', apply);
+      shell.yieldSidebar(false);
+    };
+  }, [agentsShown, sidebarWidth]);
+  // Taken over (from the conversation in front, too), the page comes to the front: it is theirs.
+  useEffect(() => {
+    if (held) setSwitched(false);
+  }, [held]);
+  // It goes where the agent goes, a page it just opened included, as its card does; a page the
+  // person picked by hand, or holds, stays in front. The page it showed closed: it follows the
+  // agent again; with no page left, the conversation comes back.
   useEffect(() => {
     if (phase !== 'ready') return;
-    if (pageId === null) closeStage();
-    else if (pageId !== tabId) openStage(agent.id, pageId);
-  }, [phase, pageId, tabId, agent.id]);
+    if (pageId === null) {
+      closeStage();
+      return;
+    }
+    if (pageId !== tabId) {
+      openStage(agent.id, agentPage ?? pageId);
+      return;
+    }
+    const next = followedPage({ tabId, byHand: byHand || held }, agentPage);
+    if (next !== tabId) openStage(agent.id, next);
+  }, [phase, pageId, tabId, agent.id, agentPage, byHand, held]);
   // The real page is drawn over the app: anything of the app's own that floats asks it to step
   // back to a still image while it is there.
   useCoverUnderOverlays(page !== null);
@@ -507,28 +823,134 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
     (document.activeElement as HTMLElement | null)?.blur();
     views.send({ type: 'focus', tabId: pageId });
   }, [signInPage, pageId]);
+  // Escape closes what is on top first: a menu or a dialog (theirs), the sidebar's sheet (the
+  // shell's), the conversation switched to the front, and then the large view itself.
+  const narrowChat = view?.fit === 'switch' && view.chat;
+  useEffect(() => {
+    // Read before anyone acts on the key: the sheet closes on this same Escape.
+    let sheet = false;
+    let modal = false;
+    const before = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      sheet = isSidebarSheetOpen();
+      modal = isModalOpen();
+    };
+    const onKey = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return;
+      if (sheet || modal || isModalOpen() || typing(event.target)) return;
+      event.preventDefault();
+      if (narrowChat) setSwitched(false);
+      else closeStage();
+    };
+    window.addEventListener('keydown', before, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', before, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [narrowChat]);
 
+  const beside = view?.fit === 'beside' && view.chat;
   return (
     <div className="ag-cs" data-agent={agent.id} data-tab={pageId ?? undefined}>
-      <StageHead agent={agent} status={status} holding={holding} />
+      <StageHead
+        agent={agent}
+        status={status}
+        holding={holding}
+        chat={page === null || view === null ? null : view.chat}
+        onChat={toggleChat}
+      />
       {page !== null && (
-        <>
-          <StageTabs agent={agent} tabs={tabs} acting={acting} shown={page} canOpen={page.held} />
-          <StageNav page={page} />
-          <div className="ag-cs-page">
-            <BrowserView
-              key={page.id}
-              tabId={page.id}
-              readOnly={!page.held}
-              addressShown
-              className="ag-cs-real"
-            />
-          </div>
-          <div className="ag-cs-dock">
-            <StagePill agent={agent} status={status} page={page} acting={acting} />
-            <StageComposer agent={agent} holding={holding} />
-          </div>
-        </>
+        <div
+          ref={setBody}
+          className="ag-cs-body"
+          data-chat={view?.chat ? (beside ? 'beside' : 'front') : undefined}
+        >
+          {view?.chat === true && (
+            <section
+              className="ag-cs-chat"
+              aria-label={c.conversation}
+              style={{ ...agentPaint(agent.color), ...(beside ? { width } : {}) }}
+            >
+              <StageChat agent={agent} status={status} beside={beside ? page.id : null} />
+            </section>
+          )}
+          {beside && space !== null && (
+            // Dragged, the page holds its size behind its still image until the drag ends.
+            <div
+              className="ag-cs-grip"
+              onPointerDownCapture={(event: PointerEvent<HTMLDivElement>) => {
+                if (event.button === 0) setFrozen(true);
+              }}
+            >
+              <Splitter
+                line
+                label={c.resizeChat}
+                pane="before"
+                value={width}
+                onValueChange={setDragged}
+                onCommit={(next) => {
+                  setDragged(null);
+                  setFrozen(false);
+                  void setSetting('workspace.computerChatWidth', storedChatWidth(next));
+                }}
+                min={CHAT.min}
+                max={chatMax(space)}
+                defaultValue={CHAT.initial}
+                snap={[CHAT.initial]}
+              />
+            </div>
+          )}
+          {view?.page === true && (
+            <div className="ag-cs-side">
+              <StageTabs
+                agent={agent}
+                tabs={tabs}
+                acting={acting}
+                agentPage={agentPage}
+                shown={page}
+                canOpen={page.held}
+              />
+              <StageNav page={page} />
+              <div className="ag-cs-page">
+                <BrowserView
+                  key={page.id}
+                  tabId={page.id}
+                  readOnly={!page.held}
+                  frozen={frozen}
+                  agentSize
+                  foot={view.floating && exchange !== null ? foot : 0}
+                  addressShown
+                  className="ag-cs-real"
+                />
+                {view.floating && exchange !== null && (
+                  <StageExchange
+                    agent={agent}
+                    threadId={thread?.id ?? null}
+                    queued={thread?.queued ?? []}
+                    entry={exchange}
+                    leaving={leaving}
+                    holding={holding}
+                    onLeft={() => setLeaving(null)}
+                    onReadAll={closeStage}
+                    onFoot={setFoot}
+                  />
+                )}
+              </div>
+              <div className="ag-cs-dock">
+                <StagePill
+                  agent={agent}
+                  status={status}
+                  page={page}
+                  acting={acting}
+                  chat={view.chat}
+                  onShowChat={showChat}
+                />
+                {view.floating && <StageComposer agent={agent} holding={holding} onSent={onSent} />}
+              </div>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

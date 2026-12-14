@@ -9,7 +9,6 @@ import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sess
 import { appStepSpanish } from '../../../shared/wording';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { useSetting } from '../../lib/settings';
 import { useWindowVisibility } from '../../lib/visibility';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -30,7 +29,7 @@ import {
 } from '../composer';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
-import { shell, useHeaderNames, useSectionVisible } from '../shell';
+import { shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -55,7 +54,7 @@ import {
   suggestionsFor,
   withoutMovedQuestions,
 } from './model';
-import { titleOf } from './panel/pages';
+import { nameOf as pageName } from './panel/pages';
 import {
   answeredMessages,
   ReportedContext,
@@ -69,7 +68,7 @@ import { openStage } from './stage/stage';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
-import { useAgentTabs, useHolding } from './tabs';
+import { useAgentTab, useAgentTabsKept, useHolding } from './tabs';
 import { useTeam } from './team';
 import {
   callSaid,
@@ -77,6 +76,7 @@ import {
   outcomeIsDrawn,
   refusedCredential,
   withoutAskedStep,
+  withoutRunningPageSteps,
   withoutSaidTwice,
   withoutStandingRequest,
 } from './tool-words';
@@ -231,7 +231,7 @@ function RoomHeader({
       .catch(fail)
       .finally(() => setAsking(false));
   };
-  const panelOpen = useSetting('workspace.panelOpen');
+  const panelOpen = usePanelOpen();
   const head = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
   const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
@@ -289,15 +289,18 @@ function RoomHeader({
         hint={stateShown && status?.state === 'paused' ? false : 'state'}
       />
       <div className="ag-head-who">
-        <span className="ag-head-name">
-          {agent.name}
-          {agent.primary && <LeadMark label={c.chiefOfStaff} />}
-        </span>
-        {stateShown && (
-          <span className="ag-head-state" role="status" data-state={status?.state}>
-            <Badge tone={state.tone}>{state.words}</Badge>
+        {/* The name and its state stay on the one line shown; the role gives way first. */}
+        <span className="ag-head-title">
+          <span className="ag-head-name">
+            {agent.name}
+            {agent.primary && <LeadMark label={c.chiefOfStaff} />}
           </span>
-        )}
+          {stateShown && (
+            <span className="ag-head-state" role="status" data-state={status?.state}>
+              <Badge tone={state.tone}>{state.words}</Badge>
+            </span>
+          )}
+        </span>
         {agent.role !== '' && <span className="ag-head-role">{agent.role}</span>}
       </div>
 
@@ -431,7 +434,7 @@ function TakeOverCard({
   const title = signIn
     ? s.signInTitle(agent.name, siteName(tab.url, apps.apps))
     : s.takeOverTitle(agent.name);
-  const name = titleOf(tab) ?? s.untitled;
+  const name = pageName(tab) ?? s.emptyPage;
   const [busy, setBusy] = useState(false);
   // Taken, the page fills the room: the real page, in the person's hands.
   const take = (): void => {
@@ -488,7 +491,8 @@ function TakeOverCard({
 
 // ------------------------------------------------------------- conversation
 
-const drafts = new Map<string, ComposerDraft>();
+/** Drafts of every conversation field, by `draftKey`: the large view's fields keep theirs here too. */
+export const conversationDrafts = new Map<string, ComposerDraft>();
 
 function suggestionText(suggestion: Suggestion, s: AgentsStrings): { label: string; send: string } {
   switch (suggestion.kind) {
@@ -533,17 +537,29 @@ const openExternal = (url: string): void => {
   if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
 };
 
-function AgentConversationView({
+/**
+ * The conversation with an agent and the field at its foot. The room draws it
+ * under its header; the agent's computer, large, draws the same one beside the
+ * page (`beside`).
+ */
+export function AgentConversationView({
   agent,
   status,
   thread,
   draftKey: key,
+  beside,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
   readonly thread: Thread | null;
   /** Names the conversation for the draft: the main one keeps its name when its thread is created. */
   readonly draftKey: string;
+  /**
+   * Drawn in the agent's computer, large: the page shown beside it, or `null` while the page is
+   * not on screen with it. A request to take over the page beside it is said under that page,
+   * where it is taken; any other is a card here, with its picture.
+   */
+  readonly beside?: string | null;
 }) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
@@ -552,7 +568,9 @@ function AgentConversationView({
   const conversation = useConversation(thread?.id ?? null);
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
-  const tabs = useAgentTabs(agent.id);
+  // Its pages change on every action while it works: the conversation reads only what it draws.
+  useAgentTabsKept(agent.id);
+  const held = useHolding(agent.id);
   const composer = useRef<ComposerHandle>(null);
   const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
@@ -583,24 +601,27 @@ function AgentConversationView({
   const { delegations } = useTeam();
   const questions = state.questions;
   // A request to take over a page that stands: its card in the dock.
-  const asked =
-    status?.waitingFor === 'takeOver' && status.tabId !== null
-      ? (tabs.tabs.find((tab) => tab.id === status.tabId && !tab.held) ?? null)
-      : null;
+  const takeOverTab = useAgentTab(
+    agent.id,
+    status?.waitingFor === 'takeOver' ? (status.tabId ?? null) : null,
+  );
+  const asked = takeOverTab !== null && !takeOverTab.held ? takeOverTab : null;
   const standing = asked !== null;
+  // A running step on a page is said by the pill under the page beside it, and it does not
+  // count while the person holds a page (the turn waits on them).
+  const pageInSight = beside != null || held;
   // A question that outlived its request is drawn once, as its card.
   // And a call that left its own line or card under itself is drawn once too, as that; a
   // request to take over that stands is its card, not also the step still asking above it.
-  const shownItems = useMemo(
-    () =>
-      withoutAskedStep(
-        withoutStandingRequest(
-          withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
-          standing,
-        ),
+  const shownItems = useMemo(() => {
+    const drawn = withoutAskedStep(
+      withoutStandingRequest(
+        withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+        standing,
       ),
-    [items, questions, threadId, standing],
-  );
+    );
+    return pageInSight ? withoutRunningPageSteps(drawn) : drawn;
+  }, [items, questions, threadId, standing, pageInSight]);
   const toolWords = useCallback(
     (tool: ToolCall) => {
       const named = callWords(tool, s);
@@ -742,14 +763,14 @@ function AgentConversationView({
     };
   });
 
-  const held = tabs.tabs.some((tab) => tab.held);
   const working = running || (status?.state === 'working' && status.threadId === threadId);
   // A step that runs says in the conversation what the agent does: the line under it does not
   // say it again.
   const stepRunning = items.some((item) => item.kind === 'tool' && item.tool.status === 'running');
   // The page's card beside the conversation already shows the page that asks.
-  const panelOpen = useSetting('workspace.panelOpen');
-  const cardsShown = panelOpen && state.panelTab === 'browser';
+  const panelOpen = usePanelOpen();
+  const cardsShown = beside === undefined && panelOpen && state.panelTab === 'browser';
+  const askedHere = asked !== null && beside != null && asked.id === beside;
   const queued = thread?.queued ?? [];
   const empty = conversation.phase === 'ready' && items.length === 0 && !running;
 
@@ -789,13 +810,16 @@ function AgentConversationView({
           status={
             <>
               {/* The request is said here; the page's card in the Browser tab only marks it. */}
-              {asked !== null && <TakeOverCard agent={agent} tab={asked} pictured={cardsShown} />}
+              {asked !== null && !askedHere && (
+                <TakeOverCard agent={agent} tab={asked} pictured={cardsShown} />
+              )}
               {/* While it asks the person to take over, the card above says what it waits for. */}
               <ActivityLine
                 agent={agent}
                 status={status}
                 working={working && asked === null && !stepRunning}
-                held={held}
+                // Beside the page, its pill says the person holds it: the column does not.
+                held={held && beside == null}
               />
               {threadId !== null && <ContinuingLine threadId={threadId} />}
               {queued.length > 0 && threadId !== null && (
@@ -852,10 +876,10 @@ function AgentConversationView({
                 state={threadState}
                 started={threadId !== null}
                 files={searchFiles}
-                initialDraft={drafts.get(key)}
+                initialDraft={conversationDrafts.get(key)}
                 onDraftChange={(draft, id) => {
-                  if (draft === null) drafts.delete(id);
-                  else drafts.set(id, draft);
+                  if (draft === null) conversationDrafts.delete(id);
+                  else conversationDrafts.set(id, draft);
                 }}
                 onSend={send}
                 // Its turn waits while the person holds a page: there is nothing to stop.

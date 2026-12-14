@@ -134,3 +134,19 @@ export async function hostPid(app: ElectronApplication): Promise<number | undefi
   const metrics = await processMemory(app);
   return metrics.find((m) => m.type === 'Utility' && m.name === HOST_SERVICE_NAME)?.pid;
 }
+
+/**
+ * Waits until a process is gone (at most `ms`), so what follows (a restart, deleting its
+ * folders) never cuts off something it is still writing. A host's pid comes from `hostPid`,
+ * taken before the app is closed.
+ */
+export async function untilGone(pid: number | undefined, ms = 30_000): Promise<void> {
+  for (let waited = 0; pid !== undefined && waited < ms; waited += 250) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
+}

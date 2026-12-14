@@ -34,10 +34,11 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { buildApp, hostPid, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 
 /** A throwaway folder inside this checkout's .tmp/, for one app's data. */
@@ -265,6 +266,7 @@ const blur = (page: Page): Promise<void> =>
 
 /** Quitting asks first while something works: the script says yes, and gives up after a while. */
 async function close(app: ElectronApplication): Promise<void> {
+  const host = await hostPid(app).catch(() => undefined);
   await app
     .evaluate(({ dialog }) => {
       dialog.showMessageBox = (async () => ({
@@ -276,6 +278,15 @@ async function close(app: ElectronApplication): Promise<void> {
   const closed = app.close().then(() => true);
   const late = new Promise<boolean>((done) => setTimeout(() => done(false), 30_000));
   if (!(await Promise.race([closed, late]))) app.process().kill();
+  // Its host may still be finishing a write (a git among them): nothing is deleted before it is gone.
+  for (let waited = 0; host !== undefined && waited < 30_000; waited += 250) {
+    try {
+      process.kill(host, 0);
+    } catch {
+      break;
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
 }
 
 // ---------------------------------------------------------------- the Code section
@@ -357,7 +368,8 @@ async function startHolding(page: Page): Promise<void> {
 }
 
 async function codeSection(): Promise<void> {
-  const box = mkdtempSync(join(ROOT, '.tmp', 'calm-box-'));
+  // Its own repository, outside every other one (never one the tree belongs to).
+  const box = mkdtempSync(join(tmpdir(), 'complot-calm-'));
   const { repo, env } = makeRepository(box);
   const dataDir = tempDataDir();
   const { app, page } = await launchApp({ dataDir, env, appDir: APP });
@@ -496,8 +508,9 @@ async function tell(page: Page, room: string, text: string): Promise<void> {
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
 }
 
-/** Ends the agent's turn with the pill's Stop and waits until it rests. */
+/** Ends the agent's turn with the pill's Stop and waits until it rests (at rest already: nothing). */
 async function stopTurn(page: Page, room: string): Promise<void> {
+  if ((await page.locator(`${room}[data-busy]`).count()) === 0) return;
   await page.locator(`${room} button[aria-label="Stop"]`).first().click();
   await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 60_000 });
 }
@@ -581,8 +594,9 @@ async function agentsBrowser(): Promise<void> {
     await measure(app, page, 'agents: two pages open, its browser tab on screen, idle');
     say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
 
-    // About two minutes of a scroll and a pause on the page it has open.
-    const acting = Array.from({ length: 60 }, (_, step) => [
+    // About three minutes of a scroll and a pause on the page it has open: still acting when the
+    // window is hidden, after every view of it was measured.
+    const acting = Array.from({ length: 90 }, (_, step) => [
       call('scroll', { direction: step % 2 === 0 ? 'down' : 'up', amount: 600 }),
       call('wait', { ms: 1500 }),
     ]).flat();
@@ -604,7 +618,48 @@ async function agentsBrowser(): Promise<void> {
       await pageCaptures(app);
       await measure(app, page, 'agents: acting in its browser, the page open large');
       say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
-      await page.locator('[data-action="back-to-chat"]').click();
+      // A message sent from the field under the page while it acts: queued, its exchange floats
+      // over the page's foot (an earlier build opens its conversation instead: not measured).
+      const field = page.locator('.ag-cs-dock .composer-editor');
+      if ((await field.count()) > 0) {
+        await field.click();
+        await page.keyboard.insertText('Keep going');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(2000);
+        if ((await page.locator('.ag-cs-exchange').count()) > 0) {
+          await blur(page);
+          await page.mouse.move(900, 500);
+          await pageCaptures(app);
+          await measure(
+            app,
+            page,
+            'agents: acting in its browser, the page large, an exchange over it',
+          );
+          say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+        } else if ((await page.locator('.ag-cs-chat').count()) > 0) {
+          await page.locator('[data-action="toggle-chat"]').click();
+          await page.waitForTimeout(1000);
+        }
+      }
+      // Its conversation beside the page (an earlier build has no such column).
+      const column = page.locator('[data-action="toggle-chat"]');
+      if ((await column.count()) > 0) {
+        await column.click();
+        await page.waitForTimeout(2000);
+        await blur(page);
+        await page.mouse.move(900, 500);
+        await pageCaptures(app);
+        await measure(
+          app,
+          page,
+          'agents: acting in its browser, the page large beside its conversation',
+        );
+        say(`    pictures of its pages taken meanwhile: ${await pageCaptures(app)}`);
+        if (await column.isVisible()) await column.click();
+        else say('    (the large view was not on screen any more to hide its conversation)');
+      }
+      const back = page.locator('[data-action="back-to-chat"]');
+      if (await back.isVisible()) await back.click();
       await page.waitForTimeout(1500);
     }
 
@@ -644,7 +699,8 @@ async function agentsBrowser(): Promise<void> {
 // ---------------------------------------------------------------- the chief of staff
 
 async function chiefParts(): Promise<void> {
-  const box = mkdtempSync(join(ROOT, '.tmp', 'calm-box-'));
+  // Its own repository, outside every other one (never one the tree belongs to).
+  const box = mkdtempSync(join(tmpdir(), 'complot-calm-'));
   const { repo, env } = makeRepository(box);
   const dataDir = tempDataDir();
   const { app, page } = await launchApp({
