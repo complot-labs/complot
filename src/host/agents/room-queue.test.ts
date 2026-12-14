@@ -55,7 +55,7 @@ describe('the queue in a room', () => {
     // The room is not left busy behind a message nobody can see or send.
     await until(() => !core.roomBusy(room.id), 10_000);
     const notices = messages().filter((m) => m.kind === 'notice');
-    expect(notices.map((m) => [m.code, m.text])).toEqual([['stopped', 'Writer stopped.']]);
+    expect(notices.map((m) => [m.code, m.text])).toEqual([['stopped', 'Writer stopped']]);
     expect(sessions.thread({ id: threadId })?.queued).toEqual([]);
   }, 30_000);
 });

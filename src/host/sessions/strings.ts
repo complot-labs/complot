@@ -47,8 +47,8 @@ export const sessionStrings = defineStrings({
     stopTimedOut: 'La herramienta no confirmó la detención a tiempo; el turno se cerró',
     queueHeld: (count: number) =>
       count === 1
-        ? '1 mensaje espera en la cola. Envíalo cuando quieras.'
-        : `${count} mensajes esperan en la cola. Envíalos cuando quieras.`,
+        ? '1 mensaje espera en la cola, listo para enviar'
+        : `${count} mensajes esperan en la cola, listos para enviar`,
     stopped: 'Complot se está cerrando: ya no puede empezar nada nuevo',
     probeTimedOut:
       'La verificación no respondió a tiempo. Se puede reintentar desde Configuración.',
