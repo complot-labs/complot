@@ -1,13 +1,180 @@
 /*
- * A tool's update inside its Accounts card: one line that says how it goes, and after a
- * failure the one thing to do, the tool's own command on one line to copy, and what it printed
- * behind Details. Every value is a token; the card paints, its parts separate by space alone.
+ * The coding tools' updates: the rows at the foot of the left column, the bar of an update
+ * that runs, and a tool's update inside its Accounts card. Every value is a token; a container
+ * paints and its parts separate by a line or by space alone. Nothing here is monospace.
  */
 
 /* This sheet can be linked before the main stylesheet: the layer order is stated here too. */
 @layer properties, theme, base, components, utilities;
 
 @layer components {
+  /* ── The bar of an update that runs ───────────────────────────────────── */
+
+  .tu-bar {
+    position: relative;
+    height: var(--space-2);
+    overflow: hidden;
+    border-radius: var(--r-full);
+    background: var(--fill-2);
+  }
+  .tu-bar-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--accent);
+    transform-origin: left center;
+  }
+  /* No amount yet: a short stretch sweeps the track, in steps, only while it can be seen. */
+  .tu-bar:not([data-amount]) > .tu-bar-fill {
+    right: auto;
+    width: 30%;
+    animation: tu-sweep var(--dur-shimmer) steps(32, end) infinite;
+    animation-play-state: var(--loop-state);
+  }
+  /* The tool reports a percent: the fill stands at it. */
+  .tu-bar[data-amount] > .tu-bar-fill {
+    transform: scaleX(var(--tu-amount, 0));
+    transition: transform var(--dur-3) var(--ease-out);
+  }
+  @keyframes tu-sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(340%);
+    }
+  }
+  /* Reduced motion: the stretch rests where it starts. */
+  :root[data-motion="reduce"] .tu-bar:not([data-amount]) > .tu-bar-fill {
+    animation: none;
+  }
+
+  /* ── The rows at the foot of the left column ─────────────────────────── */
+
+  /* One container that paints, above Settings; rows part by a line. */
+  .tu-rows {
+    --tu-row-h: calc(2 * var(--h-control-xs) + 2 * var(--space-6));
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0 var(--space-8);
+    overflow: hidden;
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--bg-surface);
+  }
+  .tu-rows > .tu-rows-head {
+    padding-inline: var(--space-12) var(--space-4);
+    border-bottom: var(--hair) solid var(--line);
+    height: calc(var(--h-control-xs) + var(--space-8));
+  }
+  /* Past four rows the list scrolls inside the container. */
+  .tu-rows-scroll {
+    max-height: calc(4 * var(--tu-row-h) + 3 * var(--hair));
+  }
+  .tu-rows-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* The name on the first line (close glyph at its end); under it, the one thing to know now. */
+  .tu-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: var(--h-control-xs) var(--h-control-xs);
+    align-items: center;
+    column-gap: var(--space-8);
+    height: var(--tu-row-h);
+    padding: var(--space-6) var(--space-4) var(--space-6) var(--space-12);
+    & + & {
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+  .tu-row-mark {
+    display: inline-flex;
+    grid-row: 1;
+    grid-column: 1;
+    color: var(--text);
+  }
+  .tu-row-name {
+    grid-row: 1;
+    grid-column: 2;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Shown on hover and on focus: nothing to press until the row is reached. */
+  .tu-row-close {
+    grid-row: 1;
+    grid-column: 3;
+    justify-self: end;
+    opacity: 0;
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+  .tu-row:is(:hover, :focus-within) .tu-row-close {
+    opacity: 1;
+  }
+  .tu-row-line {
+    display: flex;
+    grid-row: 2;
+    grid-column: 2;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .tu-row-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .tu-row-glyph {
+    display: inline-flex;
+    flex: none;
+  }
+  .tu-row[data-state="done"] .tu-row-glyph {
+    color: var(--ok);
+  }
+  .tu-row[data-state="failed"] .tu-row-glyph {
+    color: var(--bad);
+  }
+  .tu-row-end {
+    display: inline-flex;
+    grid-row: 2;
+    grid-column: 3;
+    justify-self: end;
+    align-items: center;
+    padding-inline-end: var(--space-4);
+  }
+  /* The percent and the new version: the second ink, numbers that do not jitter. */
+  .tu-row-amount {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* The bar sits in the row's foot: a row that runs keeps its height. */
+  .tu-row > .tu-bar {
+    position: absolute;
+    inset-inline: var(--space-12);
+    bottom: var(--space-2);
+  }
+
+  /* ── A tool's update inside its Accounts card ─────────────────────────── */
+
   /* The glyph in its own column; everything else shares one left edge after it. */
   .tu-block {
     display: grid;
@@ -16,6 +183,13 @@
     gap: var(--space-4) var(--space-8);
     & > :not(.tu-glyph) {
       grid-column: 2;
+    }
+  }
+  /* Running has no glyph: the bar under the line says it. */
+  .tu-block[data-phase="running"] {
+    grid-template-columns: minmax(0, 1fr);
+    & > :not(.tu-glyph) {
+      grid-column: 1;
     }
   }
   .tu-glyph {
@@ -30,7 +204,7 @@
       color: var(--bad);
     }
   }
-  /* The one changing line: the words, the action at the end. */
+  /* The one changing line: the words, the action or the percent at the end. */
   .tu-line {
     display: flex;
     align-items: center;
@@ -46,12 +220,19 @@
     font-variant-numeric: tabular-nums;
     text-wrap: pretty;
   }
-  /* Updated: the row's head says the version; the line only says it went well, quietly. */
+  /* Up to date: the row's head says the version; the line only says it went well, quietly. */
   .tu-block[data-phase="done"] .tu-text {
     color: var(--text-2);
   }
   .tu-line > .settings-inline {
     flex: none;
+  }
+  .tu-amount {
+    flex: none;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
   }
   /* The versions, with Update right after them: the action stands by what it acts on. */
   .tu-version {
@@ -59,7 +240,7 @@
     align-items: center;
     gap: var(--space-8);
   }
-  /* After a failure: the one thing to do, in words. */
+  /* After a failure: the one thing to do, in words, then its buttons. */
   .tu-fix {
     margin: 0;
     color: var(--text);
@@ -67,53 +248,36 @@
     line-height: var(--type-ui-line);
     text-wrap: pretty;
   }
-  /* The tool's own command: one line in the second ink, cut in the middle, Copy right after. */
-  .tu-hand {
+  .tu-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-4);
-    min-width: 0;
+    gap: var(--space-8);
   }
-  .tu-command {
-    flex: 0 1 auto;
-    color: var(--text-2);
-    font-family: var(--font-mono);
-    font-size: var(--type-code);
-    line-height: var(--type-code-line);
-  }
-  /* Behind Details: the whole command, what it printed and its exit code, plain. */
+  /* Behind Details: the whole command, what it printed and its exit code, in a quiet inset. */
   .tu-details-body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding-block-start: var(--space-4);
+    gap: var(--space-6);
+    max-height: calc(var(--type-meta-line) * 12 + var(--space-16));
+    margin-block-start: var(--space-4);
+    padding: var(--space-8) var(--space-12);
+    overflow: auto;
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
   }
   .tu-full-command {
-    color: var(--text);
-    font-family: var(--font-mono);
-    font-size: var(--type-code);
-    line-height: var(--type-code-line);
     overflow-wrap: anywhere;
     user-select: all;
   }
   .tu-output {
-    max-height: calc(var(--type-code-line) * 10 + var(--space-16));
     margin: 0;
-    padding: var(--space-8) var(--space-12);
-    overflow: auto;
-    border-radius: var(--r-md);
-    background: var(--bg-inset);
-    color: var(--text-2);
-    font-family: var(--font-mono);
-    font-size: var(--type-code);
-    line-height: var(--type-code-line);
+    font: inherit;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: text;
-  }
-  .tu-exit {
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
   }
 }

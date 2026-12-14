@@ -6,6 +6,7 @@ import { useStore } from '../../lib/store';
 import { Row } from '../../ui/Row';
 import { Splitter } from '../../ui/Splitter';
 import { openSettings } from '../settings/dialog-store';
+import { ToolUpdateRows, useRowsInSight } from '../toolUpdates';
 import './commands';
 import { clipLeft, slideX, tokenMs, tokenPx, usePresence, windowShown } from './motion';
 import { SectionContext } from './section-context';
@@ -71,6 +72,8 @@ export function Shell() {
 
   // The sidebar slides; the card's layout commits under it (docs/design.md §2.5).
   const open = narrow ? sheetOpen : !collapsed && !yielded;
+  // The tools' update rows sit at the foot of the column: in sight, no notice repeats them.
+  useRowsInSight(open);
   const presence = usePresence(open, narrow, (opening) => {
     const duration = tokenMs('--dur-slide');
     const shell = root.current;
@@ -201,6 +204,8 @@ function SectionFrame({
       >
         <aside className="shell-sidebar" aria-label={sidebarLabel} hidden={!sidebarPresent}>
           <div className="shell-sidebar-content">{Sidebar !== undefined && <Sidebar />}</div>
+          {/* The same in every section: drawn once, by the section on screen. */}
+          {(phase === 'shown' || phase === 'in') && <ToolUpdateRows />}
           <div className="shell-sidebar-foot">
             <Row
               className="shell-gear"

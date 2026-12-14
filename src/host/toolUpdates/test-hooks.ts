@@ -1,13 +1,17 @@
 /**
  * `COMPLOT_TEST_TOOL_UPDATES` puts stand-ins in place of tools for the update check (JSON): one
- * `{ providerId, tool, feed, delayMs? }`, or `{ tools: [{ providerId, tool, feed }…], delayMs?,
- * limitMs?, questionMs? }`. `tool` is a script that prints a version for `--version` and runs
- * its update for `update`; `feed` a loopback address that answers with the newest version as
- * text; the limits shorten the runner's (`runner.ts`) so a test sees a hang or a question end.
- * Nothing real is read or updated. Main never forwards `COMPLOT_TEST_*` to a packaged build.
+ * `{ providerId, tool, feed, delayMs? }`, or `{ tools: [{ providerId, tool, feed, name? }…],
+ * delayMs?, limitMs?, questionMs? }`. `tool` is a script that prints a version for `--version`
+ * and runs its update for `update`; `feed` a loopback address that answers with the newest
+ * version as text; the limits shorten the runner's (`runner.ts`) so a test sees a hang or a
+ * question end. A stand-in with a `name` for a tool that is not loaded is checked as that tool
+ * (nothing else of it exists: no card, no thread), so a picture can show more tools than the
+ * recorded ones without starting a real one. Nothing real is read or updated. Main never
+ * forwards `COMPLOT_TEST_*` to a packaged build.
  */
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
+import type { ProviderStatus } from '../../shared/sessions';
 import { versionIn } from '../../shared/toolUpdates';
 import { commandLine, type Launch, type Plan } from './plans';
 
@@ -15,6 +19,8 @@ export interface StandIn {
   readonly providerId: string;
   readonly tool: string;
   readonly feed: string;
+  /** The tool's name, for a stand-in of a tool that is not loaded. */
+  readonly name?: string;
 }
 
 export interface StandIns {
@@ -28,7 +34,7 @@ export interface StandIns {
 }
 
 function standIn(value: unknown): StandIn {
-  const { providerId, tool, feed } = (value ?? {}) as Partial<StandIn>;
+  const { providerId, tool, feed, name } = (value ?? {}) as Partial<StandIn>;
   if (typeof providerId !== 'string' || typeof tool !== 'string' || typeof feed !== 'string') {
     throw new Error('providerId, tool and feed are needed');
   }
@@ -36,7 +42,7 @@ function standIn(value: unknown): StandIn {
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') {
     throw new Error('the stand-in feed must be on 127.0.0.1');
   }
-  return { providerId, tool, feed };
+  return { providerId, tool, feed, ...(typeof name === 'string' ? { name } : {}) };
 }
 
 function ms(value: unknown): number | undefined {
@@ -64,6 +70,27 @@ export function standInsOf(
     log.error('invalid COMPLOT_TEST_TOOL_UPDATES', { error });
     return null;
   }
+}
+
+/** The named stand-ins of tools that are not loaded, as the check sees a tool. */
+export function standInProviders(
+  standIns: StandIns | null,
+  loaded: readonly ProviderStatus[],
+): ProviderStatus[] {
+  const ids = new Set(loaded.map((provider) => provider.id));
+  return (standIns?.tools ?? [])
+    .filter((tool) => tool.name !== undefined && !ids.has(tool.providerId))
+    .map((tool) => ({
+      id: tool.providerId,
+      name: tool.name ?? tool.providerId,
+      state: 'ready',
+      reason: null,
+      version: null,
+      path: null,
+      account: null,
+      capabilities: [],
+      missing: {},
+    }));
 }
 
 export function standInPlan(standIn: StandIn): Plan {
