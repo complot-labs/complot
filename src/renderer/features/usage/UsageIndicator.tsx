@@ -239,7 +239,9 @@ export function UsageSwitch({
   const tabbed = row.length > 0;
   return (
     <>
-      {tabbed && <ToolRow tools={row} shown={shown} base={base} onChoose={onChoose} />}
+      {tabbed && (
+        <ToolRow tools={row} shown={shown} base={base} onChoose={onChoose} onLeave={onLeave} />
+      )}
       <div className="usage-panels">
         {ids.map((id) => (
           <div
@@ -271,11 +273,14 @@ function ToolRow({
   shown,
   base,
   onChoose,
+  onLeave,
 }: {
   readonly tools: readonly ProviderStatus[];
   readonly shown: string;
   readonly base: string;
   readonly onChoose: (providerId: string) => void;
+  /** Closes the popover. */
+  readonly onLeave: () => void;
 }) {
   const s = useStrings(usageStrings);
   const resting = useRef<number | null>(null);
@@ -303,6 +308,17 @@ function ToolRow({
       node.setAttribute('tabindex', '-1');
     }
   }, [shown]);
+
+  // A focused mark shows its name, and that tip takes Escape at the mark: the popover steps
+  // aside for it and only the tip closed. The row takes Escape first and closes the popover
+  // itself, the tip with it: one Escape, as anywhere else in the popover.
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+    onLeave();
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const at = Math.max(
@@ -333,7 +349,13 @@ function ToolRow({
   };
 
   return (
-    <div className="usage-tools" role="tablist" aria-label={s.usage} onKeyDown={onKeyDown}>
+    <div
+      className="usage-tools"
+      role="tablist"
+      aria-label={s.usage}
+      onKeyDown={onKeyDown}
+      onKeyDownCapture={onKeyDownCapture}
+    >
       {tools.map((tool) => (
         <ToolTab
           key={tool.id}

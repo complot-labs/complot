@@ -80,6 +80,10 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     // Rested on, it chose Codex; the choice lasts only while the popover is open.
     await leave(page);
     await openOn(page, ring);
+    // Opened again: measured once its opening has played.
+    await popover(page).evaluate((element) =>
+      Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
     expect(
       await popover(page)
         .getByRole('tab')
@@ -168,8 +172,20 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await page.keyboard.press('ArrowRight');
     await expect(shown(page)).toHaveAttribute('data-provider', 'codex');
     await expect(tab(page, 'codex')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(popover(page)).toHaveCount(0);
+    await expect(ring).toBeFocused();
+    await page.waitForTimeout(500);
+    await expect(popover(page)).toHaveCount(0);
+
     // The focus goes back to the ring, the pointer chooses another mark meanwhile, and Tab comes
     // back into the row: one stop in it, the chosen mark's.
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(ring).toBeFocused();
+    await expect(popover(page)).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(tab(page, 'demo')).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(ring).toBeFocused();
     await expect(popover(page)).toBeVisible();
@@ -178,10 +194,8 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await page.keyboard.press('Tab');
     await expect(tab(page, 'cursor')).toBeFocused();
     await expect(popover(page).locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+    await page.mouse.move(4, 400);
     await page.keyboard.press('Escape');
-    await expect(popover(page)).toHaveCount(0);
-    await expect(ring).toBeFocused();
-    await page.waitForTimeout(500);
     await expect(popover(page)).toHaveCount(0);
   } finally {
     await app?.close();

@@ -139,10 +139,13 @@ test('at 720 × 600 the routine form has its room and Before keeps each sentence
         expect(row, row.name).toMatchObject({ oneLine: true, inside: true });
       }
       // Ten runs do not fit beside a sentence at this width: the oldest gave way, the newest
-      // stayed (the failed run of Gastos, the news of Paquete).
-      expect(seen.find((row) => row.name === 'Gastos')).toMatchObject({ newest: 'failed' });
-      expect(seen.find((row) => row.name === 'Paquete')).toMatchObject({ newest: 'news' });
-      expect(seen.some((row) => row.hidden > 0)).toBe(true);
+      // stayed (the news of Paquete). Beside the longest sentence and Run again, all gave way.
+      const paquete = seen.find((row) => row.name === 'Paquete');
+      expect(paquete).toMatchObject({ newest: 'news' });
+      expect(paquete?.hidden).toBeGreaterThan(0);
+      const gastos = seen.find((row) => row.name === 'Gastos');
+      expect(gastos?.hidden).toBeGreaterThan(0);
+      expect([null, 'failed']).toContain(gastos?.newest);
     });
     expect(errors).toEqual([]);
   } finally {
