@@ -90,6 +90,18 @@ export function toggleSidebar(): void {
   else void setSetting('workspace.sidebarCollapsed', !getSetting('workspace.sidebarCollapsed'));
 }
 
+/** Brings the sidebar into sight, whatever put it away (the sheet, a view that needed the width, the person). */
+export function showSidebar(): void {
+  const state = shellState.get();
+  if (state.narrow) {
+    if (!state.sheetOpen) patch({ sheetOpen: true });
+    return;
+  }
+  if (state.yielded) patch({ yielded: false });
+  if (getSetting('workspace.sidebarCollapsed'))
+    void setSetting('workspace.sidebarCollapsed', false);
+}
+
 /** The docked sidebar gives way while a view needs the whole width (see `yielded`), or comes back. */
 export function yieldSidebar(on: boolean): void {
   if (shellState.get().yielded !== on) patch({ yielded: on });

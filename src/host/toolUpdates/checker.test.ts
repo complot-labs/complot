@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '../../shared/sessions';
 import type { ToolUpdate, ToolUpdatesState, UpdateHold } from '../../shared/toolUpdates';
 import {
-  type AnnouncedStore,
   type CheckerOptions,
   EVERY_MS,
   START_DELAY_MS,
@@ -54,17 +53,6 @@ function tool(id: string, version: string): ProviderStatus {
   };
 }
 
-function memoryStore(): AnnouncedStore & { readonly map: Map<string, string> } {
-  const map = new Map<string, string>();
-  return {
-    map,
-    all: () => map,
-    put: (entries) => {
-      for (const [id, version] of entries) map.set(id, version);
-    },
-  };
-}
-
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** An update process the test ends by hand. */
@@ -106,7 +94,6 @@ function setup(overrides: Partial<CheckerOptions> = {}) {
   let enabled = true;
   const states: ToolUpdatesState[] = [];
   const runs: FakeRun[] = [];
-  const store = memoryStore();
   const holds = new Map<string, UpdateHold>();
   const log: string[] = [];
   const busy: string[] = [];
@@ -133,7 +120,6 @@ function setup(overrides: Partial<CheckerOptions> = {}) {
       return version;
     },
     enabled: () => enabled,
-    announced: store,
     start: (launch, progress) => {
       const run = new FakeRun(launch, progress);
       runs.push(run);
@@ -165,7 +151,6 @@ function setup(overrides: Partial<CheckerOptions> = {}) {
     clock,
     reads,
     states,
-    store,
     runs,
     latest,
     holds,
@@ -243,7 +228,7 @@ describe('when the tools are checked', () => {
     expect(t.reads).toEqual([]);
     await t.checker.check();
     expect(t.reads).toEqual([]);
-    expect(t.checker.state()).toMatchObject({ enabled: false, tools: [], unannounced: null });
+    expect(t.checker.state()).toMatchObject({ enabled: false, tools: [] });
 
     // On, then off before the first check: the timer goes with it.
     t.setEnabled(true);
@@ -293,29 +278,20 @@ describe('when the tools are checked', () => {
   });
 });
 
-describe('the notice', () => {
-  it('counts the updates once, and never again for the same versions', async () => {
+describe('every start', () => {
+  it('offers the same update again at the next start: nothing remembers who was told', async () => {
     const t = setup();
     t.latest.codex = '0.174.0';
-    let state = await t.checker.check();
-    expect(state.unannounced).toEqual({ key: 'claude@2.4.5,codex@0.174.0', count: 2 });
-    t.checker.announced('claude@2.4.5,codex@0.174.0');
-    expect(t.checker.state().unannounced).toBeNull();
-    state = await t.checker.check();
-    expect(state.unannounced).toBeNull();
-    // A newer version of one of them is news again, and only that one.
-    t.latest.claude = '2.5.0';
-    state = await t.checker.check();
-    expect(state.unannounced).toEqual({ key: 'claude@2.5.0', count: 1 });
-  });
-
-  it('remembers what was told across starts, and writes only what it knows', async () => {
-    const t = setup();
-    await t.checker.check();
-    t.checker.announced('claude@2.4.5,claude@9.9.9,someone@1.0.0,bad');
-    expect([...t.store.map]).toEqual([['claude', '2.4.5']]);
-    const again = setup({ announced: t.store });
-    expect((await again.checker.check()).unannounced).toBeNull();
+    const first = await t.checker.check();
+    const offered = (state: ToolUpdatesState) =>
+      state.tools
+        .filter((tool) => tool.available)
+        .map((tool) => `${tool.providerId}@${tool.latest}`);
+    expect(offered(first)).toEqual(['claude@2.4.5', 'codex@0.174.0']);
+    // The next start of the app: a checker of its own, the same versions out there.
+    const next = setup();
+    next.latest.codex = '0.174.0';
+    expect(offered(await next.checker.check())).toEqual(['claude@2.4.5', 'codex@0.174.0']);
   });
 });
 

@@ -31,12 +31,6 @@ import { UPDATE_LIMIT_MS, type UpdateProcess } from './runner';
 export const START_DELAY_MS = 30_000;
 export const EVERY_MS = 6 * 60 * 60 * 1000;
 
-/** The newest version of each tool the person was told about (`providerId` → version). */
-export interface AnnouncedStore {
-  all(): ReadonlyMap<string, string>;
-  put(entries: readonly (readonly [string, string])[]): void;
-}
-
 export interface Timers {
   set(run: () => void, ms: number): unknown;
   clear(handle: unknown): void;
@@ -49,7 +43,6 @@ export interface CheckerOptions {
   readonly installed: (provider: ProviderStatus) => Promise<string | null>;
   readonly latest: (plan: Plan, signal: AbortSignal) => Promise<string>;
   readonly enabled: () => boolean;
-  readonly announced: AnnouncedStore;
   /** Starts the tool's own update command in the background. */
   readonly start: (launch: Launch, onProgress: (percent: number) => void) => UpdateProcess;
   /** The longest an update may run (`UPDATE_LIMIT_MS`), as the runner was told. */
@@ -168,7 +161,6 @@ export class ToolUpdatesChecker {
       checking: this.#checking !== null,
       checkedAt: this.#checkedAt,
       tools,
-      unannounced: enabled ? this.#unannounced() : null,
     };
   }
 
@@ -253,23 +245,6 @@ export class ToolUpdatesChecker {
     if ([...this.#asked.values()].some((asked) => asked.phase === 'waiting')) this.#next();
   }
 
-  /** The window told the person about the updates under `key` (`id@version,…`). */
-  announced(key: string): void {
-    const known = new Map([...this.#entries.values()].map((entry) => [entry.providerId, entry]));
-    const told: [string, string][] = [];
-    for (const part of key.split(',')) {
-      const at = part.lastIndexOf('@');
-      if (at <= 0) continue;
-      const id = part.slice(0, at);
-      const version = part.slice(at + 1);
-      // Only what is known: a key cannot write anything else.
-      if (known.get(id)?.latest === version) told.push([id, version]);
-    }
-    if (told.length === 0) return;
-    this.#o.announced.put(told);
-    this.#emit();
-  }
-
   /** The app stops: nothing starts, and the running update is stopped with its whole tree. */
   async stop(): Promise<void> {
     this.#stopped = true;
@@ -282,15 +257,6 @@ export class ToolUpdatesChecker {
 
   #available(entry: Entry): boolean {
     return entry.latest !== null && isNewerVersion(entry.latest, entry.installed);
-  }
-
-  #unannounced(): ToolUpdatesState['unannounced'] {
-    const told = this.#o.announced.all();
-    const fresh = [...this.#entries.values()]
-      .filter((entry) => this.#available(entry) && told.get(entry.providerId) !== entry.latest)
-      .map((entry) => `${entry.providerId}@${entry.latest}`)
-      .sort();
-    return fresh.length === 0 ? null : { key: fresh.join(','), count: fresh.length };
   }
 
   #emit(): void {
