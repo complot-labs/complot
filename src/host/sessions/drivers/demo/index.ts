@@ -84,6 +84,20 @@ const ACCESS = [
   { id: 'never-ask', name: 'neverAsk', risk: 'unrestricted' },
 ] as const;
 
+/**
+ * How far its commands reach: a second access control, as a tool that asks when and how far
+ * (two of them) has. Only with `COMPLOT_TEST_DEMO_REACH=1`, for the longest forms and for a
+ * level set by a pair of modes.
+ */
+const REACH = [
+  { id: 'folder', name: 'reachFolder', risk: 'none' },
+  { id: 'everywhere', name: 'reachEverywhere', risk: 'unrestricted' },
+] as const;
+
+function reaches(): boolean {
+  return process.env.COMPLOT_TEST_DEMO_REACH === '1';
+}
+
 function demoControls(
   values: Readonly<Record<string, string>>,
   words: DemoStrings,
@@ -93,6 +107,7 @@ function demoControls(
   const effort =
     values.effort !== undefined && efforts.includes(values.effort) ? values.effort : 'low';
   const access = ACCESS.find((a) => a.id === values.access) ?? ACCESS[0];
+  const reach = REACH.find((r) => r.id === values.reach) ?? REACH[0];
   return [
     {
       id: 'model',
@@ -142,6 +157,26 @@ function demoControls(
       defaultValue: 'ask',
       applies: 'now',
     },
+    ...(reaches()
+      ? [
+          {
+            id: 'reach',
+            role: 'access',
+            label: words.reach,
+            options: REACH.map((r) => ({
+              id: r.id,
+              label: words[r.name],
+              hint: null,
+              risk: r.risk,
+              group: null,
+              unavailable: null,
+            })),
+            value: reach.id,
+            defaultValue: 'folder',
+            applies: 'now',
+          } satisfies SessionControl,
+        ]
+      : []),
   ];
 }
 
