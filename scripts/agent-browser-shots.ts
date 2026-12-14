@@ -707,7 +707,7 @@ try {
             'stage-exchange-whole',
             wide
               ? 'Whole answer opened the conversation beside the page, as the head’s switch does, at that answer: the message sent and the answer under it in view, the page still large beside it; the exchange gone, the column says the same'
-              : 'At 720 Whole answer brought the conversation to the front, as the head’s switch does there, at that answer: the message sent and the answer under it in view; the switch goes back to the page',
+              : 'At 720 Whole answer brought the conversation to the front, as the head’s switch does there, at that answer: the answer in view (while it is still written the view follows its last line, so the message above it can be out of view); the switch goes back to the page',
           );
           await chat(p, false);
           await stopIn(p, stage);
