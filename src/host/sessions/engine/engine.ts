@@ -1580,7 +1580,9 @@ export class SessionEngine {
       record.state = status === 'failed' ? 'failed' : 'idle';
       record.pendingRequestId = null;
       record.unread = true;
-      if (turn.lastText !== '') record.preview = clip(turn.lastText, PREVIEW_LENGTH);
+      // A stopped turn says so where the conversation is listed, never an earlier answer.
+      if (status === 'interrupted') record.preview = this.#o.strings().interrupted;
+      else if (turn.lastText !== '') record.preview = clip(turn.lastText, PREVIEW_LENGTH);
       record.updatedAt = now;
       this.#store.saveThread(record);
       this.#emitThread(runtime.threadId, record);
