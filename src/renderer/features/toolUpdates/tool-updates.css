@@ -1,6 +1,7 @@
 /*
- * A tool's update inside its Accounts card: what came of it, and its terminal. Every value is
- * a token.
+ * A tool's update inside its Accounts card: one line that says how it goes, and after a
+ * failure the tool's own line to run by hand and what it printed. Every value is a token; the
+ * card paints, its parts separate by space alone.
  */
 
 /* This sheet can be linked before the main stylesheet: the layer order is stated here too. */
@@ -10,14 +11,37 @@
   .tu-block {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-4);
   }
-  .tu-head {
+  /* The one changing line: a glyph, the words, the action at the end. */
+  .tu-line {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-8);
     min-height: var(--space-24);
+  }
+  .tu-glyph {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-2);
+    &[data-tone="ok"] {
+      color: var(--ok);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+  .tu-text {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-variant-numeric: tabular-nums;
+    text-wrap: pretty;
+  }
+  .tu-line > .settings-inline {
+    flex: none;
   }
   /* The versions, with Update right after them: the action stands by what it acts on. */
   .tu-version {
@@ -25,32 +49,46 @@
     align-items: center;
     gap: var(--space-8);
   }
-  /* After a failure: the tool's own line, to run by hand, on one line. */
+  /* After a failure: the tool's own line, to run by hand, under the words. */
   .tu-hand {
     display: flex;
     align-items: center;
     gap: var(--space-8);
     min-width: 0;
+    padding-inline-start: var(--space-24);
   }
   .tu-hand-label {
     flex: none;
+    color: var(--text-2);
     white-space: nowrap;
   }
   .tu-command {
     flex: 1;
     min-width: 0;
-    color: var(--text-2);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
     overflow-wrap: anywhere;
     user-select: all;
   }
-  /* Twelve lines of output, the terminal's own well; the card around it paints nothing more. */
-  .tu-terminal {
-    display: flex;
-    height: calc(12 * var(--type-code-line) + 2 * var(--space-8));
-    overflow: hidden;
-    border-radius: var(--r-md);
+  /* What it printed: closed until asked for, then a plain block that scrolls. */
+  .tu-details {
+    padding-inline-start: var(--space-24);
   }
-  .tu-terminal > .tu-view {
-    flex: 1;
+  .tu-output {
+    max-height: calc(var(--type-code-line) * 10 + var(--space-16));
+    margin: var(--space-4) 0 0;
+    padding: var(--space-8) var(--space-12);
+    overflow: auto;
+    border-radius: var(--r-md);
+    background: var(--bg-inset);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
   }
 }
