@@ -1,4 +1,7 @@
 import type { BrowserTab, ProfileId, SiteResponse } from '../../shared/browser';
+import type { PagePart } from '../../shared/watch-kinds';
+import type { ToolCallContext } from '../tools/types';
+import type { PartRead } from './watch-pages';
 
 /**
  * Whether an agent's browser is signed in to the site of this page (a site
@@ -54,4 +57,47 @@ export interface BrowserService {
   allowSite?(profile: ProfileId, origin: string): Promise<void>;
   /** The person stopped an agent: the sites they allowed for its conversations ask again. */
   forgetAllowed?(profile: ProfileId): void;
+  /**
+   * The part of the page an agent names for a watch (a reference from read or
+   * find, or the words it shows; `null`: the whole page), on that conversation's
+   * current page or `tabId`.
+   * Optional: test doubles leave the page watches out.
+   */
+  partOf?(call: BrowserCall, what: string | null, tabId: string | null): Promise<PartFound>;
+  /** The pages watches keep (`watch-pages.ts`). */
+  readonly watchPages?: WatchPagesService;
+}
+
+/**
+ * A tool call of another toolset, with the browser's options of the same
+ * conversation: what the browser needs to act for that agent.
+ */
+export interface BrowserCall {
+  readonly context: ToolCallContext<unknown>;
+  /** The `browser` options the conversation was granted. */
+  readonly options: unknown;
+}
+
+/** The part an agent named, as a watch keeps it, with where it is and what it shows now. */
+export interface PartFound {
+  readonly tabId: string;
+  readonly url: string;
+  readonly title: string;
+  readonly part: PagePart;
+  readonly text: string;
+}
+
+export interface WatchPagesService {
+  readonly available: boolean;
+  open(profile: ProfileId, url: string, signal: AbortSignal): Promise<string>;
+  has(tabId: string): boolean;
+  read(
+    tabId: string,
+    part: PagePart,
+    loadFirst: string | null,
+    signal: AbortSignal,
+  ): Promise<PartRead>;
+  close(tabId: string): Promise<void>;
+  /** Every watch page left from before (a host that restarted). */
+  leftovers(): string[];
 }

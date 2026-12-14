@@ -32,6 +32,7 @@ import {
   isLoopbackOrigin,
   sendsByKey,
 } from './policy';
+import type { BrowserCall, PartFound } from './service';
 import { type SiteRules, siteOf } from './sites';
 import {
   ASK_FIRST,
@@ -44,6 +45,13 @@ import {
   type SpendPass,
 } from './spending';
 import type { browserStrings } from './strings';
+import {
+  LOCATE_ELEMENT,
+  type LocatedPart,
+  locateWords,
+  WHOLE_PART,
+  WHOLE_TEXT,
+} from './watch-pages';
 
 /** What a grant of the `browser` toolset says (`options.browser`). */
 export interface BrowserToolOptions {
@@ -1625,6 +1633,42 @@ export class BrowserTools {
     }
   }
 
+  // ------------------------------------------------- for page watches
+
+  /**
+   * The part of the page an agent names for a watch, on the conversation's
+   * current page (or `tabId`): a reference from read or find (`e12`), or the
+   * words the part shows now. Read only: nothing on the page changes.
+   */
+  async partOf(call: BrowserCall, what: string | null, tabId: string | null): Promise<PartFound> {
+    const context = asBrowserCall(call);
+    const tab = this.#tabFor(context, tabId);
+    return this.#serial(tab.id, async () => {
+      const { core } = this.#o;
+      let current = core.engineTab(tab.id) ?? tab;
+      if (current.asleep) current = await core.call('wake', { tabId: tab.id });
+      if (current.crashed) {
+        throw new ToolError('The page crashed. Call navigate with action "reload" first.');
+      }
+      const pilot = this.pilot(tab.id);
+      if (what === null) {
+        const text = await pilot.evaluate<string>(WHOLE_TEXT);
+        return { tabId: tab.id, url: current.url, title: current.title, part: WHOLE_PART, text };
+      }
+      const words = what.trim();
+      const found = /^e\d+$/i.test(words)
+        ? await pilot.call<LocatedPart | null>(await pilot.target(words), LOCATE_ELEMENT)
+        : await pilot.evaluate<LocatedPart | null>(locateWords(words));
+      if (found === null || found.css === '') {
+        throw new ToolError(
+          `Nothing on the page shows "${clean(words, 80)}". Read the page, then name the part by its reference, like e12.`,
+        );
+      }
+      const { text, ...part } = found;
+      return { tabId: tab.id, url: current.url, title: current.title, part, text };
+    });
+  }
+
   /** The person stopped an agent: what they allowed for its conversations goes with it. */
   forget(profile: ProfileId): void {
     for (const map of [this.#allowed, this.#spends]) {
@@ -1870,3 +1914,8 @@ function paged(
 }
 
 export type { Target };
+
+/** Another toolset's call, as the browser's own: the same grant, this browser's options. */
+function asBrowserCall(call: BrowserCall): Context {
+  return { ...call.context, options: parseBrowserOptions(call.options) };
+}

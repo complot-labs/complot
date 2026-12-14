@@ -18,6 +18,7 @@ import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
 import { grantTestHook, liveTurnHook } from './test-hooks';
 import { BrowserTools } from './toolset';
+import { WatchPages } from './watch-pages';
 
 /** Zoom steps a person moves through with in / out. */
 const ZOOM_STEPS = [0.3, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -53,6 +54,7 @@ export default defineDomain('browser', {
         if (change !== null) for (const listener of [...tabListeners]) listener(change);
       },
     });
+    const watchPages = new WatchPages(core);
     ctx.provide('browser', {
       get available() {
         return core.available;
@@ -60,7 +62,8 @@ export default defineDomain('browser', {
       tabs: (profile) =>
         core
           .listSync()
-          .filter((tab) => tab.profile === profile)
+          // A watch's own page is not one of the agent's pages.
+          .filter((tab) => tab.profile === profile && tab.openedBy !== 'watch')
           .map((tab) => core.get(tab.id))
           .filter((tab): tab is BrowserTab => tab !== null),
       subscribe: (listener) => {
@@ -108,6 +111,8 @@ export default defineDomain('browser', {
       },
       // Called after the toolset below exists: only once an agent is stopped.
       forgetAllowed: (profile) => browserTools.forget(profile),
+      partOf: (call, what, tabId) => browserTools.partOf(call, what, tabId),
+      watchPages,
     });
     const strings = () => browserStrings[ctx.settings.get('general.language')];
     const signedIn = new Set<SignedInTest>();

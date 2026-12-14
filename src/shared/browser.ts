@@ -102,7 +102,8 @@ export interface EngineTab {
   readonly find: FindResult | null;
   /** The tab that opened this one (a link or `window.open`). */
   readonly openerId: string | null;
-  readonly openedBy: 'person' | 'agent' | 'page';
+  /** `watch`: a page a watch keeps for itself, never shown as one of the agent's pages. */
+  readonly openedBy: 'person' | 'agent' | 'page' | 'watch';
   readonly createdAt: number;
 }
 
@@ -264,7 +265,7 @@ export type BrowserEngineContract = {
         params: {
           readonly profile: ProfileId;
           readonly url: string | null;
-          readonly openedBy: 'person' | 'agent';
+          readonly openedBy: 'person' | 'agent' | 'watch';
           readonly openerId: string | null;
         };
         result: EngineTab;
