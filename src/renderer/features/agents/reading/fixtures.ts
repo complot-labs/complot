@@ -612,6 +612,44 @@ function keepCase(): ReadingCase {
   return { id: 'keep', title: 'Is it still wanted?', items: r.items };
 }
 
+/**
+ * Two settled turns that thought: one whose only work is a thought (the model's note to
+ * itself, its instruction said back), one with a thought among its steps. Neither shows the
+ * model's own words on a closed row.
+ */
+function thoughtCase(): ReadingCase {
+  const r = new Recorder('thought', START);
+  r.user(w('How are the orders doing?', '¿Cómo van los pedidos?'))
+    .thought(
+      w(
+        'Answer in one line, up to 3 items. Facts: [1] chairs shipped; [2] lamp due Friday. Keep short.',
+        'Responder en una línea, hasta 3 puntos. Datos: [1] sillas enviadas; [2] lámpara el viernes. Breve.',
+      ),
+      4200,
+    )
+    .say(
+      w(
+        'The two chairs shipped and the lamp is still due Friday.',
+        'Las dos sillas salieron y la lámpara sigue llegando el viernes.',
+      ),
+    )
+    .end();
+  r.wait(FIVE_MIN)
+    .user(w('Is the rug back in stock?', '¿Volvió a haber stock de la alfombra?'))
+    .browse('navigate', { url: `https://${SHOP}/rug` }, 1800)
+    .thought(
+      w(
+        'Stock line says 0. Report briefly, no apology.',
+        'La línea de stock dice 0. Informar breve, sin disculpas.',
+      ),
+      2600,
+    )
+    .browse('read', {}, 900)
+    .say(w('Not yet: the rug is still out of stock.', 'Todavía no: la alfombra sigue sin stock.'))
+    .end();
+  return { id: 'thought', title: w('Settled thoughts', 'Pensamientos cerrados'), items: r.items };
+}
+
 /** Every case the dev page draws, in order. */
 export function readingCases(language: 'en' | 'es' = 'en'): readonly ReadingCase[] {
   Recorder.language = language;
@@ -626,6 +664,7 @@ export function readingCases(language: 'en' | 'es' = 'en'): readonly ReadingCase
     watchCase(),
     endedCase(),
     keepCase(),
+    thoughtCase(),
     {
       ...liveCase(),
       id: 'states',
