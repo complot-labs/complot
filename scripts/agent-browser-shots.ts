@@ -740,14 +740,18 @@ try {
           // The state beside the name, with the panel closed.
           await browserPanel(p, false);
           const head = '.ag-head';
-          await send(p, 'Look at the pictures and hold');
-          await p.waitForSelector('.ag-head-state[data-state="working"]');
           // A settled frame: the face at work (eyes along the lines), not the dots it thinks with
-          // at the start of a turn.
+          // between steps. One long step on the shop's page keeps it at work for the picture (the
+          // turn that looks at pictures thinks while it holds).
+          await send(p, call('wait', { ms: 45_000, tabId: shop }));
+          await p.waitForSelector('.ag-head-state[data-state="working"]');
           await p.waitForSelector(`${head} .chr[data-form="body"]:not([data-state="thinking"])`, {
             timeout: 20_000,
           });
-          await settle(p, 400);
+          await settle(p, 600);
+          await p.waitForSelector(`${head} .chr[data-form="body"]:not([data-state="thinking"])`, {
+            timeout: 1000,
+          });
           await shot(
             'header-working',
             'The header: name, Working in the working color at 4.5:1 or better on its chip, the role (review: light badges under 4.5:1)',
