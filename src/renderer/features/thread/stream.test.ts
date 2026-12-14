@@ -207,6 +207,13 @@ describe('nextPinned', () => {
   it('does not unpin when the content grows without a scroll', () => {
     expect(nextPinned(true, move(1000, 1000, 240))).toBe(true);
   });
+
+  it('keeps following when the browser moved the view as its width changed', () => {
+    // A side panel opened: the rows wrapped taller and the browser took the view to the top,
+    // before the timeline saw the new width. The person did not move.
+    expect(nextPinned(true, { ...move(10, 0, 82), reflowed: true })).toBe(true);
+    expect(nextPinned(false, { ...move(10, 0, 82), reflowed: true })).toBe(false);
+  });
 });
 
 describe('the mounted window', () => {
