@@ -283,7 +283,16 @@ describe('own lines', () => {
       item.kind === 'text' ? { ...item, text: 'two chairs:  shipped, due Monday' } : item,
     );
     const lines = withOwnLines(same);
-    expect(lines.map((item) => item.kind)).toEqual(['user', 'tool', 'tool', 'notice', 'turnEnd']);
+    // The words fold into the work, before the bell line: the notification is the news.
+    expect(lines.map((item) => item.kind)).toEqual([
+      'user',
+      'tool',
+      'tool',
+      'reasoning',
+      'notice',
+      'turnEnd',
+    ]);
+    expect(isAside(lines[3] as Item)).toBe(true);
     // While they are being written, the words it begins with do not show for a moment.
     const writing = same.map((item) =>
       item.kind === 'text' ? { ...item, text: 'Two chairs: ship', streaming: true } : item,
@@ -298,6 +307,72 @@ describe('own lines', () => {
     expect(withOwnLines([...same, ...later]).filter((item) => item.kind === 'text')).toHaveLength(
       1,
     );
+  });
+
+  it('lets last words stand after a notification only when they add to it', () => {
+    const told = 'The two chairs shipped. They arrive Monday.';
+    const answered = (text: string, turnId: string, run: number): readonly Item[] => {
+      const items = routineRun(run, turnId, { notify: told });
+      const words = items.findIndex((item) => item.kind === 'text');
+      // An earlier word between two steps, so the turn has more than its last words.
+      const early: Item = {
+        ...base(`early${run}`, turnId, (items[1] as Item).at + 50),
+        kind: 'text',
+        text: 'Opening the orders.',
+        streaming: false,
+      };
+      return [
+        ...items.slice(0, 2),
+        early,
+        ...items.slice(2, words),
+        { ...(items[words] as Item), text } as Item,
+        ...items.slice(words + 1),
+      ];
+    };
+    const rows = (items: readonly Item[]) =>
+      buildRows(withAsides(withOwnLines(items), false), { running: false }).map((row) => row.kind);
+    // Near the same, in other words and with "the rest is as before": said once, by the bell.
+    for (const [text, run] of [
+      ['The two chairs shipped and arrive Monday. The rest is as before.', 0],
+      ['Las dos sillas salieron y llegan el lunes. El resto sigue igual.', 1],
+      ['The chairs ship Monday; nothing else changed.', 2],
+    ] as const) {
+      const items =
+        run === 1
+          ? answered(text, 'b', run).map((item) =>
+              item.kind === 'tool' && notifyOf(item.tool) !== null
+                ? {
+                    ...item,
+                    tool: {
+                      ...item.tool,
+                      detail: {
+                        type: 'generic' as const,
+                        input: JSON.stringify({
+                          text: 'Las dos sillas salieron. Llegan el lunes.',
+                        }),
+                        output: 'Notified.',
+                      },
+                    },
+                  }
+                : item,
+            )
+          : answered(text, `t${run}`, run);
+      // No bubble: the early words do not become the answer either.
+      expect(rows(items)).toEqual(['user', 'work', 'notice', 'footer']);
+    }
+    // Words that add to it stand as the answer, after the bell line.
+    for (const [text, run] of [
+      ['The two chairs shipped and arrive Monday. The lamp moved to the 20th.', 3],
+      ['Also, the lamp was cancelled.', 4],
+    ] as const) {
+      expect(rows(answered(text, `t${run}`, run))).toEqual([
+        'user',
+        'work',
+        'notice',
+        'text',
+        'footer',
+      ]);
+    }
   });
 
   it('says when a notification was not shown, from the toolset’s own answer', () => {

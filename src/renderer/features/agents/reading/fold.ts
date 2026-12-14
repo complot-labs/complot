@@ -119,16 +119,65 @@ const plain = (text: string): string =>
     .trim();
 
 /**
- * Last words that only repeat what the notification of the same turn said: the bell line says
- * them once. While they are still being written, so are words the notification begins with.
+ * Small words, in English and Spanish, and the words that only say the rest stayed the same:
+ * none of them tells the person anything a notification did not.
+ */
+const SMALL_WORDS = new Set(
+  (
+    'a an the and or but so to of in on at for from by with as is are was were be been being ' +
+    'it its this that these those they them their there here i we you he she his her our your ' +
+    'my me us also just still now then than too very all any some no not will would has have ' +
+    'had do does did can could should one ones what which who ' +
+    'nothing else rest same before again unchanged changed change everything other others ' +
+    'el la los las un una unos unas y e o u pero que de del en al con por para es son era fue ' +
+    'ser está están estaba se su sus lo le les este esta estos estas eso esto ese esa ya ' +
+    'también aún todavía muy hay ha han sin mi tu nos ' +
+    'nada más resto demás igual mismo misma mismos antes otra otro otros otras cambió cambio ' +
+    'sigue siguen todo todos toda todas'
+  ).split(' '),
+);
+
+/** The words of a text that carry something: lower case, without the small ones. */
+function contentWords(text: string): string[] {
+  return (text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+    (word) => !SMALL_WORDS.has(word),
+  );
+}
+
+/** One word said again: the same word, or the same stem ("ships", "shipped"). */
+const sameWord = (a: string, b: string): boolean =>
+  a === b || (a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4));
+
+/** At least this many words the notification did not have make the last words news of their own. */
+export const ADDS_MIN = 2;
+
+/**
+ * Words that only say again what the notification of the same turn said: the bell line is the
+ * news and says it once. Words stand when they bring at least `ADDS_MIN` words the notification
+ * did not have (small words, and words that only say the rest is the same, do not count).
+ * While they are still being written, a beginning that adds nothing yet is the same.
  */
 function repeatsTold(item: Item, told: ReadonlyMap<string, readonly string[]>): boolean {
-  if (item.kind !== 'text' || item.turnId === null) return false;
+  if (item.kind !== 'text' || item.turnId === null || !hasWords(item)) return false;
   const said = told.get(item.turnId);
   if (said === undefined) return false;
-  const words = plain(item.text);
-  if (words === '') return false;
-  return said.some((text) => text === words || (item.streaming && text.startsWith(words)));
+  const known = said.flatMap(contentWords);
+  const adds = contentWords(item.text).filter(
+    (word) => !known.some((other) => sameWord(word, other)),
+  );
+  return new Set(adds).size < ADDS_MIN;
+}
+
+/**
+ * Last words that said the notification again, folded into the work of their turn: that turn's
+ * answer was its notification, so no earlier words of it stand as its answer either.
+ */
+const toldAgain = new WeakSet<object>();
+
+function toldAsideOf(item: Extract<Item, { kind: 'text' }>): Item {
+  const aside = asideOf(item);
+  toldAgain.add(aside);
+  return aside;
 }
 
 /** A notice about a routine's or a watch's end (`Notice.life`). */
@@ -174,10 +223,16 @@ export function withOwnLines(items: readonly Item[]): readonly Item[] {
         if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
         waiting.push(notifiedLine(item, said.text, said.shown));
         if (item.turnId !== null) {
-          told.set(item.turnId, [...(told.get(item.turnId) ?? []), plain(said.text)]);
+          told.set(item.turnId, [...(told.get(item.turnId) ?? []), said.text]);
         }
         continue;
       }
+    }
+    if (item.kind === 'text' && told.size > 0 && repeatsTold(item, told)) {
+      // Part of the work the bell line closes: it goes in before the line, not after it.
+      changed = true;
+      out.push(toldAsideOf(item));
+      continue;
     }
     if (
       waiting.length > 0 &&
@@ -189,10 +244,6 @@ export function withOwnLines(items: readonly Item[]): readonly Item[] {
         (item.kind === 'request' && item.request.state === 'pending'))
     ) {
       place();
-    }
-    if (told.size > 0 && repeatsTold(item, told)) {
-      changed = true;
-      continue;
     }
     out.push(item);
   }
@@ -483,7 +534,8 @@ export function withAsides(items: readonly Item[], running: boolean): readonly I
     if (item.turnId === null) continue;
     lastTurn = item.turnId;
     if (item.kind === 'turnEnd') ended.add(item.turnId);
-    if (hasWords(item)) lastWords.set(item.turnId, item);
+    // Words that said the notification again were that turn's last: none of its others is.
+    if (hasWords(item) || toldAgain.has(item)) lastWords.set(item.turnId, item);
   }
   const live = running && lastTurn !== null && !ended.has(lastTurn) ? lastTurn : null;
   let changed = false;
