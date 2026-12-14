@@ -211,7 +211,10 @@ function checkAppNames(): void {
     (id) => code.includes(`'${id}'`) || code.includes(`"${id}"`),
   );
   check(S, 'no other program’s app id in the shipped code', named.length === 0, named.join(', '));
-  const dataName = /isPackaged\s*\?\s*["']([^"']+)["']/.exec(code)?.[1] ?? '';
+  // The folder of the installed app: the name returned right under the packaged test in
+  // `data-dir.ts` (`if (isPackaged) return { kind: 'default', name: … }`).
+  const dataName =
+    /if\s*\(\s*isPackaged\s*\)\s*return\s*\{[^}]*?name:\s*["']([^"']+)["']/.exec(code)?.[1] ?? '';
   const data = `%APPDATA%\\${dataName}`;
   const models = `%LOCALAPPDATA%\\${dataName}\\speech-models`;
   check(
