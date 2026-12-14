@@ -473,6 +473,13 @@ export type AppTransport =
       readonly url: string;
       /** The listed service it came from (`APP_CATALOG`), `null` for an address the person typed. */
       readonly service: string | null;
+      /**
+       * The client ID of the person's own app, registered with a service that
+       * lets in only apps registered with it (`CatalogApp.ownApp`). Absent:
+       * the app registers itself. The app's secret, when it has one, is kept
+       * only in the OS-protected store, with the sign-in.
+       */
+      readonly clientId?: string;
     }
   | {
       /**
@@ -508,6 +515,13 @@ export type AppTransport =
       /** The header the key travels in, and what comes before it there (`Bearer `). */
       readonly header: string;
       readonly prefix: string;
+      /**
+       * A store reached through the app's own connector (`CatalogApp.store`,
+       * `url` the store's own address): the client ID of the person's app for
+       * that store, whose secret is then the key, traded for a token that
+       * lasts a day. Absent: the key is the store's access token itself.
+       */
+      readonly clientId?: string;
     };
 
 /**
@@ -524,6 +538,38 @@ export type AppKeyFailure =
   | 'status'
   | 'protocol'
   | 'storage';
+
+/**
+ * Why connecting a store did not work, for an interface to word with one
+ * action: no store answers at that address (`noStore`), the store refused
+ * the access token (`refused`), the service knows no app with that client
+ * ID (`unknownClient`) or refused its secret (`wrongSecret`), the app and
+ * the store are not in the same organization (`otherOrg`), the app is not
+ * installed on the store (`notInstalled`), the app may use none of what the
+ * agents would (`noScope`), the service asked to slow down (`busy`), or
+ * as for a key (`unreachable`, `timeout`, `status`, `storage`).
+ */
+export type AppStoreFailure =
+  | 'noStore'
+  | 'refused'
+  | 'unknownClient'
+  | 'wrongSecret'
+  | 'otherOrg'
+  | 'notInstalled'
+  | 'noScope'
+  | 'busy'
+  | 'unreachable'
+  | 'timeout'
+  | 'status'
+  | 'storage';
+
+/** How connecting a store ended: the app, or why it did not connect (nothing new is kept then). */
+export interface AppStoreResult {
+  readonly app: ConnectedApp | null;
+  readonly failed: AppStoreFailure | null;
+  /** The service's own words or the status, a detail only (never the secret). */
+  readonly detail: string | null;
+}
 
 /** How connecting with a key ended: the app, or why it did not connect (nothing is kept then). */
 export interface AppKeyResult {
@@ -562,7 +608,15 @@ export type AppSignReason =
   | 'refused'
   | 'storage'
   | 'expired'
-  | 'signedOut';
+  | 'signedOut'
+  /** The person's own app: the service does not know its client ID. */
+  | 'unknownClient'
+  /** The person's own app: the service refused its secret. */
+  | 'wrongSecret'
+  /** The person's own app: its return address is not the one this app uses. */
+  | 'redirectMismatch'
+  /** The person's own app: the fixed port its return address names is taken on this computer. */
+  | 'portBusy';
 
 export interface AppSignIn {
   readonly state: AppSignState;
@@ -1226,6 +1280,22 @@ export interface AgentsDomain {
      * as `appsChanged`.
      */
     connectApp: { params: { readonly service: string }; result: ConnectedApp };
+    /**
+     * Adds a listed service through the person's own app, registered with the
+     * service (`CatalogApp.ownApp`): its client ID and, where the service
+     * gives one, its secret. Opens the service's sign-in as `connectApp`
+     * does; the secret is sealed with the sign-in once it worked, and is
+     * never sent back. A service already connected this way takes the new
+     * client in place of the old one.
+     */
+    connectOwnApp: {
+      params: {
+        readonly service: string;
+        readonly clientId: string;
+        readonly secret: string | null;
+      };
+      result: ConnectedApp;
+    };
     /** Signs an app in again (lapsed or failed), the same way. */
     reconnectApp: { params: { readonly id: string }; result: ConnectedApp };
     /** Stops a sign-in that waits for the browser. */
@@ -1242,6 +1312,20 @@ export interface AgentsDomain {
         | { readonly name: string; readonly url: string; readonly key: string }
         | { readonly id: string; readonly key: string };
       result: AppKeyResult;
+    };
+    /**
+     * Connects a store through the app's own connector (`CatalogApp.store`):
+     * its address and what the service gave the person, the client ID and
+     * secret of their app for that store, or an access token. A listed
+     * service (`service`) or a store connected before (`id`). The store is
+     * asked first; when that fails nothing new is kept and the reason comes
+     * back.
+     */
+    connectStore: {
+      params: ({ readonly service: string } | { readonly id: string }) & {
+        readonly store: string;
+      } & ({ readonly clientId: string; readonly secret: string } | { readonly token: string });
+      result: AppStoreResult;
     };
     /**
      * Adds a tool server at an address the person typed that has its own

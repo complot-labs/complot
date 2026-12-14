@@ -1,9 +1,9 @@
 /**
- * Any tool server, at the end of Settings › Apps: by its address, with its
- * own sign-in, a key, or neither (headers then, if it needs them); or a
- * program on this computer.
+ * Any tool server, at the end of Settings › Apps: by its address, with the
+ * server's own sign-in, a key, or neither (headers then, if it needs them).
+ * Every field keeps its label once filled; the help under them is one ink.
  */
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useId, useState } from 'react';
 import type { AppTransportDraft } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
@@ -15,12 +15,13 @@ import { messageOf } from '../actions';
 import { agentsStrings } from '../strings';
 import { entryStrings } from './entries/strings';
 import { keyFailureWords } from './listing';
+import { Problem } from './parts';
 
-/** `NAME=value` or `Name: value` lines as a record; lines without a name are left out. */
-function pairs(text: string, separator: '=' | ':'): Record<string, string> {
+/** `Name: value` lines as a record; lines without a name are left out. */
+function headers(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
-    const at = line.indexOf(separator);
+    const at = line.indexOf(':');
     if (at <= 0) continue;
     const name = line.slice(0, at).trim();
     if (name !== '') out[name] = line.slice(at + 1).trim();
@@ -28,21 +29,12 @@ function pairs(text: string, separator: '=' | ':'): Record<string, string> {
   return out;
 }
 
-/** A command line split at spaces, keeping what is inside double quotes together. */
-function words(line: string): string[] {
-  return (line.match(/"[^"]*"|\S+/g) ?? []).map((word) => word.replace(/^"|"$/g, ''));
-}
-
 type SignInChoice = 'own' | 'key' | 'none';
 
-/**
- * Any tool server: by its address, with its own sign-in, a key, or neither
- * (headers then, if it needs them); or a program on this computer.
- */
 export function AnyServer({ onDone }: { readonly onDone: () => void }) {
   const s = useStrings(agentsStrings);
   const w = useStrings(entryStrings);
-  const [kind, setKind] = useState<'http' | 'command'>('http');
+  const ids = useId();
   const [signIn, setSignIn] = useState<SignInChoice>('own');
   const [name, setName] = useState('');
   const [where, setWhere] = useState('');
@@ -51,7 +43,7 @@ export function AnyServer({ onDone }: { readonly onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [missing, setMissing] = useState<'name' | 'where' | 'key' | null>(null);
-  const byKey = kind === 'http' && signIn === 'key';
+  const byKey = signIn === 'key';
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -63,13 +55,7 @@ export function AnyServer({ onDone }: { readonly onDone: () => void }) {
     if (lacking !== null) {
       setMissing(lacking);
       setProblem(
-        lacking === 'name'
-          ? s.appNeedsName
-          : lacking === 'key'
-            ? w.keyPaste
-            : kind === 'http'
-              ? s.appNeedsUrl
-              : s.appNeedsCommand,
+        lacking === 'name' ? s.appNeedsName : lacking === 'key' ? w.keyPaste : s.appNeedsUrl,
       );
       return;
     }
@@ -77,22 +63,8 @@ export function AnyServer({ onDone }: { readonly onDone: () => void }) {
     setBusy(true);
     setProblem(null);
     let work: Promise<string | null>;
-    if (kind === 'command') {
-      const [command = '', ...args] = words(target);
-      const transport: AppTransportDraft = {
-        kind: 'command',
-        command,
-        args,
-        cwd: null,
-        env: pairs(secrets, '='),
-      };
-      work = host.call('agents.addApp', { name: given, transport }).then(() => null);
-    } else if (signIn === 'none') {
-      const transport: AppTransportDraft = {
-        kind: 'http',
-        url: target,
-        headers: pairs(secrets, ':'),
-      };
+    if (signIn === 'none') {
+      const transport: AppTransportDraft = { kind: 'http', url: target, headers: headers(secrets) };
       work = host.call('agents.addApp', { name: given, transport }).then(() => null);
     } else if (signIn === 'own') {
       work = host.call('agents.connectAddress', { name: given, url: target }).then(() => null);
@@ -120,89 +92,85 @@ export function AnyServer({ onDone }: { readonly onDone: () => void }) {
   };
 
   // What is missing is said under the field that lacks it; anything else, above the button.
-  const said = problem !== null && (
-    <p className="ag-form-problem" role="alert">
-      {problem}
-    </p>
-  );
+  const said = problem !== null && <Problem>{problem}</Problem>;
   return (
     <form className="ag-app-add" onSubmit={submit} data-form="any-server">
       <span className="ag-detail-label">{w.anyServer}</span>
-      <Segmented
-        label={w.anyHow}
-        value={kind}
-        onValueChange={setKind}
-        options={[
-          { value: 'http', label: s.appHttp },
-          { value: 'command', label: s.appCommand },
-        ]}
-      />
+      <label className="ag-field-label" htmlFor={`${ids}name`}>
+        {s.appName}
+      </label>
       <Input
+        id={`${ids}name`}
         size={28}
         value={name}
         maxLength={60}
-        placeholder={s.appName}
-        aria-label={s.appName}
         invalid={missing === 'name'}
         onChange={(event) => setName(event.currentTarget.value)}
       />
       {missing === 'name' && said}
+      <label className="ag-field-label" htmlFor={`${ids}where`}>
+        {s.appUrl}
+      </label>
       <Input
+        id={`${ids}where`}
         size={28}
         value={where}
-        placeholder={kind === 'http' ? s.appUrl : s.appCommandLine}
-        aria-label={kind === 'http' ? s.appUrl : s.appCommandLine}
         spellCheck={false}
         invalid={missing === 'where'}
         onChange={(event) => setWhere(event.currentTarget.value)}
       />
       {missing === 'where' && said}
-      {kind === 'http' && (
-        <Segmented
-          label={w.anySignIn}
-          value={signIn}
-          onValueChange={setSignIn}
-          options={[
-            { value: 'own', label: w.anyOwn },
-            { value: 'key', label: w.anyKey },
-            { value: 'none', label: w.anyNone },
-          ]}
-        />
-      )}
+      <Segmented
+        label={w.anySignIn}
+        value={signIn}
+        onValueChange={setSignIn}
+        options={[
+          { value: 'own', label: w.anyOwn },
+          { value: 'key', label: w.anyKey },
+          { value: 'none', label: w.anyNone },
+        ]}
+      />
       {byKey && (
         <>
+          <label className="ag-field-label" htmlFor={`${ids}key`}>
+            {w.key}
+          </label>
           <Input
+            id={`${ids}key`}
             size={28}
             type="password"
             autoComplete="off"
             spellCheck={false}
             value={key}
-            placeholder={w.keyPaste}
-            aria-label={w.key}
             invalid={missing === 'key'}
             onChange={(event) => setKey(event.currentTarget.value)}
           />
           {missing === 'key' && said}
-          <span className="ag-key-help">{w.keyAddress}</span>
-          <span className="ag-key-kept">{w.keyKept}</span>
+          <span className="ag-help">{w.keyAddress}</span>
+          <span className="ag-help">{w.keyKept}</span>
         </>
       )}
-      {(kind === 'command' || signIn === 'none') && (
-        <Textarea
-          rows={2}
-          maxHeight="8rem"
-          value={secrets}
-          placeholder={kind === 'http' ? s.appSecretsHttp : s.appSecrets}
-          aria-label={kind === 'http' ? s.appSecretsHttp : s.appSecrets}
-          spellCheck={false}
-          onChange={(event) => setSecrets(event.currentTarget.value)}
-        />
+      {signIn === 'none' && (
+        <>
+          <label className="ag-field-label" htmlFor={`${ids}headers`}>
+            {w.anyHeaders}
+          </label>
+          <Textarea
+            id={`${ids}headers`}
+            rows={2}
+            maxHeight="8rem"
+            value={secrets}
+            spellCheck={false}
+            onChange={(event) => setSecrets(event.currentTarget.value)}
+          />
+          <span className="ag-help">{s.appSecretsHttp}</span>
+        </>
       )}
       {missing === null && said}
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
         <Button type="submit" size={28} variant="primary" loading={busy} data-action="add-server">
-          {kind === 'command' || signIn === 'none' ? s.appSave : w.anyConnect}
+          {signIn === 'none' ? s.appSave : w.anyConnect}
         </Button>
       </div>
     </form>
