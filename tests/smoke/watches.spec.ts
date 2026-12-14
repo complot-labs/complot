@@ -234,7 +234,7 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       const which = form.getByRole('button', { name: /^Which part/ });
       await expect(which).toContainText('Everything', { timeout: 20_000 });
       await which.click();
-      await page.getByRole('menuitemradio', { name: /^match › score · 1 – 0/ }).click();
+      await page.getByRole('menuitemradio', { name: /^match › score · \d+ – \d+$/ }).click();
       await form.getByRole('button', { name: /^Check every/ }).click();
       await page.getByRole('menuitemradio', { name: 'Every 10 s' }).click();
       await form.locator('textarea[id$="do"]').fill('Tell me the new score');
@@ -327,9 +327,13 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await expect.poll(() => live?.hits.signIn ?? 0, { timeout: 15_000 }).toBeGreaterThan(before);
       await inPage(app as ElectronApplication, '/signin', PERSON_SIGNS_IN);
       await expect.poll(() => live?.seats() ?? 0, { timeout: 15_000 }).toBe(1);
-      // The page was the person's to sign in on: handed back, then back to the conversation.
+      // The page opened large, in the person's hands: signed in, it is handed back, then back
+      // to the conversation.
       const handBack = page.locator('.ag-cs-pill [data-action="hand-back"]');
-      if (await handBack.isVisible()) await handBack.click();
+      await expect(handBack).toBeVisible();
+      await handBack.click();
+      // Asked whether they signed in, they say yes: the page goes back to the agent.
+      await page.locator('.ag-cs-pill [data-action="signed-in-yes"]').click();
       const back = page.locator('[data-action="back-to-chat"]');
       if (await back.isVisible()) await back.click();
       const details = page.locator('[data-control="details"]');

@@ -41,7 +41,7 @@ import { useApps } from '../apps';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
 import { clock, clockRange, whenWords } from '../format';
 import { useLevel } from '../level';
-import { listedSiteOf, siteOf } from '../sites';
+import { listedSiteOf, showComputer, siteOf } from '../sites';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import {
   useSecondsOnScreen,
@@ -1034,7 +1034,12 @@ function WatchRow({
       if (yes) void host.call('agents.removeWatch', { id: watch.id }).catch(fail);
     });
   };
-  const signIn = (): void => void host.call('agents.openWatchPage', { id: watch.id }).catch(fail);
+  // Signing in happens on the agent's computer: its page opens large, held by the person.
+  const signIn = (): void =>
+    void host
+      .call('agents.openWatchPage', { id: watch.id })
+      .then(({ tabId }) => showComputer(agent.id, tabId))
+      .catch(fail);
   const line = [
     // A mail watch named after its app is not named twice.
     ...(app === undefined || watchShape(watch) !== 'mail' || app.name === watch.name

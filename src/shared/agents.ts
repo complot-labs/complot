@@ -1467,7 +1467,7 @@ export interface AgentsDomain {
      * Opens what a page or an address watch reads in its agent's browser, in the person's
      * hands (to sign in again after the watch stopped because the site signed out).
      */
-    openWatchPage: { params: { readonly id: string }; result: void };
+    openWatchPage: { params: { readonly id: string }; result: { readonly tabId: string } };
     /**
      * The system is going to sleep or woke (main's power events): watches look at nothing while
      * asleep and once each on waking. Main only.

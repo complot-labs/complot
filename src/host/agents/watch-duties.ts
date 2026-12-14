@@ -474,7 +474,7 @@ export class WatchDuties {
   }
 
   /** Opens what a page or an address watch reads in its agent's browser, held by the person. */
-  async openPage(id: string): Promise<void> {
+  async openPage(id: string): Promise<{ readonly tabId: string }> {
     const d = this.#d;
     const watch = d.store.get(id);
     const target = watch?.target ?? null;
@@ -488,13 +488,14 @@ export class WatchDuties {
     const tab = await browser.openHeld(`agent:${watch.agentId}`, target.url);
     // Signed out: the person signs in there, and the watch starts again when they hand the page
     // back (or close it). Not before: a check while they sign in would only fail again.
-    if (watch.stopped?.reason !== 'signedOut') return;
+    if (watch.stopped?.reason !== 'signedOut') return { tabId: tab.id };
     const off = browser.subscribe((event) => {
       if (event.tabId !== tab.id || event.tab?.held === true) return;
       off();
       const now = d.store.get(id);
       if (now?.stopped?.reason === 'signedOut' && now.ended === null) this.setActive(id, true);
     });
+    return { tabId: tab.id };
   }
 
   /** What the watch tools ask of the domain. */
