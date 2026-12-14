@@ -63,6 +63,28 @@ export function untilWords(at: string, timeZone: string, language: Language): st
   return time === null ? date : `${date}, ${clockTime(instant, language, timeZone)}`;
 }
 
+/**
+ * Why a dated routine ended, said when it ends. Ended on its own day at a set time, the line
+ * already carries the moment it ended, so the reason says the time alone ("until 2:56 pm");
+ * ended on a later day (the app was closed), it says the date too.
+ */
+export function endedByDateWords(
+  at: string,
+  timeZone: string,
+  language: Language,
+  now: number,
+): string {
+  const w = lifeStrings[language];
+  const instant = endInstant(at, timeZone);
+  const { time } = untilParts(at);
+  const day = (moment: number): string =>
+    new Intl.DateTimeFormat('en-CA', { timeZone }).format(moment);
+  if (time !== null && day(instant) === day(now)) {
+    return w.endedByTime(clockTime(instant, language, timeZone));
+  }
+  return w.endedByDate(untilWords(at, timeZone, language));
+}
+
 /** A routine's life in one line of the person's language, for an approval card. */
 export function lifeLine(life: Life, timeZone: string, language: Language): string {
   const w = lifeStrings[language];
@@ -163,8 +185,8 @@ export class RoutineLives {
     const due = this.#host.store.endsDue(now);
     for (const record of due) {
       if (record.life?.kind !== 'until') continue;
-      const date = untilWords(record.life.at, record.timeZone, this.#host.language());
-      this.end(record, 'date', this.#words().endedByDate(date), null);
+      const why = endedByDateWords(record.life.at, record.timeZone, this.#host.language(), now);
+      this.end(record, 'date', why, null);
     }
     if (due.length > 0) this.purge();
   }

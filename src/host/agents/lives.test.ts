@@ -4,7 +4,7 @@ import type { Item, Notice } from '../../shared/sessions';
 import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import { silent } from '../sessions/engine/testing';
-import { runText } from './lives';
+import { endedByDateWords, runText } from './lives';
 import { agentsMigrations } from './migrations';
 import { RoutineStore } from './routines';
 import { FakeClock, makeCore, results, until } from './testing';
@@ -376,5 +376,31 @@ describe('the lives migration', () => {
     ]);
     expect(store.run('run1')).toMatchObject({ outcome: 'completed', news: false });
     db.close();
+  });
+});
+
+describe('why a dated routine ended', () => {
+  const zone = 'America/Argentina/Buenos_Aires';
+  it('says the time alone when it ends on its own day, the date when later', () => {
+    // 2:56 pm on December 14 in Buenos Aires is 17:56 UTC.
+    const onTime = Date.parse('2026-12-14T17:57:00Z');
+    expect(endedByDateWords('2026-12-14T14:56', zone, 'en', onTime)).toBe(
+      'It was set to run until 2:56 pm',
+    );
+    expect(endedByDateWords('2026-12-14T14:56', zone, 'es', onTime)).toBe(
+      'Estaba programada hasta las 14:56',
+    );
+    expect(endedByDateWords('2026-12-14T13:30', zone, 'es', onTime)).toBe(
+      'Estaba programada hasta las 13:30',
+    );
+    // The app was closed: it ends the next morning, and says the date.
+    const later = Date.parse('2026-12-15T12:00:00Z');
+    expect(endedByDateWords('2026-12-14T14:56', zone, 'en', later)).toBe(
+      'It was set to run until December 14, 2:56 pm',
+    );
+    // A whole day: the date.
+    expect(endedByDateWords('2026-12-14T23:59', zone, 'en', onTime)).toBe(
+      'It was set to run until December 14',
+    );
   });
 });

@@ -225,6 +225,7 @@ export const lifeStrings = defineStrings({
     ended: (name: string, reason: string) =>
       reason === '' ? `${name} ended` : `${name} ended: ${reason}`,
     endedByDate: (date: string) => `It was set to run until ${date}`,
+    endedByTime: (time: string) => `It was set to run until ${time}`,
     endedByYou: 'You ended it',
     stillWanted: (name: string) => `Keep “${name}”?`,
     staleReason: (condition: string, days: number) =>
@@ -240,6 +241,8 @@ export const lifeStrings = defineStrings({
     ended: (name: string, reason: string) =>
       reason === '' ? `Terminó «${name}»` : `Terminó «${name}»: ${reason}`,
     endedByDate: (date: string) => `Estaba programada hasta el ${date}`,
+    endedByTime: (time: string) =>
+      `Estaba programada hasta ${time.startsWith('1:') ? 'la' : 'las'} ${time}`,
     endedByYou: 'Se terminó a mano',
     stillWanted: (name: string) => `¿Mantener «${name}»?`,
     staleReason: (condition: string, days: number) =>
