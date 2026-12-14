@@ -183,6 +183,7 @@ export function authorOf(row: TimelineRow): Author {
           return origin.agentId === null ? 'person' : 'peer';
         case 'briefing':
         case 'greeting':
+        case 'presence':
           return 'none';
         default:
           return 'person';

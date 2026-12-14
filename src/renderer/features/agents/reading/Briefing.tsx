@@ -38,7 +38,7 @@ export function BriefingRetry({
   return (
     <span className="ab-brief-failed" data-failed="">
       <span className="ch-deleg-problem" data-tone="bad">
-        {reason === null ? failed : `${failed} · ${reason}`}
+        {`${failed} · ${reason}`}
       </span>
       {newest && (
         <Button size={24} icon="rotate-ccw" loading={busy} disabled={busy} onClick={retry}>

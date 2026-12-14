@@ -11,6 +11,7 @@ import { Face } from '../../motif/face/Face';
 import { shell, useSectionVisible } from '../../shell';
 import { agentColor } from '../colors';
 import { faceStateOf } from '../model';
+import { wirePresence } from '../presence/store';
 import { selectAgent, useAgents, wireAgents } from '../store';
 import { chiefOf, useTeam, wireTeam } from '../team';
 import { teamWords } from './ChiefTile';
@@ -25,6 +26,7 @@ export function ChiefPresence() {
   useEffect(() => {
     wireAgents();
     wireTeam();
+    wirePresence();
   }, []);
   // Where the Agents section is on screen, its tile and rows say what waits: no mark here too.
   const agentsShown = useSectionVisible('agents');

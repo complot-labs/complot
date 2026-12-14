@@ -180,6 +180,48 @@ export interface Nudge {
   readonly answeredAt: number | null;
 }
 
+/** The items a greeting may name. */
+export const GREETING_ITEMS = 3;
+
+const ITEM_LINE = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/;
+
+/** The tags a greeting's words cite on its item lines, in their order, each once and only known ones. */
+export function citedTags(text: string, facts: readonly Pick<PresenceFact, 'tag'>[]): string[] {
+  const known = new Set(facts.map((fact) => fact.tag));
+  const cited: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!ITEM_LINE.test(line)) continue;
+    for (const match of line.matchAll(/\[(\d{1,2})\]/g)) {
+      const tag = match[1] as string;
+      if (known.has(tag) && !cited.includes(tag)) cited.push(tag);
+    }
+  }
+  return cited.slice(0, GREETING_ITEMS);
+}
+
+/**
+ * A greeting as it is drawn: the chief's words without its item lines, and the facts those
+ * lines cite, each drawn from the fact itself so it is one click away and never more than
+ * what was gathered. A list that cites nothing known shows the most useful facts instead.
+ */
+export function greetingParts(
+  text: string,
+  facts: readonly PresenceFact[],
+): { readonly words: string; readonly items: readonly PresenceFact[] } {
+  const words = text
+    .split(/\r?\n/)
+    .filter((line) => !ITEM_LINE.test(line))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  const cited = citedTags(text, facts);
+  const items =
+    cited.length > 0
+      ? cited.flatMap((tag) => facts.filter((fact) => fact.tag === tag))
+      : facts.slice(0, GREETING_ITEMS);
+  return { words, items };
+}
+
 /**
  * When the chief speaks first: when the person comes back after hours with
  * something new (`back`, which also greets the first time each day), only the

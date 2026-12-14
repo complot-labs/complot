@@ -3631,7 +3631,14 @@ export class AgentsCore {
     if (current === null || current.state !== 'writing') return;
     const words = this.#words();
     const ok = outcome.status === 'completed';
-    const error = ok ? null : (outcome.error ?? `The turn ended ${outcome.status}`);
+    // A tool can end a turn as failed without a word on the end itself: its reason is then a
+    // warning of that turn (the process exited, the tool refused). Without either, the plain
+    // status, which the interface says in its own words.
+    const error = ok
+      ? null
+      : (outcome.error ??
+        this.#turnWarning(outcome.threadId, outcome.turnId) ??
+        `The turn ended ${outcome.status}`);
     const ended: Briefing = {
       ...current,
       state: ok ? 'done' : 'failed',
@@ -3656,6 +3663,27 @@ export class AgentsCore {
       );
     }
     this.#o.emit('briefingChanged', ended);
+  }
+
+  /** The last warning a turn left in its conversation, in the tool's or the app's words. */
+  #turnWarning(threadId: string, turnId: string | null): string | null {
+    if (turnId === null) return null;
+    const { items } = this.#o.sessions.items({ threadId, beforeSeq: null, limit: 80 });
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      if (item === undefined || item.turnId !== turnId) continue;
+      if (item.kind === 'turnEnd' && (item.summary.error ?? '').trim() !== '') {
+        return item.summary.error;
+      }
+      if (
+        item.kind === 'notice' &&
+        item.notice.level !== 'info' &&
+        item.notice.text.trim() !== ''
+      ) {
+        return item.notice.text.trim();
+      }
+    }
+    return null;
   }
 
   /** At startup: a briefing a previous host was writing will not finish. */

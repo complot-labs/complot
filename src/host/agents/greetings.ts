@@ -17,6 +17,8 @@ import type { Presence } from '../../shared/notify';
 import {
   CAPABILITIES,
   type Capability,
+  citedTags,
+  GREETING_ITEMS,
   type Greeting,
   type GreetingMood,
   type Nudge,
@@ -47,7 +49,7 @@ const BUSY_RETRY_MS = 15_000;
 /** The facts the chief gets, the most useful first. */
 export const FACTS_TO_MODEL = 5;
 /** The items a greeting may name. */
-export const ITEMS_MAX = 3;
+export const ITEMS_MAX = GREETING_ITEMS;
 /** A project counts as left aside after this long untouched, and is no longer asked about after the other. */
 export const STALE_AFTER_MS = 3 * DAY;
 export const STALE_UNTIL_MS = 30 * DAY;
@@ -538,19 +540,7 @@ export function greetingPrompt(input: {
   return lines.join('\n');
 }
 
-/** The tags a greeting's words cite, in their order, each once and only known ones, at most `ITEMS_MAX`. */
-export function citedTags(text: string, facts: readonly PresenceFact[]): string[] {
-  const known = new Set(facts.map((fact) => fact.tag));
-  const cited: string[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!/^\s*[-*•]\s+/.test(line)) continue;
-    for (const match of line.matchAll(/\[(\d{1,2})\]/g)) {
-      const tag = match[1] as string;
-      if (known.has(tag) && !cited.includes(tag)) cited.push(tag);
-    }
-  }
-  return cited.slice(0, ITEMS_MAX);
-}
+export { citedTags };
 
 /** A greeting's first line, plain: what a toast says. */
 export function firstLine(text: string): string | null {
@@ -977,7 +967,7 @@ export interface GreeterHost {
   readonly clock: SchedulerClock;
   readonly log: Logger;
   readonly db: Database;
-  readonly sessions: Pick<SessionsService, 'sendAndWait' | 'thread' | 'items'>;
+  readonly sessions: Pick<SessionsService, 'sendAndWait' | 'thread' | 'items' | 'subscribe'>;
   readonly settings: {
     speaksFirst(): SpeaksFirst;
     dailyTip(): boolean;
@@ -1258,6 +1248,26 @@ export class Greeter {
       older,
       more,
     });
+    // Its turn is known as soon as it starts: the conversation draws the greeting as it is written.
+    const off = this.#h.sessions.subscribe(
+      (event) => {
+        if (event.type !== 'itemsChanged') return;
+        for (const op of event.ops) {
+          if (op.op === 'append') continue;
+          const item = op.item;
+          if (item.kind !== 'user' || item.turnId === null) continue;
+          if (item.origin?.kind !== 'presence' || item.origin.greetingId !== greeting.id) continue;
+          off();
+          const current = this.greetings.get(greeting.id);
+          if (current === null || current.state !== 'writing' || current.turnId !== null) return;
+          const started = { ...current, turnId: item.turnId };
+          this.greetings.save(started);
+          this.#h.emit('greetingChanged', started);
+          return;
+        }
+      },
+      { threadId: thread.id },
+    );
     void this.#h.sessions
       .sendAndWait({
         threadId: thread.id,
@@ -1273,7 +1283,10 @@ export class Greeter {
           error: error instanceof Error ? error.message : String(error),
         }),
       )
-      .then((outcome) => this.#ended(greeting.id, outcome));
+      .then((outcome) => {
+        off();
+        this.#ended(greeting.id, outcome);
+      });
     return greeting;
   }
 
@@ -1285,7 +1298,7 @@ export class Greeter {
     const ended: Greeting = {
       ...current,
       state: ok ? 'done' : 'failed',
-      turnId: outcome.turnId,
+      turnId: outcome.turnId ?? current.turnId,
       error: ok ? null : (outcome.error ?? null),
       said: ok ? firstLine(outcome.text) : null,
       endedAt: this.#now(),

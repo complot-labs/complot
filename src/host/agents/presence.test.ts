@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { type StandIn, startStandIn } from '../../../scripts/lib/standin-mail';
 import type { AgentDraft } from '../../shared/agents';
 import type { Presence } from '../../shared/notify';
-import type { Greeting, PresenceFact } from '../../shared/presence';
+import { type Greeting, greetingParts, type PresenceFact } from '../../shared/presence';
 import type { Item } from '../../shared/sessions';
 import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
@@ -364,7 +364,24 @@ describe('the facts of a greeting', () => {
       ),
     ).toEqual(['2', '1']);
     expect(citedTags('Hi [1].\nNothing new.', facts)).toEqual([]);
+    expect(citedTags('Hi.\n1. Answer Writer [2]', facts)).toEqual(['2']);
     expect(firstLine('**Good morning, Ana.**\nTwo things.')).toBe('Good morning, Ana.');
+  });
+
+  it('are drawn from what was gathered, never from the words alone', () => {
+    const fact = (tag: string, about: string) =>
+      ({ tag, key: `k${tag}`, about }) as unknown as PresenceFact;
+    const facts = [fact('1', 'Login'), fact('2', 'Writer'), fact('3', 'Deploy'), fact('4', 'Docs')];
+    const cited = greetingParts('Hi, Ana.\nTwo things.\n\n- Writer asks [2]\n- Login [1]', facts);
+    expect(cited.words).toBe('Hi, Ana.\nTwo things.');
+    expect(cited.items.map((f) => f.about)).toEqual(['Writer', 'Login']);
+    // A list that names nothing known shows the most useful facts, at most three.
+    const loose = greetingParts('Hi.\n- Something [9]\n- Other', facts);
+    expect(loose.words).toBe('Hi.');
+    expect(loose.items.map((f) => f.about)).toEqual(['Login', 'Writer', 'Deploy']);
+    // With nothing gathered, an invented list is not drawn at all.
+    const empty = greetingParts('Hi.\nAll quiet.\n- A made-up task [1]', []);
+    expect(empty).toEqual({ words: 'Hi.\nAll quiet.', items: [] });
   });
 
   it('show a project left aside, unless it was put off', () => {
@@ -449,7 +466,17 @@ describe('the greeting in the chief conversation', () => {
     // Back after hours with nothing new: no turn at all.
     expect(await leave(3 * HOUR)).toBeNull();
     expect(greeter.last?.decision).toEqual({ kind: 'quiet', reason: 'nothingNew' });
-    expect(events.filter((e) => e.event === 'greetingChanged')).toHaveLength(2);
+    // Said three times: asked, its turn known as it starts (the conversation draws it as it is
+    // written), and done.
+    const said = events
+      .filter((e) => e.event === 'greetingChanged')
+      .map((e) => e.payload as Greeting)
+      .map((g) => [g.state, g.turnId !== null]);
+    expect(said).toEqual([
+      ['writing', false],
+      ['writing', true],
+      ['done', true],
+    ]);
   });
 
   it('greets a return with only what is new, never the same fact twice', async () => {
