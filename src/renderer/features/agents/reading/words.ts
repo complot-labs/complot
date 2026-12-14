@@ -149,6 +149,9 @@ export function appStep(name: string, language: Language, many = false): string 
   return `${pair.app}: ${verbs[verb]} ${noun[at] ?? ''}`;
 }
 
+/** Whether a tool is a connected app's. */
+export const isAppStep = (name: string): boolean => appAction(name) !== null;
+
 /** A tool the app has no words of its own for, named as a step row names it. */
 export function toolLabel(tool: ToolCall, language: Language): string {
   return appStep(tool.name, language) ?? actionName(tool.name);

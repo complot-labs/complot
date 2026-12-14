@@ -6,10 +6,13 @@
  */
 import { Collapsible } from '@base-ui/react/collapsible';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import type { Item } from '../../../../shared/sessions';
+import type { Item, TurnSummary } from '../../../../shared/sessions';
+import { withoutFinalPeriod } from '../../../../shared/wording';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { Icon, type IconName } from '../../../ui/Icon';
+import { useThread } from '../../thread/context';
+import { threadStrings } from '../../thread/strings';
 import { AgentAside } from '../aside';
 import { clock } from '../format';
 import type { RowPlace } from '../model';
@@ -25,6 +28,8 @@ export interface TriggerLineProps {
   readonly glyph: IconName | ReactNode;
   /** Its name: the routine's, the watch's ("Mail · 3 new"), the sender's caption. */
   readonly name: string;
+  /** What came, when it says more than the name ("3 new"); a block says its count instead. */
+  readonly what?: string | null;
   /** When it started the turn. Left out when a fold says its span instead. */
   readonly at?: number;
   /** Runs folded behind this one that had nothing to tell. */
@@ -82,18 +87,13 @@ function Clamped({ text }: { readonly text: string }) {
 function Earlier({ fold }: { readonly fold: QuietFold }) {
   const r = useStrings(readingStrings);
   const [shown, setShown] = useState(SHOWN_AT_FIRST);
-  // Newest first: the one right before the answer below is read first.
+  // In the conversation's direction: oldest first, the one right before the answer below last;
+  // older ones come in above.
   const total = fold.earlier.length;
-  const runs = fold.earlier.slice(Math.max(0, total - shown)).reverse();
+  const runs = fold.earlier.slice(Math.max(0, total - shown));
   const left = total - runs.length;
   return (
     <ol className="ab-earlier">
-      {runs.map((run) => (
-        <li key={run.id} className="ab-earlier-run">
-          <Clock at={run.at} />
-          <span className="ab-earlier-said">{run.answer ?? ''}</span>
-        </li>
-      ))}
       {left > 0 && (
         <li>
           <button
@@ -105,6 +105,12 @@ function Earlier({ fold }: { readonly fold: QuietFold }) {
           </button>
         </li>
       )}
+      {runs.map((run) => (
+        <li key={run.id} className="ab-earlier-run">
+          <Clock at={run.at} />
+          <span className="ab-earlier-said">{run.answer ?? ''}</span>
+        </li>
+      ))}
     </ol>
   );
 }
@@ -117,6 +123,7 @@ function Earlier({ fold }: { readonly fold: QuietFold }) {
 export function TriggerLine({
   glyph,
   name,
+  what = null,
   at,
   fold = null,
   said = null,
@@ -138,23 +145,32 @@ export function TriggerLine({
     setOpened(next);
   };
   const hasMore = (said !== null && said.trim() !== '') || fold !== null || open !== null;
+  // One shape for every kind: its name, then what (how many), then when, a dot apart.
+  const counted = fold !== null && fold.count > 1;
   const head = (
     <>
       {typeof glyph === 'string' ? <Icon name={glyph as IconName} size={12} /> : glyph}
       <span className="ab-marker-name">{name}</span>
-      {fold !== null && fold.count > 1 ? (
+      {(counted || what !== null) && (
         <>
           <i aria-hidden="true">·</i>
-          <span className="ab-marker-count">{r.checks(fold.count)}</span>
-          <i aria-hidden="true" data-since="">
-            ·
-          </i>
-          <span className="ab-marker-count" data-since="">
-            {r.since(clock(fold.since, language))}
+          <span className="ab-marker-count">
+            {counted && fold !== null ? r.checks(fold.count) : what}
           </span>
         </>
+      )}
+      {counted && fold !== null ? (
+        <>
+          <i aria-hidden="true">·</i>
+          <span className="ab-marker-when">{r.since(clock(fold.since, language))}</span>
+        </>
       ) : (
-        at !== undefined && <Clock at={at} />
+        at !== undefined && (
+          <>
+            <i aria-hidden="true">·</i>
+            <Clock at={at} />
+          </>
+        )
       )}
     </>
   );
@@ -183,11 +199,9 @@ export function TriggerLine({
           {said !== null && said.trim() !== '' && <Clamped text={said} />}
           {fold !== null && fold.earlier.length > 0 && <Earlier fold={fold} />}
           {open !== null && (
-            <div className="ab-behind-actions">
-              <Button size={24} onClick={open.run}>
-                {open.label}
-              </Button>
-            </div>
+            <button type="button" className="ab-said-more" onClick={open.run}>
+              {open.label}
+            </button>
           )}
         </div>
       </Collapsible.Panel>
@@ -283,12 +297,12 @@ export function EndedLine({ item, kind, name, reason, at, place, onStart = null 
             )}
           </span>
           <span className="ab-ended-side">
-            <Clock at={at} />
             {onStart !== null && (
               <Button size={24} icon="rotate-ccw" data-action="start-again" onClick={onStart}>
                 {r.startAgain}
               </Button>
             )}
+            <Clock at={at} />
           </span>
         </span>
       </div>
@@ -324,6 +338,8 @@ export interface KeepOrEndCardProps {
   readonly reason: string;
   /** How it was answered; `null` while it stands. */
   readonly answer: LifeAnswer | null;
+  /** The agent's words right above it say why: the card only asks. */
+  readonly explained?: boolean;
   readonly place: RowPlace;
 }
 
@@ -331,7 +347,16 @@ export interface KeepOrEndCardProps {
  * The agent asks whether a temporary routine (or watch) that outlived its reason is still
  * wanted: a request card with two choices, Keep and End. Answered, it is one settled line.
  */
-export function KeepOrEndCard({ item, kind, id, name, reason, answer, place }: KeepOrEndCardProps) {
+export function KeepOrEndCard({
+  item,
+  kind,
+  id,
+  name,
+  reason,
+  answer,
+  explained = false,
+  place,
+}: KeepOrEndCardProps) {
   const r = useStrings(readingStrings);
   const enter = useArrival(item);
   const noticeId = item.id;
@@ -369,7 +394,7 @@ export function KeepOrEndCard({ item, kind, id, name, reason, answer, place }: K
           <Icon name={glyph} size={16} />
           <span>{r.stillWanted(name)}</span>
         </header>
-        {reason.trim() !== '' && <p className="ab-keep-why">{reason}</p>}
+        {!explained && reason.trim() !== '' && <p className="ab-keep-why">{reason}</p>}
         {failed !== null && <p className="ab-keep-failed">{failed}</p>}
         {answerer !== null && (
           <div className="th-request-actions">
@@ -383,5 +408,61 @@ export function KeepOrEndCard({ item, kind, id, name, reason, answer, place }: K
         )}
       </section>
     </AgentAside>
+  );
+}
+
+// ------------------------------------------------------------------ failure
+
+export interface FailureLineProps {
+  readonly summary: TurnSummary;
+  readonly turnId: string | null;
+  /** Why it stopped, when something said so. */
+  readonly reason?: string | null;
+  /** The last turn's line: only it offers Retry. */
+  readonly latest: boolean;
+  /** The step that failed is the row right above, and says "Failed" itself. */
+  readonly stepSaid: boolean;
+}
+
+/**
+ * How a turn that failed or was stopped ended, in one line: what (the status, unless the
+ * failed step right above already says it), why, and the one action. No time and no model:
+ * the line is about what went wrong, and a time beside a reason that names another one reads
+ * as a contradiction.
+ */
+export function FailureLine({
+  summary,
+  turnId,
+  reason = null,
+  latest,
+  stepSaid,
+}: FailureLineProps) {
+  const s = useStrings(threadStrings);
+  const { actions } = useThread();
+  const failed = summary.status === 'failed';
+  const status = failed ? s.turnFailed : s.turnInterrupted;
+  const said = withoutFinalPeriod((reason ?? summary.error ?? '').trim());
+  const why = said.toLowerCase() === status.toLowerCase() ? '' : said;
+  const parts = [!(stepSaid && failed && why !== '') && status, why !== '' && why].filter(
+    (part): part is string => part !== false && part !== '',
+  );
+  const retry = actions.onRetry;
+  return (
+    <div className="th-footer ab-failure" data-tone={failed ? 'bad' : undefined} data-latest="">
+      <div className="th-footer-text">
+        {parts.map((part) => (
+          <span key={part} className="th-footer-part">
+            <i aria-hidden="true">·</i>
+            {part}
+          </span>
+        ))}
+        {latest && retry !== undefined && turnId !== null && (
+          <button type="button" className="th-footer-retry" onClick={() => retry(turnId)}>
+            <Icon name="rotate-ccw" size={12} />
+            {s.retry}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

@@ -52,6 +52,7 @@ export const readingStrings = defineStrings({
     reminder: 'Reminder',
     watch: 'Watch',
     watchNew: (app: string, count: number) => `${app} · ${count} new`,
+    newCount: (count: number) => `${count} new`,
     checks: (count: number) => (count === 1 ? '1 check' : `${count} checks`),
     since: (clock: string) => `since ${clock}`,
     showAll: 'Show all',
@@ -68,7 +69,7 @@ export const readingStrings = defineStrings({
     // A routine's or a watch's life
     ended: (name: string) => `${name} ended`,
     startAgain: 'Start again',
-    stillWanted: (name: string) => `Keep ${name}?`,
+    stillWanted: (name: string) => `Keep “${name}”?`,
     keep: 'Keep',
     end: 'End',
     kept: 'Kept',
@@ -125,6 +126,7 @@ export const readingStrings = defineStrings({
     watch: 'Vigilancia',
     watchNew: (app: string, count: number) =>
       count === 1 ? `${app} · 1 nuevo` : `${app} · ${count} nuevos`,
+    newCount: (count: number) => (count === 1 ? '1 nuevo' : `${count} nuevos`),
     checks: (count: number) => (count === 1 ? '1 revisión' : `${count} revisiones`),
     since: (clock: string) => `desde ${laHora(clock)} ${clock}`,
     showAll: 'Mostrar todo',
@@ -139,7 +141,7 @@ export const readingStrings = defineStrings({
 
     ended: (name: string) => `${name} terminó`,
     startAgain: 'Volver a empezar',
-    stillWanted: (name: string) => `¿Mantener ${name}?`,
+    stillWanted: (name: string) => `¿Mantener “${name}”?`,
     keep: 'Mantener',
     end: 'Terminar',
     kept: 'Se mantiene',

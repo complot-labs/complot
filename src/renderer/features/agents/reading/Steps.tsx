@@ -12,7 +12,7 @@ import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import type { ToolCall } from '../../../../shared/sessions';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { Icon } from '../../../ui/Icon';
+import { Icon, type IconName } from '../../../ui/Icon';
 import { GroupMedia, type TimelineRow, type WorkNode, WorkRow } from '../../thread';
 import { useThread } from '../../thread/context';
 import { formatDuration } from '../../thread/format';
@@ -28,13 +28,14 @@ import {
   entryMs,
   isAside,
   isTrivialAside,
+  type Phrase,
   phrasesOf,
   type StepEntry,
   shapeSteps,
   sitesAlong,
 } from './fold';
 import { readingStrings } from './strings';
-import { appStep, liveWords, summaryWords, toolLabel } from './words';
+import { appStep, isAppStep, liveWords, summaryWords, toolLabel } from './words';
 
 type WorkRowData = Extract<TimelineRow, { kind: 'work' }>;
 
@@ -121,6 +122,39 @@ function useShape(nodes: readonly WorkNode[]) {
   return { sites, keyOf, label };
 }
 
+/**
+ * The glyph of a row of an opened group, by the kind of act: a step in the browser, an app's
+ * step, words said between steps. `null` leaves the row's own glyph (a thought, an ask by how
+ * it ended, a tool of the app's own).
+ */
+function glyphOf(node: WorkNode): IconName | null {
+  if (isAside(node.item)) return 'message-square';
+  if (node.item.kind !== 'tool') return null;
+  const { tool } = node.item;
+  if (tool.category === 'browser' || browsesUnmarked(node)) return 'app-window';
+  if (isAppStep(tool.name)) return 'plug';
+  return null;
+}
+
+/** The glyph of a closed group that names no site: what its first act was. */
+const GROUP_GLYPHS: Readonly<Partial<Record<Phrase['kind'], IconName>>> = {
+  browse: 'app-window',
+  fetch: 'globe',
+  app: 'plug',
+  edit: 'pencil',
+  read: 'file-text',
+  run: 'terminal',
+  search: 'search',
+  memory: 'brain',
+  remember: 'brain',
+  routines: 'alarm-clock',
+  watches: 'inbox',
+  team: 'users',
+  plan: 'list-checks',
+  think: 'lightbulb',
+  other: 'wrench',
+};
+
 /** One row of an opened group. */
 function EntryRow({
   entry,
@@ -135,16 +169,18 @@ function EntryRow({
 }) {
   const r = useStrings(readingStrings);
   const { iconOf } = useRoom();
+  const { actions } = useThread();
   const { node } = entry;
+  // The column is one family of line glyphs, one per kind of act, so the same act always has
+  // the same glyph; a site's own icon stands where the site is named, before its name.
+  const glyph = glyphOf(node);
+  const lead: ReactNode = glyph === null ? undefined : <Icon name={glyph} size={14} />;
   const icon = site === null ? null : (iconOf?.(site) ?? null);
-  const lead: ReactNode =
-    icon !== null ? (
-      <img src={icon} alt="" draggable={false} />
-    ) : browsesUnmarked(node) ? (
-      <Icon name="app-window" size={14} />
-    ) : isAside(node.item) ? (
-      <Icon name="message-square" size={14} />
-    ) : undefined;
+  const named =
+    icon !== null &&
+    node.item.kind === 'tool' &&
+    actions.toolWords?.(node.item.tool)?.target === site;
+  const mark: ReactNode = named ? <img src={icon} alt="" draggable={false} /> : undefined;
   const count = entry.kind === 'ask' ? entry.tries + 1 : entry.times;
   const note =
     entry.kind === 'ask'
@@ -182,6 +218,7 @@ function EntryRow({
       live={live}
       activeId={activeId}
       {...(lead === undefined ? {} : { lead })}
+      {...(mark === undefined ? {} : { mark })}
       note={note}
       {...(entry.earlier.length > 0 ? { earlier: entry.earlier } : {})}
       {...extra}
@@ -238,15 +275,18 @@ function SettledSteps({ row }: { readonly row: WorkRowData }) {
   const first = phrases[0];
   const site = first?.kind === 'browse' && first.things.length === 1 ? first.things[0] : undefined;
   const icon = site === undefined ? null : (iconOf?.(site) ?? null);
+  const groupGlyph = first === undefined ? undefined : GROUP_GLYPHS[first.kind];
   const open = chosen ?? false;
   return (
     <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work" data-reading="">
       <Collapsible.Trigger className="th-row" data-group="">
         <span className="th-row-lead">
-          {icon !== null && (
+          {icon !== null ? (
             <span className="th-glyph th-lead">
               <img src={icon} alt="" draggable={false} />
             </span>
+          ) : (
+            groupGlyph !== undefined && <Icon name={groupGlyph} size={14} className="th-glyph" />
           )}
           <Icon name="chevron-right" size={12} className="th-chevron" />
         </span>

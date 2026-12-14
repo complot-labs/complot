@@ -208,7 +208,7 @@ export const agentsStrings = defineStrings({
     didTabClose: 'Closed a tab',
     didTabSwitch: 'Switched tabs',
     didReadPage: 'Read the page',
-    didFind: 'Looked on the page for',
+    didFind: 'Searched the page for',
     didClick: 'Clicked on the page',
     didHover: 'Pointed at something on the page',
     didType: 'Typed on the page',

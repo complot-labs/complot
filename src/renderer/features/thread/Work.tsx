@@ -192,6 +192,8 @@ export interface WorkRowProps {
    */
   /** In place of the glyph: what the row is about (a site's own icon). */
   readonly lead?: ReactNode;
+  /** Right before the target: what it names (a site's own icon before the site's name). */
+  readonly mark?: ReactNode;
   /** After the target, in the second ink: "3 times", "after 2 tries". */
   readonly note?: string | null;
   /** In place of the row's own outcome at its end; `null` says nothing there. */
@@ -214,6 +216,7 @@ export const WorkRow = memo(function WorkRow({
   activeId = null,
   activity = null,
   lead,
+  mark,
   note = null,
   result,
   earlier,
@@ -363,6 +366,7 @@ export const WorkRow = memo(function WorkRow({
       {view.target !== null && (
         <span className="th-row-target" data-mono={view.mono ? '' : undefined}>
           {view.apart === true && <i aria-hidden="true">·</i>}
+          {mark !== undefined && <span className="th-mark">{mark}</span>}
           {view.target}
         </span>
       )}

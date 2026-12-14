@@ -862,6 +862,31 @@
     min-width: 0;
     padding-inline: var(--space-4);
   }
+  /* An agent's step reads as one phrase ("Opened shop.example"): a word's space between the
+     verb and what it names, not the gap between two cells. */
+  .ab-work .th-row-name + .th-row-target {
+    margin-inline-start: calc(var(--space-4) - var(--space-6));
+  }
+  /* In a narrow column, what tells the rows apart keeps its room: the count gives way first,
+     then what the step names, then its name; its time is never cut. */
+  .ab-work .th-row-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+  .ab-work .th-row-target {
+    flex-shrink: 10;
+  }
+  .ab-work .th-row-said {
+    flex: 0 10 auto;
+    min-width: 0;
+  }
+  .ab-work .th-row-note {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* What the agent did that is no bubble (it remembered, it asks): under its face, in its run. */
   .ab-aside {
     grid-template-columns: var(--ab-gutter) minmax(0, 1fr);
@@ -1003,16 +1028,20 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Name, what, when: in a narrow column the count gives way first; the name and the time
+     keep their room. */
   .ab-marker-count {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: var(--weight-regular);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+  }
+  .ab-marker-when {
     flex: none;
     font-weight: var(--weight-regular);
     font-variant-numeric: tabular-nums;
-  }
-  /* In a narrow column the block says its name and its count; when it began is behind it. */
-  @container thread (width < 420px) {
-    .ab-marker-chip > [data-since] {
-      display: none;
-    }
   }
   .ab-marker-chevron {
     flex: none;
@@ -1154,7 +1183,11 @@
   .ab-told[data-unseen] > .ab-told-text {
     color: var(--text-2);
   }
-  /* What ended and why, then when and Start again; in a narrow column those two go under it. */
+  /* The end of a routine spans the steps' width: its time sits in their time column. */
+  .ab-ended {
+    max-width: none;
+  }
+  /* What ended and why, then Start again and when; in a narrow column those two go under it. */
   .ab-ended-main {
     display: flex;
     flex: 1 1 0;
@@ -1173,9 +1206,14 @@
   }
   .ab-ended-side {
     display: flex;
-    flex: none;
+    flex: 1 0 auto;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--space-8);
+    & > .ab-time {
+      font-size: var(--type-meta);
+      line-height: var(--type-meta-line);
+    }
   }
   .ab-ended-name {
     font-weight: var(--weight-medium);

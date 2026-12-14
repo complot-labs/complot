@@ -47,7 +47,14 @@ import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace } from './model';
 import { useArrival } from './reading/arrival';
 import { foldOf, NOTIFIED, REFUSED } from './reading/fold';
-import { EndedLine, KeepOrEndCard, NotifyLine, RefusedLine, TriggerLine } from './reading/Lines';
+import {
+  EndedLine,
+  FailureLine,
+  KeepOrEndCard,
+  NotifyLine,
+  RefusedLine,
+  TriggerLine,
+} from './reading/Lines';
 import { AgentSteps, showsWork } from './reading/Steps';
 import { readingStrings } from './reading/strings';
 import { useRoom } from './room-context';
@@ -61,14 +68,26 @@ export function renderBubbleRow(row: TimelineRow, info: TimelineRowInfo): ReactN
   return <BubbleRow row={row} info={info} />;
 }
 
-function Separator({ at, kind }: { readonly at: number; readonly kind: 'day' | 'time' }) {
+function Separator({
+  at,
+  kind,
+  dayOnly = false,
+}: {
+  readonly at: number;
+  readonly kind: 'day' | 'time';
+  /** Above a line that says its own time: the day, once. */
+  readonly dayOnly?: boolean;
+}) {
   const s = useStrings(agentsStrings);
   const language = useLanguage();
   const time = clock(at, language);
+  const label = dayLabel(at, Date.now(), language, s);
+  // A day starts its line with a capital in every language ("Jueves", as "Hoy").
+  const day = `${label.charAt(0).toLocaleUpperCase(language)}${label.slice(1)}`;
   return (
     <div className="ab-separator">
       <time dateTime={new Date(at).toISOString()}>
-        {kind === 'day' ? `${dayLabel(at, Date.now(), language, s)} · ${time}` : time}
+        {kind === 'day' ? (dayOnly ? day : `${day} · ${time}`) : time}
       </time>
     </div>
   );
@@ -220,7 +239,8 @@ function WatchMarker({ row }: { readonly row: Row<'user'> }) {
     <TriggerLine
       enter={enter}
       glyph="inbox"
-      name={fold === null ? r.watchNew(origin.app, origin.count) : origin.app}
+      name={origin.app}
+      what={fold === null ? r.newCount(origin.count) : null}
       at={row.item.at}
       fold={fold}
       said={origin.said}
@@ -624,7 +644,15 @@ export function isOwnLine(item: NoticeItem): boolean {
 }
 
 /** The end of a routine or a watch, or the question whether it is still wanted. */
-function LifeNotice({ item, place }: { readonly item: NoticeItem; readonly place: RowPlace }) {
+function LifeNotice({
+  item,
+  place,
+  explained,
+}: {
+  readonly item: NoticeItem;
+  readonly place: RowPlace;
+  readonly explained: boolean;
+}) {
   const { notice } = item;
   const life = notice.life;
   const id = notice.subject?.id ?? null;
@@ -638,6 +666,7 @@ function LifeNotice({ item, place }: { readonly item: NoticeItem; readonly place
         name={life.name}
         reason={life.reason}
         answer={life.answer ?? null}
+        explained={explained}
         place={place}
       />
     );
@@ -662,8 +691,20 @@ function LifeNotice({ item, place }: { readonly item: NoticeItem; readonly place
 }
 
 /** A notice with a subject is something the agent or the team did: it has its own drawing. */
-function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): ReactNode {
-  if ((item.notice.life ?? null) !== null) return <LifeNotice item={item} place={place} />;
+function noticeBody(
+  item: NoticeItem,
+  place: RowPlace,
+  content: ReactNode,
+  previous: TimelineRow | null = null,
+): ReactNode {
+  if ((item.notice.life ?? null) !== null) {
+    // The agent's words right above, in the same turn, say why: the card only asks.
+    const explained =
+      previous?.kind === 'text' &&
+      previous.item.turnId !== null &&
+      previous.item.turnId === item.turnId;
+    return <LifeNotice item={item} place={place} explained={explained} />;
+  }
   switch (item.notice.subject?.kind) {
     case NOTIFIED:
       return <NotifyLine item={item} place={place} />;
@@ -699,7 +740,8 @@ function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): Reac
   }
 }
 
-function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode {
+function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNode {
+  const { content } = info;
   switch (row.kind) {
     case 'user':
       switch (row.item.origin?.kind) {
@@ -729,7 +771,7 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
         />
       );
     case 'notice':
-      return noticeBody(row.item, place, content);
+      return noticeBody(row.item, place, content, info.previous);
     case 'notices':
       // Notices that came together fold into one line, unless one of them has a drawing of its own.
       if (!row.items.some((item) => isTeamNotice(item) || isOwnLine(item))) {
@@ -756,7 +798,17 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
           </>
         );
       }
-      return <div className="ab-row ab-inset">{content}</div>;
+      return (
+        <div className="ab-row ab-inset">
+          <FailureLine
+            summary={row.item.summary}
+            turnId={row.item.turnId}
+            reason={row.reason}
+            latest={info.latest}
+            stepSaid={endsInFailedStep(info.previous)}
+          />
+        </div>
+      );
     case 'working':
       // The activity line under the conversation says it, with the agent's character.
       return null;
@@ -765,14 +817,27 @@ function body(row: TimelineRow, place: RowPlace, content: ReactNode): ReactNode 
   }
 }
 
+/** Whether the row before a turn's end is its work, ending in a step that failed (and says so). */
+function endsInFailedStep(previous: TimelineRow | null): boolean {
+  if (previous?.kind !== 'work') return false;
+  const last = previous.nodes.at(-1)?.item;
+  return last?.kind === 'tool' && last.tool.status === 'failed';
+}
+
+/** A line that says what started a turn, with its own time. */
+const isMarker = (row: TimelineRow): boolean =>
+  row.kind === 'user' && (row.item.origin?.kind === 'routine' || row.item.origin?.kind === 'watch');
+
 function BubbleRow({ row, info }: { readonly row: TimelineRow; readonly info: TimelineRowInfo }) {
   const place = placeRow(row, info.previous, info.next);
+  // A line that says its own time is not under a separator that says it again: the day, once.
+  const marker = isMarker(row);
   return (
     <>
-      {place.separator !== null && place.at !== null && (
-        <Separator at={place.at} kind={place.separator} />
+      {place.separator !== null && place.at !== null && !(marker && place.separator === 'time') && (
+        <Separator at={place.at} kind={place.separator} dayOnly={marker} />
       )}
-      {body(row, place, info.content)}
+      {body(row, place, info)}
     </>
   );
 }
