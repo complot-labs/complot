@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { hostPid, launchApp, ROOT, removeDir, untilGone } from '../../scripts/lib/app.ts';
 import { type SeedRoutine, seedRoutines } from '../../scripts/lib/schedule-seed.ts';
 
 /**
@@ -120,6 +120,39 @@ async function idle(page: Page): Promise<void> {
   await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 120_000 });
 }
 
+/** Quiet for a few seconds in a row: no turn running, none about to start. */
+async function settled(page: Page): Promise<void> {
+  let quietSince = Date.now();
+  const until = Date.now() + 120_000;
+  while (Date.now() < until) {
+    if ((await page.locator(`${room}[data-busy]`).count()) > 0) quietSince = Date.now();
+    else if (Date.now() - quietSince >= 3000) return;
+    await page.waitForTimeout(250);
+  }
+  throw new Error('the room never went quiet');
+}
+
+/**
+ * Closes the app and waits for its host to be gone (the routines are written into its database
+ * next). A close that does not end in a minute is ended: this test's own app, by its pid.
+ */
+async function closeApp(app: ElectronApplication): Promise<void> {
+  const host = await hostPid(app).catch(() => undefined);
+  const main = app.process().pid;
+  const closed = await Promise.race([
+    app.close().then(
+      () => true,
+      () => true,
+    ),
+    new Promise<boolean>((done) => setTimeout(() => done(false), 60_000)),
+  ]);
+  if (!closed) {
+    note('the app did not close in a minute: ending it');
+    if (main !== undefined) process.kill(main);
+  }
+  await untilGone(host, 30_000);
+}
+
 async function resize(app: ElectronApplication, width: number, height: number): Promise<void> {
   await app.evaluate(
     ({ BrowserWindow }, size) => {
@@ -182,7 +215,9 @@ for (const [theme, language] of pairs) {
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
       await idle(page);
-      await app.close();
+      await settled(page);
+      note('closing');
+      await closeApp(app);
       app = undefined;
       expect(seedRoutines(dataDir, routines(language))).toBe(4);
       note('routines written; second launch');
@@ -212,7 +247,8 @@ for (const [theme, language] of pairs) {
           [720, 600],
         ] as const) {
           await resize(app, width, height);
-          await page.waitForTimeout(400);
+          // The thread paints what comes into view a moment later (content-visibility).
+          await page.waitForTimeout(1200);
           await page.screenshot({
             path: join(shotsDir, `life-${scene}-${theme}-${language}-${width}.png`),
           });
@@ -291,6 +327,10 @@ for (const [theme, language] of pairs) {
         const toast = page.locator('.ui-toast', { hasText: w.openSchedule });
         await expect(toast).toBeVisible();
         await shoot('date-passed');
+        // Pictures take a while, and a toast leaves on its own: asked again, it comes back.
+        if (!(await toast.isVisible())) {
+          await endedLine(w.tickets).locator('[data-action="start-again"]:visible').click();
+        }
         await toast.getByRole('button', { name: w.openSchedule }).click();
         await expect(page.locator('.sc-screen')).toHaveAttribute('data-ready', '');
         await expect(
@@ -301,7 +341,7 @@ for (const [theme, language] of pairs) {
 
       expect(errors).toEqual([]);
     } finally {
-      await app?.close().catch(() => undefined);
+      if (app !== undefined) await closeApp(app).catch(() => undefined);
       removeDir(work);
     }
   });
