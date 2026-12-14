@@ -402,7 +402,7 @@ export function Controls() {
               </Button>
             )}
           </Specimen>
-          <Specimen label="Spinner: twelve steps, ten a second · ring 14 · meter with a pace tick">
+          <Specimen label="Spinner: twelve steps, ten a second · ring 14 · meter: 46, 92, 5, 0 and an old 64">
             <Spinner label="Loading" />
             <Spinner size={14} />
             <ProgressRing label="Context" value={12} />

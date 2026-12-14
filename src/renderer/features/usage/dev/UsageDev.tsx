@@ -32,19 +32,24 @@ function tools(): ProviderStatus[] {
     antigravity: '',
     cursor: '',
   };
-  return PROVIDERS.map((provider) => {
-    const reports = ['claude', 'codex', 'grok'].includes(provider.id);
-    return {
-      ...provider,
-      state: 'ready',
-      reason: null,
-      version: provider.version ?? '1.0.0',
-      account: { label: 'ada@example.com', plan: plan[provider.id] || null },
-      capabilities: reports
-        ? [...provider.capabilities.filter((c) => c !== 'limits'), 'limits']
-        : provider.capabilities.filter((c) => c !== 'limits'),
-    };
-  });
+  // The tools with a figure first, then the three that report none, side by side.
+  const order = ['claude', 'codex', 'grok', 'opencode', 'antigravity', 'cursor'];
+  const rank = (id: string): number => (order.includes(id) ? order.indexOf(id) : order.length);
+  return [...PROVIDERS]
+    .sort((a, b) => rank(a.id) - rank(b.id))
+    .map((provider) => {
+      const reports = ['claude', 'codex', 'grok'].includes(provider.id);
+      return {
+        ...provider,
+        state: 'ready',
+        reason: null,
+        version: provider.version ?? '1.0.0',
+        account: { label: 'ada@example.com', plan: plan[provider.id] || null },
+        capabilities: reports
+          ? [...provider.capabilities.filter((c) => c !== 'limits'), 'limits']
+          : provider.capabilities.filter((c) => c !== 'limits'),
+      };
+    });
 }
 
 function usage(now: number, w: UsageDevWords): ProviderLimits[] {
@@ -107,7 +112,6 @@ function usage(now: number, w: UsageDevWords): ProviderLimits[] {
         },
       ],
     },
-    nothing('opencode', w.opencode),
     {
       providerId: 'grok',
       account: null,
@@ -126,6 +130,7 @@ function usage(now: number, w: UsageDevWords): ProviderLimits[] {
         },
       ],
     },
+    nothing('opencode', w.opencode),
     nothing('antigravity', w.antigravity),
     nothing('cursor', w.cursor),
   ];

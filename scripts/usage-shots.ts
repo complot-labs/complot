@@ -4,7 +4,10 @@
  * for a model, a window near its limit, one at its limit, a figure that could
  * not be read again (with its age, and why on hover), the tools that report
  * nothing; the ring, its popover and the composer's warning. Dark and light,
- * English and Spanish, 1280×800 and 720×600. Writes an `index.txt` beside
+ * English and Spanish, 1280×800 and 720×600. Then, with the demo tool in the
+ * real app, everything agreeing on one limit: an agent at it, the line that
+ * says when it continues, its ring and popover, its Accounts card, and the ring
+ * at the Code sidebar's foot; and the kit's meter in the gallery. Writes an `index.txt` beside
  * them. Takes the heavy-work lock; prints the machine's load with the time.
  *
  *   node scripts/usage-shots.ts --out <folder> [--no-build]
@@ -122,7 +125,7 @@ async function scrollAccounts(page: Page, to: 'top' | 'stale' | 'grok' | 'nothin
         where === 'stale'
           ? age?.closest('.ui-settings-card')
           : [...document.querySelectorAll('.settings-page-scroll .ui-settings-card')].find((card) =>
-              (where === 'grok' ? /Grok/ : /Antigravity/).test(card.textContent ?? ''),
+              (where === 'grok' ? /Grok/ : /OpenCode/).test(card.textContent ?? ''),
             );
       if (target instanceof HTMLElement) {
         body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
@@ -157,44 +160,59 @@ for (const theme of ['dark', 'light']) {
         await shot(
           page,
           `accounts-${tag}`,
-          'Settings › Accounts: Claude Code with its 5-hour window near its limit (91 %), Weekly and Weekly · Fable',
+          'Settings › Accounts: Claude Code with its 5-hour window near its limit (91 %), Weekly and Weekly · Fable (5 %: a short bar on the hairline)',
         );
         await scrollAccounts(page, 'stale');
         await shot(
           page,
           `accounts-stale-${tag}`,
-          'Codex: a figure that could not be read again, with its age ("As of 2 h ago")',
+          'Codex: a figure that could not be read again: its bar in the quiet ink, its age on the one line under it, no age in the title line',
         );
         await page.locator('.settings-page-scroll [data-usage-age]').first().hover();
         await page.waitForTimeout(700);
         await shot(
           page,
           `accounts-stale-why-${tag}`,
-          'The same, with why on hover (the engine’s words)',
+          'The same, with why on hover, beside the line (the engine’s words)',
         );
         await page.mouse.move(2, 2);
         await scrollAccounts(page, 'grok');
         await shot(
           page,
           `accounts-limit-${tag}`,
-          'Grok at its limit (Weekly credits, 100 %), then the tools that report nothing, each with its reason',
+          'Grok at its limit: "Limit reached · resets …" in place of 100 %, under a full red bar; then the tools that report nothing',
         );
         await scrollAccounts(page, 'nothing');
         await shot(
           page,
           `accounts-nothing-${tag}`,
-          'The tools that report nothing: one line each, no bar, no zero',
+          'The three tools that report nothing (OpenCode, Antigravity, Cursor): one sentence each, the same shape, no bar, no zero',
         );
         await page.keyboard.press('Escape');
         await page.waitForTimeout(300);
 
+        // The page's drawn copy of the popover does not fit a narrow window: there, the ring's own
+        // popover (the next picture) is the one shown.
+        const staticCopy = page.locator('[data-shot="popover"]');
+        const narrow = size.width < 1000;
+        if (narrow) {
+          await staticCopy.evaluate((node) => {
+            (node as HTMLElement).style.display = 'none';
+          });
+        }
         await shot(
           page,
           `indicator-${tag}`,
-          'The rings (all tools, Claude Code, Codex, Grok), the popover drawn open, the composer’s warnings',
+          narrow
+            ? 'The rings (all tools, Claude Code, Codex, Grok) and the composer’s warnings; the popover is the next picture'
+            : 'The rings (all tools, Claude Code, Codex, Grok), the popover drawn open, the composer’s warnings',
         );
+        if (narrow) {
+          await staticCopy.evaluate((node) => {
+            (node as HTMLElement).style.display = '';
+          });
+        }
         // The page's drawn copy steps aside, so the ring's own popover is seen alone.
-        const staticCopy = page.locator('[data-shot="popover"]');
         await staticCopy.evaluate((node) => {
           (node as HTMLElement).style.visibility = 'hidden';
         });
@@ -204,7 +222,7 @@ for (const theme of ['dark', 'light']) {
         await shot(
           page,
           `popover-${tag}`,
-          'The ring’s own popover on hover: every window of every tool, ages under the old ones',
+          'The ring’s own popover on hover, whole inside the window: every window of every tool, an old figure’s age beside its tool',
         );
         await page.mouse.move(2, 2);
         await staticCopy.evaluate((node) => {
@@ -217,6 +235,176 @@ for (const theme of ['dark', 'light']) {
       removeDir(dataDir);
     }
     log(`${theme} ${language}: ${Math.round((Date.now() - runStarted) / 1000)} s (${load()})`);
+  }
+}
+
+// ── Everything agrees, in the real app with the demo tool ─────────────────
+// An agent at its plan limit, the line that says when it continues, the ring of its room with
+// its popover, the same window on its Settings › Accounts card, and the ring where the Code
+// section keeps it (the sidebar's foot). One moment, written one way in every place.
+
+/** Two parts of the app, side by side on the theme's own window colour, as one picture. */
+async function sideBySide(
+  app: ElectronApplication,
+  parts: readonly string[],
+  target: string,
+): Promise<void> {
+  const page = join(OUT, '.side-by-side.html');
+  const images = parts.map((part) => `<img src="file:///${part.split('\\').join('/')}">`).join('');
+  writeFileSync(
+    page,
+    `<!doctype html><html><body style="margin:0;padding:24px;display:flex;gap:24px;align-items:flex-start;background:${await app
+      .windows()[0]
+      ?.evaluate(() => getComputedStyle(document.body).backgroundColor)}">${images}</body></html>`,
+  );
+  const png = await app.evaluate(async ({ BrowserWindow }, file) => {
+    const win = new BrowserWindow({ show: false, width: 2400, height: 1400, frame: false });
+    await win.loadFile(file);
+    const size = (await win.webContents.executeJavaScript(
+      '[document.body.scrollWidth, document.body.scrollHeight]',
+    )) as [number, number];
+    win.setContentSize(size[0], size[1]);
+    await new Promise((done) => setTimeout(done, 300));
+    const image = await win.webContents.capturePage();
+    win.destroy();
+    return image.toPNG().toString('base64');
+  }, page);
+  writeFileSync(target, Buffer.from(png, 'base64'));
+  rmSync(page, { force: true });
+}
+
+for (const theme of ['dark', 'light']) {
+  for (const language of ['en', 'es']) {
+    const root = join(ROOT, '.tmp');
+    const dataDir = mkdtempSync(join(root, 'usage-agree-'));
+    const runStarted = Date.now();
+    const { app, page } = await launchApp({
+      dataDir,
+      settings: {
+        'appearance.theme': theme,
+        'general.language': language,
+        'workspace.section': 'agents',
+      },
+    });
+    const tag = `${theme}-${language}`;
+    const room = '.ag-room';
+    const idle = (): Promise<unknown> =>
+      page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 90_000 });
+    try {
+      await resize(app, 1280, 800);
+      await page.waitForSelector('.ag-starts[data-ready]');
+      await page.locator('[data-action="create-chief"]').click();
+      await page.locator('[data-form="create-agent"] [data-action="create"]').click();
+      await page.waitForSelector('.ag-head-name .ch-mark');
+      await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
+      await idle();
+      // The demo tool reaches its limit and stays there until told otherwise.
+      await page.locator(`${room} .composer-editor`).click();
+      await page.keyboard.insertText('limit reached');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
+      await idle();
+      const offer = page.locator(`${room} .th-notice-actions button`).first();
+      await offer.waitFor({ timeout: 30_000 });
+      await offer.click();
+      await page.locator(`${room} .limits-continuing`).waitFor();
+      await page.mouse.move(2, 790);
+      await page.waitForTimeout(800);
+      const agentPart = join(OUT, `.agree-agent-${tag}.png`);
+      await page.locator(room).screenshot({ path: agentPart });
+      await shot(
+        page,
+        `agree-agent-${tag}`,
+        'An agent at its plan limit (its character limited), the notice with the reset, “Continuing at …” for that same moment, and the red ring of its room',
+      );
+      const ring = page.locator('.usage-indicator').first();
+      await ring.hover();
+      await page.locator('.usage-popover').waitFor();
+      await page.waitForTimeout(600);
+      await shot(
+        page,
+        `agree-agent-popover-${tag}`,
+        'The same room with its ring’s popover: “Limit reached”, and the reset at the same minute as the notice and the continuing line',
+      );
+      await ring.click();
+      await page.getByRole('dialog').first().waitFor();
+      await page.mouse.move(2, 790);
+      await page.waitForTimeout(800);
+      const card = page
+        .locator('.settings-page-scroll .ui-settings-card')
+        .filter({ has: page.locator('.settings-usages') })
+        .first();
+      await card.waitFor();
+      const cardPart = join(OUT, `.agree-card-${tag}.png`);
+      await card.screenshot({ path: cardPart });
+      await shot(
+        page,
+        `agree-card-${tag}`,
+        'Settings › Accounts, opened from that ring: the demo tool’s card says “Limit reached · resets …”, the same words and minute',
+      );
+      await sideBySide(app, [agentPart, cardPart], join(OUT, `agree-${tag}.png`));
+      rmSync(agentPart, { force: true });
+      rmSync(cardPart, { force: true });
+      index.push(
+        `agree-${tag}.png  The agent’s room and the Accounts card of its tool, taken a moment apart and put side by side: the limit, the continuing line and the card’s figure agree`,
+      );
+      log(`agree-${tag}`);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
+
+      // The Code section keeps the ring in its sidebar's foot.
+      await page.locator('#section-tab-code').click();
+      await page.waitForTimeout(800);
+      for (const size of SIZES) {
+        await resize(app, size.width, size.height);
+        await page.mouse.move(size.width - 4, 4);
+        const foot = page.locator('.usage-indicator').first();
+        await foot.waitFor();
+        await shot(
+          page,
+          `ring-code-${tag}-${size.width}`,
+          'The Code section: the ring where it lives, at the sidebar’s foot, red for the tool at its limit',
+        );
+        await foot.hover();
+        await page.locator('.usage-popover').waitFor();
+        await page.waitForTimeout(600);
+        await shot(
+          page,
+          `ring-code-popover-${tag}-${size.width}`,
+          'Its popover over the sidebar, whole inside the window: “Limit reached” and the same reset',
+        );
+        await page.mouse.move(size.width - 4, 4);
+        await page.waitForTimeout(400);
+      }
+    } finally {
+      await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
+      await app.close().catch(() => undefined);
+      removeDir(dataDir);
+    }
+    log(`agree ${tag}: ${Math.round((Date.now() - runStarted) / 1000)} s (${load()})`);
+  }
+}
+
+// ── The kit's meter in one other place: the gallery's specimen ─────────────
+for (const theme of ['dark', 'light']) {
+  const dataDir = mkdtempSync(join(ROOT, '.tmp', 'usage-meter-'));
+  const { app, page } = await launchApp({ dataDir, settings: { 'appearance.theme': theme } });
+  try {
+    await resize(app, 1280, 800);
+    await page.evaluate(`window.location.hash = '#/dev/gallery/controls'`);
+    const meter = page.locator('[role="meter"]').first();
+    await meter.waitFor();
+    await meter.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await page.mouse.move(2, 790);
+    await page.waitForTimeout(500);
+    await shot(
+      page,
+      `meter-gallery-${theme}`,
+      'The kit’s meter in the gallery: 46, 92 (warning), 5 (a short bar), 0 (the hairline alone) and an old 64 (the quiet ink)',
+    );
+  } finally {
+    await app.close();
+    removeDir(dataDir);
   }
 }
 
