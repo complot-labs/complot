@@ -49,6 +49,7 @@ const { values } = parseArgs({
     language: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
+    all: { type: 'boolean', default: false },
     // `watches`: the section and its kinds; `room`: the conversation a watch wakes; both by default.
     scene: { type: 'string' },
   },
@@ -322,7 +323,10 @@ const SIZES = [
   [1280, 800],
   [720, 600],
 ] as const;
+/** Dark English and light Spanish, unless `--all` asks for every pair. */
+const PAIRS = new Set(['dark-en', 'light-es']);
 const wanted = (theme: string, language: string): boolean =>
+  (values.all === true || PAIRS.has(`${theme}-${language}`)) &&
   (values.theme === undefined || values.theme === theme) &&
   (values.language === undefined || values.language === language);
 
