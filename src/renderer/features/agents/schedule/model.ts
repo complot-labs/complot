@@ -299,3 +299,15 @@ export function clusterMarks(items: readonly RulerItem[], gap: number): RulerMar
 export function hoursLabeled(width: number): number[] {
   return width >= 560 ? [0, 3, 6, 9, 12, 15, 18, 21] : [0, 6, 12, 18];
 }
+
+/** A run's mark in a Before row, square, in px (`.sc-mark`). */
+export const MARK_SIZE = 24;
+
+/**
+ * How many run marks fit beside a Before row's sentence: the sentence keeps its one line and
+ * the marks give way, the oldest first. `width` is the room left; `gap` the space between two.
+ */
+export function marksThatFit(width: number, mark = MARK_SIZE, gap = 2): number {
+  if (width < mark) return 0;
+  return Math.floor((width + gap) / (mark + gap));
+}

@@ -11,6 +11,7 @@ import {
   hoursLabeled,
   leftOf,
   markOf,
+  marksThatFit,
   nextOfAgent,
   partsOf,
   rulerItems,
@@ -296,5 +297,17 @@ describe('the day ruler’s marks', () => {
   it('labels fewer hours when the ruler is narrow, so they never touch', () => {
     expect(hoursLabeled(800)).toEqual([0, 3, 6, 9, 12, 15, 18, 21]);
     expect(hoursLabeled(420)).toEqual([0, 6, 12, 18]);
+  });
+});
+
+describe('the marks of a Before row', () => {
+  it('are as many as the room left beside the sentence holds, none when there is none', () => {
+    expect(marksThatFit(0, 24, 2)).toBe(0);
+    expect(marksThatFit(23, 24, 2)).toBe(0);
+    expect(marksThatFit(24, 24, 2)).toBe(1);
+    expect(marksThatFit(49, 24, 2)).toBe(1);
+    expect(marksThatFit(50, 24, 2)).toBe(2);
+    expect(marksThatFit(8 * 26 - 2, 24, 2)).toBe(8);
+    expect(marksThatFit(-4, 24, 2)).toBe(0);
   });
 });

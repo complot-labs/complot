@@ -9,6 +9,11 @@ export interface SelectOption<T extends string> {
   readonly value: T;
   /** Shown exactly as given: words that belong to a tool are never rewritten. */
   readonly label: string;
+  /**
+   * What the row is besides its label, in the second ink after it (a value first, then where
+   * it comes from). Only in the list: the closed control shows the label.
+   */
+  readonly detail?: string;
   readonly icon?: IconName;
   /** A custom leading glyph, such as a provider mark. */
   readonly leading?: ReactNode;
@@ -112,6 +117,7 @@ export function Select<T extends string>({
               ) : undefined)
             }
             {...(option.icon === undefined ? {} : { icon: option.icon })}
+            {...(option.detail === undefined ? {} : { detail: option.detail })}
           >
             {option.label}
           </MenuRadioItem>

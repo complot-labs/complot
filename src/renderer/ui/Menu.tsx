@@ -253,6 +253,8 @@ export interface MenuRadioItemProps extends ItemCommon {
   readonly tone?: 'warn' | 'danger';
   /** Said beside the row on hover or focus: why it cannot be picked, or its owner's description. */
   readonly tip?: ReactNode;
+  /** The row's second words, after its label in the second ink. */
+  readonly detail?: string;
 }
 
 export function MenuRadioItem({
@@ -264,6 +266,7 @@ export function MenuRadioItem({
   keepOpen,
   tone,
   tip,
+  detail,
 }: MenuRadioItemProps) {
   const item = (
     <Base.RadioItem
@@ -275,7 +278,16 @@ export function MenuRadioItem({
       closeOnClick={!keepOpen}
     >
       <Lead icon={icon} leading={leading} />
-      <span className="ui-label">{children}</span>
+      <span className="ui-label">
+        {children}
+        {/* A space between: the row's name reads as two words, not one run of letters. */}
+        {detail !== undefined && (
+          <>
+            {' '}
+            <span className="ui-menu-detail">{detail}</span>
+          </>
+        )}
+      </span>
       <Base.RadioItemIndicator className="ui-menu-trail">
         <Icon name="check" />
       </Base.RadioItemIndicator>

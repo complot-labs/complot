@@ -34,6 +34,19 @@ describe('what a look read', () => {
     expect(firstNumber('no number')).toBeNull();
   });
 
+  it('says a list item that changed in words: what it is, then what changed', () => {
+    const row = (points: number, extra = '') =>
+      `{"id":"rovers","team":"Rovers","points":${points},"homeWins":4${extra}}`;
+    const rows = (line: string) => ({ text: line, ids: ['rovers'] });
+    expect(changeLine(rows(row(29)), rows(row(32)))).toBe('Rovers · points 29 → 32');
+    // An item cut short by the reading's bounds still reads as words.
+    const long = `,"note":"${'a'.repeat(80)}"`;
+    expect(changeLine(rows(row(29, long)), rows(row(32, long)))).toBe('Rovers · points 29 → 32');
+    // An item that came or went: what it says, with its numbers named.
+    expect(changeLine(text(''), text(row(27)))).toBe('→ Rovers · points 27 · home wins 4');
+    expect(changeLine(text(row(27)), text(''))).toBe('Rovers · points 27 · home wins 4 →');
+  });
+
   it('says the change in one line, before → after', () => {
     expect(
       changeLine(text('Hapoel 0 – 0 Lions\nMinute 12'), text('Hapoel 1 – 0 Lions\nMinute 12')),
@@ -84,9 +97,8 @@ describe('what wakes the agent', () => {
     expect(judge({ kind: 'gains' }, before, before, after, true).fires).toBe(false);
     // The same table again is nothing new.
     expect(judge({ kind: 'changes' }, before, before, before, true).fires).toBe(false);
-    expect(changeLine(before, after)).toBe(
-      '{"id":"rovers","points":29} → {"id":"rovers","points":32}',
-    );
+    // The log says an edited row in words, never as the item's JSON.
+    expect(changeLine(before, after)).toBe('rovers · points 29 → 32');
     const told = changeForModel({
       name: 'League table',
       kind: 'app',

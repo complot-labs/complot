@@ -16,6 +16,7 @@ import {
   connectedAs,
   entryLine,
   entryState,
+  failedTest,
   fold,
   groupLabel,
   keyFailureWords,
@@ -305,5 +306,32 @@ describe('the catalogue', () => {
     for (const failed of ['unreachable', 'protocol', 'storage'] as const) {
       expect(keyFailureWords(failed, null, en)).toMatch(/\.$/);
     }
+  });
+});
+
+describe('a held sign-in’s last Test', () => {
+  const account: AppTransport = { kind: 'account', url: 'https://mail.example/mcp', service: null };
+  const tested = (at: number, ok: boolean, signedAt: number): ConnectedApp => ({
+    ...app('mail', account, 'connected'),
+    signIn: { state: 'connected', reason: null, detail: null, at: signedAt, hosts: [] },
+    lastTest: {
+      ok,
+      tools: ok ? ['list_mail'] : [],
+      error: ok ? null : 'The app did not answer in time',
+      reason: ok ? null : 'timeout',
+      at,
+      ms: 10_000,
+    },
+  });
+
+  it('is said when it failed while the sign-in still holds', () => {
+    expect(failedTest(tested(200, false, 100))?.reason).toBe('timeout');
+  });
+
+  it('is not said once it answered, or when it came before this sign-in', () => {
+    expect(failedTest(tested(200, true, 100))).toBeNull();
+    // The Test that found the last sign-in lapsed is not this sign-in's.
+    expect(failedTest(tested(50, false, 100))).toBeNull();
+    expect(failedTest(app('mail', account, 'connected'))).toBeNull();
   });
 });
