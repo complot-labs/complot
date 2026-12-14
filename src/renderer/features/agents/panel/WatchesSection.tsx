@@ -860,8 +860,9 @@ function WatchRow({
   const [logOpen, setLogOpen] = useState(() => logsOpen.has(watch.id));
   const row = useRef<HTMLLIElement>(null);
   const state = watchState(watch);
-  // "Looked 8 s ago" moves only while the row is on screen and the window is visible.
-  const now = useSecondsOnScreen(row, state === 'on');
+  // "Looked 8 s ago" and "Changed 3 min ago" move only while the row is on screen and the
+  // window is visible; an ended watch says nothing that moves.
+  const now = useSecondsOnScreen(row, state !== 'ended');
   const all = useApps();
   const app = all.apps.find((entry) => entry.id === watch.appId);
   const shape = watchShape(watch);
