@@ -15,6 +15,7 @@
 import './stage.css';
 import {
   type KeyboardEvent,
+  memo,
   type PointerEvent,
   useCallback,
   useEffect,
@@ -731,8 +732,12 @@ function StagePeek({
   );
 }
 
-/** The conversation beside the page: the room's own, drawn in a column. */
-function StageChat({
+/**
+ * The conversation beside the page: the room's own, drawn in a column. Kept apart from the
+ * stage's drawing: the stage draws again on every change of a page (each action of the agent),
+ * and the conversation has nothing new to draw then.
+ */
+const StageChat = memo(function StageChat({
   agent,
   status,
   beside,
@@ -755,7 +760,7 @@ function StageChat({
       beside={beside}
     />
   );
-}
+});
 
 // ------------------------------------------------------------------- stage
 

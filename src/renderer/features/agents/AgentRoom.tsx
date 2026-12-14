@@ -68,7 +68,7 @@ import { openStage } from './stage/stage';
 import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
-import { useAgentTabs, useHolding } from './tabs';
+import { useAgentTab, useAgentTabsKept, useHolding } from './tabs';
 import { useTeam } from './team';
 import {
   callSaid,
@@ -568,7 +568,9 @@ export function AgentConversationView({
   const conversation = useConversation(thread?.id ?? null);
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
-  const tabs = useAgentTabs(agent.id);
+  // Its pages change on every action while it works: the conversation reads only what it draws.
+  useAgentTabsKept(agent.id);
+  const held = useHolding(agent.id);
   const composer = useRef<ComposerHandle>(null);
   const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
@@ -599,14 +601,15 @@ export function AgentConversationView({
   const { delegations } = useTeam();
   const questions = state.questions;
   // A request to take over a page that stands: its card in the dock.
-  const asked =
-    status?.waitingFor === 'takeOver' && status.tabId !== null
-      ? (tabs.tabs.find((tab) => tab.id === status.tabId && !tab.held) ?? null)
-      : null;
+  const takeOverTab = useAgentTab(
+    agent.id,
+    status?.waitingFor === 'takeOver' ? (status.tabId ?? null) : null,
+  );
+  const asked = takeOverTab !== null && !takeOverTab.held ? takeOverTab : null;
   const standing = asked !== null;
   // A running step on a page is said by the pill under the page beside it, and it does not
   // count while the person holds a page (the turn waits on them).
-  const pageInSight = beside != null || tabs.tabs.some((tab) => tab.held);
+  const pageInSight = beside != null || held;
   // A question that outlived its request is drawn once, as its card.
   // And a call that left its own line or card under itself is drawn once too, as that; a
   // request to take over that stands is its card, not also the step still asking above it.
@@ -760,7 +763,6 @@ export function AgentConversationView({
     };
   });
 
-  const held = tabs.tabs.some((tab) => tab.held);
   const working = running || (status?.state === 'working' && status.threadId === threadId);
   // A step that runs says in the conversation what the agent does: the line under it does not
   // say it again.

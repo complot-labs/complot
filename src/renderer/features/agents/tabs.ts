@@ -95,6 +95,28 @@ export function useHolding(agentId: string): boolean {
   return useSyncExternalStore(store.subscribe, () => store.get().tabs.some((tab) => tab.held));
 }
 
+/**
+ * Keeps an agent's pages read and current without drawing again on every
+ * change of them: for a view that reads one page or one fact (`useAgentTab`,
+ * `useHolding`). While an agent works its pages change on every action.
+ */
+export function useAgentTabsKept(agentId: string): void {
+  const profile = profileOf(agentId);
+  storeOf(profile);
+  useEffect(() => {
+    wire();
+    void read(profile);
+  }, [profile]);
+}
+
+/** One page of an agent's browser, or `null`: drawn again only when that page changes. */
+export function useAgentTab(agentId: string, tabId: string | null): BrowserTab | null {
+  const store = storeOf(profileOf(agentId));
+  return useSyncExternalStore(store.subscribe, () =>
+    tabId === null ? null : (store.get().tabs.find((tab) => tab.id === tabId) ?? null),
+  );
+}
+
 export function useAgentTabs(agentId: string): AgentTabs {
   const profile = profileOf(agentId);
   const store = storeOf(profile);
