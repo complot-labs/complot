@@ -75,7 +75,10 @@ export function fitMiddle(root: HTMLElement): void {
     return code >= 0xdc00 && code <= 0xdfff;
   };
   if (count > 0 && count < value.length && low(count)) count--;
-  while (count > 0 && value[count - 1] === ' ') count--;
+  // A value cut between words (`data-words`) never ends on a stop either: "tickets.…" reads
+  // as four dots.
+  const loose = root.hasAttribute('data-words') ? /[\s.,:;·/-]/u : /\s/u;
+  while (count > 0 && loose.test(value[count - 1] ?? '')) count--;
   const shown = count === 0 ? 0 : widthOf(count);
   const slack = Math.max(0, room - shown - dotsWidth);
   const tailWidth = tail instanceof HTMLElement ? tail.getBoundingClientRect().width : 0;

@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { ReadingDev } from '../features/agents/reading/dev/ReadingDev';
 import { BrowserDev } from '../features/browser/BrowserDev';
 import { PanelHostDev } from '../features/code/dev/PanelHostDev';
 import { DockDev } from '../features/dock/dev/DockDev';
@@ -77,6 +78,7 @@ export const devPages = {
   'thread/media/opened': { title: 'Thread · Steps opened', Component: ThreadMediaOpened },
   'thread/media/viewer': { title: 'Thread · Viewer', Component: ThreadMediaViewer },
   states: { title: 'States for review', Component: StatesPage },
+  'agents/reading': { title: 'Agents · How the work reads', Component: ReadingDev },
   usage: { title: 'Plan usage', Component: UsageDev },
   'usage/live': { title: 'Plan usage · Live', Component: UsageLiveDev },
 } satisfies Record<string, DevPage>;

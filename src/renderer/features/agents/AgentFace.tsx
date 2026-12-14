@@ -3,7 +3,7 @@ import { useLanguage, useStrings } from '../../lib/i18n';
 import { cx } from '../../ui/cx';
 import { Tooltip } from '../../ui/Tooltip';
 import { Face } from '../motif/face/Face';
-import { type FaceHint, hintWords } from './activity';
+import { type FaceHint, hintWords, useStepNow } from './activity';
 import { agentColor } from './colors';
 import { faceStateOf } from './model';
 import { agentsStrings } from './strings';
@@ -57,7 +57,8 @@ export function AgentFace({
       />
     </span>
   );
-  const line = still ? '' : hintWords(agent, status, s, language, hint, who);
+  const step = useStepNow(status?.agentId ?? null);
+  const line = still ? '' : hintWords(agent, status, s, language, hint, who, step);
   if (line === '') return face;
   return (
     <Tooltip label={line} side="bottom" align="start">

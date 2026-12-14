@@ -134,6 +134,8 @@ export interface MiddleTruncateProps {
   readonly text: string;
   /** How many characters of the end always stay visible. */
   readonly keep?: number;
+  /** Words, not a path: the beginning never ends on a stop before the dots ("tickets…"). */
+  readonly words?: boolean;
   readonly className?: string;
 }
 
@@ -142,7 +144,7 @@ export interface MiddleTruncateProps {
  * cut. The cut is made by measure (`middle-fit.ts`): the tail sits flush after the dots at
  * every width, with no blank where a whole character did not fit.
  */
-export function MiddleTruncate({ text, keep = 12, className }: MiddleTruncateProps) {
+export function MiddleTruncate({ text, keep = 12, words = false, className }: MiddleTruncateProps) {
   const [head, tail] = splitMiddle(text, keep);
   const element = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
@@ -158,6 +160,7 @@ export function MiddleTruncate({ text, keep = 12, className }: MiddleTruncatePro
       <span
         ref={element}
         className={cx('ui-mid', className)}
+        data-words={words ? '' : undefined}
         onPointerEnter={measure}
         onFocus={measure}
       >

@@ -203,6 +203,9 @@ export function BrowserView({
             // Frozen, the box changes under the still: cut from the top left, never stretched.
             frozen ? 'object-cover object-left-top' : 'object-fill'
           }`}
+          // What floats at the foot is over the page's picture as it is over the page: the foot is
+          // not drawn under it either.
+          style={foot > 0 ? { clipPath: `inset(0 0 ${foot}px 0)` } : undefined}
           onLoad={() => views.send({ type: 'stillShown', tabId, token: still.token })}
         />
       ) : null}
