@@ -44,7 +44,7 @@ import { useRoutines, useScheduler } from '../routines';
 import { StartAgain } from '../schedule/StartAgain';
 import { openSchedule } from '../schedule/store';
 import { type ScheduleStrings, scheduleStrings } from '../schedule/strings';
-import { fromCapital, heldWords, routineLine } from '../schedule/words';
+import { fromCapital, heldWords, pastWords, routineLine } from '../schedule/words';
 import { chooseThread, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 
@@ -624,7 +624,7 @@ export function secondLine(
 ): string {
   const ended = routine.ended ?? null;
   // A one-time routine that ran is done, not ended: when it ran.
-  if (ended?.by === 'ran') return w.markRan(whenWords(ended.at, now, language, s));
+  if (ended?.by === 'ran') return w.markRan(pastWords(ended.at, now, language, s));
   if (ended !== null) {
     return [fromCapital(ended.reason), whenWords(ended.at, now, language, s)]
       .filter((part) => part !== '')

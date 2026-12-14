@@ -8,6 +8,15 @@ import { type Life, untilParts } from '../../../../shared/routine-life';
 import { clock, clockOf, dateOf, scheduleWords, whenWords } from '../format';
 import type { AgentsStrings } from '../strings';
 import { type Mark, markOf } from './model';
+
+/**
+ * When something happened, said in the past: a run that started within the minute the screen
+ * last counted reads "just now", never "now" (the screen's clock moves once a minute).
+ */
+export function pastWords(at: number, now: number, language: Language, s: AgentsStrings): string {
+  return whenWords(Math.min(at, now - 1), now, language, s);
+}
+
 import type { ScheduleStrings } from './strings';
 
 const DAY = 24 * 60 * 60_000;
@@ -160,7 +169,7 @@ export function markWords(
   if (mark === 'skipped' && hold !== null) {
     return { mark, line: heldWords(run.scheduledFor, hold, name, language, w) };
   }
-  const when = whenWords(run.startedAt ?? run.scheduledFor, now, language, s);
+  const when = pastWords(run.startedAt ?? run.scheduledFor, now, language, s);
   const line =
     mark === 'ran'
       ? w.markRan(when)

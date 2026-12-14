@@ -168,6 +168,8 @@ describe('a run’s mark', () => {
       markWords(run('a', 'x', part), 'Headlines', NOW, 'en', agentsStrings.en, scheduleStrings.en)
         ?.line;
     expect(say({ outcome: 'failed', error: 'No network' })).toMatch(/^Failed .*: No network$/);
+    // A run that started inside the minute the screen last counted reads in the past.
+    expect(say({ scheduledFor: NOW + 20_000, startedAt: NOW + 20_000 })).toBe('Ran just now');
     // A skip names the run that was still going.
     expect(say({ outcome: 'skipped', heldBy: { reason: 'running', since: NOW - 2 * HOUR } })).toBe(
       'Skipped at 9:00 am because the 8:00 am run of Headlines was still going',
