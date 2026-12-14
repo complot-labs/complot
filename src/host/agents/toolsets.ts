@@ -772,6 +772,8 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
               description: 'Everything the agent needs to do it, in one message.',
               maxLength: 8000,
             },
+            // Live, 2026-12-14, a free model through one coding tool: asked to "ask it for one
+            // more detail", it set follow_up on its first try. The person's words met these.
             follow_up: {
               type: 'boolean',
               description:
