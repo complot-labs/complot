@@ -8,7 +8,7 @@ import type { PolicyMode } from '../../../../shared/browser';
 import { levelOf, spendingAt } from '../../../../shared/levels';
 import { useStrings } from '../../../lib/i18n';
 import { confirm } from '../../../ui/ConfirmDialog';
-import { Segmented } from '../../../ui/Segmented';
+import { RadioGroup } from '../../../ui/RadioGroup';
 import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { updateAgent } from '../actions';
 import { useControls } from '../controls';
@@ -57,13 +57,17 @@ export function PermissionSection({ agent }: { readonly agent: Agent }) {
         onPick={pick}
       />
       {agent.tools.browser && (
-        <SettingsRow label={s.spending} helper={s.spendingLine}>
-          <Segmented
-            label={s.spending}
-            value={spending}
-            onValueChange={(next) => void updateAgent(agent.id, { spending: next })}
-            options={choices}
-          />
+        // Three choices of a few words each do not fit side by side in a narrow panel (nor in
+        // Spanish at its default width): one under the other, under the title, as the level is.
+        <SettingsRow label={s.spending} helper={s.spendingLine} layout="stack">
+          {(labelId) => (
+            <RadioGroup
+              labelledBy={labelId}
+              value={spending}
+              onValueChange={(next) => void updateAgent(agent.id, { spending: next })}
+              options={choices}
+            />
+          )}
         </SettingsRow>
       )}
       {agent.tools.browser && <p className="ag-detail-note ag-level-keeps">{s.levelKeeps}</p>}
