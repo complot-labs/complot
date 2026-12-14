@@ -45,7 +45,7 @@ import { DayRuler, WeekStrip } from './DayRuler';
 import { dayStartOf, hhmm, leftWords, type NextGroup, type NextRow, partsOf } from './model';
 import { closeSchedule, useSchedule } from './store';
 import { type ScheduleStrings, scheduleStrings } from './strings';
-import { lifeWords, markWords } from './words';
+import { lifeWords, markWords, zoneWords } from './words';
 import './schedule.css';
 
 const MINUTE = 60_000;
@@ -187,7 +187,11 @@ function ScheduleRow({ routine, agent, row, soonest, open, onOpen, now, runs }: 
   const [editing, setEditing] = useState(false);
   const [reason, setReason] = useState(routine.reason ?? '');
   useEffect(() => setReason(routine.reason ?? ''), [routine.reason]);
-  const life = lifeWords(routine.life, language, w);
+  // Its second ink: how long it runs, and the zone it keeps when that is not this computer's.
+  const life =
+    [lifeWords(routine.life, language, w), zoneWords(routine, w)]
+      .filter((part) => part !== null)
+      .join(' · ') || null;
   const setActive = (active: boolean): void => {
     void host.call('agents.setRoutineActive', { id: routine.id, active }).catch(fail);
   };
