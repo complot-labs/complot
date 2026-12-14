@@ -19,6 +19,7 @@ import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
 import { clock, scheduleWords, whenWords } from '../format';
 import { BriefingRetry } from '../reading/Briefing';
+import { TriggerLine } from '../reading/Lines';
 import { useReported, useRoom } from '../room-context';
 import { agentOf, focusDetails, selectAgent, useAgents } from '../store';
 import { agentsStrings } from '../strings';
@@ -90,6 +91,31 @@ export function DelegationLine({
   // Where the chief of staff handed it out: one card that follows the task and its follow-ups.
   if (assigned && agent.primary) return <TaskCard root={rootOf(delegation, team.delegations)} />;
   const other = agentOf(state, assigned ? delegation.toAgentId : delegation.fromAgentId);
+  // In the agent's own conversation the task is said once: one marker in the room's form
+  // ("Task from Vera · 7:46"), the task under it as the message; its answer is the turn below.
+  if (!assigned) {
+    const from = other?.name ?? s.someone;
+    return (
+      <TriggerLine
+        glyph={
+          other === null ? 'circle-user' : <AgentFace agent={other} size={16} still hint={false} />
+        }
+        name={delegation.parentId == null ? s.taskFrom(from) : s.followUpFrom(from)}
+        at={item.at}
+        open={{
+          label: s.openConversationOf(from),
+          run: () => openAt(delegation.fromAgentId, delegation.fromThreadId, delegation.fromItemId),
+        }}
+        openKey={`task:${delegation.id}`}
+        marker="task"
+        data={{
+          'data-delegation': delegation.id,
+          'data-side': 'to',
+          'data-state': delegation.state,
+        }}
+      />
+    );
+  }
   // The specialist by its name as the task named it: one that does not exist has only that.
   const specialistName = agentOf(state, delegation.toAgentId)?.name ?? delegation.toName;
   const name = other?.name ?? (assigned ? specialistName : s.someone);

@@ -33,7 +33,6 @@ import {
   BriefingMark,
   CheckInCard,
   DelegationLine,
-  fitsTheEvent,
   isTeamNotice,
   ProposalCard,
   useDelegation,
@@ -317,23 +316,17 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
   const senderId = origin.agentId;
   const sender = senderId === null ? null : peer(senderId);
   const words = peerWords(origin, delegation, c, s);
-  // The event above already says a short task whole: the bubble would only repeat it.
-  if (
-    about?.kind === 'delegation' &&
-    about.direction === 'task' &&
-    fitsTheEvent(words.said ?? '')
-  ) {
-    return null;
-  }
+  // A task: the marker above names who it is from and when; this is the task itself.
+  const task = about?.kind === 'delegation' && about.direction === 'task';
   return (
     <div className="ab-row ab-agent ab-peer" {...runMarks(place)}>
       <span className="ab-gutter">
-        {place.startsRun && sender !== null && (
+        {place.startsRun && sender !== null && !task && (
           <Face seed={sender.faceSeed} color={agentColor(sender.color)} size={24} still />
         )}
       </span>
       <div className="ab-peer-body">
-        {place.startsRun && <span className="ab-caption">{words.caption}</span>}
+        {place.startsRun && !task && <span className="ab-caption">{words.caption}</span>}
         {words.said !== null && words.said.trim() !== '' && (
           <div className={words.prose ? 'ab-bubble' : 'ab-bubble ab-plain'}>
             {words.prose ? <Prose text={words.said} /> : words.said}
