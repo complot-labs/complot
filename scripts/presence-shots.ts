@@ -425,7 +425,11 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       1280,
     );
     await resize(app, 320);
-    await shot('code-toast', 'in a 320 px window the line folds into the bell beside the presence, as every toast does there', 320);
+    await shot(
+      'code-toast',
+      'in a 320 px window the line folds into the bell beside the presence, as every toast does there',
+      320,
+    );
     await resize(app, 1280);
     await line.first().getByRole('button').first().click();
     await page.waitForSelector(`${room} .ab-agent[data-greeting="back"]`);
