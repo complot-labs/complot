@@ -214,6 +214,9 @@
 
   /* ── An agent's apps ─────────────────────────────────────────────────── */
   .ag-apps-card .ag-apps-filter {
+    /* A full-width field with margins would run past the card: it fills what the margins leave. */
+    display: flex;
+    width: auto;
     margin: var(--space-8) var(--space-12) var(--space-4) var(--space-16);
   }
 }
