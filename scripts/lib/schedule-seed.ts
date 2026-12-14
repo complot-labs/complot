@@ -518,3 +518,32 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
     db.close();
   }
 }
+
+/**
+ * A watch an agent keeps on a connected app, for the pictures of Now. The app is invented and
+ * not connected: a look that comes due fails quietly ("the app is gone"), so it is set to look
+ * every four hours and to have looked ten minutes ago. Written while the app is closed.
+ */
+export function seedWatch(
+  dataDir: string,
+  agent: string,
+  instruction: string,
+  everyMinutes = 240,
+): boolean {
+  const db = new DatabaseSync(join(dataDir, 'complot.db'));
+  try {
+    const row = db.prepare('SELECT id FROM agents_agents WHERE name = ?').get(agent) as
+      | { id: string }
+      | undefined;
+    if (row === undefined) return false;
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO agents_watches (id, agent_id, app_id, instruction, every_minutes, quiet_from,
+         quiet_to, per_hour, acts_freely, active, seen, last_look_at, created_at, updated_at)
+       VALUES (?, ?, 'stand-in-mail', ?, ?, NULL, NULL, 4, 0, 1, NULL, ?, ?, ?)`,
+    ).run(randomUUID(), row.id, instruction, everyMinutes, now - 10 * 60_000, now - DAY, now - DAY);
+    return true;
+  } finally {
+    db.close();
+  }
+}

@@ -429,6 +429,10 @@
   }
   /* An open row is drawn by a line around it, not a layer: the reason's field sits on the
      surface as every field does. */
+  /* A watch in Now is something going on: "nothing is running" is not said beside it. */
+  .sc-list:has(> li) + .sc-now-quiet {
+    display: none;
+  }
   .sc-row {
     display: flex;
     flex-direction: column;

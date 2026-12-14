@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
-import { dozen, runAnswers, seedRoutines } from './lib/schedule-seed.ts';
+import { dozen, runAnswers, seedRoutines, seedWatch } from './lib/schedule-seed.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -195,6 +195,14 @@ try {
 
   const seeded = seedRoutines(dataDir, dozen(language));
   say(`  ${seeded} routines written`);
+  // A watch in Now, beside the routines.
+  seedWatch(
+    dataDir,
+    'Courier',
+    language === 'es'
+      ? 'Mirar el correo de prueba por la confirmación del pedido'
+      : 'Watch the stand-in mail for the order confirmation',
+  );
 
   await session(
     async (app, page) => {
@@ -228,6 +236,11 @@ try {
       await shot(
         '04-dozen',
         'A dozen things: the week strip marks the days that hold something others do not and dims empty ones; today’s ruler is the whole day, what ran dimmed where it ran; Now; Next',
+      );
+      await to('now');
+      await shot(
+        '05-now-watch',
+        'Now: a watch its agent keeps, how often it looks and when it last did; no “nothing is running” beside it',
       );
       await to('next');
       await shot(
