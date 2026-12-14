@@ -379,4 +379,21 @@ export const agentsMigrations: readonly Migration[] = [
       CREATE INDEX agents_watch_looks_watch ON agents_watch_looks(watch_id, id);
     `,
   },
+  {
+    // Asks that wait for the person: an approval (open a site, place an order) is kept like a
+    // question, so it outlives the call that asked and is answered once (`kind`, `ask_key`:
+    // what joins a second ask for the same thing, `request`: the card as shown, `note`: what
+    // the person wrote with a denial). An agent's spending rule. What held a routine's fire back.
+    name: 'asks-spending-holds',
+    up: `
+      ALTER TABLE agents_questions ADD COLUMN kind TEXT NOT NULL DEFAULT 'question';
+      ALTER TABLE agents_questions ADD COLUMN ask_key TEXT;
+      ALTER TABLE agents_questions ADD COLUMN request TEXT;
+      ALTER TABLE agents_questions ADD COLUMN note TEXT;
+      CREATE INDEX agents_questions_key ON agents_questions(agent_id, ask_key, state);
+      ALTER TABLE agents_agents ADD COLUMN spending TEXT NOT NULL DEFAULT 'ask';
+      ALTER TABLE agents_runs ADD COLUMN held_reason TEXT;
+      ALTER TABLE agents_runs ADD COLUMN held_since INTEGER;
+    `,
+  },
 ];

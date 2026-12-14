@@ -1,4 +1,4 @@
-import type { RoutineRun, RunOutcome } from '../../shared/agents';
+import type { RoutineRun, RunHold, RunOutcome } from '../../shared/agents';
 import type { RoutineRecord } from './routines';
 import { nextRun } from './schedule';
 
@@ -58,6 +58,11 @@ export interface SchedulerHost {
   onRun(run: RoutineRun): void;
   /** The next run time or the running set changed. */
   onStatus(): void;
+  /**
+   * What else holds a fire back (`holds.ts`): the routine's last run still waits for the
+   * person. A run in progress is the scheduler's own to see.
+   */
+  held?(record: RoutineRecord): RunHold | null;
   /** Another time the engine must look at, on this same timer (a wait reaching its check-in). */
   deadline?(): number | null;
   onDeadline?(now: number): void;
@@ -228,9 +233,16 @@ export class Scheduler {
     if (following === null && record.schedule.kind === 'once') {
       updated = { ...updated, active: false, pausedReason: 'finished' };
     }
-    if (this.#inflight.has(record.id)) {
-      this.#record(record, due, 'skipped', 0);
-      updated = { ...updated, lastOutcome: 'skipped' };
+    // One run at a time: a run in progress, or one still waiting for the person, holds it back.
+    const inflight = this.#inflight.get(record.id);
+    const hold: RunHold | null =
+      inflight !== undefined
+        ? { reason: 'running', since: inflight.scheduledFor }
+        : (this.#host.held?.(record) ?? null);
+    if (hold !== null) {
+      this.#record(record, due, 'skipped', 0, hold);
+      // The fire's own time and why it did not start: the side panel says both.
+      updated = { ...updated, lastOutcome: 'skipped', lastRunAt: due, lastHold: hold };
     } else if (late > this.#grace) {
       const missed = this.#countBetween(record, due, now);
       if (this.#host.catchUp()) {
@@ -326,6 +338,7 @@ export class Scheduler {
       ...current,
       lastRunAt: run.startedAt,
       lastOutcome: result.outcome,
+      lastHold: null,
       updatedAt: now,
     };
     if (result.outcome === 'failed') {
@@ -353,6 +366,7 @@ export class Scheduler {
     scheduledFor: number,
     outcome: 'missed' | 'skipped',
     missed: number,
+    heldBy: RunHold | null = null,
   ): void {
     const run: RoutineRun = {
       id: crypto.randomUUID(),
@@ -368,6 +382,7 @@ export class Scheduler {
       missedCount: missed,
       error: null,
       nothingNew: false,
+      heldBy,
     };
     this.#host.addRun(run);
     this.#host.onRun(run);

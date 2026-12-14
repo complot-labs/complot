@@ -142,6 +142,8 @@ export class LimitsBook {
           : [];
     const reads = ids
       .filter((id) => this.#providers.status(id)?.state === 'ready')
+      // A tool that is updating is left alone (`ProviderRegistry.quiet`).
+      .filter((id) => !this.#providers.isQuiet(id))
       .filter((id) => this.#providers.status(id)?.capabilities.includes('limits') ?? false)
       .map((id) => this.#read(id));
     return Promise.all(reads).then(() => undefined);

@@ -1,0 +1,16 @@
+import { describe, expect, it } from 'vitest';
+import { saidAfterCall } from './script';
+
+describe('what the demo agent says after a call that asked the person', () => {
+  it('says it waits, or that it stops, instead of trying another way', () => {
+    const waiting = 'Waiting for the person: they have not answered "Open shop.test?" yet.';
+    const denied = 'The person said no to "Open shop.test?". It was not done.';
+    expect(saidAfterCall('navigate', {}, false, waiting)).toBe(
+      'I asked you first. I will go on once you answer.',
+    );
+    expect(saidAfterCall('navigate', {}, false, denied)).toBe('Understood. I will not do that.');
+    expect(saidAfterCall('navigate', {}, false, 'The page did not load')).toBe(
+      'That did not work. I will try another way.',
+    );
+  });
+});

@@ -150,7 +150,10 @@ describe('check-ins', () => {
       subject: { kind: 'checkIn', id: checkIn?.id },
     });
     expect(notice?.text).toMatch(/^Writer has waited 2\d min for you: Which tone\?$/);
-    expect(notify.sent).toEqual([
+    // The question itself was announced once when it was asked; the check-in is its own line.
+    const checkIns = () => notify.sent.filter((n) => 'kind' in n);
+    expect(notify.sent.filter((n) => !('kind' in n))).toHaveLength(1);
+    expect(checkIns()).toEqual([
       expect.objectContaining({
         kind: 'needsYou',
         target: { kind: 'agent', agentId: chief.id, threadId: main(chief.id) },
@@ -160,7 +163,7 @@ describe('check-ins', () => {
     // One per cause: more time changes nothing.
     await clock.advance(60 * 60_000);
     expect(core.listCheckIns(null)).toHaveLength(1);
-    expect(notify.sent).toHaveLength(1);
+    expect(checkIns()).toHaveLength(1);
     core.questions.answer(question?.id as string, 'Warm');
     await until(() => clock.armed() === null);
   }, 30_000);

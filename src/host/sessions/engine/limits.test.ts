@@ -237,6 +237,18 @@ describe('plan usage, one record per tool', () => {
     expect(driver.reads).toBe(2);
   });
 
+  it('leaves a tool that is updating alone until it is woken', async () => {
+    const { book, driver, providers } = await setup();
+    driver.answer = async () => figure();
+    const wake = providers.quiet('usage');
+    await book.refresh();
+    await book.refresh('usage');
+    expect(driver.reads).toBe(0);
+    wake();
+    await book.refresh('usage');
+    expect(driver.reads).toBe(1);
+  });
+
   it('drops the figure when another account signs in, and asks the tool again', async () => {
     const { book, driver, providers, of } = await setup();
     driver.answer = async () => figure();

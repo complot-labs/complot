@@ -27,7 +27,7 @@ import { Textarea } from '../../../ui/Textarea';
 import { Tooltip } from '../../../ui/Tooltip';
 import { fail, messageOf } from '../actions';
 import { chiefStrings } from '../chief/strings';
-import { scheduleWords, weekdayName, whenWords } from '../format';
+import { clock, scheduleWords, weekdayName, whenWords } from '../format';
 import { useRoutines, useScheduler } from '../routines';
 import { chooseThread, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
@@ -496,9 +496,10 @@ function RoutineRow({
 
   const openRun = (): void => {
     host
-      .call('agents.runs', { routineId: routine.id, limit: 1 })
+      .call('agents.runs', { routineId: routine.id, limit: 5 })
       .then((runs) => {
-        const threadId = runs[0]?.threadId ?? routine.threadId;
+        // A skipped fire has no conversation of its own: open the run that held it.
+        const threadId = runs.find((run) => run.threadId !== null)?.threadId ?? routine.threadId;
         if (threadId == null) return;
         const entry = (conversations[agent.id] ?? []).find((c) => c.thread.id === threadId);
         chooseThread(agent.id, entry?.main === true ? null : threadId);
@@ -555,6 +556,14 @@ function RoutineRow({
             {s.routineLast(
               s[OUTCOME_WORDS[routine.lastOutcome]],
               whenWords(routine.lastRunAt, now, language, s),
+            )}
+            {routine.lastOutcome === 'skipped' && routine.lastHold != null && (
+              <>
+                {' · '}
+                {(routine.lastHold.reason === 'waiting' ? s.heldWaiting : s.heldRunning)(
+                  clock(routine.lastHold.since, language),
+                )}
+              </>
             )}
             {' · '}
             <button type="button" className="ag-link" onClick={openRun}>

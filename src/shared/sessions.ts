@@ -362,6 +362,8 @@ export interface PersonRequest {
   readonly choices: readonly RequestChoice[];
   readonly state: 'pending' | 'answered' | 'cancelled';
   readonly answeredWith: string | null;
+  /** With a decline: what the person said to do instead, as they wrote it. */
+  readonly note?: string | null;
 }
 
 export interface Question {

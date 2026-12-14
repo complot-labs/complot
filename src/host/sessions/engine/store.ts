@@ -2,6 +2,7 @@ import type {
   Attachment,
   ContextUsage,
   Item,
+  MessageOrigin,
   ProviderLimits,
   QueuedMessage,
   Thread,
@@ -377,14 +378,18 @@ export class SessionStore {
   listQueue(threadId: string): QueuedMessage[] {
     const rows = this.#db
       .prepare(
-        'SELECT id, text, attachments FROM sessions_queue WHERE thread_id = ? ORDER BY position, created_at',
+        'SELECT id, text, attachments, origin FROM sessions_queue WHERE thread_id = ? ORDER BY position, created_at',
       )
-      .all(threadId) as { id: string; text: string; attachments: string }[];
-    return rows.map((row) => ({
-      id: row.id,
-      text: row.text,
-      attachments: parseJson<Attachment[]>(row.attachments, []),
-    }));
+      .all(threadId) as { id: string; text: string; attachments: string; origin: string | null }[];
+    return rows.map((row) => {
+      const origin = row.origin === null ? null : parseJson<MessageOrigin | null>(row.origin, null);
+      return {
+        id: row.id,
+        text: row.text,
+        attachments: parseJson<Attachment[]>(row.attachments, []),
+        ...(origin === null ? {} : { origin }),
+      };
+    });
   }
 
   enqueue(threadId: string, message: QueuedMessage, at: number): void {
@@ -393,7 +398,7 @@ export class SessionStore {
       .get(threadId) as { position: number | null } | undefined;
     this.#db
       .prepare(
-        'INSERT INTO sessions_queue (id, thread_id, position, text, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO sessions_queue (id, thread_id, position, text, attachments, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         message.id,
@@ -402,6 +407,7 @@ export class SessionStore {
         message.text,
         JSON.stringify(message.attachments),
         at,
+        message.origin == null ? null : JSON.stringify(message.origin),
       );
   }
 
@@ -417,6 +423,14 @@ export class SessionStore {
       .prepare('DELETE FROM sessions_queue WHERE thread_id = ? AND id = ?')
       .run(threadId, id);
     return result.changes > 0;
+  }
+
+  /** Puts a thread's queue in this order (ids not listed keep their place after these). */
+  orderQueue(threadId: string, ids: readonly string[]): void {
+    const set = this.#db.prepare(
+      'UPDATE sessions_queue SET position = ? WHERE thread_id = ? AND id = ?',
+    );
+    for (const [index, id] of ids.entries()) set.run(index + 1, threadId, id);
   }
 
   moveQueuedFirst(threadId: string, id: string): void {

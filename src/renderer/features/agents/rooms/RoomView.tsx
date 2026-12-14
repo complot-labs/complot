@@ -45,6 +45,7 @@ const NOTICE_WORDS = {
   limited: 'noticeLimited',
   request: 'noticeRequest',
   failed: 'noticeFailed',
+  stopped: 'noticeStopped',
 } as const;
 
 const openExternal = (url: string): void => {

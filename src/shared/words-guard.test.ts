@@ -87,6 +87,9 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'outcomeMissed',
     'outcomeSkipped',
     'outcomeNothingNew',
+    // Why a fire was skipped: "Last run was skipped just now · the 9:37 pm run was still waiting".
+    'heldWaiting',
+    'heldRunning',
     // The unit after a number field: "every [2] hours".
     'routineHours',
     // The unit after a number field in Settings: "[4000] characters", "[30] min".
@@ -123,7 +126,7 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
  * past tense (`settledChoice`): each of these has to start with a verb that function knows.
  */
 const CHOICES: Readonly<Record<string, readonly string[]>> = {
-  'host/agents/strings.ts': ['allow', 'deny'],
+  'host/agents/strings.ts': ['allow', 'deny', 'allowSiteAlways'],
   'host/browser/strings.ts': ['allow', 'allowForSite', 'deny'],
   'host/ship/strings.ts': ['allow', 'allowAlways', 'deny'],
   'host/sessions/drivers/claude/strings.ts': [

@@ -36,6 +36,7 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
   { name: 'COMPLOT_TEST_AGENTS_LIVE', packaged: 'inert', where: 'host/agents/test-hooks.ts' },
   { name: 'COMPLOT_TEST_AGENTS_CLEAR', packaged: 'inert', where: 'host/agents/test-hooks.ts' },
   { name: 'COMPLOT_TEST_CHIEF_LIVE', packaged: 'inert', where: 'host/agents/test-hooks.ts' },
+  { name: 'COMPLOT_TEST_ASK_WAIT_MS', packaged: 'inert', where: 'host/agents/test-hooks.ts' },
   { name: 'COMPLOT_TEST_TOOL_GRANTS', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
   { name: 'COMPLOT_TEST_TOOL_DIR', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
   { name: 'COMPLOT_TEST_LIVE_TURN', packaged: 'inert', where: 'host/browser/test-hooks.ts' },

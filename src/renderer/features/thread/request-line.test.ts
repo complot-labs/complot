@@ -29,6 +29,17 @@ const app: readonly RequestChoice[] = [
 ];
 
 describe('a settled request', () => {
+  it('says what the person wrote with a decline', () => {
+    const denied = { ...settled(app, 'deny'), note: 'Use the other shop' };
+    expect(settledLine(denied, en)).toEqual({
+      verdict: 'Denied',
+      outcome: 'denied',
+      answer: 'Use the other shop',
+    });
+    // An allow never carries one.
+    expect(settledLine({ ...settled(app, 'allow'), note: 'x' }, en).answer).toBeNull();
+  });
+
   it('starts with a verb in the past tense, whatever was chosen', () => {
     const line = (id: string) => settledLine(settled(app, id), en);
     expect(line('allow')).toEqual({ verdict: 'Allowed', outcome: 'allowed', answer: null });
