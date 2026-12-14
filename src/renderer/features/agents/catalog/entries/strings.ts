@@ -14,19 +14,89 @@ export const entryStrings = defineStrings({
     groupMessages: 'Mail and messages',
     groupWork: 'Work and projects',
     groupSoftware: 'Development',
-    groupSocial: 'Social',
     groupHubs: 'Automation',
 
-    // How an entry connects, said once, quietly, in its card.
-    waySignIn: 'Its own server · your sign-in',
-    wayKey: 'Its own server · a key',
-    waySignInOrKey: 'Its own server · your sign-in or a key',
-    wayBrowser: 'In an agent’s browser',
-    browserWhy:
-      'This service lets no app connect to its tools. You sign in on an agent’s computer, and the agent uses the site the way you would.',
+    // How an entry connects, said once, under its name.
+    waySignIn: (app: string) => `${app}’s own server, with your sign-in`,
+    wayKey: (app: string) => `${app}’s own server, with a key`,
+    waySignInOrKey: (app: string) => `${app}’s own server, with your sign-in or a key`,
+    wayOwnApp: (app: string) => `${app}’s own server, through an app you register with ${app}`,
+    wayBrowser: 'In an agent’s browser, signed in as you',
+    browserWhat: (agent: string, app: string) =>
+      `${agent} uses ${app} in its own browser, signed in as you`,
+    browserWhatMany: (app: string) => `An agent uses ${app} in its own browser, signed in as you`,
     browserNeedsAgent: 'Create an agent first: the sign-in stays on its computer',
-    signedInOn: (count: number) =>
-      count === 1 ? 'Signed in on 1 computer' : `Signed in on ${count} computers`,
+    signInOn: (agent: string) => `Sign in on ${agent}’s computer`,
+    browserAlso: 'Or in an agent’s browser',
+
+    // The person's own app: registered once with the service, then signed in to as any other.
+    // Each step takes the service's name, then its own words (its menus, fields and labels).
+    ownSteps: 'Set up once',
+    ownSecretKept: 'The secret is kept in the store Windows protects and never shown again',
+    ownMissing: (field: string) => `Paste the ${field}`,
+    ownCopy: 'Copy the address',
+    ownOpen: (host: string) => `Open ${host}`,
+    ownStep1MetaAds: (_app: string, place: string, useCase: string) =>
+      `At ${place}, create an app with the use case “${useCase}”`,
+    ownStep2MetaAds: (_app: string, field: string) =>
+      `Add this address to its ${field}, and keep the app in development mode`,
+    ownStep3MetaAds: (_app: string, id: string) => `Paste its ${id} below`,
+    ownStep1Hubspot: (app: string, menu: string, page: string) =>
+      `In your ${app} account, open ${menu} › ${page} and create a connector`,
+    ownStep2Hubspot: (_app: string, field: string) => `Use this address as its ${field}`,
+    ownStep3Hubspot: (_app: string, id: string, secret: string) =>
+      `Tick the scopes the agent needs, then paste its ${id} and ${secret}`,
+    ownStep1Google: (app: string) =>
+      `Follow ${app}’s personal setup for its tool servers: it turns on what they need, and the app needs no review`,
+    ownStep2Google: (_app: string, type: string) =>
+      `Choose ${type} as the client type: it comes back to this computer with no address to add`,
+    ownStep3Google: (_app: string, box: string, id: string, secret: string) =>
+      `Keep “${box}” ticked, then paste its ${id} and ${secret}`,
+    ownStep1Slack: (app: string) => `On ${app}’s apps page, create an app in your own workspace`,
+    ownStep2Slack: (_app: string, field: string, pkce: string) =>
+      `Add this address to its ${field}, and turn on ${pkce}`,
+    ownStep3Slack: (_app: string, id: string) =>
+      `Add the user scopes the agent needs, install the app in your workspace, then paste its ${id}`,
+    ownStep1Asana: (app: string, type: string) =>
+      `In ${app}’s developer console, create an app of the type ${type}`,
+    ownStep2Asana: (_app: string, field: string) => `Add this address to its ${field}`,
+    ownStep3Asana: (_app: string, section: string, id: string, secret: string) =>
+      `Under ${section}, choose your workspace, then paste its ${id} and ${secret}`,
+    ownStep1Box: (_app: string, a: string, b: string, c: string, plan: string) =>
+      `Your admin opens ${a} › ${b} › ${c} and adds credentials. It needs a ${plan} account.`,
+    ownStep2Box: () => 'Set its redirect address to this one',
+    ownStep3Box: (_app: string, id: string, secret: string) =>
+      `Paste the ${id} and ${secret} it shows`,
+    ownStep1Dropbox: (app: string, console: string, access: string, full: string) =>
+      `In the ${app} ${console}, create an app with ${access} and ${full}`,
+    ownStep2Dropbox: (_app: string, field: string) => `Add this address to its ${field}`,
+    ownStep3Dropbox: (_app: string, id: string, secret: string) =>
+      `Tick the permissions the agent needs, then paste its ${id} and ${secret}`,
+
+    // A wanted service that is not offered: why, then what works instead.
+    asideSalesforce: (app: string) =>
+      `${app}’s server needs an app your admin sets up, with paid credits`,
+    asideZoom: (app: string) => `${app}’s pages do not say its server can return to this computer`,
+    asideXero: (app: string) =>
+      `An app of your own reaches only ${app}’s demo company unless its developer plan is paid`,
+    asideShopify: (app: string) =>
+      `${app} has no server for a store’s admin, and its terms forbid automated use`,
+    asideMailchimp: (app: string) => `${app}’s pages give no address for its server`,
+    asideInstagram: (app: string, maker: string) =>
+      `${maker}’s terms forbid automated use of ${app}`,
+    asideFacebookPages: (app: string, maker: string) =>
+      `${maker}’s terms forbid automated use of ${app}`,
+    asideTiktokAds: (_app: string, maker: string) =>
+      `${maker}’s terms forbid automated use without its written approval`,
+    asideLinkedinAds: (_app: string, maker: string) =>
+      `${maker}’s terms forbid bots and automated access`,
+    asideYoutube: (app: string) => `${app}’s terms forbid access by automated means`,
+    asideWhatsappBusiness: (app: string, maker: string) =>
+      `${app} has a server only for developers building on ${maker}’s business platform`,
+    asideSquare: (app: string) => `${app}’s server lets in only apps it approves`,
+    asideInstead: (names: string) => `What works instead: ${names}`,
+    asideNone: 'Nothing here replaces it yet',
+    asideNot: (app: string) => `${app} is not offered`,
 
     // The key field.
     useKey: 'Use a key instead',
@@ -60,8 +130,8 @@ export const entryStrings = defineStrings({
     keyGithub: 'A fine-grained token for only the repositories the agent needs',
     keyRender: 'An API key from your account settings',
     keySmartsheet: 'An API access token: it acts as you',
-    keyX: 'Your app’s bearer token, which can only read',
-    keyAddress: 'The key the server’s owner gave you, sent as a bearer token',
+    keyX: 'Your X app’s key, which can only read',
+    keyAddress: 'The key the server’s owner gave you',
 
     // Who uses an app.
     useWith: 'Use it with',
@@ -69,7 +139,7 @@ export const entryStrings = defineStrings({
       count === 0 ? 'No agent uses it' : count === 1 ? '1 agent' : `${count} agents`,
     useNeedsAgent: 'Create an agent first',
     onlySwitchedOn:
-      'Only the apps switched on here reach this agent. Each adds its tools to every turn, and free models do best with few.',
+      'Only the apps switched on here reach this agent, and free models do best with few',
     signInSite: 'Sign in to a site',
     signedInShort: 'Signed in',
 
@@ -78,9 +148,10 @@ export const entryStrings = defineStrings({
     anyServerLine: 'Connect a tool server by its address',
     anyHow: 'How it connects',
     anySignIn: 'Sign-in',
-    anyOwn: 'Its sign-in',
+    anyOwn: 'The server’s sign-in',
     anyKey: 'A key',
     anyNone: 'None',
+    anyHeaders: 'Headers',
     anyConnect: 'Connect',
 
     // What each listed service lets an agent do.
@@ -94,10 +165,11 @@ export const entryStrings = defineStrings({
     lineCustomerio: 'People, segments, campaigns and messages',
     lineKit: 'Subscribers, sequences, broadcasts and tags',
     lineBuffer: 'Channels, drafts and scheduled posts',
-    lineApollo: 'Find prospects; contacts and sequences',
+    lineApollo: 'Prospects, contacts and sequences',
     lineClose: 'Leads, contacts, opportunities and activities',
     lineAttio: 'Customer records, lists, notes and tasks',
     linePipedrive: 'Deals, people and activities',
+    lineMetaAds: 'Campaigns, ad sets, ads and their reports',
     lineHubspot: 'Contacts, deals, tickets and marketing',
     lineSupabase: 'Query databases, run migrations, manage functions',
     lineNeon: 'Projects, branches, queries and migrations',
@@ -109,6 +181,8 @@ export const entryStrings = defineStrings({
     lineApify: 'Run scrapers and automations, read their data',
     lineGoogleDrive: 'Files, documents and spreadsheets',
     lineGoogleSheets: 'Read and edit spreadsheets',
+    lineDropbox: 'Files and folders',
+    lineBox: 'Files, folders and their AI answers',
     lineStripe: 'Read and change payments, customers and products',
     linePaypal: 'Invoices, orders, disputes and subscriptions',
     lineMercadopago: 'Payments, notifications and integration checks',
@@ -119,19 +193,20 @@ export const entryStrings = defineStrings({
     lineQuickbooks: 'Invoices, expenses and reports',
     lineXero: 'Invoices, contacts, accounts and reports',
     lineGmail: 'Read, write and sort mail',
-    lineFastmail: 'Read, sort and send mail; calendars and contacts',
+    lineFastmail: 'Mail, calendars and contacts',
     lineGoogleCalendar: 'Events, invitations and free time',
     lineOutlook: 'Mail and calendar',
     lineTeams: 'Chats, channels and meetings',
     lineSlack: 'Search, read and send messages',
     lineZoom: 'Meetings, recordings and summaries',
     lineIntercom: 'Search conversations and contacts, write notes',
-    lineResend: 'Send and read email; domains and audiences',
+    lineResend: 'Sent email, domains and audiences',
     lineZendesk: 'Tickets, customers and help articles',
     lineFreshdesk: 'Tickets, contacts and replies',
     lineHelpscout: 'Conversations, customers and replies',
     lineLinear: 'Find, create and update issues and projects',
     lineNotion: 'Search, write and edit pages and databases',
+    lineAsana: 'Tasks, projects and goals',
     lineAtlassian: 'Issues, boards and wiki pages',
     lineMonday: 'Boards, items, updates and docs',
     lineClickup: 'Tasks, docs, comments and time',
@@ -173,18 +248,92 @@ export const entryStrings = defineStrings({
     groupMessages: 'Correo y mensajes',
     groupWork: 'Trabajo y proyectos',
     groupSoftware: 'Desarrollo',
-    groupSocial: 'Redes sociales',
     groupHubs: 'Automatización',
 
-    waySignIn: 'Servidor propio · inicio de sesión con la cuenta',
-    wayKey: 'Servidor propio · con una clave',
-    waySignInOrKey: 'Servidor propio · con la cuenta o una clave',
-    wayBrowser: 'En el navegador de un agente',
-    browserWhy:
-      'Este servicio no deja que una aplicación se conecte a sus herramientas. La sesión se inicia en la computadora de un agente, y el agente usa el sitio como lo usaría una persona.',
+    waySignIn: (app: string) => `El servidor de ${app}, con el inicio de sesión de la cuenta`,
+    wayKey: (app: string) => `El servidor de ${app}, con una clave`,
+    waySignInOrKey: (app: string) =>
+      `El servidor de ${app}, con el inicio de sesión de la cuenta o una clave`,
+    wayOwnApp: (app: string) =>
+      `El servidor de ${app}, con una aplicación propia registrada en ${app}`,
+    wayBrowser: 'En el navegador de un agente, con la sesión de la cuenta',
+    browserWhat: (agent: string, app: string) =>
+      `${agent} usa ${app} en su propio navegador, con la sesión de la cuenta`,
+    browserWhatMany: (app: string) =>
+      `Un agente usa ${app} en su propio navegador, con la sesión de la cuenta`,
     browserNeedsAgent: 'Hace falta crear un agente: la sesión queda en su computadora',
-    signedInOn: (count: number) =>
-      count === 1 ? 'Sesión iniciada en 1 computadora' : `Sesión iniciada en ${count} computadoras`,
+    signInOn: (agent: string) => `Iniciar sesión en la computadora de ${agent}`,
+    browserAlso: 'O en el navegador de un agente',
+
+    ownSteps: 'Una sola vez',
+    ownSecretKept:
+      'El secreto se guarda en el almacén que protege Windows y no se vuelve a mostrar',
+    ownMissing: (field: string) => `Falta pegar: ${field}`,
+    ownCopy: 'Copiar la dirección',
+    ownOpen: (host: string) => `Abrir ${host}`,
+    ownStep1MetaAds: (_app: string, place: string, useCase: string) =>
+      `En ${place}, crear una app con el caso de uso «${useCase}»`,
+    ownStep2MetaAds: (_app: string, field: string) =>
+      `Agregar esta dirección a sus ${field} y dejar la app en modo de desarrollo`,
+    ownStep3MetaAds: (_app: string, id: string) => `Pegar su ${id} abajo`,
+    ownStep1Hubspot: (app: string, menu: string, page: string) =>
+      `En la cuenta de ${app}, abrir ${menu} › ${page} y crear un conector`,
+    ownStep2Hubspot: (_app: string, field: string) => `Usar esta dirección como su ${field}`,
+    ownStep3Hubspot: (_app: string, id: string, secret: string) =>
+      `Marcar los permisos que el agente necesita y pegar su ${id} y su ${secret}`,
+    ownStep1Google: (app: string) =>
+      `Seguir la configuración personal de ${app} para sus servidores de herramientas: activa lo que necesitan, y la app no necesita revisión`,
+    ownStep2Google: (_app: string, type: string) =>
+      `Elegir ${type} como tipo de cliente: vuelve a este equipo sin agregar ninguna dirección`,
+    ownStep3Google: (_app: string, box: string, id: string, secret: string) =>
+      `Dejar marcado «${box}» y pegar su ${id} y su ${secret}`,
+    ownStep1Slack: (app: string) =>
+      `En la página de aplicaciones de ${app}, crear una app en el espacio de trabajo propio`,
+    ownStep2Slack: (_app: string, field: string, pkce: string) =>
+      `Agregar esta dirección a sus ${field} y activar ${pkce}`,
+    ownStep3Slack: (_app: string, id: string) =>
+      `Agregar los permisos de usuario que el agente necesita, instalar la app en el espacio de trabajo y pegar su ${id}`,
+    ownStep1Asana: (app: string, type: string) =>
+      `En la consola de desarrollo de ${app}, crear una app del tipo ${type}`,
+    ownStep2Asana: (_app: string, field: string) => `Agregar esta dirección a sus ${field}`,
+    ownStep3Asana: (_app: string, section: string, id: string, secret: string) =>
+      `En ${section}, elegir el espacio de trabajo y pegar su ${id} y su ${secret}`,
+    ownStep1Box: (_app: string, a: string, b: string, c: string, plan: string) =>
+      `Quien administra la cuenta abre ${a} › ${b} › ${c} y agrega credenciales. Hace falta una cuenta ${plan}.`,
+    ownStep2Box: () => 'Poner esta dirección como su dirección de redirección',
+    ownStep3Box: (_app: string, id: string, secret: string) =>
+      `Pegar el ${id} y el ${secret} que muestra`,
+    ownStep1Dropbox: (app: string, console: string, access: string, full: string) =>
+      `En la ${console} de ${app}, crear una app con ${access} y ${full}`,
+    ownStep2Dropbox: (_app: string, field: string) => `Agregar esta dirección a sus ${field}`,
+    ownStep3Dropbox: (_app: string, id: string, secret: string) =>
+      `Marcar los permisos que el agente necesita y pegar su ${id} y su ${secret}`,
+
+    asideSalesforce: (app: string) =>
+      `El servidor de ${app} necesita una app que configura quien administra la cuenta, con créditos pagos`,
+    asideZoom: (app: string) =>
+      `Las páginas de ${app} no dicen que su servidor pueda volver a este equipo`,
+    asideXero: (app: string) =>
+      `Una app propia solo llega a la empresa de demostración de ${app} si su plan de desarrollo no es pago`,
+    asideShopify: (app: string) =>
+      `${app} no tiene un servidor para administrar una tienda, y sus términos prohíben el uso automatizado`,
+    asideMailchimp: (app: string) => `Las páginas de ${app} no dan la dirección de su servidor`,
+    asideInstagram: (app: string, maker: string) =>
+      `Los términos de ${maker} prohíben el uso automatizado de ${app}`,
+    asideFacebookPages: (app: string, maker: string) =>
+      `Los términos de ${maker} prohíben el uso automatizado de ${app}`,
+    asideTiktokAds: (_app: string, maker: string) =>
+      `Los términos de ${maker} prohíben el uso automatizado sin su aprobación por escrito`,
+    asideLinkedinAds: (_app: string, maker: string) =>
+      `Los términos de ${maker} prohíben los bots y el acceso automatizado`,
+    asideYoutube: (app: string) =>
+      `Los términos de ${app} prohíben el acceso por medios automatizados`,
+    asideWhatsappBusiness: (app: string, maker: string) =>
+      `${app} tiene un servidor solo para quien desarrolla sobre la plataforma de negocios de ${maker}`,
+    asideSquare: (app: string) => `El servidor de ${app} solo deja entrar apps que aprueba`,
+    asideInstead: (names: string) => `Lo que sirve en su lugar: ${names}`,
+    asideNone: 'Nada lo reemplaza aquí por ahora',
+    asideNot: (app: string) => `${app} no está disponible`,
 
     useKey: 'Usar una clave',
     useSignIn: 'Iniciar sesión con la cuenta',
@@ -217,15 +366,15 @@ export const entryStrings = defineStrings({
     keyGithub: 'Un token detallado solo para los repositorios que el agente necesita',
     keyRender: 'Una clave de API de la configuración de la cuenta',
     keySmartsheet: 'Un token de acceso a la API: actúa como la cuenta',
-    keyX: 'El token de portador de la aplicación, que solo puede leer',
-    keyAddress: 'La clave que dio quien administra el servidor, enviada como token de portador',
+    keyX: 'La clave de la app de X, que solo puede leer',
+    keyAddress: 'La clave que dio quien administra el servidor',
 
     useWith: 'Usarla con',
     usedBy: (count: number) =>
       count === 0 ? 'Ningún agente la usa' : count === 1 ? '1 agente' : `${count} agentes`,
     useNeedsAgent: 'Hace falta crear un agente',
     onlySwitchedOn:
-      'Solo las aplicaciones activadas aquí llegan a este agente. Cada una suma sus herramientas a cada turno, y los modelos gratuitos rinden mejor con pocas.',
+      'Solo las aplicaciones activadas aquí llegan a este agente, y los modelos gratuitos rinden mejor con pocas',
     signInSite: 'Iniciar sesión en un sitio',
     signedInShort: 'Sesión iniciada',
 
@@ -233,9 +382,10 @@ export const entryStrings = defineStrings({
     anyServerLine: 'Conectar un servidor de herramientas por su dirección',
     anyHow: 'Cómo se conecta',
     anySignIn: 'Inicio de sesión',
-    anyOwn: 'El suyo',
+    anyOwn: 'El inicio de sesión del servidor',
     anyKey: 'Una clave',
     anyNone: 'Ninguno',
+    anyHeaders: 'Encabezados',
     anyConnect: 'Conectar',
 
     lineGoogleAds: 'Campañas, presupuestos e informes',
@@ -248,10 +398,11 @@ export const entryStrings = defineStrings({
     lineCustomerio: 'Personas, segmentos, campañas y mensajes',
     lineKit: 'Suscriptores, secuencias, difusiones y etiquetas',
     lineBuffer: 'Canales, borradores y publicaciones programadas',
-    lineApollo: 'Buscar prospectos; contactos y secuencias',
+    lineApollo: 'Prospectos, contactos y secuencias',
     lineClose: 'Clientes potenciales, contactos, oportunidades y actividades',
     lineAttio: 'Registros de clientes, listas, notas y tareas',
     linePipedrive: 'Tratos, personas y actividades',
+    lineMetaAds: 'Campañas, conjuntos de anuncios, anuncios y sus informes',
     lineHubspot: 'Contactos, tratos, tickets y marketing',
     lineSupabase: 'Consultar bases de datos, ejecutar migraciones, administrar funciones',
     lineNeon: 'Proyectos, ramas, consultas y migraciones',
@@ -263,6 +414,8 @@ export const entryStrings = defineStrings({
     lineApify: 'Ejecutar extractores y automatizaciones, leer sus datos',
     lineGoogleDrive: 'Archivos, documentos y hojas de cálculo',
     lineGoogleSheets: 'Leer y editar hojas de cálculo',
+    lineDropbox: 'Archivos y carpetas',
+    lineBox: 'Archivos, carpetas y sus respuestas con IA',
     lineStripe: 'Leer y cambiar pagos, clientes y productos',
     linePaypal: 'Facturas, pedidos, disputas y suscripciones',
     lineMercadopago: 'Pagos, notificaciones y revisiones de la integración',
@@ -273,19 +426,20 @@ export const entryStrings = defineStrings({
     lineQuickbooks: 'Facturas, gastos e informes',
     lineXero: 'Facturas, contactos, cuentas e informes',
     lineGmail: 'Leer, escribir y ordenar correo',
-    lineFastmail: 'Leer, ordenar y enviar correo; calendarios y contactos',
+    lineFastmail: 'Correo, calendarios y contactos',
     lineGoogleCalendar: 'Eventos, invitaciones y horarios libres',
     lineOutlook: 'Correo y calendario',
     lineTeams: 'Chats, canales y reuniones',
     lineSlack: 'Buscar, leer y enviar mensajes',
     lineZoom: 'Reuniones, grabaciones y resúmenes',
     lineIntercom: 'Buscar conversaciones y contactos, escribir notas',
-    lineResend: 'Enviar y leer correo; dominios y audiencias',
+    lineResend: 'Correo enviado, dominios y audiencias',
     lineZendesk: 'Tickets, clientes y artículos de ayuda',
     lineFreshdesk: 'Tickets, contactos y respuestas',
     lineHelpscout: 'Conversaciones, clientes y respuestas',
     lineLinear: 'Buscar, crear y actualizar incidencias y proyectos',
     lineNotion: 'Buscar, escribir y editar páginas y bases de datos',
+    lineAsana: 'Tareas, proyectos y objetivos',
     lineAtlassian: 'Incidencias, tableros y páginas de wiki',
     lineMonday: 'Tableros, elementos, novedades y documentos',
     lineClickup: 'Tareas, documentos, comentarios y tiempo',

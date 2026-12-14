@@ -31,6 +31,7 @@ import {
 import { entryStrings } from '../catalog/entries/strings';
 import { fold } from '../catalog/listing';
 import { appsStrings } from '../catalog/strings';
+import { signOutSite } from '../catalog/YourApps';
 import { signInOnComputer, siteOf } from '../sites';
 import { agentsStrings } from '../strings';
 
@@ -63,9 +64,8 @@ function SiteSignInRow({ agent, app }: { readonly agent: Agent; readonly app: Co
         <Button
           size={28}
           variant="outline"
-          loading={busy}
           data-action="sign-out"
-          onClick={() => run(host.call('agents.signOutSite', { id: app.id }))}
+          onClick={() => signOutSite(app, agent.name, w)}
         >
           {w.signOut}
         </Button>

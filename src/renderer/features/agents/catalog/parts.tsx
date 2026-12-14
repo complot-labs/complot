@@ -2,12 +2,13 @@
  * What the Apps page and an agent's Apps card share: the words for what an
  * app does and where its sign-in stands, its mark, and its state line.
  */
+import type { ReactNode } from 'react';
 import type { AppSignState, ConnectedApp } from '../../../../shared/agents';
-import type { CatalogApp } from '../../../../shared/app-catalog';
+import { type CatalogApp, OWN_APP_PORT } from '../../../../shared/app-catalog';
 import { Icon } from '../../../ui/Icon';
 import { Spinner } from '../../../ui/Spinner';
 import type { EntryStrings } from './entries/strings';
-import { entryLine } from './listing';
+import { entryLine, tileText } from './listing';
 import { logoOf } from './logos';
 import type { AppsStrings } from './strings';
 
@@ -22,16 +23,22 @@ export function lineOf(app: ConnectedApp | CatalogApp, s: AppsStrings, w: EntryS
   if (app.transport.kind === 'site') {
     return s.lineSite(app.transport.domains[0] ?? app.transport.url);
   }
-  try {
-    return s.lineAddress(new URL(app.transport.url).host);
-  } catch {
-    return app.transport.url;
-  }
+  // A server the person added: what it is, never its address.
+  const last = app.lastTest;
+  return last?.ok ? s.lineAddedTools(last.tools.length) : s.lineAdded;
 }
 
 /** Why a sign-in did not finish, in the page's language. */
 export function failedWords(app: ConnectedApp, s: AppsStrings): string {
   switch (app.signIn?.reason) {
+    case 'unknownClient':
+      return s.failedUnknownClient(app.name);
+    case 'wrongSecret':
+      return s.failedWrongSecret(app.name);
+    case 'redirectMismatch':
+      return s.failedRedirect(app.name);
+    case 'portBusy':
+      return s.failedPortBusy(OWN_APP_PORT);
     case 'denied':
       return s.failedDenied;
     case 'timeout':
@@ -63,8 +70,10 @@ export function serviceOf(app: ConnectedApp): string | null {
 
 /**
  * A service's logo as its maker publishes it, the variant for the theme's
- * background; a service without one gets its initial on a neutral tile. The
- * files are bundled (logos.ts): nothing is fetched to draw them.
+ * background, inside a tile of one size and one radius that clips it; a
+ * service without one gets one or two letters on a neutral tile, never the
+ * same as another listed service's (`tileText`). The files are bundled
+ * (logos.ts): nothing is fetched to draw them.
  */
 export function AppTile({
   name,
@@ -73,7 +82,7 @@ export function AppTile({
 }: {
   readonly name: string;
   readonly service: string | null;
-  readonly size?: 20 | 28;
+  readonly size?: 20 | 28 | 40;
 }) {
   const logo = logoOf(service);
   if (logo !== null) {
@@ -90,10 +99,10 @@ export function AppTile({
       </span>
     );
   }
-  const initial = name.trim().charAt(0).toUpperCase() || '?';
+  const text = tileText(name, service);
   return (
-    <span className="ag-tile" data-size={size} aria-hidden="true">
-      {initial}
+    <span className="ag-tile" data-size={size} data-letters={text.length} aria-hidden="true">
+      {text}
     </span>
   );
 }
@@ -150,4 +159,17 @@ export function summary(app: ConnectedApp): string {
   return app.transport.kind === 'command'
     ? [app.transport.command, ...app.transport.args].join(' ')
     : app.transport.url;
+}
+
+/**
+ * A sentence the person must act on: in the text's own ink (7:1 in both
+ * themes), its colour only in the mark before it.
+ */
+export function Problem({ children }: { readonly children: ReactNode }) {
+  return (
+    <span className="ag-problem" role="alert">
+      <Icon name="triangle-alert" size={14} />
+      <span>{children}</span>
+    </span>
+  );
 }

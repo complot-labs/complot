@@ -13,7 +13,7 @@ import { type MailSite, startMailSite } from '../../scripts/lib/standin-site.ts'
  * signed-in site asks first; another agent at the sign-in wall never types a
  * password, asks, and goes on once the page is handed back; a watch reads the
  * unread feed in the agent's own browser, wakes it with what is new and spends
- * no turn while nothing is; Sign out erases that site for that agent only.
+ * no turn while nothing is; Sign out erases that site for that agent only, once confirmed.
  * Nothing leaves this computer.
  */
 
@@ -128,6 +128,8 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await page.evaluate(`window.location.hash = '#/settings/apps'`);
       await expect(dialog()).toBeVisible();
     };
+    /** Gmail's page in Settings › Apps, opened from its row or its cell. */
+    const gmailPage = (): Locator => dialog().locator('.ag-page[data-service="gmail"]');
     const closeApps = async (): Promise<void> => {
       await page.keyboard.press('Escape');
       await expect(dialog()).toHaveCount(0);
@@ -138,13 +140,14 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
     await test.step('Connect opens the agent’s computer at the sign-in page, in the person’s hands', async () => {
       await openApps();
       const row = dialog().locator('.ag-cell[data-service="gmail"]');
-      // Its card says plainly that this is the browser way; what Google may refuse is said where
-      // a sign-in did not take.
+      // Its page offers the browser way second, saying what will happen; what Google may refuse
+      // is said where a sign-in did not take.
       await row.click();
-      const card = page.locator('.ui-popover.ag-entry');
-      await expect(card).toContainText('In an agent’s browser');
+      const card = gmailPage();
+      await expect(card).toContainText('Or in an agent’s browser');
+      await expect(card).toContainText('Research uses Gmail in its own browser, signed in as you');
       await expect(card).not.toContainText('Google may refuse');
-      await card.getByRole('button', { name: 'Research’s computer' }).click();
+      await card.getByRole('button', { name: 'Sign in on Research’s computer' }).click();
       await expect(dialog()).toHaveCount(0);
       await expect(page.locator(pill)).toHaveAttribute('data-held', '');
       await expect(page.locator(pill)).toContainText('Sign in to Gmail, then hand it back');
@@ -171,9 +174,14 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       const account = mine('Research');
       await expect(account).toHaveAttribute('data-state', 'connected');
       await expect(account).toContainText('Signed in on Research’s computer');
-      await expect(account).toContainText('Research can do anything in Gmail that you can');
       // Its row in Your apps says where; the catalogue only says it is signed in.
       await expect(row.locator('.ag-cell-state')).toHaveText('Signed in');
+      // Its page says it once, per agent, with Sign out beside it.
+      await account.click();
+      const signedIn = gmailPage().locator('[data-site="Research"]');
+      await expect(signedIn).toContainText('Signed in on Research’s computer');
+      await expect(signedIn.locator('[data-action="sign-out"]')).toBeVisible();
+      await dialog().getByRole('button', { name: 'All apps' }).click();
       await closeApps();
       await page.locator('[data-action="back-to-chat"]').click();
     });
@@ -244,8 +252,11 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await openApps();
       await expect(mine('Scout')).toHaveAttribute('data-state', 'failed');
       await expect(mine('Scout')).toContainText('Not signed in on Scout’s computer');
-      await expect(mine('Scout')).toContainText('Google may refuse to sign in');
-      await mine('Scout').locator('[data-action="sign-in-again"]').click();
+      // The row is quiet; its page says why, beside the one thing to do.
+      await mine('Scout').click();
+      const scoutSite = gmailPage().locator('[data-site="Scout"]');
+      await expect(scoutSite).toContainText('Google may refuse to sign in');
+      await scoutSite.locator('[data-action="sign-in-site"]').click();
       await expect(dialog()).toHaveCount(0);
       await expect(page.locator(pill)).toContainText('Sign in to Gmail, then hand it back');
       await pageAt(running, '/signin');
@@ -298,12 +309,17 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       expect(mail.feedReads.slice(reads).every((signedIn) => signedIn)).toBe(true);
     });
 
-    await test.step('Sign out erases that site for that agent only, and the row says Sign in again', async () => {
+    await test.step('Sign out erases that site for that agent only, after the person confirms', async () => {
       await openApps();
-      await mine('Research').locator('[data-action="sign-out"]').click();
-      await expect(mine('Research')).toHaveAttribute('data-state', 'lapsed');
-      await expect(mine('Research')).toContainText('Signed out');
-      await expect(mine('Research').locator('[data-action="sign-in-again"]')).toBeVisible();
+      await mine('Research').click();
+      await gmailPage().locator('[data-site="Research"] [data-action="sign-out"]').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click();
+      await expect(gmailPage().locator('[data-site="Research"]')).toHaveCount(0);
+      await expect(
+        gmailPage().getByRole('button', { name: 'Sign in on Research’s computer' }),
+      ).toBeVisible();
+      await dialog().getByRole('button', { name: 'All apps' }).click();
+      await expect(mine('Research')).toHaveCount(0);
       await expect(mine('Scout')).toHaveAttribute('data-state', 'connected');
       expect(await cookies(running, research)).toBe(0);
       expect(await cookies(running, scout)).toBe(1);
