@@ -224,7 +224,20 @@ for (const [theme, language] of pairs) {
     try {
       // 1. An agent, then its routines written while the app is closed.
       note('first launch');
-      let launched = await launchApp({ dataDir, settings });
+      // Its first words fit it, never the demo's canned text.
+      const greeting = {
+        [language === 'es'
+          ? 'Preséntate en una o dos frases'
+          : 'Introduce yourself in a sentence or two']:
+          language === 'es'
+            ? 'say Hola. ¿Qué pedidos hay que seguir?'
+            : 'say Hello. Which orders should I keep an eye on?',
+      };
+      let launched = await launchApp({
+        dataDir,
+        settings,
+        env: { COMPLOT_TEST_DEMO_CALLS: JSON.stringify(greeting) },
+      });
       app = launched.app;
       let page = launched.page;
       await page.locator('[data-action="new-agent"]').click();
@@ -249,6 +262,7 @@ for (const [theme, language] of pairs) {
           // The parcel check's run ends its own routine, as an agent would; every run says
           // what it found, never the demo's canned text.
           COMPLOT_TEST_DEMO_CALLS: JSON.stringify({
+            ...greeting,
             [language === 'es' ? w.parcelsEnd.toLowerCase() : w.parcelsWords]: [
               `call complot-routines.end_routine {"reason":"${w.parcelsEnd}"}`,
               language === 'es'

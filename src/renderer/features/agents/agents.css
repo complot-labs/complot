@@ -1414,7 +1414,9 @@
   .ab-ended-narrow {
     display: none;
   }
-  @container thread (width < 420px) {
+  /* Where the words would be squeezed beside a whole button (a window of 720), Start again is
+     its icon, named by its tooltip. */
+  @container thread (width < 600px) {
     .ab-ended-wide {
       display: none;
     }

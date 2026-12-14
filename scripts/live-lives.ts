@@ -454,23 +454,24 @@ try {
   if (steps.includes('date')) {
     // A routine whose end is a few minutes away: the app ends it by its date, no turn needed.
     await dismissLeft();
-    const end = new Date(Date.now() + 5 * 60_000);
+    const end = new Date(Date.now() + 8 * 60_000);
     const pad = (n: number): string => String(n).padStart(2, '0');
     const clockText = `${end.getHours() % 12 === 0 ? 12 : end.getHours() % 12}:${pad(end.getMinutes())} ${end.getHours() < 12 ? 'am' : 'pm'}`;
     const before = new Set(routines().map((r) => r.id));
     stepStart = turnsRecorded();
-    answerWith = 'Yes: every 3 minutes, and it stops at that time today.';
-    const prompt = `Check example.com/sale for the lamp price every 3 minutes until ${clockText} today, when the sale ends.`;
+    answerWith = 'Yes: every 5 minutes, and it stops at that time today.';
+    const prompt = `Remind me to stand up and stretch every 5 minutes until ${clockText} today.`;
     await send(prompt);
     await idle();
     const made = routines().filter((r) => !before.has(r.id));
     say(`date: made ${JSON.stringify(made.map((r) => ({ name: r.name, life: r.life })))}`);
     record('date-made', prompt, 'a routine with a dated end minutes away', {
+      said: ((await bubbles()).at(-1) ?? '').slice(0, 300),
       routines: made.map((r) => ({ name: r.name, reason: r.reason, life: r.life })),
     });
     const target = made[0];
     if (target !== undefined) {
-      const until = Date.now() + 8 * 60_000;
+      const until = Date.now() + 10 * 60_000;
       while (Date.now() < until) {
         if (routines().find((r) => r.id === target.id)?.ended_by != null) break;
         await page.waitForTimeout(5000);
