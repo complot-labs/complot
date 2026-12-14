@@ -116,6 +116,9 @@ export function decideGreeting(input: GreetInput): GreetDecision {
 
 // ------------------------------------------------------------------- facts
 
+/** A failed turn and a failed routine run this close together are one failure. */
+const SAME_FAILURE_MS = 60_000;
+
 /** How useful a fact is to the person now: what needs them first. */
 const WEIGHT: Readonly<Record<PresenceFactKind, number>> = {
   approval: 100,
@@ -289,6 +292,14 @@ export function gatherFacts(src: FactSource): PresenceFact[] {
         at: state.since,
       });
     } else {
+      // A routine run that failed is said as the routine, once: not again as the agent's turn.
+      const asRoutine = src.failedRuns.some(
+        (run) =>
+          run.agentId === state.agentId &&
+          (run.threadId === null || state.threadId === null || run.threadId === state.threadId) &&
+          Math.abs(run.at - state.since) <= SAME_FAILURE_MS,
+      );
+      if (asRoutine) continue;
       const error = state.error === null ? null : clip(state.error, 160);
       facts.push({
         key: `failed:${state.agentId}:${state.threadId ?? ''}:${state.since}`,
@@ -1156,7 +1167,9 @@ export class Greeter {
     }
     const away = pending?.awayMs ?? awayMs;
     const started = performance.now();
-    const source = live ? await this.#h.facts(chief) : null;
+    // Set to never, nothing is read at all.
+    const speaks = this.#h.settings.speaksFirst() !== 'never';
+    const source = live && speaks ? await this.#h.facts(chief) : null;
     const all = source === null ? [] : gatherFacts(source);
     const greetedKeys = this.marks.marked(
       all.map((fact) => greeted(fact.key)),

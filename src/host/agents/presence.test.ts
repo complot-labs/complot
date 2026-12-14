@@ -219,6 +219,45 @@ describe('the facts of a greeting', () => {
       ...extra,
     }) as FactSource['threads'][number];
 
+  it('say a failed routine run once, as the routine, not again as the agent turn', () => {
+    const facts = gatherFacts(
+      source({
+        states: [
+          {
+            agentId: 'w',
+            state: 'failed',
+            threadId: 't-w',
+            error: 'x',
+            resetsAt: null,
+            since: 5_000,
+          },
+          {
+            agentId: 'r',
+            state: 'failed',
+            threadId: 't-r',
+            error: 'y',
+            resetsAt: null,
+            since: 5_000,
+          },
+        ],
+        failedRuns: [
+          {
+            runId: 'run1',
+            routine: 'Export',
+            agentId: 'w',
+            threadId: 't-w',
+            at: 5_200,
+            error: 'x',
+          },
+        ],
+      }),
+    );
+    expect(facts.map((fact) => [fact.kind, fact.about]).sort()).toEqual([
+      ['failed', 'Research'],
+      ['runFailed', 'Writer'],
+    ]);
+  });
+
   it('come from every source, what needs the person first', () => {
     const facts = gatherFacts(
       source({
