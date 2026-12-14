@@ -77,7 +77,21 @@ function roomy(app: ElectronApplication): Promise<void> {
 /** Moves a panel's divider by keyboard: each step is 16 px; the panel is after the divider. */
 async function widen(page: Page, section: 'code' | 'agents', steps: number): Promise<void> {
   await grip(page, section).focus();
+  const before = await widthOf(page, section);
   for (let step = 0; step < steps; step++) await page.keyboard.press('ArrowLeft');
+  // Read only once every step has landed: on a busy machine the last ones come a frame later.
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = await widthOf(page, section);
+        const settled = now === last && now !== before;
+        last = now;
+        return settled;
+      },
+      { intervals: [250] },
+    )
+    .toBe(true);
 }
 
 test('each section keeps its own side panel, across trips and a restart', async () => {
