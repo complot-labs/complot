@@ -131,13 +131,23 @@ describe('the schedule’s parts', () => {
             ended: { at: NOW - HOUR, by: 'date', reason: 'It was set to run until Dec 13' },
           }),
           routine('paused', { active: false, pausedReason: 'person' }),
+          // A one-time routine that ran: done, under Before with its run, not Ended or Paused.
+          routine('once', {
+            active: false,
+            pausedReason: 'finished',
+            ended: { at: NOW - 2 * HOUR, by: 'ran', reason: '' },
+          }),
         ],
-        runs: { ran: [run('r1', 'ran')], running: [run('r0', 'running')] },
+        runs: {
+          ran: [run('r1', 'ran')],
+          running: [run('r0', 'running')],
+          once: [run('r3', 'once')],
+        },
         running: [run('r2', 'running', { outcome: 'running' })],
       }),
       NOW,
     );
-    expect(parts.before.map((entry) => entry.id)).toEqual(['ran']);
+    expect(parts.before.map((entry) => entry.id).sort()).toEqual(['once', 'ran']);
     expect(parts.ended.map((entry) => entry.id)).toEqual(['done']);
     expect(parts.paused.map((entry) => entry.id).sort()).toEqual(['paused', 'ran']);
     expect(parts.next.today).toEqual([]);

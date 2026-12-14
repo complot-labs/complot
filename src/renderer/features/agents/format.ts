@@ -136,7 +136,14 @@ export function scheduleWords(
         );
       }
       if (schedule.days !== null && schedule.days.length > 0 && schedule.days.length < 7) {
-        parts.push(s.schedOn(dayList(schedule.days, language)));
+        // One way to write a schedule everywhere: "on weekdays", never the five days named.
+        parts.push(
+          sameDays(schedule.days, [1, 2, 3, 4, 5])
+            ? s.schedOnWeekdays
+            : sameDays(schedule.days, [0, 6])
+              ? s.schedOnWeekends
+              : s.schedOn(dayList(schedule.days, language)),
+        );
       }
       return parts.join(' ');
     }

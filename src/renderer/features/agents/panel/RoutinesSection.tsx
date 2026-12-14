@@ -623,6 +623,8 @@ export function secondLine(
   w: ScheduleStrings,
 ): string {
   const ended = routine.ended ?? null;
+  // A one-time routine that ran is done, not ended: when it ran.
+  if (ended?.by === 'ran') return w.markRan(whenWords(ended.at, now, language, s));
   if (ended !== null) {
     return [fromCapital(ended.reason), whenWords(ended.at, now, language, s)]
       .filter((part) => part !== '')
@@ -668,7 +670,9 @@ function RoutineRow({
   const [editing, setEditing] = useState(false);
   // The form opens under the row and stays inside the panel.
   const rowRef = useRef<HTMLLIElement>(null);
-  const ended = routine.ended != null;
+  // A one-time routine that ran is done: no Ended, no Start again (its time has passed).
+  const ranOnce = routine.ended?.by === 'ran';
+  const ended = routine.ended != null && !ranOnce;
   const [now, setNow] = useState(() => Date.now());
   // "next in 12 min" is read again when the routine changes; nothing ticks.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a changed routine is the moment to read the clock again
@@ -809,7 +813,7 @@ function RoutineRow({
             </span>
           )}
       </div>
-      {ended ? (
+      {ranOnce ? null : ended ? (
         <StartAgain kind="routine" id={routine.id} name={routine.name} variant="outline" />
       ) : (
         <Switch
@@ -835,7 +839,7 @@ function RoutineRow({
         align="end"
         trigger={<IconButton label={s.routineMore(routine.name)} icon="ellipsis" size={24} />}
       >
-        {!routine.running && !agent.paused && !ended && (
+        {!routine.running && !agent.paused && !ended && !ranOnce && (
           <MenuItem
             icon="play"
             onSelect={() => void host.call('agents.runRoutine', { id: routine.id }).catch(fail)}
@@ -843,7 +847,7 @@ function RoutineRow({
             {s.routineRunNow}
           </MenuItem>
         )}
-        {!routine.running && !agent.paused && !ended && <MenuSeparator />}
+        {!routine.running && !agent.paused && !ended && !ranOnce && <MenuSeparator />}
         <MenuItem icon="trash" tone="danger" onSelect={remove}>
           {s.routineDelete}
         </MenuItem>

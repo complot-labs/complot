@@ -73,6 +73,8 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'routineAgentPaused',
     'schedBetween',
     'schedOn',
+    'schedOnWeekdays',
+    'schedOnWeekends',
     'whenNow',
     'whenInMinutes',
     'whenAgoMinutes',

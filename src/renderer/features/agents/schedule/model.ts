@@ -42,7 +42,10 @@ export interface ScheduleParts {
   readonly soonest: NextRow | null;
 }
 
-const isEnded = (routine: Routine): boolean => routine.ended != null;
+/** Ended (by its date, its agent or the person). A one-time routine that ran is not: it is done, and reads under Before with its run. */
+const isEnded = (routine: Routine): boolean => routine.ended != null && routine.ended.by !== 'ran';
+/** A one-time routine that ran: under Before only. */
+const ranOnce = (routine: Routine): boolean => routine.ended?.by === 'ran';
 
 /**
  * The groups of the schedule at `now`. A routine that runs now stands in Now only: Run now moves
@@ -75,7 +78,7 @@ export function partsOf(view: ScheduleView, now: number): ScheduleParts {
       ended.push(routine);
       continue;
     }
-    if (running.has(routine.id)) continue;
+    if (running.has(routine.id) || ranOnce(routine)) continue;
     const row = first.get(routine.id);
     if (row !== undefined) {
       const group: NextGroup =

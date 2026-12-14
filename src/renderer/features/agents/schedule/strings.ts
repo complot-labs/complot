@@ -1,6 +1,24 @@
 import { defineStrings, laHora } from '../../../../shared/i18n';
 import type { Left } from './model';
 
+/** How often a watch looks, in the largest whole unit: "every 4 hours", never "every 240 minutes". */
+const everyEn = (minutes: number): string =>
+  minutes === 1
+    ? 'every minute'
+    : minutes === 60
+      ? 'every hour'
+      : minutes % 60 === 0
+        ? `every ${minutes / 60} hours`
+        : `every ${minutes} minutes`;
+const everyEs = (minutes: number): string =>
+  minutes === 1
+    ? 'cada minuto'
+    : minutes === 60
+      ? 'cada hora'
+      : minutes % 60 === 0
+        ? `cada ${minutes / 60} horas`
+        : `cada ${minutes} minutos`;
+
 /** The schedule: what runs now, what comes next and what ran, across every agent. */
 export const scheduleStrings = defineStrings({
   en: {
@@ -25,12 +43,8 @@ export const scheduleStrings = defineStrings({
     empty: 'Nothing is scheduled yet',
 
     doingSince: (doing: string, time: string) => `${doing} since ${time}`,
-    looking: (minutes: number) =>
-      minutes === 1 ? 'Looks every minute' : `Looks every ${minutes} minutes`,
-    lookedAt: (minutes: number, time: string) =>
-      minutes === 1
-        ? `Looks every minute · last look ${time}`
-        : `Looks every ${minutes} minutes · last look ${time}`,
+    looking: (minutes: number) => `Looks ${everyEn(minutes)}`,
+    lookedAt: (minutes: number, time: string) => `Looks ${everyEn(minutes)} · last look ${time}`,
     countdown: (left: Left | null) =>
       left === null
         ? 'In under a minute'
@@ -136,12 +150,9 @@ export const scheduleStrings = defineStrings({
     empty: 'Todavía no hay nada en la agenda',
 
     doingSince: (doing: string, time: string) => `${doing} desde ${laHora(time)} ${time}`,
-    looking: (minutes: number) =>
-      minutes === 1 ? 'Mira cada minuto' : `Mira cada ${minutes} minutos`,
+    looking: (minutes: number) => `Mira ${everyEs(minutes)}`,
     lookedAt: (minutes: number, time: string) =>
-      minutes === 1
-        ? `Mira cada minuto · última vez ${time}`
-        : `Mira cada ${minutes} minutos · última vez ${time}`,
+      `Mira ${everyEs(minutes)} · última vez a ${laHora(time)} ${time}`,
     countdown: (left: Left | null) =>
       left === null
         ? 'En menos de un minuto'

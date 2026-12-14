@@ -100,6 +100,34 @@ describe('a schedule as a sentence', () => {
         days: [1, 2],
       } as RoutineSchedule),
     ).toBe('Every 2 hours from 9:00 am to 6:00 pm on Monday and Tuesday');
+    expect(
+      scheduleWords(
+        {
+          kind: 'interval',
+          every: 30,
+          unit: 'minutes',
+          from: '09:00',
+          to: '17:00',
+          days: [1, 2, 3, 4, 5],
+        },
+        'en',
+        agentsStrings.en,
+      ),
+    ).toBe('Every 30 minutes from 9:00 am to 5:00 pm on weekdays');
+    expect(
+      scheduleWords(
+        {
+          kind: 'interval',
+          every: 30,
+          unit: 'minutes',
+          from: '09:00',
+          to: '17:00',
+          days: [1, 2, 3, 4, 5],
+        },
+        'es',
+        agentsStrings.es,
+      ),
+    ).toBe('Cada 30 minutos de 9:00 a 17:00 de lunes a viernes');
   });
 
   it('reads the rest', () => {

@@ -468,15 +468,29 @@ function BeforeRow({
           </span>
         </span>
         {failed && (
-          <Button
-            size={24}
-            icon="rotate-ccw"
-            data-action="run-again"
-            disabled={agent.paused}
-            onClick={() => void host.call('agents.runRoutine', { id: routine.id }).catch(fail)}
-          >
-            {w.runAgain}
-          </Button>
+          <>
+            <span className="sc-wide">
+              <Button
+                size={24}
+                icon="rotate-ccw"
+                data-action="run-again"
+                disabled={agent.paused}
+                onClick={() => void host.call('agents.runRoutine', { id: routine.id }).catch(fail)}
+              >
+                {w.runAgain}
+              </Button>
+            </span>
+            <span className="sc-narrow">
+              <IconButton
+                label={w.runAgain}
+                icon="rotate-ccw"
+                size={24}
+                data-action="run-again"
+                disabled={agent.paused}
+                onClick={() => void host.call('agents.runRoutine', { id: routine.id }).catch(fail)}
+              />
+            </span>
+          </>
         )}
         <Marks routine={routine} runs={runs} now={now} />
       </div>
