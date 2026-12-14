@@ -102,6 +102,8 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
     words === ''
       ? all
       : all.filter((app) => fold(`${app.name} ${lineOf(app, w, e)}`).includes(words));
+  // The filter narrows the sites signed in to on its computer too, by their name.
+  const sites = words === '' ? mine : mine.filter((app) => fold(app.name).includes(words));
   const unsigned = APP_CATALOG.filter(
     (entry) => entry.site !== undefined && !mine.some((app) => siteOf(app)?.service === entry.id),
   );
@@ -124,7 +126,7 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
           onChange={(event) => setQuery(event.target.value)}
         />
       )}
-      {mine.map((app) => (
+      {sites.map((app) => (
         <SiteSignInRow key={app.id} agent={agent} app={app} />
       ))}
       {shared.map((app) => {
