@@ -39,8 +39,9 @@ import {
 import { threadStrings } from './strings';
 import { WorkRow } from './Work';
 
+/** The three cards are one set: each in a badge, and only the one that asks to allow is warm. */
 const GLYPH: Readonly<Record<PersonRequest['type'], IconName>> = {
-  approval: 'shield',
+  approval: 'ask-waits',
   question: 'circle-help',
   plan: 'list-checks',
 };
@@ -397,7 +398,9 @@ export const RequestCard = memo(function RequestCard({
       data-type={request.type}
     >
       <header className="th-request-head">
-        <Icon name={GLYPH[request.type]} size={16} />
+        <span className="th-request-mark">
+          <Icon name={GLYPH[request.type]} size={14} />
+        </span>
         {sole !== undefined ? (
           <span>{sole.prompt}</span>
         ) : (

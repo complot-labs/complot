@@ -235,6 +235,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { CSSProperties } from 'react';
+import { AskAllowed, AskWaits } from './ask-glyphs';
 import { cx } from './cx';
 
 /**
@@ -478,9 +479,17 @@ const ICONS = {
   'zoom-out': ZoomOut,
 } as const satisfies Record<string, LucideIcon>;
 
-export type IconName = keyof typeof ICONS;
+/** Glyphs of our own, where the set has none that says it (ask-glyphs.tsx). APPEND-ONLY. */
+const OWN = {
+  'ask-waits': AskWaits,
+  'ask-allowed': AskAllowed,
+} as const;
 
-export const ICON_NAMES = Object.keys(ICONS) as readonly IconName[];
+const GLYPHS = { ...ICONS, ...OWN };
+
+export type IconName = keyof typeof GLYPHS;
+
+export const ICON_NAMES = Object.keys(GLYPHS) as readonly IconName[];
 
 /**
  * Optical nudges, in pixels at 16 px (scaled with the size). A glyph whose
@@ -516,7 +525,7 @@ export function strokeFor(size: number): number {
 }
 
 export function Icon({ name, size = 16, className, style }: IconProps) {
-  const Glyph = ICONS[name];
+  const Glyph = GLYPHS[name];
   const nudge = NUDGE[name];
   const scale = size / 16;
   return (

@@ -1486,7 +1486,7 @@
      wide as a bubble may be. An amber card of its own was a second shape for one thing. */
   .ab-question {
     max-width: var(--ab-max);
-    & > .th-request-head > span {
+    & > .th-request-head > span:not(.th-request-mark) {
       text-wrap: pretty;
       overflow-wrap: anywhere;
     }

@@ -1436,15 +1436,29 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
-    & > .ui-icon {
-      flex: none;
-      margin-top: var(--hair);
-      color: var(--warn);
-    }
-    & > span {
+    & > span:not(.th-request-mark) {
       min-width: 0;
       overflow-wrap: anywhere;
       text-wrap: pretty;
+    }
+  }
+  /*
+   * What the card asks, as a mark in a badge, centred on the title's first line: the head grows
+   * by nothing. One set for the three cards; only the one that asks to allow is warm.
+   */
+  .th-request-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-badge);
+    height: var(--h-badge);
+    margin-block: calc((var(--type-ui-line) - var(--h-badge)) / 2);
+    border-radius: var(--r-badge);
+    background: var(--fill-2);
+    color: var(--text-2);
+    .th-request[data-type="approval"] & {
+      background: var(--warn-soft);
+      color: var(--warn-mark);
     }
   }
   .th-request-plan {

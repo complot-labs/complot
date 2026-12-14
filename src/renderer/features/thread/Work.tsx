@@ -162,7 +162,15 @@ function describe(
     case 'request': {
       const line = settledLine(item.request, s);
       return {
-        icon: line.outcome === 'allowed' || line.outcome === 'answered' ? 'check' : 'x',
+        // An allowed ask keeps the ask's own mark, the shield, with a check in it.
+        icon:
+          line.outcome === 'allowed'
+            ? item.request.type === 'approval'
+              ? 'ask-allowed'
+              : 'check'
+            : line.outcome === 'answered'
+              ? 'check'
+              : 'x',
         name: line.verdict,
         target: line.whole
           ? null

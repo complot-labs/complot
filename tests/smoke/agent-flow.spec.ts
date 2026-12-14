@@ -207,10 +207,9 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       const choices = page.locator(`${card} .th-request-actions button`);
       await expect(choices).toHaveText(['Allow', `Always allow ${site}`, 'Deny']);
       // The full address is one hover away, on the title.
-      await expect(page.locator(`${card} .th-request-head > span`)).toHaveAttribute(
-        'title',
-        `${shop?.named}/`,
-      );
+      await expect(
+        page.locator(`${card} .th-request-head > span:not(.th-request-mark)`),
+      ).toHaveAttribute('title', `${shop?.named}/`);
       // One quiet way out: to where the level of asking is set, not a third choice. Agents'
       // panel was closed (Code's open): the way out opens it.
       // Nothing that puts the focus on the card lands on Permission: the answers come first.
@@ -317,9 +316,9 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
     await test.step('a purchase: the final button is refused until the person allows the total', async () => {
       await send(page, 'Buy the trail lamp');
       await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
-      await expect(page.locator(`${card} .th-request-head > span`)).toHaveText(
-        'Pay $48.20 to Northwind Outfitters?',
-      );
+      await expect(
+        page.locator(`${card} .th-request-head > span:not(.th-request-mark)`),
+      ).toHaveText('Pay $48.20 to Northwind Outfitters?');
       await expect(page.locator(card)).toContainText('Trail lamp, 1 unit');
       await expect(page.locator(card)).toContainText('$48.20');
       await expect(page.locator(`${card} .th-request-actions button`)).toHaveText([
