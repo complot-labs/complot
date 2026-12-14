@@ -427,6 +427,25 @@ try {
       await row.locator('.ui-switch, [role="switch"]').first().focus();
       await page.waitForTimeout(300);
       await shot('17-switch-focus', 'Keyboard focus on a row’s switch');
+      await page.keyboard.press('Space');
+      await page.waitForSelector('.sc-group[data-group="paused"] .sc-row');
+      await shot(
+        '17-switch-space',
+        'Space on the switch pauses it: the row goes to Paused, its line says since when',
+      );
+      await page
+        .locator('.sc-group[data-group="paused"] .sc-row', {
+          has: page.locator('.sc-row-name', {
+            hasText: language === 'es' ? /^Paquete$/ : /^Package watch$/,
+          }),
+        })
+        .locator('[role="switch"]')
+        .click();
+      await page.waitForTimeout(600);
+      // Moved between groups, the row may have closed: open it again.
+      if ((await row.locator('.sc-row-more').count()) === 0)
+        await row.locator('.sc-row-hit').click();
+      await row.locator('.sc-row-more').waitFor();
 
       // Something running: only its row wears the working face; Now says what it does.
       await row.locator('[data-action="run-now"]').click();
@@ -468,6 +487,14 @@ try {
         '19-routines-section',
         'The Routines card: one grey line a row, Open never alone, the way to the schedule one quiet action on the button’s baseline',
       );
+      await page
+        .locator('.ag-routine', { hasText: language === 'es' ? 'Partido' : 'Match tracker' })
+        .locator('[data-reason]')
+        .hover();
+      await page.waitForSelector('.ui-tip');
+      await page.waitForTimeout(400);
+      await shot('19-reason-hover', 'A routine’s reason, on hover of its name');
+      await page.mouse.move(5, 5);
       await page
         .locator('.ag-routine', { hasText: language === 'es' ? 'Partido' : 'Match tracker' })
         .getByRole('button', { name: WORDS.edit, exact: true })
