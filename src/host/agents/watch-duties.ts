@@ -35,6 +35,14 @@ import {
 /** How long a tool waits for a new watch's first look before it answers anyway. */
 const FIRST_LOOK_MS = 40_000;
 
+/**
+ * Whether a watch until something happens that saw no change for days asks the person whether to
+ * keep it. Off until the answer has a way back (`agents.answerLife` for kind 'watch', calling
+ * `answerLife` below): a question with no choice to make is a dead end. Whoever wires that
+ * answer turns this on.
+ */
+export const STILL_WANTED_ASK = false;
+
 /** A refusal the interface and the tools word (the core's `AgentsError`). */
 type Refuse = (code: string, message: string) => Error;
 
@@ -70,6 +78,8 @@ export interface WatchDutiesDeps {
 
 export class WatchDuties {
   readonly #d: WatchDutiesDeps;
+  /** `STILL_WANTED_ASK`, here so a test can ask before the answer is wired. */
+  asksStillWanted = STILL_WANTED_ASK;
   readonly #wheres = new Map<string, Promise<{ agent: Agent; threadId: string | null } | null>>();
 
   constructor(deps: WatchDutiesDeps) {
@@ -337,7 +347,7 @@ export class WatchDuties {
     const d = this.#d;
     const watch = d.store.get(id);
     const now = d.now();
-    if (watch === null || !staleWatch(watch, now)) return;
+    if (!this.asksStillWanted || watch === null || !staleWatch(watch, now)) return;
     // Marked before anything is awaited: the next look does not ask again.
     d.store.setAsked(watch.id, { at: now, notice: null });
     void this.#askStillWanted(watch, now);

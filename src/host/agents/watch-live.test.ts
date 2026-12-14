@@ -376,8 +376,26 @@ describe('a watch’s life', () => {
     expect(() => core.setWatchActive(watch.id, true)).toThrow('Its end date passed');
   });
 
+  it('does not ask whether to keep a watch while that ask has no answer to give', async () => {
+    const { core, look, address, wakes, notices, notes, clock } = await setup();
+    expect(core.watchDuties.asksStillWanted).toBe(false);
+    const watch = address({
+      everySeconds: 86_400,
+      life: { kind: 'when', condition: 'the final is played' },
+    });
+    await look(0);
+    clock.sleep(7 * DAY);
+    await look(DAY);
+    await look(DAY);
+    expect(notices().filter((n) => n.code === 'stillWanted')).toEqual([]);
+    expect(notes).toEqual([]);
+    expect(wakes()).toEqual([]);
+    expect(core.watches.get(watch.id)?.asked).toBeNull();
+  }, 60_000);
+
   it('asks once whether to keep a watch until something happens that saw no change for a week', async () => {
     const { core, look, address, wakes, notices, notes, clock } = await setup();
+    core.watchDuties.asksStillWanted = true;
     const until_ = { kind: 'when', condition: 'the final is played' } as const;
     const kept = address({ everySeconds: 86_400, life: until_ });
     const ends = address({ everySeconds: 86_400, life: until_, name: 'Final' });
