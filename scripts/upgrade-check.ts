@@ -131,8 +131,11 @@ for (const [index, source] of folders.entries()) {
     page.on('pageerror', (error) => pageErrors.push(error.message));
     try {
       await page.waitForTimeout(3000);
-      rowsOnScreen = await page.locator('.ag-row[data-agent]').count();
-      if (rowsOnScreen > 0) {
+      // The chief of staff is drawn on its own card above the list, not as a row.
+      rowsOnScreen =
+        (await page.locator('.ag-row[data-agent]').count()) +
+        (await page.locator('[data-chief]').count());
+      if ((await page.locator('.ag-row[data-agent]').count()) > 0) {
         await page.locator('.ag-row[data-agent]').first().click();
         await page.locator('.ag-room').waitFor({ timeout: 15_000 });
         await page.waitForTimeout(1500);
