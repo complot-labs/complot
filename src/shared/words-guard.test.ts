@@ -116,6 +116,8 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   // Inside a sentence about where a voice model runs.
   'renderer/features/voice/strings.ts:graphics',
   'renderer/features/voice/strings.ts:processor',
+  // After a count on a routine's line: "12 checks · since 1:10 pm".
+  ...['since'].map((key) => `renderer/features/agents/reading/strings.ts:${key}`),
 ]);
 
 /**

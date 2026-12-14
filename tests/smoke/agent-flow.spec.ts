@@ -117,6 +117,15 @@ function script(shop: StandInShop): Record<string, string> {
       '\n',
     ),
     'Open the Spanish checkout': buy('/es/checkout'),
+    // A message after every step, as some models write: "Done." after each call.
+    'Read the reviews': [
+      call('read', {}),
+      call('scroll', { direction: 'down' }),
+      call('wait', { ms: 200 }),
+      call('scroll', { direction: 'down' }),
+      call('wait', { ms: 200 }),
+      call('read', {}),
+    ].join('\n'),
     'Buy the trail lamp': [
       buy('/checkout'),
       // Straight to the final button: refused, it has to ask first.
@@ -219,10 +228,11 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       // Its two tries joined the one ask: still one card, nothing opened, the turn ended waiting.
       await expect(page.locator(card)).toHaveCount(1);
       await expect(page.locator('.ag-card')).toHaveCount(0);
-      const asked = (await shown(app as ElectronApplication)).filter((n) =>
-        n.body.includes(`Open ${site}?`),
-      );
-      expect(asked).toHaveLength(1);
+      // Said once; the notification is sent from the main process a moment after the card shows.
+      const asked = async () =>
+        (await shown(app as ElectronApplication)).filter((n) => n.body.includes(`Open ${site}?`))
+          .length;
+      await expect.poll(asked, { timeout: 10_000 }).toBe(1);
       expect((await tray(app as ElectronApplication)).attention).toBe(true);
     });
 
@@ -230,13 +240,52 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await page.locator(`${card} .th-request-actions button`, { hasText: /^Allow$/ }).click();
       await expect(page.locator(card)).toHaveCount(0, { timeout: 15_000 });
       await idle(page);
-      const settled = new RegExp(`Allowed\\s*·\\s*Open ${site.replace('.', '\\.')}\\?`);
+      // One row, in the words it has everywhere: allowed this once, and what it asked.
+      const settled = new RegExp(`Allowed once\\s*·\\s*Open ${site.replace('.', '\\.')}\\?`);
       await expect(page.locator(room)).toContainText(settled);
+      // One act once: the page it allowed, opened right under it, is not drawn again.
+      await expect(page.locator(`${room} .th-row`).filter({ hasText: /^Opened/ })).toHaveCount(0);
       // Its tries are not drawn as failures beside the card: the card says it.
       await expect(page.locator(room)).not.toContainText('Failed');
       // The settled card is the whole record: no "Your answer" bubble says it again.
       await expect(page.locator(`${room} .ab-person`)).toHaveCount(1);
       expect((await tray(app as ElectronApplication)).attention).toBe(false);
+    });
+
+    await test.step('a message after every step: one line of work and one answer, no "Done." between', async () => {
+      await send(page, 'Read the reviews');
+      await busy(page);
+      await idle(page);
+      const turn = page.locator(`${room} .th-item`).filter({
+        has: page.locator('.th-user-bubble', { hasText: 'Read the reviews' }),
+      });
+      await expect(turn).toHaveCount(1);
+      // After the message: its work is one row, and "Done." is a bubble once, as the answer.
+      const after = page.locator(`${room} .th-item`);
+      const texts = await after.evaluateAll((rows) =>
+        rows.map((row) => ({
+          bubble: row.querySelector('.ab-agent > .ab-bubble')?.textContent?.trim() ?? null,
+          work: row.querySelector('.th-work') !== null,
+          user: row.querySelector('.th-user-bubble')?.textContent?.trim() ?? null,
+        })),
+      );
+      const from = texts.findIndex((row) => row.user === 'Read the reviews');
+      const rest = texts.slice(from + 1);
+      expect(rest.filter((row) => row.work)).toHaveLength(1);
+      expect(rest.filter((row) => row.bubble === 'Done.')).toHaveLength(1);
+      // The answer comes after the work: the last words, the one bubble of the turn.
+      expect(rest.filter((row) => row.bubble !== null).at(-1)?.bubble).toBe('Done.');
+      expect(rest.findIndex((row) => row.bubble === 'Done.')).toBeGreaterThan(
+        rest.findIndex((row) => row.work),
+      );
+      // Opened, the steps read with their counts and no "Done." among them as a message.
+      await page.locator(`${room} .th-work[data-reading] > .th-row[data-group]`).last().click();
+      const steps = page
+        .locator(`${room} .th-work[data-reading]`)
+        .last()
+        .locator('.th-panel .th-row');
+      await expect(steps.filter({ hasText: 'Scrolled the page' })).toContainText('2 times');
+      await expect(steps.filter({ hasText: /^Done\.$/ })).toHaveCount(0);
     });
 
     await test.step('Always allow: the next run is not asked, and Details lists the site', async () => {

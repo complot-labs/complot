@@ -904,6 +904,50 @@
       font-style: normal;
     }
   }
+  /* A row that stands for more than one step says how many, after what it names. */
+  .th-row-note {
+    flex: none;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+  }
+  /* A thought: its first line is the row, read in the explaining ink, never cut short of half. */
+  .th-row[data-thought] > .th-row-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: none;
+    color: var(--text-2);
+    font-weight: var(--weight-regular);
+  }
+  /* A site's own icon right before the site's name, the size of a glyph. */
+  .th-mark {
+    display: inline-grid;
+    place-items: center;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    margin-inline-end: var(--space-4);
+    vertical-align: text-bottom;
+    & > img {
+      width: 100%;
+      height: 100%;
+      border-radius: var(--r-xs);
+      object-fit: contain;
+    }
+  }
+  /* A site's own icon in the glyph's place: the same slot, never larger than a glyph. */
+  .th-lead {
+    display: inline-grid;
+    place-items: center;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    & > img {
+      width: 100%;
+      height: 100%;
+      border-radius: var(--r-xs);
+      object-fit: contain;
+    }
+  }
   .th-row-fill {
     flex: 1;
     min-width: var(--space-8);

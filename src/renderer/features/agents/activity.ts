@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { Agent, AgentStatus } from '../../../shared/agents';
 import type { Language } from '../../../shared/i18n';
 import { clock } from './format';
@@ -45,6 +46,48 @@ export function activityWords(status: AgentStatus, s: AgentsStrings): string {
   }
 }
 
+// ------------------------------------------------------------ the step under way
+
+/**
+ * The step under way of each agent whose conversation is drawn, in the words its live row
+ * says ("Reading shop.test"). The line above the field and the character's hover read them
+ * from here, so one act has one wording wherever it is said.
+ */
+const stepsNow = new Map<string, string>();
+const watchers = new Set<() => void>();
+
+export function setStepNow(agentId: string, words: string | null): void {
+  if ((stepsNow.get(agentId) ?? null) === words) return;
+  if (words === null) stepsNow.delete(agentId);
+  else stepsNow.set(agentId, words);
+  for (const watcher of watchers) watcher();
+}
+
+const watch = (watcher: () => void): (() => void) => {
+  watchers.add(watcher);
+  return () => watchers.delete(watcher);
+};
+
+/** The words of the step an agent is on, while its conversation says one. */
+export function useStepNow(agentId: string | null): string | null {
+  return useSyncExternalStore(watch, () =>
+    agentId === null ? null : (stepsNow.get(agentId) ?? null),
+  );
+}
+
+/**
+ * What a working agent is doing, in the words of the step under way when its conversation
+ * knows one ("Reading shop.test"), else from its state ("Browsing shop.test"). While it thinks,
+ * writes or plans, its state says it.
+ */
+export function workingWords(status: AgentStatus, s: AgentsStrings, step: string | null): string {
+  const kind = status.activityKind;
+  if (step === null || kind === 'thinking' || kind === 'writing' || kind === 'todo') {
+    return activityWords(status, s);
+  }
+  return step;
+}
+
 /** At rest: nothing to say about what the agent is doing, so a character says its role. */
 export function isResting(status: AgentStatus | undefined): boolean {
   switch (status?.state) {
@@ -78,10 +121,11 @@ export function hintWords(
   language: Language,
   hint: FaceHint,
   who?: string,
+  step: string | null = null,
 ): string {
   const resting = isResting(status);
   const silent = hint === false || (hint === 'state' && resting);
-  const says = silent ? '' : faceLine(agent, status, s, language);
+  const says = silent ? '' : faceLine(agent, status, s, language, step);
   if (who === undefined) return says;
   return resting || says === '' ? who : `${who} · ${says}`;
 }
@@ -92,10 +136,11 @@ export function faceLine(
   status: AgentStatus | undefined,
   s: AgentsStrings,
   language: Language,
+  step: string | null = null,
 ): string {
   switch (status?.state) {
     case 'working':
-      return activityWords(status, s);
+      return workingWords(status, s, step);
     case 'waiting':
       return status.waitingFor === 'takeOver'
         ? s.faceWaitsTakeOver
