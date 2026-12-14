@@ -379,4 +379,46 @@ export const agentsMigrations: readonly Migration[] = [
       CREATE INDEX agents_watch_looks_watch ON agents_watch_looks(watch_id, id);
     `,
   },
+  {
+    // A routine knows why it exists and when it ends. `life` is JSON (`routine-life.ts`), NULL
+    // for the routines made before: they keep running as they were, and their agent records a
+    // reason and a life on its next run. `ends_at`: the instant an `until` life ends. Ended
+    // routines are kept (`ended_*`). `quiet_*` count runs and time with nothing to tell, for
+    // the one question "keep it?" (`asked_at`, and the notice it left). A run with `news` told
+    // or asked the person something. The chief's briefing is plainly for always, and a
+    // one-time routine lives until its time.
+    name: 'routine-lives',
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE agents_routines ADD COLUMN reason TEXT;
+        ALTER TABLE agents_routines ADD COLUMN life TEXT;
+        ALTER TABLE agents_routines ADD COLUMN ends_at INTEGER;
+        ALTER TABLE agents_routines ADD COLUMN ended_at INTEGER;
+        ALTER TABLE agents_routines ADD COLUMN ended_by TEXT;
+        ALTER TABLE agents_routines ADD COLUMN ended_reason TEXT;
+        ALTER TABLE agents_routines ADD COLUMN quiet_since INTEGER;
+        ALTER TABLE agents_routines ADD COLUMN quiet_runs INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE agents_routines ADD COLUMN asked_at INTEGER;
+        ALTER TABLE agents_routines ADD COLUMN asked_notice TEXT;
+        ALTER TABLE agents_runs ADD COLUMN news INTEGER NOT NULL DEFAULT 0;
+        UPDATE agents_routines SET life = '{"kind":"always"}' WHERE briefing = 1;
+      `);
+      const rows = db
+        .prepare(
+          "SELECT id, schedule FROM agents_routines WHERE life IS NULL AND schedule LIKE '%once%'",
+        )
+        .all() as { id: string; schedule: string }[];
+      const set = db.prepare('UPDATE agents_routines SET life = ? WHERE id = ?');
+      for (const row of rows) {
+        try {
+          const schedule = JSON.parse(row.schedule) as { kind?: unknown; at?: unknown };
+          if (schedule.kind === 'once' && typeof schedule.at === 'string') {
+            set.run(JSON.stringify({ kind: 'until', at: schedule.at }), row.id);
+          }
+        } catch {
+          // A schedule that does not read stays as it was: its agent decides on the next run.
+        }
+      }
+    },
+  },
 ];

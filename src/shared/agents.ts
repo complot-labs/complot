@@ -16,6 +16,7 @@
  */
 
 import type { PolicyMode } from './browser';
+import type { Ending, Life } from './routine-life';
 import type { ProviderId, Thread } from './sessions';
 import { flag, integer } from './setting';
 
@@ -300,6 +301,18 @@ export interface Routine {
   readonly briefing: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /**
+   * Why it exists, in the person's terms. `null` for a routine made before
+   * routines had a reason: its agent records one on its next run.
+   */
+  readonly reason?: string | null;
+  /**
+   * How long it runs (see `./routine-life`). `null`: not decided yet (it runs
+   * as it always did until its agent records it).
+   */
+  readonly life?: Life | null;
+  /** It ended: kept, not running, out of what is due, with how and why. */
+  readonly ended?: Ending | null;
 }
 
 export interface RoutineDraft {
@@ -310,6 +323,10 @@ export interface RoutineDraft {
   /** `null`: this computer's time zone. */
   readonly timeZone: string | null;
   readonly target: 'main' | 'own';
+  /** Why it exists; left out by older callers. */
+  readonly reason?: string | null;
+  /** How long it runs; left out (or `null`): always. */
+  readonly life?: Life | null;
 }
 
 /** A change to a routine: `null` keeps a field as it is. */
@@ -319,6 +336,9 @@ export interface RoutinePatch {
   readonly schedule: RoutineSchedule | null;
   readonly timeZone: string | null;
   readonly target: 'main' | 'own' | null;
+  /** Left out (or `null`) to keep it. */
+  readonly reason?: string | null;
+  readonly life?: Life | null;
 }
 
 export interface RoutineRun {
@@ -340,7 +360,64 @@ export interface RoutineRun {
   readonly error: string | null;
   /** A briefing run that found nothing new and nothing waiting: no turn was spent. */
   readonly nothingNew: boolean;
+  /** The agent told or asked the person something during the run. Absent on older rows. */
+  readonly news?: boolean;
 }
+
+// ----------------------------------------------------------------- schedule
+
+/** One routine's times on one day of the schedule (capped: `count` is how many there are). */
+export interface ScheduleSlot {
+  readonly routineId: string;
+  readonly times: readonly number[];
+  readonly count: number;
+}
+
+/** A day of the schedule, from this computer's local midnight. */
+export interface ScheduleDay {
+  readonly start: number;
+  readonly slots: readonly ScheduleSlot[];
+}
+
+/**
+ * Everything set to happen across all agents for a range of days, in one
+ * answer: each day's times per routine, every routine (ended ones too, while
+ * they are kept), their last runs (newest first) and the runs going on now.
+ */
+export interface ScheduleView {
+  readonly now: number;
+  /** This computer's time zone, which the days are cut in. */
+  readonly timeZone: string;
+  readonly days: readonly ScheduleDay[];
+  readonly routines: readonly Routine[];
+  readonly runs: Readonly<Record<string, readonly RoutineRun[]>>;
+  readonly running: readonly RoutineRun[];
+}
+
+/**
+ * What the person wrote in the schedule's one field, as the app read it: what
+ * to do, when (a schedule and its first runs) and how long; or what it could
+ * not read (`missing`: the part to add; `unread`: words it did not place;
+ * `invalid`: a time or date it read that cannot be used).
+ */
+export type ScheduleReading =
+  | {
+      readonly ok: true;
+      /** A short name made from what to do. */
+      readonly name: string;
+      readonly instruction: string;
+      readonly schedule: RoutineSchedule;
+      readonly life: Life;
+      readonly timeZone: string;
+      /** The first runs, up to three. */
+      readonly next: readonly number[];
+    }
+  | {
+      readonly ok: false;
+      readonly missing: 'when' | 'what' | null;
+      readonly unread: string | null;
+      readonly invalid: string | null;
+    };
 
 /**
  * Routines run only while the app runs (the tray counts): say so plainly with
@@ -1095,6 +1172,34 @@ export interface AgentsDomain {
     runs: {
       params: { readonly routineId: string; readonly limit: number };
       result: readonly RoutineRun[];
+    };
+    /**
+     * The person ends a routine: it is kept, marked ended, and leaves what is
+     * due. Start it again with `setRoutineActive`.
+     */
+    endRoutine: {
+      params: { readonly id: string; readonly reason: string | null };
+      result: Routine;
+    };
+    /** The answer to "Keep it?", asked once about a temporary routine that outlived its sense. */
+    answerLife: {
+      params: {
+        readonly kind: 'routine';
+        readonly id: string;
+        readonly noticeId: string;
+        readonly answer: 'keep' | 'end';
+      };
+      result: Routine;
+    };
+    /** Everything set to happen across all agents, from `from` (a local midnight) for `days` days. */
+    schedule: {
+      params: { readonly from: number; readonly days: number };
+      result: ScheduleView;
+    };
+    /** Reads what the person wrote in the schedule's field ("every weekday at 9, …"). */
+    readSchedule: {
+      params: { readonly text: string; readonly language: 'en' | 'es' | null };
+      result: ScheduleReading;
     };
     /** The next run times of a schedule, for a form to show while it is edited. */
     previewSchedule: {
