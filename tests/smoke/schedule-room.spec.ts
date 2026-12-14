@@ -296,13 +296,15 @@ for (const [theme, language] of pairs) {
             name: w.watchKept,
             url: `${still.url}/refund.json`,
             condition: w.refundWhen,
-            text: '{"status":"In transit"}',
+            // How the app reads that JSON: one `path: value` line.
+            text: 'status: In transit',
           },
           {
             name: w.watchEnds,
             url: `${still.url}/delivery.json`,
             condition: w.deliveryWhen,
-            text: '{"status":"In transit"}',
+            // How the app reads that JSON: one `path: value` line.
+            text: 'status: In transit',
           },
         ]),
       ).toBe(2);
