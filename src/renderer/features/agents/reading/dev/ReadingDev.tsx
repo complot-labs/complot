@@ -33,6 +33,7 @@ const AGENT: Agent = {
   providerId: 'demo',
   controls: {},
   browserMode: 'guided',
+  spending: 'ask',
   tools: { browser: true, memory: true, routines: true, agents: false, apps: true },
   workspace: 'C:/dev/stand-in/workspace',
   folders: [],
