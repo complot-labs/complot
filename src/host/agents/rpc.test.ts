@@ -146,4 +146,32 @@ describe('agents domain over RPC', () => {
     expect((await client.call('agents.list')).map((a) => a.id)).toEqual([copy.id]);
     // A whole host boots, runs turns and stops here: 2–9 s on a loaded machine.
   }, 30_000);
+
+  it('takes the answer to "Keep it?" for a routine and to "Keep watching?" for a watch', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'complot-agents-'));
+    cleanup.push(() => rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }));
+    const kernel = await startKernel({ dataDir, log: silent });
+    cleanup.push(() => kernel.stop());
+    const client = new RpcClient<Contract>({ timeoutMs: 5000 });
+    const [a, b] = createMemoryTransportPair();
+    kernel.accept(b, { id: 'test', kind: 'test' });
+    client.attach(a);
+    const answer = (kind: string, id: string) =>
+      client.call('agents.answerLife', {
+        kind: kind as 'routine' | 'watch',
+        id,
+        noticeId: 'n1',
+        answer: 'keep',
+      });
+    // Each kind reaches its own engine: the routines', and the watches' duties.
+    await expect(answer('routine', 'r1')).rejects.toMatchObject({
+      code: 'agents.not_found',
+      message: 'No routine r1',
+    });
+    await expect(answer('watch', 'w1')).rejects.toMatchObject({
+      code: 'agents.not_found',
+      message: 'No watch w1',
+    });
+    await expect(answer('room', 'x1')).rejects.toThrow();
+  }, 30_000);
 });

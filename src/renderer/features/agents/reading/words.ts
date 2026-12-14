@@ -327,7 +327,7 @@ export function phraseWords(
     case 'routines':
       return plain(w.workedRoutines);
     case 'watches':
-      return plain(w.workedWatches);
+      return plain(many(phrase.things, w.startedWatching, w) ?? w.workedWatches);
     case 'team':
       return plain(w.checkedTeam);
     case 'plan':

@@ -1,8 +1,10 @@
 /**
  * Tells the host what the person is looking at, so a notification is never
  * raised about it: the window's focus and visibility, the Code thread or the
- * agent on screen (only in the section that is shown), and when the person
- * last typed. Sent only when something changed; nothing is polled.
+ * agent on screen (only in the section that is shown), when the person last
+ * typed, and when they last pressed a key or the pointer anywhere (once a
+ * minute at most: the chief speaks first when they come back). Sent only when
+ * something changed; nothing is polled.
  */
 import type { Presence } from '../../../shared/notify';
 import { host } from '../../lib/host';
@@ -13,6 +15,8 @@ import { visibleAgent, visibleRoom } from './seams';
 
 /** A keystroke reports the time again only after this long. */
 const TYPING_REPORT_MS = 2000;
+/** Any key or press reports the person active again only after this long. */
+const ACTIVE_REPORT_MS = 60_000;
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -28,6 +32,7 @@ export function startPresence(): () => void {
   started = true;
   let visible = document.documentElement.dataset.window !== 'hidden';
   let typedAt: number | null = null;
+  let activeAt: number | null = null;
   let last = '';
   let queued = false;
 
@@ -40,6 +45,7 @@ export function startPresence(): () => void {
       agentId: section === 'agents' ? visibleAgent.get() : null,
       roomId: section === 'agents' ? visibleRoom.get() : null,
       typedAt,
+      activeAt,
     };
   };
 
@@ -62,7 +68,19 @@ export function startPresence(): () => void {
     });
   };
 
+  const onActive = (): void => {
+    const at = Date.now();
+    if (activeAt !== null && at - activeAt < ACTIVE_REPORT_MS) return;
+    activeAt = at;
+    soon();
+  };
+  const onFocus = (): void => {
+    activeAt = Date.now();
+    soon();
+  };
+
   const onKey = (event: KeyboardEvent): void => {
+    onActive();
     if (!isEditable(event.target)) return;
     const at = Date.now();
     if (typedAt !== null && at - typedAt < TYPING_REPORT_MS) return;
@@ -70,9 +88,10 @@ export function startPresence(): () => void {
     soon();
   };
 
-  window.addEventListener('focus', soon);
+  window.addEventListener('focus', onFocus);
   window.addEventListener('blur', soon);
   document.addEventListener('keydown', onKey, { capture: true, passive: true });
+  document.addEventListener('pointerdown', onActive, { capture: true, passive: true });
   const offs = [
     onWindowVisibility((next) => {
       visible = next === 'visible';
@@ -92,9 +111,10 @@ export function startPresence(): () => void {
   soon();
   return () => {
     started = false;
-    window.removeEventListener('focus', soon);
+    window.removeEventListener('focus', onFocus);
     window.removeEventListener('blur', soon);
     document.removeEventListener('keydown', onKey, { capture: true });
+    document.removeEventListener('pointerdown', onActive, { capture: true });
     for (const off of offs) off();
   };
 }

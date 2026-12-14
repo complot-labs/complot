@@ -136,6 +136,8 @@ export function stageWords(
   // A sign-in is the person's to make: the page says so while it is theirs.
   if (page.held) return page.signIn === true ? s.signInThenHandBack : s.youAreInControl;
   if (page.request !== null) return page.signIn === true ? s.asksSignIn : s.asksTakeOver;
+  // A watch looks at it; the agent does not act there.
+  if (page.openedBy === 'watch') return s.watchedPage;
   const tool = browserToolOf(status);
   if (actingOn(page)) {
     const doing = tool === null ? undefined : BROWSER_DOING[tool];

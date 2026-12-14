@@ -1,8 +1,14 @@
 import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { hostPid, launchApp, ROOT, removeDir, untilGone } from '../../scripts/lib/app.ts';
-import { type SeedRoutine, seedRoutines } from '../../scripts/lib/schedule-seed.ts';
+import {
+  type SeedRoutine,
+  seedRoutines,
+  seedStaleWatches,
+} from '../../scripts/lib/schedule-seed.ts';
 
 /**
  * A routine's life in the real Agents room, with the demo tool and invented routines: a dated
@@ -10,7 +16,9 @@ import { type SeedRoutine, seedRoutines } from '../../scripts/lib/schedule-seed.
  * bubble saying it again; a temporary routine that kept finding nothing asks "Keep it?" once,
  * and Keep reads "Kept" while End ends it, in the same shape as every end, with Start again; a
  * routine its agent ended comes back with Start again, and one whose date passed asks for a new
- * end right where Start again was pressed, then runs again.
+ * end right where Start again was pressed, then runs again. A watch until something happens
+ * whose address said the same for eight days asks "Keep watching?" once, with no turn: Keep
+ * keeps it, End ends it in the same shape as every end.
  *
  * `SCHEDULE_ROOM_PAIRS` (`dark-en,light-es`) picks the looks; `SCHEDULE_ROOM_SHOTS` (a folder)
  * also takes pictures, English at 1280×800 and Spanish at 720×600, one index line each. Every wait is for something the room shows.
@@ -34,6 +42,13 @@ const WORDS = {
     parcels: 'Parcel check',
     parcelsWords: 'every parcel has arrived',
     parcelsEnd: 'Every parcel has arrived',
+    stillWatching: (name: string) => `Keep watching “${name}”?`,
+    stoppedWatching: (name: string) => `Stopped watching ${name}`,
+    quietWatch: 'Nothing it follows has changed in 8 days',
+    watchKept: 'Refund status',
+    watchEnds: 'Delivery page',
+    refundWhen: 'the refund is paid',
+    deliveryWhen: 'the parcel is delivered',
   },
   es: {
     name: 'Nombre',
@@ -50,6 +65,13 @@ const WORDS = {
     parcels: 'Revisar paquetes',
     parcelsWords: 'lleguen todos los paquetes',
     parcelsEnd: 'Llegaron todos los paquetes',
+    stillWatching: (name: string) => `¿Seguir vigilando «${name}»?`,
+    stoppedWatching: (name: string) => `Dejó de vigilar ${name}`,
+    quietWatch: 'Lo que sigue no cambió en 8 días',
+    watchKept: 'Estado del reembolso',
+    watchEnds: 'Página de la entrega',
+    refundWhen: 'se pague el reembolso',
+    deliveryWhen: 'se entregue el paquete',
   },
 } as const;
 
@@ -190,8 +212,22 @@ const pairs = (process.env.SCHEDULE_ROOM_PAIRS ?? 'dark-en')
   .map((pair) => pair.trim().split('-') as ['dark' | 'light', Language]);
 const shotsDir = process.env.SCHEDULE_ROOM_SHOTS;
 
+/** An address on this computer that says the same thing on every look. */
+async function serveStill(): Promise<{ server: Server; url: string }> {
+  const server = createServer((_request, response) => {
+    response
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ status: 'In transit' }));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  return { server, url: `http://127.0.0.1:${port}` };
+}
+
 /** What each picture shows, for its index line. */
 const SCENES = {
+  'watch-ask':
+    'A watch until something happens that saw nothing for 8 days asks once, with no turn: “Keep watching …?”, why in one line, Keep and End',
   ended:
     'A dated routine ended by itself: one ended line, its glyph, why from a capital, when once, Start again',
   keep: 'A temporary routine that kept finding nothing asks once: Keep or End, with what it waits for and how long nothing came',
@@ -221,6 +257,7 @@ for (const [theme, language] of pairs) {
       'workspace.agentsPanelOpen': false,
     };
     let app: ElectronApplication | undefined;
+    const still = await serveStill();
     try {
       // 1. An agent, then its routines written while the app is closed.
       note('first launch');
@@ -253,7 +290,23 @@ for (const [theme, language] of pairs) {
       await closeApp(app);
       app = undefined;
       expect(seedRoutines(dataDir, routines(language))).toBe(4);
-      note('routines written; second launch');
+      expect(
+        seedStaleWatches(dataDir, 'Keeper', [
+          {
+            name: w.watchKept,
+            url: `${still.url}/refund.json`,
+            condition: w.refundWhen,
+            text: '{"status":"In transit"}',
+          },
+          {
+            name: w.watchEnds,
+            url: `${still.url}/delivery.json`,
+            condition: w.deliveryWhen,
+            text: '{"status":"In transit"}',
+          },
+        ]),
+      ).toBe(2);
+      note('routines and watches written; second launch');
 
       launched = await launchApp({
         dataDir,
@@ -305,6 +358,37 @@ for (const [theme, language] of pairs) {
       };
       const endedLine = (name: string) =>
         page.locator(`${room} .ab-ended`, { has: page.getByText(w.ended(name), { exact: true }) });
+
+      await test.step('a watch that saw nothing for days asks once; Keep keeps it, End ends it', async () => {
+        note('a watch that saw nothing for days asks once');
+        const cards = page.locator(`${room} .ab-keep[data-kind="watch"]`);
+        // Each asks once, as soon as its look finds nothing new; no turn is spent on it.
+        await expect(cards).toHaveCount(2, { timeout: 60_000 });
+        const kept = cards.filter({ hasText: w.stillWatching(w.watchKept) });
+        const ends = cards.filter({ hasText: w.stillWatching(w.watchEnds) });
+        await expect(kept).toHaveCount(1);
+        await expect(ends).toHaveCount(1);
+        await expect(kept.locator('.ab-keep-why')).toHaveText(w.quietWatch);
+        await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0);
+        await shoot('watch-ask');
+        await kept.locator('[data-choice="keep"]').click();
+        await expect(
+          page
+            .locator(`${room} .th-row[data-settled]`, { hasText: w.watchKept })
+            .locator('.th-row-name'),
+        ).toHaveText(w.kept);
+        await ends.locator('[data-choice="end"]').click();
+        // The one shape of an end: its glyph, whose words, why, Start again and the time.
+        const line = page.locator(`${room} .ab-ended[data-kind="watch"]`, {
+          has: page.getByText(w.stoppedWatching(w.watchEnds), { exact: true }),
+        });
+        await expect(line).toHaveCount(1);
+        await expect(line.locator('.ab-ended-reason')).toContainText(w.endedByYou);
+        await expect(line.locator('[data-action="start-again"]:visible')).toHaveCount(1);
+        await expect(cards).toHaveCount(0);
+        // Asked once: nothing asks again (the next look is a day away; the unit test covers it).
+        await expect(page.locator(`${room} .ab-keep`)).toHaveCount(0);
+      });
 
       await test.step('a dated routine ends by itself, said once', async () => {
         note('a dated routine ends by itself, said once');
@@ -409,6 +493,7 @@ for (const [theme, language] of pairs) {
       expect(errors).toEqual([]);
     } finally {
       if (app !== undefined) await closeApp(app).catch(() => undefined);
+      await new Promise<void>((done) => still.server.close(() => done()));
       removeDir(work);
     }
   });

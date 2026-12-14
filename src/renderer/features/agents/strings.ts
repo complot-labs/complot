@@ -235,6 +235,9 @@ export const agentsStrings = defineStrings({
     didRoutineUpdate: 'Changed a routine ·',
     didRoutinePause: 'Paused or resumed a routine',
     didRoutineDelete: 'Deleted a routine',
+    didWatchStart: 'Started watching',
+    didWatches: 'Checked its watches',
+    didWatchEnd: 'Stopped watching',
     didAgents: 'Looked at the other agents',
     didMessage: 'Sent a message to',
     // An opened step of the app's own tools: what went in, what came back.
@@ -255,12 +258,6 @@ export const agentsStrings = defineStrings({
     didTeamDigest: 'Read the team’s news',
     didRoutineEnd: 'Ended a routine ·',
     doingWatches: 'Setting up a watch',
-    didWatches: 'Looked at its watches',
-    didWatchCreate: 'Created a watch',
-    didWatchUpdate: 'Changed a watch',
-    didWatchPause: 'Paused or resumed a watch',
-    didWatchDelete: 'Deleted a watch',
-    didWatchEnd: 'Ended a watch',
     // …and when it failed: what it could not do, never words that say it happened
     failOpen: 'Could not open',
     failOpenPage: 'Could not open the page',
@@ -334,6 +331,8 @@ export const agentsStrings = defineStrings({
     emptyPage: 'Empty page',
     // The page the agent is acting on: a mark on its card, said in words to a screen reader.
     pageInUse: 'In use',
+    // A watch's own page: on the agent's computer, never one the agent left open.
+    watchedPage: 'A watch keeps this page open',
     allPages: 'All pages',
     pageAddress: 'Address',
 
@@ -827,6 +826,9 @@ export const agentsStrings = defineStrings({
     didRoutineUpdate: 'Cambió una rutina ·',
     didRoutinePause: 'Pausó o reanudó una rutina',
     didRoutineDelete: 'Eliminó una rutina',
+    didWatchStart: 'Empezó a vigilar',
+    didWatches: 'Revisó sus vigilancias',
+    didWatchEnd: 'Dejó de vigilar',
     didAgents: 'Miró los otros agentes',
     didMessage: 'Envió un mensaje a',
     saidSent: 'Enviado',
@@ -846,12 +848,6 @@ export const agentsStrings = defineStrings({
     didTeamDigest: 'Leyó las novedades del equipo',
     didRoutineEnd: 'Terminó una rutina ·',
     doingWatches: 'Preparando una vigilancia',
-    didWatches: 'Miró sus vigilancias',
-    didWatchCreate: 'Creó una vigilancia',
-    didWatchUpdate: 'Cambió una vigilancia',
-    didWatchPause: 'Pausó o reanudó una vigilancia',
-    didWatchDelete: 'Eliminó una vigilancia',
-    didWatchEnd: 'Terminó una vigilancia',
     failOpen: 'No pudo abrir',
     failOpenPage: 'No pudo abrir la página',
     failBack: 'No pudo volver una página atrás',
@@ -918,6 +914,7 @@ export const agentsStrings = defineStrings({
     pageTabs: 'Páginas',
     emptyPage: 'Página vacía',
     pageInUse: 'En uso',
+    watchedPage: 'Una vigilancia mantiene abierta esta página',
     allPages: 'Todas las páginas',
     pageAddress: 'Dirección',
 

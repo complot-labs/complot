@@ -537,12 +537,90 @@ export function seedWatch(
       | undefined;
     if (row === undefined) return false;
     const now = Date.now();
+    // An address on a stand-in host, looked at 10 minutes ago: its next look is hours away, so
+    // nothing is read while the pictures are taken.
     db.prepare(
       `INSERT INTO agents_watches (id, agent_id, app_id, instruction, every_minutes, quiet_from,
-         quiet_to, per_hour, acts_freely, active, seen, last_look_at, created_at, updated_at)
-       VALUES (?, ?, 'stand-in-mail', ?, ?, NULL, NULL, 4, 0, 1, NULL, ?, ?, ?)`,
-    ).run(randomUUID(), row.id, instruction, everyMinutes, now - 10 * 60_000, now - DAY, now - DAY);
+         quiet_to, per_hour, acts_freely, active, seen, last_look_at, created_at, updated_at,
+         kind, name, target, every_seconds)
+       VALUES (?, ?, '', ?, ?, NULL, NULL, 4, 0, 1, NULL, ?, ?, ?, 'address', ?, ?, ?)`,
+    ).run(
+      randomUUID(),
+      row.id,
+      instruction,
+      everyMinutes,
+      now - 10 * 60_000,
+      now - DAY,
+      now - DAY,
+      instruction,
+      JSON.stringify({
+        kind: 'address',
+        url: 'https://orders.example.com/status.json',
+        part: null,
+      }),
+      everyMinutes * 60,
+    );
     return true;
+  } finally {
+    db.close();
+  }
+}
+
+/** A watch until something happens, written while the app is closed. */
+export interface StaleWatch {
+  readonly name: string;
+  readonly url: string;
+  /** What it waits for ("the parcel is delivered"). */
+  readonly condition: string;
+  /** What the address said when it began, and still says. */
+  readonly text: string;
+}
+
+/**
+ * Watches until something happens whose address has said the same for eight days: their next
+ * look is due at once, finds nothing new, and the app asks once whether to keep each.
+ */
+export function seedStaleWatches(
+  dataDir: string,
+  agent: string,
+  watches: readonly StaleWatch[],
+): number {
+  const db = new DatabaseSync(join(dataDir, 'complot.db'));
+  try {
+    const row = db.prepare('SELECT id FROM agents_agents WHERE name = ?').get(agent) as
+      | { id: string }
+      | undefined;
+    if (row === undefined) return 0;
+    const now = Date.now();
+    const began = now - 8 * DAY;
+    const insert = db.prepare(
+      `INSERT INTO agents_watches (id, agent_id, app_id, instruction, every_minutes, quiet_from,
+         quiet_to, per_hour, acts_freely, active, seen, last_look_at, created_at, updated_at,
+         kind, name, target, test, every_seconds, reason, life, reading, baseline, armed,
+         changed_at)
+       VALUES (?, ?, '', ?, 1440, NULL, NULL, 4, 0, 1, NULL, ?, ?, ?, 'address', ?, ?, ?, 86400,
+         ?, ?, ?, ?, 1, ?)`,
+    );
+    for (const watch of watches) {
+      const reading = JSON.stringify({ text: watch.text, ids: null });
+      insert.run(
+        randomUUID(),
+        row.id,
+        `Tell me when ${watch.condition}`,
+        now - 2 * DAY,
+        began,
+        began,
+        watch.name,
+        JSON.stringify({ kind: 'address', url: watch.url, part: null }),
+        JSON.stringify({ kind: 'changes' }),
+        `Know when ${watch.condition}`,
+        JSON.stringify({ kind: 'when', condition: watch.condition }),
+        reading,
+        reading,
+        began,
+      );
+    }
+    return watches.length;
   } finally {
     db.close();
   }

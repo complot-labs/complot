@@ -1013,7 +1013,11 @@ describe('what the reading says', () => {
     expect(briefingReason('Complot stopped before the briefing was written', en)).toBe(
       'Complot closed before it was written',
     );
-    expect(briefingReason('The turn ended failed', en)).toBeNull();
+    // Never a failure without a reason: when the tool gave none, that is said.
+    expect(briefingReason('The turn ended failed', en)).toBe(
+      'The tool ended the turn without saying why',
+    );
+    expect(briefingReason(null, en)).toBe('The tool ended the turn without saying why');
     expect(briefingReason('The usage limit was reached.', en)).toBe('The usage limit was reached');
   });
 });
@@ -1292,5 +1296,59 @@ describe('one act once', () => {
     const askOf = (item: Item) =>
       item.id === 'late' && request.kind === 'request' ? request.request : null;
     expect(ids(withoutActTwice([notice, wake, opened('done')], askOf))).toEqual(['late', 'wake']);
+  });
+});
+
+describe('a watch in the conversation', () => {
+  const watchCall = (id: string, tool: string, input: Record<string, unknown>): Item => ({
+    ...base(id, 'w', T0 + 1000),
+    kind: 'tool',
+    tool: call(`mcp__complot-watches__${tool}`, input, 'done', T0 + 1000, 200),
+  });
+
+  it('a turn that starts a watch names it: “Started watching Score”', () => {
+    const label = () => '';
+    const started = [
+      watchCall('a', 'watch_page', { name: 'Score', part: 'Score' }),
+      watchCall('b', 'watch_address', { url: 'https://league.test/table.json' }),
+    ];
+    const acts = started.map((item) => actOf(node(item), label));
+    expect(summaryWords(phrasesOf(acts), readingStrings.en)).toBe(
+      'Started watching Score and league.test',
+    );
+    expect(summaryWords(phrasesOf(acts.slice(0, 1)), readingStrings.es)).toBe(
+      'Empezó a vigilar Score',
+    );
+    // Listing them starts nothing: the plain words stay.
+    const listed = actOf(node(watchCall('c', 'list_watches', {})), label);
+    expect(summaryWords(phrasesOf([listed]), readingStrings.en)).toBe('Worked on its watches');
+  });
+
+  it('its end is said once: the step that ended it is not drawn above the ended line', () => {
+    const items: Item[] = [
+      {
+        ...base('u', 'w', T0),
+        kind: 'user',
+        text: 'You can stop watching the match clock',
+        attachments: [],
+      },
+      watchCall('stop', 'stop_watch', { id: 'Match clock', reason: 'the match ended' }),
+      {
+        ...base('end', 'w', T0 + 2000),
+        kind: 'notice',
+        notice: {
+          level: 'info',
+          code: 'ended',
+          text: 'Stopped watching “Match clock” · the match ended',
+          resetsAt: null,
+          subject: { kind: 'watch', id: 'w1' },
+          life: { kind: 'watch', name: 'Match clock', reason: 'the match ended', shape: 'address' },
+        },
+      },
+    ];
+    const lines = withOwnLines(items);
+    expect(lines.map((item) => item.id)).toEqual(['u', 'end']);
+    // Without its line (an end that failed, or written elsewhere) the step stays.
+    expect(withOwnLines(items.slice(0, 2)).map((item) => item.id)).toEqual(['u', 'stop']);
   });
 });

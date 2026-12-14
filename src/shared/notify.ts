@@ -46,6 +46,15 @@ export interface NotifyRequest {
   /** What happened, in one short line. */
   readonly body: string;
   readonly target: NotifyTarget | null;
+  /** The one thing it is about, when that can stop needing the person on its own. */
+  readonly about?: NotifyAbout;
+}
+
+/** A watch that stopped looking (`stoppedAt`: that stop, so a later one is told on its own). */
+export interface NotifyAbout {
+  readonly kind: 'watch';
+  readonly id: string;
+  readonly stoppedAt: number;
 }
 
 /** The older shape the agents domain sends; read as a request. */
@@ -56,6 +65,7 @@ export interface Notification {
   readonly agentId: string | null;
   readonly threadId: string | null;
   readonly urgency: 'normal' | 'high';
+  readonly about?: NotifyAbout;
 }
 
 /**
@@ -83,6 +93,11 @@ export interface Presence {
   readonly roomId?: string | null;
   /** When the person last typed in the window; `null` when not recently. */
   readonly typedAt: number | null;
+  /**
+   * When the person last pressed a key or the pointer anywhere in the window, reported at
+   * most once a minute; absent from older windows.
+   */
+  readonly activeAt?: number | null;
 }
 
 export type Delivery = 'inApp' | 'desktop';
@@ -256,6 +271,9 @@ export function parsePresence(value: unknown): Presence | undefined {
   if (v.typedAt !== null && (typeof v.typedAt !== 'number' || !Number.isFinite(v.typedAt))) {
     return undefined;
   }
+  const activeAt =
+    typeof v.activeAt === 'number' && Number.isFinite(v.activeAt) ? v.activeAt : null;
+  if (v.activeAt !== undefined && v.activeAt !== null && activeAt === null) return undefined;
   return {
     focused: v.focused,
     visible: v.visible,
@@ -263,6 +281,7 @@ export function parsePresence(value: unknown): Presence | undefined {
     agentId: v.agentId,
     roomId: (v.roomId as string | null | undefined) ?? null,
     typedAt: v.typedAt as number | null,
+    activeAt,
   };
 }
 

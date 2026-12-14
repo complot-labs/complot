@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { NotifyRequest, Presence } from '../../shared/notify';
+import { fromNotification } from './index';
 import { decide, Pace, type RuleInput } from './rules';
-import { HELD_MS, Withheld } from './withheld';
+import { HELD_MS, stillDue, Withheld } from './withheld';
 
 const NOW = 1_800_000_000_000;
 
@@ -82,5 +83,47 @@ describe('an ask held back because it was in sight', () => {
     const held = new Withheld();
     held.hold({ ...ask, kind: 'done', body: 'Done' }, NOW);
     expect(held.release(inTray, NOW + 30, always)).toEqual([]);
+  });
+});
+
+describe('a stopped watch held back because it was in sight', () => {
+  // As the agents domain raises it: needs the person, about that watch and that stop.
+  const stopped = fromNotification({
+    title: 'Scout',
+    body: 'Score stopped: signed out. Sign in on Scout’s computer to start it again.',
+    agentId: 'a1',
+    threadId: 't1',
+    urgency: 'high',
+    about: { kind: 'watch', id: 'w1', stoppedAt: NOW - 5 },
+  });
+  /** Scout waits for nothing (a stop is no ask); the watch is stopped since `at`, or runs. */
+  const there = (at: number | null) => ({
+    waits: () => false,
+    watchStopped: (id: string) => (id === 'w1' ? at : null),
+  });
+
+  it('is said once when the window leaves the screen and the watch is still stopped', () => {
+    const held = new Withheld();
+    held.hold(stopped, NOW);
+    const due = (request: NotifyRequest) => stillDue(request, there(NOW - 5));
+    expect(held.release(inTray, NOW + 30, due)).toEqual([stopped]);
+    expect(held.release(inTray, NOW + 60, due)).toEqual([]);
+  });
+
+  it('is not said once the watch runs again or stopped anew (that stop says itself)', () => {
+    for (const at of [null, NOW + 10]) {
+      const held = new Withheld();
+      held.hold(stopped, NOW);
+      expect(held.release(inTray, NOW + 30, (request) => stillDue(request, there(at)))).toEqual([]);
+    }
+  });
+
+  it('is kept apart from an ask of the same agent held at the same moment', () => {
+    const held = new Withheld();
+    held.hold(stopped, NOW);
+    held.hold(ask, NOW + 5);
+    const due = (request: NotifyRequest) =>
+      stillDue(request, { ...there(NOW - 5), waits: () => true });
+    expect(held.release(inTray, NOW + 30, due)).toEqual([stopped, ask]);
   });
 });

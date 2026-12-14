@@ -43,6 +43,8 @@ export const TEAM_NOTICES: readonly string[] = [
   'briefing',
   'checkIn',
   'agentMade',
+  'draft',
+  'nudge',
 ];
 
 export function isTeamNotice(item: NoticeItem): boolean {

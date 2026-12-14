@@ -151,6 +151,11 @@ function Computer({
             <Icon name="hand" size={14} />
           </span>
         )}
+        {page.watched && (
+          <span className="ag-card-held" role="img" aria-label={s.watchedPage}>
+            <Icon name="eye" size={14} />
+          </span>
+        )}
         {mark !== null && (
           <span
             className="ag-card-dot"
@@ -160,6 +165,16 @@ function Computer({
           />
         )}
         {more > 0 && <span className="ag-card-more">{c.morePages(more)}</span>}
+        {/* Pages a watch keeps are its own, said apart from the agent's, with the watch's eye. */}
+        {computer.watching > 0 && (
+          <span
+            className="ag-card-more ag-card-watching"
+            title={c.watchedPagesLabel(computer.watching)}
+          >
+            <Icon name="eye" size={14} />
+            {c.watchedPages(computer.watching)}
+          </span>
+        )}
       </span>
       {/* Where the panel is a sheet over the conversation, the ask is not seen there: the card
           says it. Beside the conversation it is said once, above the field. */}

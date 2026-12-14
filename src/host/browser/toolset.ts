@@ -34,6 +34,7 @@ import {
   isLoopbackOrigin,
   sendsByKey,
 } from './policy';
+import type { BrowserCall, PartFound } from './service';
 import { type SiteRules, siteOf } from './sites';
 import {
   ASK_FIRST,
@@ -47,6 +48,13 @@ import {
   spendGate,
 } from './spending';
 import type { browserStrings } from './strings';
+import {
+  LOCATE_ELEMENT,
+  type LocatedPart,
+  locateWords,
+  WHOLE_PART,
+  WHOLE_TEXT,
+} from './watch-pages';
 
 /** What a grant of the `browser` toolset says (`options.browser`). */
 export interface BrowserToolOptions {
@@ -761,7 +769,7 @@ export class BrowserTools {
       if (state.tabId === tab.id) state.tabId = null;
       return result(`Closed tab ${tab.id}.`, tab);
     }
-    const tabs = core.listSync().filter((tab) => tab.profile === profile);
+    const tabs = this.#agentTabs(profile);
     if (tabs.length === 0) return 'No tabs are open. Call navigate with a url to open one.';
     const current = state.tabId ?? this.#fallbackTab(profile)?.id ?? null;
     const lines = tabs
@@ -1432,17 +1440,21 @@ export class BrowserTools {
 
   #ownTab(tabId: string, profile: ProfileId): EngineTab {
     const tab = this.#o.core.engineTab(tabId);
-    if (tab === null || tab.profile !== profile) {
+    if (tab === null || tab.profile !== profile || tab.openedBy === 'watch') {
       throw new ToolError(`There is no tab ${tabId} in this browser. Call tabs to list them.`);
     }
     return tab;
   }
 
-  #fallbackTab(profile: ProfileId): EngineTab | null {
-    const tabs = this.#o.core
+  /** The agent's pages: a watch's own page is never one of them (`watch-pages.ts`). */
+  #agentTabs(profile: ProfileId): EngineTab[] {
+    return this.#o.core
       .listSync()
-      .filter((tab) => tab.profile === profile)
-      .sort((a, b) => b.createdAt - a.createdAt);
+      .filter((tab) => tab.profile === profile && tab.openedBy !== 'watch');
+  }
+
+  #fallbackTab(profile: ProfileId): EngineTab | null {
+    const tabs = this.#agentTabs(profile).sort((a, b) => b.createdAt - a.createdAt);
     return tabs[0] ?? null;
   }
 
@@ -1652,6 +1664,42 @@ export class BrowserTools {
         this.#allowed.set(key, sites);
       }
     }
+  }
+
+  // ------------------------------------------------- for page watches
+
+  /**
+   * The part of the page an agent names for a watch, on the conversation's
+   * current page (or `tabId`): a reference from read or find (`e12`), or the
+   * words the part shows now. Read only: nothing on the page changes.
+   */
+  async partOf(call: BrowserCall, what: string | null, tabId: string | null): Promise<PartFound> {
+    const context = asBrowserCall(call);
+    const tab = this.#tabFor(context, tabId);
+    return this.#serial(tab.id, async () => {
+      const { core } = this.#o;
+      let current = core.engineTab(tab.id) ?? tab;
+      if (current.asleep) current = await core.call('wake', { tabId: tab.id });
+      if (current.crashed) {
+        throw new ToolError('The page crashed. Call navigate with action "reload" first.');
+      }
+      const pilot = this.pilot(tab.id);
+      if (what === null) {
+        const text = await pilot.evaluate<string>(WHOLE_TEXT);
+        return { tabId: tab.id, url: current.url, title: current.title, part: WHOLE_PART, text };
+      }
+      const words = what.trim();
+      const found = /^e\d+$/i.test(words)
+        ? await pilot.call<LocatedPart | null>(await pilot.target(words), LOCATE_ELEMENT)
+        : await pilot.evaluate<LocatedPart | null>(locateWords(words));
+      if (found === null || found.css === '') {
+        throw new ToolError(
+          `Nothing on the page shows "${clean(words, 80)}". Read the page, then name the part by its reference, like e12.`,
+        );
+      }
+      const { text, ...part } = found;
+      return { tabId: tab.id, url: current.url, title: current.title, part, text };
+    });
   }
 
   /** A purchase allowed after its call returned: its one final action, on any tab of that site. */
@@ -1909,3 +1957,8 @@ function paged(
 }
 
 export type { Target };
+
+/** Another toolset's call, as the browser's own: the same grant, this browser's options. */
+function asBrowserCall(call: BrowserCall): Context {
+  return { ...call.context, options: parseBrowserOptions(call.options) };
+}

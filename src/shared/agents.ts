@@ -16,9 +16,18 @@
  */
 
 import type { PolicyMode } from './browser';
+import type { Greeting, Nudge, ReplyDraft } from './presence';
 import type { Ending, Life } from './routine-life';
 import type { PersonRequest, ProviderId, Thread } from './sessions';
 import { choice, flag, integer } from './setting';
+import type {
+  AddressPart,
+  WatchKind,
+  WatchLife,
+  WatchStop,
+  WatchTarget,
+  WatchTest,
+} from './watch-kinds';
 
 // ------------------------------------------------------------------- agents
 
@@ -764,15 +773,29 @@ export interface ConnectedApp {
 // ------------------------------------------------------------------ watches
 
 /**
- * An agent watching a connected app (a mail account): the app looks on its
- * own every `everyMinutes`, spends no turn while nothing is new, and wakes
- * the agent with only what arrived since the last look, under `instruction`.
+ * An agent watching something: a connected app (a mail account, or one of an
+ * app's read tools), a part of a page in its own browser, or an address read
+ * without a browser (`./watch-kinds`). The app looks on its own every
+ * `everySeconds`, spends no turn while its test is false, and wakes the agent
+ * with what changed, under `instruction`. Every watch knows why it exists
+ * (`reason`) and when it ends (`life`); an ended watch is kept, with how and
+ * why (`ended`), and can be started again.
  */
 export interface Watch {
   readonly id: string;
   readonly agentId: string;
-  readonly appId: string;
+  /** What it follows (`app` for every watch made before the other kinds). */
+  readonly kind: WatchKind;
+  /** What the person and the agent call it: the app's name for a mail watch. */
+  readonly name: string;
+  /** The connected app it reads (`app` only). */
+  readonly appId: string | null;
+  /** `null`: what arrives in `appId` (a mail watch). */
+  readonly target: WatchTarget | null;
+  readonly test: WatchTest;
   readonly instruction: string;
+  readonly everySeconds: number;
+  /** `everySeconds` in whole minutes, rounded up (older readers). */
   readonly everyMinutes: number;
   /** Local `HH:mm` hours in which it neither looks nor wakes; what arrives is told after. */
   readonly quiet: { readonly from: string; readonly to: string } | null;
@@ -782,47 +805,93 @@ export interface Watch {
   readonly actsFreely: boolean;
   readonly active: boolean;
   readonly lastLookAt: number | null;
+  /** When what it reads last changed (or its test was last true). */
+  readonly changedAt: number | null;
+  /** What it read last, short, as the page or the app gave it (`null` for a mail watch). */
+  readonly reading: string | null;
+  /** Why it exists, in the person's terms; `null` for a watch made before watches had one. */
+  readonly reason: string | null;
+  /** How long it runs; `null` for a watch made before: it runs until it is stopped. */
+  readonly life: WatchLife | null;
+  /** It ended: kept, not looking, with how and why. */
+  readonly ended: Ending | null;
+  /** It stopped looking on its own after a few failed looks, and said so once. */
+  readonly stopped: WatchStop | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
 
 export interface WatchDraft {
   readonly agentId: string;
-  readonly appId: string;
+  /** Left out: `app`. */
+  readonly kind?: WatchKind;
+  /** Left out: the app's name, or the page's or the address's site. */
+  readonly name?: string | null;
+  /** The connected app (`app` only). */
+  readonly appId?: string | null;
+  /** Left out for a mail watch; required for a page or an address. */
+  readonly target?: WatchTarget | null;
+  readonly test?: WatchTest | null;
   readonly instruction: string;
+  /** Left out: `everyMinutes`, else the kind's own default. */
+  readonly everySeconds?: number;
   readonly everyMinutes?: number;
   readonly quiet?: { readonly from: string; readonly to: string } | null;
   readonly perHour?: number;
   readonly actsFreely?: boolean;
+  readonly reason?: string | null;
+  /** Left out or `null`: until it is stopped. */
+  readonly life?: WatchLife | null;
 }
 
 export interface WatchPatch {
+  readonly name?: string;
   readonly instruction?: string;
+  readonly test?: WatchTest;
+  readonly everySeconds?: number;
   readonly everyMinutes?: number;
   readonly quiet?: { readonly from: string; readonly to: string } | null;
   readonly perHour?: number;
   readonly actsFreely?: boolean;
+  readonly reason?: string | null;
+  readonly life?: WatchLife | null;
+  /** An address watch's address. */
+  readonly url?: string;
 }
 
 /**
  * What one look found and did: the first look only learns what is already
- * there (`first`); `nothingNew`; `woke` the agent; did not wake because of the
- * ceiling (`ceiling`: what it found waits for the next hour); did not look in
- * quiet hours (`quiet`) or while the agent is paused (`paused`); or the look
- * failed (`failed`, `reason`). Looks in a row that ended the same way are one
- * entry (`looks`, from `at` to `until`).
+ * there (`first`); `nothingNew`; `woke` the agent; saw a change it holds for
+ * now (`held`: the last wake is still running or waiting for the person, or
+ * came less than a minute ago); did not wake because of the ceiling
+ * (`ceiling`: what it found waits for the next hour); did not look in quiet
+ * hours (`quiet`) or while the agent is paused (`paused`); the look failed
+ * (`failed`, `reason`); the watch stopped looking after failed looks
+ * (`stopped`, `reason`) or ended (`ended`). Looks in a row that ended the same
+ * way are one entry (`looks`, from `at` to `until`).
  */
 export type WatchOutcome =
   | 'first'
   | 'nothingNew'
   | 'woke'
+  | 'held'
   | 'ceiling'
   | 'quiet'
   | 'paused'
-  | 'failed';
+  | 'failed'
+  | 'stopped'
+  | 'ended';
 
 /** Why a look failed, for an interface to word. */
-export type WatchFailure = 'lapsed' | 'noLister' | 'unreachable' | 'appGone' | 'other';
+export type WatchFailure =
+  | 'lapsed'
+  | 'noLister'
+  | 'unreachable'
+  | 'appGone'
+  | 'signedOut'
+  | 'blocked'
+  | 'gone'
+  | 'other';
 
 export interface WatchLook {
   readonly id: number;
@@ -834,10 +903,18 @@ export interface WatchLook {
   readonly found: number;
   readonly outcome: WatchOutcome;
   readonly reason: WatchFailure | null;
-  /** The system's or the app's own words for a failure, a detail only. */
+  /**
+   * For `woke` and `held`, what changed in one line ("1 – 0 → 2 – 0"); for a
+   * failure, the system's or the app's own words, a detail only.
+   */
   readonly detail: string | null;
   /** The conversation a wake went to. */
   readonly threadId: string | null;
+  /**
+   * For `held`: what held the change back: the last wake still running or waiting for the
+   * person, or it came less than a minute ago (`window`).
+   */
+  readonly held?: 'running' | 'waiting' | 'window' | null;
 }
 
 /** A new connected app, with its secret values (stored encrypted, never returned). */
@@ -1348,15 +1425,18 @@ export interface AgentsDomain {
       params: { readonly id: string; readonly reason: string | null };
       result: Routine;
     };
-    /** The answer to "Keep it?", asked once about a temporary routine that outlived its sense. */
+    /**
+     * The answer to "Keep it?", asked once about a temporary routine that outlived its sense, or
+     * to "Keep watching?" about a watch until something happens that saw no change for days.
+     */
     answerLife: {
       params: {
-        readonly kind: 'routine';
+        readonly kind: 'routine' | 'watch';
         readonly id: string;
         readonly noticeId: string;
         readonly answer: 'keep' | 'end';
       };
-      result: Routine;
+      result: Routine | Watch;
     };
     /** Everything set to happen across all agents, from `from` (a local midnight) for `days` days. */
     schedule: {
@@ -1494,6 +1574,24 @@ export interface AgentsDomain {
       params: { readonly watchId: string; readonly limit: number };
       result: readonly WatchLook[];
     };
+    /**
+     * Opens what a page or an address watch reads in its agent's browser, in the person's
+     * hands (to sign in again after the watch stopped because the site signed out).
+     */
+    openWatchPage: { params: { readonly id: string }; result: { readonly tabId: string } };
+    /**
+     * The system is going to sleep or woke (main's power events): watches look at nothing while
+     * asleep and once each on waking. Main only.
+     */
+    power: { params: { readonly state: 'suspend' | 'resume' }; result: void };
+    /**
+     * Reads an address once, as the agent's watch would, for the form: all of it first, then
+     * each part it can follow with what it holds now. Fails with why it could not be read.
+     */
+    readAddress: {
+      params: { readonly agentId: string; readonly url: string };
+      result: readonly AddressPart[];
+    };
 
     // ------------------------------------------------------ chief of staff
     /**
@@ -1578,6 +1676,53 @@ export interface AgentsDomain {
       params: { readonly agentId: string };
       result: { readonly threadId: string; readonly turnId: string | null };
     };
+    /** The times the chief spoke first, newest first (also `greetingChanged`). */
+    greetings: { params: { readonly limit: number | null }; result: readonly Greeting[] };
+    /** Replies the agents prepared for mails, newest first (also `draftChanged`). */
+    drafts: { params: { readonly limit: number | null }; result: readonly ReplyDraft[] };
+    /** The person changes a prepared reply before sending it. */
+    editDraft: {
+      params: {
+        readonly id: string;
+        readonly to: string;
+        readonly subject: string;
+        readonly body: string;
+      };
+      result: ReplyDraft;
+    };
+    /** The person's press: sends the prepared reply through that app's own tool. */
+    sendDraft: { params: { readonly id: string }; result: ReplyDraft };
+    /** The small cards under greetings, newest first (also `nudgeChanged`). */
+    nudges: { params: { readonly limit: number | null }; result: readonly Nudge[] };
+    /** `accept`: Open it, or the offer's own action; `later`: Not now, remembered. */
+    answerNudge: {
+      params: { readonly id: string; readonly answer: 'accept' | 'later' };
+      result: Nudge;
+    };
+    /**
+     * Test hook (`COMPLOT_TEST_PRESENCE`, never packaged): moves the clock the chief greets by
+     * forward by `shiftMs`, then counts the person as active, so a scripted run sees a new day
+     * or a return after hours without waiting for one.
+     */
+    /**
+     * Scripted runs only (`COMPLOT_TEST_PRESENCE`): time moves on by `shiftMs` and the person
+     * is active again; with `prepare`, the chief first prepares that reply in its conversation,
+     * as its own tool would.
+     */
+    presenceTest: {
+      params: {
+        readonly shiftMs: number;
+        readonly prepare?: {
+          readonly app: string;
+          readonly to: string;
+          readonly subject: string;
+          readonly body: string;
+          readonly about: string | null;
+        };
+      };
+      /** What the chief decided (`greet:first`, `hold:typing`, `quiet:notAway` …) and how long gathering took. */
+      result: { readonly decision: string; readonly gatherMs: number };
+    };
   };
   events: {
     changed: Agent;
@@ -1607,6 +1752,9 @@ export interface AgentsDomain {
     roomChanged: Room;
     roomRemoved: { readonly id: string };
     roomMessage: RoomMessage;
+    greetingChanged: Greeting;
+    draftChanged: ReplyDraft;
+    nudgeChanged: Nudge;
   };
 }
 

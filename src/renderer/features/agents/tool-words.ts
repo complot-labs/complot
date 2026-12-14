@@ -55,15 +55,8 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'suggest_routine',
     'end_routine',
   ],
-  // A watch on a connected app, kept by the agent as it keeps its routines.
-  watches: [
-    'list_watches',
-    'create_watch',
-    'update_watch',
-    'pause_watch',
-    'delete_watch',
-    'end_watch',
-  ],
+  // A watch on a page, an address or an app's tool, kept by the agent as it keeps its routines.
+  watches: ['list_watches', 'watch_page', 'watch_address', 'watch_app', 'stop_watch'],
   agents: [
     'list_agents',
     'send_message',
@@ -360,18 +353,15 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
       return only(s.didTeamStatus);
     case 'agents.team_digest':
       return only(s.didTeamDigest);
+    case 'watches.watch_page':
+    case 'watches.watch_app':
+      return on(s.didWatchStart, input.name ?? input.app);
+    case 'watches.watch_address':
+      return { name: s.didWatchStart, target: words(input.name) ?? siteOf(input.url) };
     case 'watches.list_watches':
       return only(s.didWatches);
-    case 'watches.create_watch':
-      return only(s.didWatchCreate);
-    case 'watches.update_watch':
-      return only(s.didWatchUpdate);
-    case 'watches.pause_watch':
-      return only(s.didWatchPause);
-    case 'watches.delete_watch':
-      return only(s.didWatchDelete);
-    case 'watches.end_watch':
-      return only(s.didWatchEnd);
+    case 'watches.stop_watch':
+      return on(s.didWatchEnd, input.id);
     default:
       return only(doingWords(call, s));
   }

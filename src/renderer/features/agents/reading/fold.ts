@@ -259,11 +259,14 @@ export function withOwnLines(
   let waiting: NoticeItem[] = [];
   const { told, ends } = toldBefore(items, options.isReminder ?? (() => false));
   const started = new Map<string, number>();
+  // Turns where a watch's end has its own line: the step that ended it is not drawn above it.
+  const watchEnds = new Set<string>();
   for (const item of items) {
     if (item.kind === 'user' && item.turnId !== null) started.set(item.turnId, item.at);
     if (isEnded(item) && item.turnId !== null) {
       const at = started.get(item.turnId);
       if (at !== undefined) turnStarts.set(item, at);
+      if (item.notice.life?.kind === 'watch') watchEnds.add(item.turnId);
     }
   }
   const place = (): void => {
@@ -275,6 +278,13 @@ export function withOwnLines(
     if (item.kind === 'reasoning' && !item.streaming && item.text.trim() === '') {
       changed = true;
       continue;
+    }
+    if (item.kind === 'tool' && item.turnId !== null && watchEnds.has(item.turnId)) {
+      const own = ownCall(item.tool.name);
+      if (own?.toolset === 'watches' && own.tool === 'stop_watch' && item.tool.status === 'done') {
+        changed = true;
+        continue;
+      }
     }
     if (item.kind === 'tool' && refusedCredential(item.tool)) {
       // Said where the person sees it at once, never folded among the steps.
@@ -1024,7 +1034,19 @@ export function actOf(node: WorkNode, label: (tool: ToolCall) => string): Act | 
         if (own.tool === 'end_routine') return null;
         return { kind: 'routines', thing: null };
       case 'watches':
-        if (own.tool === 'end_watch') return null;
+        // Its end, too, is a line of its own (`watch-duties.ts` ended).
+        if (own.tool === 'stop_watch') return null;
+        // A watch it started is named: the turn's line reads "Started watching Score".
+        if (tool.status === 'done' && own.tool.startsWith('watch_')) {
+          const name = inputField(tool, 'name');
+          const started =
+            typeof name === 'string' && name.trim() !== ''
+              ? name.trim()
+              : own.tool === 'watch_address'
+                ? siteOf(inputField(tool, 'url'))
+                : null;
+          if (started !== null) return { kind: 'watches', thing: started };
+        }
         return { kind: 'watches', thing: null };
       case 'agents':
         // A message or a task handed over is its own card, said once there.

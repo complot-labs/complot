@@ -20,12 +20,19 @@ import { catalogApp } from '../../shared/app-catalog';
 import { POLICY_MODES, type PolicyMode } from '../../shared/browser';
 import { type Life, LifeError, parseLife } from '../../shared/routine-life';
 import { RpcError } from '../../shared/rpc/errors';
+import {
+  parseWatchTarget,
+  parseWatchTest,
+  WATCH_KINDS,
+  type WatchKind,
+} from '../../shared/watch-kinds';
 import { type OsBridge, parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { checkedAddress, connectWithKey, type KeyTarget } from './app-keys';
 import { connectStore, type StoreGiven, type StoreTarget } from './app-stores';
 import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
+import { DraftError, repliesToolset } from './drafts';
 import { agentsMigrations } from './migrations';
 import { systemTimeZone, upcoming } from './schedule';
 import { catalogSite, type ListedSite } from './sites';
@@ -39,6 +46,8 @@ import {
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
 import { readSchedule } from './understand';
+import { parseWatchLife } from './watch-life';
+import { watchesToolset } from './watch-tools';
 
 type Obj = Record<string, unknown>;
 
@@ -283,6 +292,16 @@ function chiefWaits(): { readonly chiefWaits?: Waits } {
 }
 
 /**
+ * How much faster than their pace watches are checked. Test hook (never passed to a packaged
+ * build): `COMPLOT_TEST_WATCH_PACE`, a factor from 1 to 20, so a scripted run holds the
+ * checks of half an hour in ten minutes.
+ */
+function watchPace(): { readonly watchPace?: number } {
+  const pace = Number(process.env.COMPLOT_TEST_WATCH_PACE ?? '');
+  return Number.isFinite(pace) && pace > 1 && pace <= 20 ? { watchPace: pace } : {};
+}
+
+/**
  * A listed service's address. Test hook: `COMPLOT_TEST_APP_ADDRESSES`, a JSON
  * object of service id → address, points a listed service at a stand-in.
  */
@@ -394,6 +413,22 @@ function quietOf(value: unknown): { from: string; to: string } | null | undefine
   return { from: str(p.from, 'quiet.from', 5), to: str(p.to, 'quiet.to', 5) };
 }
 
+function watchKindOf(value: unknown): WatchKind {
+  if (typeof value !== 'string' || !(WATCH_KINDS as readonly string[]).includes(value)) {
+    throw new RpcError('invalid_params', `kind must be one of ${WATCH_KINDS.join(', ')}`);
+  }
+  return value as WatchKind;
+}
+
+/** A watch's part that failed its check is a refusal the person reads. */
+function checkedWatch<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    throw new AgentsError('agents.invalid', error instanceof Error ? error.message : String(error));
+  }
+}
+
 function intOrUndefined(
   value: unknown,
   what: string,
@@ -401,6 +436,24 @@ function intOrUndefined(
   max: number,
 ): number | undefined {
   return value === undefined || value === null ? undefined : int(value, what, min, max);
+}
+
+const limitOf = (value: unknown): number =>
+  value === null || value === undefined ? 50 : int(value, 'limit', 1, 200);
+
+/** A reply's or a card's refusal is said in its own words. */
+async function drafted<T>(work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (
+      error instanceof DraftError ||
+      (error instanceof Error && error.message === 'That card is gone')
+    ) {
+      throw new RpcError('invalid_params', error.message);
+    }
+    throw error;
+  }
 }
 
 /** Domain refusals become RPC errors with their code; anything else stays internal. */
@@ -446,12 +499,30 @@ export default defineDomain('agents', {
         newAgentsPerDay: () => settings.get('agents.newAgentsPerDay'),
         teamSize: () => settings.get('agents.teamSize'),
         language: () => settings.get('general.language'),
+        speaksFirst: () => settings.get('presence.speaksFirst'),
+        dailyTip: () => settings.get('presence.dailyTip'),
       },
+      // What the chief says first reads the person's projects and their changes (Code's own reads).
+      code: () => ({
+        projects: async () =>
+          (await ctx.service('projects').list()).map((project) => ({
+            id: project.id,
+            name: project.name,
+            path: project.path,
+            lastOpenedAt: project.lastOpenedAt,
+            exists: project.exists,
+          })),
+        changes: async (folder) => {
+          const status = await ctx.service('git').status(folder);
+          return { files: status.files.length, ahead: status.ahead };
+        },
+      }),
       emit: (event, payload) => ctx.emit(event, payload),
       box: os,
       trash: os === null ? null : (path) => os.trash(path),
       openUrl: signInOpener(os),
       ...chiefWaits(),
+      ...watchPace(),
       site: listedSite,
       ...(storeOrigin() === undefined ? {} : { storeOrigin: storeOrigin() }),
     });
@@ -463,6 +534,13 @@ export default defineDomain('agents', {
       tools.register(personToolset(host)),
       tools.register(routinesToolset(host)),
       tools.register(agentsToolset(host)),
+      tools.register(
+        repliesToolset({
+          prepareReply: (agentId, threadId, input, signal) =>
+            core.drafts.prepare(agentId, threadId, input, signal),
+        }),
+      ),
+      tools.register(watchesToolset(core.watchTools())),
     ];
     const offContributor = sessions.addContributor((thread) => core.contribute(thread));
     // Every agent's workspace is a files root: the interface lists, reads, reveals
@@ -477,7 +555,15 @@ export default defineDomain('agents', {
       status: (agentId) => core.status.get(agentId),
       roomOfThread: (threadId) => core.roomStore.roomOfThread(threadId)?.roomId ?? null,
       chiefOfThread: (threadId) => core.chiefOfThread(threadId),
+      heard: (presence) => {
+        void core.greeter.heard(presence);
+      },
+      spokeFirst: (threadId) => core.greeter.spokeFirst(threadId),
       subscribe: (listener) => core.subscribe(listener),
+      watchStopped: (id) => {
+        const watch = core.watches.get(id);
+        return watch === null || watch.ended !== null ? null : (watch.stopped?.at ?? null);
+      },
     });
     askWaitTestHook(core);
     await core.start();
@@ -676,13 +762,14 @@ export default defineDomain('agents', {
       },
       answerLife: (params) => {
         const p = obj(params);
-        oneOf(p.kind, ['routine'] as const, 'kind');
+        const kind = oneOf(p.kind, ['routine', 'watch'] as const, 'kind');
+        const which = id(p.id);
+        const noticeId = str(p.noticeId, 'noticeId', 128);
+        const answer = oneOf(p.answer, ['keep', 'end'] as const, 'answer');
         return guard(() =>
-          core.answerLife(
-            id(p.id),
-            str(p.noticeId, 'noticeId', 128),
-            oneOf(p.answer, ['keep', 'end'] as const, 'answer'),
-          ),
+          kind === 'watch'
+            ? core.watchDuties.answerLife(which, noticeId, answer)
+            : core.answerLife(which, noticeId, answer),
         );
       },
       schedule: (params) => {
@@ -833,16 +920,26 @@ export default defineDomain('agents', {
         const p = obj(params);
         return guard(() => {
           const quiet = quietOf(p.quiet);
-          const every = intOrUndefined(p.everyMinutes, 'everyMinutes', 1, 60);
+          const every = intOrUndefined(p.everyMinutes, 'everyMinutes', 1, 1440);
+          const seconds = intOrUndefined(p.everySeconds, 'everySeconds', 10, 86400);
           const perHour = intOrUndefined(p.perHour, 'perHour', 1, 60);
+          const kind = p.kind === undefined || p.kind === null ? 'app' : watchKindOf(p.kind);
+          const target = checkedWatch(() => parseWatchTarget(p.target));
           return core.createWatch({
             agentId: id(p.agentId, 'agentId'),
-            appId: id(p.appId, 'appId'),
+            kind,
+            appId: p.appId === undefined || p.appId === null ? null : id(p.appId, 'appId'),
             instruction: str(p.instruction, 'instruction', 2000),
+            ...(p.name === undefined || p.name === null ? {} : { name: str(p.name, 'name', 80) }),
+            ...(target === null ? {} : { target }),
+            ...(p.test === undefined ? {} : { test: checkedWatch(() => parseWatchTest(p.test)) }),
             ...(quiet === undefined ? {} : { quiet }),
             ...(every === undefined ? {} : { everyMinutes: every }),
+            ...(seconds === undefined ? {} : { everySeconds: seconds }),
             ...(perHour === undefined ? {} : { perHour }),
             ...(p.actsFreely === undefined ? {} : { actsFreely: bool(p.actsFreely, 'actsFreely') }),
+            ...(p.reason === undefined ? {} : { reason: strOrNull(p.reason, 'reason', 600) }),
+            ...(p.life === undefined ? {} : { life: checkedWatch(() => parseWatchLife(p.life)) }),
           });
         });
       },
@@ -851,18 +948,39 @@ export default defineDomain('agents', {
         const patch = obj(p.patch, 'patch');
         return guard(() => {
           const quiet = quietOf(patch.quiet);
-          const every = intOrUndefined(patch.everyMinutes, 'everyMinutes', 1, 60);
+          const every = intOrUndefined(patch.everyMinutes, 'everyMinutes', 1, 1440);
+          const seconds = intOrUndefined(patch.everySeconds, 'everySeconds', 10, 86400);
           const perHour = intOrUndefined(patch.perHour, 'perHour', 1, 60);
           return core.updateWatch(id(p.id), {
+            ...(patch.name === undefined ? {} : { name: str(patch.name, 'name', 80) }),
             ...(patch.instruction === undefined
               ? {}
               : { instruction: str(patch.instruction, 'instruction', 2000) }),
+            ...(patch.test === undefined
+              ? {}
+              : { test: checkedWatch(() => parseWatchTest(patch.test)) }),
             ...(quiet === undefined ? {} : { quiet }),
             ...(every === undefined ? {} : { everyMinutes: every }),
+            ...(seconds === undefined ? {} : { everySeconds: seconds }),
             ...(perHour === undefined ? {} : { perHour }),
             ...(patch.actsFreely === undefined
               ? {}
               : { actsFreely: bool(patch.actsFreely, 'actsFreely') }),
+            ...(patch.reason === undefined
+              ? {}
+              : { reason: strOrNull(patch.reason, 'reason', 600) }),
+            ...(patch.life === undefined
+              ? {}
+              : { life: checkedWatch(() => parseWatchLife(patch.life)) }),
+            ...(patch.url === undefined
+              ? {}
+              : {
+                  url: checkedWatch(
+                    () =>
+                      (parseWatchTarget({ kind: 'address', url: patch.url }) as { url: string })
+                        .url,
+                  ),
+                }),
           });
         });
       },
@@ -870,6 +988,25 @@ export default defineDomain('agents', {
       setWatchActive: (params) => {
         const p = obj(params);
         return guard(() => core.setWatchActive(id(p.id), bool(p.active, 'active')));
+      },
+      openWatchPage: (params) => guard(() => core.watchDuties.openPage(id(obj(params).id))),
+      power: (params, peer) => {
+        if (peer.kind !== 'main' && peer.kind !== 'test') {
+          throw new RpcError('invalid_params', 'Only the app says the system sleeps or wakes');
+        }
+        const state = obj(params).state;
+        if (state !== 'suspend' && state !== 'resume') {
+          throw new RpcError('invalid_params', 'state must be suspend or resume');
+        }
+        if (state === 'suspend') core.watchRunner.suspend();
+        else core.watchRunner.resume();
+      },
+      readAddress: (params) => {
+        const p = obj(params);
+        const url = checkedWatch(
+          () => (parseWatchTarget({ kind: 'address', url: p.url }) as { url: string }).url,
+        );
+        return guard(() => core.watchDuties.readAddress(id(p.agentId, 'agentId'), url));
       },
       watchLooks: (params) => {
         const p = obj(params);
@@ -994,6 +1131,70 @@ export default defineDomain('agents', {
         return guard(() => core.acceptProposal(id(p.id), picks));
       },
       dismissProposal: (params) => guard(() => core.dismissProposal(id(obj(params).id))),
+
+      // The chief speaks first: its greetings, the replies prepared for mails, the cards.
+      greetings: (params) => core.greeter.greetings.list(limitOf(obj(params).limit)),
+      drafts: (params) => core.drafts.list(limitOf(obj(params).limit)),
+      editDraft: (params) => {
+        const p = obj(params);
+        return drafted(() =>
+          core.drafts.edit(id(p.id), {
+            to: str(p.to, 'to', 500),
+            subject: str(p.subject, 'subject', 300),
+            body: str(p.body, 'body', 20_000),
+          }),
+        );
+      },
+      sendDraft: (params) =>
+        drafted(() => core.drafts.send(id(obj(params).id), AbortSignal.timeout(60_000))),
+      nudges: (params) => core.greeter.nudges.list(limitOf(obj(params).limit)),
+      answerNudge: (params) => {
+        const p = obj(params);
+        return drafted(() =>
+          core.greeter.answer(id(p.id), oneOf(p.answer, ['accept', 'later'] as const, 'answer')),
+        );
+      },
+      presenceTest: async (params) => {
+        // Never in a packaged build: main does not forward COMPLOT_TEST_* there.
+        if (process.env.COMPLOT_TEST_PRESENCE === undefined) {
+          throw new RpcError('invalid_params', 'Not available');
+        }
+        const p = obj(params);
+        if (p.prepare !== undefined) {
+          const reply = obj(p.prepare);
+          const chief = core.primary();
+          if (chief === null || chief.mainThreadId === null) {
+            throw new RpcError('invalid_params', 'No chief of staff with a conversation');
+          }
+          await core.drafts.prepare(
+            chief.id,
+            chief.mainThreadId,
+            {
+              app: str(reply.app, 'app', 200),
+              to: str(reply.to, 'to', 500),
+              subject: str(reply.subject, 'subject', 500),
+              body: str(reply.body, 'body', 20_000),
+              about: reply.about === null ? null : str(reply.about, 'about', 500),
+              replyTo: null,
+            },
+            AbortSignal.timeout(30_000),
+          );
+        }
+        await core.greeter.jump(int(p.shiftMs, 'shiftMs', 0, 30 * 24 * 3_600_000));
+        const last = core.greeter.last;
+        const decision = last?.decision;
+        return {
+          decision:
+            decision === undefined
+              ? 'none'
+              : decision.kind === 'quiet'
+                ? `quiet:${decision.reason}`
+                : decision.kind === 'hold'
+                  ? `hold:${decision.hold}`
+                  : `greet:${decision.greeting}`,
+          gatherMs: last?.gatherMs ?? 0,
+        };
+      },
     };
   },
 });

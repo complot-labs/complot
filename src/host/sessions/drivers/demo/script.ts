@@ -1,6 +1,7 @@
 import { ASK_DENIED, ASK_WAITING } from '../../../../shared/asks';
 import type { PlanStep, ToolCall } from '../../../../shared/sessions';
 import type { DriverMedia } from '../../driver';
+import { demoGreeting } from './greeting';
 import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
 
 /**
@@ -145,8 +146,21 @@ export function saidAfterCall(
       return 'I forgot that.';
     case 'ask':
       return 'I asked you.';
+    // The bell line is the news: nothing after it says it again.
     case 'notify':
-      return 'I let you know.';
+      return '';
+    // A watch started says what it waits for; its end has a line of its own; a list is no news.
+    case 'watch_page':
+    case 'watch_address':
+    case 'watch_app': {
+      const name = named('name');
+      return name === null
+        ? 'I will tell you when it changes.'
+        : `I will tell you when ${name} changes.`;
+    }
+    case 'stop_watch':
+    case 'list_watches':
+      return '';
     default:
       return 'Done.';
   }
@@ -432,6 +446,9 @@ function pictureSteps(hold: boolean, salt: number): Step[] {
 }
 
 export function scriptFor(prompt: string): Step[] {
+  // The chief speaks first: a hello written only from the facts it was given.
+  const greeting = demoGreeting(prompt);
+  if (greeting !== null) return [{ type: 'text', text: greeting }];
   const calls = callSteps(prompt);
   if (calls.length > 0) return calls;
   const own = prompt

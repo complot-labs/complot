@@ -34,4 +34,19 @@ describe('what the demo agent says after a call that asked the person', () => {
   it('says nothing after answering for the person: its step says what it answered', () => {
     expect(saidAfterCall('answer_question', { agent: 'Scout', answer: 'Warm' }, true)).toBe('');
   });
+
+  it('a watch started says what it waits for; its end and a list say nothing more', () => {
+    expect(saidAfterCall('watch_page', { name: 'the score' }, true)).toBe(
+      'I will tell you when the score changes.',
+    );
+    expect(saidAfterCall('watch_address', { url: 'https://score.test/' }, true)).toBe(
+      'I will tell you when it changes.',
+    );
+    expect(saidAfterCall('stop_watch', { id: 'Score', reason: 'the match ended' }, true)).toBe('');
+    expect(saidAfterCall('list_watches', {}, true)).toBe('');
+  });
+
+  it('says nothing after a bell: the bell line is the news', () => {
+    expect(saidAfterCall('notify', { text: 'Goal · 2 – 0' }, true)).toBe('');
+  });
 });

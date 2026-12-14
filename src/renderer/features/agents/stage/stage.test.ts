@@ -101,6 +101,14 @@ describe('what the pill over the page says', () => {
     expect(stageWords(page, null, undefined, s)).toBe('Idle');
   });
 
+  it('says a watch keeps its own page open, while the agent works elsewhere too', () => {
+    const page = tab('w', { openedBy: 'watch' });
+    expect(stageWords(page, 'b', working('complot-browser.scroll'), s)).toBe(
+      'A watch keeps this page open',
+    );
+    expect(stageWords(page, null, undefined, s)).toBe('A watch keeps this page open');
+  });
+
   it('says who has the page before anything else', () => {
     const held = tab('a', { held: true, agent: acting });
     expect(stageWords(held, null, working('complot-browser.click'), s)).toBe('You are in control');

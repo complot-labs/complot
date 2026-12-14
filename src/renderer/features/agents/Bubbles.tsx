@@ -45,6 +45,9 @@ import { clock, dayLabel } from './format';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';
+import { DraftCard, NudgeCard } from './presence/Cards';
+import { GreetingBody, MoodFace } from './presence/Greeting';
+import { useGreetingOfTurn } from './presence/store';
 import { useArrival } from './reading/arrival';
 import { foldOf, NOTIFIED, REFUSED, turnStartOf } from './reading/fold';
 import {
@@ -63,6 +66,7 @@ import { useRoom } from './room-context';
 import { StartAgain } from './schedule/StartAgain';
 import { focusDetails, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
+import { shapeGlyph, type WatchShape } from './watches';
 
 type Row<K extends TimelineRow['kind']> = Extract<TimelineRow, { kind: K }>;
 
@@ -116,10 +120,30 @@ function AgentText({
 }) {
   // A message that is being written when it appears rises into place; one read from history is just there.
   const [arriving] = useState(row.item.streaming);
+  // The chief speaking first: its face in the mood of the moment, and what it named one click away.
+  const greeting = useGreetingOfTurn(row.item.turnId);
   return (
-    <div className="ab-row ab-agent" {...runMarks(place)} data-enter={arriving ? '' : undefined}>
-      <span className="ab-gutter">{place.startsRun && <RunFace turnId={place.turnId} />}</span>
-      <div className="ab-bubble">{content}</div>
+    <div
+      className="ab-row ab-agent"
+      {...runMarks(place)}
+      data-enter={arriving ? '' : undefined}
+      data-greeting={greeting === null ? undefined : greeting.kind}
+    >
+      <span className="ab-gutter">
+        {place.startsRun &&
+          (greeting === null ? (
+            <RunFace turnId={place.turnId} />
+          ) : (
+            <MoodFace greeting={greeting} />
+          ))}
+      </span>
+      <div className="ab-bubble">
+        {greeting === null ? (
+          content
+        ) : (
+          <GreetingBody greeting={greeting} text={row.item.text} streaming={row.item.streaming} />
+        )}
+      </div>
       <span className="ab-meta">
         <Stamp at={row.item.at} />
         {!row.item.streaming && (
@@ -127,6 +151,22 @@ function AgentText({
         )}
       </span>
     </div>
+  );
+}
+
+/**
+ * A turn's work in the conversation. The chief's thoughts before it speaks first are about the
+ * facts it was handed, the app's own words: the greeting alone shows.
+ */
+function TurnWork({ row, place }: { readonly row: Row<'work'>; readonly place: RowPlace }) {
+  const greeting = useGreetingOfTurn(row.nodes[0]?.item.turnId ?? null);
+  if (greeting !== null) return null;
+  return (
+    <AgentWork
+      place={place}
+      content={<AgentSteps row={row} />}
+      first={row.nodes[0]?.item ?? null}
+    />
   );
 }
 
@@ -237,7 +277,19 @@ function RoutineMarker({ row, place }: { readonly row: Row<'user'>; readonly pla
   );
 }
 
-/** A turn a watch started: one line with the app and how much was new; its instruction behind it. */
+/**
+ * The glyph of what a watch follows, as its row in the Watches section shows it. A wake written
+ * before shapes were kept says only `on`: an app then was always mail.
+ */
+function wakeGlyph(origin: { readonly on?: string; readonly shape?: WatchShape }) {
+  if (origin.shape !== undefined) return shapeGlyph(origin.shape);
+  return shapeGlyph(origin.on === 'page' ? 'page' : origin.on === 'address' ? 'address' : 'mail');
+}
+
+/**
+ * A turn a watch started: one line with what it follows and what was new (how many new items,
+ * or that its value changed); behind it, what changed (before → after), then its instruction.
+ */
 function WatchMarker({ row }: { readonly row: Row<'user'> }) {
   const r = useStrings(readingStrings);
   const enter = useArrival(row.item);
@@ -247,11 +299,18 @@ function WatchMarker({ row }: { readonly row: Row<'user'> }) {
   return (
     <TriggerLine
       enter={enter}
-      glyph="inbox"
+      glyph={wakeGlyph(origin)}
       name={origin.app}
-      what={fold === null ? r.newCount(origin.count) : null}
+      what={
+        fold !== null
+          ? null
+          : origin.change === undefined || origin.change === null
+            ? r.newCount(origin.count)
+            : r.changed
+      }
       at={row.item.at}
       fold={fold}
+      change={origin.change ?? null}
       said={origin.said}
       open={{ label: r.openWatch, run: () => focusDetails('watches', origin.watchId) }}
       openKey={`trigger:${row.item.id}`}
@@ -674,12 +733,14 @@ function LifeNotice({
       : (narrow: boolean) => (
           <StartAgain kind={life.kind} id={id} name={life.name} narrow={narrow} />
         );
+  const glyph = life.kind === 'watch' ? shapeGlyph(life.shape ?? null) : 'alarm-clock';
   if (notice.code === 'stillWanted' && id !== null) {
     return (
       <KeepOrEndCard
         start={start}
         item={item}
         kind={life.kind}
+        glyph={glyph}
         id={id}
         name={life.name}
         reason={life.reason}
@@ -699,6 +760,7 @@ function LifeNotice({
       kind={life.kind}
       name={life.name}
       reason={life.reason}
+      glyph={glyph}
       at={item.at}
       place={place}
       start={start}
@@ -762,6 +824,18 @@ function noticeBody(
           <MadeCard item={item} fallback={content} />
         </AgentAside>
       );
+    case 'draft':
+      return (
+        <AgentAside place={place}>
+          <DraftCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'nudge':
+      return (
+        <AgentAside place={place}>
+          <NudgeCard item={item} fallback={content} />
+        </AgentAside>
+      );
     default:
       if (place.author === 'agent') return <AgentAside place={place}>{content}</AgentAside>;
       return <div className="ab-row ab-inset">{content}</div>;
@@ -778,6 +852,9 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
           return null;
         case 'greeting':
           return <HelloMarker />;
+        // The app asking the chief to greet: the greeting itself is all that shows.
+        case 'presence':
+          return null;
         case 'routine':
           return <RoutineMarker row={row} place={place} />;
         case 'watch':
@@ -791,13 +868,7 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
     case 'work':
       // A turn's work reads as one line of what was done; nothing at all when no step says anything.
       if (!showsWork(row)) return null;
-      return (
-        <AgentWork
-          place={place}
-          content={<AgentSteps row={row} />}
-          first={row.nodes[0]?.item ?? null}
-        />
-      );
+      return <TurnWork row={row} place={place} />;
     case 'notice':
       return noticeBody(row.item, place, content, info.previous);
     case 'notices':

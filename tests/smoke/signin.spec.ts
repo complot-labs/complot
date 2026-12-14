@@ -300,6 +300,8 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await expect(form.getByRole('switch', { name: 'Act without asking' })).toHaveCount(0);
       await form.locator('textarea').fill('Tell me if someone writes about lunch');
       await form.locator('[data-action="save-watch"]').click();
+      // The log opens from the row.
+      await page.locator('[data-action="watch-log"]').first().click();
       const log = page.locator('.ag-watch-log li');
       await expect(page.locator('.ag-watch-log li[data-outcome="first"]')).toHaveCount(1, {
         timeout: 20_000,

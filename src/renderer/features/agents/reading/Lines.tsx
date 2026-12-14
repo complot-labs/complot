@@ -34,6 +34,8 @@ export interface TriggerLineProps {
   readonly at?: number;
   /** Runs folded behind this one that had nothing to tell. */
   readonly fold?: QuietFold | null;
+  /** What changed, in one line ("1 – 0 → 2 – 0"): first behind the line. */
+  readonly change?: string | null;
   /** What the turn was told: behind the line, never open by default. */
   readonly said?: string | null;
   /** The way to what started it ("Open the routine"). */
@@ -128,6 +130,7 @@ export function TriggerLine({
   what = null,
   at,
   fold = null,
+  change = null,
   said = null,
   open = null,
   openKey,
@@ -147,7 +150,11 @@ export function TriggerLine({
     }
     setOpened(next);
   };
-  const hasMore = (said !== null && said.trim() !== '') || fold !== null || open !== null;
+  const hasMore =
+    (change !== null && change !== '') ||
+    (said !== null && said.trim() !== '') ||
+    fold !== null ||
+    open !== null;
   // One shape for every kind: its name, then what (how many), then when, a dot apart.
   const counted = fold !== null && fold.count > 1;
   const head = (
@@ -158,7 +165,11 @@ export function TriggerLine({
         <span className="ab-marker-what">
           <i aria-hidden="true">·</i>
           <span className="ab-marker-count">
-            {counted && fold !== null ? r.checks(fold.count) : what}
+            {counted && fold !== null
+              ? marker === 'watch'
+                ? r.quietWakes(fold.count)
+                : r.checks(fold.count)
+              : what}
           </span>
         </span>
       )}
@@ -205,6 +216,7 @@ export function TriggerLine({
       </Collapsible.Trigger>
       <Collapsible.Panel className="th-panel ab-marker-panel">
         <div className="ab-behind">
+          {change !== null && change !== '' && <p className="ab-behind-change">{change}</p>}
           {said !== null && said.trim() !== '' && <Clamped text={said} />}
           {fold !== null && fold.earlier.length > 0 && <Earlier fold={fold} />}
           {open !== null && (
@@ -304,6 +316,8 @@ export interface EndedLineProps {
   /** The notice it stands for: its arrival rises into place. */
   readonly item: { readonly id: string; readonly seq: number };
   readonly kind: 'routine' | 'watch';
+  /** Its kind's glyph: a routine's clock, or what the watch follows. */
+  readonly glyph: IconName;
   readonly name: string;
   readonly reason: string;
   readonly at: number;
@@ -323,6 +337,7 @@ export interface EndedLineProps {
 export function EndedLine({
   item,
   kind,
+  glyph,
   name,
   reason,
   at,
@@ -332,21 +347,21 @@ export function EndedLine({
 }: EndedLineProps) {
   const r = useStrings(readingStrings);
   const enter = useArrival(item);
+  // After a middle dot a reason ends with no period of its own (an older end may carry one).
+  const said = reason.trim().replace(/(?<!\.)\.$/u, '');
   return (
     <AgentAside place={place} enter={enter}>
       <div className="ab-ended" data-kind={kind}>
-        <Icon
-          name={kind === 'watch' ? 'inbox' : 'alarm-clock'}
-          size={14}
-          className="ab-told-glyph"
-        />
+        <Icon name={glyph} size={14} className="ab-told-glyph" />
         <span className="ab-ended-main">
           <span className="ab-ended-text">
-            <span className="ab-ended-name">{r.ended(name)}</span>
-            {reason.trim() !== '' && (
+            <span className="ab-ended-name">
+              {kind === 'watch' ? r.stoppedWatching(name) : r.ended(name)}
+            </span>
+            {said !== '' && (
               <span className="ab-ended-reason">
                 <i aria-hidden="true">·</i>
-                <span>{fromCapital(reason)}</span>
+                <span>{fromCapital(said)}</span>
               </span>
             )}
           </span>
@@ -395,6 +410,8 @@ export interface KeepOrEndCardProps {
   readonly kind: 'routine' | 'watch';
   readonly id: string;
   readonly name: string;
+  /** Its kind's glyph: a routine's clock, or what the watch follows. */
+  readonly glyph?: IconName;
   /** Why the agent asks, in the person's terms. */
   readonly reason: string;
   /** How it was answered; `null` while it stands. */
@@ -415,6 +432,7 @@ export function KeepOrEndCard({
   kind,
   id,
   name,
+  glyph = kind === 'watch' ? 'inbox' : 'alarm-clock',
   reason,
   answer,
   explained = false,
@@ -427,12 +445,13 @@ export function KeepOrEndCard({
   const [sent, setSent] = useState<LifeAnswer | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const settled = answer ?? sent;
-  const glyph: IconName = kind === 'watch' ? 'inbox' : 'alarm-clock';
+  const asks = kind === 'watch' ? r.stillWatching(name) : r.stillWanted(name);
   if (settled === 'end') {
     return (
       <EndedLine
         item={item}
         kind={kind}
+        glyph={glyph}
         name={name}
         reason={r.endedByYou}
         at={item.at}
@@ -466,12 +485,12 @@ export function KeepOrEndCard({
   };
   return (
     <AgentAside place={place} enter={enter}>
-      <section className="th-request ab-keep" aria-label={r.stillWanted(name)} data-life="">
+      <section className="th-request ab-keep" aria-label={asks} data-life="" data-kind={kind}>
         <header className="th-request-head">
           <span className="th-request-mark">
             <Icon name={glyph} size={14} />
           </span>
-          <span>{r.stillWanted(name)}</span>
+          <span>{asks}</span>
         </header>
         {!explained && reason.trim() !== '' && <p className="ab-keep-why">{reason}</p>}
         {failed !== null && <p className="ab-keep-failed">{failed}</p>}

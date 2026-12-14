@@ -414,16 +414,6 @@ export const agentsMigrations: readonly Migration[] = [
     `,
   },
   {
-    // The chief of staff runs its team: a follow-up names the task it continues (`parent_id`),
-    // and a plain question the chief answered for the person keeps who answered it.
-    name: 'chief-follow-ups',
-    up: `
-      ALTER TABLE agents_delegations ADD COLUMN parent_id TEXT;
-      CREATE INDEX agents_delegations_parent ON agents_delegations(parent_id);
-      ALTER TABLE agents_questions ADD COLUMN answered_by TEXT;
-    `,
-  },
-  {
     // A routine knows why it exists and when it ends. `life` is JSON (`routine-life.ts`), NULL
     // for the routines made before: they keep running as they were, and their agent records a
     // reason and a life on its next run. `ends_at`: the instant an `until` life ends. Ended
@@ -464,5 +454,125 @@ export const agentsMigrations: readonly Migration[] = [
         }
       }
     },
+  },
+  {
+    // The chief of staff runs its team: a follow-up names the task it continues (`parent_id`),
+    // and a plain question the chief answered for the person keeps who answered it.
+    name: 'chief-follow-ups',
+    up: `
+      ALTER TABLE agents_delegations ADD COLUMN parent_id TEXT;
+      CREATE INDEX agents_delegations_parent ON agents_delegations(parent_id);
+      ALTER TABLE agents_questions ADD COLUMN answered_by TEXT;
+    `,
+  },
+  {
+    // A watch follows more than mail: a page in the agent's browser, an address, an app's tool.
+    // `target`, `test`, `life`, `ended`, `stopped`: JSON. `reading`: what the last look read;
+    // `baseline`: what the agent was last told (JSON, NULL until the first look). `armed`: a level
+    // test may fire; `pending`: it fired and waits to be told. `said_at`: the ceiling was said.
+    // A page or an address has no app: `app_id` is ''. Looks keep what held a change back.
+    name: 'watch-kinds',
+    up: `
+      ALTER TABLE agents_watches ADD COLUMN kind TEXT NOT NULL DEFAULT 'app';
+      ALTER TABLE agents_watches ADD COLUMN name TEXT;
+      UPDATE agents_watches SET name = (SELECT a.name FROM agents_apps a WHERE a.id = agents_watches.app_id);
+      ALTER TABLE agents_watches ADD COLUMN target TEXT;
+      ALTER TABLE agents_watches ADD COLUMN test TEXT;
+      ALTER TABLE agents_watches ADD COLUMN every_seconds INTEGER NOT NULL DEFAULT 60;
+      UPDATE agents_watches SET every_seconds = every_minutes * 60;
+      ALTER TABLE agents_watches ADD COLUMN reason TEXT;
+      ALTER TABLE agents_watches ADD COLUMN life TEXT;
+      ALTER TABLE agents_watches ADD COLUMN ended TEXT;
+      ALTER TABLE agents_watches ADD COLUMN stopped TEXT;
+      ALTER TABLE agents_watches ADD COLUMN reading TEXT;
+      ALTER TABLE agents_watches ADD COLUMN baseline TEXT;
+      ALTER TABLE agents_watches ADD COLUMN armed INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE agents_watches ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agents_watches ADD COLUMN changed_at INTEGER;
+      ALTER TABLE agents_watches ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agents_watches ADD COLUMN said_at INTEGER;
+      ALTER TABLE agents_watch_looks ADD COLUMN held TEXT;
+    `,
+  },
+  {
+    // A watch until something happens that saw no change for days asks the person once whether
+    // to keep it (`asked`: JSON, when and which notice asked).
+    name: 'watch-asked',
+    up: `
+      ALTER TABLE agents_watches ADD COLUMN asked TEXT;
+    `,
+  },
+  {
+    // The chief of staff speaks first. A greeting: the facts it was written from (JSON), the
+    // local day it belongs to (days turn at 04:00) and how it went. `agents_presence_marks`:
+    // what was already greeted, what the person put off (until `until`) and which of the
+    // chief's abilities were shown. A reply prepared for a mail waits for the person's press
+    // (`agents_drafts`); `reply` is the app's input for its send tool besides To, Subject and
+    // the text (JSON). The small cards under a greeting (`agents_nudges`).
+    name: 'chief-speaks-first',
+    up: `
+      CREATE TABLE agents_greetings (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT,
+        turn_id TEXT,
+        kind TEXT NOT NULL,
+        day TEXT NOT NULL,
+        away_ms INTEGER,
+        facts TEXT NOT NULL,
+        older INTEGER NOT NULL DEFAULT 0,
+        mood TEXT NOT NULL,
+        state TEXT NOT NULL,
+        error TEXT,
+        said TEXT,
+        created_at INTEGER NOT NULL,
+        ended_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_greetings_day ON agents_greetings(day);
+      CREATE INDEX agents_greetings_turn ON agents_greetings(turn_id);
+      CREATE TABLE agents_presence_marks (
+        key TEXT PRIMARY KEY,
+        at INTEGER NOT NULL,
+        until INTEGER
+      ) STRICT;
+      CREATE TABLE agents_drafts (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        item_id TEXT,
+        app_id TEXT NOT NULL,
+        app TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        to_addr TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        about TEXT,
+        reply TEXT,
+        source_item_id TEXT,
+        state TEXT NOT NULL,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        sent_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_drafts_agent ON agents_drafts(agent_id, created_at);
+      CREATE TABLE agents_nudges (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        thread_id TEXT,
+        item_id TEXT,
+        greeting_id TEXT,
+        subject TEXT NOT NULL,
+        project TEXT,
+        tip TEXT,
+        offer TEXT,
+        state TEXT NOT NULL,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        answered_at INTEGER
+      ) STRICT;
+      CREATE INDEX agents_nudges_subject ON agents_nudges(kind, subject, created_at);
+    `,
   },
 ];

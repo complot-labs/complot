@@ -26,7 +26,7 @@ import { AttentionBook } from './attention';
 import { decide, onScreen, Pace } from './rules';
 import { notifyStrings } from './strings';
 import { namedNow, Watcher } from './watch';
-import { Withheld } from './withheld';
+import { stillDue, Withheld } from './withheld';
 
 /** Decisions kept for the test hook. */
 const KEPT = 200;
@@ -43,6 +43,7 @@ export function fromNotification(notification: Notification): NotifyRequest {
         : notification.threadId !== null
           ? { kind: 'thread', threadId: notification.threadId }
           : null,
+    ...(notification.about === undefined ? {} : { about: notification.about }),
   };
 }
 
@@ -172,6 +173,15 @@ export default defineDomain('notify', {
       }
     };
 
+    /** When a watch stopped, while it still is. */
+    const watchStopped = (id: string): number | null => {
+      try {
+        return ctx.service('agents').watchStopped?.(id) ?? null;
+      } catch {
+        return null;
+      }
+    };
+
     const attention = new AttentionBook((snapshot) => {
       if (!stopped) ctx.emit('attentionChanged', snapshot);
     });
@@ -215,8 +225,15 @@ export default defineDomain('notify', {
         if (next === undefined) throw new RpcError('invalid_params', 'Not a presence report');
         presence = next;
         // An ask held back a moment ago, whose target this report says left the screen.
-        for (const request of withheld.release(presence, Date.now(), waits)) {
+        const due = (request: NotifyRequest) => stillDue(request, { waits, watchStopped });
+        for (const request of withheld.release(presence, Date.now(), due)) {
           void service.notify(request);
+        }
+        // The chief of staff speaks first when the person is active: it hears every report.
+        try {
+          ctx.service('agents').heard?.(presence);
+        } catch (error) {
+          ctx.log.warn('the agents did not hear the presence report', { error });
         }
       },
       attention: () => attention.snapshot(),
