@@ -42,7 +42,7 @@ import type { MediaStore } from '../media/store';
 import type { SessionStrings } from '../strings';
 import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
-import type { LimitsBook } from './limits';
+import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
 import type {
   CreateThreadInput,
@@ -317,10 +317,68 @@ export class SessionEngine {
     this.#emit({ type: 'limitsChanged', limits: this.#o.limits.snapshot() });
   }
 
+  /**
+   * Quiets a tool for its update: nothing of it starts (a session waits to open, its controls
+   * wait, it is not probed, plan usage and one-shot writing leave it alone), its idle sessions
+   * close and its driver closes what it keeps open. A running turn is not touched: the caller
+   * waits for the tool's turns first. Resolves, once those processes are gone (each close
+   * bounded), with what wakes the tool: it is asked again (its version, models and abilities,
+   * the driver having forgotten what it read), then what waited for it goes on.
+   */
+  async quiet(providerId: ProviderId): Promise<() => Promise<void>> {
+    const wake = this.#o.providers.quiet(providerId);
+    const closing: Promise<void>[] = [];
+    for (const runtime of this.#runtimes.values()) {
+      if (runtime.turn !== null || runtime.opening !== null || runtime.session === null) continue;
+      if (this.#store.getThread(runtime.threadId)?.providerId !== providerId) continue;
+      this.#clearIdle(runtime);
+      const session = runtime.session;
+      runtime.session = null;
+      runtime.generation++;
+      closing.push(this.#closeSession(session));
+    }
+    const driver = this.#o.providers.driver(providerId);
+    const releasing =
+      driver?.release === undefined
+        ? Promise.resolve()
+        : driver.release().catch((error: unknown) => {
+            this.#o.log.warn('driver release failed', {
+              provider: providerId,
+              error: errorText(error),
+            });
+          });
+    await atMost(Promise.all([...closing, releasing]), CLOSE_TIMEOUT_MS);
+    this.#o.log.info('tool quiet for its update', {
+      provider: providerId,
+      closed: closing.length,
+    });
+    let woken: Promise<void> | null = null;
+    return () => {
+      woken ??= (async () => {
+        try {
+          if (this.#stopping) return;
+          await driver?.release?.().catch(() => undefined);
+          await this.#o.providers.probeOne(providerId);
+        } finally {
+          wake();
+        }
+        if (!this.#stopping) void this.#o.limits.refresh();
+      })();
+      return woken;
+    };
+  }
+
   windowFocused(): void {
     if (this.#stopping) return;
     this.#o.providers.refreshIfOlder(FOCUS_REFRESH_MS);
-    this.#o.limits.refreshIfOlder(FOCUS_REFRESH_MS);
+    // A usage read can start a tool (Claude Code, Grok): focus asks only what the slow timer would.
+    this.#o.limits.refreshIfOlder(LIMITS_FOCUS_MS);
+  }
+
+  /** Asks one tool, or every tool, for its usage again when the last ask is older than `maxAgeMs`. */
+  refreshLimits(providerId: string | null, maxAgeMs: number): void {
+    if (this.#stopping) return;
+    this.#o.limits.refreshIfOlder(maxAgeMs, providerId);
   }
 
   async controls(params: Params<'controls'>): Promise<readonly SessionControl[]> {
@@ -1057,6 +1115,11 @@ export class SessionEngine {
       const driver = this.#o.providers.driver(record.providerId);
       if (driver === undefined) {
         throw new Error(this.#o.strings().providerUnknown(record.providerId));
+      }
+      // A tool that is updating opens once its update ended, on the new version.
+      await this.#o.providers.whenAwake(record.providerId);
+      if (runtime.generation !== generation || this.#stopping) {
+        throw new Error('The session was closed while it opened');
       }
       const status = this.#o.providers.status(record.providerId);
       if (status !== undefined && status.state !== 'ready') {

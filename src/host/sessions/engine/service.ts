@@ -177,4 +177,12 @@ export interface SessionsService {
    * Optional: test doubles of the service leave it out.
    */
   setOrigin?(threadId: string, itemId: string, origin: MessageOrigin): boolean;
+  /**
+   * Quiets a tool for its update: its sessions wait to open, it is not probed or asked for
+   * plan usage, its idle sessions close and its driver closes what it keeps open. Running turns
+   * are not touched: the caller waits for them first. Resolves, once those processes are gone,
+   * with what wakes the tool: it is asked again (version, models, abilities), then what waited
+   * for it goes on. Optional: test doubles of the service leave it out.
+   */
+  quiet?(providerId: ProviderId): Promise<() => Promise<void>>;
 }

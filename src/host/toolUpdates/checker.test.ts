@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '../../shared/sessions';
-import type { ToolUpdatesState } from '../../shared/toolUpdates';
+import type { ToolUpdate, ToolUpdatesState, UpdateHold } from '../../shared/toolUpdates';
 import {
   type AnnouncedStore,
   type CheckerOptions,
@@ -9,7 +9,8 @@ import {
   type Timers,
   ToolUpdatesChecker,
 } from './checker';
-import type { Plan } from './plans';
+import { commandLine, type Launch, type Plan } from './plans';
+import type { RunEnd, UpdateProcess } from './runner';
 
 /** One timer at a time, moved by hand. */
 class Clock implements Timers {
@@ -66,25 +67,62 @@ function memoryStore(): AnnouncedStore & { readonly map: Map<string, string> } {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** An update process the test ends by hand. */
+class FakeRun implements UpdateProcess {
+  readonly pid = 1;
+  readonly ended: Promise<RunEnd>;
+  text = '';
+  stopped = false;
+  #end: (end: RunEnd) => void = () => undefined;
+  constructor(
+    readonly launch: Launch,
+    readonly progress: (percent: number) => void,
+  ) {
+    this.ended = new Promise((resolve) => {
+      this.#end = resolve;
+    });
+  }
+  output(): string {
+    return this.text;
+  }
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.#end({ code: null, how: 'stopped', error: null });
+  }
+  exit(code: number | null, text = ''): void {
+    this.text = text;
+    this.#end({ code, how: 'exit', error: null });
+  }
+  end(how: RunEnd['how'], error: string | null = null): void {
+    this.#end({ code: null, how, error });
+  }
+}
+
 function setup(overrides: Partial<CheckerOptions> = {}) {
   const clock = new Clock();
   let installed: ProviderStatus[] = [tool('claude', '2.3.2'), tool('codex', '0.172.0')];
-  const latest: Record<string, string> = { claude: '2.4.5', codex: '0.172.0' };
+  const latest: Record<string, string> = { claude: '2.4.5', codex: '0.172.0', grok: '1.0.96' };
   const reads: string[] = [];
   let enabled = true;
   const states: ToolUpdatesState[] = [];
-  let finish: (code: number | null) => void = () => undefined;
-  const runs: string[] = [];
-  const closed: string[] = [];
+  const runs: FakeRun[] = [];
   const store = memoryStore();
-  const plan = (id: string): Plan => ({
-    install: 'native',
-    feed: { kind: 'text', url: `http://127.0.0.1:9/${id}` },
-    command: id === 'codex' ? null : `& 'C:/tools/${id}.exe' update`,
-  });
+  const holds = new Map<string, UpdateHold>();
+  const log: string[] = [];
+  const busy: string[] = [];
+  const plan = (id: string): Plan => {
+    const launch: Launch | null =
+      id === 'codex' ? null : { file: `C:/tools/${id}.exe`, args: ['update'] };
+    return {
+      install: 'native',
+      feed: { kind: 'text', url: `http://127.0.0.1:9/${id}` },
+      launch,
+      command: launch === null ? null : commandLine(launch),
+      folder: launch === null ? null : 'C:/tools',
+    };
+  };
   const checker = new ToolUpdatesChecker({
     providers: async () => installed,
-    refresh: async () => installed,
     plan: (provider) => plan(provider.id),
     installed: async (provider) => provider.version,
     latest: async (p) => {
@@ -96,20 +134,28 @@ function setup(overrides: Partial<CheckerOptions> = {}) {
     },
     enabled: () => enabled,
     announced: store,
-    run: async (provider, command) => {
-      runs.push(`${provider.id}: ${command}`);
-      return {
-        terminalId: `t-${runs.length}`,
-        ended: new Promise((resolve) => {
-          finish = resolve;
-        }),
+    start: (launch, progress) => {
+      const run = new FakeRun(launch, progress);
+      runs.push(run);
+      log.push(`run ${launch.file}`);
+      return run;
+    },
+    limitMs: 600_000,
+    working: (id) => holds.get(id) ?? null,
+    quiet: async (id) => {
+      log.push(`quiet ${id}`);
+      return async () => {
+        log.push(`wake ${id}`);
       };
     },
-    close: async (id) => {
-      closed.push(id);
+    busy: (label) => {
+      busy.push(label);
+      return () => {
+        busy.splice(busy.indexOf(label), 1);
+      };
     },
     emit: (state) => states.push(state),
-    log: { warn: () => undefined },
+    log: { info: () => undefined, warn: () => undefined },
     timers: clock,
     now: () => clock.now,
     ...overrides,
@@ -121,16 +167,29 @@ function setup(overrides: Partial<CheckerOptions> = {}) {
     states,
     store,
     runs,
-    closed,
     latest,
+    holds,
+    log,
+    busy,
+    installed: () => installed,
     setInstalled: (next: ProviderStatus[]) => {
       installed = next;
+    },
+    /** The tool reports this version from now on. */
+    bump: (id: string, version: string) => {
+      installed = installed.map((entry) => (entry.id === id ? tool(id, version) : entry));
     },
     setEnabled: (value: boolean) => {
       enabled = value;
     },
-    finish: (code: number | null) => finish(code),
+    of: (id: string): ToolUpdate | undefined =>
+      checker.state().tools.find((entry) => entry.providerId === id),
   };
+}
+
+/** Lets every promise that is ready run (a run ending, the version read again). */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i++) await flush();
 }
 
 describe('when the tools are checked', () => {
@@ -261,76 +320,253 @@ describe('the notice', () => {
 });
 
 describe('an update', () => {
-  it('runs the tool’s own command, then reads the version again and settles', async () => {
+  it('runs the tool’s own command in the background, then says the version it reports now', async () => {
     const t = setup();
     await t.checker.check();
-    const started = await t.checker.update('claude');
-    expect(t.runs).toEqual([`claude: & 'C:/tools/claude.exe' update`]);
-    expect(started.tools.find((entry) => entry.providerId === 'claude')).toMatchObject({
-      running: true,
-      terminalId: 't-1',
-    });
-    t.setInstalled([tool('claude', '2.4.5'), tool('codex', '0.172.0')]);
-    t.finish(0);
-    await flush();
-    await flush();
-    expect(t.checker.state().tools.find((entry) => entry.providerId === 'claude')).toMatchObject({
+    t.checker.update('claude');
+    expect(t.of('claude')?.phase).toBe('running');
+    await settle();
+    // Made quiet first, then the tool's own command, with nothing of a terminal around it.
+    expect(t.log).toEqual(['quiet claude', 'run C:/tools/claude.exe']);
+    expect(t.runs[0]?.launch).toEqual({ file: 'C:/tools/claude.exe', args: ['update'] });
+    expect(t.busy).toEqual(['toolUpdate:claude']);
+    t.bump('claude', '2.4.5');
+    t.runs[0]?.exit(0, 'Updated to 2.4.5');
+    await settle();
+    expect(t.log).toEqual(['quiet claude', 'run C:/tools/claude.exe', 'wake claude']);
+    expect(t.of('claude')).toMatchObject({
+      phase: 'done',
+      updatedTo: '2.4.5',
       installed: '2.4.5',
       available: false,
-      running: false,
       failure: null,
-      terminalId: 't-1',
     });
-    await t.checker.dismiss('claude');
-    expect(t.closed).toEqual(['t-1']);
-    expect(
-      t.checker.state().tools.find((entry) => entry.providerId === 'claude')?.terminalId,
-    ).toBeNull();
+    expect(t.busy).toEqual([]);
+    expect(t.checker.output('claude')).toBe('Updated to 2.4.5');
+    t.checker.dismiss('claude');
+    expect(t.of('claude')?.phase).toBeNull();
   });
 
-  it('says it failed, with the exit code, or when the version did not change', async () => {
+  it('shows the percent only when the command reports one', async () => {
     const t = setup();
     await t.checker.check();
-    await t.checker.update('claude');
-    t.finish(1);
-    await flush();
-    await flush();
-    expect(t.checker.state().tools.find((entry) => entry.providerId === 'claude')).toMatchObject({
-      running: false,
+    t.checker.update('claude');
+    await settle();
+    expect(t.of('claude')?.progress).toBeNull();
+    t.runs[0]?.progress(40);
+    expect(t.of('claude')?.progress).toBe(40);
+    t.bump('claude', '2.4.5');
+    t.runs[0]?.exit(0);
+    await settle();
+    expect(t.of('claude')?.progress).toBeNull();
+  });
+
+  it('says it failed with the exit code, or when the version did not change', async () => {
+    const t = setup();
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    t.runs[0]?.exit(1, 'something odd');
+    await settle();
+    expect(t.of('claude')).toMatchObject({
+      phase: 'failed',
       available: true,
       failure: { kind: 'exit', code: 1 },
     });
-    await t.checker.update('claude');
-    expect(t.closed).toEqual(['t-1']);
-    t.finish(0);
-    await flush();
-    await flush();
-    expect(t.checker.state().tools.find((entry) => entry.providerId === 'claude')?.failure).toEqual(
-      {
-        kind: 'unchanged',
-      },
-    );
+    t.checker.update('claude');
+    await settle();
+    t.runs[1]?.exit(0);
+    await settle();
+    expect(t.of('claude')?.failure).toEqual({ kind: 'unchanged' });
+  });
+
+  it('names each failure it recognises', async () => {
+    const cases: [string, number | null, string, Record<string, unknown>][] = [
+      ['elevation', 740, 'The requested operation requires elevation.', { kind: 'elevation' }],
+      ['in use', 1, 'npm error code EBUSY\nnpm error syscall rename', { kind: 'inUse' }],
+      ['network', 1, 'npm error code ENOTFOUND\nnpm error network', { kind: 'network' }],
+      [
+        'missing',
+        9009,
+        "'npm' is not recognized as an internal or external command,",
+        { kind: 'missing', program: 'npm' },
+      ],
+    ];
+    for (const [name, code, text, failure] of cases) {
+      const t = setup();
+      await t.checker.check();
+      t.checker.update('claude');
+      await settle();
+      t.runs[0]?.exit(code, text);
+      await settle();
+      expect(t.of('claude')?.failure, name).toMatchObject(failure);
+    }
+  });
+
+  it('says it stopped at a question, or after running too long', async () => {
+    const t = setup();
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    t.runs[0]?.end('question');
+    await settle();
+    expect(t.of('claude')?.failure).toEqual({ kind: 'question' });
+    t.checker.update('claude');
+    await settle();
+    t.runs[1]?.end('timeout');
+    await settle();
+    expect(t.of('claude')?.failure).toEqual({ kind: 'timeout', afterMs: 600_000 });
+  });
+
+  it('says so when the command does not start, with why', async () => {
+    const t = setup();
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    t.runs[0]?.end('notStarted', 'spawn C:/tools/claude.exe ENOENT');
+    await settle();
+    expect(t.of('claude')?.failure).toEqual({ kind: 'missing', program: 'claude' });
+    t.checker.update('claude');
+    await settle();
+    t.runs[1]?.end('notStarted', 'spawn UNKNOWN');
+    await settle();
+    expect(t.of('claude')?.failure).toEqual({ kind: 'start', message: 'spawn UNKNOWN' });
+    expect(t.checker.output('claude')).toBe('spawn UNKNOWN');
   });
 
   it('refuses a tool it cannot update', async () => {
     const t = setup();
     await t.checker.check();
-    await expect(t.checker.update('codex')).rejects.toThrow('cannot update');
-    await expect(t.checker.update('nobody')).rejects.toThrow();
+    expect(() => t.checker.update('codex')).toThrow('cannot update');
+    expect(() => t.checker.update('nobody')).toThrow();
     expect(t.runs).toEqual([]);
   });
 
-  it('says so when the terminal does not start', async () => {
-    const t = setup({
-      run: vi.fn(async () => {
-        throw new Error('PowerShell was not found on this computer');
-      }),
-    });
+  it('asking again while it runs changes nothing', async () => {
+    const t = setup();
     await t.checker.check();
-    const state = await t.checker.update('claude');
-    expect(state.tools.find((entry) => entry.providerId === 'claude')).toMatchObject({
-      running: false,
-      failure: { kind: 'start', message: 'PowerShell was not found on this computer' },
+    t.checker.update('claude');
+    t.checker.update('claude');
+    await settle();
+    expect(t.runs).toHaveLength(1);
+  });
+
+  it('stops the running update when the app stops', async () => {
+    const t = setup();
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    await t.checker.stop();
+    expect(t.runs[0]?.stopped).toBe(true);
+  });
+});
+
+describe('a tool that is working', () => {
+  it('waits for its threads and agents, says for whom, and starts once they finish', async () => {
+    const t = setup();
+    await t.checker.check();
+    t.holds.set('claude', { threads: 0, agents: ['Atlas'] });
+    t.checker.update('claude');
+    expect(t.of('claude')).toMatchObject({
+      phase: 'waiting',
+      hold: { threads: 0, agents: ['Atlas'] },
     });
+    await settle();
+    expect(t.runs).toHaveLength(0);
+    expect(t.log).toEqual([]);
+    // A thread starts too: the words follow.
+    t.holds.set('claude', { threads: 2, agents: ['Atlas'] });
+    t.checker.workChanged();
+    expect(t.of('claude')?.hold).toEqual({ threads: 2, agents: ['Atlas'] });
+    t.holds.delete('claude');
+    t.checker.workChanged();
+    expect(t.of('claude')?.phase).toBe('running');
+    await settle();
+    expect(t.runs).toHaveLength(1);
+  });
+
+  it('can be taken back while it waits, not once it runs', async () => {
+    const t = setup();
+    await t.checker.check();
+    t.holds.set('claude', { threads: 1, agents: [] });
+    t.checker.update('claude');
+    t.checker.cancel('claude');
+    expect(t.of('claude')?.phase).toBeNull();
+    t.holds.delete('claude');
+    t.checker.workChanged();
+    await settle();
+    expect(t.runs).toHaveLength(0);
+    t.checker.update('claude');
+    await settle();
+    t.checker.cancel('claude');
+    expect(t.of('claude')?.phase).toBe('running');
+  });
+
+  it('goes back to waiting when a turn starts while the tool is made quiet', async () => {
+    const late = setup({
+      quiet: async (id) => {
+        late.holds.set(id, { threads: 1, agents: [] });
+        late.log.push(`quiet ${id}`);
+        return async () => {
+          late.log.push(`wake ${id}`);
+        };
+      },
+    });
+    await late.checker.check();
+    late.checker.update('claude');
+    await settle();
+    expect(late.runs).toHaveLength(0);
+    expect(late.log).toEqual(['quiet claude', 'wake claude']);
+    expect(late.of('claude')).toMatchObject({ phase: 'waiting', hold: { threads: 1 } });
+  });
+});
+
+describe('several updates', () => {
+  it('run one after another, each with its own line, and a failure stops only its own', async () => {
+    const t = setup();
+    t.latest.codex = '0.174.0';
+    t.latest.grok = '1.0.106';
+    t.setInstalled([...t.installed(), tool('grok', '1.0.96')]);
+    await t.checker.check();
+    t.checker.updateAll();
+    // Codex has one, but the app cannot run it: it is not asked for.
+    expect(t.of('claude')?.phase).toBe('running');
+    expect(t.of('grok')).toMatchObject({ phase: 'queued', after: 'claude' });
+    expect(t.of('codex')?.phase).toBeNull();
+    await settle();
+    expect(t.runs).toHaveLength(1);
+    t.runs[0]?.exit(1, 'npm error code EBUSY');
+    await settle();
+    expect(t.of('claude')).toMatchObject({ phase: 'failed', failure: { kind: 'inUse' } });
+    expect(t.of('grok')?.phase).toBe('running');
+    await settle();
+    expect(t.runs.map((run) => run.launch.file)).toEqual([
+      'C:/tools/claude.exe',
+      'C:/tools/grok.exe',
+    ]);
+    t.bump('grok', '1.0.106');
+    t.runs[1]?.exit(0);
+    await settle();
+    expect(t.of('grok')).toMatchObject({ phase: 'done', updatedTo: '1.0.106' });
+  });
+
+  it('lets a tool that is free go before one that waits', async () => {
+    const t = setup();
+    t.latest.grok = '1.0.106';
+    t.setInstalled([...t.installed(), tool('grok', '1.0.96')]);
+    await t.checker.check();
+    t.holds.set('claude', { threads: 1, agents: [] });
+    t.checker.updateAll();
+    expect(t.of('claude')?.phase).toBe('waiting');
+    expect(t.of('grok')?.phase).toBe('running');
+    await settle();
+    // Claude finishes its turn while Grok updates: it waits its turn, after Grok.
+    t.holds.delete('claude');
+    t.checker.workChanged();
+    expect(t.of('claude')).toMatchObject({ phase: 'queued', after: 'grok' });
+    t.bump('grok', '1.0.106');
+    t.runs[0]?.exit(0);
+    await settle();
+    expect(t.of('claude')?.phase).toBe('running');
   });
 });

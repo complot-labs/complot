@@ -78,13 +78,17 @@ function freezeToolUpdates(list: readonly ProviderStatus[]): void {
       : [
           {
             providerId: provider.id,
+            name: provider.name,
             installed: provider.version,
             latest,
             available: latest !== provider.version,
             updatable: true,
             command: UPDATE_COMMANDS[provider.id] ?? null,
-            terminalId: null,
-            running: false,
+            phase: null,
+            hold: null,
+            after: null,
+            progress: null,
+            updatedTo: null,
             failure: null,
             error: null,
             ...extra,
@@ -94,7 +98,7 @@ function freezeToolUpdates(list: readonly ProviderStatus[]): void {
   const tools = [
     ...tool('claude', '2.1.5'),
     ...tool('codex', '0.174.0', { updatable: false, command: null }),
-    ...tool('grok', '1.0.0', { failure: { kind: 'exit', code: 1 } }),
+    ...tool('grok', '1.0.0', { phase: 'failed', failure: { kind: 'inUse', code: 1 } }),
   ];
   const fresh = tools.filter((entry) => entry.available);
   showToolUpdates({
@@ -148,13 +152,24 @@ function usage(
     ]);
   }
   if (second) {
+    // A figure the tool did not give again: it says how old it is, and why on hover.
     out.push({
       providerId: second.id,
       account: null,
-      state: 'unknown',
-      updatedAt: now - 2 * MINUTE,
-      unavailable: w.usageLater,
-      windows: [],
+      state: 'ok',
+      updatedAt: now - 2 * HOUR,
+      checkedAt: now - MINUTE,
+      error: w.usageTimedOut,
+      unavailable: null,
+      windows: [
+        {
+          id: 'primary',
+          label: 'Monthly credits',
+          usedPercent: 64,
+          resetsAt: now + 9 * 24 * HOUR,
+          durationMs: 30 * 24 * HOUR,
+        },
+      ],
     });
   }
   return out;
