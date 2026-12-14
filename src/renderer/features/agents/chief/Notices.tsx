@@ -188,13 +188,13 @@ export function DelegationLine({
       {delegation.state === 'failed' && (
         <span className="ch-deleg-problem" data-tone="bad">
           {s.delegationFailed}
-          {failure !== null && ` · ${withoutFinalPeriod(plainLine(failure))}`}
+          {failure !== null && ` ·\u00a0${withoutFinalPeriod(plainLine(failure))}`}
         </span>
       )}
       {delegation.state === 'refused' && (
         <span className="ch-deleg-problem">
           {s.delegationRefused}
-          {refusal !== null && ` · ${refusal}`}
+          {refusal !== null && ` ·\u00a0${refusal}`}
         </span>
       )}
     </div>

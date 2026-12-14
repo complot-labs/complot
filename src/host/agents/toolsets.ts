@@ -8,6 +8,7 @@ import type {
   ToolsetDefinition,
 } from '../tools/types';
 import { ToolError } from '../tools/types';
+import { shortRole } from './chief';
 import { chiefAnsweredInCall } from './framing';
 import type { AskResult } from './questions';
 
@@ -603,7 +604,11 @@ const memberSchema: ObjectSchema = {
   type: 'object',
   properties: {
     name: { type: 'string', maxLength: 40 },
-    role: { type: 'string', description: 'One short line: what it is for.', maxLength: 120 },
+    role: {
+      type: 'string',
+      description: 'What it is for, in four words at most ("Finds opening hours").',
+      maxLength: 120,
+    },
     instructions: { type: 'string', maxLength: 8000 },
   },
   required: ['name', 'role', 'instructions'],
@@ -612,7 +617,12 @@ const memberSchema: ObjectSchema = {
 
 function memberOf(raw: unknown): AgentProposalInput {
   const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Input;
-  return { name: str(value.name), role: str(value.role), instructions: str(value.instructions) };
+  return {
+    name: str(value.name),
+    // What it is for, as a name: four words at most, cut between words.
+    role: shortRole(str(value.role)),
+    instructions: str(value.instructions),
+  };
 }
 
 const leads = (options: AgentsToolOptions) => options.chief;
@@ -696,7 +706,11 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
             type: 'object',
             properties: {
               name: { type: 'string', maxLength: 40 },
-              role: { type: 'string', maxLength: 120 },
+              role: {
+                type: 'string',
+                description: 'What it is for, in four words at most ("Finds opening hours").',
+                maxLength: 120,
+              },
               instructions: { type: 'string', maxLength: 8000 },
               tool: {
                 type: 'string',

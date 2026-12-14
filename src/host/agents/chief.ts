@@ -65,6 +65,38 @@ export function roleKey(role: string): string {
     .trim();
 }
 
+/** A role is a name of what an agent is for: at most this many words. */
+export const ROLE_WORDS = 4;
+
+/** Words that lead on to the next one: a role cut there would hang. */
+const LEADS_ON = new Set(
+  'and or of the a an to for with in on at by from y o u e de del el la los las un una para con en por a al'.split(
+    ' ',
+  ),
+);
+
+/**
+ * The role the chief wrote, as the app keeps it: four words at most, cut between words, never
+ * on a word that leads on to the next or on a comma ("Researches questions and reports").
+ */
+export function shortRole(role: string): string {
+  const words = role
+    .trim()
+    .split(/\s+/u)
+    .filter((word) => word !== '');
+  const kept = words.slice(0, ROLE_WORDS);
+  if (kept.length === words.length) return kept.join(' ');
+  while (kept.length > 1) {
+    const last = (kept.at(-1) ?? '').replace(/[,;:·–—-]+$/u, '');
+    if (last !== '' && !LEADS_ON.has(last.toLowerCase())) {
+      kept[kept.length - 1] = last;
+      break;
+    }
+    kept.pop();
+  }
+  return kept.join(' ').replace(/[,;:·–—-]+$/u, '');
+}
+
 const DAY_MS = 24 * 3_600_000;
 
 /**

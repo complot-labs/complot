@@ -47,7 +47,7 @@ export function teamWords(
   if (count.working > 0) parts.push(s.teamWorking(count.working));
   if (count.failed > 0) parts.push(s.teamFailed(count.failed));
   if (count.limited > 0) parts.push(s.teamLimited(count.limited));
-  const rest = parts.slice(0, needs === null ? 2 : 1).join(' · ');
+  const rest = parts.slice(0, needs === null ? 2 : 1).join(' ·\u00a0');
   const line =
     needs === null
       ? rest === ''
@@ -55,7 +55,7 @@ export function teamWords(
         : rest
       : rest === ''
         ? needs
-        : `${needs} · ${rest}`;
+        : `${needs} ·\u00a0${rest}`;
   return { line, needs, rest, needsYou: count.needsYou };
 }
 
@@ -228,7 +228,7 @@ export function ChiefTile({
               </span>
               <span className="ch-tile-team" data-team>
                 {words.needs !== null && <span className="ch-tile-needs">{words.needs}</span>}
-                {words.needs !== null && words.rest !== '' && ' · '}
+                {words.needs !== null && words.rest !== '' && ' ·\u00a0'}
                 {words.needs === null ? words.line : words.rest}
               </span>
             </span>

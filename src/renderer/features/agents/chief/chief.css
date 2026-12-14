@@ -241,6 +241,14 @@
     color: var(--text-3);
   }
 
+  /* Where the choice does not apply: the line that says why, and the way to its level. */
+  .ch-free {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-8);
+  }
+
   /* ── Choosing who leads ───────────────────────────────────────────────── */
   .ch-pick {
     display: flex;

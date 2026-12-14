@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentDraft } from '../../shared/agents';
 import type { Item } from '../../shared/sessions';
+import { shortRole } from './chief';
 import { makeCore } from './testing';
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -30,6 +31,22 @@ const draft = (name: string, extra: Partial<AgentDraft> = {}): AgentDraft => ({
 
 const texts = (items: readonly Item[]) =>
   items.filter((i) => i.kind === 'text').map((i) => (i as { text: string }).text);
+
+describe('the role the chief writes', () => {
+  it('keeps four words at most, cut at a word, never in one', () => {
+    expect(shortRole('Researches questions and reports what it found')).toBe(
+      'Researches questions and reports',
+    );
+    expect(shortRole('  Finds opening hours  ')).toBe('Finds opening hours');
+    // Never ending on a word that leads on, or on a comma.
+    expect(shortRole('Busca datos, precios y horarios en la web')).toBe('Busca datos, precios');
+    expect(shortRole('Drafts posts for the blog')).toBe('Drafts posts');
+    expect(shortRole('Supercalifragilisticexpialidocious')).toBe(
+      'Supercalifragilisticexpialidocious',
+    );
+    expect(shortRole('')).toBe('');
+  });
+});
 
 describe('one agent leads', () => {
   it('keeps at most one chief, lists it first, and leaves the others alone when it goes', async () => {

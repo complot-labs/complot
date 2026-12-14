@@ -25,6 +25,7 @@ import {
   pickModel,
   pickTool,
   readBack,
+  shortRole,
   stateWords,
 } from './chief';
 import { type DelegationStore, isOpen, taskLine } from './delegations';
@@ -163,8 +164,10 @@ export class TeamLead {
    * it names others; refused past the person's ceilings and for a second
    * agent of the same name or role.
    */
-  async make(chief: Agent, threadId: string | null, input: MakeInput): Promise<string> {
+  async make(chief: Agent, threadId: string | null, given: MakeInput): Promise<string> {
     const h = this.#h;
+    // The role names what it is for, four words at most, cut between words.
+    const input = { ...given, role: shortRole(given.role) };
     if ((await this.creates(chief)) === 'ask') {
       return h.propose(chief, threadId, [
         { name: input.name, role: input.role, instructions: input.instructions },
