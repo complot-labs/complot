@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   GLYPH_FRAMES,
@@ -13,6 +14,7 @@ import {
   markFor,
   markPath,
   markSide,
+  TRAY_ATTENTION,
   TRAY_INK,
   TRAY_SIZES,
 } from './definition';
@@ -67,6 +69,22 @@ describe('the mark', SLOW, () => {
     expect([MARK.arm / MARK.gap, MARK.disc / MARK.gap]).toEqual([4, 5]);
     expect(markCorners(MARK)).toEqual({ outer: 5, end: 1, inner: 2 });
     expect(markCorners(MARK_16)).toEqual({ outer: 3.5, end: 0.5, inner: 1 });
+  });
+
+  it('lights the tray disc in the --warn-mark seed of each theme', () => {
+    const tokens = readFileSync(new URL('../../../styles/tokens.css', import.meta.url), 'utf8');
+    const block = (theme: string): string => {
+      const start = tokens.indexOf(`:root[data-theme="${theme}"] {`);
+      return tokens.slice(start, tokens.indexOf('\n}', start));
+    };
+    const hex = (css: string, name: string): string =>
+      new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1]?.toLowerCase() ?? '';
+    const rgb = (color: readonly number[]): string =>
+      `#${color.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
+    // Dark: `--warn-mark: var(--warn)`; light: a seed of its own.
+    expect(block('dark')).toContain('--warn-mark: var(--warn);');
+    expect(rgb(TRAY_ATTENTION['on-dark'])).toBe(hex(block('dark'), '--warn'));
+    expect(rgb(TRAY_ATTENTION['on-light'])).toBe(hex(block('light'), '--warn-mark'));
   });
 
   it('draws 16 px with its own drawing and 24 px with the 24 box', () => {

@@ -122,11 +122,13 @@ export const TRAY_INK = {
 } as const;
 /**
  * The disc of the tray glyph while something waits for the person: the
- * warning color of each taskbar theme. The only place the disc takes a color.
+ * seeds of `--warn-mark` (a warning drawn as a mark, not as text) of each
+ * theme. The only place the disc takes a color. At 16 px the darker amber
+ * once used on a light taskbar read as brown beside the near-black piece.
  */
 export const TRAY_ATTENTION = {
   'on-dark': [227, 163, 62],
-  'on-light': [168, 101, 10],
+  'on-light': [194, 122, 12],
 } as const;
 
 export type TrayTone = keyof typeof TRAY_INK;
