@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { RoutineSchedule } from '../../../shared/agents';
+import { dayOfYear } from '../../../shared/format';
 import {
   clockOf,
   clockRange,
+  dateOf,
   dayLabel,
   scheduleWords,
   sizeWords,
@@ -58,6 +60,22 @@ describe('times in words', () => {
     expect(weekdayName(0, 'en')).toBe('Sun');
     expect(weekdayName(1, 'en')).toBe('Mon');
     expect(weekdayName(6, 'es').toLowerCase().startsWith('s')).toBe(true);
+  });
+});
+
+describe('a date in a sentence', () => {
+  const NBSP = ' ';
+  it('writes the month whole, and the month and its day never part at a line’s end', () => {
+    const day = new Date(2026, 11, 24, 9).getTime();
+    expect(dayOfYear(day, 'en')).toBe(`December${NBSP}24`);
+    // In Spanish too: "dic" or "mar" would read as other words.
+    expect(dayOfYear(day, 'es')).toBe(`24${NBSP}de${NBSP}diciembre`);
+    // A label keeps plain spaces.
+    expect(dateOf(day, 'es')).toBe('24 de diciembre');
+    const now = new Date(2026, 11, 1, 15).getTime();
+    expect(whenWords(day, now, 'es', es)).toBe(`el 24${NBSP}de${NBSP}diciembre a las 9:00`);
+    expect(plain(whenWords(day, now, 'en', en))).toBe('December 24 at 9:00 am');
+    expect(whenWords(day, now, 'en', en)).toContain(`December${NBSP}24`);
   });
 });
 

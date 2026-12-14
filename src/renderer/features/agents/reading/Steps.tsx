@@ -34,6 +34,7 @@ import {
   type StepEntry,
   shapeSteps,
   sitesAlong,
+  thoughtLine,
 } from './fold';
 import { useNoteUnder } from './narrow';
 import { readingStrings } from './strings';
@@ -185,11 +186,14 @@ function EntryRow({
   site,
   live,
   activeId,
+  settled = false,
 }: {
   readonly entry: StepEntry;
   readonly site: string | null;
   readonly live: boolean;
   readonly activeId: string | null;
+  /** The turn is over: a thought reads in the app's words, its own behind the row. */
+  readonly settled?: boolean;
 }) {
   const r = useStrings(readingStrings);
   const { iconOf } = useRoom();
@@ -224,8 +228,9 @@ function EntryRow({
     if (verdict !== undefined) extra.verdict = verdict;
   }
   if (node.item.kind === 'reasoning') {
-    // A thought is its first line, in the explaining ink; its time is not a row of its own.
-    extra.line = node.item.text.trim().split('\n')[0]?.trim() ?? '';
+    const line = thoughtLine(node.item, settled);
+    // Its time is not a row of its own: the row's name carries it ("Thought for 4 s").
+    if (line !== undefined) extra.line = line;
     extra.result = null;
   }
   return (
@@ -247,10 +252,12 @@ function EntryRows({
   nodes,
   live = false,
   activeId = null,
+  settled = false,
 }: {
   readonly nodes: readonly WorkNode[];
   readonly live?: boolean;
   readonly activeId?: string | null;
+  readonly settled?: boolean;
 }) {
   const { sites, keyOf } = useShape(nodes);
   const entries = useMemo(() => shapeSteps(nodes, keyOf), [nodes, keyOf]);
@@ -261,6 +268,7 @@ function EntryRows({
       site={sites.get(entry.node) ?? null}
       live={live}
       activeId={activeId}
+      settled={settled}
     />
   ));
 }
@@ -285,7 +293,13 @@ function SettledSteps({ row }: { readonly row: WorkRowData }) {
   if (entries.length === 1 && only !== undefined) {
     return (
       <div ref={rows} className="th-work">
-        <EntryRow entry={only} site={sites.get(only.node) ?? null} live={false} activeId={null} />
+        <EntryRow
+          entry={only}
+          site={sites.get(only.node) ?? null}
+          live={false}
+          activeId={null}
+          settled
+        />
         <GroupMedia nodes={row.nodes} />
       </div>
     );
@@ -322,7 +336,7 @@ function SettledSteps({ row }: { readonly row: WorkRowData }) {
         )}
       </Collapsible.Trigger>
       <Collapsible.Panel className="th-panel">
-        <EntryRows nodes={row.nodes} />
+        <EntryRows nodes={row.nodes} settled />
       </Collapsible.Panel>
       {!open && <GroupMedia nodes={row.nodes} />}
     </Collapsible.Root>

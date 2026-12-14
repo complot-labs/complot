@@ -1,5 +1,6 @@
 /** Times and schedules in plain words. */
 import type { RoutineSchedule, Weekday } from '../../../shared/agents';
+import { dayOfYear } from '../../../shared/format';
 import { clockTime, type Language } from '../../../shared/i18n';
 import type { AgentsStrings } from './strings';
 
@@ -68,15 +69,17 @@ export function whenWords(at: number, now: number, language: Language, s: Words)
   if (days === 1) return s.whenTomorrow(time);
   if (days === -1) return s.whenYesterday(time);
   const near = Math.abs(days) < 7;
+  // A sentence: the month and its day never part at a line's end.
   const day = near
     ? new Intl.DateTimeFormat(language, { weekday: 'long' }).format(at)
-    : dateOf(at, language);
+    : dayOfYear(at, language);
   return s.whenDay(day, time);
 }
 
 /**
  * A day of the year, written whole, the one way a date is written: "December 14",
- * "14 de diciembre" (a short month reads as another word: "mar").
+ * "14 de diciembre" (a short month reads as another word: "mar"). Inside a sentence the
+ * words of a date never part at a line's end: there it is `dayOfYear`.
  */
 export function dateOf(at: number, language: Language, timeZone?: string): string {
   return new Intl.DateTimeFormat(language, {
