@@ -120,6 +120,13 @@ export function BrowserView({
       until = performance.now() + FOLLOW_MS;
       if (frame === 0) frame = requestAnimationFrame(tick);
     };
+    // A scroll moves the box only when it scrolls what holds it: a conversation beside it that
+    // follows its own end kept the page measured on every frame while an agent worked.
+    const moved = (event: Event): void => {
+      const target = event.target;
+      if (event.type === 'scroll' && target instanceof Node && !target.contains(element)) return;
+      follow();
+    };
     const resize = new ResizeObserver(follow);
     resize.observe(element);
     const intersection = new IntersectionObserver((entries) => {
@@ -128,7 +135,7 @@ export function BrowserView({
     });
     intersection.observe(element);
     const events = ['transitionrun', 'transitionend', 'animationstart', 'animationend', 'scroll'];
-    for (const name of events) document.addEventListener(name, follow, true);
+    for (const name of events) document.addEventListener(name, moved, true);
     window.addEventListener('resize', follow);
     // The first placement (and every change of cover) goes out at once.
     send();
@@ -136,7 +143,7 @@ export function BrowserView({
       cancelAnimationFrame(frame);
       resize.disconnect();
       intersection.disconnect();
-      for (const name of events) document.removeEventListener(name, follow, true);
+      for (const name of events) document.removeEventListener(name, moved, true);
       window.removeEventListener('resize', follow);
     };
   }, [tabId, live, isCovered, readOnly, frozen, agentSize]);
