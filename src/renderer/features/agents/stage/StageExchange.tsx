@@ -7,7 +7,7 @@
  * line, which brings it back under the pointer or on a click. The step the
  * agent is on is the pill's, right under it: it is not said here again.
  */
-import { type AnimationEvent, type FocusEvent, useEffect, useLayoutEffect, useState } from 'react';
+import { type FocusEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Agent } from '../../../../shared/agents';
 import type { QueuedMessage } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
@@ -39,6 +39,18 @@ export interface ExchangeEntry extends Sent {
 const FOOT_GAP = 8;
 
 type Phase = 'full' | 'fading' | 'quiet';
+
+/**
+ * How long its words take to fade, as the motion tokens say now (`--dur-swap`; none at all
+ * after a key, as every surface the keyboard moves). Timed, not read from the animation's end:
+ * an animation of no length may never say it ended.
+ */
+function fadeMs(element: Element | null): number {
+  const raw = element === null ? '' : getComputedStyle(element).getPropertyValue('--dur-swap');
+  const value = Number.parseFloat(raw);
+  if (!Number.isFinite(value)) return 180;
+  return raw.trim().endsWith('ms') ? value : value * 1000;
+}
 
 function queuedOf(queued: readonly QueuedMessage[], sent: Sent): QueuedMessage | null {
   return queued.find((message) => message.text.trim() === sent.text.trim()) ?? null;
@@ -102,6 +114,23 @@ export function StageExchange({
     return () => window.clearTimeout(timer);
   }, [ended, phase, inside, windowShown, byHover, round]);
 
+  // Fading, the words go, then the one quiet line comes.
+  const [root, setRoot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (phase !== 'fading') return;
+    const timer = window.setTimeout(() => setPhase('quiet'), fadeMs(root));
+    return () => window.clearTimeout(timer);
+  }, [phase, root]);
+  // The exchange it replaced goes once its words have faded.
+  const left = useRef(onLeft);
+  left.current = onLeft;
+  const leavingKey = leaving?.key ?? null;
+  useEffect(() => {
+    if (leavingKey === null) return;
+    const timer = window.setTimeout(() => left.current(), fadeMs(root));
+    return () => window.clearTimeout(timer);
+  }, [leavingKey, root]);
+
   const bringBack = (hover: boolean): void => {
     setPhase('full');
     setByHover(hover);
@@ -109,7 +138,6 @@ export function StageExchange({
   };
 
   // The height it floats over at the page's foot: main stops drawing the page there.
-  const [root, setRoot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const box = root?.parentElement;
     if (root == null || box == null) return;
@@ -133,8 +161,6 @@ export function StageExchange({
   // Stepped back while the person holds the page: nothing of it covers the page they work on.
   if (phase === 'quiet' && holding && leaving === null) return null;
   const quiet = phase === 'quiet';
-  const ownEnd = (event: AnimationEvent<HTMLElement>): boolean =>
-    event.target === event.currentTarget;
   return (
     <section
       ref={setRoot}
@@ -158,9 +184,6 @@ export function StageExchange({
           data-leaving=""
           aria-hidden="true"
           inert
-          onAnimationEnd={(event) => {
-            if (ownEnd(event)) onLeft();
-          }}
         >
           <Lines
             agent={agent}
@@ -176,9 +199,6 @@ export function StageExchange({
         key={`${entry.key}-${quiet ? 'quiet' : 'full'}`}
         className="ag-cs-x"
         data-fading={phase === 'fading' ? '' : undefined}
-        onAnimationEnd={(event) => {
-          if (ownEnd(event) && phase === 'fading') setPhase('quiet');
-        }}
       >
         {quiet ? (
           <button
