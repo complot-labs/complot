@@ -34,6 +34,8 @@ export interface AgyFeatures {
   readonly addDir: boolean;
   /** `--dangerously-skip-permissions`, with the help's own description of it. */
   readonly skipPermissions: string | null;
+  /** The `login` subcommand (1.5.30: `--status` exits 0 when signed in, 1 otherwise). */
+  readonly login?: boolean;
 }
 
 export interface ModelFamily {
@@ -111,7 +113,23 @@ export function parseHelp(help: string, version: string | null): AgyFeatures {
     conversation: flagLine(help, '--conversation') !== null,
     addDir: flagLine(help, '--add-dir') !== null,
     skipPermissions: skip ? skip.replace(/^\s*--dangerously-skip-permissions\s*/, '').trim() : null,
+    login: /^\s*login\s{2,}\S/m.test(help),
   };
+}
+
+/**
+ * What `agy login --status` says (1.5.30): exit 0 and "Signed in as <address> (<method>)." when
+ * signed in, exit 1 when not. `null` for any other ending: nothing is concluded from it.
+ */
+export function loginStatus(
+  code: number | null,
+  output: string,
+): { readonly signedIn: boolean; readonly label: string | null } | null {
+  if (code === 1) return { signedIn: false, label: null };
+  if (code !== 0) return null;
+  const label =
+    /Signed in as\s+([^\s@]+@[^\s@]+\.[^\s@()]+?)[.,]?(?:\s|$)/.exec(output)?.[1] ?? null;
+  return { signedIn: true, label };
 }
 
 /** Models grouped with their efforts, in the order Antigravity lists them. */

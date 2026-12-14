@@ -13,6 +13,7 @@ export const agyStrings = defineStrings({
       `No Antigravity executable at ${path}. Fix the path in Settings, then check again.`,
     unsupported:
       'This Antigravity version cannot take messages as a stream. Update Antigravity, then check again.',
+    signedOut: 'Antigravity is not signed in',
     probeFailed: (detail: string) => `Antigravity did not answer: ${detail}`,
     probeExit: (code: number | null) =>
       `Antigravity did not answer: ${code === null ? 'no exit code' : `exit code ${code}`}`,
@@ -46,6 +47,7 @@ export const agyStrings = defineStrings({
       `No hay un ejecutable de Antigravity en ${path}. Corregir la ruta en Configuración y volver a verificar.`,
     unsupported:
       'Esta versión de Antigravity no acepta mensajes en flujo. Actualizar Antigravity y volver a verificar.',
+    signedOut: 'Antigravity no tiene la sesión iniciada',
     probeFailed: (detail: string) => `Antigravity no respondió: ${detail}`,
     probeExit: (code: number | null) =>
       `Antigravity no respondió: ${code === null ? 'sin código de salida' : `código de salida ${code}`}`,

@@ -217,6 +217,27 @@ describe('claude driver', () => {
     expect(JSON.stringify(probe)).not.toContain('@');
   });
 
+  it('names the account by the address its status gives, for the interface to half hide', async () => {
+    // `claude auth status --json` on 2.1.347 carries `email`; the value here is invented.
+    const driver = new ClaudeDriver(
+      context(),
+      fakeDeps([], undefined, {
+        auth: {
+          loggedIn: true,
+          authMethod: 'claude.ai',
+          apiProvider: 'firstParty',
+          subscriptionType: 'pro',
+          email: 'ana.lopez@example.com',
+          orgName: "ana.lopez@example.com's Organization",
+        },
+      }),
+    );
+    expect((await driver.probe()).account).toEqual({
+      label: 'ana.lopez@example.com',
+      plan: 'Claude Pro',
+    });
+  });
+
   it('offers a mode switch in the words of the tool, never by its id', () => {
     // Claude Code 2.1.337, a Write in its careful mode: the request suggested this one
     // switch, and the card read "Allow and switch to acceptEdits".
