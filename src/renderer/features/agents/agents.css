@@ -2034,6 +2034,10 @@
   .ag-routine-last[data-outcome="failed"] {
     color: var(--bad);
   }
+  /* Why a fire was skipped is an explanation: it reads in the second ink. */
+  .ag-routine-why {
+    color: var(--text-2);
+  }
   /* The routine that is the chief's daily briefing: its mark before the name. */
   .ag-routine-mark {
     display: inline-flex;
@@ -2362,6 +2366,12 @@
     color: var(--warn);
   }
   .ag-modes + .ui-settings-row {
+    border-top: var(--hair) solid var(--line);
+  }
+  /* What no level changes closes the card, under a line as its rows are. */
+  .ui-settings-card > .ag-level-keeps {
+    margin: 0;
+    padding: var(--space-12) var(--space-16);
     border-top: var(--hair) solid var(--line);
   }
   .ag-site {

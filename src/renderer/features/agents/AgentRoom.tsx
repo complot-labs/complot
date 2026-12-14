@@ -29,7 +29,7 @@ import {
 } from '../composer';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
-import { shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
+import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -65,7 +65,14 @@ import {
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { siteName } from './sites';
 import { openStage } from './stage/stage';
-import { chooseThread, type PanelTab, shownConversation, showPanelTab, useAgents } from './store';
+import {
+  chooseThread,
+  focusDetails,
+  type PanelTab,
+  shownConversation,
+  showPanelTab,
+  useAgents,
+} from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { useAgentTab, useAgentTabsKept, useHolding } from './tabs';
@@ -613,13 +620,15 @@ export function AgentConversationView({
   // A question that outlived its request is drawn once, as its card.
   // And a call that left its own line or card under itself is drawn once too, as that; a
   // request to take over that stands is its card, not also the step still asking above it.
+  // What a stop holds is said once, by the line over the composer with the control that
+  // sends it: the notice the turn left is not said again in the conversation.
   const shownItems = useMemo(() => {
     const drawn = withoutAskedStep(
       withoutStandingRequest(
         withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
         standing,
       ),
-    );
+    ).filter((item) => item.kind !== 'notice' || item.notice.code !== 'queueHeld');
     return pageInSight ? withoutRunningPageSteps(drawn) : drawn;
   }, [items, questions, threadId, standing, pageInSight]);
   const toolWords = useCallback(
@@ -690,6 +699,11 @@ export function AgentConversationView({
     },
     [threadId],
   );
+  // From an ask card, one step to where the person sets how much this agent may do unasked.
+  const onOpenLevel = useCallback(() => {
+    focusDetails('permission');
+    if (!isPanelOpen()) shell.togglePanel();
+  }, []);
   const loadOutput = useCallback(
     (itemId: string) => {
       if (threadId === null) return Promise.resolve(null);
@@ -826,6 +840,8 @@ export function AgentConversationView({
                 <StatusLine
                   state="idle"
                   queued={queued}
+                  waitsFor={agent.name}
+                  held={!working && threadState !== 'waiting' && !agent.paused}
                   onEditQueued={(id, text) =>
                     void host
                       .call('sessions.editQueued', { threadId, queuedId: id, text })
@@ -908,6 +924,7 @@ export function AgentConversationView({
               onOpenLink={openExternal}
               onOpenFile={onOpenFile}
               onAnswer={onAnswer}
+              onOpenLevel={onOpenLevel}
               {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
               loadOutput={loadOutput}
             />

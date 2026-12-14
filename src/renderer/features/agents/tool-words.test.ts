@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
+import { LATE_ALLOWED, LATE_ANSWERED, PURCHASE_ALLOWED } from '../../../shared/asks';
 import { NO_CREDENTIALS } from '../../../shared/browser';
 import { activityWords, faceLine, hintWords } from './activity';
 import { agentsStrings } from './strings';
@@ -166,11 +167,11 @@ describe('a step in plain words', () => {
       call('complot-browser.request_purchase', {
         item: 'Lamp',
         seller: 'Shop',
-        total: '$48.20 USD',
+        total: '$48.20',
       }),
       s,
     );
-    expect(words).toEqual({ name: 'Allowed to pay', target: '$48.20 USD' });
+    expect(words).toEqual({ name: 'Allowed to pay', target: '$48.20' });
   });
 
   it('never shows what was typed into a page', () => {
@@ -222,6 +223,8 @@ describe('a step in plain words', () => {
   it('names a page by its site', () => {
     expect(siteOf('https://www.example.com/a?b=1')).toBe('example.com');
     expect(siteOf('localhost:5173/x')).toBe('localhost:5173');
+    // A named site is its name: the port of a test server is not part of it.
+    expect(siteOf('http://shop.test:58937/checkout')).toBe('shop.test');
     expect(siteOf('')).toBeNull();
     expect(siteOf(4)).toBeNull();
   });
@@ -612,5 +615,47 @@ describe('a password the agent was stopped from typing', () => {
     expect(refusedCredential(refused('other.type'))).toBe(false);
     expect(refusedCredential(refused('complot-browser.type', 'running'))).toBe(false);
     expect(refusedCredential(call('complot-browser.type', {}, 'failed'))).toBe(false);
+  });
+});
+
+describe('an answer the card already records', () => {
+  const text = { id: 'x', kind: 'text' } as never;
+  const wake = (said: string) =>
+    ({
+      id: `u-${said.length}`,
+      kind: 'user',
+      text: said,
+      origin: { kind: 'answer', questionId: 'q1', said: 'Allow' },
+    }) as never;
+  const purchase = (output: string, status: 'done' | 'failed' = 'done') =>
+    ({
+      id: `p-${output.length}-${status}`,
+      kind: 'tool',
+      tool: {
+        name: 'mcp__complot-browser__request_purchase',
+        status,
+        detail: { type: 'generic', input: '{}', output },
+      },
+    }) as never;
+
+  it('is not said again by a "Your answer" bubble after the settled approval', () => {
+    const allowed = wake(`${LATE_ALLOWED} "Open shop.test?". Go on with the work you were doing.`);
+    const denied = wake(`${LATE_ANSWERED} "Open shop.test?" was answered. The person said no.`);
+    expect(withoutAskedStep([allowed, text, denied])).toEqual([text]);
+  });
+
+  it('keeps the answer to a question, which is the person’s own words', () => {
+    const answered = [wake('The person answered "Which colour?": Blue'), text];
+    expect(withoutAskedStep(answered)).toBe(answered);
+  });
+
+  it('is not said again by the purchase step the Allow let through', () => {
+    const allowed = purchase(`${PURCHASE_ALLOWED} $48.20 to Northwind. Make the one final action.`);
+    expect(withoutAskedStep([allowed, text])).toEqual([text]);
+  });
+
+  it('keeps a purchase made without asking: no card records that one', () => {
+    const without = [purchase('Spending without asking is on: pay $48.20 to Northwind.'), text];
+    expect(withoutAskedStep(without)).toBe(without);
   });
 });

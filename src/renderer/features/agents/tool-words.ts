@@ -9,8 +9,8 @@
  * its tool gave it.
  */
 import type { AgentQuestion, Delegation } from '../../../shared/agents';
-import { askedThePerson } from '../../../shared/asks';
-import { NO_CREDENTIALS } from '../../../shared/browser';
+import { approvalAnswered, askedThePerson, PURCHASE_ALLOWED } from '../../../shared/asks';
+import { NO_CREDENTIALS, siteName } from '../../../shared/browser';
 import type { Item } from '../../../shared/sessions';
 import { appServerName } from '../../../shared/tools';
 import { actionName } from '../../../shared/wording';
@@ -154,16 +154,10 @@ function words(value: unknown, most = 120): string | null {
   return line.length > most ? `${line.slice(0, most - 1).trimEnd()}…` : line;
 }
 
-/** A page's address as a person names the place: its host, without `www.`. */
+/** A page's address as a person names the place, the same everywhere (`siteName`). */
 export function siteOf(address: unknown): string | null {
   const text = words(address, 400);
-  if (text === null) return null;
-  try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
-    return url.host.replace(/^www\./, '') || text;
-  } catch {
-    return text;
-  }
+  return text === null ? null : siteName(text);
 }
 
 /** What a toolset's work is called while it happens. */
@@ -441,7 +435,8 @@ export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
 }
 
 /**
- * A call waiting for the person's answer is drawn once, as its request card: the step still
+ * An ask is said once, by its card and then its settled line. A call waiting for the
+ * person's answer is drawn once, as its request card: the step still
  * running right before a pending approval is that card's act, and is not drawn above it.
  * A try of the app's own tools that asked the person (and returned before their answer,
  * or was told no) is that ask too: its card says what was asked and how it ended, so the
@@ -450,6 +445,23 @@ export function withoutSaidTwice(items: readonly Item[]): readonly Item[] {
 export function withoutAskedStep(items: readonly Item[]): readonly Item[] {
   const hidden = new Set<number>();
   items.forEach((item, at) => {
+    // A settled approval is one line: the answer that woke the agent after it is not said
+    // again as a bubble, nor the purchase step that answer let through.
+    if (item.kind === 'user' && item.origin?.kind === 'answer' && approvalAnswered(item.text)) {
+      hidden.add(at);
+      return;
+    }
+    if (
+      item.kind === 'tool' &&
+      item.tool.status === 'done' &&
+      ownCall(item.tool.name)?.tool === 'request_purchase' &&
+      (item.tool.detail?.type === 'generic' ? (item.tool.detail.output ?? '') : '')
+        .trimStart()
+        .startsWith(PURCHASE_ALLOWED)
+    ) {
+      hidden.add(at);
+      return;
+    }
     if (
       item.kind === 'tool' &&
       item.tool.status === 'failed' &&

@@ -134,6 +134,8 @@ export interface ApprovalRequest {
   readonly site?: string | null;
   /** `spend`: money moves; the card says what, from whom and the total, and never offers "always". */
   readonly kind?: 'site' | 'act' | 'spend';
+  /** The full address the title names by its site: one hover away, not on the card. */
+  readonly address?: string | null;
 }
 
 export type ApprovalDecision = 'allow' | 'allowForSite' | 'deny';
