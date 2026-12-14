@@ -313,6 +313,8 @@ describe('a watch on an address', () => {
         .map((n) => n.text),
     ).toEqual([text]);
     expect(notes.map((n) => n.body)).toEqual([text]);
+    // It waits for the person: told as what needs them, on the desktop while they are away.
+    expect(notes[0]).toMatchObject({ urgency: 'high' });
     const reads = site.reads;
     await clock.advance(5 * MINUTE);
     expect(site.reads).toBe(reads);
@@ -375,13 +377,15 @@ describe('a watch’s life', () => {
   });
 
   it('asks once whether to keep a watch until something happens that saw no change for a week', async () => {
-    const { core, look, address, wakes, notices, notes } = await setup();
+    const { core, look, address, wakes, notices, notes, clock } = await setup();
     const until_ = { kind: 'when', condition: 'the final is played' } as const;
     const kept = address({ everySeconds: 86_400, life: until_ });
     const ends = address({ everySeconds: 86_400, life: until_, name: 'Final' });
     await look(0);
-    // A week of looks, once a day, with nothing changing.
-    for (let day = 1; day <= 7; day++) await look(DAY);
+    // A week with nothing changing (the computer asleep through it, so it looks once more; the
+    // runner notices the wake on its own, a few seconds of real time).
+    clock.sleep(7 * DAY);
+    await look(DAY);
     const asked = () => notices().filter((n) => n.code === 'stillWanted');
     await until(() => asked().length === 2);
     expect(asked()[0]).toMatchObject({
@@ -416,7 +420,7 @@ describe('a watch’s life', () => {
     // Kept: never asked again, though nothing it follows has changed for longer still.
     await look(DAY);
     expect(asked()).toHaveLength(2);
-  }, 30_000);
+  }, 60_000);
 
   it('a "tell me when" ends after it told once', async () => {
     const { core, site, look, address, wakes, notices } = await setup();

@@ -388,8 +388,8 @@ export class AgentsCore {
       emitChanged: (watch) => this.#o.emit('watchChanged', watch),
       appsChanged: () => this.#o.emit('appsChanged', this.apps.list()),
       note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
-      notify: (agentId, threadId, text) => {
-        void this.#notify(agentId, threadId, text, 'normal');
+      notify: (agentId, threadId, text, urgency) => {
+        void this.#notify(agentId, threadId, text, urgency ?? 'normal');
       },
       mainThread: async (agent) => (await this.#ensureMain(agent)).id,
       send: (threadId, text, origin) => this.#o.sessions.sendAndWait({ threadId, text, origin }),

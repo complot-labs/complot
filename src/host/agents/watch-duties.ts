@@ -59,7 +59,8 @@ export interface WatchDutiesDeps {
   appsChanged(): void;
   /** A line in a conversation (in place of `replace`, an item of it); its item, if it was written. */
   note(threadId: string, notice: Notice, replace?: string | null): string | null;
-  notify(agentId: string, threadId: string | null, text: string): void;
+  /** One notification; `high` when it waits for the person (shown on the desktop by default). */
+  notify(agentId: string, threadId: string | null, text: string, urgency?: 'normal' | 'high'): void;
   /** The agent's main conversation, made if it has none yet. */
   mainThread(agent: Agent): Promise<string>;
   send(threadId: string, text: string, origin: MessageOrigin): Promise<unknown>;
@@ -323,7 +324,8 @@ export class WatchDuties {
         subject: { kind: 'watch', id: watch.id },
       });
     }
-    d.notify(agent.id, threadId, text);
+    // It looks no more until the person does the one thing: said as what needs them.
+    d.notify(agent.id, threadId, text, 'high');
   }
 
   /**
