@@ -4,6 +4,7 @@ import { type ElectronApplication, expect, type Locator, type Page, test } from 
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { type KeyStandIn, startKeyStandIn } from '../../scripts/lib/standin-key.ts';
 import { type StandIn, startStandIn } from '../../scripts/lib/standin-mail.ts';
+import { type ShopifyStandIn, startShopifyStandIn } from '../../scripts/lib/standin-shopify.ts';
 import { ownAppRedirect } from '../../src/shared/app-catalog.ts';
 
 /**
@@ -26,6 +27,7 @@ let mail: StandIn | undefined;
 let keyed: KeyStandIn | undefined;
 let crm: StandIn | undefined;
 let tasks: StandIn | undefined;
+let shop: ShopifyStandIn | undefined;
 let work = '';
 let signIns = '';
 
@@ -89,6 +91,10 @@ test.beforeAll(async () => {
     authMethods: ['client_secret_post'],
     ownApps: [{ clientId: CLIENT, secret: SECRET, redirectUri: ownAppRedirect(38_918) }],
   });
+  // An invented store whose app was made in Shopify's Dev Dashboard.
+  shop = await startShopifyStandIn([
+    { domain: 'harbor-goods.myshopify.com', clientId: CLIENT, secret: SECRET },
+  ]);
   const launched = await launchApp({
     dataDir: join(work, 'data'),
     env: {
@@ -98,6 +104,7 @@ test.beforeAll(async () => {
         github: keyed.url,
         hubspot: crm.url,
         asana: tasks.url,
+        shopify: shop.origin,
       }),
     },
     settings: { 'workspace.section': 'agents' },
@@ -112,6 +119,7 @@ test.afterAll(async () => {
   await keyed?.close();
   await crm?.close();
   await tasks?.close();
+  await shop?.close();
   await removeDir(work);
 });
 
@@ -162,7 +170,7 @@ test('the catalogue lists services by group, searches, and ends with any server'
   // A wanted service that is not offered: why, and what works instead, in one line.
   await search.fill('mailchimp');
   await expect(dialog().locator('.ag-aside[data-aside="mailchimp"]')).toContainText(
-    'What works instead: Brevo, Klaviyo or Kit',
+    'What works instead: Brevo, Klaviyo, or Kit',
   );
   await expect(cell('brevo')).toBeVisible();
   await search.fill('zzzz');
@@ -399,4 +407,51 @@ test('a service through the person’s own app: three refusals said in words, th
   );
   await expect(refused.locator('.ag-address')).toContainText(ownAppRedirect());
   await expect(refused.locator('[data-action="try-again"]')).toBeVisible();
+});
+
+test('a store through its own app: no such store, a wrong secret, then connected', async () => {
+  await page.evaluate(`window.location.hash = '#/settings/apps'`);
+  await dialog().getByRole('searchbox', { name: 'Search apps' }).fill('shopify');
+  await cell('shopify').click();
+  const store = entry('shopify');
+  await expect(store).toContainText('Shopify’s own API, through an app you make for your store');
+  await expect(store.locator('.ag-steps > li')).toHaveCount(4);
+  await expect(store.locator('[data-action="open-developer-page"]').first()).toHaveAttribute(
+    'href',
+    /^https:\/\/dev\.shopify\.com\//,
+  );
+  const form = store.locator('[data-form="store"]');
+  await expect(form.getByLabel('Client secret', { exact: true })).toHaveAttribute(
+    'type',
+    'password',
+  );
+
+  // A store that does not exist: said with the address, and one thing to do.
+  await form.getByLabel('Store address', { exact: true }).fill('no-such-store');
+  await form.getByLabel('Client ID', { exact: true }).fill(CLIENT);
+  await form.getByLabel('Client secret', { exact: true }).fill(SECRET);
+  await form.locator('[data-action="connect-store"]').click();
+  await expect(form.getByRole('alert')).toHaveText(
+    'No store answers at no-such-store.myshopify.com',
+    {
+      timeout: 15_000,
+    },
+  );
+  await form.locator('[data-action="store-address"]').click();
+  await expect(form.getByLabel('Store address', { exact: true })).toBeFocused();
+
+  // A wrong secret: said in Shopify's words for it, with Paste again.
+  await form.getByLabel('Store address', { exact: true }).fill('harbor-goods');
+  await form.getByLabel('Client secret', { exact: true }).fill('invented-wrong-secret');
+  await form.locator('[data-action="connect-store"]').click();
+  await expect(form.getByRole('alert')).toHaveText('Shopify refused this Client secret', {
+    timeout: 15_000,
+  });
+  await form.locator('[data-action="store-secret"]').click();
+  await form.getByLabel('Client secret', { exact: true }).fill(SECRET);
+  await form.locator('[data-action="connect-store"]').click();
+  const held = store.locator('[data-held="Shopify"]');
+  await expect(held).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+  // The secret never reaches the page.
+  expect(await page.content()).not.toContain(SECRET);
 });
