@@ -179,20 +179,27 @@ say('setting up: an agent, three services and a watch');
     const connect = async (service: string, decision: 'allow' | 'deny' = 'allow') => {
       const seen = opened().length;
       await settings(page).locator(`.ag-cell[data-service="${service}"]`).click();
-      await page.locator('.ui-popover.ag-entry [data-action="connect"]').click();
-      await page.keyboard.press('Escape');
+      await settings(page).locator('.ag-page [data-action="connect"]').click();
+      await settings(page).locator('.ag-apps-back').click();
       await signIn(service, seen, decision);
     };
     const mine = (name: string) =>
       settings(page).locator(`[data-block="mine"] .ag-app[data-app="${name}"]`);
+    // Test is on the app's page: its row opens it, Back returns to the list.
+    const testFrom = async (row: ReturnType<typeof mine>) => {
+      await row.click();
+      await settings(page).locator('.ag-page [data-action="test"]').click();
+      await page.waitForTimeout(400);
+      await settings(page).locator('.ag-apps-back').click();
+    };
     await connect('fastmail');
     await mine('Fastmail').locator('[data-state="connected"]').first().waitFor({ timeout: 15_000 });
-    await mine('Fastmail').getByRole('button', { name: 'Test' }).click();
+    await testFrom(mine('Fastmail'));
     await page.waitForTimeout(800);
     await connect('linear');
     await mine('Linear').locator('[data-state="connected"]').first().waitFor({ timeout: 15_000 });
     (standIns.linear as StandIn).revoke();
-    await mine('Linear').getByRole('button', { name: 'Test' }).click();
+    await testFrom(mine('Linear'));
     await page.waitForSelector('.ag-app[data-app="Linear"][data-state="lapsed"]', {
       timeout: 15_000,
     });
@@ -300,9 +307,10 @@ for (const theme of ['dark', 'light'] as const) {
 
         const seen = opened().length;
         await settings(page).locator('.ag-cell[data-service="todoist"]').click();
-        await page.locator('.ui-popover.ag-entry [data-action="connect"]').click();
+        await settings(page).locator('.ag-page [data-action="connect"]').click();
+        await page.waitForSelector('.ag-page [data-held="Todoist"][data-state="signingIn"]');
+        await settings(page).locator('.ag-apps-back').click();
         await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="signingIn"]');
-        await page.keyboard.press('Escape');
         await until(() => opened().length > seen, 15_000, 'the Todoist sign-in page');
         // Clicking the catalogue row may have scrolled the list: the account's own row
         // (waiting, with Stop) is the one the picture is about.
@@ -311,13 +319,15 @@ for (const theme of ['dark', 'light'] as const) {
           .evaluate((element) => element.scrollIntoView({ block: 'start' }));
         await shot(
           'apps-connect',
-          'Connecting Todoist: its row waits for the browser (Stop), its catalogue row says so too',
+          'Connecting Todoist: its row waits for the browser, its catalogue tile says so too',
         );
-        await page.locator('.ag-app[data-app="Todoist"] [data-action="stop-sign-in"]').click();
-        await page.waitForSelector('.ag-app[data-app="Todoist"][data-state="failed"]');
-        await page.locator('.ag-app[data-app="Todoist"] [data-action="remove-app"]').click();
+        await page.locator('.ag-app[data-app="Todoist"]').click();
+        await page.locator('.ag-page [data-action="stop-sign-in"]').click();
+        await page.waitForSelector('.ag-page [data-held="Todoist"][data-state="failed"]');
+        await page.locator('.ag-page [data-action="remove-app"]').click();
         await page.locator('.ui-dialog-actions button').last().click();
-        await page.waitForSelector('.ag-app[data-app="Todoist"]', { state: 'detached' });
+        await page.waitForSelector('.ag-page [data-held="Todoist"]', { state: 'detached' });
+        await settings(page).locator('.ag-apps-back').click();
         await closeDialogs(page);
 
         await detailsOpen(page);

@@ -23,8 +23,7 @@ export const agyStrings = defineStrings({
     steer: 'Antigravity takes a new message only between turns',
     images: 'The app sends Antigravity text only: its message stream takes no pictures here',
     fork: 'Antigravity cannot branch a conversation from the command line',
-    limits:
-      'Antigravity tells its plan usage only through its own usage command, which the app does not read yet',
+    limits: 'Antigravity does not report its usage. See it in Antigravity.',
     // Seen with 1.4.4: a rule file in the session's folder is read; a tool server offered
     // from that folder is listed, and each call to it waits for a permission nobody can give.
     // Checked again on 1.4.4: an allow rule in a settings file inside that folder is not read,
@@ -57,8 +56,7 @@ export const agyStrings = defineStrings({
     steer: 'Antigravity acepta un mensaje nuevo solo entre turnos',
     images: 'La app envía a Antigravity solo texto: su flujo de mensajes no lleva imágenes aquí',
     fork: 'Antigravity no puede ramificar una conversación desde la línea de comandos',
-    limits:
-      'Antigravity indica el uso del plan solo con su propio comando de uso, que la app todavía no lee',
+    limits: 'Antigravity no informa de su uso. Se puede ver en Antigravity.',
     instructions: 'Antigravity lee instrucciones solo de archivos de reglas, no por sesión',
     tools:
       'Antigravity pide permiso antes de cada llamada a las herramientas de la app, y no puede pedirlo cuando lo maneja la app',

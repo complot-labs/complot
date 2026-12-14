@@ -6,6 +6,7 @@ export const appsStrings = defineStrings({
     search: 'Search apps',
     allApps: 'All apps',
     yourApps: 'Your apps',
+    notOffered: 'Not offered',
     seeAll: 'See all',
     noMatch: (query: string) => `No app matches “${query}”`,
     custom: 'Custom',
@@ -29,11 +30,25 @@ export const appsStrings = defineStrings({
     failedUnreachable: 'The service did not answer',
     failedRefused: 'The service refused the sign-in',
     failedStorage: 'The sign-in could not be stored safely',
+    failedUnknownClient: (app: string) => `${app} does not know this client ID`,
+    failedWrongSecret: (app: string) => `${app} refused the secret`,
+    failedRedirect: (app: string) =>
+      `Your app on ${app} does not list this return address. Add it there, then try again.`,
+    failedPortBusy: (port: number) =>
+      `Another program uses port ${port} on this computer. Close it, then try again.`,
+    pasteAgain: 'Paste it again',
+    pasteSecretAgain: 'Paste the secret again',
+    tools: (count: number) => (count === 1 ? '1 tool' : `${count} tools`),
+    agents: (count: number) =>
+      count === 0 ? 'No agent' : count === 1 ? '1 agent' : `${count} agents`,
+    signOutTitle: (app: string, agent: string) => `Sign out of ${app} on ${agent}’s computer?`,
     removeTitle: (name: string) => `Remove ${name}?`,
     removeBody: 'Agents stop using it and its watches end. Its sign-in is forgotten.',
 
     // What a connected app that is not listed reaches.
-    lineAddress: (host: string) => `Tools at ${host}`,
+    lineAdded: 'A server you added',
+    lineAddedTools: (count: number) =>
+      count === 1 ? 'A server you added, with 1 tool' : `A server you added, with ${count} tools`,
     lineCommand: 'A program on this computer',
     lineSite: (host: string) => `Signed in at ${host}`,
 
@@ -51,7 +66,7 @@ export const appsStrings = defineStrings({
     signOut: 'Sign out',
     signInAgain: 'Sign in again',
     openComputer: 'Open computer',
-    siteRemoveBody: 'Its sign-in is erased from that agent’s browser, and its watches end',
+    siteRemoveBody: 'The sign-in is erased from that agent’s browser, and its watches end',
 
     // Watches.
     watches: 'Watches',
@@ -111,6 +126,7 @@ export const appsStrings = defineStrings({
     search: 'Buscar aplicaciones',
     allApps: 'Todas las aplicaciones',
     yourApps: 'Agregadas',
+    notOffered: 'No disponibles',
     seeAll: 'Ver todas',
     noMatch: (query: string) => `Ninguna aplicación coincide con «${query}»`,
     custom: 'Propia',
@@ -134,11 +150,28 @@ export const appsStrings = defineStrings({
     failedUnreachable: 'El servicio no respondió',
     failedRefused: 'El servicio rechazó el inicio de sesión',
     failedStorage: 'No se pudo guardar el inicio de sesión de forma segura',
+    failedUnknownClient: (app: string) => `${app} no conoce este ID de cliente`,
+    failedWrongSecret: (app: string) => `${app} rechazó el secreto`,
+    failedRedirect: (app: string) =>
+      `La app registrada en ${app} no tiene esta dirección de vuelta. Agregarla allí y reintentar.`,
+    failedPortBusy: (port: number) =>
+      `Otro programa usa el puerto ${port} de este equipo. Cerrarlo y reintentar.`,
+    pasteAgain: 'Volver a pegarlo',
+    pasteSecretAgain: 'Volver a pegar el secreto',
+    tools: (count: number) => (count === 1 ? '1 herramienta' : `${count} herramientas`),
+    agents: (count: number) =>
+      count === 0 ? 'Ningún agente' : count === 1 ? '1 agente' : `${count} agentes`,
+    signOutTitle: (app: string, agent: string) =>
+      `¿Cerrar la sesión de ${app} en la computadora de ${agent}?`,
     removeTitle: (name: string) => `¿Quitar ${name}?`,
     removeBody:
       'Los agentes dejan de usarla y sus vigilancias terminan. Se olvida su inicio de sesión.',
 
-    lineAddress: (host: string) => `Herramientas en ${host}`,
+    lineAdded: 'Un servidor agregado',
+    lineAddedTools: (count: number) =>
+      count === 1
+        ? 'Un servidor agregado, con 1 herramienta'
+        : `Un servidor agregado, con ${count} herramientas`,
     lineCommand: 'Un programa de este equipo',
     lineSite: (host: string) => `Sesión iniciada en ${host}`,
 

@@ -18,8 +18,8 @@ export const grokStrings = defineStrings({
     questions: 'Grok asks for approvals over its agent protocol, but not open questions',
     steer: 'Grok takes a new message only between turns over its agent protocol',
     fork: 'Grok offers branching only in its own interface, not over its agent protocol',
-    limits: 'This Grok does not report plan usage over its agent protocol',
-    limitsNone: 'Grok reports no plan usage for this account',
+    limits: 'Grok does not report its usage',
+    limitsNone: 'Grok does not report its usage for this account',
     sandbox:
       'Grok has no sandbox on Windows: commands it runs can reach everything your account can',
     toolServerFailed: (name: string, reason: string) => `${name}: ${reason}`,
@@ -43,8 +43,8 @@ export const grokStrings = defineStrings({
       'Grok pide aprobaciones por su protocolo de agentes, pero no hace preguntas abiertas',
     steer: 'Grok acepta un mensaje nuevo solo entre turnos por su protocolo de agentes',
     fork: 'Grok permite ramificar solo en su propia interfaz, no por su protocolo de agentes',
-    limits: 'Este Grok no informa del uso del plan por su protocolo de agentes',
-    limitsNone: 'Grok no informa uso del plan para esta cuenta',
+    limits: 'Grok no informa de su uso',
+    limitsNone: 'Grok no informa de su uso con esta cuenta',
     sandbox:
       'Grok no tiene sandbox en Windows: los comandos que ejecuta llegan a todo lo que alcanza esta cuenta de Windows',
     toolServerFailed: (name: string, reason: string) => `${name}: ${reason}`,

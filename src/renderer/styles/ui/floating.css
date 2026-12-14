@@ -295,6 +295,9 @@
     width: var(--dialog-sm-w);
     max-width: 100%;
     max-height: 100%;
+    /* A grid item is never smaller than its content unless told: without this a tall dialog runs
+       past the window's foot instead of keeping to it and scrolling its body. */
+    min-height: 0;
     border-radius: var(--r-2xl-smooth);
     corner-shape: squircle;
     --glass-drop: var(--drop-dialog);

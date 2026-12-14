@@ -5,7 +5,10 @@
  * longer takes them. An app connected with a key the person pasted is kept
  * the same way: the key is sealed only once its server took it, and a refusal
  * later lapses it. The host is the only client: a session reaches an app
- * through the tool hub (`remote`), never with its token or its key.
+ * through the tool hub (`remote`), never with its token or its key. A service
+ * that lets in only apps registered with it is signed in to through the
+ * person's own app: its client ID travels with the app, its secret only in
+ * memory until the sign-in worked, then sealed with the tokens.
  */
 import { randomBytes } from 'node:crypto';
 import type { Logger } from '../../node/log';
@@ -14,8 +17,10 @@ import type {
   AppSignIn,
   AppSignReason,
   AppSignState,
+  AppStoreFailure,
   ConnectedApp,
 } from '../../shared/agents';
+import { catalogApp, OWN_APP_PORT } from '../../shared/app-catalog';
 import type { RemoteApp, RemoteTool } from '../tools/remote';
 import { AppError, type AppStore } from './apps';
 import {
@@ -28,7 +33,9 @@ import {
   exchange,
   type Fetch,
   Loopback,
+  ownClient,
   pkce,
+  preflight,
   refresh,
   register,
   SIGN_IN_MS,
@@ -36,6 +43,24 @@ import {
   type Tokens,
 } from './oauth';
 import { type CallResult, RemoteClient, RemoteError } from './remote-client';
+import { ShopifyClient, type StoreCredential, StoreError, storeOf } from './shopify';
+
+/** What the host calls an app through: a service's tool server, or the app's own connector. */
+interface AppClient {
+  tools(signal: AbortSignal, fresh?: boolean): Promise<readonly RemoteTool[]>;
+  call(name: string, input: unknown, signal: AbortSignal): Promise<CallResult>;
+  reset(): void;
+}
+
+/** A store's refusals that mean what the app holds no longer works: the store lapsed. */
+const STORE_LAPSES: ReadonlySet<AppStoreFailure> = new Set([
+  'refused',
+  'unknownClient',
+  'wrongSecret',
+  'otherOrg',
+  'notInstalled',
+  'noStore',
+]);
 
 /** What is sealed for one app. */
 interface Sealed {
@@ -66,12 +91,23 @@ export interface AccountsOptions {
   readonly signInMs?: number;
   /** How long a server may take to list its tools when a key is first given (10 s). */
   readonly keyCheckMs?: number;
+  /** The port the person's own app returns to (`OWN_APP_PORT`; a test gives a free one). */
+  readonly ownAppPort?: number;
+  /** Where a store's own address is reached (`https://<domain>`; a test points it at a stand-in). */
+  readonly storeOrigin?: (domain: string) => string;
+  /** The wait after a store asked to slow down (a test makes it instant). */
+  readonly storeSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
 /** How a first answer with a key ended: the server's tools, or why it did not answer them. */
 export type KeyCheck =
   | { readonly tools: readonly RemoteTool[] }
   | { readonly failed: AppKeyFailure; readonly detail: string | null };
+
+/** How a first answer from a store ended: the tools its app may use, or why it did not answer. */
+export type StoreCheck =
+  | { readonly tools: readonly RemoteTool[] }
+  | { readonly failed: AppStoreFailure; readonly detail: string | null };
 
 const KEY_CHECK_MS = 10_000;
 
@@ -83,12 +119,14 @@ export function lapsedWords(name: string): string {
 export class Accounts {
   readonly #o: AccountsOptions;
   readonly #pending = new Map<string, AbortController>();
-  readonly #clients = new Map<string, RemoteClient>();
+  readonly #clients = new Map<string, AppClient>();
   /** Unsealed sign-ins, by app: the host keeps them in memory only. */
   readonly #open = new Map<string, Sealed>();
   readonly #renewing = new Map<string, Promise<string>>();
   /** Keys read from the OS store, by app: the host keeps them in memory only. */
   readonly #keys = new Map<string, string>();
+  /** The secret of a person's own app, given for a sign-in that has not worked yet (memory only). */
+  readonly #ownSecrets = new Map<string, string | null>();
 
   constructor(options: AccountsOptions) {
     this.#o = options;
@@ -121,6 +159,20 @@ export class Accounts {
     return started;
   }
 
+  /**
+   * Starts signing in through the person's own app, with the secret they just
+   * gave (`null`: the service gives none). It is held in memory for this
+   * sign-in and sealed with the tokens once it worked.
+   */
+  beginOwn(appId: string, secret: string | null): ConnectedApp {
+    const app = this.#require(appId);
+    if (app.transport.kind !== 'account' || app.transport.clientId === undefined) {
+      throw new AppError('This app does not sign in through an app of its own');
+    }
+    this.#ownSecrets.set(appId, secret);
+    return this.begin(appId);
+  }
+
   /** Stops a sign-in that waits for the browser. */
   cancel(appId: string): ConnectedApp {
     const controller = this.#pending.get(appId);
@@ -135,6 +187,7 @@ export class Accounts {
     this.#clients.delete(appId);
     this.#open.delete(appId);
     this.#keys.delete(appId);
+    this.#ownSecrets.delete(appId);
   }
 
   /**
@@ -187,6 +240,63 @@ export class Accounts {
     return { tools };
   }
 
+  /**
+   * Gives a store reached through the app's own connector what the service
+   * gave the person, at the store's address `domain`: the store is asked
+   * what the app may use with it first, and only what worked is kept (the
+   * address and the client ID beside the app, the secret or the token
+   * sealed). Anything else comes back as the reason, and the app stays as it
+   * was.
+   */
+  async takeStore(
+    appId: string,
+    domain: string,
+    given: StoreCredential,
+    signal: AbortSignal,
+  ): Promise<StoreCheck> {
+    const app = this.#require(appId);
+    if (storeOf(app) === null) throw new AppError('This app is not a store');
+    const probe = this.#shop(domain, async () => given, this.#o.keyCheckMs ?? KEY_CHECK_MS);
+    const started = this.#o.now();
+    let tools: readonly RemoteTool[];
+    try {
+      tools = await probe.check(signal);
+    } catch (error) {
+      if (error instanceof StoreError) {
+        return {
+          failed: error.reason,
+          detail: error.status === null || error.reason !== 'status' ? null : String(error.status),
+        };
+      }
+      if (signal.aborted) throw error;
+      return { failed: 'unreachable', detail: null };
+    }
+    const key = 'token' in given ? given.token : given.secret;
+    try {
+      this.#o.apps.setStore(
+        appId,
+        `https://${domain}`,
+        'token' in given ? null : given.clientId,
+        this.#o.now(),
+      );
+      await this.#o.apps.sealSignIn(appId, { key });
+    } catch {
+      return { failed: 'storage', detail: null };
+    }
+    this.#keys.set(appId, key);
+    this.#clients.get(appId)?.reset();
+    this.#clients.delete(appId);
+    this.#o.apps.recordTest(appId, {
+      ok: true,
+      tools: tools.map((tool) => tool.name),
+      error: null,
+      at: started,
+      ms: this.#o.now() - started,
+    });
+    this.#set(appId, 'connected', null, null, [domain]);
+    return { tools };
+  }
+
   stop(): void {
     for (const controller of this.#pending.values()) controller.abort();
     this.#pending.clear();
@@ -229,14 +339,24 @@ export class Accounts {
 
   async #signIn(app: ConnectedApp, url: string, signal: AbortSignal): Promise<void> {
     let loopback: Loopback | null = null;
+    const own = app.transport.kind === 'account' ? (app.transport.clientId ?? null) : null;
     try {
-      const discovery = await discover(url, this.#fetchOptions(signal));
+      const found = await discover(url, { ...this.#fetchOptions(signal), registers: own === null });
+      // The person's own app asks for what the service's own page names, where it names fewer.
+      const scope = own === null ? undefined : this.#ownWay(app)?.scope;
+      const discovery = scope === undefined ? found : { ...found, scope };
       this.#set(app.id, 'signingIn', null, null, discovery.hosts);
-      loopback = await Loopback.open(this.#o.words());
-      const client = await register(discovery.server, loopback.redirectUri, {
-        ...this.#fetchOptions(signal),
-        name: 'Complot',
-      });
+      loopback =
+        own === null
+          ? await Loopback.open(this.#o.words())
+          : await Loopback.openAt(this.#o.words(), this.#o.ownAppPort ?? OWN_APP_PORT);
+      const client =
+        own === null
+          ? await register(discovery.server, loopback.redirectUri, {
+              ...this.#fetchOptions(signal),
+              name: 'Complot',
+            })
+          : ownClient(discovery.server, own, await this.#ownSecret(app));
       const pair = pkce();
       const state = randomBytes(16).toString('base64url');
       const address = authorizationUrl(discovery, client, {
@@ -244,6 +364,8 @@ export class Accounts {
         challenge: pair.challenge,
         state,
       });
+      // An unknown client or an unlisted return address, said here when the service says it.
+      if (own !== null) await preflight(address, loopback.redirectUri, this.#fetchOptions(signal));
       const waiting = loopback.wait(
         { state, issuer: discovery.server.issuer, issRequired: discovery.server.issParameter },
         this.#o.signInMs ?? SIGN_IN_MS,
@@ -258,7 +380,18 @@ export class Accounts {
         client,
         { code, verifier: pair.verifier, redirectUri: loopback.redirectUri },
         { ...this.#fetchOptions(signal), now: this.#o.now() },
-      );
+      ).catch((error: unknown) => {
+        // The person's own app refused at the token endpoint: its secret, or its client.
+        if (own !== null && error instanceof SignInError && error.reason === 'expired') {
+          throw /invalid_client|unauthorized_client/.test(error.message)
+            ? new SignInError(
+                client.clientSecret === null ? 'unknownClient' : 'wrongSecret',
+                error.message,
+              )
+            : new SignInError('refused', error.message);
+        }
+        throw error;
+      });
       const sealed: Sealed = { discovery: pick(discovery), client, tokens };
       try {
         await this.#o.apps.sealSignIn(app.id, sealed);
@@ -268,6 +401,8 @@ export class Accounts {
       this.#open.set(app.id, sealed);
       this.#clients.get(app.id)?.reset();
       this.#set(app.id, 'connected', null, null, discovery.hosts);
+      // Its tools, counted once as a key's first answer is: the interface says how many.
+      void this.#count(app.id);
     } catch (error) {
       if (this.#o.apps.get(app.id) === null) return;
       const reason: AppSignReason =
@@ -280,13 +415,64 @@ export class Accounts {
       this.#set(app.id, 'failed', reason, detail);
     } finally {
       loopback?.close();
+      this.#ownSecrets.delete(app.id);
     }
+  }
+
+  /** Lists a newly signed-in app's tools once and keeps the list as its test. */
+  async #count(appId: string): Promise<void> {
+    const app = this.#o.apps.get(appId);
+    if (app === null) return;
+    const started = this.#o.now();
+    try {
+      const tools = await this.tools(app, AbortSignal.timeout(20_000), true);
+      this.#o.apps.recordTest(appId, {
+        ok: true,
+        tools: tools.map((tool) => tool.name),
+        error: null,
+        at: started,
+        ms: this.#o.now() - started,
+      });
+      const now = this.#o.apps.get(appId);
+      if (now !== null) this.#o.changed(now, now.signIn?.state ?? null);
+    } catch {
+      // A count is not a test the person asked for: a failure here waits for theirs.
+    }
+  }
+
+  /** How the listed service of an app takes the person's own app, if it does. */
+  #ownWay(app: ConnectedApp) {
+    const service = app.transport.kind === 'account' ? app.transport.service : null;
+    return service === null ? undefined : catalogApp(service)?.ownApp;
+  }
+
+  /**
+   * The secret of the person's own app: the one just given, else the one
+   * sealed with its last sign-in. A service that gives a secret needs it.
+   */
+  async #ownSecret(app: ConnectedApp): Promise<string | null> {
+    if (this.#ownSecrets.has(app.id)) return this.#ownSecrets.get(app.id) ?? null;
+    let sealed: Sealed | null = null;
+    try {
+      sealed = (await this.#o.apps.openSignIn(app.id)) as Sealed | null;
+    } catch {}
+    const own = app.transport.kind === 'account' ? app.transport.clientId : undefined;
+    const kept = sealed?.client?.clientId === own ? (sealed?.client.clientSecret ?? null) : null;
+    if (kept === null && this.#ownWay(app)?.secret === true) {
+      throw new SignInError('wrongSecret', 'The app’s secret is needed again');
+    }
+    return kept;
   }
 
   // -------------------------------------------------------------- tokens
 
-  #client(app: ConnectedApp): RemoteClient {
+  #client(app: ConnectedApp): AppClient {
     let client = this.#clients.get(app.id);
+    const store = storeOf(app);
+    if (client === undefined && store !== null) {
+      client = this.#storeClient(app.id, store);
+      this.#clients.set(app.id, client);
+    }
     if (client === undefined) {
       const transport = app.transport;
       const options = {
@@ -319,6 +505,42 @@ export class Accounts {
     return client;
   }
 
+  /** A store's connector, with what is sealed for it; a refusal of it lapses the store. */
+  #storeClient(appId: string, domain: string): AppClient {
+    const shop = this.#shop(domain, async () => {
+      const key = await this.#key(appId);
+      const now = this.#o.apps.get(appId);
+      const clientId = now?.transport.kind === 'key' ? now.transport.clientId : undefined;
+      return clientId === undefined ? { token: key } : { clientId, secret: key };
+    });
+    const said = (error: unknown): never => {
+      if (error instanceof StoreError && STORE_LAPSES.has(error.reason)) {
+        throw new RemoteError('lapsed', error.message);
+      }
+      // Anything else is said to the model as it is: a busy store, a scope it lacks.
+      throw error instanceof StoreError ? new Error(error.message) : error;
+    };
+    return {
+      tools: (signal, fresh) => shop.tools(signal, fresh).catch(said),
+      call: (name, input, signal) => shop.call(name, input, signal).catch(said),
+      reset: () => shop.reset(),
+    };
+  }
+
+  #shop(
+    domain: string,
+    credential: () => Promise<StoreCredential>,
+    timeoutMs?: number,
+  ): ShopifyClient {
+    return new ShopifyClient(domain, credential, {
+      ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
+      now: this.#o.now,
+      ...(this.#o.storeOrigin === undefined ? {} : { origin: this.#o.storeOrigin }),
+      ...(this.#o.storeSleep === undefined ? {} : { sleep: this.#o.storeSleep }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    });
+  }
+
   /** An app's key, read from the OS store once. */
   async #key(appId: string): Promise<string> {
     const held = this.#keys.get(appId);
@@ -342,18 +564,20 @@ export class Accounts {
   async #guard<T>(app: ConnectedApp, work: () => Promise<T>): Promise<T> {
     const current = this.#o.apps.get(app.id);
     if (current === null) throw new Error(`${app.name} is no longer connected`);
-    if (current.signIn?.state !== 'connected') {
-      throw new Error(
-        current.transport.kind === 'key' ? keyLapsedWords(current.name) : lapsedWords(current.name),
-      );
-    }
+    const words = (): string =>
+      storeOf(current) !== null
+        ? storeLapsedWords(current.name)
+        : current.transport.kind === 'key'
+          ? keyLapsedWords(current.name)
+          : lapsedWords(current.name);
+    if (current.signIn?.state !== 'connected') throw new Error(words());
     try {
       return await work();
     } catch (error) {
       if (error instanceof RemoteError && error.reason === 'lapsed') {
         if (current.transport.kind === 'key') {
           this.#lapse(app.id, 'The service refused the key', 'refused');
-          throw new Error(keyLapsedWords(current.name));
+          throw new Error(words());
         }
         this.#lapse(app.id, 'The service refused the sign-in');
         throw new Error(lapsedWords(current.name));
@@ -476,6 +700,11 @@ export class Accounts {
 /** What an agent's call reads when the app's key is no longer taken. */
 export function keyLapsedWords(name: string): string {
   return `${name} no longer takes its key. Tell the person it needs a new key in Settings › Apps; until then ${name} cannot be used.`;
+}
+
+/** What an agent's call reads when a store no longer lets the app in. */
+export function storeLapsedWords(name: string): string {
+  return `${name} no longer lets the app in. Tell the person it needs to be connected again in Settings › Apps; until then ${name} cannot be used.`;
 }
 
 /** Why a server did not take a key, for the interface to word. */

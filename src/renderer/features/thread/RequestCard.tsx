@@ -39,8 +39,9 @@ import {
 import { threadStrings } from './strings';
 import { WorkRow } from './Work';
 
+/** The three cards are one set: each in a badge, and only the one that asks to allow is warm. */
 const GLYPH: Readonly<Record<PersonRequest['type'], IconName>> = {
-  approval: 'shield',
+  approval: 'ask-waits',
   question: 'circle-help',
   plan: 'list-checks',
 };
@@ -397,7 +398,9 @@ export const RequestCard = memo(function RequestCard({
       data-type={request.type}
     >
       <header className="th-request-head">
-        <Icon name={GLYPH[request.type]} size={16} />
+        <span className="th-request-mark">
+          <Icon name={GLYPH[request.type]} size={14} />
+        </span>
         {sole !== undefined ? (
           <span>{sole.prompt}</span>
         ) : (
@@ -411,19 +414,6 @@ export const RequestCard = memo(function RequestCard({
           >
             {pathsFromFolder(request.title, cwd)}
           </span>
-        )}
-        {openLevel !== undefined && (
-          // One quiet way out to where the level is set: not a third choice.
-          <Button
-            size={24}
-            variant="quiet"
-            icon="sliders"
-            className="th-request-level"
-            data-action="open-level"
-            onClick={openLevel}
-          >
-            {s.openLevel}
-          </Button>
         )}
       </header>
       <RequestDetail request={request} />
@@ -492,6 +482,21 @@ export const RequestCard = memo(function RequestCard({
             />
           )}
         </div>
+      )}
+      {openLevel !== undefined && (
+        // One quiet way out to where the level is set: not a third choice. Drawn in the head's
+        // row, written last: the focus reaches the answers first, and nothing that puts the
+        // focus on a card lands here.
+        <Button
+          size={24}
+          variant="quiet"
+          icon="sliders"
+          className="th-request-level"
+          data-action="open-level"
+          onClick={openLevel}
+        >
+          {s.openLevel}
+        </Button>
       )}
     </section>
   );

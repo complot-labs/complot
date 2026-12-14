@@ -38,11 +38,13 @@ function useWarning(providerId: string | null, said: number | null): Warning | n
   const now = Date.now();
   const name = limitName(window, s);
   const percent = percentText(window.usedPercent);
-  const head = s.warning(name, percent);
+  const full = window.usedPercent >= 100;
+  // A full window is said as the card and the popover say it.
+  const head = full ? s.reachedOf(name) : s.warning(name, percent);
   const resets = resetToWrite(window, said, now);
   const reset = resets === null ? null : s.lineResets(clockText(resets, now, language));
   const text = reset === null ? head : `${head} · ${reset}`;
-  return { text, head, reset, full: window.usedPercent >= 100 };
+  return { text, head, reset, full };
 }
 
 /** The line's words, or `null` when nothing is near its limit. */

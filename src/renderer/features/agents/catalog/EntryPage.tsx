@@ -1,0 +1,433 @@
+/**
+ * A page of Settings › Apps, in place of the list, with the way back above
+ * it: a listed service's entry, or an app the person added by its address.
+ * In order: the mark and the name; one line saying how it connects; what the
+ * agent will be able to do; the one next step (Connect, the key field, the
+ * steps of the person's own app, or a sign-in on an agent's computer); and
+ * once connected, the tools, the agents that use it, Test, New key where
+ * there is a key, and Remove or Sign out. Nothing floats over the list.
+ */
+import { useState } from 'react';
+import type { ConnectedApp } from '../../../../shared/agents';
+import { type CatalogApp, wayOf } from '../../../../shared/app-catalog';
+import { host } from '../../../lib/host';
+import { useStrings } from '../../../lib/i18n';
+import { Button } from '../../../ui/Button';
+import { fail } from '../actions';
+import { showComputer, signInOnComputer, siteOf } from '../sites';
+import { useAgents } from '../store';
+import { agentsStrings } from '../strings';
+import { KeyField, UseWith } from './EntryCard';
+import { entryStrings } from './entries/strings';
+import { connectedAs, entryLine, storeAddressOf, wayLine } from './listing';
+import { OwnAppSetup, ReturnAddress } from './OwnApp';
+import {
+  AppState,
+  AppTile,
+  accountStateWords,
+  connectedWords,
+  failedWords,
+  lineOf,
+  Problem,
+  serviceOf,
+  siteStateWords,
+} from './parts';
+import { StoreSetup } from './StoreSetup';
+import { appsStrings } from './strings';
+import { closePage } from './view';
+import { removeApp, signOutSite, testWords } from './YourApps';
+
+function PageHead({
+  name,
+  service,
+  line,
+}: {
+  readonly name: string;
+  readonly service: string | null;
+  readonly line: string;
+}) {
+  return (
+    <header className="ag-page-head">
+      <AppTile name={name} service={service} size={40} />
+      <span className="ag-page-title">
+        <h3 className="ag-page-name">{name}</h3>
+        <span className="ag-page-way">{line}</span>
+      </span>
+    </header>
+  );
+}
+
+/** A listed service's page. */
+export function EntryPage({
+  entry,
+  apps,
+}: {
+  readonly entry: CatalogApp;
+  readonly apps: readonly ConnectedApp[];
+}) {
+  const w = useStrings(entryStrings);
+  const way = wayOf(entry);
+  const held = connectedAs(entry, apps).find((app) => siteOf(app) === null);
+  return (
+    <div className="ag-page" data-page="entry" data-service={entry.id} data-way={way}>
+      <PageHead name={entry.name} service={entry.id} line={wayLine(entry, w)} />
+      <p className="ag-page-what">{entryLine(entry.id, w)}</p>
+      {held !== undefined ? (
+        <Held app={held} entry={entry} />
+      ) : way === 'ownApp' ? (
+        <OwnAppSetup entry={entry} />
+      ) : way === 'store' ? (
+        <StoreSetup entry={entry} />
+      ) : way === 'browser' ? null : (
+        <ServerConnect entry={entry} />
+      )}
+      {entry.site !== undefined && <BrowserWay entry={entry} apps={apps} also={way === 'ownApp'} />}
+    </div>
+  );
+}
+
+/** The page of an app the person added by its address (or a program connected before). */
+export function AddedAppPage({ app }: { readonly app: ConnectedApp }) {
+  const s = useStrings(appsStrings);
+  const w = useStrings(entryStrings);
+  return (
+    <div className="ag-page" data-page="app" data-app={app.name}>
+      <PageHead name={app.name} service={serviceOf(app)} line={lineOf(app, s, w)} />
+      <Held app={app} entry={null} />
+    </div>
+  );
+}
+
+/** Connect with the service's own sign-in, or its key instead where it takes one. */
+function ServerConnect({ entry }: { readonly entry: CatalogApp }) {
+  const s = useStrings(appsStrings);
+  const w = useStrings(entryStrings);
+  const [byKey, setByKey] = useState(entry.signIn === false);
+  const [busy, setBusy] = useState(false);
+  if (byKey) {
+    return (
+      <section className="ag-page-step">
+        <KeyField target={{ service: entry.id }} entry={entry} />
+        {entry.signIn !== false && (
+          <Button
+            size={28}
+            variant="quiet"
+            data-action="use-sign-in"
+            onClick={() => setByKey(false)}
+          >
+            {w.useSignIn}
+          </Button>
+        )}
+      </section>
+    );
+  }
+  return (
+    <section className="ag-page-step ag-page-actions">
+      <Button
+        size={28}
+        variant="primary"
+        loading={busy}
+        data-action="connect"
+        onClick={() => {
+          setBusy(true);
+          host
+            .call('agents.connectApp', { service: entry.id })
+            .catch(fail)
+            .finally(() => setBusy(false));
+        }}
+      >
+        {s.connect}
+      </Button>
+      {entry.key !== undefined && (
+        <Button size={28} variant="quiet" data-action="use-key" onClick={() => setByKey(true)}>
+          {w.useKey}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A connection the app holds (a sign-in, a key, a server added by its
+ * address): where it stands and its one action, the agents that use it, and
+ * Remove, which forgets what is held.
+ */
+function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: CatalogApp | null }) {
+  const s = useStrings(appsStrings);
+  const a = useStrings(agentsStrings);
+  const w = useStrings(entryStrings);
+  const [testing, setTesting] = useState(false);
+  const [renewing, setRenewing] = useState(false);
+  // The form again, for the refusal it answers: the next attempt (a new `at`) shows its own state.
+  const [again, setAgain] = useState<{
+    readonly focus: 'id' | 'secret';
+    readonly at: number;
+  } | null>(null);
+  const kind = app.transport.kind;
+  const signs = kind === 'account' || kind === 'key';
+  const state = signs ? (app.signIn?.state ?? 'failed') : null;
+  const reason = app.signIn?.reason ?? null;
+  const clientId = kind === 'account' ? (app.transport.clientId ?? null) : null;
+  // A store through the app's own connector: what it holds is given again in its own form.
+  const store = entry !== null && storeAddressOf(app) !== null ? entry : null;
+  const test = (): void => {
+    setTesting(true);
+    host
+      .call('agents.testApp', { id: app.id })
+      .catch(fail)
+      .finally(() => setTesting(false));
+  };
+  const reconnect = (): void => {
+    void host.call('agents.reconnectApp', { id: app.id }).catch(fail);
+  };
+  const last = app.lastTest;
+  const usable = state === null || state === 'connected' || state === 'lapsed';
+
+  // The service refused what the person's own app holds: its form again, ready for it.
+  if (again !== null && again.at === app.signIn?.at && entry !== null && clientId !== null) {
+    return (
+      <section className="ag-page-step">
+        <OwnAppSetup entry={entry} clientId={clientId} focus={again.focus} />
+      </section>
+    );
+  }
+
+  return (
+    <section className="ag-page-step" data-held={app.name} data-state={state ?? undefined}>
+      <div className="ui-settings-card ag-page-card">
+        <div className="ag-page-row">
+          <span className="ag-page-state">
+            {state === 'failed' ? (
+              <Problem>{failedWords(app, s)}</Problem>
+            ) : state === null ? (
+              last === null ? null : last.ok ? (
+                <AppState state="connected" words={a.appOk(last.tools.length)} />
+              ) : (
+                <Problem>{testWords(last, a)}</Problem>
+              )
+            ) : (
+              <AppState
+                state={state}
+                words={
+                  state === 'connected' ? connectedWords(app, s) : accountStateWords(app, s, w)
+                }
+              />
+            )}
+          </span>
+          {state === 'signingIn' && kind === 'account' && (
+            <Button
+              size={28}
+              variant="quiet"
+              data-action="stop-sign-in"
+              onClick={() => void host.call('agents.cancelSignIn', { id: app.id }).catch(fail)}
+            >
+              {s.stop}
+            </Button>
+          )}
+          {(state === 'connected' || state === null) && (
+            <Button size={28} variant="quiet" loading={testing} data-action="test" onClick={test}>
+              {s.test}
+            </Button>
+          )}
+          {kind === 'key' && state === 'connected' && !renewing && (
+            <Button
+              size={28}
+              variant="quiet"
+              data-action={store === null ? 'new-key' : 'paste-again'}
+              onClick={() => setRenewing(true)}
+            >
+              {store === null ? w.keyNew : s.pasteAgain}
+            </Button>
+          )}
+          {kind === 'account' && state === 'lapsed' && (
+            <Button size={28} variant="primary" data-action="reconnect" onClick={reconnect}>
+              {s.reconnect}
+            </Button>
+          )}
+          {kind === 'account' && state === 'failed' && reason === 'unknownClient' && (
+            <Button
+              size={28}
+              variant="primary"
+              data-action="paste-again"
+              onClick={() => setAgain({ focus: 'id', at: app.signIn?.at ?? 0 })}
+            >
+              {s.pasteAgain}
+            </Button>
+          )}
+          {kind === 'account' && state === 'failed' && reason === 'wrongSecret' && (
+            <Button
+              size={28}
+              variant="primary"
+              data-action="paste-secret-again"
+              onClick={() => setAgain({ focus: 'secret', at: app.signIn?.at ?? 0 })}
+            >
+              {s.pasteSecretAgain}
+            </Button>
+          )}
+          {kind === 'account' &&
+            state === 'failed' &&
+            reason !== 'unknownClient' &&
+            reason !== 'wrongSecret' && (
+              <Button size={28} variant="primary" data-action="try-again" onClick={reconnect}>
+                {s.tryAgain}
+              </Button>
+            )}
+        </div>
+        {kind === 'account' && state === 'failed' && reason === 'redirectMismatch' && (
+          <div className="ag-page-row">
+            <ReturnAddress />
+          </div>
+        )}
+        {kind === 'key' && (renewing || state === 'lapsed' || state === 'failed') && (
+          <div className="ag-page-row" data-layout="stack">
+            {store === null ? (
+              <KeyField
+                target={{ id: app.id }}
+                entry={entry}
+                onConnected={() => setRenewing(false)}
+              />
+            ) : (
+              <StoreSetup entry={store} app={app} onConnected={() => setRenewing(false)} />
+            )}
+          </div>
+        )}
+      </div>
+      {usable && (
+        <>
+          <h4 className="ag-page-label">{w.useWith}</h4>
+          <div className="ui-settings-card ag-page-card">
+            <UseWith app={app} />
+          </div>
+        </>
+      )}
+      {state !== 'signingIn' && (
+        <span className="ag-page-foot">
+          <Button
+            size={28}
+            variant="quiet"
+            className="ag-remove"
+            data-action="remove-app"
+            onClick={() => removeApp(app, s, entry === null ? closePage : undefined)}
+          >
+            {s.remove}
+          </Button>
+        </span>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A service used in an agent's browser: what will happen, then per agent,
+ * signed in on its computer with Sign out beside it, or Sign in on its
+ * computer.
+ */
+function BrowserWay({
+  entry,
+  apps,
+  also,
+}: {
+  readonly entry: CatalogApp;
+  readonly apps: readonly ConnectedApp[];
+  /** Offered after the service's own server, as the second way. */
+  readonly also: boolean;
+}) {
+  const s = useStrings(appsStrings);
+  const w = useStrings(entryStrings);
+  const { agents } = useAgents();
+  const [busy, setBusy] = useState<string | null>(null);
+  const sites = connectedAs(entry, apps).filter((app) => siteOf(app) !== null);
+  const siteFor = (agentId: string) => sites.find((app) => siteOf(app)?.agentId === agentId);
+  const signIn = (agentId: string, target: { service: string } | { id: string }): void => {
+    setBusy(agentId);
+    signInOnComputer(agentId, target)
+      .catch(fail)
+      .finally(() => setBusy(null));
+  };
+  const held = agents.filter((agent) => siteFor(agent.id) !== undefined);
+  const free = agents.filter((agent) => siteFor(agent.id) === undefined);
+  const only = agents.length === 1 ? agents[0] : undefined;
+  return (
+    <section className="ag-page-step" data-way-browser="">
+      {also && <h4 className="ag-page-label">{w.browserAlso}</h4>}
+      <p className="ag-page-note">
+        {only === undefined ? w.browserWhatMany(entry.name) : w.browserWhat(only.name, entry.name)}
+      </p>
+      {agents.length === 0 && <p className="ag-page-note">{w.browserNeedsAgent}</p>}
+      {held.length > 0 && (
+        <div className="ui-settings-card ag-page-card">
+          {held.map((agent) => {
+            const app = siteFor(agent.id) as ConnectedApp;
+            const state = app.signIn?.state ?? 'failed';
+            return (
+              <div key={agent.id} className="ag-page-row" data-site={agent.name} data-state={state}>
+                <span className="ag-page-state">
+                  {state === 'failed' || state === 'lapsed' ? (
+                    <Problem>
+                      {siteStateWords(app, agent.name, s)}
+                      {state === 'failed' && entry.id === 'gmail' ? ` · ${s.gmailRefusal}` : ''}
+                    </Problem>
+                  ) : (
+                    <AppState state={state} words={siteStateWords(app, agent.name, s)} />
+                  )}
+                </span>
+                {state === 'signingIn' && (
+                  <Button
+                    size={28}
+                    variant="quiet"
+                    data-action="open-computer"
+                    onClick={() => {
+                      const tabId = app.signIn?.tabId ?? null;
+                      if (tabId === null) signIn(agent.id, { id: app.id });
+                      else showComputer(agent.id, tabId);
+                    }}
+                  >
+                    {s.openComputer}
+                  </Button>
+                )}
+                {(state === 'failed' || state === 'lapsed') && (
+                  <Button
+                    size={28}
+                    variant="primary"
+                    loading={busy === agent.id}
+                    data-action="sign-in-site"
+                    onClick={() => signIn(agent.id, { id: app.id })}
+                  >
+                    {w.signInOn(agent.name)}
+                  </Button>
+                )}
+                {state !== 'signingIn' && (
+                  <Button
+                    size={28}
+                    variant="quiet"
+                    data-action="sign-out"
+                    onClick={() => signOutSite(app, agent.name, s)}
+                  >
+                    {s.signOut}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {free.length > 0 && (
+        <div className="ag-page-actions" data-column="">
+          {free.map((agent) => (
+            <Button
+              key={agent.id}
+              size={28}
+              variant={also ? 'outline' : 'primary'}
+              icon="app-window"
+              loading={busy === agent.id}
+              data-action="sign-in-site"
+              onClick={() => signIn(agent.id, { service: entry.id })}
+            >
+              {w.signInOn(agent.name)}
+            </Button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

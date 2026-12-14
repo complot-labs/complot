@@ -1202,6 +1202,21 @@ describe('claude helpers', () => {
     }
   });
 
+  it('starts every Claude Code with its own updater off, whatever the caller passes', async () => {
+    // Claude Code 2.1.346 ships a native updater; DISABLE_AUTOUPDATER is its switch.
+    expect(toolEnvironment({ DISABLE_AUTOUPDATER: '0' }).DISABLE_AUTOUPDATER).toBe('1');
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps([], log, { usage: () => usageFixture() }));
+    cleanup.push(() => driver.dispose());
+    await driver.probe();
+    const session = await driver.open(recorder('C:/work').options());
+    await session.close();
+    await driver.limits();
+    // The model list, the session and the usage read: each one started the tool.
+    expect(log.options.length).toBeGreaterThanOrEqual(3);
+    for (const options of log.options) expect(options.env?.DISABLE_AUTOUPDATER).toBe('1');
+  });
+
   it('keeps nothing personal in a recording', () => {
     const session: FixtureSession = {
       version: '1',
