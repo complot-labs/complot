@@ -533,29 +533,73 @@ describe('steps', () => {
     expect(only?.tries).toBe(4);
   });
 
-  it('a try that failed and then worked is one row, the tries behind it; red stays for what ended failed', () => {
+  it('a try that failed while an ask waited for the answer then given is behind the ask, never red', () => {
+    const ids = (list: readonly { readonly item: Item }[]) => list.map((work) => work.item.id);
+    const failed = (entries: readonly { readonly node: WorkNode }[]) =>
+      entries.filter(
+        (entry) => entry.node.item.kind === 'tool' && entry.node.item.tool.status === 'failed',
+      );
     const entries = shapeSteps(askedFiveTimes(), keyOf);
-    const opened = entries.find((entry) => entry.node.item.id === 'o4');
-    expect(opened?.tries).toBe(3);
-    expect(opened?.earlier.map((work) => work.item.id)).toEqual(['o1', 'o2', 'o3']);
-    const waited = entries.find((entry) => entry.node.item.id === 'w2');
-    expect(waited?.earlier.map((work) => work.item.id)).toEqual(['w1']);
-    const failed = entries.filter(
-      (entry) => entry.node.item.kind === 'tool' && entry.node.item.tool.status === 'failed',
-    );
-    expect(failed.map((entry) => entry.node.item.id)).toEqual(['look', 'newtab']);
-    // Twenty-four items read as nine rows.
-    expect(entries.map((entry) => entry.node.item.id)).toEqual([
+    const asked = entries.find((entry) => entry.kind === 'ask');
+    // Asked five times: four before the one allowed, and the tries that waited on them.
+    expect(asked?.tries).toBe(4);
+    expect(ids(asked?.earlier ?? [])).toEqual([
       'look',
+      'o1',
+      'a1',
+      'o2',
+      'a2',
+      'w1',
+      'o3',
+      'a3',
+      'newtab',
+      'a4',
+    ]);
+    expect(failed(entries)).toEqual([]);
+    // Twenty-four items read as seven rows.
+    expect(entries.map((entry) => entry.node.item.id)).toEqual([
       'tabs',
       't5',
-      'newtab',
       'o4',
       'a5',
       'o5',
       'w2',
       'read',
     ]);
+    // Never answered, the tries did fail: they stay where they happened.
+    const unanswered = askedFiveTimes().map((work) =>
+      work.item.kind === 'request' && work.item.id === 'a5'
+        ? node({
+            ...work.item,
+            request: { ...work.item.request, state: 'cancelled', answeredWith: null },
+          })
+        : work,
+    );
+    expect(failed(shapeSteps(unanswered, keyOf)).length).toBeGreaterThan(0);
+  });
+
+  it('a try that failed and then worked is one row, the tries behind it; red stays for what ended failed', () => {
+    const t = 'f';
+    const entries = shapeSteps(
+      [
+        tool('w1', t, 'wait', {}, 'failed', T0, 100),
+        tool('w2', t, 'wait', {}, 'failed', T0, 100),
+        tool('w3', t, 'wait', {}, 'done', T0, 900),
+        tool('shot', t, 'screenshot', {}, 'failed', T0, 100),
+        tool('read', t, 'read', {}, 'done', T0, 400),
+      ].map(node),
+      keyOf,
+    );
+    expect(entries.map((entry) => entry.node.item.id)).toEqual(['w3', 'shot', 'read']);
+    expect(entries[0]?.tries).toBe(2);
+    expect(entries[0]?.earlier.map((work) => work.item.id)).toEqual(['w1', 'w2']);
+    expect(
+      entries
+        .filter(
+          (entry) => entry.node.item.kind === 'tool' && entry.node.item.tool.status === 'failed',
+        )
+        .map((entry) => entry.node.item.id),
+    ).toEqual(['shot']);
   });
 
   it('closed, the group says where it went, not how many steps it took', () => {

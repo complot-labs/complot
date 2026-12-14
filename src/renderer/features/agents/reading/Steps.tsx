@@ -145,7 +145,7 @@ function EntryRow({
   const note =
     entry.kind === 'ask'
       ? count > 1
-        ? r.times(count)
+        ? r.askedTimes(count)
         : null
       : entry.tries > 0
         ? r.tries(entry.tries + entry.times)
@@ -159,6 +159,13 @@ function EntryRow({
   }
   if (node.item.kind === 'request' && node.item.request.state === 'cancelled') {
     extra.verdict = r.noAnswer;
+  }
+  if (node.item.kind === 'request' && count > 1 && node.item.request.state === 'answered') {
+    // Asked several times, settled once: "Allowed once", never read as allowed each time.
+    const { request } = node.item;
+    const role = request.choices.find((choice) => choice.id === request.answeredWith)?.role;
+    if (role === 'allow') extra.verdict = r.allowedOnce;
+    if (role === 'deny') extra.verdict = r.deniedOnce;
   }
   if (node.item.kind === 'reasoning') {
     // A thought is its first line, in the explaining ink; its time is not a row of its own.

@@ -604,6 +604,34 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
     if (last !== undefined && last !== node) hold(last, node);
   }
 
+  // A try that failed while an ask waited for the answer the person then gave failed for want
+  // of that answer: it is part of the ask, behind its row, never a failure of its own. The
+  // ask's span runs from the failed tries right before its first time to its last.
+  const failedTry = (node: WorkNode): boolean =>
+    node.item.kind === 'tool' &&
+    node.item.tool.status === 'failed' &&
+    node.stopped !== true &&
+    node.children.length === 0;
+  for (const [key, last] of lastAsk) {
+    if (last.item.kind !== 'request' || last.item.request.state !== 'answered') continue;
+    const first = list.findIndex((node) => askKey(node) === key);
+    let start = first;
+    for (let at = first - 1; at >= 0; at--) {
+      const node = list[at] as WorkNode;
+      if (node.item.kind === 'reasoning') continue;
+      if (!failedTry(node)) break;
+      start = at;
+    }
+    const end = list.indexOf(last);
+    for (let at = start; at < end; at++) {
+      const node = list[at] as WorkNode;
+      if (failedTry(node)) hold(last, node);
+    }
+    // Behind the row, in the order they happened.
+    const order = new Map(list.map((node, at) => [node, at]));
+    behind.get(last)?.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+  }
+
   // A try that failed is behind the same act that worked after it.
   const keys = new Map<WorkNode, string | null>();
   const keyOfNode = (node: WorkNode): string | null => {
@@ -616,6 +644,7 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
   list.forEach((node, at) => {
     if (node.item.kind !== 'tool' || node.item.tool.status !== 'failed' || node.stopped === true)
       return;
+    if (absorbed.has(node)) return;
     const key = keyOfNode(node);
     if (key === null) return;
     for (let next = at + 1; next < list.length; next++) {
@@ -642,7 +671,11 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
       node,
       earlier,
       times: 1,
-      tries: kind === 'ask' ? earlier.length : earlier.length,
+      // An ask counts the times it was put before; the tries behind it are not asks.
+      tries:
+        kind === 'ask'
+          ? earlier.filter((other) => other.item.kind === 'request').length
+          : earlier.length,
     };
     // The same act on the same thing, right after: one row with a count.
     const previous = entries.at(-1);

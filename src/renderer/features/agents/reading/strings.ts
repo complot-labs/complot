@@ -29,6 +29,10 @@ export const readingStrings = defineStrings({
     times: (count: number) => `${count} times`,
     tries: (count: number) => `${count} tries`,
     noAnswer: 'No answer',
+    /** The last of several asks, allowed: once, the person did not allow it again and again. */
+    allowedOnce: 'Allowed once',
+    deniedOnce: 'Denied once',
+    askedTimes: (count: number) => `Asked ${count} times`,
 
     // The step under way, in one line
     opening: (site: string) => `Opening ${site}`,
@@ -100,6 +104,9 @@ export const readingStrings = defineStrings({
     times: (count: number) => `${count} veces`,
     tries: (count: number) => `${count} intentos`,
     noAnswer: 'Sin respuesta',
+    allowedOnce: 'Permitido una vez',
+    deniedOnce: 'Denegado una vez',
+    askedTimes: (count: number) => `Preguntado ${count} veces`,
 
     opening: (site: string) => `Abriendo ${site}`,
     reading: (site: string) => `Leyendo ${site}`,
