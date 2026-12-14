@@ -1,0 +1,308 @@
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { type SeedRoutine, seedRoutines } from '../../scripts/lib/schedule-seed.ts';
+
+/**
+ * A routine's life in the real Agents room, with the demo tool and invented routines: a dated
+ * routine ends by itself (no model turn) and its ended line is drawn once, with no bell and no
+ * bubble saying it again; a temporary routine that kept finding nothing asks "Keep it?" once,
+ * and Keep reads "Kept" while End ends it; a routine its agent ended comes back with Start
+ * again, and one whose date passed says so and opens the schedule.
+ *
+ * `SCHEDULE_ROOM_PAIRS` (`dark-en,light-es`) picks the looks; `SCHEDULE_ROOM_SHOTS` (a folder)
+ * also takes pictures at 1280×800 and 720×600. Every wait is for something the room shows.
+ */
+
+type Language = 'en' | 'es';
+
+const WORDS = {
+  en: {
+    name: 'Name',
+    role: 'Role',
+    instructions: 'Instructions',
+    ended: (name: string) => `${name} ended`,
+    kept: 'Kept',
+    endedByPerson: 'Ended',
+    startAgain: 'Start again',
+    openSchedule: 'Open the schedule',
+    tickets: 'Ticket sale',
+    orders: 'Order check',
+    prices: 'Price check',
+    parcels: 'Parcel check',
+    parcelsWords: 'every parcel has arrived',
+  },
+  es: {
+    name: 'Nombre',
+    role: 'Rol',
+    instructions: 'Instrucciones',
+    ended: (name: string) => `${name} terminó`,
+    kept: 'Se mantiene',
+    endedByPerson: 'Terminada',
+    startAgain: 'Volver a empezar',
+    openSchedule: 'Abrir la agenda',
+    tickets: 'Venta de entradas',
+    orders: 'Revisar pedidos',
+    prices: 'Revisar precios',
+    parcels: 'Revisar paquetes',
+    parcelsWords: 'llegaron todos los paquetes',
+  },
+} as const;
+
+const pad = (value: number): string => String(value).padStart(2, '0');
+
+/** The local minute a minute or so from now: an `until` life ends at the end of it. */
+function soonMinute(): string {
+  const at = new Date(Date.now() + 45_000);
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
+function routines(language: Language): SeedRoutine[] {
+  const w = WORDS[language];
+  const es = language === 'es';
+  return [
+    {
+      agent: 'Keeper',
+      name: w.tickets,
+      instruction: es
+        ? 'Mira si quedan entradas para el concierto.'
+        : 'Look whether concert tickets are left.',
+      reason: es ? 'Mientras dure la venta' : 'While the sale lasts',
+      schedule: { kind: 'daily', time: '09:00' },
+      life: { kind: 'until', at: soonMinute() },
+    },
+    {
+      agent: 'Keeper',
+      name: w.orders,
+      instruction: es ? 'Mira si cambió algún pedido.' : 'Look whether any order changed.',
+      reason: es ? 'Hasta que lleguen los pedidos' : 'Until the orders arrive',
+      schedule: { kind: 'daily', time: '08:00' },
+      life: { kind: 'when', condition: es ? 'lleguen los pedidos' : 'the orders arrive' },
+      quiet: { days: 8, runs: 6 },
+    },
+    {
+      agent: 'Keeper',
+      name: w.prices,
+      instruction: es
+        ? 'Mira si bajó el precio de la lámpara.'
+        : 'Look whether the lamp is cheaper.',
+      reason: es ? 'Hasta comprar la lámpara' : 'Until the lamp is bought',
+      schedule: { kind: 'daily', time: '10:00' },
+      life: { kind: 'when', condition: es ? 'se compre la lámpara' : 'the lamp is bought' },
+      quiet: { days: 9, runs: 6 },
+    },
+    {
+      agent: 'Keeper',
+      name: w.parcels,
+      instruction: es
+        ? `Mira si ${w.parcelsWords} y termina cuando sea así.`
+        : `Look whether ${w.parcelsWords}, and end it when so.`,
+      reason: es ? 'Hasta que lleguen los paquetes' : 'Until the parcels arrive',
+      schedule: { kind: 'daily', time: '11:00' },
+      life: { kind: 'when', condition: w.parcelsWords },
+    },
+  ];
+}
+
+const room = '.ag-room';
+
+// Every action gives up after a while: a hang says where it is, not only that time ran out.
+test.use({ actionTimeout: 30_000 });
+
+const started = Date.now();
+/** One line per stage, with the seconds since the start: where a slow run spent its time. */
+const note = (what: string): void => {
+  process.stdout.write(`[${Math.round((Date.now() - started) / 1000)} s] ${what}\n`);
+};
+
+async function idle(page: Page): Promise<void> {
+  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 120_000 });
+}
+
+async function resize(app: ElectronApplication, width: number, height: number): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (!win) return;
+      win.unmaximize();
+      win.setSize(size.width, size.height);
+      win.center();
+    },
+    { width, height },
+  );
+}
+
+/** Runs a routine now from the schedule, waits for its run to end, and goes back to the room. */
+async function runNow(page: Page, name: string): Promise<void> {
+  note(`run now: ${name}`);
+  await page.locator('[data-action="open-schedule"]').click();
+  await expect(page.locator('.sc-screen')).toHaveAttribute('data-ready', '');
+  const row = page.locator('.sc-row', { hasText: name }).first();
+  await row.locator('.sc-row-hit').click();
+  await row.locator('[data-action="run-now"]').click();
+  await expect(page.locator('.sc-row[data-now]', { hasText: name })).toHaveCount(1);
+  await expect(page.locator('.sc-row[data-now]')).toHaveCount(0, { timeout: 120_000 });
+  note(`ran: ${name}`);
+  await page.locator('.ag-row', { hasText: 'Keeper' }).locator('.ag-row-hit').click();
+  await expect(page.locator('.sc-screen')).toHaveCount(0);
+  await idle(page);
+}
+
+const pairs = (process.env.SCHEDULE_ROOM_PAIRS ?? 'dark-en')
+  .split(',')
+  .map((pair) => pair.trim().split('-') as ['dark' | 'light', Language]);
+const shotsDir = process.env.SCHEDULE_ROOM_SHOTS;
+
+for (const [theme, language] of pairs) {
+  test(`a routine's life reads in the room (${theme}, ${language})`, async () => {
+    test.setTimeout(600_000);
+    const w = WORDS[language];
+    mkdirSync(join(ROOT, '.tmp'), { recursive: true });
+    const work = mkdtempSync(join(ROOT, '.tmp', 'schedule-room-'));
+    const dataDir = join(work, 'data');
+    const settings = {
+      'workspace.section': 'agents',
+      'general.language': language,
+      'appearance.theme': theme,
+      'workspace.agentsPanelOpen': false,
+    };
+    let app: ElectronApplication | undefined;
+    try {
+      // 1. An agent, then its routines written while the app is closed.
+      note('first launch');
+      let launched = await launchApp({ dataDir, settings });
+      app = launched.app;
+      let page = launched.page;
+      await page.locator('[data-action="new-agent"]').click();
+      const form = page.locator('[data-form="create-agent"]');
+      await form.getByLabel(w.name, { exact: true }).fill('Keeper');
+      await form.getByLabel(w.role, { exact: true }).fill(language === 'es' ? 'Pedidos' : 'Orders');
+      await form.getByLabel(w.instructions).fill('Be brief.');
+      await form.locator('[data-action="create"]').click();
+      await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
+      await idle(page);
+      await app.close();
+      app = undefined;
+      expect(seedRoutines(dataDir, routines(language))).toBe(4);
+      note('routines written; second launch');
+
+      launched = await launchApp({
+        dataDir,
+        settings,
+        env: {
+          // The parcel check's run ends its own routine, as an agent would.
+          COMPLOT_TEST_DEMO_CALLS: JSON.stringify({
+            [w.parcelsWords]: `call complot-routines.end_routine {"reason":"${w.parcelsWords}"}`,
+          }),
+        },
+      });
+      app = launched.app;
+      page = launched.page;
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await resize(app, 1280, 800);
+      await page.locator('.ag-row', { hasText: 'Keeper' }).locator('.ag-row-hit').click();
+      await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
+      const shoot = async (scene: string): Promise<void> => {
+        if (shotsDir === undefined || app === undefined) return;
+        mkdirSync(shotsDir, { recursive: true });
+        for (const [width, height] of [
+          [1280, 800],
+          [720, 600],
+        ] as const) {
+          await resize(app, width, height);
+          await page.waitForTimeout(400);
+          await page.screenshot({
+            path: join(shotsDir, `life-${scene}-${theme}-${language}-${width}.png`),
+          });
+        }
+        await resize(app, 1280, 800);
+      };
+      const endedLine = (name: string) =>
+        page.locator(`${room} .ab-ended`, { has: page.getByText(w.ended(name), { exact: true }) });
+
+      await test.step('a dated routine ends by itself, said once', async () => {
+        note('a dated routine ends by itself, said once');
+        await expect(endedLine(w.tickets)).toHaveCount(1, { timeout: 180_000 });
+        // No model turn: the room is not working, and nothing else says the same.
+        await expect(page.locator(`${room}[data-busy]`)).toHaveCount(0);
+        await expect(page.locator(`${room} .ab-told`, { hasText: w.tickets })).toHaveCount(0);
+        await expect(page.locator(`${room} .ab-bubble`, { hasText: w.tickets })).toHaveCount(0);
+        const told = await app?.evaluate(
+          (_electron, name) =>
+            (globalThis.__complotNotify?.shown ?? []).filter((shown) => shown.body.includes(name))
+              .length,
+          w.tickets,
+        );
+        expect(told ?? 0).toBeLessThanOrEqual(1);
+        await shoot('ended');
+      });
+
+      await test.step('a temporary routine that kept finding nothing asks once; Keep keeps it', async () => {
+        note('a temporary routine that kept finding nothing asks once; Keep keeps it');
+        await runNow(page, w.orders);
+        const card = page.locator(`${room} .ab-keep`);
+        await expect(card).toHaveCount(1, { timeout: 30_000 });
+        await shoot('keep');
+        await card.locator('[data-choice="keep"]').click();
+        const settled = page.locator(`${room} .th-row[data-settled]`, { hasText: w.orders });
+        await expect(settled.locator('.th-row-name')).toHaveText(w.kept);
+        await expect(card).toHaveCount(0);
+        await shoot('kept');
+      });
+
+      await test.step('End ends it', async () => {
+        note('End ends it');
+        await runNow(page, w.prices);
+        const card = page.locator(`${room} .ab-keep`);
+        await expect(card).toHaveCount(1, { timeout: 30_000 });
+        await card.locator('[data-choice="end"]').click();
+        const settled = page.locator(`${room} .th-row[data-settled]`, { hasText: w.prices });
+        await expect(settled.locator('.th-row-name')).toHaveText(w.endedByPerson);
+        await shoot('end');
+        await page.locator('[data-action="open-schedule"]').click();
+        await expect(
+          page.locator('.sc-part[data-part="ended"] .sc-row-name', { hasText: w.prices }),
+        ).toHaveText(w.ended(w.prices));
+        await page.locator('.ag-row', { hasText: 'Keeper' }).locator('.ag-row-hit').click();
+      });
+
+      await test.step('a routine its agent ended comes back with Start again', async () => {
+        note('a routine its agent ended comes back with Start again');
+        await runNow(page, w.parcels);
+        const line = endedLine(w.parcels);
+        await expect(line).toHaveCount(1, { timeout: 30_000 });
+        await shoot('agent-ended');
+        await line.locator('[data-action="start-again"]:visible').click();
+        await page.locator('[data-action="open-schedule"]').click();
+        await expect(
+          page.locator('.sc-part[data-part="next"] .sc-row', { hasText: w.parcels }),
+        ).toHaveCount(1);
+        await expect(
+          page.locator('.sc-part[data-part="ended"] .sc-row', { hasText: w.parcels }),
+        ).toHaveCount(0);
+        await page.locator('.ag-row', { hasText: 'Keeper' }).locator('.ag-row-hit').click();
+      });
+
+      await test.step('one whose date passed says so and opens the schedule', async () => {
+        note('one whose date passed says so and opens the schedule');
+        await endedLine(w.tickets).locator('[data-action="start-again"]:visible').click();
+        const toast = page.locator('.ui-toast', { hasText: w.openSchedule });
+        await expect(toast).toBeVisible();
+        await shoot('date-passed');
+        await toast.getByRole('button', { name: w.openSchedule }).click();
+        await expect(page.locator('.sc-screen')).toHaveAttribute('data-ready', '');
+        await expect(
+          page.locator('.sc-part[data-part="ended"] .sc-row-name', { hasText: w.tickets }),
+        ).toHaveText(w.ended(w.tickets));
+        await shoot('schedule-ended');
+      });
+
+      expect(errors).toEqual([]);
+    } finally {
+      await app?.close().catch(() => undefined);
+      removeDir(work);
+    }
+  });
+}

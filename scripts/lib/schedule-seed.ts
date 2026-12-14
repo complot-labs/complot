@@ -49,6 +49,8 @@ export interface SeedRoutine {
   readonly ended?: { readonly by: 'date' | 'agent' | 'person'; readonly reason: string };
   /** Oldest first, one a day back from yesterday. */
   readonly runs?: readonly SeedRun[];
+  /** Nothing to tell for this many days and runs (the question "keep it?" counts them). */
+  readonly quiet?: { readonly days: number; readonly runs: number };
 }
 
 const pad = (value: number): string => String(value).padStart(2, '0');
@@ -272,7 +274,7 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
          last_outcome, failures, created_at, updated_at, briefing, reason, life, ended_at,
          ended_by, ended_reason, quiet_since, quiet_runs)
        VALUES (?, ?, ?, ?, ?, ?, 'main', NULL, ?, ?, 'agent', ?, NULL, ?, ?, 0, ?, ?, 0, ?, ?, ?,
-         ?, ?, ?, 0)`,
+         ?, ?, ?, ?)`,
     );
     const run = db.prepare(
       `INSERT INTO agents_runs (id, routine_id, agent_id, thread_id, turn_id, scheduled_for,
@@ -315,7 +317,8 @@ export function seedRoutines(dataDir: string, routines: readonly SeedRoutine[]):
         entry.ended ? now - 20 * HOUR : null,
         entry.ended?.by ?? null,
         entry.ended?.reason ?? null,
-        created,
+        entry.quiet === undefined ? created : now - entry.quiet.days * DAY,
+        entry.quiet?.runs ?? 0,
       );
       runs.forEach((kind, index) => {
         const at = now - (runs.length - index) * DAY + ((index * 37) % 120) * MINUTE;
