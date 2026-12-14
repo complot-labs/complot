@@ -9,6 +9,7 @@
  * values are `null`.
  */
 
+import type { RoutineSchedule } from './agents';
 import { choice, flag } from './setting';
 
 /** Where one click on an item of a greeting goes. */
@@ -149,13 +150,38 @@ export interface TipOffer {
 }
 
 /**
+ * A routine or a watch the chief offers from what it saw: the follow-up that
+ * waits on the routine suggestion and the watch's life reaching main. It is
+ * the suggestion's own draft, so Set it up makes exactly what was described,
+ * through the one path a suggestion is accepted by. Nothing makes one yet:
+ * the shape and the card's place (an `offer` nudge, its own column) are
+ * ready, and no card is drawn for it until it is made.
+ */
+export interface RoutineOffer {
+  readonly kind: 'routine' | 'watch';
+  /** The agent that would run it. */
+  readonly agentId: string;
+  /** Its name, as the suggestion gives it. */
+  readonly name: string;
+  /** Why it is offered: the facts it comes from, in one line. */
+  readonly why: string;
+  /** `routine`: when it runs; `watch`: null. */
+  readonly schedule: RoutineSchedule | null;
+  /** `watch`: the connected app it reads; `routine`: null. */
+  readonly appId: string | null;
+  /** The suggestion it is: accepting the card accepts this, nothing is copied. */
+  readonly proposalId: string;
+}
+
+/**
  * A small card the chief leaves under a greeting: `stillGoing` asks whether
  * the person goes on with a project left untouched; `tip` shows one thing the
- * chief can do. `later` is Not now, remembered.
+ * chief can do; `offer` (not made yet) a routine or watch made for what it saw.
+ * `later` is Not now, remembered.
  */
 export interface Nudge {
   readonly id: string;
-  readonly kind: 'stillGoing' | 'tip';
+  readonly kind: 'stillGoing' | 'tip' | 'offer';
   readonly agentId: string;
   readonly threadId: string | null;
   readonly itemId: string | null;
@@ -174,6 +200,8 @@ export interface Nudge {
     readonly offer: TipOffer;
     readonly marks: readonly { readonly capability: Capability; readonly seen: boolean }[];
   } | null;
+  /** `offer`: the routine or watch offered. */
+  readonly offer: RoutineOffer | null;
   readonly state: 'open' | 'accepted' | 'later' | 'failed';
   readonly error: string | null;
   readonly createdAt: number;

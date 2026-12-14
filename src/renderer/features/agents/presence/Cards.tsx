@@ -270,7 +270,10 @@ export function NudgeCard({
 }) {
   const nudge = useNudge(subjectOf(item));
   if (nudge === null) return fallback;
-  return nudge.kind === 'tip' ? <TipCard nudge={nudge} /> : <StillGoingCard nudge={nudge} />;
+  if (nudge.kind === 'tip') return <TipCard nudge={nudge} />;
+  if (nudge.kind === 'stillGoing') return <StillGoingCard nudge={nudge} />;
+  // The routine or watch offer: its card comes with the follow-up that makes one.
+  return fallback;
 }
 
 function useAnswer(nudge: Nudge) {

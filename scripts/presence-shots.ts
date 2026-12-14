@@ -8,10 +8,10 @@
  *
  *   node scripts/presence-shots.ts --out <folder> [--no-build] [--all]
  *
- * Two sets by default: dark English and light Spanish; `--all` adds light
- * English and dark Spanish. Pictures are `<name>-<theme>-<language>[-<size>].png`
- * (sizes: 1280 = 1280×800, 720 = 720×600, 320 = a 320 px window), listed with
- * what each proves in index.txt.
+ * Two pictures per scene by default: dark English in a 1280×800 window and
+ * light Spanish in a 720×600 one. `--all` adds light English and dark Spanish,
+ * every set at 1280, 720 and in a 320 px window. Pictures are
+ * `<name>-<theme>-<language>[-<size>].png`, listed with what each proves in index.txt.
  */
 import './lib/ts-hooks.ts';
 import { execFileSync } from 'node:child_process';
@@ -72,7 +72,7 @@ const index = join(OUT, 'index.txt');
 writeFileSync(
   index,
   'The chief of staff speaks first: <name>-<theme>-<language>[-<size>].png\n' +
-    'Sizes: 1280 = 1280×800 window, 720 = 720×600 window, 320 = a 320 px window. A picture with no size is the card alone, at 1280.\n' +
+    'Sizes: 1280 = 1280×800 window, 720 = 720×600 window, 320 = a 320 px window. A picture with no size is the card alone, in its set’s window.\n' +
     'Every item of a greeting is drawn from a gathered fact (the facts here: a question an agent asks, a Code thread waiting for an approval, a reply prepared for a mail); the demo tool writes the words.\n\n',
 );
 
@@ -136,6 +136,9 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
   const a = agentsStrings[language];
   const sh = shellStrings[language];
   const es = language === 'es';
+  // Each set in its own window: dark English wide, light Spanish narrow (every size with --all).
+  const MAIN: Size = theme === 'dark' ? 1280 : 720;
+  const sizes: readonly Size[] = values.all ? [1280, 720, 320] : [MAIN];
   const work = mkdtempSync(join(ROOT, '.tmp', 'presence-shots-'));
   const signIns = join(work, 'sign-ins.txt');
   const opened = (): string[] => {
@@ -233,7 +236,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
   const away = () => page.mouse.move(4, 400);
 
   try {
-    await resize(app, 1280);
+    await resize(app, MAIN);
     log(`${theme} ${language}`);
 
     // ── Day 0: the team, the work, the mailbox ──────────────────────────────
@@ -341,7 +344,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await idle();
     await card('tip').waitFor({ timeout: 15_000 });
     await away();
-    for (const size of [1280, 720, 320] as const) {
+    for (const size of sizes) {
       await resize(app, size);
       await latest();
       await shot(
@@ -350,7 +353,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
         size,
       );
     }
-    await resize(app, 1280);
+    await resize(app, MAIN);
     await shotOf(
       card('tip'),
       'tip-offered',
@@ -361,14 +364,16 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       'draft-ready',
       'a reply prepared for a mail: mail badge, Reply to <who>, the mail it answers one click away, To / Subject / the text in an inset, Edit and Send; nothing is sent until Send is pressed',
     );
-    await resize(app, 320);
-    await card('draft').first().scrollIntoViewIfNeeded();
-    await shot(
-      'draft-ready',
-      'the reply card in a 320 px window: labels as wide as the longest, values aligned, the two buttons a row each',
-      320,
-    );
-    await resize(app, 1280);
+    if (values.all) {
+      await resize(app, 320);
+      await card('draft').first().scrollIntoViewIfNeeded();
+      await shot(
+        'draft-ready',
+        'the reply card in a 320 px window: labels as wide as the longest, values aligned, the two buttons a row each',
+        320,
+      );
+      await resize(app, MAIN);
+    }
 
     // The offer accepted becomes the daily briefing routine.
     await card('tip').locator('[data-action="accept"]').click();
@@ -415,27 +420,32 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     });
     await page.getByRole('tab', { name: sh.code }).click();
     await page.locator('[data-section="code"]').waitFor();
+    // The person is at work in Code: the thread that waits for their approval is on screen.
+    await page.locator('.code-side').getByText('Please approve the status check').first().click();
+    await page.locator('.code-main .th-request').first().waitFor();
     await jump(3 * HOUR, 'greet:back');
     const line = page.locator('.ui-toast');
     await line.first().waitFor({ timeout: 60_000 });
     await away();
     await shot(
       'code-toast',
-      'in Code, a new greeting is one quiet line (the chief’s name, the first line, Open); nothing else moves',
-      1280,
+      'in Code, at work on a thread, a new greeting is one quiet line (the chief’s name, its first line, Open); nothing else moves',
+      MAIN,
     );
-    await resize(app, 320);
-    await shot(
-      'code-toast',
-      'in a 320 px window the line folds into the bell beside the presence, as every toast does there',
-      320,
-    );
-    await resize(app, 1280);
+    if (values.all) {
+      await resize(app, 320);
+      await shot(
+        'code-toast',
+        'in a 320 px window the line folds into the bell beside the presence, as every toast does there',
+        320,
+      );
+      await resize(app, MAIN);
+    }
     await line.first().getByRole('button').first().click();
     await page.waitForSelector(`${room} .ab-agent[data-greeting="back"]`);
     await idle();
     await away();
-    for (const size of [1280, 720, 320] as const) {
+    for (const size of sizes) {
       await resize(app, size);
       await settle(page, 600);
       await shot(
@@ -444,7 +454,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
         size,
       );
     }
-    await resize(app, 1280);
+    await resize(app, MAIN);
 
     // The mailbox stops taking the sign-in: the second reply does not go, and says why.
     mail.revoke();
@@ -474,7 +484,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       await page.getByRole('tab', { name: sh.agents }).click();
       await openChief();
     }
-    for (const size of [1280, 720, 320] as const) {
+    for (const size of sizes) {
       await resize(app, size);
       await latest();
       await shot(
@@ -483,7 +493,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
         size,
       );
     }
-    await resize(app, 1280);
+    await resize(app, MAIN);
     const tipToday = card('tip').last();
     if ((await tipToday.count()) > 0 && (await tipToday.getAttribute('data-state')) === 'open') {
       await shotOf(
@@ -505,10 +515,12 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       'setting',
       'Speaks first in the chief’s details: When I come back / Once a day / Never, what it means with the ceiling of greetings a day, and the daily one-thing switch',
     );
-    await resize(app, 320);
-    await page.locator('[data-section="team"]').evaluate((element) => element.scrollIntoView());
-    await shot('setting', 'the setting in a 320 px window', 320);
-    await resize(app, 1280);
+    if (values.all) {
+      await resize(app, 320);
+      await page.locator('[data-section="team"]').evaluate((element) => element.scrollIntoView());
+      await shot('setting', 'the setting in a 320 px window', 320);
+      await resize(app, MAIN);
+    }
     await details();
 
     // ── Days later: a project left aside, two days running ──────────────────
@@ -537,7 +549,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await shot(
       'stillgoing-opened',
       'Open it leads straight to the project’s latest thread in Code',
-      1280,
+      MAIN,
     );
     await page.getByRole('tab', { name: sh.agents }).click();
     await openChief();

@@ -487,6 +487,7 @@ export const agentsMigrations: readonly Migration[] = [
         subject TEXT NOT NULL,
         project TEXT,
         tip TEXT,
+        offer TEXT,
         state TEXT NOT NULL,
         error TEXT,
         created_at INTEGER NOT NULL,

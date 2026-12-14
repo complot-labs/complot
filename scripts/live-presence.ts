@@ -155,6 +155,7 @@ function ledgerTurns(step: string, why: string): void {
 
 interface GreetingRow {
   readonly id: string;
+  readonly away_ms: number | null;
   readonly turn_id: string | null;
   readonly kind: string;
   readonly state: string;
@@ -168,7 +169,7 @@ const greetingsRecorded = (): GreetingRow[] =>
     (h) =>
       h
         .prepare(
-          'SELECT id, turn_id, kind, state, said, error, facts, older FROM agents_greetings ORDER BY created_at',
+          'SELECT id, turn_id, kind, away_ms, state, said, error, facts, older FROM agents_greetings ORDER BY created_at',
         )
         .all() as unknown as GreetingRow[],
     [],
@@ -249,6 +250,86 @@ function check(row: GreetingRow, known: readonly string[], expectList: boolean):
   if (items.length > 3) wrong.push(`${items.length} items, more than three`);
   if (facts.length === 0 && items.length > 0) wrong.push('a list with nothing new');
   if (expectList && facts.length > 0 && items.length === 0) wrong.push('no list with facts given');
+  // A first hello is not a return; a return says how long.
+  const opening = lines.slice(0, 2).join(' ');
+  if (row.kind === 'first' && /welcome back|have you back|de nuevo|bienvenid/i.test(opening)) {
+    wrong.push('a first hello that says they are back');
+  }
+  if (row.kind === 'back') {
+    const hours = Math.round((row.away_ms ?? 0) / 3_600_000);
+    const word = [
+      '',
+      'one|an',
+      'two',
+      'three',
+      'four',
+      'five',
+      'six',
+      'seven',
+      'eight',
+      'nine',
+      'ten',
+    ][hours];
+    const words = [
+      '',
+      'una',
+      'dos',
+      'tres',
+      'cuatro',
+      'cinco',
+      'seis',
+      'siete',
+      'ocho',
+      'nueve',
+      'diez',
+    ][hours];
+    const said = new RegExp(
+      `\\b(${hours}${word ? `|${word}` : ''}${words ? `|${words}` : ''})\\b`,
+      'i',
+    );
+    if (!said.test(opening)) wrong.push(`a return that does not say how long (${hours} h)`);
+  }
+  // The words cite in their own order; the rows keep the app's (said, not counted wrong).
+  const order = [...said.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]));
+  if (order.some((tag, index) => index > 0 && tag < (order[index - 1] as number))) {
+    say(`  (the words cite ${order.join(', ')}; the rows are drawn in the app's order)`);
+  }
+  // No question back, and the count it states is the count it was given.
+  const prose = lines.filter((line) => !ITEM.test(line));
+  if (prose.some((line) => line.trim().endsWith('?'))) wrong.push('ends with a question back');
+  const NUMBER: Record<string, number> = {
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    uno: 1,
+    una: 1,
+    dos: 2,
+    tres: 3,
+    cuatro: 4,
+    cinco: 5,
+  };
+  const counts = new Set([facts.length, row.older, facts.length + row.older]);
+  for (const line of prose.slice(0, 3)) {
+    for (const match of line.matchAll(
+      /\b(\d+|one|two|three|four|five|uno|una|dos|tres|cuatro|cinco)\s+(thing|things|item|items|cosa|cosas)\b/gi,
+    )) {
+      const value = NUMBER[(match[1] as string).toLowerCase()] ?? Number(match[1]);
+      if (!counts.has(value)) wrong.push(`says «${match[0]}» with ${facts.length} given`);
+    }
+  }
+  // An outcome no fact gave ("mail's handled"), or the request's own words said back.
+  if (
+    /(?<!nothing (?:is |was )?)(?<!not )\b(?:is|are|'s|got|been) (?:handled|taken care of|all set)\b/i.test(
+      prose.join(' '),
+    )
+  ) {
+    wrong.push('says something is handled that no fact says');
+  }
+  if (/nothing is handled|in the order given|from the facts/i.test(prose.join(' '))) {
+    wrong.push('says the request back');
+  }
   // Every [n] it wrote must be a fact it was given.
   const tags = new Set(facts.map((fact) => fact.tag));
   for (const match of said.matchAll(/\[(\w+)\]/g)) {
@@ -263,6 +344,8 @@ function check(row: GreetingRow, known: readonly string[], expectList: boolean):
     ...known,
     // How many things there are is the app's count, not an invention.
     `${facts.length} ${row.older} ${facts.length + row.older}`,
+    // And how long the person was away, which a return says.
+    String(Math.round((row.away_ms ?? 0) / 3_600_000)),
   ]
     .join(' ')
     .toLowerCase();
@@ -356,6 +439,30 @@ const shot = async (name: string): Promise<void> => {
   shotCount += 1;
   await page.screenshot({ path: join(shots, `${String(shotCount).padStart(2, '0')}-${name}.png`) });
 };
+const questionStates = new Map<string, string>();
+function watchQuestions(): void {
+  const rows = db(
+    (h) =>
+      h
+        .prepare('SELECT id, text, state, answer, answered_by FROM agents_questions')
+        .all() as unknown as {
+        id: string;
+        text: string;
+        state: string;
+        answer: string | null;
+        answered_by: string | null;
+      }[],
+    [],
+  );
+  for (const row of rows) {
+    if (questionStates.get(row.id) === row.state) continue;
+    questionStates.set(row.id, row.state);
+    say(
+      `  [question ${row.state}] «${row.text.slice(0, 80)}»${row.answer === null ? '' : ` answer «${row.answer}» by ${row.answered_by ?? 'the person'}`} at ${new Date().toISOString()}`,
+    );
+    if (row.state === 'waiting' || row.state === 'answered') void shot(`question-${row.state}`);
+  }
+}
 const idle = async (minutes = 5): Promise<void> => {
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 5_000 }).catch(() => undefined);
   const end = Date.now() + minutes * 60_000;
@@ -363,6 +470,7 @@ const idle = async (minutes = 5): Promise<void> => {
     if (!dry && spentBefore + realTurns().length > budget) {
       throw new Error(`BUDGET: past ${budget} real turns; the app is ended`);
     }
+    watchQuestions();
     await allowOnScreen();
     if ((await page.locator(`${room}[data-busy]`).count()) === 0) return;
     await page.waitForTimeout(1000);
@@ -422,7 +530,7 @@ const jump = async (ms: number): Promise<string> => {
   return decision;
 };
 
-async function pickModel(form: Locator, wanted: string): Promise<void> {
+async function pickModel(form: Locator, wanted: string, tool: string): Promise<void> {
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   const list = page.getByRole('listbox');
@@ -430,6 +538,11 @@ async function pickModel(form: Locator, wanted: string): Promise<void> {
   let options: { id: string; label: string; off: boolean }[] = [];
   for (const end = Date.now() + 150_000; Date.now() < end; ) {
     await control.click();
+    // With more than one tool, a rail of tools comes first: the tool, then its models.
+    const rail = page.locator(`[role="tab"][data-provider="${tool}"]`);
+    if ((await rail.count()) > 0 && (await rail.getAttribute('aria-selected')) !== 'true') {
+      await rail.click();
+    }
     await list.getByRole('option').first().waitFor({ timeout: 120_000 });
     await page.waitForTimeout(500);
     options = await list.getByRole('option').evaluateAll((items) =>
@@ -526,7 +639,7 @@ try {
   await page.waitForSelector('.ag-starts[data-ready]', { timeout: 60_000 });
   await page.locator('[data-action="create-chief"]').click();
   const chiefForm = page.locator('[data-form="create-agent"]');
-  await pickModel(chiefForm, model);
+  await pickModel(chiefForm, model, provider);
   await chiefForm.locator('[data-action="create"]').click();
   await page.waitForSelector('.ag-head-name .ch-mark');
   await idle();
@@ -538,7 +651,7 @@ try {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
   await form.getByLabel(a.fieldName, { exact: true }).fill('Writer');
-  await pickModel(form, 'demo swift');
+  await pickModel(form, 'demo swift', 'demo');
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector('.ag-head-name:has-text("Writer")');
   await idle();
