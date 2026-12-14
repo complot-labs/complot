@@ -213,6 +213,8 @@ export interface CoreOptions {
   readonly appFetch?: Fetch;
   /** How long a sign-in waits for the person (tests shorten it). */
   readonly signInMs?: number;
+  /** How long a server may take to answer a key it is first given (tests shorten it). */
+  readonly keyCheckMs?: number;
   /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
   readonly site?: (service: string) => ListedSite | null;
 }
@@ -353,6 +355,7 @@ export class AgentsCore {
       changed: (app, before) => this.#signInChanged(app, before),
       ...(options.appFetch === undefined ? {} : { fetch: options.appFetch }),
       ...(options.signInMs === undefined ? {} : { signInMs: options.signInMs }),
+      ...(options.keyCheckMs === undefined ? {} : { keyCheckMs: options.keyCheckMs }),
     });
     this.sites = new SiteSignIns({
       apps: this.apps,
@@ -1198,17 +1201,17 @@ export class AgentsCore {
   // ---------------------------------------------------- apps signed in to
 
   /**
-   * The apps a person signed in to, as the tool hub offers them to a
-   * session. One that never finished signing in is not offered; one that
-   * lapsed is, and its calls say so. An acting tool asks first, except in a
-   * watch's wake that was allowed to act.
+   * The apps a person signed in to or connected with a key, as the tool hub
+   * offers them to a session. One that never finished signing in is not
+   * offered; one that lapsed is, and its calls say so. An acting tool asks
+   * first, except in a watch's wake that was allowed to act.
    */
   #remotes(apps: readonly ConnectedApp[], threadId: string, taken: readonly string[]) {
     const used = new Set(taken);
     return apps
       .filter(
         (app) =>
-          app.transport.kind === 'account' &&
+          (app.transport.kind === 'account' || app.transport.kind === 'key') &&
           (app.signIn?.state === 'connected' || app.signIn?.state === 'lapsed'),
       )
       .map((app) => {
@@ -1327,15 +1330,23 @@ export class AgentsCore {
       if (site.agentId !== draft.agentId || (listed?.site.feed ?? null) === null) {
         throw new AgentsError('agents.invalid', 'This site cannot be watched by this agent');
       }
-    } else if (app === null || app.transport.kind !== 'account') {
+    } else if (app === null || (app.transport.kind !== 'account' && app.transport.kind !== 'key')) {
       throw new AgentsError(
         'agents.invalid',
-        'A watch needs an app signed in with its own account',
+        'A watch needs an app signed in with its own account or connected with a key',
       );
     }
     // In an agent's computer, sending and deleting always ask: such a watch never acts alone.
     const allowed = site === null ? draft : { ...draft, actsFreely: false };
     const watch = this.#watchCall(() => this.watches.create(allowed, this.#clock.now()));
+    // A watch wakes its agent to act on what arrived: the app it watches is switched on for it.
+    const reaches = app?.grants.some(
+      (grant) => grant.kind === 'agent' && grant.agentId === draft.agentId,
+    );
+    if (site === null && app !== null && reaches !== true) {
+      this.apps.grant(app.id, { kind: 'agent', agentId: draft.agentId }, true, this.#clock.now());
+      this.#o.emit('appsChanged', this.apps.list());
+    }
     this.#o.emit('watchChanged', publicWatch(watch));
     this.watchRunner.changed();
     return publicWatch(watch);
