@@ -177,6 +177,9 @@ async function run(theme: string): Promise<boolean> {
       join(tree, 'README.md'),
       '# storefront\n\nRun the status check before a release.\n',
     );
+    // The header counts the lines once the repository is read again: a picture before that
+    // differs by its moment, not by the build.
+    await page.locator('.ship-plus').first().waitFor({ timeout: 15_000 }).catch(() => undefined);
     await page.mouse.move(700, 420);
     await shot('03-waiting-request');
 
