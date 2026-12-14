@@ -481,6 +481,14 @@ export const RequestCard = memo(function RequestCard({
               aria-label={s.insteadPlaceholder}
               data-note=""
               onChange={(event) => setNote(event.currentTarget.value)}
+              // Where the card takes no keys of its own, Enter in the words still declines with them.
+              onKeyDown={(event) => {
+                if (keyboard || event.key !== 'Enter' || note.trim() === '') return;
+                const decline = request.choices.find((choice) => choice.role === 'deny');
+                if (decline === undefined) return;
+                event.preventDefault();
+                choose(decline);
+              }}
             />
           )}
         </div>
